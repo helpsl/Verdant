@@ -8,9 +8,11 @@ const P=new Function('performance',gen+';'+js.slice(a,b)+';'+js.slice(c,d)+';ret
 const items={};for(const s of P.SECTIONS)for(const it of s.items)if(it.k)items[it.k]=it;
 const hash=(cfg)=>{const r=P.generatePlant(cfg);r.leaves=P.expand(r);const H=crypto.createHash('sha1');
  for(const k of ['wood','leaves','repro','support'])if(r[k])for(const f of ['pos','norm','uv','col','wind','order','ao','idx'])if(r[k][f])H.update(Buffer.from(new Float64Array(r[k][f]).buffer));return H.digest('hex');};
-const name=process.argv[3];const base={...P.DEFAULTS,...P.PRESETS[name]};const h0=hash(base);const bad=[];let n=0;
-for(const k of Object.keys(P.APPLIES)){if(P.APPLIES[k][0](base))continue;const it=items[k];if(!it)continue;
+// OVR='{"gravity":0}': overrides on the preset; KEYS='a b': only these controls; PROGRESS=1: a line per control
+const name=process.argv[3];const base={...P.DEFAULTS,...P.PRESETS[name],...(process.env.OVR?JSON.parse(process.env.OVR):{})};const h0=hash(base);const bad=[];let n=0;
+const only=process.env.KEYS?process.env.KEYS.split(' '):null;
+for(const k of Object.keys(P.APPLIES)){if(only&&!only.includes(k))continue;if(P.APPLIES[k][0](base))continue;const it=items[k];if(!it)continue;
  let v;if(it.type==='range'){const cur=base[k]==null?it.min:base[k];v=Math.abs(cur-it.max)>1e-9?it.max:it.min;}
  else if(it.type==='select'){v=it.opts.map(o=>it.num?+o[0]:o[0]).find(x=>String(x)!==String(base[k]));}else if(it.type==='check')v=!base[k];else continue;
- n++;let hv;try{hv=hash({...base,[k]:v});}catch(e){hv='THROWS '+e.message;}if(hv!==h0)bad.push(k+'='+v);}
+ n++;let hv;try{hv=hash({...base,[k]:v});}catch(e){hv='THROWS '+e.message;}if(hv!==h0)bad.push(k+'='+v);if(process.env.PROGRESS)console.log('  ',k,hv===h0?'inert':'CHANGES');}
 console.log(name.padEnd(10),'disabled checked',n,bad.length?'CHANGES THE PLANT: '+bad.join(' '):'all inert');

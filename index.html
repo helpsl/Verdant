@@ -76,6 +76,8 @@
     .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 8px; }
     .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 8px; }
     .ctrl { margin-bottom: 8px; }
+    .ctrl.na { opacity: 0.38; }
+    .ctrl.na input, .ctrl.na select { pointer-events: none; }
     .ctrl-head { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; margin-bottom: 3px; gap: 6px; }
     .ctrl-val { color: var(--accent); font-variant-numeric: tabular-nums; font-weight: 600; font-size: 11px; }
     .row { display: flex; align-items: center; gap: 6px; }
@@ -118,6 +120,7 @@
   <div class="stats-bar">
     <div class="stats-pill">
       <span>Tris: <strong id="st-tris">0</strong></span><span>|</span>
+      <span title="Triangles drawn this frame, with leaves and needles at their level of detail">Drawn: <strong id="st-drawn">0</strong></span><span>|</span>
       <span>Branches: <strong id="st-br">0</strong></span><span>|</span>
       <span>Leaves: <strong id="st-lf">0</strong></span><span>|</span>
       <span>Gen: <strong id="st-ms">0.0ms</strong></span>
@@ -452,7 +455,7 @@
     // 3. GENERALIZED SCIENTIFIC DEFAULTS & DATA-ONLY PRESETS
     // =========================================================================
     const DEFAULTS = {
-      seed: 40921, gravity: 9.81, lightAz: 45, lightEl: 62, wind: 0.25,
+      seed: 40921, gravity: 9.81, gravSenseHalfG: 0, lightAz: 45, lightEl: 62, wind: 0.25,
       juvenileFoliageFraction: 0.15, supportMode: 'none', supportHeight: 2.0, supportOffset: 0.12, supportSpan: 2.0, supportWireSpacing: 0.3, supportWireStart: 0.6,
       supportRadius: 0.025, supportColor: '#8a7356', ontogenyAge: 1.0, yearsToMaturity: 1, foliageSeasons: 3,
       waterLevel: 0.0, buoyancy: 0.0, fluidCurrent: 0.0, substrateTilt: 0,
@@ -1058,6 +1061,13 @@
       // Environment vectors & normalized gravity scale (cleanly vanishes at 0g)
       const gravDir = [0, -1, 0];
       const s_g = clamp(cfg.gravity / 9.81, 0, 2);
+      // Sensed gravity, for responses a plant perceives (gravitropism of shoots, roots,
+      // peduncles and fruit, and the phototropism that takes over without it): gravSenseHalfG
+      // (in g) is where the response is half its maximum, normalised to the 1 g response, so
+      // it saturates in low gravity as perception does; 0: linear in g, as weight is.
+      // Mechanical effects (sag, droop, buoyancy, lying on the ground) stay linear (s_g).
+      const gK = Math.max(0, cfg.gravSenseHalfG || 0);
+      const s_gSense = gK > 0 ? s_g * (1 + gK) / (s_g + gK) : s_g;
       const SUP = buildSupport(cfg);
       // Flat stem segments (crossSectionMode 'cladode_flat'): the cross-section is an
       // ellipse cladodeWidth x cladodeThickness of the radius; cladodeProfile 0..1 swells
@@ -1099,7 +1109,7 @@
       const heightOf = (p) => V3.dot(p, upAxis);
       const liftTo = (p, floor) => V3.addS(p, upAxis, floor - heightOf(p));
       const alongSubstrate = (d, lift) => V3.norm(V3.addS(d, upAxis, lift - V3.dot(d, upAxis)));
-      const photoZeroBoost = 1.0 + 0.65 * (1.0 - clamp(s_g, 0, 1));
+      const photoZeroBoost = 1.0 + 0.65 * (1.0 - clamp(s_gSense, 0, 1));
       const age = clamp(cfg.ontogenyAge, 0.08, 1.0);
       // Age by growth, not by scaling: the mature plant is grown once, each node is dated
       // with the year it formed (nd.t, PASS 1A), and the plant at age A is the part that
@@ -1365,7 +1375,7 @@
             // torque (sin 180 = 0) but tips over from the slightest lean: give it one
             let gPerp = V3.perp(gravDir, d);
             if (c.gravTrop > 0 && V3.len(gPerp) < 0.2 && V3.dot(d, gravDir) < 0) gPerp = V3.addS(gPerp, n, 0.2);
-            const fGrav = V3.scale(gPerp, s_g * c.gravTrop * 0.85 * ds * onsetT * onsetT * (3 - 2 * onsetT));
+            const fGrav = V3.scale(gPerp, s_gSense * c.gravTrop * 0.85 * ds * onsetT * onsetT * (3 - 2 * onsetT));
             const fSag = V3.scale(V3.perp(gravDir, d), s_g * c.sag * flex * (0.25 + u * 0.95) * ds);
             // 2. Phototropism (dominant directional cue at 0g)
             const fPhoto = V3.scale(V3.perp(lightDir, d), c.photo * photoZeroBoost * 0.85 * ds);
@@ -1624,6 +1634,7 @@
         };
         br.extend(Infinity);
         br.finish();
+        br.extend = br.finish = null;   // (they hold the axis's growth state)
         return br;
       }
 
@@ -1834,6 +1845,7 @@
           // shoot waits for its own share of the mature leaf area, a quarter to three quarters, so they
           // hand over gradually). Shade at the checkpoints may take it sooner.
           // (again for a younger plant, on the shown dates: earlyBare)
+          H.clear();   // (earlyBare keeps this scope: H would keep every axis ever grown)
           earlyBare = () => {
           const M = 20, ownLA = new Float64Array(M + 1);
           {
@@ -2073,7 +2085,9 @@
           rootPlan.length = Math.min(28, rootPlan.length);
         }
 
-        for (const br of branches) if (br.death > Y) { matureList.push(br); br.nodesM = br.nodes.slice(); br.childrenM = br.children.slice(); }
+        // (childrenM keeps only where each child was borne: holding the child axes would keep
+        // every shed shoot, its nodes and its own shoots, alive to the end)
+        for (const br of branches) if (br.death > Y) { matureList.push(br); br.nodesM = br.nodes.slice(); br.childrenM = br.children.map(ch => ({ nodeIdx: ch.nodeIdx })); }
 
         // A plant younger than mature shows its side shoots by their shown dates (dateAxis)
         if (A < Y - 1e-9) {
@@ -2174,7 +2188,7 @@
           for (let s = 1; s <= segs; s++) {
             if (s > segsNow + 1) break;
             const u = s / segs;
-            const fG = V3.scale(V3.perp(gravDir, d), s_g * (orig.isEpiphyte ? 0.9 : 3.2) * ds);
+            const fG = V3.scale(V3.perp(gravDir, d), s_gSense * (orig.isEpiphyte ? 0.9 : 3.2) * ds);
             const bV = V3.cross(d, n);
             const wan = orig.isEpiphyte ? 3.2 : 0.45;   // epiphyte roots wander
             const fN = V3.add(V3.scale(n, rng.signed() * wan * ds), V3.scale(bV, rng.signed() * wan * ds));
@@ -2618,6 +2632,9 @@
         }
       }
 
+      // Viewer level of detail for leaf templates (0 = full): a coarser level keeps at most
+      // BLADE_LOD_ROWS[level] rows, three columns from level 2, and no tears or holes
+      let bladeLod = 0;
       function emitBlade(baseP, startDir, sideHint, len, maxHalfW, archAmt, camberAmt, ruffleAmt, petRatio, windW, ord, colTint = 1.0) {
         if (L.petioleInsertion > 0.32 && L.leafComplexity === 'simple') {
           emitPeltatePad(baseP, startDir, len, maxHalfW * 0.58, windW, ord, colTint);
@@ -2633,7 +2650,7 @@
         // (default 22/2pi, about 3.5); marginTeeth: teeth along the lamina (default 10).
         const rufCyc = L.marginRuffleCycles != null ? Math.max(0, L.marginRuffleCycles) : 22 / (Math.PI * 2);
         const teeth = L.marginTeeth != null ? Math.max(1, L.marginTeeth) : 10;
-        const nTears = isTubular || isVolumetric ? 0 : Math.max(0, Math.round(L.laminaTears || 0));
+        const nTears = isTubular || isVolumetric || bladeLod > 0 ? 0 : Math.max(0, Math.round(L.laminaTears || 0));
         let segs = (ruffleAmt > 0.08 || Math.abs(archAmt) > 0.7 || vernCoil > 0.2 || L.marginSerration > 0.05 || isTubular) ? 10 : 6;
         if (ruffleAmt > 0.05) segs = Math.max(segs, Math.ceil(rufCyc * 8));
         if (L.marginSerration > 0.01) segs = Math.max(segs, Math.ceil(teeth * 4 / Math.max(0.05, 1 - petRatio)));
@@ -2644,10 +2661,10 @@
         // Fenestration (laminaHoles a side, in a row between midrib and margin, each
         // laminaHoleSize of the room it has): holes are grid cells left out, so the grid
         // needs rows and columns to cut them from
-        const nHoles = isTubular || isVolumetric ? 0 : Math.max(0, Math.round(L.laminaHoles || 0));
+        const nHoles = isTubular || isVolumetric || bladeLod > 0 ? 0 : Math.max(0, Math.round(L.laminaHoles || 0));
         if (nHoles > 0) segs = Math.max(segs, Math.ceil(nHoles * 9 / Math.max(0.05, 1 - petRatio)));
-        segs = Math.min(96, segs);
-        const cols = isTubular ? 9 : nHoles > 0 ? 25 : nTears > 0 ? 9 : ((camberAmt !== 0 || ruffleAmt > 0.05 || isVolumetric) ? 5 : 3);
+        segs = Math.min(96, bladeLod > 0 ? BLADE_LOD_ROWS[bladeLod] : 96, segs);
+        const cols = isTubular ? 9 : nHoles > 0 ? 25 : nTears > 0 ? 9 : bladeLod >= 2 ? 3 : ((camberAmt !== 0 || ruffleAmt > 0.05 || isVolumetric) ? 5 : 3);
         const halfC = (cols - 1) / 2;
         const du = 1 / segs, ds = len * du;
         let p = [...baseP], d = V3.norm(startDir);
@@ -3166,12 +3183,24 @@
         for (let v = 0; v < LEAF_VARIANTS; v++) {
           const phase = ((v + 0.5) / LEAF_VARIANTS) * Math.PI * 2;
           leafRNG = { next: () => 1, range: () => phase, signed: () => 0 };
-          const tm = leaves = new MeshBuf();
-          emitFoliarOrgan(T, [0, 0, 1], [1, 0, 0], 1, [0, 0, 0], 0);
-          for (let i = 0; i < tm.pos.length; i += 3) { tm.pos[i] -= T[0]; tm.pos[i + 1] -= T[1]; tm.pos[i + 2] -= T[2]; }
-          tm.ao.fill(1);
+          // level 0 is the template; the coarser levels (viewer only) are as wide as keeps
+          // the blade's area, so a far crown keeps its cover
+          const lods = [];
+          for (let lv = 0; lv < BLADE_LOD_ROWS.length; lv++) {
+            bladeLod = lv;
+            const tm = leaves = new MeshBuf();
+            emitFoliarOrgan(T, [0, 0, 1], [1, 0, 0], 1, [0, 0, 0], 0);
+            for (let i = 0; i < tm.pos.length; i += 3) { tm.pos[i] -= T[0]; tm.pos[i + 1] -= T[1]; tm.pos[i + 2] -= T[2]; }
+            tm.ao.fill(1);
+            if (lv > 0) {
+              const k = meshArea(lods[0]) / Math.max(1e-12, meshArea(tm));
+              if (k > 0.5 && k < 3) for (let i = 0; i < tm.pos.length; i += 3) tm.pos[i] *= k;
+            }
+            lods.push(tm);
+          }
+          bladeLod = 0;
           ids.push(leafSets.length);
-          leafSets.push({ tmpl: tm, inst: [], n: 0 });
+          leafSets.push({ tmpl: lods[0], lods, lodRows: BLADE_LOD_ROWS, inst: [], n: 0 });
         }
         leaves = keepBuf; leafRNG = keepRNG; leafCount = keepCount;
         L = null; useLeafCfg(keepL);
@@ -3887,7 +3916,7 @@
           }
           if (i === rings) break;
           if (!resting) {
-            const fStep = V3.add(V3.scale(V3.perp(gravDir, d), s_g * (opt.fGrav ?? 0) * 2.15 / rings), V3.scale(n, (opt.fCurve ?? 0) * 1.15 / rings));
+            const fStep = V3.add(V3.scale(V3.perp(gravDir, d), s_gSense * (opt.fGrav ?? 0) * 2.15 / rings), V3.scale(n, (opt.fCurve ?? 0) * 1.15 / rings));
             const fm = V3.len(fStep);
             if (fm > 1e-5) {
               const ang = Math.min(0.45, fm);
@@ -4026,7 +4055,7 @@
 
       function buildScaffold(site, bloom, fruit, ripe) {
         const type = cfg.inflorescenceType, stalkC = hexRgb(cfg.stalkColor);
-        const pedD = V3.norm(V3.add(site.dir, V3.scale(gravDir, s_g * cfg.peduncleGrav * 0.85)));
+        const pedD = V3.norm(V3.add(site.dir, V3.scale(gravDir, s_gSense * cfg.peduncleGrav * 0.85)));
         const sr = initNormal(pedD);
 
         // Optional enveloping spathe bract sheathing the base of the inflorescence (peace lily / calla / orchid bract)
@@ -4041,7 +4070,7 @@
           // (a small fruit hangs on a fine stalk; from 2 cm fruit radius up, the old 5 mm)
           const pedR0 = clamp(cfg.fruitScale * 0.25, 0.0015, 0.005);
           if (!site.hasCulm && !isRest) emitStalk(site.pos, headP, pedR0, pedR0 * 0.8, type === 'strobilus' ? hexRgb(cfg.barkColor) : stalkC, site.wind, site.order, site.ao, 0.06);
-          const uD = V3.norm(V3.add(V3.scale(pedD, 0.42), V3.scale(gravDir, s_g * cfg.fruitGrav * 0.88)));
+          const uD = V3.norm(V3.add(V3.scale(pedD, 0.42), V3.scale(gravDir, s_gSense * cfg.fruitGrav * 0.88)));
           emitUnit({ pos: headP, dir: uD, side: sr, wind: site.wind, order: site.order, ao: site.ao }, type === 'strobilus' ? 0 : bloom, type === 'strobilus' ? Math.max(0.5, fruit) : fruit, ripe);
           return;
         }
@@ -4093,7 +4122,7 @@
         const pts = [[...rp]], dirs = [[...rd]], norms = [[...rn]];
         for (let s = 1; s <= steps; s++) {
           const u = s / steps;
-          const steer = V3.add(V3.scale(V3.perp(gravDir, rd), s_g * cfg.peduncleGrav * (0.65 + u * 1.45) * 0.85), V3.scale(V3.perp(lightDir, rd), (1 - Math.abs(cfg.peduncleGrav) * clamp(s_g, 0, 1)) * 0.25));
+          const steer = V3.add(V3.scale(V3.perp(gravDir, rd), s_gSense * cfg.peduncleGrav * (0.65 + u * 1.45) * 0.85), V3.scale(V3.perp(lightDir, rd), (1 - Math.abs(cfg.peduncleGrav) * clamp(s_gSense, 0, 1)) * 0.25));
           const sm = V3.len(steer);
           if (sm > 1e-5) {
             const ang = Math.min(0.45, sm);
@@ -4144,7 +4173,7 @@
               const lD = V3.norm(V3.add(V3.scale(rad, 0.85), V3.scale(sp.d, 0.52)));
               const subP = V3.addS(sp.p, lD, lL);
               emitStalk(sp.p, subP, pedR, pedR * 0.8, stalkC, site.wind, site.order, site.ao, 0);
-              const bD = V3.norm(V3.add(V3.scale(lD, 0.35), V3.scale(gravDir, s_g * cfg.fruitGrav * 0.85)));
+              const bD = V3.norm(V3.add(V3.scale(lD, 0.35), V3.scale(gravDir, s_gSense * cfg.fruitGrav * 0.85)));
               emitUnit({ pos: subP, dir: bD, side: V3.norm(V3.cross(sp.d, rad)), wind: site.wind, order: site.order, ao: site.ao }, bloom, Math.max(0.4, fruit), ripe, mix(1.05, 0.82, u));
             }
           }
@@ -4168,7 +4197,7 @@
               // each flower on its pedicel, nodding by fruitGrav (aloe's hang, an orchid's face out)
               const subP = V3.addS(sp.p, oD, 0.04);
               emitStalk(sp.p, subP, 0.0025, 0.002, stalkC, site.wind, site.order, site.ao, 0);
-              const fD = V3.norm(V3.add(oD, V3.scale(gravDir, s_g * cfg.fruitGrav * 0.85)));
+              const fD = V3.norm(V3.add(oD, V3.scale(gravDir, s_gSense * cfg.fruitGrav * 0.85)));
               emitUnit({ pos: subP, dir: fD, side: V3.norm(V3.cross(sp.d, rad)), wind: site.wind, order: site.order, ao: site.ao }, bloom, fruit, ripe, mix(1, 0.72, u));
             }
           }
@@ -4270,26 +4299,46 @@
               }
             }
           }
+          // A younger plant's sites are drawn from the crown it has: candidates on axes or
+          // nodes it has yet to grow go first, and the height rules below use where the rest
+          // are now (they were drawn from the mature crown, whose top a young tree lacks,
+          // so a young spruce had no cones)
+          if (A < Y - 1e-9) {
+            const shownA = new Set(branches);
+            let w0 = 0;
+            for (const st of sites) {
+              const br = st.br;
+              if (!br || !shownA.has(br)) continue;
+              const NM = br.nodesM, NA = br.nodesA;
+              let bi = 0, bd = Infinity;
+              for (let i = 0; i < NM.length; i++) { const dd = V3.len(V3.sub(NM[i].pos, st.pos)); if (dd < bd) { bd = dd; bi = i; } }
+              if (NM[bi].t > A && bi !== NM.length - 1) continue;
+              st.hA = NM[bi].t > A ? heightOf(V3.add(NA[NA.length - 1].pos, V3.sub(st.pos, NM[bi].pos))) : heightOf(st.pos);
+              sites[w0++] = st;
+            }
+            sites.length = w0;
+          }
+          const siteH = (st) => st.hA !== undefined ? st.hA : heightOf(st.pos);
           // inflHeightMin (0-1): no sites below this fraction of the way up the candidates'
           // height range (seed cones only in the top of a spruce's crown)
           if (cfg.inflHeightMin > 0 && sites.length > 0) {
             let h0 = Infinity, h1 = -Infinity;
-            for (const st of sites) { const h = heightOf(st.pos); h0 = Math.min(h0, h); h1 = Math.max(h1, h); }
+            for (const st of sites) { const h = siteH(st); h0 = Math.min(h0, h); h1 = Math.max(h1, h); }
             const cut = h0 + clamp(cfg.inflHeightMin, 0, 0.95) * (h1 - h0);
-            const kept = sites.filter(st => heightOf(st.pos) >= cut);
+            const kept = sites.filter(st => siteH(st) >= cut);
             sites.length = 0;
             for (const st of kept) push0.call(sites, st);
           }
           if (biasH && sites.length > maxS0) {
             let h0 = Infinity, h1 = -Infinity;
-            for (const st of sites) { const h = heightOf(st.pos); h0 = Math.min(h0, h); h1 = Math.max(h1, h); }
+            for (const st of sites) { const h = siteH(st); h0 = Math.min(h0, h); h1 = Math.max(h1, h); }
             const k = 4 * clamp(cfg.inflHeightBias, -1, 1), span = Math.max(1e-6, h1 - h0);
             // Weighted sampling without replacement: key u^(1/w), keep the largest
-            const keyed = sites.map((st, i) => ({ st, i, key: Math.log(Math.max(1e-12, reproRNG.next())) / Math.exp(k * (heightOf(st.pos) - h0) / span) }));
+            const keyed = sites.map((st, i) => ({ st, i, key: Math.log(Math.max(1e-12, reproRNG.next())) / Math.exp(k * (siteH(st) - h0) / span) }));
             keyed.sort((a, b) => b.key - a.key || a.i - b.i);
             const keep = keyed.slice(0, maxS0).sort((a, b) => a.i - b.i);
             sites.length = 0;
-            for (const e of keep) sites.push(e.st);
+            for (const e of keep) push0.call(sites, e.st);   // (the plain push: each keeps its own axis)
           }
           if (restGap > 0) {
             const order = sites.map((st, i) => ({ st, key: hash32(cfg.seed, i, 0x72657374) }));
@@ -4300,7 +4349,7 @@
               if (keep.every(k => V3.len(V3.sub(k.pos, e.st.pos)) > restGap)) keep.push(e.st);
             }
             sites.length = 0;
-            for (const st of keep) sites.push(st);
+            for (const st of keep) push0.call(sites, st);
           }
           sites.push = push0;
           for (const br of matureList) { br.nodes = br.nodesA; br.children = br.childrenA; }
@@ -4423,6 +4472,17 @@
     // arc's centre, and so does its normal.
     const LEAF_INST_STRIDE = 22;
     const NEEDLE_LOD_STEPS = [1, 2, 4, 8];   // needles kept: every 1st, 2nd, 4th, 8th
+    // Leaf template levels: rows kept along the blade (0: all); a leaf is drawn at the
+    // coarsest level whose rows are no more than BLADE_LOD_PX pixels apart
+    const BLADE_LOD_ROWS = [0, 8, 4, 2], BLADE_LOD_PX = 4;
+    function meshArea(m) {
+      let a = 0;
+      for (let i = 0; i < m.idx.length; i += 3) {
+        const [p, q, r] = [m.idx[i], m.idx[i + 1], m.idx[i + 2]].map(v => [m.pos[v * 3], m.pos[v * 3 + 1], m.pos[v * 3 + 2]]);
+        a += 0.5 * V3.len(V3.cross(V3.sub(q, p), V3.sub(r, p)));
+      }
+      return a;
+    }
     function bendLeafVertex(px, py, pz, nx, ny, nz, bx, by, th) {
       if (th < 1e-6) return [px, py, pz, nx, ny, nz];
       const ph = th * pz, c = Math.cos(ph), sn = Math.sin(ph);
@@ -4605,8 +4665,8 @@
       return { vao, vbos, count: buf.idx.length };
     }
 
-    // A needle set's LOD meshes, each with its own instance buffer (filled per view)
-    function uploadNeedleLods(set) {
+    // A set's LOD meshes (needles, leaves), each with its own instance buffer (filled per view)
+    function uploadLods(set) {
       const lods = set.lods.map(t => {
         const m = uploadMesh(t);
         if (!m) return null;
@@ -4623,33 +4683,48 @@
         m.instances = 0;
         return m;
       });
-      return { needle: true, set, lods, src: new Float32Array(set.inst), eyeAt: null };
+      const n = set.n;
+      return { lod: true, set, lods, src: new Float32Array(set.inst), out: new Float32Array(n * LEAF_INST_STRIDE), lv: new Uint8Array(n), eyeAt: null };
     }
-    // Each needle shoot drawn at the coarsest level whose widened needles are still
-    // about a pixel across (pxPerRad: pixels per radian of view)
-    function bucketNeedleLods(nm, eye, pxPerRad) {
-      if (nm.eyeAt && V3.len(V3.sub(eye, nm.eyeAt)) < 0.05) return;
+    // Each instance drawn at its coarsest level that still reads at this distance
+    // (pxPerRad: pixels per radian of view): a needle shoot while its widened needles
+    // are about a pixel across, a leaf while its rows are BLADE_LOD_PX apart. Sorted
+    // again only when the eye has moved some way, and only while this frame's budget of
+    // instances lasts (a large crown catches up over a few frames); returns the cost.
+    function bucketLods(nm, eye, pxPerRad, moved, budget) {
+      if (nm.eyeAt && (budget <= 0 || V3.len(V3.sub(eye, nm.eyeAt)) < moved)) return 0;
       nm.eyeAt = [...eye];
-      const S = LEAF_INST_STRIDE, src = nm.src, n = nm.set.n, K = nm.lods.length;
-      const out = nm.lods.map(() => new Float32Array(n * S)), cnt = new Array(K).fill(0);
+      const S = LEAF_INST_STRIDE, src = nm.src, out = nm.out, lv = nm.lv, n = nm.set.n, K = nm.lods.length, rows = nm.set.lodRows;
+      const cnt = new Array(K).fill(0);
       for (let j = 0; j < n; j++) {
         const o = j * S, dist = Math.max(0.05, Math.hypot(src[o] - eye[0], src[o + 1] - eye[1], src[o + 2] - eye[2]));
-        const px = (nm.set.needleW / dist) * pxPerRad;
         let L = 0;
-        while (L < K - 1 && px * NEEDLE_LOD_STEPS[L] < 1 && nm.lods[L + 1]) L++;
-        out[L].set(src.subarray(o, o + S), cnt[L] * S); cnt[L]++;
+        if (rows) {
+          const px = (Math.hypot(src[o + 9], src[o + 10], src[o + 11]) / dist) * pxPerRad;
+          L = K - 1;
+          while (L > 0 && (!nm.lods[L] || rows[L] * BLADE_LOD_PX < px)) L--;
+        } else {
+          const px = (nm.set.needleW / dist) * pxPerRad;
+          while (L < K - 1 && px * NEEDLE_LOD_STEPS[L] < 1 && nm.lods[L + 1]) L++;
+        }
+        lv[j] = L; cnt[L]++;
       }
+      const at = [0];
+      for (let L = 1; L < K; L++) at.push(at[L - 1] + cnt[L - 1]);
+      const fill = at.slice();
+      for (let j = 0; j < n; j++) { out.set(src.subarray(j * S, j * S + S), fill[lv[j]] * S); fill[lv[j]]++; }
       nm.lods.forEach((m, L) => {
         if (!m) return;
         gl.bindBuffer(gl.ARRAY_BUFFER, m.instBuf);
-        gl.bufferData(gl.ARRAY_BUFFER, out[L].subarray(0, cnt[L] * S), gl.DYNAMIC_DRAW);
+        gl.bufferData(gl.ARRAY_BUFFER, out.subarray(at[L] * S, (at[L] + cnt[L]) * S), gl.DYNAMIC_DRAW);
         m.instances = cnt[L];
       });
+      return n;
     }
 
     // A leaf template with its instances (attributes 7-13, one per instance)
     function uploadInstanced(set) {
-      if (set.lods && set.n > 0) return uploadNeedleLods(set);
+      if (set.lods && set.n > 0) return uploadLods(set);
       const m = uploadMesh(set.tmpl);
       if (!m || set.n === 0) return m;
       gl.bindVertexArray(m.vao);
@@ -4727,9 +4802,21 @@
     }
 
     let curLightDir = [0.5, 0.8, 0.3];
+    // A control being dragged rebuilds the plant live only while a build is quick; a slow
+    // plant (lastGenMs over SLOW_GEN_MS) is rebuilt once, when the control is let go, so a
+    // drag doesn't queue a build per step (each blocks the page while it runs)
+    const SLOW_GEN_MS = 150;
+    let lastGenMs = 0, regenPending = false;
+    function regenerateLive() {
+      if (lastGenMs <= SLOW_GEN_MS) { regenerate(); return; }
+      regenPending = true;
+      document.getElementById('st-ms').textContent = 'release to update';
+    }
+    function regenerateIfPending() { if (regenPending) regenerate(); }
     function regenerate() {
+      regenPending = false;
       try {
-        for (const m of [...meshes, ...instMeshes.flatMap(im => im && im.needle ? im.lods : [im])]) { if (!m) continue; gl.deleteVertexArray(m.vao); m.vbos.forEach(b => gl.deleteBuffer(b)); }
+        for (const m of [...meshes, ...instMeshes.flatMap(im => im && im.lod ? im.lods : [im])]) { if (!m) continue; gl.deleteVertexArray(m.vao); m.vbos.forEach(b => gl.deleteBuffer(b)); }
         const res = generatePlant(state);
         meshes = [uploadMesh(res.wood), uploadMesh(res.leaves), uploadMesh(res.repro), uploadMesh(res.support)];
         instMeshes = res.leafSets.map(uploadInstanced);
@@ -4739,6 +4826,8 @@
         document.getElementById('st-br').textContent = res.stats.branches;
         document.getElementById('st-lf').textContent = res.stats.leaves;
         document.getElementById('st-ms').textContent = res.stats.ms.toFixed(1) + 'ms';
+        lastGenMs = res.stats.ms;
+        refreshApplies();
       } catch (err) {
         showError('Generation Error: ' + err.message);
       }
@@ -4767,7 +4856,7 @@
           { type: 'range', k: 'lightEl', lbl: 'Light Elevation', min: -20, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
           { type: 'range', k: 'wind', lbl: 'Wind Strength', min: 0, max: 1, step: 0.02, regen: false, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'waterLevel', lbl: 'Water Surface Y (m)', min: 0, max: 3.5, step: 0.05, fmt: v => v.toFixed(2) },
-          { type: 'range', k: 'buoyancy', lbl: 'Aquatic Buoyancy', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+          { type: 'range', k: 'buoyancy', lbl: 'Aquatic Buoyancy at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'fluidCurrent', lbl: 'Fluid Current', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'substrateTilt', lbl: 'Epiphyte Substrate Tilt', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
           { type: 'select', k: 'supportMode', lbl: 'Support / Obstacle', opts: [['none', 'None'], ['stake', 'Stake'], ['trellis', 'Wire Trellis'], ['mesh', 'Mesh Fence'], ['pergola', 'Pergola'], ['pillar', 'Pillar'], ['wall', 'Wall'], ['pod', '0g Habitat Pod']] },
@@ -4780,6 +4869,21 @@
           { type: 'range', k: 'ontogenyAge', lbl: 'Ontogeny Age', min: 0.08, max: 1, step: 0.01, playBtn: true, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'yearsToMaturity', lbl: 'Years To Maturity', min: 1, max: 200, step: 1, fmt: v => v.toFixed(0) + ' yr' },
           { type: 'range', k: 'foliageSeasons', lbl: 'Foliage Seasons', min: 0.5, max: 12, step: 0.5, fmt: v => v.toFixed(1) + ' yr' }
+        ]
+      },
+      {
+        title: 'Tropisms: Response to Gravity & Light', items: [
+          { type: 'range', k: 'gravSenseHalfG', lbl: 'Gravity Sensing: Half Response At (0 = linear in g)', min: 0, max: 1, step: 0.005, fmt: v => v > 0 ? v.toFixed(3) + ' g' : 'linear' },
+          { type: 'range', k: 'gravTrop', lbl: 'Gravitropism at 1 g (-Up/+Down)', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+          { type: 'range', k: 'gravTropOnset', lbl: 'Gravitropism Onset (Elbow)', min: 0, max: 2, step: 0.02, fmt: v => v.toFixed(2) + ' m' },
+          { type: 'range', k: 'sag', lbl: 'Self-Weight Sag at 1 g', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
+          { type: 'range', k: 'leafDroopDeg', lbl: 'Leaf Droop at 1 g', min: 0, max: 120, step: 1, fmt: v => Math.round(v) + '°' },
+          { type: 'range', k: 'peduncleGrav', lbl: 'Peduncle Gravitropism at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+          { type: 'range', k: 'fruitGrav', lbl: 'Fruit Gravitropism at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+          { type: 'range', k: 'prostrate', lbl: 'Prostrate Conformance at 1 g', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+          { type: 'range', k: 'selfSupportLength', lbl: 'Self-Support Length (m beyond a support, 0 = any)', min: 0, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
+          { type: 'range', k: 'photo', lbl: 'Phototropism', min: -0.5, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
+          { type: 'range', k: 'auto', lbl: 'Autotropism', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) }
         ]
       },
       {
@@ -4815,7 +4919,7 @@
         ]
       },
       {
-        title: 'Stem Swelling, Roots & Tropisms', items: [
+        title: 'Stem Swelling, Roots & Climbing', items: [
           { type: 'select', k: 'crossSectionMode', lbl: 'Cross-Section', opts: [['circular', 'Circular'], ['ribbed', 'Ribbed / Fluted'], ['cladode_flat', 'Cladode Flat']] },
           { type: 'range', k: 'cladodeWidth', lbl: 'Cladode Width (x Radius)', min: 0.5, max: 8, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'cladodeThickness', lbl: 'Cladode Thickness (x Radius)', min: 0.1, max: 1.5, step: 0.01, fmt: v => v.toFixed(2) },
@@ -4840,17 +4944,10 @@
           { type: 'range', k: 'radiusSmoothing', lbl: 'Radius Smoothing at Junctions', min: 0, max: 4, step: 0.1, fmt: v => v.toFixed(1) },
           { type: 'range', k: 'stemModulusGPa', lbl: 'Stem Stiffness E (Wind Sway)', min: 0.2, max: 20, step: 0.1, fmt: v => v.toFixed(1) + ' GPa' },
           { type: 'range', k: 'windRefSpeed', lbl: 'Wind Speed at Wind 1', min: 1, max: 20, step: 0.5, fmt: v => v.toFixed(1) + ' m/s' },
-          { type: 'range', k: 'gravTropOnset', lbl: 'Gravitropism Onset (Elbow)', min: 0, max: 2, step: 0.02, fmt: v => v.toFixed(2) + ' m' },
-          { type: 'range', k: 'gravTrop', lbl: 'Gravitropism (-Up/+Down)', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-          { type: 'range', k: 'sag', lbl: 'Self-Weight Sag', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
-          { type: 'range', k: 'photo', lbl: 'Phototropism', min: -0.5, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
-          { type: 'range', k: 'auto', lbl: 'Autotropism', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'torsion', lbl: 'Axial Torsion (°/m)', min: -40, max: 40, step: 1, fmt: v => Math.round(v) + '°' },
           { type: 'select', k: 'climbingMode', lbl: 'Climbing Mechanism', opts: [['none', 'None'], ['twining', 'Twining'], ['adventitious_cling', 'Adventitious Cling'], ['tied', 'Tied (trained)']] },
-          { type: 'range', k: 'selfSupportLength', lbl: 'Self-Support Length (m beyond a support, 0 = any)', min: 0, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'circumnutationRadius', lbl: 'Circumnutation Sweep Radius (m, 0 = reach 1.8 m)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'thigmoWeight', lbl: 'Thigmotropism Weight', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
-          { type: 'range', k: 'prostrate', lbl: 'Prostrate Conformance', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) }
         ]
       },
       {
@@ -4933,7 +5030,6 @@
           { type: 'range', k: 'shortShootLeaves', lbl: 'Leaves per Short Shoot', min: 1, max: 40, step: 1, fmt: v => String(Math.round(v)) },
           { type: 'range', k: 'shortShootLengthFrac', lbl: 'Short Shoot Length (of Leaf)', min: 0.02, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'shortShootAngleDeg', lbl: 'Short Shoot Angle to Axis', min: 10, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
-          { type: 'range', k: 'leafDroopDeg', lbl: 'Leaf Droop', min: 0, max: 120, step: 1, fmt: v => Math.round(v) + '°' },
           { type: 'range', k: 'leafAngleJitterDeg', lbl: 'Leaf Angle Jitter', min: 0, max: 45, step: 1, fmt: v => Math.round(v) + '°' },
           { type: 'range', k: 'shortShootLeafAngleDeg', lbl: 'Spur Leaf Spread', min: 10, max: 110, step: 1, fmt: v => Math.round(v) + '°' },
           { type: 'range', k: 'leafSizeApical', lbl: 'Leaf Size at Axis Tip (x Base)', min: 0.1, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
@@ -4961,7 +5057,6 @@
           { type: 'colors', lbl: 'Petal & Abaxial Colors', k0: 'petalColor', k1: 'abaxialColor' },
           { type: 'select', k: 'terminalOrgan', lbl: 'Terminal Organ', opts: [['none', 'None'], ['bract_bud', 'Bract Bud'], ['vegetative_crown', 'Vegetative Crown']] },
           { type: 'range', k: 'phenology', lbl: 'Phenology (Bud→Fruit)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
-          { type: 'range', k: 'peduncleGrav', lbl: 'Peduncle Gravitropism', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'whorlTiers', lbl: 'Whorl / Cluster Tiers', min: 1, max: 8, step: 1, fmt: v => Math.round(v) },
           { type: 'range', k: 'unitsPerTier', lbl: 'Units Per Tier', min: 1, max: 12, step: 1, fmt: v => Math.round(v) },
           { type: 'range', k: 'phenologySpread', lbl: 'Flowering Asynchrony (Phenology Spread)', min: 0, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) },
@@ -4984,7 +5079,6 @@
           { type: 'range', k: 'fruitRibDepth', lbl: 'Fruit Rib Depth', min: 0, max: 0.45, step: 0.02, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'fruitFlatness', lbl: 'Fruit Flatness', min: 0, max: 0.8, step: 0.02, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'fruitLoment', lbl: 'Seed Locule Bulge', min: 0, max: 0.35, step: 0.02, fmt: v => v.toFixed(2) },
-          { type: 'range', k: 'fruitGrav', lbl: 'Fruit Gravitropism', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'fruitCurve', lbl: 'Fruit Curvature', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'colors', lbl: 'Ripening Colors', k0: 'fruitImmatureColor', k1: 'fruitMatureColor' },
           { type: 'select', k: 'subterranean', lbl: 'Subterranean Organ', opts: [['none', 'None'], ['taproot', 'Taproot']] }
@@ -5019,6 +5113,63 @@
       }
     ];
 
+    // When a control applies to the plant (APPLIES[key]: [test, why not]); one that doesn't
+    // is greyed out and disabled, its reason on hover. anyOrder(s, key, f): some order's
+    // value (the preset's, or a perOrder override from some order on) passes f.
+    const anyOrder = (s, key, f) => f(s[key]) || (s.perOrder || []).some(o => o && o[key] !== undefined && f(o[key]));
+    const lcIs = (...v) => (s) => anyOrder(s, 'leafComplexity', x => v.includes(x));
+    const pos = (key, t = 0) => (s) => anyOrder(s, key, x => x > t);
+    const isSet = (key, ...v) => (s) => v.includes(s[key]);
+    const both = (a, b) => (s) => a(s) && b(s);
+    const flowers = (s) => s.inflorescenceType !== 'none' && s.phenology > 0.08;
+    const blades = lcIs('simple', 'pinnate', 'palmate');
+    const APPLIES = {};
+    const rule = (keys, test, why) => { for (const k of keys.split(' ')) APPLIES[k] = [test, why]; };
+    rule('buoyancy fluidCurrent', (s) => s.waterLevel > 0.02, 'No water (Water Surface Y is 0)');
+    rule('supportHeight supportOffset supportSpan supportWireSpacing supportWireStart supportRadius', (s) => s.supportMode !== 'none', 'No support');
+    rule('supportWireSpacing', isSet('supportMode', 'trellis', 'mesh', 'pergola'), 'Only for a trellis, mesh fence or pergola');
+    rule('supportWireStart', isSet('supportMode', 'trellis', 'mesh'), 'Only for a trellis or mesh fence');
+    rule('forkCount forkContinuesAxis', (s) => anyOrder(s, 'habit', x => x !== 'monopodial'), 'Monopodial axes do not fork');
+    rule('distichousPlane', (s) => anyOrder(s, 'phyllo', x => x === 'distichous'), 'Only for distichous phyllotaxis');
+    rule('whorlCount', (s) => anyOrder(s, 'phyllo', x => x === 'whorled'), 'Only for whorled phyllotaxis');
+    rule('cladodeWidth cladodeThickness cladodeProfile', (s) => anyOrder(s, 'crossSectionMode', x => x === 'cladode_flat'), 'Only for flat (cladode) stems');
+    rule('ribCount ribDepth', (s) => anyOrder(s, 'crossSectionMode', x => x === 'ribbed'), 'Only for ribbed stems');
+    rule('caudexPeak', pos('caudexSwelling', 0.01), 'No caudex swelling');
+    rule('buttressReach', pos('buttressCount'), 'No buttresses');
+    rule('aerialRootSpread', pos('aerialRootDensity', 0.02), 'No aerial roots');
+    rule('needlesPerM needleAngleDeg fascicleSize needleSegmentLength', lcIs('needle'), 'Only for needle foliage');
+    rule('pinnaePairs', lcIs('pinnate', 'palmate'), 'Only for compound (pinnate or palmate) leaves');
+    rule('compoundOrder pinnaTerminal pinnaLengthFrac pinnaAngleDeg pinnaApexSweepDeg pinnaDroopDeg rachisRadiusFrac subPinnaePairs', lcIs('pinnate'), 'Only for pinnate leaves');
+    rule('palmateSpreadDeg', lcIs('palmate'), 'Only for palmate leaves');
+    rule('spineCount spineSpreadDeg centralSpineCount centralSpineSpreadDeg centralSpineLength spineLengthJitter spineWidth areoleSize', lcIs('spine_cluster'), 'Only for spine clusters');
+    rule('laminaAspect laminaPeak laminaThickness laminaClosure petioleRatio petioleThickness petioleInsertion marginSerration laminaHoles marginLobes'
+      + ' bladeArch bladeVFold laminaCamber marginRuffle laminaApexShape laminaBaseShape laminaTears laminaBendDeg', blades, 'No leaf blades (needles or spines)');
+    rule('laminaHolePosition laminaHoleSize', both(blades, pos('laminaHoles')), 'No leaf holes');
+    rule('marginLobeDepth', both(blades, pos('marginLobes')), 'No margin lobes');
+    rule('marginRuffleCycles', both(blades, pos('marginRuffle')), 'No margin ruffle');
+    rule('marginTeeth', both(blades, pos('marginSerration', 0.01)), 'No serration');
+    rule('laminaTearDepth laminaTearDroop laminaTearGap', both(blades, pos('laminaTears')), 'No leaf tears');
+    rule('tendrilLength tendrilCoils', pos('tendrilProb'), 'No tendrils');
+    rule('pitcherHood pitcherWing pitcherLip pitcherMouthSlope', both(blades, pos('laminaClosure', 0.12)), 'Only for closed (pitcher) leaves');
+    rule('headElongation headWrapDeg headPeel headBlanch', pos('headLeaves'), 'No head (Head Leaves is 0)');
+    rule('complementSpreadDeg', pos('branchComplement'), 'No branch complement');
+    rule('shortShootLeaves shortShootLengthFrac shortShootAngleDeg shortShootLeafAngleDeg', pos('shortShootFraction'), 'No short shoots');
+    rule('inflHeightBias inflHeightMin floralSymmetry corollaTubeWidth labellumScale petalCount petalLength corollaWhorls petalApexShape petalCurl corollaFusion spatheWrap'
+      + ' terminalOrgan peduncleGrav whorlTiers unitsPerTier phenologySpread flowersPerApex apexFlowerTiltDeg apexFlowerAngleDeg apexFlowerProb rayCount capitulumRadius rayLengthRatio'
+      + ' subunitCount fruitAggregation fruitScale fruitElongation fruitPeak fruitTaper fruitBluntness fruitPolarIndent fruitRibCount fruitRibDepth fruitFlatness fruitLoment fruitGrav fruitCurve',
+      flowers, 'No flowers (Inflorescence None, or Phenology under 0.08)');
+    rule('rayCount capitulumRadius rayLengthRatio', both(flowers, isSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
+    rule('flowersPerApex apexFlowerProb', both(flowers, isSet('inflPos', 'terminal')), 'Only for terminal flowers');
+    rule('apexFlowerTiltDeg', both(flowers, (s) => s.inflPos === 'terminal' && Math.round(s.flowersPerApex) <= 1), 'Only for one terminal flower per apex');
+    rule('apexFlowerAngleDeg', both(flowers, (s) => s.inflPos === 'terminal' && Math.round(s.flowersPerApex) > 1), 'Only for several flowers per apex');
+    rule('labellumScale', both(flowers, isSet('floralSymmetry', 'zygomorphic')), 'Only for zygomorphic flowers');
+    rule('fruitRibDepth', both(flowers, pos('fruitRibCount')), 'No fruit ribs');
+    const grav = (s) => s.gravity > 0;
+    rule('gravTrop gravTropOnset sag leafDroopDeg', grav, 'No gravity (0 g): phototropism and autotropism steer growth');
+    rule('gravSenseHalfG', grav, 'No gravity (0 g)');
+    rule('peduncleGrav fruitGrav', both(flowers, grav), 'No gravity (0 g), or no flowers');
+    const uiApplies = [];
+    function refreshApplies() { uiApplies.forEach(fn => fn()); }
     const uiBindings = [];
     function buildDrawer() {
       const body = document.getElementById('drawer-body');
@@ -5040,7 +5191,8 @@
       }));
 
       const seedIn = pSec.querySelector('#i-seed'), seedVal = pSec.querySelector('#v-seed');
-      seedIn.addEventListener('input', () => { state.seed = +seedIn.value; seedVal.textContent = state.seed; regenerate(); });
+      seedIn.addEventListener('input', () => { state.seed = +seedIn.value; seedVal.textContent = state.seed; regenerateLive(); });
+      seedIn.addEventListener('change', regenerateIfPending);
       pSec.querySelector('#reseed').addEventListener('click', () => { state.seed = Math.floor(Math.random() * 99998) + 1; syncUI(); regenerate(); });
       uiBindings.push(() => { seedIn.value = state.seed; seedVal.textContent = state.seed; });
 
@@ -5068,8 +5220,9 @@
             inp.addEventListener('input', () => {
               state[it.k] = +inp.value; val.textContent = it.fmt(state[it.k]);
               if (it.k === 'gravity') updateGravBadge();
-              if (it.regen !== false) regenerate();
+              if (it.regen !== false) regenerateLive();
             });
+            inp.addEventListener('change', regenerateIfPending);
             if (it.playBtn) {
               const pb = row.querySelector('#play-age');
               pb.addEventListener('click', () => {
@@ -5087,8 +5240,9 @@
           } else if (it.type === 'colors') {
             row.innerHTML = `<div class="ctrl-head"><span>${it.lbl}</span><div class="row"><input type="color" class="c0" /><input type="color" class="c1" /></div></div>`;
             const c0 = row.querySelector('.c0'), c1 = row.querySelector('.c1');
-            c0.addEventListener('input', () => { state[it.k0] = c0.value; regenerate(); });
-            c1.addEventListener('input', () => { state[it.k1] = c1.value; regenerate(); });
+            c0.addEventListener('input', () => { state[it.k0] = c0.value; regenerateLive(); });
+            c1.addEventListener('input', () => { state[it.k1] = c1.value; regenerateLive(); });
+            c0.addEventListener('change', regenerateIfPending); c1.addEventListener('change', regenerateIfPending);
             uiBindings.push(() => { c0.value = state[it.k0]; c1.value = state[it.k1]; });
           } else if (it.type === 'check') {
             row.innerHTML = `<label class="check-row"><span>${it.lbl}</span><input type="checkbox" /></label>`;
@@ -5122,6 +5276,12 @@
               ta.value = JSON.stringify(it.k ? state[it.k] : presetDiff(), null, it.k ? 0 : 1);
             });
           }
+          const ap = APPLIES[it.k];
+          if (ap) uiApplies.push(() => {
+            const why = ap[0](state) ? '' : ap[1];
+            row.classList.toggle('na', !!why); row.title = why;
+            row.querySelectorAll('input, select').forEach(x => { x.disabled = !!why; });
+          });
           el.appendChild(row);
         }
         body.appendChild(el);
@@ -5144,7 +5304,7 @@
       }
       return out;
     }
-    function syncUI() { uiBindings.forEach(fn => fn()); updateGravBadge(); }
+    function syncUI() { uiBindings.forEach(fn => fn()); updateGravBadge(); refreshApplies(); }
 
     function showToast(msg) {
       const t = document.getElementById('toast');
@@ -5220,8 +5380,10 @@
         regenerate();
 
         let lastT = performance.now(), ageAcc = 0;
+        let drawnShown = -1;
         const loop = (now) => {
           const dt = Math.min(0.05, (now - lastT) * 0.001); lastT = now;
+          let drawnTris = 0;
           if (ontogenyPlaying) {
             state.ontogenyAge += dt * 0.24;
             if (state.ontogenyAge >= 1.0) {
@@ -5263,21 +5425,25 @@
                 if (!m) continue;
                 gl.bindVertexArray(m.vao);
                 gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
+                drawnTris += m.count / 3;
               }
             } else {
               const pxPerRad = canvas.height / (2 * Math.tan(deg2rad(46) / 2));
+              let budget = 40000;
               for (const im of instMeshes) {
                 if (!im) continue;
-                if (im.needle) bucketNeedleLods(im, eye, pxPerRad);
-                for (const m of im.needle ? im.lods : [im]) {
+                if (im.lod) budget -= bucketLods(im, eye, pxPerRad, 0.12 * cam.dist, budget);
+                for (const m of im.lod ? im.lods : [im]) {
                   if (!m || !m.instances) continue;
                   gl.bindVertexArray(m.vao);
                   gl.drawElementsInstanced(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0, m.instances);
+                  drawnTris += (m.count / 3) * m.instances;
                 }
               }
             }
           }
           gl.bindVertexArray(null);
+          if (drawnTris !== drawnShown) { drawnShown = drawnTris; document.getElementById('st-drawn').textContent = Math.round(drawnTris).toLocaleString(); }
           requestAnimationFrame(loop);
         };
         requestAnimationFrame(loop);
