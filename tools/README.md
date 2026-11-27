@@ -1,0 +1,46 @@
+# Prototype measuring tools
+
+Node scripts that run the prototype's generator (`../index.html`)
+headless, to review presets by numbers and pictures and to check that a change leaves the
+presets as they were. Heavy: run them as `ulimit -v 24000000; timeout ... node --max-old-space-size=14000 ...`,
+one preset per process where they loop.
+
+Inputs: **html** is the prototype page itself; **gen.js** is its generator, made with
+`node extract.js page.html gen.js`, and **gen_br.js** the same with `--branches` (exposes the
+skeleton).
+
+## Checks (run after every generator change)
+
+| Script | Input | Checks |
+|---|---|---|
+| `compare_hashes.sh old.html new.html workdir` | html | every preset's meshes hash the same under both (old preset values): new parameters off by default change nothing |
+| `AGE=0.5 node run_age.js gen.js` | gen.js | every preset builds at that age: no NaN, no degenerate triangles |
+| `node run_0g.js gen.js` | gen.js | the same at 0 g |
+| `node ground.js page.html` | html | the lowest point of each mesh (nothing below the ground but a tilted mount) |
+| `node thin.js page.html a,b,c` | html | no stem segment gets thinner as the plant ages |
+| `node applies_check.js page.html preset` | html | every control greyed out as not applying leaves the plant byte-identical when changed |
+| `node pagerun.js page.html oak spruce:3` | html | the page's renderer runs (stand-in WebGL): no page errors; triangles drawn per view |
+
+## Pictures
+
+| Script | Shows |
+|---|---|
+| `render.js page.html preset out.png [json] [yaw] [pitch]` | one view (software rasteriser), overrides as JSON; `LOD=auto` (or a level) draws leaves at their level of detail |
+| `closeups.js page.html preset out.png` | 3x2 sheet: side, high, base, densest fruit, a crown leaf, age 0.5 |
+| `montage.js out.png cols scale a.png b.png ...` | images side by side; scale is an integer; `CROPW=900` keeps the left 900 px of each |
+
+## Measurements
+
+| Script | Input | Measures |
+|---|---|---|
+| `table.js gen.js preset` | gen.js | bounding boxes, fruit and flower sizes and heights |
+| `crown.js gen.js preset [json] [perOrder patch]` | gen.js | leaf crown width (5-95%) over height |
+| `bands.js page.html preset age` | html | share of leaves in five height bands, crown radius per band |
+| `lc.js page.html preset json...` | html | leaf and axis counts per override set |
+| `tris.js page.html preset` | html | triangles per mesh, leaf instances expanded |
+| `posture.js page.html preset` | html | per leaf: petiole elevation, mid-blade heading, blade face tilt |
+| `windchk.js page.html preset` | html | sway and phase near the ground and at the top, per mesh |
+| `skel.js gen_br.js preset order` | gen_br.js | per axis of an order: base and tip height, length, reach, direction |
+| `stake2.js gen_br.js json` | gen_br.js | the tomato's stems against its stake |
+| `parts.js gen.js preset [mesh] [minSize]` | gen.js | connected parts of a mesh |
+| `hashrun.js gen.js presets.json [name]`, `presets_dump.js gen.js` | gen.js | used by `compare_hashes.sh` |
