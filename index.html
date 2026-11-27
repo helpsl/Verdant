@@ -455,7 +455,7 @@
     // 3. GENERALIZED SCIENTIFIC DEFAULTS & DATA-ONLY PRESETS
     // =========================================================================
     const DEFAULTS = {
-      seed: 40921, gravity: 9.81, gravSenseHalfG: 0, lightAz: 45, lightEl: 62, wind: 0.25,
+      seed: 40921, gravity: 9.81, gravSenseHalfG: 0, gravimorphism: 0, gravimorphFloorG: 0.25, lightAz: 45, lightEl: 62, wind: 0.25,
       juvenileFoliageFraction: 0.15, supportMode: 'none', supportHeight: 2.0, supportOffset: 0.12, supportSpan: 2.0, supportWireSpacing: 0.3, supportWireStart: 0.6,
       supportRadius: 0.025, supportColor: '#8a7356', ontogenyAge: 1.0, yearsToMaturity: 1, foliageSeasons: 3,
       waterLevel: 0.0, buoyancy: 0.0, fluidCurrent: 0.0, substrateTilt: 0,
@@ -1068,6 +1068,19 @@
       // Mechanical effects (sag, droop, buoyancy, lying on the ground) stay linear (s_g).
       const gK = Math.max(0, cfg.gravSenseHalfG || 0);
       const s_gSense = gK > 0 ? s_g * (1 + gK) / (s_g + gK) : s_g;
+      // Gravimorphism: the build answers to the gravity the plant grew in. Plants grown in
+      // microgravity elongate more and form less rigid, less lignified walls; in hypergravity
+      // they elongate less, expand sideways and stiffen, about in proportion to the logarithm
+      // of g (Hoson, Soga et al.), i.e. each factor is a power of g. gravimorphism scales the
+      // typical measured response (1); below gravimorphFloorG (g) the build is as in
+      // microgravity (lunar gravity acts much like microgravity, Mars' milder: the floor lies
+      // between). Exponents: elongation -0.12 (300 g halves it), radius +0.03 (the lateral
+      // expansion that keeps the mass), stiffness +0.2 (an estimate: rigidity and lignin rise
+      // with g, by how much is not well measured). Sag follows as a beam's: g / (r^2 E).
+      const gmK = Math.max(0, cfg.gravimorphism || 0);
+      const gmS = Math.max(s_g, clamp(cfg.gravimorphFloorG ?? 0.25, 0.01, 1));
+      const gmLen = gmK > 0 ? Math.pow(gmS, -0.12 * gmK) : 1, gmR = gmK > 0 ? Math.pow(gmS, 0.03 * gmK) : 1;
+      const gmE = gmK > 0 ? Math.pow(gmS, 0.2 * gmK) : 1, gmSag = 1 / (gmR * gmR * gmE);
       const SUP = buildSupport(cfg);
       // Flat stem segments (crossSectionMode 'cladode_flat'): the cross-section is an
       // ellipse cladodeWidth x cladodeThickness of the radius; cladodeProfile 0..1 swells
@@ -1304,7 +1317,7 @@
         // length holds. Auto (null or 0): 0.18 m on the trunk and 0.22 m above it, at
         // least minNodesPerAxis nodes (small plants have short internodes), and a long
         // axis keeps about 16 tiers (length / 16) as the presets were tuned with.
-        const internode = c.internodeLength > 0 ? Math.max(0.005, c.internodeLength)
+        const internode = c.internodeLength > 0 ? Math.max(0.005, c.internodeLength * gmLen)
           : Math.max(0.01, length / 16, Math.min(order === 0 ? 0.18 : 0.22, length / Math.max(1, c.minNodesPerAxis)));
         const stepsPerNode = Math.max(1, Math.round(internode * c.segsPerM));
         const ds = internode / stepsPerNode;
@@ -1376,7 +1389,7 @@
             let gPerp = V3.perp(gravDir, d);
             if (c.gravTrop > 0 && V3.len(gPerp) < 0.2 && V3.dot(d, gravDir) < 0) gPerp = V3.addS(gPerp, n, 0.2);
             const fGrav = V3.scale(gPerp, s_gSense * c.gravTrop * 0.85 * ds * onsetT * onsetT * (3 - 2 * onsetT));
-            const fSag = V3.scale(V3.perp(gravDir, d), s_g * c.sag * flex * (0.25 + u * 0.95) * ds);
+            const fSag = V3.scale(V3.perp(gravDir, d), s_g * gmSag * c.sag * flex * (0.25 + u * 0.95) * ds);
             // 2. Phototropism (dominant directional cue at 0g)
             const fPhoto = V3.scale(V3.perp(lightDir, d), c.photo * photoZeroBoost * 0.85 * ds);
             // 3. Autotropism (self-straightening prevents 0g spaghetti)
@@ -1638,7 +1651,7 @@
         return br;
       }
 
-      const effH = cfg.trunkHeight;                            // mature: age cuts it back
+      const effH = cfg.trunkHeight * gmLen;                    // mature: age cuts it back
       const effR = cfg.trunkRadius * Math.pow(age, 0.72);      // tip radii by age (pipe pass)
       const R0 = cfg.trunkRadius;
       const effLeafSz = cfg.leafSize * mix(0.38, 1.0, age);
@@ -2240,6 +2253,7 @@
           nd.radius = Math.sqrt(r0 * r0 + (nd.rMat * nd.rMat - r0 * r0) * f);
           // a water-storing trunk (caudexSwelling) fills out with the years, not with the leaves it feeds
           if (br.order === 0 && cfg.caudexSwelling > 0.01) nd.radius = mix(nd.radius, r0 + (nd.rMat - r0) * fTime, clamp(cfg.caudexSwelling, 0, 1));
+          nd.radius *= gmR;
           nd.ao = clamp(lightAt(nd.pos), 0.15, 1.0);
         }
       }
@@ -2289,7 +2303,7 @@
         }
         const slope = new Map();
         for (const br of branches) {
-          const c = OC(SO(br)), E = Math.max(1e6, c.stemModulusGPa * 1e9), M = mech.get(br).M;
+          const c = OC(SO(br)), E = Math.max(1e6, c.stemModulusGPa * 1e9 * gmE), M = mech.get(br).M;
           let disp = 0, th = 0;
           if (br.parentBr) { disp = br.parentBr.nodes[br.parentIdx].sway || 0; th = slope.get(br.parentBr)[br.parentIdx]; }
           const thA = new Float64Array(br.nodes.length);
@@ -4874,6 +4888,8 @@
       {
         title: 'Tropisms: Response to Gravity & Light', items: [
           { type: 'range', k: 'gravSenseHalfG', lbl: 'Gravity Sensing: Half Response At (0 = linear in g)', min: 0, max: 1, step: 0.005, fmt: v => v > 0 ? v.toFixed(3) + ' g' : 'linear' },
+          { type: 'range', k: 'gravimorphism', lbl: 'Gravimorphism: Build Adapts to Gravity (1 = typical measured)', min: 0, max: 4, step: 0.05, fmt: v => v > 0 ? v.toFixed(2) : 'off' },
+          { type: 'range', k: 'gravimorphFloorG', lbl: 'Gravimorphism: Built as in 0 g Below', min: 0.01, max: 1, step: 0.01, fmt: v => v.toFixed(2) + ' g' },
           { type: 'range', k: 'gravTrop', lbl: 'Gravitropism at 1 g (-Up/+Down)', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'gravTropOnset', lbl: 'Gravitropism Onset (Elbow)', min: 0, max: 2, step: 0.02, fmt: v => v.toFixed(2) + ' m' },
           { type: 'range', k: 'sag', lbl: 'Self-Weight Sag at 1 g', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
@@ -5167,6 +5183,7 @@
     const grav = (s) => s.gravity > 0;
     rule('gravTrop gravTropOnset sag leafDroopDeg', grav, 'No gravity (0 g): phototropism and autotropism steer growth');
     rule('gravSenseHalfG', grav, 'No gravity (0 g)');
+    rule('gravimorphFloorG', pos('gravimorphism'), 'Gravimorphism is off');
     rule('peduncleGrav fruitGrav', both(flowers, grav), 'No gravity (0 g), or no flowers');
     const uiApplies = [];
     function refreshApplies() { uiApplies.forEach(fn => fn()); }
