@@ -2,13 +2,20 @@
 // Software z-buffer render of wood+leaves+repro with vertex colours and a sun term; PNG via zlib.
 const fs=require('fs'), zlib=require('zlib');
 const [file,preset,out,ovr,yawS,pitchS]=process.argv.slice(2);
-const html=fs.readFileSync(file,'utf8');const js=html.split('<script>')[1].split('</script>')[0].split('// 5. PURE WEBGL2 RENDERER')[0];
+const html=fs.readFileSync(file,'utf8');
+// the generator: its own script blocks (since the worker split), else the old page script
+const blk=(id)=>html.includes('<script id="'+id+'">')?html.split('<script id="'+id+'">')[1].split('</script>')[0]:'';
+const js=html.includes('<script id="verdant-core">')?['verdant-core','verdant-params','verdant-presets'].map(blk).join('\n;\n'):html.split('<script>')[1].split('</script>')[0].split('// 5. PURE WEBGL2 RENDERER')[0];
 // LOD=n draws every leaf template at level n; LOD=auto picks each leaf's level by its size
 // in this view, as the page does (BLADE_LOD_PX)
-const M=new Function('performance',js+'; return {generatePlant, expand: typeof expandLeafInstances==="function" ? expandLeafInstances : null, DEFAULTS, PRESETS, PXR: typeof BLADE_LOD_PX==="number" ? BLADE_LOD_PX : 4};')({now:()=>0});
+const M=new Function('performance',js+'; return {generatePlant, expand: typeof expandLeafInstances==="function" ? expandLeafInstances : null, DEFAULTS, PRESETS, repro: typeof expandReproInstances==="function" ? {expandReproInstances, flattenSeason, concatMesh} : null, PXR: typeof BLADE_LOD_PX==="number" ? BLADE_LOD_PX : 4};')({now:()=>0});
 const cfg={...M.DEFAULTS,...M.PRESETS[preset],...(ovr?JSON.parse(ovr):{})};
 const r=M.generatePlant(cfg); const sets0=r.leafSets, leaves0=r.leaves;
-if(M.expand) r.leaves=M.expand(r);
+// as at the plant's season (the kept mesh): leaves' colours then and fallen ones left out,
+// flowers and fruit made as instances baked in, growing stalks at their size
+const atS=r.season!=null;
+if(M.expand) r.leaves=atS?M.expand(r,r.season):M.expand(r);
+if(atS&&M.repro){r.repro=M.repro.flattenSeason(r.repro,r.season,r.seasonKeys);if(r.reproSets&&r.reproSets.length)r.repro=M.repro.concatMesh(r.repro,M.repro.expandReproInstances(r,r.season));}
 const W=900,H=900, img=new Float32Array(W*H*3), zb=new Float32Array(W*H).fill(1e9);
 for(let i=0;i<W*H;i++){const t=Math.floor(i/W)/H; img[i*3]=0.55+0.3*t;img[i*3+1]=0.65+0.25*t;img[i*3+2]=0.8+0.1*t;}
 const yaw=(+yawS||35)*Math.PI/180, pit=(+pitchS||12)*Math.PI/180;
@@ -20,7 +27,7 @@ if(process.env.LOD&&M.expand){const ext0=Math.max(mx[0]-mn[0],mx[1]-mn[1],mx[2]-
   for(let j=0;j<st.n;j++){const o=j*22;let L;if(process.env.LOD==='auto'){const px=Math.hypot(st.inst[o+9],st.inst[o+10],st.inst[o+11])/ext0*W/2;L=st.lods.length-1;while(L>0&&st.lodRows[L]*M.PXR<px)L--;}else L=Math.min(+process.env.LOD,st.lods.length-1);
    parts[L].inst.push(...st.inst.slice(o,o+22));parts[L].n++;}
   for(const q of parts){sets.push(q);drawn+=q.tmpl.idx.length/3*q.n;}}
- r.leaves=M.expand({leaves:leaves0,leafSets:sets});meshes[1]=r.leaves;console.log('leaf triangles drawn',drawn);}
+ r.leaves=atS?M.expand({leaves:leaves0,leafSets:sets,seasonKeys:r.seasonKeys},r.season):M.expand({leaves:leaves0,leafSets:sets});meshes[1]=r.leaves;console.log('leaf triangles drawn',drawn);}
 const ctr=[(mn[0]+mx[0])/2,(mn[1]+mx[1])/2,(mn[2]+mx[2])/2], ext=Math.max(mx[0]-mn[0],mx[1]-mn[1],mx[2]-mn[2])*0.6+0.05;
 const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pit),sp=-Math.sin(pit);
 const view=(p)=>{let x=p[0]-ctr[0],y=p[1]-ctr[1],z=p[2]-ctr[2];const x1=cy*x-sy*z,z1=sy*x+cy*z;const y2=cp*y-sp*z1,z2=sp*y+cp*z1;return [W/2+x1/ext*W/2, H/2-y2/ext*H/2, z2];};

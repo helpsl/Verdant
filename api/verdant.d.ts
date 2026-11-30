@@ -154,7 +154,9 @@ export interface InstanceSet {
    * A fruit's t3 is 1e9 when nothing decides that it falls. The instance's index is
    * stable: a game can hide one fruit and spawn it as its own object (its template's
    * mesh and collider at the instance's placement, size and ripeness). A cycle that
-   * runs past the year's end is in the set twice (this year's and last year's).
+   * runs past the year's end is also in the set as last year's (times less one), one
+   * that starts before it as next year's (times plus one); a part no season in 0 .. 1
+   * shows is left out.
    */
   timeline?: Float32Array;
 }

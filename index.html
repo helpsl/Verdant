@@ -3503,8 +3503,10 @@ function growPlant(cfg, hooks, clusterCtx) {
     if (!st.tmpl.count) return;
     const a = siteAnchor;
     const sw = a ? [Math.min(1, a.w[0] + a.k * V3.len(V3.sub(pos, a.p))), sock.wind[1], a.w[2]] : sock.wind;
+    const t = shifted(tl);
+    if (t[3] <= 0 || t[0] >= 1) return;   // (no season shows it: a cycle's part before or after the year)
     st.inst.push(pos[0], pos[1], pos[2], ...X, ...Y, ...Z, ...bend, 1, sock.order, sock.ao, ...sw);
-    st.timeline.push(...shifted(tl));
+    st.timeline.push(...t);
     st.n++;
   }
   // a petal-like part's frame: Z along dir, X along side, Y = Z x X (emitPetal's), scaled
@@ -4275,6 +4277,8 @@ function growPlant(cfg, hooks, clusterCtx) {
         // stalks growing from the site
         for (const cyc of cycles) {
           siteShift = dph / stK + cyc; siteAnchor = repro.anchor;
+          const st = shifted(TL.stalk);
+          if (st[3] <= 0 || st[0] >= 1) continue;   // (the whole cycle outside the year)
           repro.tlNow = shifted(TL.stalk); repro.orgNow = site.pos;
           buildScaffold(site, 1, 1, 0);
           repro.tlNow = null; repro.orgNow = null;
@@ -4479,8 +4483,31 @@ function flattenSeason(m, s, keys) {
     o.idx = [];
     for (let i = 0; i < m.idx.length; i += 3) if (here(m.idx[i]) && here(m.idx[i + 1]) && here(m.idx[i + 2])) o.idx.push(m.idx[i], m.idx[i + 1], m.idx[i + 2]);
     o.tl = null;
+    compactMesh(o);
   }
   return o;
+}
+// Drops the vertices no triangle uses (fallen leaves, parts not grown yet), in order
+function compactMesh(o) {
+  const used = new Uint8Array(o.count);
+  for (const i of o.idx) used[i] = 1;
+  let n = 0;
+  const map = new Int32Array(o.count);
+  for (let v = 0; v < o.count; v++) map[v] = used[v] ? n++ : -1;
+  if (n === o.count) return;
+  const keep = (a, k) => {
+    if (!a) return a;
+    const out = new Array(n * k);
+    for (let v = 0; v < o.count; v++) if (map[v] >= 0) for (let i = 0; i < k; i++) out[map[v] * k + i] = a[v * k + i];
+    return out;
+  };
+  o.pos = keep(o.pos, 3); o.norm = keep(o.norm, 3); o.uv = keep(o.uv, 2); o.col = keep(o.col, 3);
+  o.wind = keep(o.wind, 3); o.order = keep(o.order, 1); o.ao = keep(o.ao, 1);
+  if (o.colK) o.colK = o.colK.map(a => keep(a, 3));
+  if (o.tl) o.tl = keep(o.tl, 4);
+  if (o.org) o.org = keep(o.org, 3);
+  for (let i = 0; i < o.idx.length; i++) o.idx[i] = map[o.idx[i]];
+  o.count = n;
 }
 
 // The pool: `count` of the reference tree's clusters, spread over their descriptions
@@ -4641,7 +4668,7 @@ function concatMesh(a, b) {
 // names aren't all properties of the global object (const isn't)
 // The generator's output version: bump it by hand whenever the same parameters give a
 // different plant (it enters every plant key, as kBuildVersion does the C++ engine's)
-const BUILD_VERSION = 1;
+const BUILD_VERSION = 2;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
 globalThis.VerdantCore = { generatePlant, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
