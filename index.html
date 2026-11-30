@@ -3474,9 +3474,11 @@ function growPlant(cfg, hooks, clusterCtx) {
   // the fruit's size in its template (as emitPericarp's): length and rings
   const fruitR0 = Math.max(0.006, cfg.fruitScale), fruitLen = Math.max(0.012, fruitR0 * 2 * cfg.fruitElongation);
   const fruitRings = (Math.round(cfg.fruitRibCount) >= 8 || cfg.fruitPolarIndent > 0.15) ? 10 : (fruitR0 < 0.02 && cfg.fruitElongation < 1.8 ? 6 : 8);
-  // where the fruit's tip ends, from its base, by the sweep's own steps (gravity, its curve)
-  const fruitChord = (d0, n0, grav, rings) => {
+  // the fruit's centreline, from its base, by the sweep's own steps (gravity, its curve):
+  // the ring centres, one step apart
+  const fruitLine = (d0, n0, grav, rings) => {
     let d = [...d0], n = [...n0], p = [0, 0, 0];
+    const pts = [[0, 0, 0]];
     for (let i = 0; i < rings; i++) {
       const fStep = V3.add(V3.scale(V3.perp(gravDir, d), grav ? s_gSense * cfg.fruitGrav * 2.15 / rings : 0), V3.scale(n, cfg.fruitCurve * 1.15 / rings));
       const fm = V3.len(fStep);
@@ -3486,8 +3488,9 @@ function growPlant(cfg, hooks, clusterCtx) {
         n = transport(d, n, nextD); d = nextD;
       }
       p = V3.add(p, d);
+      pts.push([...p]);
     }
-    return V3.norm(p);
+    return pts;
   };
   // One instance of the named template (built by `build` the first time) at pos, its X,
   // Y, Z axes (scaled) and bend; swaying as the welded part would, from the site's anchor
@@ -3547,12 +3550,37 @@ function growPlant(cfg, hooks, clusterCtx) {
       return;
     }
     const nw = initNormal(pd), [X, Y] = frameOf(pd, nw);
-    // an arc whose chord turns as the sweep's does: twice the chord's turn (an arc's
-    // chord is at half its angle)
-    const dFull = fruitChord(pd, nw, true, fruitRings), dOwn = fruitChord(pd, nw, false, fruitRings);
+    // the bend: the arc that best carries the fruit's own centreline onto the one with
+    // gravity (least squares over the ring centres). It starts from the arc whose chord
+    // turns as the sweep's does (twice the chord's turn: an arc's chord is at half its
+    // angle) and is refined by a pattern search over its direction and curvature.
+    const step = fruitLen / fruitRings, tc = (p) => [V3.dot(p, X) * step, V3.dot(p, Y) * step, V3.dot(p, pd) * step];
+    const full = fruitLine(pd, nw, true, fruitRings).map(tc), own = fruitLine(pd, nw, false, fruitRings).map(tc);
+    const dFull = V3.norm(full[fruitRings]), dOwn = V3.norm(own[fruitRings]);
     const ang = 2 * Math.acos(clamp(V3.dot(dFull, dOwn), -1, 1));
-    const dv = V3.sub(dFull, dOwn), bx = V3.dot(dv, X), byy = V3.dot(dv, Y), bl = Math.hypot(bx, byy);
-    const bend = ang > 1e-5 && bl > 1e-9 ? [bx / bl, byy / bl, ang / fruitLen, 0] : NO_BEND;
+    const dv = V3.sub(dFull, dOwn), bl = Math.hypot(dv[0], dv[1]);
+    let bend = NO_BEND;
+    if (ang > 1e-5 && bl > 1e-9) {
+      const err = (phi, th) => {
+        const bx = Math.cos(phi), by = Math.sin(phi);
+        let e = 0;
+        for (let i = 1; i <= fruitRings; i++) {
+          const q = bendLeafVertex(own[i][0], own[i][1], own[i][2], 0, 0, 1, bx, by, th);
+          e += (q[0] - full[i][0]) ** 2 + (q[1] - full[i][1]) ** 2 + (q[2] - full[i][2]) ** 2;
+        }
+        return e;
+      };
+      let phi = Math.atan2(dv[1], dv[0]), th = ang / fruitLen, best = err(phi, th), dPhi = 0.25, dTh = th * 0.25;
+      for (let it = 0; it < 40 && (dPhi > 1e-4 || dTh > th * 1e-4); it++) {
+        let moved = false;
+        for (const [a, b] of [[dPhi, 0], [-dPhi, 0], [0, dTh], [0, -dTh]]) {
+          const t2 = Math.max(0, th + b), e = err(phi + a, t2);
+          if (e < best) { best = e; phi += a; th = t2; moved = true; break; }
+        }
+        if (!moved) { dPhi *= 0.5; dTh *= 0.5; }
+      }
+      bend = th > 1e-6 ? [Math.cos(phi), Math.sin(phi), th, 0] : NO_BEND;
+    }
     organInstance('fruit', 'fruit', buildFruit, sock.pos, V3.scale(X, scM), V3.scale(Y, scM), V3.scale(pd, scM), bend, isCone ? TL.cone : TL.fruit, sock, extra);
   }
 
