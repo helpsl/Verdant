@@ -60,6 +60,7 @@ const PARAM_TABLE = [
   ['clusterSizeRatio', 'habit.clusterMaxSizeRatio', 'n'],
   ['clusterTemplates', 'habit.clusterTemplateCount', 'n'],
   ['clusterAgeStep', 'habit.clusterAgeStep01', 'n'],
+  ['reproInstances', 'habit.reproductiveInstances', 'b'],
   ['pipeModel', 'wood.pipeModel', 'e:VerdantPipeModel'],
   ['pipeExp', 'wood.pipeModelExponent', 'n'],
   ['woodAreaPerLeafArea', 'wood.woodAreaPerLeafArea', 'n'],

@@ -151,6 +151,10 @@ export interface VerdantHabit {
   /** Twig Clusters: Age Step. The pool is baked at the age rounded to this step. Range
    * 0.02 .. 1. Default 0.1. (Prototype: clusterAgeStep.) */
   clusterAgeStep01: number;
+  /** Flowers and fruit as instances that grow: each an instance of the plant's flower or
+   * fruit template with a timeline, sized and ripened by the viewer at any phenology (and
+   * a fruit can fall). Stalks stay mesh. Default false. (Prototype: reproInstances.) */
+  reproductiveInstances: boolean;
 }
 
 /** Wood: the pipe model, thickening, stiffness, bark. */

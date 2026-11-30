@@ -275,6 +275,8 @@ export interface FlatParams {
   clusterTemplates: number;
   /** Twig Clusters: Age Step. Default 0.1. */
   clusterAgeStep: number;
+  /** Flowers and fruit as instances with timelines. Default false. */
+  reproInstances: boolean;
   /** Whorl Count (Whorled). Range 2 .. 8. Default 4. */
   whorlCount: number;
   /** Pair Twist (Decussate). Range 0 .. 180. Default 90. */

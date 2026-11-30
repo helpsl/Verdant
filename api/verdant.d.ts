@@ -11,7 +11,7 @@
 /** Bumped whenever a message or the output layout changes incompatibly. 2: parameters
  * are the C API's structs (plant-params.d.ts), no longer the prototype's flat keys.
  * 3: instanced shapes are Templates, sent once and referred to by id. */
-export type ApiVersion = 3;
+export type ApiVersion = 4;
 
 // ---------------------------------------------------------------------------
 // Parameters
@@ -47,6 +47,9 @@ export interface MeshStream {
   tangent?: Float32Array;
   /** Linear RGB 0..1 per vertex. */
   color?: Float32Array;
+  /** A fruit template's ripe colour (linear RGB per vertex): a viewer blends `color` to
+   * it by the instance's ripeness (see InstanceSet.timeline). */
+  color2?: Float32Array;
   /** Wind weights per vertex: sway (0..1, from the base), flutter (0..1), phase (radians). */
   wind?: Float32Array;
   /** Branch order per vertex: axes 0, 1, 2…; leaves at order + 0.5, flowers at + 0.8. */
@@ -65,14 +68,15 @@ export type InstanceStride = 22;
 export type TemplateId = string;
 
 /**
- * A shape placed many times: a leaf blade, a needle shoot (later a twig cluster). Built
+ * A shape placed many times: a leaf blade, a needle shoot, a twig cluster, a flower or a
+ * fruit. Built
  * in its own frame (the blade runs along +Z from 0 to 1) and placed by an InstanceSet.
  * A worker sends each template once (in a `result`, before the plants that use it);
  * the receiver keeps it until it calls `forget`.
  */
 export interface Template {
   id: TemplateId;
-  kind: 'leaf' | 'needles' | 'cluster';
+  kind: 'leaf' | 'needles' | 'cluster' | 'flower' | 'fruit';
   /** One material per part: a blade or shoot has one ('leaves'); a cluster has 'wood'
    * and 'leaves'. Each part at levels of detail, finest first: lods[0] is the full
    * shape; a level may be null where it would not be coarser than the one before. */
@@ -81,14 +85,21 @@ export interface Template {
    * (lodRows[level], 0 = all) are a few pixels apart. "needles": a needle shoot keeping
    * every 1st, 2nd, 4th, 8th needle while one needle (needleWidth, m) stays a pixel wide.
    * A cluster's foliage part uses its foliage's kind ("rows" or "needles") with
-   * lodSize. ("distance": reserved.) */
-  lodKind: 'rows' | 'needles' | 'distance';
+   * lodSize. "none": one level (flowers, fruit). ("distance": reserved.) */
+  lodKind: 'rows' | 'needles' | 'none' | 'distance';
   lodRows?: number[];
   needleWidth?: number;
   /** A cluster: one leaf's length ("rows") or one needle's width ("needles") in the
    * template's units; a viewer multiplies it by the instance's scale (the length of its
    * Z axis) to pick the foliage part's level. The wood part has one level. */
   lodSize?: number;
+  /** A flower or fruit: how its sets' timelines read (see InstanceSet.timeline). Built
+   * full size (open, or grown and unripe), its stalk end at the origin, along +Z, in
+   * metres. */
+  timeline?: 'flower' | 'fruit';
+  /** A fruit: a simple shape for physics when it falls, in the template's units (a
+   * capsule along +Z from the origin); scaled by the instance. No mass yet. */
+  collider?: { type: 'capsule'; radius: number; height: number };
 }
 
 /**
@@ -103,7 +114,7 @@ export interface Template {
  * | 3..5   | the template's X axis in the plant (scaled: width) |
  * | 6..8   | its Y axis (scaled: thickness side) |
  * | 9..11  | its Z axis (scaled: length; the blade runs along +Z from 0 to 1) |
- * | 12..15 | bend: direction bx, by (template XY), angle over the length (radians), and how far the normals lean to +Y (0..1) |
+ * | 12..15 | bend: direction bx, by (template XY), curvature (radians per template unit along z: a blade's whole angle, as a blade is 1 long), and how far the normals lean to +Y (0..1) |
  * | 16     | colour scale (multiplies the template's colour) |
  * | 17     | branch order |
  * | 18     | ambient occlusion |
@@ -118,6 +129,21 @@ export interface InstanceSet {
   count: number;
   /** count × 22 floats (see InstanceSet). */
   instances: Float32Array;
+  /**
+   * Flowers and fruit: count × 4 floats, times in units of phenology (the plant's
+   * `growth.phenologyStage01`; each flower's own stage already in them). A viewer takes
+   * the current phenology ph and, with ramp(a, b) = clamp((ph - a) / (b - a), 0, 1):
+   *
+   * | template | 0 | 1 | 2 | 3 | size (scales the placement) | ripeness (color to color2) |
+   * |---|---|---|---|---|---|---|
+   * | flower | opens | fully open | wilts | gone | ph < t2 ? ramp(t0, t1) : 1 - ramp(t2, t3) | 0 |
+   * | fruit | set | full size | ripe | falls | ph ≥ t3 ? 0 : ramp(t0, t1) | ramp(t0, t2) |
+   *
+   * A fruit's t3 is 1e9 when nothing decides that it falls. The instance's index is
+   * stable: a game can hide one fruit and spawn it as its own object (its template's
+   * mesh and collider at the instance's placement, size and ripeness).
+   */
+  timeline?: Float32Array;
 }
 
 /** A simple shape around the plant for physics. */
@@ -142,13 +168,19 @@ export interface PlantOutput {
     wood: MeshStream;
     /** Leaves made as meshes (and, with bakeInstances, every instanced leaf too). */
     leaves: MeshStream;
-    /** Flowers, fruit, cones, and their stalks. */
+    /** Flowers, fruit, cones, and their stalks (with reproductive instances: the stalks,
+     * cones, and what stays mesh; with bakeInstances, every flower and fruit too, at
+     * `phenology`). */
     reproductive: MeshStream;
     /** Stakes, trellis wires, walls the plant grew on (scene props, not the plant). */
     support: MeshStream;
   };
-  /** Instanced leaves and needles, one set per template; empty with bakeInstances. */
+  /** Instanced leaves, needles, twig clusters, flowers and fruit, one set per template;
+   * empty with bakeInstances. */
   instanceSets: InstanceSet[];
+  /** The phenology the plant was built at: the stage to draw flower and fruit timelines
+   * at unless the viewer moves it (they don't change with it). */
+  phenology: number;
   /** The light direction the plant grew toward (unit, plant frame). */
   lightDir: [number, number, number];
   collider: Collider;

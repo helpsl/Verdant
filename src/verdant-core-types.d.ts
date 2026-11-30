@@ -8,6 +8,8 @@ export interface CoreMesh {
   pos: number[]; norm: number[]; uv: number[]; col: number[];
   wind: number[]; order: number[]; ao: number[];
   idx: number[]; count: number;
+  /** A fruit template's ripe colour */
+  col2?: number[];
 }
 
 export interface CoreLeafSet {
@@ -28,10 +30,21 @@ export interface CoreClusterSet {
   n: number;
 }
 
+export interface CoreReproSet {
+  kind: 'flower' | 'fruit';
+  tmpl: CoreMesh;
+  inst: number[];
+  timeline: number[];
+  n: number;
+  collider?: { type: 'capsule'; radius: number; height: number };
+}
+
 export interface CorePlant {
   wood: CoreMesh; leaves: CoreMesh; repro: CoreMesh; support: CoreMesh;
   leafSets: CoreLeafSet[];
   clusterSets?: CoreClusterSet[];
+  reproSets?: CoreReproSet[];
+  phenology: number;
   lightDir: number[];
   collider: { type: 'capsule' | 'cylinder'; radius: number; height: number };
   stats: { tris: number; branches: number; leaves: number; ms: number };
@@ -42,6 +55,7 @@ export interface Core {
   expandLeafInstances(plant: CorePlant): CoreMesh;
   expandClusterInstances(plant: CorePlant): { wood: CoreMesh; leaves: CoreMesh };
   concatMesh(a: CoreMesh, b: CoreMesh): CoreMesh;
+  expandReproInstances(plant: CorePlant, phenology: number): CoreMesh;
   /** The generator's flat defaults and the presets' flat form (src/verdant-presets.js). */
   DEFAULTS: FlatParams;
   PRESETS: { [name: string]: FlatPreset };

@@ -36,9 +36,10 @@ const plant = await client.generate({ params: presets.oak });
 // or only what you change: { environment: { gravityMps2: 0 }, orders: [{ leaf: { sizeM: 0.2 } }] }
 // plant.meshes.wood.position (Float32Array), .index (Uint32Array), ...
 for (const set of plant.instanceSets) {
-  const t = client.template(set.template);   // a leaf blade, needle shoot or twig cluster, sent once
+  const t = client.template(set.template);   // a leaf blade, needle shoot, twig cluster, flower or fruit, sent once
   // draw each of t.parts (one material each; a cluster has wood and leaves) at its level,
-  // set.count times from set.instances (22 floats each)
+  // set.count times from set.instances (22 floats each); a flower or fruit set also has
+  // set.timeline (4 floats each): size and ripeness at any phenology, without a rebuild
 }
 client.forget(idsNoLongerDrawn);   // a later plant that uses one gets it again
 ```
