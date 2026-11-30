@@ -5109,30 +5109,170 @@ const PRESETS = Object.fromEntries(Object.entries(PRESET_PARAMS).map(([name, p])
 
 Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
 </script>
-  <script id="verdant-worker" type="text/plain">
-/* @inline src/verdant-worker.js */
+  <script id="verdant-output">
+/* @inline src/verdant-output.js */
 // @ts-check
-// Verdant's generator worker: answers the messages in api/verdant.d.ts with the
-// prototype generator (src/verdant-core.js), its parameter structs (verdant-params.js)
-// and example presets (verdant-presets.js). In the page, index.html runs it from a Blob
-// made of those and this file; elsewhere, new Worker('verdant-worker.js') next to them.
-// One build at a time; only the newest waiting request is kept.
-/** @typedef {import('../api/verdant').ToWorker} ToWorker */
-/** @typedef {import('../api/verdant').FromWorker} FromWorker */
-/** @typedef {import('../api/verdant').GenerateOptions} GenerateOptions */
+// The generator's output (src/verdant-core.js) as api/verdant.d.ts's PlantOutput and
+// Templates: meshes as typed arrays, instanced shapes as templates by content id, each
+// template sent once per receiver. Used by the worker (src/verdant-worker.js) and by the
+// page when it builds without one.
 /** @typedef {import('../api/verdant').MeshStream} MeshStream */
 /** @typedef {import('../api/verdant').InstanceSet} InstanceSet */
 /** @typedef {import('../api/verdant').PlantOutput} PlantOutput */
+/** @typedef {import('../api/verdant').Template} Template */
+/** @typedef {import('../api/verdant').TemplateId} TemplateId */
+/** @typedef {import('../api/verdant').GenerateOptions} GenerateOptions */
 /** @typedef {import('./verdant-core-types').CoreMesh} CoreMesh */
-/** @typedef {import('./verdant-core-types').CoreLeafSet} CoreLeafSet */
 /** @typedef {import('./verdant-core-types').CorePlant} CorePlant */
 /** @typedef {import('./verdant-core-types').Core} Core */
 'use strict';
 
 (() => {
-  const scope = /** @type {DedicatedWorkerGlobalScope & { VerdantCore?: Core }} */ (/** @type {unknown} */ (self));
-  if (!scope.VerdantCore) scope.importScripts('verdant-core.js', 'verdant-params.js', 'verdant-presets.js');
+  // ---- FNV-1a 64 (two 32-bit halves; prime 2^40 + 0x1b3) ----
+  /** @param {{ hi: number, lo: number }} h @param {Uint8Array} bytes */
+  function fnvBytes(h, bytes) {
+    let hi = h.hi, lo = h.lo;
+    for (let i = 0; i < bytes.length; i++) {
+      lo = (lo ^ bytes[i]) >>> 0;
+      const t = lo * 0x1b3;                       // < 2^41: exact in a double
+      const carry = Math.floor(t / 4294967296);
+      hi = (hi * 0x1b3 + carry + ((lo << 8) >>> 0)) >>> 0;
+      lo = t >>> 0;
+    }
+    h.hi = hi; h.lo = lo;
+  }
+  /** @param {{ hi: number, lo: number }} h @param {string} s */
+  const fnvString = (h, s) => fnvBytes(h, new TextEncoder().encode(s));
+  /** @param {{ hi: number, lo: number }} h @param {ArrayBufferView} a */
+  const fnvView = (h, a) => fnvBytes(h, new Uint8Array(a.buffer, a.byteOffset, a.byteLength));
+  const fnvStart = () => ({ hi: 0xcbf29ce4, lo: 0x84222325 });
+  /** @param {{ hi: number, lo: number }} h */
+  const fnvHex = (h) => h.hi.toString(16).padStart(8, '0') + h.lo.toString(16).padStart(8, '0');
+
+  const STREAMS = /** @type {const} */ (['position', 'normal', 'uv', 'color', 'wind', 'order', 'ao', 'index']);
+
+  /** A core mesh as a MeshStream; the core's arrays are let go as they're copied
+   * (generation memory).
+   * @param {CoreMesh} m @returns {MeshStream} */
+  function stream(m) {
+    /** @param {'pos'|'norm'|'uv'|'col'|'wind'|'order'|'ao'} k */
+    const f32 = (k) => { const a = Float32Array.from(m[k]); m[k] = []; return a; };
+    const index = Uint32Array.from(m.idx); m.idx = [];
+    return {
+      vertexCount: m.count, position: f32('pos'), normal: f32('norm'), uv: f32('uv'),
+      color: f32('col'), wind: f32('wind'), order: f32('order'), ao: f32('ao'), index
+    };
+  }
+  /** @param {MeshStream} s @param {Set<ArrayBuffer>} transfer */
+  function addBuffers(s, transfer) {
+    for (const k of STREAMS) { const a = s[k]; if (a) transfer.add(/** @type {ArrayBuffer} */ (a.buffer)); }
+  }
+
+  /** The template's content id: its kind and level-of-detail settings, then every
+   * level's streams, byte for byte.
+   * @param {Omit<Template, 'id'>} t @returns {TemplateId} */
+  function templateId(t) {
+    const h = fnvStart();
+    fnvString(h, JSON.stringify([t.kind, t.lodKind, t.lodRows || null, t.needleWidth == null ? null : t.needleWidth, t.parts.length]));
+    for (const p of t.parts) {
+      fnvString(h, p.material + ':' + p.lods.length);
+      for (const s of p.lods) {
+        if (!s) { fnvString(h, 'null'); continue; }
+        fnvString(h, 'v' + s.vertexCount);
+        for (const k of STREAMS) { const a = s[k]; fnvString(h, k + ':' + (a ? a.length : -1)); if (a) fnvView(h, a); }
+      }
+    }
+    return fnvHex(h);
+  }
+
+  /**
+   * The plant, and the templates it uses that `sent` doesn't hold yet (added to `sent`).
+   * Instance sets of the same template are merged, in the order they first appear.
+   * @param {Core} core @param {CorePlant} res @param {GenerateOptions} opts
+   * @param {Set<TemplateId>} sent  ids the receiver already has
+   * @returns {{ plant: PlantOutput, templates: Template[], transfer: ArrayBuffer[] }}
+   */
+  function packPlant(core, res, opts, sent) {
+    /** @type {Set<ArrayBuffer>} */
+    const transfer = new Set();
+    const leavesMesh = opts.bakeInstances ? core.expandLeafInstances(res) : res.leaves;
+    /** @type {Template[]} */
+    const templates = [];
+    /** @type {Map<TemplateId, { count: number, chunks: number[][] }>} */
+    const sets = new Map();
+    if (!opts.bakeInstances) {
+      for (const st of res.leafSets) {
+        // a level shared by two levels is one stream
+        /** @type {Map<CoreMesh, MeshStream>} */
+        const seen = new Map();
+        /** @param {CoreMesh} m */
+        const once = (m) => { let s = seen.get(m); if (!s) { s = stream(m); seen.set(m, s); } return s; };
+        /** @type {Omit<Template, 'id'>} */
+        const t = {
+          kind: st.needleW != null ? 'needles' : 'leaf',
+          parts: [{ material: 'leaves', lods: st.lods.map((m) => (m.idx.length ? once(m) : null)) }],
+          lodKind: st.lodRows ? 'rows' : 'needles'
+        };
+        if (st.lodRows) t.lodRows = st.lodRows.slice();
+        if (st.needleW != null) t.needleWidth = st.needleW;
+        const id = templateId(t);
+        if (!sent.has(id)) {
+          sent.add(id);
+          const full = /** @type {Template} */ ({ id, ...t });
+          for (const p of full.parts) for (const s of p.lods) if (s) addBuffers(s, transfer);
+          templates.push(full);
+        }
+        let set = sets.get(id);
+        if (!set) { set = { count: 0, chunks: [] }; sets.set(id, set); }
+        set.count += st.n; set.chunks.push(st.inst); st.inst = [];
+      }
+    }
+    /** @type {InstanceSet[]} */
+    const instanceSets = [...sets].map(([template, s]) => {
+      let n = 0;
+      for (const c of s.chunks) n += c.length;
+      const instances = new Float32Array(n);
+      let o = 0;
+      for (const c of s.chunks) { instances.set(c, o); o += c.length; }
+      transfer.add(instances.buffer);
+      return { template, count: s.count, instances };
+    });
+    /** @param {CoreMesh} m */
+    const mesh = (m) => { const s = stream(m); addBuffers(s, transfer); return s; };
+    /** @type {PlantOutput} */
+    const plant = {
+      meshes: { wood: mesh(res.wood), leaves: mesh(leavesMesh), reproductive: mesh(res.repro), support: mesh(res.support) },
+      instanceSets,
+      lightDir: [res.lightDir[0], res.lightDir[1], res.lightDir[2]],
+      collider: { type: res.collider.type, radius: res.collider.radius, height: res.collider.height },
+      stats: { triangles: res.stats.tris, branches: res.stats.branches, leaves: res.stats.leaves, ms: res.stats.ms }
+    };
+    return { plant, templates, transfer: [...transfer] };
+  }
+
+  /** @type {any} */ (globalThis).VerdantOutput = { packPlant, templateId };
+})();
+</script>
+  <script id="verdant-worker" type="text/plain">
+/* @inline src/verdant-worker.js */
+// @ts-check
+// Verdant's generator worker: answers the messages in api/verdant.d.ts with the
+// prototype generator (src/verdant-core.js), its parameter structs (verdant-params.js)
+// and example presets (verdant-presets.js), packed by verdant-output.js. In the page, index.html runs it from a Blob
+// made of those and this file; elsewhere, new Worker('verdant-worker.js') next to them.
+// One build at a time; only the newest waiting request is kept.
+/** @typedef {import('../api/verdant').ToWorker} ToWorker */
+/** @typedef {import('../api/verdant').FromWorker} FromWorker */
+// (Core, TemplateId, GenerateOptions: the typedefs of verdant-output.js, a script loaded
+// beside this one)
+/** @typedef {import('./verdant-core-types').VerdantOutputModule} VerdantOutputModule */
+'use strict';
+
+(() => {
+  const scope = /** @type {DedicatedWorkerGlobalScope & { VerdantCore?: Core, VerdantOutput?: VerdantOutputModule }} */ (/** @type {unknown} */ (self));
+  if (!scope.VerdantCore) scope.importScripts('verdant-core.js', 'verdant-params.js', 'verdant-presets.js', 'verdant-output.js');
   const core = /** @type {Core} */ (scope.VerdantCore);
+  const output = /** @type {VerdantOutputModule} */ (scope.VerdantOutput);
   const ENGINE = 'verdant-prototype-js';
 
   /** @param {FromWorker} msg @param {Transferable[]} [transfer] */
@@ -5142,52 +5282,9 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
   let waiting = null;
   let busy = false;
 
-  /** A core mesh as a MeshStream; the core's arrays are let go as they're copied
-   * (generation memory) and the new buffers are added to `transfer`.
-   * @param {CoreMesh} m @param {Set<ArrayBuffer>} transfer @returns {MeshStream} */
-  function stream(m, transfer) {
-    /** @param {'pos'|'norm'|'uv'|'col'|'wind'|'order'|'ao'} k */
-    const f32 = (k) => { const a = Float32Array.from(m[k]); m[k] = []; transfer.add(a.buffer); return a; };
-    const index = Uint32Array.from(m.idx); m.idx = []; transfer.add(index.buffer);
-    return {
-      vertexCount: m.count, position: f32('pos'), normal: f32('norm'), uv: f32('uv'),
-      color: f32('col'), wind: f32('wind'), order: f32('order'), ao: f32('ao'), index
-    };
-  }
-
-  /** @param {CorePlant} res @param {GenerateOptions} opts @param {Set<ArrayBuffer>} transfer
-   * @returns {PlantOutput} */
-  function toOutput(res, opts, transfer) {
-    const leavesMesh = opts.bakeInstances ? core.expandLeafInstances(res) : res.leaves;
-    // a template appears once even where two levels share it (a buffer can't be
-    // transferred twice)
-    /** @type {Map<CoreMesh, MeshStream>} */
-    const seen = new Map();
-    /** @param {CoreMesh} m */
-    const once = (m) => { let s = seen.get(m); if (!s) { s = stream(m, transfer); seen.set(m, s); } return s; };
-    /** @type {InstanceSet[]} */
-    const instanceSets = opts.bakeInstances ? [] : res.leafSets.map((st) => {
-      const instances = Float32Array.from(st.inst); st.inst = []; transfer.add(instances.buffer);
-      /** @type {InstanceSet} */
-      const set = {
-        lods: st.lods.map((m) => (m.idx.length ? once(m) : null)),
-        lodKind: st.lodRows ? 'rows' : 'needles', count: st.n, instances
-      };
-      if (st.lodRows) set.lodRows = st.lodRows.slice();
-      if (st.needleW != null) set.needleWidth = st.needleW;
-      return set;
-    });
-    return {
-      meshes: {
-        wood: stream(res.wood, transfer), leaves: stream(leavesMesh, transfer),
-        reproductive: stream(res.repro, transfer), support: stream(res.support, transfer)
-      },
-      instanceSets,
-      lightDir: [res.lightDir[0], res.lightDir[1], res.lightDir[2]],
-      collider: { type: res.collider.type, radius: res.collider.radius, height: res.collider.height },
-      stats: { triangles: res.stats.tris, branches: res.stats.branches, leaves: res.stats.leaves, ms: res.stats.ms }
-    };
-  }
+  // the templates this worker has sent (the receiver keeps them until it says `forget`)
+  /** @type {Set<TemplateId>} */
+  const sent = new Set();
 
   /** @param {Extract<ToWorker, { type: 'generate' }>} req */
   function build(req) {
@@ -5200,10 +5297,8 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
       const hooks = opts.progress === false ? undefined
         : { onPass: (/** @type {string} */ pass, /** @type {number} */ fraction) => send({ type: 'progress', id, pass, fraction }) };
       const res = core.generatePlant(params, hooks);
-      /** @type {Set<ArrayBuffer>} */
-      const transfer = new Set();
-      const plant = toOutput(res, opts, transfer);
-      send({ type: 'result', id, plant }, [...transfer]);
+      const { plant, templates, transfer } = output.packPlant(core, res, opts, sent);
+      send({ type: 'result', id, plant, templates }, transfer);
     } catch (err) {
       send({ type: 'error', id, message: err instanceof Error ? err.message : String(err) });
     }
@@ -5222,7 +5317,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
   scope.onmessage = (/** @type {MessageEvent<ToWorker>} */ e) => {
     const m = e.data;
     if (m.type === 'describe') {
-      send({ type: 'described', id: m.id, apiVersion: 2, engine: ENGINE,
+      send({ type: 'described', id: m.id, apiVersion: 3, engine: ENGINE,
         defaults: JSON.parse(JSON.stringify(core.DEFAULT_PARAMS)), presets: JSON.parse(JSON.stringify(core.PRESET_PARAMS)) });
     } else if (m.type === 'generate') {
       if (waiting) send({ type: 'cancelled', id: waiting.id });
@@ -5230,9 +5325,11 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
       setTimeout(next, 0);
     } else if (m.type === 'cancel') {
       if (waiting && waiting.id === m.id) { send({ type: 'cancelled', id: m.id }); waiting = null; }
+    } else if (m.type === 'forget') {
+      for (const tid of m.ids) sent.delete(tid);
     }
   };
-  send({ type: 'ready', apiVersion: 2, engine: ENGINE });
+  send({ type: 'ready', apiVersion: 3, engine: ENGINE });
 })();
 </script>
   <script id="verdant-client">
@@ -5244,12 +5341,17 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
 // has replaced is abandoned once it has run abandonAfterMs (the worker is restarted:
 // neither engine can stop mid-build), so dragging a slider over a slow plant builds the
 // value it is let go at, while a quick plant keeps up live.
+//
+// Templates (the shapes instance sets place) arrive once, in the result of the first
+// plant that uses them; the client keeps them (template(id)) until forget(ids).
 /** @typedef {import('../api/verdant').ToWorker} ToWorker */
 /** @typedef {import('../api/verdant').FromWorker} FromWorker */
 /** @typedef {import('../api/verdant').ParamsPatch} ParamsPatch */
 /** @typedef {import('../api/verdant').PlantOutput} PlantOutput */
 /** @typedef {import('../api/verdant').GenerateOptions} GenerateOptions */
 /** @typedef {import('../api/verdant').Described} Described */
+/** @typedef {import('../api/verdant').Template} Template */
+/** @typedef {import('../api/verdant').TemplateId} TemplateId */
 'use strict';
 
 /**
@@ -5286,6 +5388,10 @@ class VerdantClient {
     /** @type {Map<number, { resolve: (d: Described) => void, reject: (e: Error) => void }>} */
     this.describes = new Map();
     /** @type {ReturnType<typeof setTimeout> | null} */ this.abandonTimer = null;
+    /** @type {Map<TemplateId, Template>} */ this.templates = new Map();
+    // forgotten while a build ran: that build's result may still use them (the worker
+    // reads the forget after it), so they go when it has settled
+    /** @type {TemplateId[]} */ this.forgetLater = [];
     /** @type {Worker} */ this.worker = this.spawn();
   }
 
@@ -5312,6 +5418,19 @@ class VerdantClient {
       this.waiting = p;
       this.scheduleAbandon();
     });
+  }
+
+  /** A template a plant's instance sets refer to (kept until forget).
+   * @param {TemplateId} id @returns {Template | undefined} */
+  template(id) { return this.templates.get(id); }
+
+  /** Drops templates the page no longer needs; a later plant that uses one gets it again.
+   * @param {TemplateId[]} ids */
+  forget(ids) {
+    if (!ids.length) return;
+    this.post({ type: 'forget', ids: ids.slice() });
+    if (this.running) this.forgetLater.push(...ids);
+    else for (const id of ids) this.templates.delete(id);
   }
 
   /** Drops the waiting request and abandons the running build. */
@@ -5350,6 +5469,13 @@ class VerdantClient {
   restart() {
     this.worker.terminate();
     this.worker = this.spawn();
+    // the new worker has sent nothing: it sends every template again
+    this.settleForgets();
+  }
+
+  settleForgets() {
+    for (const id of this.forgetLater) this.templates.delete(id);
+    this.forgetLater = [];
   }
 
   /** @param {ToWorker} msg */
@@ -5395,10 +5521,13 @@ class VerdantClient {
       d.resolve({ apiVersion: m.apiVersion, engine: m.engine, defaults: m.defaults, presets: m.presets });
       return;
     }
+    // kept from every result, even one no longer wanted: the worker counts them as sent
+    if (m.type === 'result') for (const t of m.templates) this.templates.set(t.id, t);
     const r = this.running;
     if (!r || m.id !== r.id) return;   // from an abandoned build
     if (m.type === 'progress') { if (r.req.onProgress) r.req.onProgress(m.pass, m.fraction); return; }
     this.running = null;
+    this.settleForgets();
     if (this.abandonTimer) { clearTimeout(this.abandonTimer); this.abandonTimer = null; }
     if (m.type === 'result') r.resolve(m.plant);
     else if (m.type === 'error') r.reject(new Error(m.message));
@@ -5710,7 +5839,7 @@ class VerdantClient {
     let verdant = null, lastRequested = '';
     function makeVerdantWorker() {
       if (!makeVerdantWorker.url) {
-        const src = ['verdant-core', 'verdant-params', 'verdant-presets', 'verdant-worker'].map(id => document.getElementById(id).textContent).join('\n;\n');
+        const src = ['verdant-core', 'verdant-params', 'verdant-presets', 'verdant-output', 'verdant-worker'].map(id => document.getElementById(id).textContent).join('\n;\n');
         makeVerdantWorker.url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
       }
       return new Worker(makeVerdantWorker.url);
@@ -5740,25 +5869,37 @@ class VerdantClient {
       client.generate({ params, onProgress: (pass, f) => { msEl.textContent = pass + ' ' + Math.round(f * 100) + '%'; } })
         .then(applyPlant, (err) => { if (err.name !== 'VerdantCancelled') showError('Generation Error: ' + err.message); });
     }
-    // the page's own build (no worker): the core's output in the API's form
+    // the page's own build (no worker): packed as the worker packs it, its templates
+    // kept here as the client keeps them
+    const localTemplates = new Map(), localSent = new Set();
     function localPlant(params) {
-      const f32 = (a) => Float32Array.from(a);
-      const stream = (m) => ({ vertexCount: m.count, position: f32(m.pos), normal: f32(m.norm), uv: f32(m.uv), color: f32(m.col), wind: f32(m.wind), order: f32(m.order), ao: f32(m.ao), index: Uint32Array.from(m.idx) });
       const { DEFAULTS: D, DEFAULT_PARAMS, paramsToFlat, mergeParams } = VerdantCore;
       const res = generatePlant({ ...D, ...paramsToFlat(mergeParams(DEFAULT_PARAMS, params)) });
-      return {
-        meshes: { wood: stream(res.wood), leaves: stream(res.leaves), reproductive: stream(res.repro), support: stream(res.support) },
-        instanceSets: res.leafSets.map(st => ({ lods: st.lods.map(m => m.idx.length ? stream(m) : null), lodKind: st.lodRows ? 'rows' : 'needles', lodRows: st.lodRows, needleWidth: st.needleW, count: st.n, instances: f32(st.inst) })),
-        lightDir: res.lightDir, collider: res.collider,
-        stats: { triangles: res.stats.tris, branches: res.stats.branches, leaves: res.stats.leaves, ms: res.stats.ms }
-      };
+      const { plant, templates } = VerdantOutput.packPlant(VerdantCore, res, {}, localSent);
+      for (const t of templates) localTemplates.set(t.id, t);
+      return plant;
+    }
+    // where the templates live: the client's, or the page's own
+    const templateOf = (id) => (verdant ? verdant.template(id) : localTemplates.get(id));
+    // templates the shown plant doesn't use are dropped (each build of a changed leaf
+    // makes new ones)
+    function forgetUnused(plant) {
+      const used = new Set(plant.instanceSets.map(s => s.template));
+      if (verdant) verdant.forget([...verdant.templates.keys()].filter(id => !used.has(id)));
+      else for (const id of [...localTemplates.keys()]) if (!used.has(id)) { localTemplates.delete(id); localSent.delete(id); }
     }
     function applyPlant(plant) {
       try {
         for (const m of [...meshes, ...instMeshes.flatMap(im => im && im.lod ? im.lods : [im])]) { if (!m) continue; gl.deleteVertexArray(m.vao); m.vbos.forEach(b => gl.deleteBuffer(b)); }
         const M = plant.meshes;
         meshes = [uploadMesh(M.wood), uploadMesh(M.leaves), uploadMesh(M.reproductive), uploadMesh(M.support)];
-        instMeshes = plant.instanceSets.map(uploadInstanced);
+        // each set with its template's levels and settings (the renderer's form)
+        instMeshes = plant.instanceSets.map(set => {
+          const t = templateOf(set.template);
+          if (!t) throw new Error('template ' + set.template + ' missing');
+          return uploadInstanced({ lods: t.parts[0].lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.needleWidth, count: set.count, instances: set.instances });
+        });
+        forgetUnused(plant);
         curLightDir = plant.lightDir;
         buildLines(plant.lightDir, plant.collider);
         document.getElementById('st-tris').textContent = Math.round(plant.stats.triangles).toLocaleString();

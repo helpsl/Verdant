@@ -9,8 +9,9 @@
 // Checked by tools/typecheck.sh (tsc, a development tool the page never loads).
 
 /** Bumped whenever a message or the output layout changes incompatibly. 2: parameters
- * are the C API's structs (plant-params.d.ts), no longer the prototype's flat keys. */
-export type ApiVersion = 2;
+ * are the C API's structs (plant-params.d.ts), no longer the prototype's flat keys.
+ * 3: instanced shapes are Templates, sent once and referred to by id. */
+export type ApiVersion = 3;
 
 // ---------------------------------------------------------------------------
 // Parameters
@@ -58,8 +59,35 @@ export interface MeshStream {
 /** Floats per instance in `InstanceSet.instances`. */
 export type InstanceStride = 22;
 
+/** A template's content id: FNV-1a 64 over its kind, level-of-detail settings and the
+ * bytes of every level, as 16 hex digits. The same bytes give the same id whichever
+ * plant, seed or request made it, so one template serves every plant that uses it. */
+export type TemplateId = string;
+
 /**
- * Copies of one template (a leaf, a needle shoot) placed by instance, 22 floats each:
+ * A shape placed many times: a leaf blade, a needle shoot (later a twig cluster). Built
+ * in its own frame (the blade runs along +Z from 0 to 1) and placed by an InstanceSet.
+ * A worker sends each template once (in a `result`, before the plants that use it);
+ * the receiver keeps it until it calls `forget`.
+ */
+export interface Template {
+  id: TemplateId;
+  kind: 'leaf' | 'needles' | 'cluster';
+  /** One material per part: a blade or shoot has one ('leaves'); a cluster has 'wood'
+   * and 'leaves'. Each part at levels of detail, finest first: lods[0] is the full
+   * shape; a level may be null where it would not be coarser than the one before. */
+  parts: { material: 'wood' | 'leaves' | 'reproductive'; lods: (MeshStream | null)[] }[];
+  /** How a viewer picks a level. "rows": a blade, drawn at the coarsest level whose rows
+   * (lodRows[level], 0 = all) are a few pixels apart. "needles": a needle shoot keeping
+   * every 1st, 2nd, 4th, 8th needle while one needle (needleWidth, m) stays a pixel wide.
+   * "distance": a cluster (to come). */
+  lodKind: 'rows' | 'needles' | 'distance';
+  lodRows?: number[];
+  needleWidth?: number;
+}
+
+/**
+ * The copies of one template in a plant, 22 floats each (one set per template):
  *
  * | floats | meaning |
  * |---|---|
@@ -77,15 +105,7 @@ export type InstanceStride = 22;
  * (bx, by) over z), then placed: pos + X·p.x + Y·p.y + Z·p.z.
  */
 export interface InstanceSet {
-  /** The template at levels of detail, finest first: lods[0] is the full template. A
-   * level may be null where it would not be coarser than the one before. */
-  lods: (MeshStream | null)[];
-  /** How a viewer picks a level. "rows": a blade, drawn at the coarsest level whose rows
-   * (lodRows[level], 0 = all) are a few pixels apart. "needles": a needle shoot keeping
-   * every 1st, 2nd, 4th, 8th needle while one needle (needleWidth, m) stays a pixel wide. */
-  lodKind: 'rows' | 'needles';
-  lodRows?: number[];
-  needleWidth?: number;
+  template: TemplateId;
   /** Number of instances. */
   count: number;
   /** count × 22 floats (see InstanceSet). */
@@ -119,7 +139,7 @@ export interface PlantOutput {
     /** Stakes, trellis wires, walls the plant grew on (scene props, not the plant). */
     support: MeshStream;
   };
-  /** Instanced leaves and needles; empty with bakeInstances. */
+  /** Instanced leaves and needles, one set per template; empty with bakeInstances. */
   instanceSets: InstanceSet[];
   /** The light direction the plant grew toward (unit, plant frame). */
   lightDir: [number, number, number];
@@ -150,7 +170,9 @@ export type ToWorker =
   | { type: 'generate'; id: number; params: ParamsPatch; options?: GenerateOptions }
   /** Drop a waiting request (answered `cancelled`). A build already running can't be
    * interrupted (neither engine yields mid-build): to abandon one, terminate the worker. */
-  | { type: 'cancel'; id: number };
+  | { type: 'cancel'; id: number }
+  /** The receiver dropped these templates: send them again if a later plant uses them. */
+  | { type: 'forget'; ids: TemplateId[] };
 
 export interface Described {
   apiVersion: ApiVersion;
@@ -168,7 +190,8 @@ export type FromWorker =
   | ({ type: 'described'; id: number } & Described)
   /** Building: `pass` names the stage; fraction 0..1 of the expected work. */
   | { type: 'progress'; id: number; pass: string; fraction: number }
-  /** The plant; its typed arrays are transferred, not copied. */
-  | { type: 'result'; id: number; plant: PlantOutput }
+  /** The plant, and the templates it uses that this worker hasn't sent before (a new
+   * worker sends them all again); typed arrays are transferred, not copied. */
+  | { type: 'result'; id: number; plant: PlantOutput; templates: Template[] }
   | { type: 'cancelled'; id: number }
   | { type: 'error'; id: number; message: string };

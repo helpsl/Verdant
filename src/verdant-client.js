@@ -5,12 +5,17 @@
 // has replaced is abandoned once it has run abandonAfterMs (the worker is restarted:
 // neither engine can stop mid-build), so dragging a slider over a slow plant builds the
 // value it is let go at, while a quick plant keeps up live.
+//
+// Templates (the shapes instance sets place) arrive once, in the result of the first
+// plant that uses them; the client keeps them (template(id)) until forget(ids).
 /** @typedef {import('../api/verdant').ToWorker} ToWorker */
 /** @typedef {import('../api/verdant').FromWorker} FromWorker */
 /** @typedef {import('../api/verdant').ParamsPatch} ParamsPatch */
 /** @typedef {import('../api/verdant').PlantOutput} PlantOutput */
 /** @typedef {import('../api/verdant').GenerateOptions} GenerateOptions */
 /** @typedef {import('../api/verdant').Described} Described */
+/** @typedef {import('../api/verdant').Template} Template */
+/** @typedef {import('../api/verdant').TemplateId} TemplateId */
 'use strict';
 
 /**
@@ -47,6 +52,10 @@ class VerdantClient {
     /** @type {Map<number, { resolve: (d: Described) => void, reject: (e: Error) => void }>} */
     this.describes = new Map();
     /** @type {ReturnType<typeof setTimeout> | null} */ this.abandonTimer = null;
+    /** @type {Map<TemplateId, Template>} */ this.templates = new Map();
+    // forgotten while a build ran: that build's result may still use them (the worker
+    // reads the forget after it), so they go when it has settled
+    /** @type {TemplateId[]} */ this.forgetLater = [];
     /** @type {Worker} */ this.worker = this.spawn();
   }
 
@@ -73,6 +82,19 @@ class VerdantClient {
       this.waiting = p;
       this.scheduleAbandon();
     });
+  }
+
+  /** A template a plant's instance sets refer to (kept until forget).
+   * @param {TemplateId} id @returns {Template | undefined} */
+  template(id) { return this.templates.get(id); }
+
+  /** Drops templates the page no longer needs; a later plant that uses one gets it again.
+   * @param {TemplateId[]} ids */
+  forget(ids) {
+    if (!ids.length) return;
+    this.post({ type: 'forget', ids: ids.slice() });
+    if (this.running) this.forgetLater.push(...ids);
+    else for (const id of ids) this.templates.delete(id);
   }
 
   /** Drops the waiting request and abandons the running build. */
@@ -111,6 +133,13 @@ class VerdantClient {
   restart() {
     this.worker.terminate();
     this.worker = this.spawn();
+    // the new worker has sent nothing: it sends every template again
+    this.settleForgets();
+  }
+
+  settleForgets() {
+    for (const id of this.forgetLater) this.templates.delete(id);
+    this.forgetLater = [];
   }
 
   /** @param {ToWorker} msg */
@@ -156,10 +185,13 @@ class VerdantClient {
       d.resolve({ apiVersion: m.apiVersion, engine: m.engine, defaults: m.defaults, presets: m.presets });
       return;
     }
+    // kept from every result, even one no longer wanted: the worker counts them as sent
+    if (m.type === 'result') for (const t of m.templates) this.templates.set(t.id, t);
     const r = this.running;
     if (!r || m.id !== r.id) return;   // from an abandoned build
     if (m.type === 'progress') { if (r.req.onProgress) r.req.onProgress(m.pass, m.fraction); return; }
     this.running = null;
+    this.settleForgets();
     if (this.abandonTimer) { clearTimeout(this.abandonTimer); this.abandonTimer = null; }
     if (m.type === 'result') r.resolve(m.plant);
     else if (m.type === 'error') r.reject(new Error(m.message));

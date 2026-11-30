@@ -23,7 +23,8 @@ The generator runs in a Web Worker behind a small message API:
 - `src/verdant-core.js`: the generator (no DOM, no dependencies); `src/verdant-params.js`
   maps the structs onto its own flat keys, and `src/verdant-presets.js` holds the example
   presets.
-- `src/verdant-worker.js`: the worker; put it next to those three and
+- `src/verdant-output.js`: packs a plant as the API's output (templates by content id).
+- `src/verdant-worker.js`: the worker; put it next to those four and
   `new Worker('verdant-worker.js')`.
 - `src/verdant-client.js`: `VerdantClient`, promises per request; keeps only the newest
   request and abandons a replaced build after 300 ms (so dragging a control stays responsive).
@@ -33,10 +34,18 @@ const client = new VerdantClient(() => new Worker('src/verdant-worker.js'));
 const { presets } = await client.describe();
 const plant = await client.generate({ params: presets.oak });
 // or only what you change: { environment: { gravityMps2: 0 }, orders: [{ leaf: { sizeM: 0.2 } }] }
-// plant.meshes.wood.position (Float32Array), .index (Uint32Array), plant.instanceSets, ...
+// plant.meshes.wood.position (Float32Array), .index (Uint32Array), ...
+for (const set of plant.instanceSets) {
+  const t = client.template(set.template);   // a leaf blade or needle shoot, sent once
+  // draw t.parts[0].lods[level] set.count times from set.instances (22 floats each)
+}
+client.forget(idsNoLongerDrawn);   // a later plant that uses one gets it again
 ```
 
-API version 2 (2026-11-30) replaced the prototype's flat parameter keys with these structs.
+Instanced shapes are templates with a content id: the worker sends each one once, in
+the result of the first plant that uses it, and every plant (any seed) that makes the
+same shape refers to the same id. API version 3 (2026-11-30); version 2 replaced the
+prototype's flat parameter keys with these structs.
 
 `index.html` stays one standalone file: `node tools/build_page.js` copies `src/` into it
 (edit `src/`, never the copies in the page), and `--check` fails if they differ.

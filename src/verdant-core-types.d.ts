@@ -42,3 +42,10 @@ export interface Core {
   flatToParams(flat: Partial<FlatParams>): Preset;
   mergeParams(base: PlantParams, over: ParamsPatch): PlantParams;
 }
+
+/** src/verdant-output.js (globalThis.VerdantOutput) */
+export interface VerdantOutputModule {
+  packPlant(core: Core, res: CorePlant, opts: import('../api/verdant').GenerateOptions, sent: Set<import('../api/verdant').TemplateId>):
+    { plant: import('../api/verdant').PlantOutput; templates: import('../api/verdant').Template[]; transfer: ArrayBuffer[] };
+  templateId(t: Omit<import('../api/verdant').Template, 'id'>): import('../api/verdant').TemplateId;
+}
