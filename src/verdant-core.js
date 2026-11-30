@@ -3314,7 +3314,10 @@ function growPlant(cfg, hooks, clusterCtx) {
     spikelet: [yr(0.08), yr(0.34), ripeT, fallT],
     stalk: [yr(0), yr(0.08), fallT, fallT]
   };
-  const cycles = Math.max(fallT, TL.flower[3]) > 1 ? [0, -1] : [0];
+  // a cycle past the year's end is also last year's (its times less one); one that starts
+  // before the year (a bud set the autumn before) also next year's (its times plus one)
+  const tlAll = Object.values(TL).flat();
+  const cycles = [0, ...(Math.max(...tlAll) > 1 ? [-1] : []), ...(Math.min(...tlAll) < 0 ? [1] : [])];
   let siteShift = 0, siteAnchor = null;   // the site being built: its times' shift (own stage, cycle); sway anchor
   const shifted = (t) => [t[0] + siteShift, t[1] + siteShift, t[2] + siteShift, t[3] + siteShift];
   const organSets = {};   // by name: { tmpl, inst, timeline, n, kind, ... }
