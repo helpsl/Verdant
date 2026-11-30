@@ -3,6 +3,8 @@
 # normals, colours, UVs, indices; not wind) under both generators, using the OLD file's
 # preset values, one preset per process. Prints the presets that differ, or IDENTICAL.
 # A new parameter that is off by default must leave every preset IDENTICAL.
+# HASH_SEASON=1 (passed on to hashrun.js): leaves at each plant's season, so spruce fits
+# in memory (both pages must take the season in expandLeafInstances: 2026-11-30 on).
 T=$(cd "$(dirname "$0")" && pwd); old=$1; new=$2; W=$3; mkdir -p "$W"
 ulimit -v 24000000
 node "$T/extract.js" "$old" "$W/a.js"; node "$T/extract.js" "$new" "$W/b.js"
