@@ -5,7 +5,7 @@ const out=new Function('performance', src+`
 const rows=[];
 for (const [name,p] of Object.entries(PRESETS)) {
   const cfg={...DEFAULTS,...p,gravity:0};
-  let res; try { res=generatePlant(cfg); if(typeof expandLeafInstances==="function") res.leaves=expandLeafInstances(res); } catch(e){ rows.push(name+' THROWS '+e.message); continue; }
+  let res; try { res=generatePlant(cfg); if(typeof expandLeafInstances==="function") res.leaves=expandLeafInstances(res,cfg.season);   /* at its season: conifers fit in memory */ } catch(e){ rows.push(name+' THROWS '+e.message); continue; }
   const bad=b=>(()=>{let k=0;for(const a of [b.pos,b.norm])for(let i=0;i<a.length;i++)if(!Number.isFinite(a[i]))k++;return k;})();
   const deg=b=>{let d=0;for(let i=0;i<b.idx.length;i+=3){const a=b.idx[i]*3,c=b.idx[i+1]*3,e=b.idx[i+2]*3;const u=[b.pos[c]-b.pos[a],b.pos[c+1]-b.pos[a+1],b.pos[c+2]-b.pos[a+2]],v=[b.pos[e]-b.pos[a],b.pos[e+1]-b.pos[a+1],b.pos[e+2]-b.pos[a+2]];const x=u[1]*v[2]-u[2]*v[1],y=u[2]*v[0]-u[0]*v[2],z=u[0]*v[1]-u[1]*v[0];if(Math.sqrt(x*x+y*y+z*z)<1e-12)d++;}return d;};
   const minY=b=>{let m=1e9;for(let i=1;i<b.pos.length;i+=3)m=Math.min(m,b.pos[i]);return b.pos.length?m.toFixed(2):'-';};
