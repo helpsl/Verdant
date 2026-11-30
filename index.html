@@ -4719,23 +4719,36 @@ function cloneMesh(m) {
 }
 function cloneClusterTemplate(t) { return { ...t, wood: cloneMesh(t.wood), levels: t.levels.map(cloneMesh) }; }
 
+// A frame (R, U, F) turned by the least rotation that takes a direction given in it
+// (local) onto a world direction (to)
+function turnFrame(R, U, F, local, to) {
+  const from = V3.norm(V3.add(V3.add(V3.scale(R, local[0]), V3.scale(U, local[1])), V3.scale(F, local[2])));
+  const b = V3.norm(to), ax = V3.cross(from, b), s = V3.len(ax), co = clamp(V3.dot(from, b), -1, 1);
+  if (s < 1e-9) return [R, U, F];   // (already along it; a half turn can't happen: matched by direction)
+  const ang = Math.atan2(s, co), axis = V3.scale(ax, 1 / s);
+  return [V3.rotAxis(R, axis, ang), V3.rotAxis(U, axis, ang), V3.rotAxis(F, axis, ang)];
+}
 // Each cluster of a plant as an instance of its nearest pool template (22 floats, as a
 // leaf's: no bend, colour 1, its order, AO 1 (the template's own), wind sway and phase
 // of its base). The scale fits its size within CLUSTER_SCALE_MIN..MAX.
 function placeClusters(roots, pool) {
-  const sets = pool.map(() => null), diag = { count: 0, scale: [], radius: [], tilt: [] };
+  const sets = pool.map(() => null), diag = { count: 0, scale: [], radius: [], tilt: [], lean: [] };
   for (const br of roots) {
     const c = br.cluster, d = clusterDesc(c);
     let best = 0;
     for (let i = 1; i < pool.length; i++) if (descDist(d, pool[i].desc) < descDist(d, pool[best].desc)) best = i;
     const t = pool[best], raw = c.S / t.S, k = clamp(raw, CLUSTER_SCALE_MIN, CLUSTER_SCALE_MAX), sc = t.S * k;
+    // the template turned (the least turn) so its base leaves the parent along the real
+    // twig's base: the junction meets; the rest of it leans by as much
+    const [R, U, F] = turnFrame(c.R, c.U, c.F, t.dir0, c.dir0);
     const st = sets[best] || (sets[best] = { tmpl: t, inst: [], n: 0 });
-    st.inst.push(c.p0[0], c.p0[1], c.p0[2], ...V3.scale(c.R, sc), ...V3.scale(c.U, sc), ...V3.scale(c.F, sc),
+    st.inst.push(c.p0[0], c.p0[1], c.p0[2], ...V3.scale(R, sc), ...V3.scale(U, sc), ...V3.scale(F, sc),
       0, 0, 0, 0, 1, c.order, 1, c.wind0[0], 0, c.wind0[2]);
     st.n++;
     diag.count++; diag.scale.push(raw); diag.radius.push((t.r0 * k) / Math.max(1e-9, c.r0));
-    const dl = [V3.dot(c.dir0, c.R), V3.dot(c.dir0, c.U), V3.dot(c.dir0, c.F)];
+    const dl = [V3.dot(c.dir0, R), V3.dot(c.dir0, U), V3.dot(c.dir0, F)];
     diag.tilt.push(Math.acos(clamp(V3.dot(dl, t.dir0), -1, 1)) * 180 / Math.PI);
+    diag.lean.push(Math.acos(clamp(V3.dot(U, c.U), -1, 1)) * 180 / Math.PI);
   }
   return { clusterSets: sets.filter(Boolean), diag };
 }

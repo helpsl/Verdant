@@ -125,8 +125,10 @@ export interface Template {
 
 /**
  * The copies of one template in a plant, 22 floats each (one set per template). A
- * cluster's instance is a rigid placement: X, Y, Z its axes scaled alike (Y the plant's
- * up: clusters turn only about the vertical), no bend (12..15 zero), colour 1, AO 1 (the
+ * cluster's instance is a rigid placement: X, Y, Z its axes scaled alike (a template is
+ * baked upright, Y up; its instance is turned so its base leaves the parent along the
+ * twig it replaces, so Y leans from the plant's up by that turn: oak median 11°, 95th
+ * percentile 22°), no bend (12..15 zero), colour 1, AO 1 (the
  * template carries its own), and the sway and phase of the point it grows from:
  *
  * | floats | meaning |
