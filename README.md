@@ -11,6 +11,9 @@ Open `index.html` in a browser, or see the hosted page (GitHub Pages).
 
 The generator runs in a Web Worker behind a small message API:
 
+- `api/plant-params.d.ts`: every parameter typed (enums, colours, which may be null for
+  auto), with its range and default; `tools/params_check.js` keeps the generator's defaults
+  and presets in step with it.
 - `api/verdant.d.ts`: the messages and the plant they carry (meshes as typed arrays, instanced
   leaves, a collider), for TypeScript users and as the contract for every engine behind the
   worker (this JavaScript one now, the C++ library built to WebAssembly later).

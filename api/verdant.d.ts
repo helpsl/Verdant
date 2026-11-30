@@ -14,14 +14,10 @@ export type ApiVersion = 1;
 // Parameters
 // ---------------------------------------------------------------------------
 
-/** One parameter's value: numbers, names (enums, colours as "#rrggbb"), switches, and
- * structured values (per-order overrides, lists). */
-export type ParamValue = number | string | boolean | null | ParamValue[] | { [key: string]: ParamValue };
-
-/** A plant's parameters. The worker fills anything missing from its defaults
- * (`Described.defaults`), so a request may carry only the values that differ.
- * Typed per key once the prototype's parameters take the C++ names (planned next). */
-export type PlantParams = { [key: string]: ParamValue };
+/** A plant's parameters, every key typed: see plant-params.d.ts (the prototype's names,
+ * until the rename to the C++ structs, docs/PLAN.md §4.5). */
+import type { PlantParams, Preset } from './plant-params';
+export type { PlantParams, Preset, OrderOverride, ViewHints, HexColor } from './plant-params';
 
 // ---------------------------------------------------------------------------
 // Output
@@ -141,7 +137,9 @@ export type ToWorker =
   | { type: 'describe'; id: number }
   /** Build a plant. A worker builds one at a time and keeps only the newest request
    * waiting: a waiting request replaced by a newer one is answered `cancelled`. */
-  | { type: 'generate'; id: number; params: PlantParams; options?: GenerateOptions }
+  /** params: only the values that differ from the defaults are needed; the worker fills
+   * the rest from Described.defaults. */
+  | { type: 'generate'; id: number; params: Partial<PlantParams>; options?: GenerateOptions }
   /** Drop a waiting request (answered `cancelled`). A build already running can't be
    * interrupted (neither engine yields mid-build): to abandon one, terminate the worker. */
   | { type: 'cancel'; id: number };
@@ -152,7 +150,7 @@ export interface Described {
   engine: string;
   defaults: PlantParams;
   /** Example parameter sets by name: each holds only the values that differ from the defaults. */
-  presets: { [name: string]: PlantParams };
+  presets: { [name: string]: Preset };
 }
 
 /** Worker → page. */

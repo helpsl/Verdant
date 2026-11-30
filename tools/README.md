@@ -21,7 +21,7 @@ skeleton).
 | `node applies_check.js page.html preset` | html | every control greyed out as not applying leaves the plant byte-identical when changed |
 | `node pagerun.js page.html oak spruce:3` | html | the page runs with its generator worker (a real thread) and renderer (stand-in WebGL): no page errors; triangles drawn per view; `DRAG=key` drags a control 40 steps and checks the plant shown is the last value's |
 | `node build_page.js --check` | | `index.html` holds the current `../src/` files (without `--check`: copies them in) |
-| `bash typecheck.sh` | | the worker and client against `../api/verdant.d.ts` (`npm install` here first: TypeScript, a dev tool only) |
+| `bash typecheck.sh` | | the worker and client against `../api/verdant.d.ts`, and (`params_check.js`) the generator's defaults and every preset against `../api/plant-params.d.ts` (`npm install` here first: TypeScript, a dev tool only) |
 
 ## Pictures
 

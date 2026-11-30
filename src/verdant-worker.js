@@ -107,7 +107,10 @@
   scope.onmessage = (/** @type {MessageEvent<ToWorker>} */ e) => {
     const m = e.data;
     if (m.type === 'describe') {
-      send({ type: 'described', id: m.id, apiVersion: 1, engine: ENGINE, defaults: { ...core.DEFAULTS }, presets: JSON.parse(JSON.stringify(core.PRESETS)) });
+      // the page's own state (camera, debug view) isn't a parameter of the plant
+      const defaults = /** @type {PlantParams & { [k: string]: unknown }} */ ({ ...core.DEFAULTS });
+      for (const k of ['camDist', 'camTargetY', 'debugMode', 'showCollider']) delete defaults[k];
+      send({ type: 'described', id: m.id, apiVersion: 1, engine: ENGINE, defaults, presets: JSON.parse(JSON.stringify(core.PRESETS)) });
     } else if (m.type === 'generate') {
       if (waiting) send({ type: 'cancelled', id: waiting.id });
       waiting = m;

@@ -1,6 +1,6 @@
 // The prototype generator's own output (src/verdant-core.js), as the worker reads it
 // before turning it into api/verdant.d.ts's PlantOutput. Internal: hosts use the API.
-import type { PlantParams } from '../api/verdant';
+import type { PlantParams, Preset } from '../api/verdant';
 
 /** MeshBuf: plain arrays, aligned per vertex. */
 export interface CoreMesh {
@@ -32,5 +32,5 @@ export interface Core {
   generatePlant(params: PlantParams, hooks?: { onPass?: (pass: string, fraction: number) => void }): CorePlant;
   expandLeafInstances(plant: CorePlant): CoreMesh;
   DEFAULTS: PlantParams;
-  PRESETS: { [name: string]: PlantParams };
+  PRESETS: { [name: string]: Preset };
 }

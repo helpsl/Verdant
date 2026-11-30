@@ -15,7 +15,7 @@
 
 /**
  * @typedef {object} GenerateRequest
- * @property {PlantParams} params
+ * @property {Partial<PlantParams>} params  only what differs from the defaults is needed
  * @property {GenerateOptions} [options]
  * @property {(pass: string, fraction: number) => void} [onProgress]
  */
