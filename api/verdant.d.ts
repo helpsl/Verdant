@@ -115,8 +115,10 @@ export interface Template {
    * and unripe), its stalk end at the origin, along +Z, in metres. */
   timeline?: 'organ' | 'fruit';
   /** A fruit: a simple shape for physics when it falls, in the template's units (a
-   * capsule along +Z from the origin); scaled by the instance. No mass yet. */
-  collider?: { type: 'capsule'; radius: number; height: number };
+   * capsule along +Z from the origin); scaled by the instance. massKg: the fruit's mass
+   * at full size (fruit.densityKgPerM3 times the volume the template's mesh encloses,
+   * not the capsule's); a fruit at size k (its timeline) weighs massKg × k³. */
+  collider?: { type: 'capsule'; radius: number; height: number; massKg: number };
 }
 
 /**

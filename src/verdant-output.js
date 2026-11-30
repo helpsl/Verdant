@@ -200,7 +200,7 @@
           parts: [{ material: 'reproductive', lods: [stream(st.tmpl)] }],
           lodKind: 'none', timeline: st.kind === 'fruit' ? 'fruit' : 'organ'
         };
-        if (st.collider) t.collider = { type: st.collider.type, radius: st.collider.radius, height: st.collider.height };
+        if (st.collider) t.collider = { type: st.collider.type, radius: st.collider.radius, height: st.collider.height, massKg: st.collider.massKg };
         const id = templateId(t);
         if (!sent.has(id)) {
           sent.add(id);

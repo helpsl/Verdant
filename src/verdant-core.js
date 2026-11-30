@@ -378,7 +378,7 @@ const DEFAULTS = {
   petalCount: 5, petalLength: null, corollaWhorls: 1, corollaFusion: 0.0, floralSymmetry: 'actinomorphic',
   spatheWrap: 0.0, petalColor: '#fae8ee',
   peduncleLen: 0.16, peduncleGrav: 0.45, whorlTiers: 4, unitsPerTier: 6,
-  fruitAggregation: 'simple', fruitScale: 0.045, fruitElongation: 1.1, fruitPeak: 0.50,
+  fruitAggregation: 'simple', fruitScale: 0.045, fruitElongation: 1.1, fruitDensity: 1000, fruitPeak: 0.50,
   fruitTaper: 0.10, fruitPolarIndent: 0.0, fruitRibCount: 0, fruitRibDepth: 0.0,
   fruitFlatness: 0.0, fruitLoment: 0.0, fruitGrav: 0.50, fruitCurve: 0.0,
   fruitImmatureColor: '#3d8229', fruitMatureColor: '#dc2626', bractColor: '#5c152e',
@@ -3372,7 +3372,11 @@ function growPlant(cfg, hooks, clusterCtx) {
   // Y, Z axes (scaled) and bend; swaying as the welded part would, from the site's anchor
   function organInstance(name, kind, build, pos, X, Y, Z, bend, tl, sock, extra) {
     let st = organSets[name];
-    if (!st) st = organSets[name] = { tmpl: buildInto(build), inst: [], timeline: [], n: 0, kind, ...extra };
+    if (!st) {
+      st = organSets[name] = { tmpl: buildInto(build), inst: [], timeline: [], n: 0, kind, ...extra };
+      // a fruit's mass at full size: its density times the volume its template encloses
+      if (st.collider) st.collider = { ...st.collider, massKg: cfg.fruitDensity * meshVolume(st.tmpl) };
+    }
     if (!st.tmpl.count) return;
     const a = siteAnchor;
     const sw = a ? [Math.min(1, a.w[0] + a.k * V3.len(V3.sub(pos, a.p))), sock.wind[1], a.w[2]] : sock.wind;
@@ -3429,7 +3433,10 @@ function growPlant(cfg, hooks, clusterCtx) {
           m.norm[v * 3 + 1] = -m.norm[v * 3 + 1]; m.norm[v * 3 + 2] = -m.norm[v * 3 + 2];
         }
       };
-      if (!organSets.fruitRest) organSets.fruitRest = { tmpl: buildInto(buildRest), inst: [], timeline: [], n: 0, kind: 'fruit', ...extra, tipZ };
+      if (!organSets.fruitRest) {
+        const t = buildInto(buildRest);
+        organSets.fruitRest = { tmpl: t, inst: [], timeline: [], n: 0, kind: 'fruit', ...extra, tipZ, collider: { ...extra.collider, massKg: cfg.fruitDensity * meshVolume(t) } };
+      }
       const L = organSets.fruitRest.tipZ * scM;
       if (keepTl) {
         const contact = [settleTop[0], settleTop[1] - L, settleTop[2]];
@@ -4514,6 +4521,16 @@ function bakeCluster(R, root) {
     lodSize: (nBlade + nNeedle) ? (sizeSum / (nBlade + nNeedle)) * inv : 0,
     desc: clusterDesc(c), S: c.S, r0: c.r0, dir0: localN(c.dir0)
   };
+}
+// The volume a closed mesh encloses (divergence theorem; counter-clockwise outside)
+function meshVolume(m) {
+  const p = m.pos, ix = m.idx;
+  let v = 0;
+  for (let i = 0; i < ix.length; i += 3) {
+    const a = ix[i] * 3, b = ix[i + 1] * 3, d = ix[i + 2] * 3;
+    v += p[a] * (p[b + 1] * p[d + 2] - p[b + 2] * p[d + 1]) - p[a + 1] * (p[b] * p[d + 2] - p[b + 2] * p[d]) + p[a + 2] * (p[b] * p[d + 1] - p[b + 1] * p[d]);
+  }
+  return Math.max(0, v / 6);
 }
 function cloneMesh(m) {
   const o = new MeshBuf();

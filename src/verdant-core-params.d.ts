@@ -243,6 +243,7 @@ export interface FlatParams {
   fruitScale: number;
   /** Fruit Elongation (L/W). Range 0.45 .. 7. Default 1.1. */
   fruitElongation: number;
+  fruitDensity: number;
   /** Fruit Peak Pos. Range 0.18 .. 0.82. Default 0.5. */
   fruitPeak: number;
   /** Fruit Distal Taper. Range 0 .. 0.95. Default 0.1. */

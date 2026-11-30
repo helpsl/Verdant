@@ -149,6 +149,7 @@ const PARAM_TABLE = [
   ['subunitCount', 'fruit.subunitCount', 'n'],
   ['fruitScale', 'fruit.radiusM', 'n'],
   ['fruitElongation', 'fruit.elongation', 'n'],
+  ['fruitDensity', 'fruit.densityKgPerM3', 'n'],
   ['fruitPeak', 'fruit.peakPos01', 'n'],
   ['fruitTaper', 'fruit.distalTaper01', 'n'],
   ['fruitBluntness', 'fruit.endBluntness01', 'n'],

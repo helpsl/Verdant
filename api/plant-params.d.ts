@@ -367,6 +367,10 @@ export interface VerdantFruit {
   radiusM: number;
   /** Fruit Elongation (L/W). Range 0.45 .. 7. Length / width. Default 1.1. (Prototype: fruitElongation.) */
   elongation: number;
+  /** Fruit Density (kg/m³). Range 50 .. 1200. A fruit's mass at full size is this times
+   * the volume its template encloses (Template.collider.massKg): about 800 for an
+   * apple, 1000 for a tomato, 450 for a ripe cone. Default 1000. (Prototype: fruitDensity.) */
+  densityKgPerM3: number;
   /** Fruit Peak Pos. Range 0.18 .. 0.82. Default 0.5. (Prototype: fruitPeak.) */
   peakPos01: number;
   /** Fruit Distal Taper. Range 0 .. 0.95. Default 0.1. (Prototype: fruitTaper.) */

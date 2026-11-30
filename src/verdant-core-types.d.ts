@@ -42,7 +42,7 @@ export interface CoreReproSet {
   inst: number[];
   timeline: number[];
   n: number;
-  collider?: { type: 'capsule'; radius: number; height: number };
+  collider?: { type: 'capsule'; radius: number; height: number; massKg: number };
 }
 
 export interface CorePlant {
