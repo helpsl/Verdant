@@ -187,16 +187,24 @@ function hexRgb(hex) {
     : [0.5, 0.5, 0.5];
 }
 
+// Keyed colours: a colour may carry several keys (spring, summer, autumn; unripe, ripe)
+// as 3k numbers; a plain colour counts the same in every key. add, scale, addS and lerp
+// take them (vectors stay 3 numbers: the fast path).
+function keyed(f, a, b) {
+  const n = Math.max(a.length, b.length), o = new Array(n);
+  for (let i = 0; i < n; i++) o[i] = f(a[a.length === n ? i : i % 3], b[b.length === n ? i : i % 3]);
+  return o;
+}
 const V3 = {
-  add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
+  add: (a, b) => (a.length === 3 && b.length === 3 ? [a[0] + b[0], a[1] + b[1], a[2] + b[2]] : keyed((x, y) => x + y, a, b)),
   sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
-  scale: (a, s) => [a[0] * s, a[1] * s, a[2] * s],
-  addS: (a, b, s) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s],
+  scale: (a, s) => (a.length === 3 ? [a[0] * s, a[1] * s, a[2] * s] : a.map(x => x * s)),
+  addS: (a, b, s) => (a.length === 3 && b.length === 3 ? [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s] : keyed((x, y) => x + y * s, a, b)),
   dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
   cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
   len: (a) => Math.hypot(a[0], a[1], a[2]),
   norm(a) { const l = Math.hypot(a[0], a[1], a[2]); return l > 1e-7 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 1, 0]; },
-  lerp: (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)],
+  lerp: (a, b, t) => (a.length === 3 && b.length === 3 ? [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)] : keyed((x, y) => mix(x, y, t), a, b)),
   perp(d, t) { const k = V3.dot(d, t); return [d[0] - t[0] * k, d[1] - t[1] * k, d[2] - t[2] * k]; },
   rotAxis(v, axis, ang) {
     const c = Math.cos(ang), s = Math.sin(ang), d = V3.dot(axis, v), cr = V3.cross(axis, v);
@@ -252,6 +260,10 @@ class MeshBuf {
     this.col = []; this.wind = []; this.order = []; this.ao = [];
     this.idx = []; this.count = 0;
     this.anchor = null;
+    this.colK = null;   // the colour's further keys (keyed colours), one array per key
+    // per-vertex timeline (4 per vertex, as an organ instance's: grows t0..t1, goes
+    // t2..t3; leaves: there until they fall); tlNow is the one new vertices take
+    this.tl = null; this.tlNow = null;
   }
   vert(p, n, u, v, c, w, ord, ao) {
     // anchor {p, w, k}: sway rises from the anchor's by k a metre from it, with its phase,
@@ -261,10 +273,27 @@ class MeshBuf {
     this.norm.push(n[0], n[1], n[2]);
     this.uv.push(u, v);
     this.col.push(clamp(c[0], 0, 1), clamp(c[1], 0, 1), clamp(c[2], 0, 1));
+    if (c.length > 3 || this.colK) this.pushKeys(c);
+    if (this.tlNow || this.tl) {
+      if (!this.tl) { this.tl = []; for (let i = 0; i < this.count; i++) this.tl.push(-1, -1, FRUIT_NEVER, FRUIT_NEVER); }
+      const t = this.tlNow || ALWAYS;
+      this.tl.push(t[0], t[1], t[2], t[3]);
+    }
     this.wind.push(w[0], w[1], w[2]);
     this.order.push(ord);
     this.ao.push(ao);
     return this.count++;
+  }
+  // the further keys of a keyed colour (the first is in col); the buffer takes keys at
+  // its first keyed colour, and every vertex before has the same colour in each
+  pushKeys(c) {
+    const K = c.length / 3;
+    if (!this.colK) this.colK = Array.from({ length: K - 1 }, () => this.col.slice(0, -3));
+    if (K > 1 && K !== this.colK.length + 1) throw new Error('keyed colours of ' + K + ' and ' + (this.colK.length + 1) + ' keys in one mesh');
+    for (let k = 0; k < this.colK.length; k++) {
+      const o = K > 1 ? 3 * (k + 1) : 0;
+      this.colK[k].push(clamp(c[o], 0, 1), clamp(c[o + 1], 0, 1), clamp(c[o + 2], 0, 1));
+    }
   }
   // Zero-area triangles (where a blade, petal, sphere or pericarp row collapses
   // to a point at a tip or pole) are dropped: they draw nothing and break
@@ -2060,16 +2089,21 @@ function growPlant(cfg, hooks, clusterCtx) {
   let leafCount = 0;
   // Leaves take the parameters of the order that bears them: L is that order's
   // resolved config, set by useLeafCfg before each axis's leaves are emitted.
-  let L, springCol, summerCol, autumnCol, varCol, effDrop, autumnT, baseLeafCol, abaxCol, peakPow, vFoldRad, vernCoil;
+  let L, springCol, summerCol, autumnCol, varCol, baseLeafCol, abaxCol, peakPow, vFoldRad, vernCoil;
   let leafAgeNow = 1;   // the leaf being built: 0 = just emerging, 1 = mature
+  // a leaf's fall season from its draw (FRUIT_NEVER: it stays); instGone, the next
+  // instanced leaf's or needle shoot's
+  const dropAt = (r) => (r < L.abscission ? LEAF_FALL0 + LEAF_FALL_SPAN * r / L.abscission : FRUIT_NEVER);
+  let instGone = FRUIT_NEVER;
+  const goneTimeline = (g) => (g < FRUIT_NEVER ? [-1, -1, g, g] : null);
   function useLeafCfg(c) {
     if (L === c) return;
     L = c;
     springCol = hexRgb(L.leafSpringColor); summerCol = hexRgb(L.leafSummerColor);
     autumnCol = hexRgb(L.leafAutumnColor); varCol = hexRgb(L.variegationColor);
-    effDrop = L.abscission * clamp((L.season - 0.65) / 0.35, 0, 1);
-    autumnT = L.abscission * clamp((L.season - 0.42) / 0.36, 0, 1);
-    baseLeafCol = V3.lerp(V3.lerp(springCol, summerCol, clamp(L.season * 2.2, 0, 1)), autumnCol, autumnT);
+    // spring, summer and autumn keys (autumn as far as this order's abscission turns
+    // it): a viewer blends them by the season (seasonKeys)
+    baseLeafCol = [...springCol, ...summerCol, ...V3.lerp(summerCol, autumnCol, L.abscission)];
     abaxCol = hexRgb(L.abaxialColor);
     peakPow = Math.log(0.5) / Math.log(clamp(L.laminaPeak, 0.15, 0.85));
     vFoldRad = deg2rad(L.bladeVFold);
@@ -2607,8 +2641,13 @@ function growPlant(cfg, hooks, clusterCtx) {
     leafCount++;
   }
 
+  // A meshed leaf: every leaf is built, with its fall season on its vertices
   function emitFoliarOrgan(baseP, outDir, sideHint, sz, windW, ord, archOverride = null, colTint = 1.0) {
-    if (leafRNG.next() < effDrop) return;
+    const keep = leaves.tlNow, buf = leaves;
+    buf.tlNow = goneTimeline(dropAt(leafRNG.next()));
+    try { emitFoliarOrganBody(baseP, outDir, sideHint, sz, windW, ord, archOverride, colTint); } finally { buf.tlNow = keep; }
+  }
+  function emitFoliarOrganBody(baseP, outDir, sideHint, sz, windW, ord, archOverride, colTint) {
     const arch = archOverride !== null ? archOverride : L.bladeArch;
 
     if (L.leafComplexity === 'spine_cluster') {
@@ -2788,7 +2827,6 @@ function growPlant(cfg, hooks, clusterCtx) {
     ids = [];
     const keepBuf = leaves, keepRNG = leafRNG, keepCount = leafCount, keepL = L;
     useLeafCfg({ ...c, sag: 0, normalBias: 0 });
-    effDrop = 0;
     const T = V3.scale(upAxis, 1000);   // far above the substrate and any water: no clamps
     for (let v = 0; v < LEAF_VARIANTS; v++) {
       const phase = ((v + 0.5) / LEAF_VARIANTS) * Math.PI * 2;
@@ -2810,7 +2848,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       }
       bladeLod = 0;
       ids.push(leafSets.length);
-      leafSets.push({ tmpl: lods[0], lods, lodRows: BLADE_LOD_ROWS, inst: [], n: 0 });
+      leafSets.push({ tmpl: lods[0], lods, lodRows: BLADE_LOD_ROWS, inst: [], timeline: [], n: 0 });
     }
     leaves = keepBuf; leafRNG = keepRNG; leafCount = keepCount;
     L = null; useLeafCfg(keepL);
@@ -2841,6 +2879,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     set.inst.push(baseP[0], baseP[1], baseP[2],
       x[0] * len, x[1] * len, x[2] * len, y[0] * len, y[1] * len, y[2] * len, d[0] * len, d[1] * len, d[2] * len,
       bx, by, th, L.normalBias, 1, ord, ao, windW[0], windW[1], windW[2]);
+    set.timeline.push(-1, -1, instGone, instGone);
     set.n++;
   }
 
@@ -3019,7 +3058,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       };
       const lods = NEEDLE_LOD_STEPS.map(spikes);
       id = leafSets.length;
-      leafSets.push({ tmpl: lods[0], lods, needleW: 2 * hw * segLen, inst: [], n: 0, perInst: sites * fas });
+      leafSets.push({ tmpl: lods[0], lods, needleW: 2 * hw * segLen, inst: [], timeline: [], n: 0, perInst: sites * fas });
       key.set(rb, id);
       return id;
     };
@@ -3046,7 +3085,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         const a = N[j - 1], b = N[j], t = clamp((sAt - cum[j - 1]) / Math.max(1e-9, cum[j] - cum[j - 1]), 0, 1);
         const pos = V3.lerp(a.pos, b.pos, t), d = V3.norm(V3.lerp(a.dir, b.dir, t));
         if (c.dieback > 0.02 && br.order >= effMaxOrd - 1 && sAt / br.L > (1 - c.dieback * 0.85)) continue;
-        if (needleRNG.next() < effDrop) continue;
+        instGone = dropAt(needleRNG.next());
         pushNeedles(c, seg, pos, d, a.normal, mix(a.radius, b.radius, t), a.wind, br.order + 0.5);
       }
     };
@@ -3060,6 +3099,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       const ao = clamp(lightAt(pos), 0.22, 1.0);
       set.inst.push(pos[0], pos[1], pos[2], x[0] * seg, x[1] * seg, x[2] * seg, y[0] * seg, y[1] * seg, y[2] * seg,
         d[0] * seg, d[1] * seg, d[2] * seg, 0, 0, 0, L.normalBias * 0.5, 1 + needleRNG.signed() * 0.08, ord, ao, w[0], w[1], w[2]);
+      set.timeline.push(-1, -1, instGone, instGone);
       set.n++;
       leafCount += set.perInst;
     };
@@ -3068,7 +3108,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       const clear = heightOf(baseP) > lSz * 1.1 + LEAF_FLOOR && !(waterY > 0.02 && baseP[1] < waterY + lSz * 1.1);
       if (canInstanceLeaf(c) && clear) {
         // the same draws as the mesh path: the drop test, then the ruffle phase
-        if (leafRNG.next() < effDrop) return;
+        instGone = dropAt(leafRNG.next());
         const ph = leafRNG.range(0, Math.PI * 2);
         const v = Math.min(LEAF_VARIANTS - 1, Math.floor((ph / (Math.PI * 2)) * LEAF_VARIANTS));
         addLeafInstance(leafSets[leafTemplates(c)[v]], baseP, outD, side, lSz, wind, ord);
@@ -3203,7 +3243,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         const sg = Math.max(0.005, c.needleSegmentLength), ns = Math.floor(len / sg);
         for (let q = 0; q < ns; q++) {
           needleRNG.s = hash32(br.seed, seed + q, 0x6a746e) || 1;
-          if (needleRNG.next() < effDrop) continue;
+          instGone = dropAt(needleRNG.next());
           const t0 = (q + 0.5) / ns, d2 = V3.norm(V3.sub(at(Math.min(1, t0 + 0.05)), at(Math.max(0, t0 - 0.05))));
           pushNeedles(c, sg, at(t0), d2, refN, r * 0.7, wind, br.order + 1.5);
         }
@@ -3416,9 +3456,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       flowerSet = instFrom(buildInto(() => emitUnit(unitSock0, 1, 0, 0, 1, true)), { kind: 'flower' });
       noFruitGrav = true;
       const tm = buildInto(() => emitUnit(unitSock0, 0, 1, 0, 1, true));
-      const tmRipe = buildInto(() => emitUnit(unitSock0, 0, 1, 1, 1, true));
       noFruitGrav = false;
-      tm.col2 = tmRipe.col;
       const maxR = Math.max(0.006, cfg.fruitScale), len = Math.max(0.012, maxR * 2 * cfg.fruitElongation);
       const ribK = Math.round(cfg.fruitRibCount);
       const rings = (ribK >= 8 || cfg.fruitPolarIndent > 0.15) ? 10 : (maxR < 0.02 && cfg.fruitElongation < 1.8 ? 6 : 8);
@@ -3656,7 +3694,8 @@ function growPlant(cfg, hooks, clusterCtx) {
       unitInstances(sock, scM);
       return;
     }
-    const pd = sock.dir, sr = sock.side || initNormal(pd), fCol = V3.lerp(colImm, colMat, ripe);
+    // (a template's fruit: unripe and ripe keys, blended by the viewer)
+    const pd = sock.dir, sr = sock.side || initNormal(pd), fCol = asTemplate ? [...colImm, ...colMat] : V3.lerp(colImm, colMat, ripe);
     if (bloom > 0.15 && cfg.inflorescenceType !== 'strobilus') {
       // petalLength (m); unset, petals scale with the fruit
       const pL = (cfg.petalLength != null ? cfg.petalLength : Math.max(0.038, cfg.fruitScale * 1.65)) * bloom * scM;
@@ -4176,6 +4215,7 @@ function growPlant(cfg, hooks, clusterCtx) {
   for (const st of reproSets) instTris += (st.tmpl.idx.length / 3) * st.n;
   return {
     wood, leaves, repro, collider, lightDir, leafSets: sets, clusterSets, reproSets, phenology: cfg.phenology,
+    season: cfg.season, seasonKeys: SEASON_KEYS.slice(),
     ...(placed ? { clusterDiag: placed.diag } : {}),
     ...(recOn ? { rec: { roots: clusterRoots, leafSets, wood, leaves } } : {}),
     support: supportMesh(SUP, cfg),
@@ -4192,10 +4232,19 @@ function growPlant(cfg, hooks, clusterCtx) {
 // arc's centre, and so does its normal.
 const LEAF_INST_STRIDE = 22;
 const FRUIT_NEVER = 1e9;   // a timeline's "not yet decided" (fruit that never falls)
-// A flower or fruit instance's size and ripeness at phenology ph (its timeline from o)
+const ALWAYS = [-1, -1, FRUIT_NEVER, FRUIT_NEVER];   // an organ timeline: there all year
+// Leaf fall: a leaf whose draw r is under its order's abscission falls at 0.65 + 0.35 r /
+// abscission (the old curve: the share fallen rises from 0.65 to 1); others stay
+const LEAF_FALL0 = 0.65, LEAF_FALL_SPAN = 0.35;
+// Leaves' colour over the year: spring to summer over 0..1/2.2, summer to autumn over
+// 0.42..0.78 (the old fixed curve; per-plant dates to come). From 0.42 autumn's blend
+// starts from full summer (the old curve overlapped the two by 0.03).
+const SEASON_KEYS = [0, 1 / 2.2, 0.42, 0.78];
+// An instance's (or vertex's) size and ripeness at ph from its timeline at o: a fruit's,
+// or any other organ's (a flower, a leaf: grows t0..t1, goes t2..t3)
 function reproStage(kind, T, o, ph) {
   const ramp = (a, b) => (b > a ? clamp((ph - a) / (b - a), 0, 1) : (ph >= a ? 1 : 0));
-  if (kind === 'flower') return { size: ph < T[o + 2] ? ramp(T[o], T[o + 1]) : 1 - ramp(T[o + 2], T[o + 3]), ripe: 0 };
+  if (kind !== 'fruit') return { size: ph < T[o + 2] ? ramp(T[o], T[o + 1]) : 1 - ramp(T[o + 2], T[o + 3]), ripe: 0 };
   return { size: ph >= T[o + 3] ? 0 : ramp(T[o], T[o + 1]), ripe: ramp(T[o], T[o + 2]) };
 }
 // Every flower and fruit baked at phenology ph (bakeInstances; the kept-mesh form)
@@ -4208,7 +4257,7 @@ function expandReproInstances(res, ph) {
       if (!(size > 0)) continue;
       const I = st.inst.slice(o, o + LEAF_INST_STRIDE);
       for (let k = 3; k < 12; k++) I[k] *= size;   // (the bend is in the template's units, before the size)
-      const tc = st.kind === 'fruit' && t.col2 ? { ...t, col: t.col.map((c, i) => mix(c, t.col2[i], ripe)) } : t;
+      const tc = st.kind === 'fruit' && t.colK ? { ...t, col: t.col.map((c, i) => mix(c, t.colK[0][i], ripe)), colK: null } : t;
       expandLeafInstance(out, tc, I, 0, null, null);
     }
   }
@@ -4237,29 +4286,42 @@ function bendLeafVertex(px, py, pz, nx, ny, nz, bx, by, th) {
 }
 // The full foliage mesh: the meshed leaves plus every instance baked in (the kept
 // mesh, and what a viewer without instancing draws)
-function expandLeafInstances(res) {
-  const out = new MeshBuf(), src = res.leaves;
+// (with a season s: as at s, the kept-mesh form: colours at s, fallen leaves left out;
+// built so, not filtered after, as a conifer's needles run to tens of millions)
+function expandLeafInstances(res, s = null) {
+  const at = s == null ? null : { s, keys: res.seasonKeys };
+  const src = at ? flattenSeason(res.leaves, s, res.seasonKeys) : res.leaves, out = new MeshBuf();
   for (const k of ['pos', 'norm', 'uv', 'col', 'wind', 'order', 'ao', 'idx']) out[k] = src[k].slice();
+  out.colK = src.colK ? src.colK.map(a => a.slice()) : null;
+  out.tl = src.tl ? src.tl.slice() : null;
   out.count = src.count;
   for (const st of res.leafSets || []) {
-    for (let j = 0; j < st.n; j++) expandLeafInstance(out, st.tmpl, st.inst, j * LEAF_INST_STRIDE, null, null);
+    for (let j = 0; j < st.n; j++) {
+      if (at && st.timeline.length && !(reproStage('organ', st.timeline, j * 4, s).size > 0)) continue;
+      expandLeafInstance(out, st.tmpl, st.inst, j * LEAF_INST_STRIDE, null, null, at ? null : st.timeline, j * 4, at);
+    }
   }
   return out;
 }
 // One leaf instance (I from o) of template t into out; xp/xn (optional) map the placed
 // positions and normals on (a cluster's frame)
-function expandLeafInstance(out, t, I, o, xp, xn) {
-  const base = out.count;
+function expandLeafInstance(out, t, I, o, xp, xn, T = null, to = 0, at = null) {
+  const base = out.count, keepTl = out.tlNow;
+  // the instance's timeline on its vertices (a leaf's fall)
+  if (T && T.length) out.tlNow = [T[to], T[to + 1], T[to + 2], T[to + 3]];
   const [bx, by, th, nb] = [I[o + 12], I[o + 13], I[o + 14], I[o + 15]];
   for (let v = 0; v < t.count; v++) {
     const q = bendLeafVertex(t.pos[v * 3], t.pos[v * 3 + 1], t.pos[v * 3 + 2], t.norm[v * 3], t.norm[v * 3 + 1], t.norm[v * 3 + 2], bx, by, th);
     const wp = [0, 1, 2].map(a => I[o + a] + I[o + 3 + a] * q[0] + I[o + 6 + a] * q[1] + I[o + 9 + a] * q[2]);
     let wn = V3.norm([0, 1, 2].map(a => I[o + 3 + a] * q[3] + I[o + 6 + a] * q[4] + I[o + 9 + a] * q[5]));
     wn = V3.norm(V3.lerp(wn, [0, 1, 0], nb));
-    out.vert(xp ? xp(wp) : wp, xn ? xn(wn) : wn, t.uv[v * 2], t.uv[v * 2 + 1], V3.scale([t.col[v * 3], t.col[v * 3 + 1], t.col[v * 3 + 2]], I[o + 16]),
+    const cv = at && t.colK && t.colK.length === 2
+      ? [0, 1, 2].map(i => seasonMix(at.keys, at.s, t.col[v * 3 + i], t.colK[0][v * 3 + i], t.colK[1][v * 3 + i])) : colAt(t, v);
+    out.vert(xp ? xp(wp) : wp, xn ? xn(wn) : wn, t.uv[v * 2], t.uv[v * 2 + 1], V3.scale(cv, I[o + 16]),
       [I[o + 19], clamp(I[o + 20] + t.wind[v * 3 + 1], 0, 1), I[o + 21]], I[o + 17], I[o + 18] * t.ao[v]);
   }
   for (const i of t.idx) out.idx.push(base + i);
+  out.tlNow = keepTl;
 }
 
 // ---- Twig clusters (see generatePlant) ----
@@ -4275,6 +4337,31 @@ function descDist(a, b) { let d = 0; for (let i = 0; i < a.length; i++) d += (a[
 const CLUSTER_LEVELS = 4;   // foliage levels: BLADE_LOD_ROWS / NEEDLE_LOD_STEPS
 const CLUSTER_SCALE_MIN = 0.8, CLUSTER_SCALE_MAX = 1.25;
 const sl3 = (a, v) => [a[v * 3], a[v * 3 + 1], a[v * 3 + 2]];
+// a vertex's colour with all its keys
+const colAt = (m, v) => (m.colK ? [m.col[v * 3], m.col[v * 3 + 1], m.col[v * 3 + 2]].concat(...m.colK.map(a => sl3(a, v))) : sl3(m.col, v));
+// The keyed colours at a season (seasonKeys [t0, t1, t2, t3]: spring to summer over
+// t0..t1, summer to autumn over t2..t3; a fruit's two keys aren't seasonal and stay)
+function seasonMix(keys, s, c1, c2, c3) {
+  const ramp = (a, b) => (b > a ? clamp((s - a) / (b - a), 0, 1) : (s >= a ? 1 : 0));
+  return s < keys[2] ? mix(c1, c2, ramp(keys[0], keys[1])) : mix(c2, c3, ramp(keys[2], keys[3]));
+}
+// A mesh as it is at season s (the kept-mesh form): leaves' colours at s, and what isn't
+// there at s (fallen leaves: their per-vertex timeline) left out
+function flattenSeason(m, s, keys) {
+  if (!(m.colK && m.colK.length === 2) && !m.tl) return m;
+  const o = cloneMesh(m);
+  if (m.colK && m.colK.length === 2) {
+    for (let i = 0; i < o.col.length; i++) o.col[i] = seasonMix(keys, s, m.col[i], m.colK[0][i], m.colK[1][i]);
+    o.colK = null;
+  }
+  if (m.tl) {
+    const T = m.tl, here = (v) => reproStage('organ', T, v * 4, s).size > 0;
+    o.idx = [];
+    for (let i = 0; i < m.idx.length; i += 3) if (here(m.idx[i]) && here(m.idx[i + 1]) && here(m.idx[i + 2])) o.idx.push(m.idx[i], m.idx[i + 1], m.idx[i + 2]);
+    o.tl = null;
+  }
+  return o;
+}
 
 // The pool: `count` of the reference tree's clusters, spread over their descriptions
 // (farthest-point sampling from the one nearest the mean), each baked into its own
@@ -4307,7 +4394,9 @@ function bakeCluster(R, root) {
     for (const { from, to } of ranges || []) {
       const base = out.count;
       for (let v = from.v; v < to.v; v++) {
-        out.vert(local(sl3(src.pos, v)), localN(sl3(src.norm, v)), src.uv[v * 2], src.uv[v * 2 + 1], sl3(src.col, v), sl3(src.wind, v), src.order[v], src.ao[v]);
+        out.tlNow = src.tl ? src.tl.slice(v * 4, v * 4 + 4) : null;
+        out.vert(local(sl3(src.pos, v)), localN(sl3(src.norm, v)), src.uv[v * 2], src.uv[v * 2 + 1], colAt(src, v), sl3(src.wind, v), src.order[v], src.ao[v]);
+        out.tlNow = null;
       }
       for (let i = from.i; i < to.i; i++) {
         const k = src.idx[i];
@@ -4340,7 +4429,7 @@ function bakeCluster(R, root) {
       let t = null;
       for (let l = Math.min(L, st.lods.length - 1); l >= 0 && !t; l--) if (st.lods[l] && st.lods[l].idx.length) t = st.lods[l];
       if (!t) t = st.tmpl;
-      for (let j = a; j < z; j++) expandLeafInstance(m, t, st.inst, j * LEAF_INST_STRIDE, local, localN);
+      for (let j = a; j < z; j++) expandLeafInstance(m, t, st.inst, j * LEAF_INST_STRIDE, local, localN, st.timeline, j * 4);
     }
     levels.push(m);
   }
@@ -4356,6 +4445,8 @@ function bakeCluster(R, root) {
 function cloneMesh(m) {
   const o = new MeshBuf();
   for (const k of ['pos', 'norm', 'uv', 'col', 'wind', 'order', 'ao', 'idx']) o[k] = m[k].slice();
+  o.colK = m.colK ? m.colK.map(a => a.slice()) : null;
+  o.tl = m.tl ? m.tl.slice() : null;
   o.count = m.count;
   return o;
 }
@@ -4394,7 +4485,7 @@ function expandClusterInstances(res) {
       for (const [src, out] of [[st.tmpl.wood, wood], [st.tmpl.levels[0], leaves]]) {
         const base = out.count;
         for (let v = 0; v < src.count; v++) {
-          out.vert(P(sl3(src.pos, v)), Nn(sl3(src.norm, v)), src.uv[v * 2], src.uv[v * 2 + 1], sl3(src.col, v),
+          out.vert(P(sl3(src.pos, v)), Nn(sl3(src.norm, v)), src.uv[v * 2], src.uv[v * 2 + 1], colAt(src, v),
             [I[o + 19], src.wind[v * 3 + 1], I[o + 21]], src.order[v], src.ao[v]);
         }
         for (const i of src.idx) out.idx.push(base + i);
@@ -4405,6 +4496,16 @@ function expandClusterInstances(res) {
 }
 function concatMesh(a, b) {
   const o = cloneMesh(a);
+  // keys: a mesh without them has its colour in each
+  const K = Math.max(a.colK ? a.colK.length : 0, b.colK ? b.colK.length : 0);
+  if (K) {
+    if (!o.colK) o.colK = Array.from({ length: K }, () => o.col.slice());
+    for (let k = 0; k < K; k++) for (const x of (b.colK ? b.colK[k] : b.col)) o.colK[k].push(x);
+  }
+  if (a.tl || b.tl) {
+    if (!o.tl) { o.tl = []; for (let i = 0; i < a.count; i++) o.tl.push(...ALWAYS); }
+    if (b.tl) for (const x of b.tl) o.tl.push(x); else for (let i = 0; i < b.count; i++) o.tl.push(...ALWAYS);
+  }
   for (const k of ['pos', 'norm', 'uv', 'col', 'wind', 'order', 'ao']) for (const x of b[k]) o[k].push(x);
   for (const i of b.idx) o.idx.push(o.count + i);
   o.count += b.count;
@@ -4413,7 +4514,7 @@ function concatMesh(a, b) {
 
 // What the worker (src/verdant-worker.js) and other hosts use: the core's top-level
 // names aren't all properties of the global object (const isn't)
-globalThis.VerdantCore = { generatePlant, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, orderSettings, LATERAL, DEFAULTS };
+globalThis.VerdantCore = { generatePlant, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS };
 </script>
   <script id="verdant-params">
 /* @inline src/verdant-params.js */
@@ -5533,7 +5634,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
   /** @param {{ hi: number, lo: number }} h */
   const fnvHex = (h) => h.hi.toString(16).padStart(8, '0') + h.lo.toString(16).padStart(8, '0');
 
-  const STREAMS = /** @type {const} */ (['position', 'normal', 'uv', 'color', 'color2', 'wind', 'order', 'ao', 'index']);
+  const STREAMS = /** @type {const} */ (['position', 'normal', 'uv', 'color', 'color2', 'color3', 'timeline', 'wind', 'order', 'ao', 'index']);
 
   /** A core mesh as a MeshStream; the core's arrays are let go as they're copied
    * (generation memory).
@@ -5547,7 +5648,14 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
       vertexCount: m.count, position: f32('pos'), normal: f32('norm'), uv: f32('uv'),
       color: f32('col'), wind: f32('wind'), order: f32('order'), ao: f32('ao'), index
     };
-    if (m.col2) { s.color2 = Float32Array.from(m.col2); m.col2 = []; }
+    // keyed colours: the further keys (a fruit's ripe colour; leaves' summer and autumn)
+    if (m.colK) {
+      s.color2 = Float32Array.from(m.colK[0]);
+      if (m.colK[1]) s.color3 = Float32Array.from(m.colK[1]);
+      m.colK = null;
+    }
+    // a per-vertex timeline (meshed leaves: when they fall)
+    if (m.tl) { s.timeline = Float32Array.from(m.tl); m.tl = null; }
     return s;
   }
   /** @param {MeshStream} s @param {Set<ArrayBuffer>} transfer */
@@ -5571,7 +5679,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
         fnvString(h, 'v' + s.vertexCount);
         for (const k of STREAMS) {
           const a = s[k];
-          if (k === 'color2' && !a) continue;
+          if ((k === 'color2' || k === 'color3' || k === 'timeline') && !a) continue;
           fnvString(h, k + ':' + (a ? a.length : -1)); if (a) fnvView(h, a);
         }
       }
@@ -5589,12 +5697,15 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
   function packPlant(core, res, opts, sent) {
     /** @type {Set<ArrayBuffer>} */
     const transfer = new Set();
-    let woodMesh = res.wood, leavesMesh = opts.bakeInstances ? core.expandLeafInstances(res) : res.leaves, reproMesh = res.repro;
+    // (the kept-mesh form is a snapshot at the plant's season: leaves' colours then, and
+    // fallen leaves left out)
+    const atSeason = (/** @type {CoreMesh} */ m) => (opts.bakeInstances ? core.flattenSeason(m, res.season, res.seasonKeys) : m);
+    let woodMesh = res.wood, leavesMesh = opts.bakeInstances ? core.expandLeafInstances(res, res.season) : res.leaves, reproMesh = res.repro;
     // flowers and fruit baked at the stage the plant was built at
     if (opts.bakeInstances && res.reproSets && res.reproSets.length) reproMesh = core.concatMesh(reproMesh, core.expandReproInstances(res, res.phenology));
     if (opts.bakeInstances && res.clusterSets && res.clusterSets.length) {
       const cl = core.expandClusterInstances(res);
-      woodMesh = core.concatMesh(woodMesh, cl.wood); leavesMesh = core.concatMesh(leavesMesh, cl.leaves);
+      woodMesh = core.concatMesh(woodMesh, cl.wood); leavesMesh = core.concatMesh(leavesMesh, atSeason(cl.leaves));
     }
     /** @type {Template[]} */
     const templates = [];
@@ -5615,6 +5726,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
         };
         if (st.lodRows) t.lodRows = st.lodRows.slice();
         if (st.needleW != null) t.needleWidth = st.needleW;
+        if (st.timeline) t.timeline = 'organ';   // (when each leaf or shoot falls)
         const id = templateId(t);
         if (!sent.has(id)) {
           sent.add(id);
@@ -5625,6 +5737,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
         let set = sets.get(id);
         if (!set) { set = { count: 0, chunks: [], timelines: [] }; sets.set(id, set); }
         set.count += st.n; set.chunks.push(st.inst); st.inst = [];
+        if (st.timeline) { set.timelines.push(st.timeline); st.timeline = []; }
       }
       // twig clusters: wood and foliage parts, the foliage at its levels
       for (const st of res.clusterSets || []) {
@@ -5653,7 +5766,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
         const t = {
           kind: st.kind,
           parts: [{ material: 'reproductive', lods: [stream(st.tmpl)] }],
-          lodKind: 'none', timeline: st.kind
+          lodKind: 'none', timeline: st.kind === 'fruit' ? 'fruit' : 'organ'
         };
         if (st.collider) t.collider = { type: st.collider.type, radius: st.collider.radius, height: st.collider.height };
         const id = templateId(t);
@@ -5689,10 +5802,12 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
     const mesh = (m) => { const s = stream(m); addBuffers(s, transfer); return s; };
     /** @type {PlantOutput} */
     const plant = {
-      meshes: { wood: mesh(woodMesh), leaves: mesh(leavesMesh), reproductive: mesh(reproMesh), support: mesh(res.support) },
+      meshes: { wood: mesh(woodMesh), leaves: mesh(atSeason(leavesMesh)), reproductive: mesh(atSeason(reproMesh)), support: mesh(res.support) },
       instanceSets,
       lightDir: [res.lightDir[0], res.lightDir[1], res.lightDir[2]],
       phenology: res.phenology,
+      season: res.season,
+      seasonKeys: [res.seasonKeys[0], res.seasonKeys[1], res.seasonKeys[2], res.seasonKeys[3]],
       collider: { type: res.collider.type, radius: res.collider.radius, height: res.collider.height },
       stats: { triangles: res.stats.tris, branches: res.stats.branches, leaves: res.stats.leaves, ms: res.stats.ms }
     };
@@ -5996,26 +6111,41 @@ class VerdantClient {
     // =========================================================================
     // 5. PURE WEBGL2 RENDERER (COMPACT INSPECTION VIEWPORT)
     // =========================================================================
+    // Leaves' colour over the year (PlantOutput.seasonKeys): spring, summer, autumn keys
+    const SEASON_GLSL = `
+      uniform float uSeason, uKeys;        // the season drawn; this mesh's colour keys (1..3)
+      uniform float uVTime;                // 1: the mesh has per-vertex timelines (aTL)
+      uniform vec4 uSeasonKeys;
+      float ramp(float a, float b, float x) { return b > a ? clamp((x - a) / (b - a), 0.0, 1.0) : (x >= a ? 1.0 : 0.0); }
+      // an organ's size at x from its timeline (InstanceSet.timeline): grows .x..y, goes .z..w
+      float organSize(vec4 t, float x) { return x < t.z ? ramp(t.x, t.y, x) : 1.0 - ramp(t.z, t.w, x); }
+      vec3 keyedColour(vec3 c1, vec3 c2, vec3 c3) {
+        if (uKeys < 2.5) return c1;
+        return uSeason < uSeasonKeys.z ? mix(c1, c2, ramp(uSeasonKeys.x, uSeasonKeys.y, uSeason)) : mix(c2, c3, ramp(uSeasonKeys.z, uSeasonKeys.w, uSeason));
+      }`;
     const VS_MAIN = `#version 300 es
       layout(location=0) in vec3 aPos;
       layout(location=1) in vec3 aNorm;
-      layout(location=2) in vec2 aUV;
+      layout(location=2) in vec4 aUVOA;    // uv, order, AO
       layout(location=3) in vec3 aCol;
       layout(location=4) in vec3 aWind;
-      layout(location=5) in float aOrder;
-      layout(location=6) in float aAO;
+      layout(location=5) in vec4 aTL;      // per-vertex timeline (leaves: when they fall)
+      layout(location=6) in vec3 aCol2;
+      layout(location=15) in vec3 aCol3;
       uniform mat4 uVP;
       uniform float uTime, uWind;
+      ${SEASON_GLSL}
       out vec3 vN, vC, vW;
       out float vOrd, vAO;
       void main() {
+        if (uVTime > 0.5 && organSize(aTL, uSeason) <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
         vec3 p = aPos;
         float sway = aWind.x * uWind;
         float flut = aWind.y * uWind;
         p.x += sin(uTime * 1.7 + aWind.z + p.y * 0.08) * sway * 0.22 + sin(uTime * 5.2 + aWind.z * 2.0) * flut * 0.03;
         p.z += cos(uTime * 1.3 + aWind.z * 1.4) * sway * 0.16;
         gl_Position = uVP * vec4(p, 1.0);
-        vN = normalize(aNorm); vC = aCol; vW = aWind; vOrd = aOrder; vAO = aAO;
+        vN = normalize(aNorm); vC = keyedColour(aCol, aCol2, aCol3); vW = aWind; vOrd = aUVOA.z; vAO = aUVOA.w;
       }`;
 
     // Leaf instances: the template vertex is bent (gravity sag) and placed by the
@@ -6023,11 +6153,12 @@ class VerdantClient {
     const VS_INST = `#version 300 es
       layout(location=0) in vec3 aPos;
       layout(location=1) in vec3 aNorm;
-      layout(location=2) in vec2 aUV;
+      layout(location=2) in vec4 aUVOA;    // uv, order, AO
       layout(location=3) in vec3 aCol;
       layout(location=4) in vec3 aWind;
-      layout(location=5) in float aOrder;
-      layout(location=6) in float aAO;
+      layout(location=5) in vec4 aTL;      // per-vertex timeline (a cluster's leaves)
+      layout(location=6) in vec3 aCol2;    // a keyed colour's second key (summer; a fruit's ripe)
+      layout(location=15) in vec3 aCol3;   // its third (autumn)
       layout(location=7) in vec3 iPos;
       layout(location=8) in vec3 iX;
       layout(location=9) in vec3 iY;
@@ -6035,19 +6166,20 @@ class VerdantClient {
       layout(location=11) in vec4 iBend;
       layout(location=12) in vec3 iMisc;
       layout(location=13) in vec3 iWind;
-      layout(location=14) in vec4 iTime;   // flowers and fruit: their timeline
-      layout(location=15) in vec3 aCol2;   // a fruit's ripe colour
+      layout(location=14) in vec4 iTime;   // organs and fruit: their timeline
       uniform mat4 uVP;
       uniform float uTime, uWind;
-      uniform float uPheno, uKind;         // the stage drawn; 0 other, 1 flower, 2 fruit
+      uniform float uPheno, uKind;         // the stage drawn; 0 none, 1 flower, 2 fruit, 3 leaf (by season)
+      ${SEASON_GLSL}
       out vec3 vN, vC, vW;
       out float vOrd, vAO;
-      float ramp(float a, float b, float x) { return b > a ? clamp((x - a) / (b - a), 0.0, 1.0) : (x >= a ? 1.0 : 0.0); }
       void main() {
         // a flower's or fruit's size and ripeness now (InstanceSet.timeline)
         float size = 1.0, ripe = 0.0;
-        if (uKind > 1.5) { size = uPheno >= iTime.w ? 0.0 : ramp(iTime.x, iTime.y, uPheno); ripe = ramp(iTime.x, iTime.z, uPheno); }
-        else if (uKind > 0.5) size = uPheno < iTime.z ? ramp(iTime.x, iTime.y, uPheno) : 1.0 - ramp(iTime.z, iTime.w, uPheno);
+        if (uKind > 2.5) size = organSize(iTime, uSeason);
+        else if (uKind > 1.5) { size = uPheno >= iTime.w ? 0.0 : ramp(iTime.x, iTime.y, uPheno); ripe = ramp(iTime.x, iTime.z, uPheno); }
+        else if (uKind > 0.5) size = organSize(iTime, uPheno);
+        if (uVTime > 0.5) size *= organSize(aTL, uSeason) > 0.0 ? 1.0 : 0.0;
         if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
         vec3 q = aPos, n = aNorm;
         float th = iBend.z;
@@ -6068,7 +6200,8 @@ class VerdantClient {
         p.x += sin(uTime * 1.7 + w.z + p.y * 0.08) * sway * 0.22 + sin(uTime * 5.2 + w.z * 2.0) * flut * 0.03;
         p.z += cos(uTime * 1.3 + w.z * 1.4) * sway * 0.16;
         gl_Position = uVP * vec4(p, 1.0);
-        vN = wn; vC = clamp(mix(aCol, aCol2, ripe) * iMisc.x, 0.0, 1.0); vW = w; vOrd = iMisc.y; vAO = iMisc.z * aAO;
+        vec3 col = uKind > 1.5 ? mix(aCol, aCol2, ripe) : keyedColour(aCol, aCol2, aCol3);
+        vN = wn; vC = clamp(col * iMisc.x, 0.0, 1.0); vW = w; vOrd = iMisc.y; vAO = iMisc.z * aUVOA.w;
       }`;
 
     const FS_MAIN = `#version 300 es
@@ -6156,14 +6289,24 @@ class VerdantClient {
         gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
       };
       const n = buf.vertexCount, ones = (k) => new Float32Array(n * k).fill(1);
-      addAttr(0, buf.position, 3); addAttr(1, buf.normal, 3); addAttr(2, buf.uv, 2);
+      addAttr(0, buf.position, 3); addAttr(1, buf.normal, 3);
       addAttr(3, buf.color || ones(3), 3); addAttr(4, buf.wind || new Float32Array(n * 3), 3);
-      addAttr(5, buf.order || new Float32Array(n), 1); addAttr(6, buf.ao || ones(1), 1);
+      // uv, order and AO share a slot (WebGL2 guarantees 16), freeing slots for the colour
+      // keys and the per-vertex timeline
+      const uo = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) {
+        uo[i * 4] = buf.uv[i * 2]; uo[i * 4 + 1] = buf.uv[i * 2 + 1];
+        uo[i * 4 + 2] = buf.order ? buf.order[i] : 0; uo[i * 4 + 3] = buf.ao ? buf.ao[i] : 1;
+      }
+      addAttr(2, uo, 4);
+      if (buf.timeline) addAttr(5, buf.timeline, 4);
+      if (buf.color2) addAttr(6, buf.color2, 3);
+      if (buf.color3) addAttr(15, buf.color3, 3);
       const ibo = gl.createBuffer(); vbos.push(ibo);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, buf.index, gl.STATIC_DRAW);
       gl.bindVertexArray(null);
-      return { vao, vbos, count: buf.index.length };
+      return { vao, vbos, count: buf.index.length, keys: buf.color3 ? 3 : (buf.color2 ? 2 : 1), vtime: buf.timeline ? 1 : 0 };
     }
 
     // A set's LOD meshes (needles, leaves), each with its own instance buffer (filled per view)
@@ -6180,12 +6323,22 @@ class VerdantClient {
           gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride, off * 4);
           gl.vertexAttribDivisor(loc, 1);
         });
+        // each instance's timeline (when the leaf falls), in the same order
+        if (set.timeline) {
+          const tb = gl.createBuffer(); m.vbos.push(tb); m.timeBuf = tb;
+          gl.bindBuffer(gl.ARRAY_BUFFER, tb);
+          gl.enableVertexAttribArray(14);
+          gl.vertexAttribPointer(14, 4, gl.FLOAT, false, 0, 0);
+          gl.vertexAttribDivisor(14, 1);
+          m.kind = 3;
+        }
         gl.bindVertexArray(null);
         m.instances = 0;
         return m;
       });
       const n = set.count;
-      return { lod: true, set, lods, src: set.instances, out: new Float32Array(n * LEAF_INST_STRIDE), lv: new Uint8Array(n), eyeAt: null };
+      return { lod: true, set, lods, src: set.instances, out: new Float32Array(n * LEAF_INST_STRIDE), lv: new Uint8Array(n), eyeAt: null,
+        tsrc: set.timeline || null, tout: set.timeline ? new Float32Array(n * 4) : null };
     }
     // Each instance drawn at its coarsest level that still reads at this distance
     // (pxPerRad: pixels per radian of view): a needle shoot while its widened needles
@@ -6215,11 +6368,19 @@ class VerdantClient {
       const at = [0];
       for (let L = 1; L < K; L++) at.push(at[L - 1] + cnt[L - 1]);
       const fill = at.slice();
-      for (let j = 0; j < n; j++) { out.set(src.subarray(j * S, j * S + S), fill[lv[j]] * S); fill[lv[j]]++; }
+      for (let j = 0; j < n; j++) {
+        out.set(src.subarray(j * S, j * S + S), fill[lv[j]] * S);
+        if (nm.tout) nm.tout.set(nm.tsrc.subarray(j * 4, j * 4 + 4), fill[lv[j]] * 4);
+        fill[lv[j]]++;
+      }
       nm.lods.forEach((m, L) => {
         if (!m) return;
         gl.bindBuffer(gl.ARRAY_BUFFER, m.instBuf);
         gl.bufferData(gl.ARRAY_BUFFER, out.subarray(at[L] * S, (at[L] + cnt[L]) * S), gl.DYNAMIC_DRAW);
+        if (m.timeBuf) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, m.timeBuf);
+          gl.bufferData(gl.ARRAY_BUFFER, nm.tout.subarray(at[L] * 4, (at[L] + cnt[L]) * 4), gl.DYNAMIC_DRAW);
+        }
         m.instances = cnt[L];
       });
       return n;
@@ -6240,7 +6401,7 @@ class VerdantClient {
         gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride, off * 4);
         gl.vertexAttribDivisor(loc, 1);
       });
-      // flowers and fruit: their timelines (14) and a fruit's ripe colour (15)
+      // flowers and fruit: their timelines (14); a fruit's ripe colour is its second key (6)
       if (set.timeline) {
         const tb = gl.createBuffer(); m.vbos.push(tb);
         gl.bindBuffer(gl.ARRAY_BUFFER, tb);
@@ -6248,12 +6409,7 @@ class VerdantClient {
         gl.enableVertexAttribArray(14);
         gl.vertexAttribPointer(14, 4, gl.FLOAT, false, 0, 0);
         gl.vertexAttribDivisor(14, 1);
-        const cb = gl.createBuffer(); m.vbos.push(cb);
-        gl.bindBuffer(gl.ARRAY_BUFFER, cb);
-        gl.bufferData(gl.ARRAY_BUFFER, set.lods[0].color2 || set.lods[0].color || new Float32Array(set.lods[0].vertexCount * 3).fill(1), gl.STATIC_DRAW);
-        gl.enableVertexAttribArray(15);
-        gl.vertexAttribPointer(15, 3, gl.FLOAT, false, 0, 0);
-        m.kind = set.timelineKind === 'fruit' ? 2 : 1;
+        m.kind = set.timelineKind === 'fruit' ? 2 : (set.timelineKind === 'leaf' ? 3 : 1);
       }
       gl.bindVertexArray(null);
       m.instances = set.count;
@@ -6320,6 +6476,7 @@ class VerdantClient {
     }
 
     let curLightDir = [0.5, 0.8, 0.3];
+    let curSeasonKeys = [0, 1 / 2.2, 0.42, 0.78];   // the plant's (PlantOutput.seasonKeys)
     // Plants are built by the generator worker (src/verdant-worker.js, run from a Blob of
     // the page's own verdant-core and verdant-worker blocks: still one file). The client
     // keeps only the newest request; a build it replaces is abandoned after 300 ms, so a
@@ -6340,11 +6497,14 @@ class VerdantClient {
       }
       return verdant;
     }
-    function regenerateLive() { regenerate(); }
+    // what a build depends on: everything but the season (drawn live: leaves' colour and
+    // fall), so moving only the season (or Time within a year) never rebuilds
+    const buildKey = () => JSON.stringify({ ...state, season: 0 });
+    function regenerateLive() { if (buildKey() !== lastRequested) regenerate(); }
     // a control let go: build only if its last value wasn't already asked for
-    function regenerateIfPending() { if (JSON.stringify(state) !== lastRequested) regenerate(); }
+    function regenerateIfPending() { if (buildKey() !== lastRequested) regenerate(); }
     function regenerate() {
-      lastRequested = JSON.stringify(state);
+      lastRequested = buildKey();
       refreshApplies();
       // the request: the parameter structs, only what differs from the defaults
       const params = presetParams();
@@ -6391,11 +6551,12 @@ class VerdantClient {
           if (t.kind === 'cluster') return t.parts.map(part => part.material === 'wood'
             ? uploadInstanced({ lods: [part.lods[0]], count: set.count, instances: set.instances })
             : uploadInstanced({ lods: part.lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.lodSize, lodSize: t.lodSize, perScale: true, count: set.count, instances: set.instances }));
-          if (t.timeline) return [uploadInstanced({ lods: t.parts[0].lods, count: set.count, instances: set.instances, timeline: set.timeline, timelineKind: t.timeline })];
-          return [uploadInstanced({ lods: t.parts[0].lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.needleWidth, count: set.count, instances: set.instances })];
+          if (t.kind === 'flower' || t.kind === 'fruit') return [uploadInstanced({ lods: t.parts[0].lods, count: set.count, instances: set.instances, timeline: set.timeline, timelineKind: t.timeline })];
+          return [uploadInstanced({ lods: t.parts[0].lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.needleWidth, count: set.count, instances: set.instances, timeline: set.timeline, timelineKind: 'leaf' })];
         });
         forgetUnused(plant);
         curLightDir = plant.lightDir;
+        curSeasonKeys = plant.seasonKeys;
         buildLines(plant.lightDir, plant.collider);
         document.getElementById('st-tris').textContent = Math.round(plant.stats.triangles).toLocaleString();
         document.getElementById('st-br').textContent = plant.stats.branches;
@@ -6618,7 +6779,7 @@ class VerdantClient {
           { type: 'range', k: 'shortShootLeafAngleDeg', lbl: 'Spur Leaf Spread', min: 10, max: 110, step: 1, fmt: v => Math.round(v) + '°' },
           { type: 'range', k: 'leafSizeApical', lbl: 'Leaf Size at Axis Tip (x Base)', min: 0.1, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'abscission', lbl: 'Abscission', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-          { type: 'range', k: 'season', lbl: 'Season', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+          { type: 'range', k: 'season', lbl: 'Season', min: 0, max: 1, step: 0.02, regen: false, fmt: v => v.toFixed(2) },   // (live: leaves' colour and fall)
           { type: 'range', k: 'normalBias', lbl: 'Canopy Normal Up-Bias', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) }
         ]
       },
@@ -6996,7 +7157,7 @@ class VerdantClient {
             }
             ageAcc += dt;
             const idle = !verdant || !verdant.busy;   // the next age once the last is built
-            if ((idle && ageAcc > 0.045) || !ontogenyPlaying) { ageAcc = 0; syncUI(); regenerate(); }
+            if ((idle && ageAcc > 0.045) || !ontogenyPlaying) { ageAcc = 0; syncUI(); regenerateLive(); }
           }
 
           gl.clearColor(0.055, 0.075, 0.115, 1.0);
@@ -7025,9 +7186,14 @@ class VerdantClient {
             gl.uniform1f(gl.getUniformLocation(prog, 'uWind'), state.wind);
             gl.uniform3fv(gl.getUniformLocation(prog, 'uLightDir'), curLightDir);
             gl.uniform1i(gl.getUniformLocation(prog, 'uDebug'), state.debugMode);
+            gl.uniform1f(gl.getUniformLocation(prog, 'uSeason'), state.season);
+            gl.uniform4fv(gl.getUniformLocation(prog, 'uSeasonKeys'), curSeasonKeys);
+            const uKeysLoc = gl.getUniformLocation(prog, 'uKeys'), uVTimeLoc = gl.getUniformLocation(prog, 'uVTime');
             if (prog === progMain) {
               for (const m of meshes) {
                 if (!m) continue;
+                gl.uniform1f(uKeysLoc, m.keys);
+                gl.uniform1f(uVTimeLoc, m.vtime);
                 gl.bindVertexArray(m.vao);
                 gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
                 drawnTris += m.count / 3;
@@ -7044,6 +7210,8 @@ class VerdantClient {
                 for (const m of im.lod ? im.lods : [im]) {
                   if (!m || !m.instances) continue;
                   gl.uniform1f(uKindLoc, m.kind || 0);
+                  gl.uniform1f(uKeysLoc, m.keys);
+                  gl.uniform1f(uVTimeLoc, m.vtime);
                   gl.bindVertexArray(m.vao);
                   gl.drawElementsInstanced(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0, m.instances);
                   drawnTris += (m.count / 3) * m.instances;
