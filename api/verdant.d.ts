@@ -3,21 +3,29 @@
 // behind the worker: today the JavaScript prototype (src/verdant-core.js), later the
 // C++ core built to WebAssembly. Renderer-neutral: plain typed arrays, no GL.
 //
-// Units: metres, radians unless a name says _deg; the plant's own frame, +Y up.
+// Units: in the parameter names (plant-params.d.ts); output in metres and radians, the
+// plant's own frame, +Y up.
 //
 // Checked by tools/typecheck.sh (tsc, a development tool the page never loads).
 
-/** Bumped whenever a message or the output layout changes incompatibly. */
-export type ApiVersion = 1;
+/** Bumped whenever a message or the output layout changes incompatibly. 2: parameters
+ * are the C API's structs (plant-params.d.ts), no longer the prototype's flat keys. */
+export type ApiVersion = 2;
 
 // ---------------------------------------------------------------------------
 // Parameters
 // ---------------------------------------------------------------------------
 
-/** A plant's parameters, every key typed: see plant-params.d.ts (the prototype's names,
- * until the rename to the C++ structs, docs/PLAN.md §4.5). */
-import type { PlantParams, Preset } from './plant-params';
-export type { PlantParams, Preset, OrderOverride, ViewHints, HexColor } from './plant-params';
+/** A plant's parameters: the C API's structs, every field typed (plant-params.d.ts;
+ * docs/PLAN.md §4.5). */
+import type { VerdantPlantParams, VerdantParamsPatch, VerdantPreset } from './plant-params';
+export type * from './plant-params';
+/** Complete parameters (Described.defaults). */
+export type PlantParams = VerdantPlantParams;
+/** Only what differs from the defaults (a request; a preset without its view). */
+export type ParamsPatch = VerdantParamsPatch;
+/** An example parameter set. */
+export type Preset = VerdantPreset;
 
 // ---------------------------------------------------------------------------
 // Output
@@ -139,7 +147,7 @@ export type ToWorker =
    * waiting: a waiting request replaced by a newer one is answered `cancelled`. */
   /** params: only the values that differ from the defaults are needed; the worker fills
    * the rest from Described.defaults. */
-  | { type: 'generate'; id: number; params: Partial<PlantParams>; options?: GenerateOptions }
+  | { type: 'generate'; id: number; params: ParamsPatch; options?: GenerateOptions }
   /** Drop a waiting request (answered `cancelled`). A build already running can't be
    * interrupted (neither engine yields mid-build): to abandon one, terminate the worker. */
   | { type: 'cancel'; id: number };

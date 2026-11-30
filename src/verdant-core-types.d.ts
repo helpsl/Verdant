@@ -1,6 +1,7 @@
 // The prototype generator's own output (src/verdant-core.js), as the worker reads it
 // before turning it into api/verdant.d.ts's PlantOutput. Internal: hosts use the API.
-import type { PlantParams, Preset } from '../api/verdant';
+import type { FlatParams, FlatPreset } from './verdant-core-params';
+import type { PlantParams, ParamsPatch, Preset } from '../api/verdant';
 
 /** MeshBuf: plain arrays, aligned per vertex. */
 export interface CoreMesh {
@@ -29,8 +30,15 @@ export interface CorePlant {
 }
 
 export interface Core {
-  generatePlant(params: PlantParams, hooks?: { onPass?: (pass: string, fraction: number) => void }): CorePlant;
+  generatePlant(params: FlatParams, hooks?: { onPass?: (pass: string, fraction: number) => void }): CorePlant;
   expandLeafInstances(plant: CorePlant): CoreMesh;
-  DEFAULTS: PlantParams;
-  PRESETS: { [name: string]: Preset };
+  /** The generator's flat defaults and the presets' flat form (src/verdant-presets.js). */
+  DEFAULTS: FlatParams;
+  PRESETS: { [name: string]: FlatPreset };
+  /** src/verdant-params.js and src/verdant-presets.js */
+  DEFAULT_PARAMS: PlantParams;
+  PRESET_PARAMS: { [name: string]: Preset };
+  paramsToFlat(params: ParamsPatch): Partial<FlatParams>;
+  flatToParams(flat: Partial<FlatParams>): Preset;
+  mergeParams(base: PlantParams, over: ParamsPatch): PlantParams;
 }

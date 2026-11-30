@@ -12,10 +12,12 @@
 // Values are the flat form's, except: enums are PascalCase names ('branching_axes' <->
 // 'BranchingAxes'), colours linear RGB [r, g, b] (0..1; the flat form's '#rrggbb' is
 // sRGB), and bearsLeaves is 'Auto' | 'No' | 'Yes' (null, false, true).
+// Reads the core only through globalThis.VerdantCore (a script of its own after it).
 'use strict';
 
+(() => {
 // [flat key, struct path ('orders.' = per order), kind, 'plant' when read plant-wide]
-// kinds: n number (or null: auto), b boolean, c colour, e enum, t tri-state
+// kinds: n number (or null: auto), b boolean, c colour, e:<enum> enum (ENUMS), t tri-state
 const PARAM_TABLE = [
   ['seed', 'seed', 'n'],
   ['ontogenyAge', 'age01', 'n'],
@@ -35,7 +37,7 @@ const PARAM_TABLE = [
   ['waterLevel', 'environment.waterSurfaceHeightM', 'n'],
   ['fluidCurrent', 'environment.fluidCurrent01', 'n'],
   ['substrateTilt', 'environment.substrateTiltDeg', 'n'],
-  ['supportMode', 'environment.support.kind', 'e'],
+  ['supportMode', 'environment.support.kind', 'e:VerdantSupportKind'],
   ['supportHeight', 'environment.support.heightM', 'n'],
   ['supportOffset', 'environment.support.offsetM', 'n'],
   ['supportSpan', 'environment.support.spanM', 'n'],
@@ -48,13 +50,13 @@ const PARAM_TABLE = [
   ['juvenileFoliageFraction', 'growth.juvenileFoliage01', 'n'],
   ['phenology', 'growth.phenologyStage01', 'n'],
   ['phenologySpread', 'growth.phenologySpread01', 'n'],
-  ['meristemLayout', 'habit.meristemLayout', 'e'],
+  ['meristemLayout', 'habit.meristemLayout', 'e:VerdantMeristemLayout'],
   ['stemCount', 'habit.basalStemCount', 'n'],
   ['crownRadius', 'habit.basalCrownRadiusM', 'n'],
   ['basalSpread', 'habit.basalSpreadAngleDeg', 'n'],
   ['prostrate', 'habit.prostrate01', 'n'],
-  ['subterranean', 'habit.subterraneanOrgan', 'e'],
-  ['pipeModel', 'wood.pipeModel', 'e'],
+  ['subterranean', 'habit.subterraneanOrgan', 'e:VerdantSubterraneanOrgan'],
+  ['pipeModel', 'wood.pipeModel', 'e:VerdantPipeModel'],
   ['pipeExp', 'wood.pipeModelExponent', 'n'],
   ['woodAreaPerLeafArea', 'wood.woodAreaPerLeafArea', 'n'],
   ['disusedPipesPerYear', 'wood.disusedPipesPerYear', 'n'],
@@ -91,9 +93,9 @@ const PARAM_TABLE = [
   ['headBlanch', 'rosette.headBlanch01', 'n'],
   ['leafSheathLength', 'rosette.leafSheathRatio', 'n'],
   ['senescentColor', 'rosette.deadLeafColor', 'c'],
-  ['inflorescenceType', 'inflorescence.layout', 'e'],
-  ['inflPos', 'inflorescence.position', 'e'],
-  ['terminalOrgan', 'inflorescence.terminalOrgan', 'e'],
+  ['inflorescenceType', 'inflorescence.layout', 'e:VerdantInflorescenceLayout'],
+  ['inflPos', 'inflorescence.position', 'e:VerdantInflorescencePosition'],
+  ['terminalOrgan', 'inflorescence.terminalOrgan', 'e:VerdantTerminalOrgan'],
   ['maxInflorescences', 'inflorescence.maxCount', 'n'],
   ['inflHeightBias', 'inflorescence.heightBias', 'n'],
   ['inflHeightMin', 'inflorescence.minHeight01', 'n'],
@@ -119,7 +121,7 @@ const PARAM_TABLE = [
   ['corollaFusion', 'flower.corollaFusion01', 'n'],
   ['corollaCup', 'flower.corollaCup01', 'n'],
   ['corollaTubeWidth', 'flower.corollaTubeWidthRatio', 'n'],
-  ['floralSymmetry', 'flower.symmetry', 'e'],
+  ['floralSymmetry', 'flower.symmetry', 'e:VerdantFloralSymmetry'],
   ['labellumScale', 'flower.labellumRatio', 'n'],
   ['petalApexShape', 'flower.petalApexRoundness01', 'n'],
   ['petalCurl', 'flower.petalCurl01', 'n'],
@@ -132,7 +134,7 @@ const PARAM_TABLE = [
   ['floralCenterColor', 'flower.centerColor', 'c'],
   ['discColor', 'flower.discColor', 'c'],
   ['rayColor', 'flower.rayColor', 'c'],
-  ['fruitAggregation', 'fruit.aggregation', 'e'],
+  ['fruitAggregation', 'fruit.aggregation', 'e:VerdantPericarpAggregation'],
   ['subunitCount', 'fruit.subunitCount', 'n'],
   ['fruitScale', 'fruit.radiusM', 'n'],
   ['fruitElongation', 'fruit.elongation', 'n'],
@@ -151,10 +153,10 @@ const PARAM_TABLE = [
   ['trunkHeight', 'orders.lengthM', 'n', 'plant'],
   ['trunkRadius', 'orders.radiusScaleM', 'n', 'plant'],
   ['tipRadiusFraction', 'orders.tipRadiusRatio', 'n'],
-  ['habit', 'orders.branchingHabit', 'e'],
+  ['habit', 'orders.branchingHabit', 'e:VerdantBranchingHabit'],
   ['apical', 'orders.apicalDominance01', 'n'],
   ['acrotony', 'orders.acrotony01', 'n'],
-  ['crossSectionMode', 'orders.crossSection', 'e'],
+  ['crossSectionMode', 'orders.crossSection', 'e:VerdantCrossSection'],
   ['stemChlorophyll', 'orders.stemChlorophyll01', 'n'],
   ['dieback', 'orders.dieback01', 'n'],
   ['shadeTol', 'orders.shadeTolerance01', 'n'],
@@ -175,13 +177,13 @@ const PARAM_TABLE = [
   ['complementSpreadDeg', 'orders.shootsPerBudSpreadDeg', 'n'],
   ['insertionAngle', 'orders.insertionAngleDeg', 'n'],
   ['insertionJitter', 'orders.insertionAngleJitterDeg', 'n'],
-  ['phyllo', 'orders.phyllotaxis', 'e'],
+  ['phyllo', 'orders.phyllotaxis', 'e:VerdantPhyllotaxis'],
   ['divAngle', 'orders.divergenceAngleDeg', 'n'],
   ['whorlCount', 'orders.whorlCount', 'n'],
   ['pairTwist', 'orders.pairTwistDeg', 'n'],
   ['rankJitter', 'orders.rankJitterDeg', 'n'],
   ['azimuthJitter', 'orders.azimuthJitterDeg', 'n'],
-  ['distichousPlane', 'orders.distichousPlane', 'e'],
+  ['distichousPlane', 'orders.distichousPlane', 'e:VerdantDistichousPlane'],
   ['forkProb', 'orders.bifurcationProb01', 'n'],
   ['forkAngle', 'orders.forkAngleDeg', 'n'],
   ['forkCount', 'orders.forkShootCount', 'n'],
@@ -203,7 +205,7 @@ const PARAM_TABLE = [
   ['flexCompliance', 'orders.tropism.flexuralCompliance', 'n'],
   ['bendLimit', 'orders.tropism.bendLimit', 'n'],
   ['stemModulusGPa', 'orders.tropism.stemModulusGpa', 'n'],
-  ['climbingMode', 'orders.climbing.mode', 'e'],
+  ['climbingMode', 'orders.climbing.mode', 'e:VerdantClimbingMode'],
   ['thigmoWeight', 'orders.climbing.thigmotropism', 'n'],
   ['climbContactGap', 'orders.climbing.contactGapM', 'n'],
   ['circumnutationRadius', 'orders.climbing.circumnutationRadiusM', 'n'],
@@ -217,7 +219,7 @@ const PARAM_TABLE = [
   ['leafDensity', 'orders.leaf.leafDensity', 'n'],
   ['leafSize', 'orders.leaf.sizeM', 'n'],
   ['leafSizeApical', 'orders.leaf.sizeAtTipRatio', 'n'],
-  ['leafComplexity', 'orders.leaf.complexity', 'e'],
+  ['leafComplexity', 'orders.leaf.complexity', 'e:VerdantLeafComplexity'],
   ['compoundOrder', 'orders.leaf.compoundOrder', 'n'],
   ['laminaAspect', 'orders.leaf.laminaAspect', 'n'],
   ['laminaPeak', 'orders.leaf.laminaPeakPos01', 'n'],
@@ -299,11 +301,30 @@ const PARAM_TABLE = [
   ['centralSpineColor', 'orders.spines.centralColor', 'c'],
   ['areoleColor', 'orders.spines.areoleColor', 'c'],];
 
+// enum members (api/plant-params.d.ts)
+const ENUMS = {
+  VerdantBranchingHabit: ['Monopodial', 'Sympodial', 'Dichotomous'],
+  VerdantClimbingMode: ['None', 'Twining', 'AdventitiousCling', 'Tied'],
+  VerdantCrossSection: ['Circular', 'Ribbed', 'CladodeFlat'],
+  VerdantDistichousPlane: ['Random', 'Horizontal'],
+  VerdantFloralSymmetry: ['Actinomorphic', 'Zygomorphic'],
+  VerdantInflorescenceLayout: ['None', 'Solitary', 'Raceme', 'TieredWhorl', 'Panicle', 'Umbel', 'Capitulum', 'Strobilus'],
+  VerdantInflorescencePosition: ['Terminal', 'Axillary', 'Cauliflorous'],
+  VerdantLeafComplexity: ['Simple', 'Pinnate', 'Palmate', 'Needle', 'SpineCluster'],
+  VerdantMeristemLayout: ['BranchingAxes', 'BasalRosette', 'ApicalRosette', 'CaespitoseTussock'],
+  VerdantPericarpAggregation: ['Simple', 'PackedDrupelets'],
+  VerdantPhyllotaxis: ['Spiral', 'Distichous', 'Decussate', 'Whorled'],
+  VerdantPipeModel: ['Tips', 'LeafArea'],
+  VerdantSubterraneanOrgan: ['None', 'Taproot'],
+  VerdantSupportKind: ['None', 'Stake', 'Trellis', 'Mesh', 'Pergola', 'Pillar', 'Wall', 'Pod'],
+  VerdantTerminalOrgan: ['None', 'BractBud', 'VegetativeCrown'],
+};
+
 // Page state, not parameters of the plant: presets carry the camera's framing as `view`
 const VIEW_KEYS = { camDist: 'distanceM', camTargetY: 'targetHeightM' };
 const PAGE_KEYS = ['debugMode', 'showCollider'];
 
-const paramRows = new Map(PARAM_TABLE.map(([flat, path, kind, wide]) => [flat, { flat, path, kind, wide: wide === 'plant',
+const paramRows = new Map(PARAM_TABLE.map(([flat, path, kindName, wide]) => [flat, { flat, path, kind: kindName.split(':')[0], members: ENUMS[kindName.split(':')[1]], wide: wide === 'plant',
   order: path.startsWith('orders.'), parts: (path.startsWith('orders.') ? path.slice(7) : path).split('.') }]));
 const rowByPath = new Map([...paramRows.values()].map((r) => [(r.order ? 'orders.' : '') + r.parts.join('.'), r]));
 
@@ -319,8 +340,6 @@ function rgbToHex(rgb) {
   if (!Array.isArray(rgb) || rgb.length !== 3 || !rgb.every((x) => typeof x === 'number' && isFinite(x))) throw new Error('not a colour [r, g, b]: ' + JSON.stringify(rgb));
   return '#' + rgb.map((x) => Math.round(Math.min(1, Math.max(0, linearToSrgb(x))) * 255).toString(16).padStart(2, '0')).join('');
 }
-// a preset's colour as written in the source ('#rrggbb', sRGB, as colour pickers show it)
-const rgb = (hex) => hexToRgb(hex);
 const enumToPascal = (s) => s.replace(/(^|_)([a-z0-9])/g, (m, u, ch) => ch.toUpperCase());
 const enumToFlat = (s) => s.replace(/(?!^)([A-Z])/g, '_$1').toLowerCase();
 
@@ -328,16 +347,22 @@ function toStructValue(row, v) {
   if (v === undefined) return undefined;
   switch (row.kind) {
     case 'c': return v === null ? null : hexToRgb(v);
-    case 'e': if (typeof v !== 'string') throw new Error(row.flat + ': not a name: ' + JSON.stringify(v)); return enumToPascal(v);
+    case 'e': {
+      const name = typeof v === 'string' ? enumToPascal(v) : '';
+      if (!row.members.includes(name)) throw new Error(row.flat + ': not a value of ' + row.members.join(', ') + ': ' + JSON.stringify(v));
+      return name;
+    }
     case 't': return v === null ? 'Auto' : v ? 'Yes' : 'No';
     default: return v;
   }
 }
 function toFlatValue(row, v, where) {
   switch (row.kind) {
-    case 'c': return v === null ? null : rgbToHex(v);
+    case 'c':
+      if (v === null) return null;
+      try { return rgbToHex(v); } catch (e) { throw new Error(where + ': ' + (e instanceof Error ? e.message : e)); }
     case 'e':
-      if (typeof v !== 'string' || !/^[A-Z][A-Za-z0-9]*$/.test(v)) throw new Error(where + ': not an enum name (PascalCase): ' + JSON.stringify(v));
+      if (!row.members.includes(v)) throw new Error(where + ': expected one of ' + row.members.join(', ') + ': ' + JSON.stringify(v));
       return enumToFlat(v);
     case 't':
       if (v !== 'Auto' && v !== 'No' && v !== 'Yes') throw new Error(where + ": expected 'Auto', 'No' or 'Yes': " + JSON.stringify(v));
@@ -393,7 +418,7 @@ function flatToParams(flat) {
   // perOrder[0] set a lateral rule's key for every order: unless perOrder[1] sets it, order
   // 1 holds it explicitly (left unset there, a lateral derives its own from order 0's)
   const o0 = po[0] || {}, o1 = po[1] || {};
-  for (const key of Object.keys(LATERAL)) {
+  for (const key of Object.keys(globalThis.VerdantCore.LATERAL)) {
     if (key in o0 && !(key in o1)) { const row = paramRows.get(key); setPath(order(1), row.parts, toStructValue(row, o0[key])); }
   }
   if (orders.length) {
@@ -458,9 +483,9 @@ function mergeParams(base, over) {
   return out;
 }
 
-// The defaults and the example presets in struct form
-const DEFAULT_PARAMS = flatToParams(DEFAULTS);
+// The defaults in struct form (the example presets: src/verdant-presets.js)
+const DEFAULT_PARAMS = flatToParams(globalThis.VerdantCore.DEFAULTS);
 delete DEFAULT_PARAMS.view;
-const PRESET_PARAMS = Object.fromEntries(Object.entries(PRESETS).map(([name, p]) => [name, flatToParams(p)]));
 
-Object.assign(globalThis.VerdantCore, { DEFAULT_PARAMS, PRESET_PARAMS, paramsToFlat, flatToParams, mergeParams, hexToRgb, rgbToHex });
+Object.assign(globalThis.VerdantCore, { DEFAULT_PARAMS, PARAM_ENUMS: ENUMS, paramsToFlat, flatToParams, mergeParams, hexToRgb, rgbToHex });
+})();

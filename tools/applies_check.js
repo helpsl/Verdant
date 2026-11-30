@@ -2,7 +2,9 @@
 // set it to a different value and check the generated plant is byte-identical (a wrong rule
 // greys out a control that matters). Slow on big trees: run presets in parallel.
 const crypto=require('crypto');const h=require('fs').readFileSync(process.argv[2],'utf8');const js=h.split('<script>')[1].split('</script>')[0];
-const gen=js.split('// 5. PURE WEBGL2 RENDERER')[0];
+// the generator: its own script blocks (since the worker split), else the old page script
+const blk=(id)=>h.includes('<script id="'+id+'">')?h.split('<script id="'+id+'">')[1].split('</script>')[0]:'';
+const gen=h.includes('<script id="verdant-core">')?['verdant-core','verdant-params','verdant-presets'].map(blk).join('\n;\n'):js.split('// 5. PURE WEBGL2 RENDERER')[0];
 const a=js.indexOf('    const anyOrder'),b=js.indexOf('    const uiApplies');const c=js.indexOf('    const SECTIONS = ['),d=js.indexOf('];',js.indexOf('Engine Inspection',c))+2;
 const P=new Function('performance',gen+';'+js.slice(a,b)+';'+js.slice(c,d)+';return {APPLIES,PRESETS,DEFAULTS,SECTIONS,generatePlant,expand:expandLeafInstances};')({now:()=>0});
 const items={};for(const s of P.SECTIONS)for(const it of s.items)if(it.k)items[it.k]=it;

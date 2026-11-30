@@ -1,11 +1,11 @@
 // @ts-check
 // Verdant's generator worker: answers the messages in api/verdant.d.ts with the
-// prototype generator (src/verdant-core.js). In the page, index.html runs it from a Blob
-// made of verdant-core.js and this file; elsewhere, new Worker('verdant-worker.js') next
-// to verdant-core.js. One build at a time; only the newest waiting request is kept.
+// prototype generator (src/verdant-core.js), its parameter structs (verdant-params.js)
+// and example presets (verdant-presets.js). In the page, index.html runs it from a Blob
+// made of those and this file; elsewhere, new Worker('verdant-worker.js') next to them.
+// One build at a time; only the newest waiting request is kept.
 /** @typedef {import('../api/verdant').ToWorker} ToWorker */
 /** @typedef {import('../api/verdant').FromWorker} FromWorker */
-/** @typedef {import('../api/verdant').PlantParams} PlantParams */
 /** @typedef {import('../api/verdant').GenerateOptions} GenerateOptions */
 /** @typedef {import('../api/verdant').MeshStream} MeshStream */
 /** @typedef {import('../api/verdant').InstanceSet} InstanceSet */
@@ -18,7 +18,7 @@
 
 (() => {
   const scope = /** @type {DedicatedWorkerGlobalScope & { VerdantCore?: Core }} */ (/** @type {unknown} */ (self));
-  if (!scope.VerdantCore) scope.importScripts('verdant-core.js', 'verdant-params.js');
+  if (!scope.VerdantCore) scope.importScripts('verdant-core.js', 'verdant-params.js', 'verdant-presets.js');
   const core = /** @type {Core} */ (scope.VerdantCore);
   const ENGINE = 'verdant-prototype-js';
 
@@ -81,7 +81,9 @@
     const opts = req.options || {};
     const id = req.id;
     try {
-      const params = { ...core.DEFAULTS, ...req.params };
+      // the request onto the defaults (field by field), then the generator's flat form;
+      // an unknown field or a value of the wrong kind is answered `error`
+      const params = { ...core.DEFAULTS, ...core.paramsToFlat(core.mergeParams(core.DEFAULT_PARAMS, req.params)) };
       const hooks = opts.progress === false ? undefined
         : { onPass: (/** @type {string} */ pass, /** @type {number} */ fraction) => send({ type: 'progress', id, pass, fraction }) };
       const res = core.generatePlant(params, hooks);
@@ -107,10 +109,8 @@
   scope.onmessage = (/** @type {MessageEvent<ToWorker>} */ e) => {
     const m = e.data;
     if (m.type === 'describe') {
-      // the page's own state (camera, debug view) isn't a parameter of the plant
-      const defaults = /** @type {PlantParams & { [k: string]: unknown }} */ ({ ...core.DEFAULTS });
-      for (const k of ['camDist', 'camTargetY', 'debugMode', 'showCollider']) delete defaults[k];
-      send({ type: 'described', id: m.id, apiVersion: 1, engine: ENGINE, defaults, presets: JSON.parse(JSON.stringify(core.PRESETS)) });
+      send({ type: 'described', id: m.id, apiVersion: 2, engine: ENGINE,
+        defaults: JSON.parse(JSON.stringify(core.DEFAULT_PARAMS)), presets: JSON.parse(JSON.stringify(core.PRESET_PARAMS)) });
     } else if (m.type === 'generate') {
       if (waiting) send({ type: 'cancelled', id: waiting.id });
       waiting = m;
@@ -119,5 +119,5 @@
       if (waiting && waiting.id === m.id) { send({ type: 'cancelled', id: m.id }); waiting = null; }
     }
   };
-  send({ type: 'ready', apiVersion: 1, engine: ENGINE });
+  send({ type: 'ready', apiVersion: 2, engine: ENGINE });
 })();

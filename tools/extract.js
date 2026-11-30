@@ -9,7 +9,7 @@ const page = fs.readFileSync(html, 'utf8');
 // (and its parameter structs, src/verdant-params.js, where the page has them)
 const block = (id) => page.includes('<script id="' + id + '">') ? page.split('<script id="' + id + '">')[1].split('</script>')[0] : '';
 let s = page.includes('<script id="verdant-core">')
-  ? block('verdant-core') + '\n;\n' + block('verdant-params')
+  ? block('verdant-core') + '\n;\n' + block('verdant-params') + '\n;\n' + block('verdant-presets')
   : page.split('<script>')[1].split('</script>')[0].split('// 5. PURE WEBGL2 RENDERER')[0];
 if (flag === '--branches') {
   const a = 'const branches = [];';

@@ -7,7 +7,7 @@
 // value it is let go at, while a quick plant keeps up live.
 /** @typedef {import('../api/verdant').ToWorker} ToWorker */
 /** @typedef {import('../api/verdant').FromWorker} FromWorker */
-/** @typedef {import('../api/verdant').PlantParams} PlantParams */
+/** @typedef {import('../api/verdant').ParamsPatch} ParamsPatch */
 /** @typedef {import('../api/verdant').PlantOutput} PlantOutput */
 /** @typedef {import('../api/verdant').GenerateOptions} GenerateOptions */
 /** @typedef {import('../api/verdant').Described} Described */
@@ -15,7 +15,7 @@
 
 /**
  * @typedef {object} GenerateRequest
- * @property {Partial<PlantParams>} params  only what differs from the defaults is needed
+ * @property {ParamsPatch} params  only what differs from the defaults is needed
  * @property {GenerateOptions} [options]
  * @property {(pass: string, fraction: number) => void} [onProgress]
  */

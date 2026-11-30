@@ -5,5 +5,5 @@
     "allowJs": true, "checkJs": true, "strict": true, "noEmit": true, "skipLibCheck": false,
     "noUnusedLocals": true, "noUnusedParameters": true
   },
-  "files": ["../src/verdant-worker.js", "../api/verdant.d.ts", "../api/plant-params.d.ts", "../src/verdant-core-types.d.ts"]
+  "files": ["../src/verdant-worker.js", "../api/verdant.d.ts", "../api/plant-params.d.ts", "../src/verdant-core-params.d.ts", "../src/verdant-core-types.d.ts"]
 }
