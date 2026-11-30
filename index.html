@@ -6113,6 +6113,20 @@ class VerdantClient {
     let gl, progMain, progInst, progLine, meshes = [], instMeshes = [], lineVAO, lineCount = 0;
     const cam = { yaw: 0.65, pitch: 0.34, dist: 10.5, targetY: 3.1 };
     let ontogenyPlaying = false;
+    // The page's time: years since germination (the last year's season when a preset loads)
+    let timeYears = 0;
+    const timeMax = () => Math.max(1, state.yearsToMaturity) + 1;
+    function setTime(t) {
+      timeYears = clamp(t, 0, timeMax());
+      const Y = Math.max(0.05, state.yearsToMaturity);
+      state.ontogenyAge = clamp(timeYears / Y, 0.08, 1);
+      state.season = Math.min(timeYears - Math.floor(timeYears), 0.999);
+    }
+    // from Age and Season (a preset, or either slider moved): the year that age is in
+    function timeFromState() {
+      const Y = Math.max(0.05, state.yearsToMaturity), yr = Math.max(0, Math.ceil(state.ontogenyAge * Y - 1e-6) - 1);
+      timeYears = Math.min(timeMax(), yr + state.season);
+    }
 
     function compile(type, src) {
       const s = gl.createShader(type);
@@ -6425,7 +6439,11 @@ class VerdantClient {
           { type: 'range', k: 'supportWireSpacing', lbl: 'Wire / Rafter Spacing', min: 0.05, max: 1, step: 0.01, fmt: v => v.toFixed(2) + ' m' },
           { type: 'range', k: 'supportWireStart', lbl: 'Lowest Wire', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) + ' m' },
           { type: 'range', k: 'supportRadius', lbl: 'Post Radius', min: 0.005, max: 0.1, step: 0.001, fmt: v => (v * 100).toFixed(1) + ' cm' },
-          { type: 'range', k: 'ontogenyAge', lbl: 'Ontogeny Age', min: 0.08, max: 1, step: 0.01, playBtn: true, fmt: v => v.toFixed(2) },
+          // Time (the page's, not a parameter): years since germination; it sets Age (of
+          // the years to maturity) and Season (the time of year), and Play runs it
+          { type: 'range', k: 'timeYears', lbl: 'Time (Years: drives Age and Season)', min: 0, max: 2, step: 0.01, playBtn: true,
+            get: () => timeYears, set: setTime, max: () => Math.max(1, state.yearsToMaturity) + 1, fmt: v => v.toFixed(2) + ' y' },
+          { type: 'range', k: 'ontogenyAge', lbl: 'Ontogeny Age', min: 0.08, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'yearsToMaturity', lbl: 'Years To Maturity', min: 1, max: 200, step: 1, fmt: v => v.toFixed(0) + ' yr' },
           { type: 'range', k: 'foliageSeasons', lbl: 'Foliage Seasons', min: 0.5, max: 12, step: 0.5, fmt: v => v.toFixed(1) + ' yr' }
         ]
@@ -6754,7 +6772,7 @@ class VerdantClient {
         Object.assign(state, DEFAULTS, PRESETS[activePreset]);
         cam.dist = state.camDist; cam.targetY = state.camTargetY;
         pSec.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('active', b === btn));
-        syncUI(); regenerate();
+        timeFromState(); syncUI(); regenerate();
       }));
 
       const seedIn = pSec.querySelector('#i-seed'), seedVal = pSec.querySelector('#v-seed');
@@ -6785,8 +6803,10 @@ class VerdantClient {
               <input type="range" min="${it.min}" max="${it.max}" step="${it.step}" />`;
             const inp = row.querySelector('input'), val = row.querySelector('.ctrl-val');
             inp.addEventListener('input', () => {
-              state[it.k] = +inp.value; val.textContent = it.fmt(state[it.k]);
+              if (it.set) { it.set(+inp.value); syncUI(); } else state[it.k] = +inp.value;
+              val.textContent = it.fmt(it.get ? it.get() : state[it.k]);
               if (it.k === 'gravity') updateGravBadge();
+              if (it.k === 'ontogenyAge' || it.k === 'season' || it.k === 'yearsToMaturity') { timeFromState(); syncUI(); }
               if (typeof it.regen === 'function' ? it.regen() : it.regen !== false) regenerateLive();
             });
             inp.addEventListener('change', regenerateIfPending);   // (a live-only drag rebuilds on release)
@@ -6794,11 +6814,15 @@ class VerdantClient {
               const pb = row.querySelector('#play-age');
               pb.addEventListener('click', () => {
                 ontogenyPlaying = !ontogenyPlaying;
-                if (ontogenyPlaying && state.ontogenyAge > 0.96) state.ontogenyAge = 0.08;
+                if (ontogenyPlaying && timeYears >= timeMax() - 0.01) setTime(0);
                 pb.textContent = ontogenyPlaying ? 'Pause' : 'Play';
               });
             }
-            uiBindings.push(() => { inp.value = state[it.k]; val.textContent = it.fmt(state[it.k]); });
+            uiBindings.push(() => {
+              if (it.max) inp.max = String(it.max());
+              const v = it.get ? it.get() : state[it.k];
+              inp.value = v; val.textContent = it.fmt(v);
+            });
           } else if (it.type === 'select') {
             row.innerHTML = `<div class="ctrl-head"><span>${it.lbl}</span></div><select>${it.opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`;
             const sel = row.querySelector('select');
@@ -6841,7 +6865,7 @@ class VerdantClient {
                   if (flat.camTargetY != null) cam.targetY = flat.camTargetY;
                 }
                 msg.textContent = 'applied'; msg.style.color = 'var(--green)';
-                syncUI(); regenerate();
+                timeFromState(); syncUI(); regenerate();
               } catch (err) { msg.textContent = err.message; msg.style.color = '#f87171'; }
             });
             uiBindings.push(() => {
@@ -6954,7 +6978,7 @@ class VerdantClient {
         });
 
         buildDrawer();
-        syncUI();
+        timeFromState(); syncUI();
         initCamera(canvas);
         regenerate();
 
@@ -6964,9 +6988,10 @@ class VerdantClient {
           const dt = Math.min(0.05, (now - lastT) * 0.001); lastT = now;
           let drawnTris = 0;
           if (ontogenyPlaying) {
-            state.ontogenyAge += dt * 0.24;
-            if (state.ontogenyAge >= 1.0) {
-              state.ontogenyAge = 1.0; ontogenyPlaying = false;
+            // a one-year plant in about 8 s, a long-lived one in about 30
+            setTime(timeYears + dt * Math.max(0.125, timeMax() / 30));
+            if (timeYears >= timeMax()) {
+              ontogenyPlaying = false;
               const pb = document.getElementById('play-age'); if (pb) pb.textContent = 'Play';
             }
             ageAcc += dt;
