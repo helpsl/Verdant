@@ -2569,7 +2569,9 @@ function growPlant(cfg, hooks, clusterCtx) {
           const sn = Math.sin(Math.PI * (0.32 + 0.68 * t)), w = sn > 1e-6 ? hW * Math.pow(sn, 0.6) : 0;
           for (let j = 0; j < hCols; j++) {
             const x = (j / (hCols - 1)) * 2 - 1;
-            const pt = V3.add(V3.addS(base, hd, hL * t), V3.add(V3.scale(hs, x * w), V3.scale(hu, (1 - x * x) * w * 0.35 + t * t * hL * 0.15)));
+            // (hu points into the mouth: the edges curl toward it, so the lid is hollow
+            // on the side over the mouth; its tip leans over the mouth)
+            const pt = V3.add(V3.addS(base, hd, hL * t), V3.add(V3.scale(hs, x * w), V3.scale(hu, x * x * w * 0.35 + t * t * hL * 0.15)));
             leaves.vert(pt, hu, j / (hCols - 1), t, V3.lerp(hoodC, abaxCol, 0.8 * Math.pow(Math.abs(Math.sin(x * 7 + t * 3)), 6)), [windW[0], clamp(windW[1] + 0.5, 0, 1), windW[2]], ord, ao);
           }
         }
