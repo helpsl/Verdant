@@ -244,6 +244,13 @@ export interface FlatParams {
   /** Fruit Elongation (L/W). Range 0.45 .. 7. Default 1.1. */
   fruitElongation: number;
   fruitDensity: number;
+  woodRoughness: number;
+  leafRoughness: number;
+  leafTranslucency: number;
+  leafTwoSided: boolean;
+  leafSubsurfaceColor: string;
+  reproRoughness: number;
+  reproTranslucency: number;
   /** Fruit Peak Pos. Range 0.18 .. 0.82. Default 0.5. */
   fruitPeak: number;
   /** Fruit Distal Taper. Range 0 .. 0.95. Default 0.1. */

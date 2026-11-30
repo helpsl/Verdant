@@ -1,7 +1,7 @@
 // The prototype generator's own output (src/verdant-core.js), as the worker reads it
 // before turning it into api/verdant.d.ts's PlantOutput. Internal: hosts use the API.
 import type { FlatParams, FlatPreset } from './verdant-core-params';
-import type { PlantParams, ParamsPatch, Preset } from '../api/verdant';
+import type { PlantParams, ParamsPatch, Preset, PlantOutput } from '../api/verdant';
 
 /** MeshBuf: plain arrays, aligned per vertex. */
 export interface CoreMesh {
@@ -54,6 +54,7 @@ export interface CorePlant {
   seasonKeys: number[];
   lightDir: number[];
   collider: { type: 'capsule' | 'cylinder'; radius: number; height: number };
+  materials: PlantOutput['materials'];
   stats: { tris: number; branches: number; leaves: number; ms: number };
 }
 

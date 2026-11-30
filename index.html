@@ -500,6 +500,11 @@ function supportMesh(S, cfg) {
 const DEFAULTS = {
   seed: 40921, gravity: 9.81, gravSenseHalfG: 0, gravimorphism: 0, gravimorphFloorG: 0.25, lightAz: 45, lightEl: 62, wind: 0.25,
   juvenileFoliageFraction: 0.15, supportMode: 'none', supportHeight: 2.0, supportOffset: 0.12, supportSpan: 2.0, supportWireSpacing: 0.3, supportWireStart: 0.6,
+  // Surface values per mesh part for a renderer (and an engine's impostor bake): how rough
+  // (0 mirror .. 1 matte), how much light gets through (0..1), whether a part is a sheet
+  // seen from both sides, and the tint of light through a leaf
+  woodRoughness: 0.85, leafRoughness: 0.55, leafTranslucency: 0.4, leafTwoSided: true, leafSubsurfaceColor: '#a8c83c',
+  reproRoughness: 0.5, reproTranslucency: 0.3,
   supportRadius: 0.025, supportColor: '#8a7356', ontogenyAge: 1.0, yearsToMaturity: 1, foliageSeasons: 3,
   waterLevel: 0.0, buoyancy: 0.0, fluidCurrent: 0.0, substrateTilt: 0,
   meristemLayout: 'branching_axes', habit: 'sympodial', phyllo: 'spiral',
@@ -4410,10 +4415,23 @@ function growPlant(cfg, hooks, clusterCtx) {
     ...(placed ? { clusterDiag: placed.diag } : {}),
     ...(recOn ? { rec: { roots: clusterRoots, leafSets, wood, leaves } } : {}),
     support: supportMesh(SUP, cfg),
+    materials: plantMaterials(cfg),
     stats: {
       tris: (wood.idx.length + leaves.idx.length + repro.idx.length) / 3 + instTris,
       branches: branches.length, leaves: leafCount, ms: performance.now() - t0
     }
+  };
+}
+
+// Each mesh part's surface (PlantOutput.materials): wood and supports are closed solids,
+// flowers and fruit are seen from both sides (petals are sheets)
+function plantMaterials(cfg) {
+  const m = (roughness01, translucency01, twoSided, subsurfaceColor) => ({ roughness01: clamp(roughness01, 0, 1), translucency01: clamp(translucency01, 0, 1), twoSided, subsurfaceColor });
+  return {
+    wood: m(cfg.woodRoughness, 0, false, null),
+    leaves: m(cfg.leafRoughness, cfg.leafTranslucency, !!cfg.leafTwoSided, hexRgb(cfg.leafSubsurfaceColor)),
+    reproductive: m(cfg.reproRoughness, cfg.reproTranslucency, true, null),
+    support: m(0.7, 0, false, null)
   };
 }
 
@@ -4761,7 +4779,7 @@ const BUILD_VERSION = 3;   // 2: least-squares fruit bend, cycles both ways, com
 // 3: flowering time, leaf-out, last year's parts on last year's growth, resting stalks
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
-globalThis.VerdantCore = { generatePlant, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
+globalThis.VerdantCore = { generatePlant, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
 </script>
   <script id="verdant-params">
 /* @inline src/verdant-params.js */
@@ -4917,6 +4935,13 @@ const PARAM_TABLE = [
   ['fruitScale', 'fruit.radiusM', 'n'],
   ['fruitElongation', 'fruit.elongation', 'n'],
   ['fruitDensity', 'fruit.densityKgPerM3', 'n'],
+  ['woodRoughness', 'material.woodRoughness01', 'n'],
+  ['leafRoughness', 'material.leafRoughness01', 'n'],
+  ['leafTranslucency', 'material.leafTranslucency01', 'n'],
+  ['leafTwoSided', 'material.leafTwoSided', 'b'],
+  ['leafSubsurfaceColor', 'material.leafSubsurfaceColor', 'c'],
+  ['reproRoughness', 'material.reproductiveRoughness01', 'n'],
+  ['reproTranslucency', 'material.reproductiveTranslucency01', 'n'],
   ['fruitPeak', 'fruit.peakPos01', 'n'],
   ['fruitTaper', 'fruit.distalTaper01', 'n'],
   ['fruitBluntness', 'fruit.endBluntness01', 'n'],
@@ -5309,6 +5334,7 @@ function fromPaths(paths) {
 
 const PRESET_PARAMS = {
   oak: fromPaths({
+    'material.woodRoughness01': 0.9, 'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.35,   // leathery leaves
     'growth.leafOutTimeYears': 0.16,   // oak leafs out late
     'wood.disusedPipesPerYear': 0.07,   // a 1.3 m trunk at 100 years under the fuller crown
     'seed': 40921, 'growth.yearsToMaturity': 100, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.32, 'orderCount': 6, 'maxAxes': 12000, 'orders[0].lengthM': 5.2, 'orders[0].radiusScaleM': 0.40,
@@ -5329,6 +5355,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 11.5, 'view.targetHeightM': 3.4,
   }),
   spruce: fromPaths({
+    'material.woodRoughness01': 0.9, 'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.1, 'material.leafTwoSided': false, 'material.reproductiveRoughness01': 0.85, 'material.reproductiveTranslucency01': 0,   // needles are closed solids; woody cones
     'fruit.densityKgPerM3': 450,   // ripe cones, dry and open
     'seed': 71302, 'growth.yearsToMaturity': 25, 'growth.foliageSeasons': 7, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].phyllotaxis': 'Whorled', 'orders[0].apicalDominance01': 0.92, 'orderCount': 5, 'orders[0].acrotony01': 0,
     'orders[0].tropism.gravitropism': -0.55, 'orders[0].tropism.selfWeightSag': 0.45, 'orders[0].tropism.phototropism': 0.25, 'orders[0].leaf.leafDensity': 1.65,
@@ -5358,6 +5385,7 @@ const PRESET_PARAMS = {
     'fruit.immatureColor': rgb('#4c6632'), 'fruit.matureColor': rgb('#694022'), 'view.distanceM': 12.2, 'view.targetHeightM': 3.9,
   }),
   willow: fromPaths({
+    'material.leafTranslucency01': 0.45,   // thin leaves
     'growth.leafOutTimeYears': 0.07,   // willow early
     'wood.disusedPipesPerYear': 0.35,   // about a 42 cm trunk at 12 years
     'seed': 19408, 'growth.yearsToMaturity': 12, 'growth.foliageSeasons': 1, 'orders[0].shortShoots.share01': 0.22, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.26, 'orderCount': 4, 'orders[0].acrotony01': 0.78, 'orders[0].shadeTolerance01': 0.9,
@@ -5388,6 +5416,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 4.5, 'view.targetHeightM': 0.95,
   }),
   fern: fromPaths({
+    'material.leafRoughness01': 0.6, 'material.leafTranslucency01': 0.5,   // thin fronds
     'seed': 22911, 'habit.meristemLayout': 'BasalRosette', 'habit.basalStemCount': 1, 'habit.basalCrownRadiusM': 0.10, 'orders[0].tropism.gravitropism': -0.1,
     'orders[0].tropism.selfWeightSag': 0.25, 'orders[0].leaf.complexity': 'Pinnate', 'orders[0].leaf.leafDensity': 1.25, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.22,
     'orders[0].leaf.bladeVFoldDeg': 18, 'orders[0].leaf.sizeM': 1.2, 'view.distanceM': 3.6, 'view.targetHeightM': 0.68,
@@ -5400,6 +5429,7 @@ const PRESET_PARAMS = {
     'rosette.emergingLeaves01': 0.14, 'orders[0].leaf.circinateCoil': 7, 'rosette.deadLeaves01': 0.1,
   }),
   palm: fromPaths({
+    'material.woodRoughness01': 0.8, 'material.leafRoughness01': 0.4, 'material.leafTranslucency01': 0.3, 'material.reproductiveRoughness01': 0.6, 'material.reproductiveTranslucency01': 0,   // waxy fronds
     'fruit.densityKgPerM3': 400,   // husked coconuts float
     'seed': 88412, 'habit.meristemLayout': 'ApicalRosette', 'orders[0].branchingHabit': 'Monopodial', 'orders[0].apicalDominance01': 1.0, 'orderCount': 1, 'wood.pipeModel': 'Tips',
     'orders[0].tropism.gravitropism': -0.45, 'orders[0].tropism.selfWeightSag': 0.32, 'orders[0].tropism.phototropism': 0.4, 'orders[0].leaf.complexity': 'Pinnate', 'orders[0].leaf.laminaAspect': 0.05,
@@ -5417,6 +5447,7 @@ const PRESET_PARAMS = {
     'fruit.immatureColor': rgb('#6b8a2c'), 'fruit.matureColor': rgb('#8a6a34'), 'environment.season01': 0.7, 'growth.bloomTimeYears': 0.3, 'growth.floweringTimeYears': 0.1, 'growth.ripeTimeYears': 1.3,
   }),
   cactus: fromPaths({
+    'material.woodRoughness01': 0.5, 'material.leafRoughness01': 0.6, 'material.leafTranslucency01': 0.05, 'material.reproductiveTranslucency01': 0.4,   // a waxy green stem
     'fruit.densityKgPerM3': 950,   // fleshy fruit
     'seed': 99, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].apicalDominance01': 0.72, 'orderCount': 2, 'orders[0].acrotony01': 0.42, 'wood.pipeModelExponent': 3.0, 'wood.pipeModel': 'Tips',
     'orders[0].crossSection': 'Ribbed', 'wood.ribCount': 10, 'wood.ribDepthRatio': 0.22, 'orders[0].stemChlorophyll01': 0.92,
@@ -5443,6 +5474,7 @@ const PRESET_PARAMS = {
     'environment.season01': 0.23, 'growth.bloomTimeYears': 0.22, 'growth.floweringTimeYears': 0.04, 'growth.ripeTimeYears': 0.35, 'growth.phenologySpread01': 0.26, 'fruit.elongation': 1.5, 'fruit.immatureColor': rgb('#5f8a3a'), 'fruit.matureColor': rgb('#c2272d'),
   }),
   grass: fromPaths({
+    'material.leafRoughness01': 0.6, 'material.leafTranslucency01': 0.45,
     'fruit.densityKgPerM3': 600,   // spikelets, husks and grain
     // Hundreds of fine blades (1.5 cm wide on 1.25 m)
     'seed': 31044, 'habit.meristemLayout': 'CaespitoseTussock', 'habit.basalCrownRadiusM': 0.20, 'orders[0].tropism.selfWeightSag': 0.55,
@@ -5464,6 +5496,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 6.2, 'view.targetHeightM': 2.0,
   }),
   lettuce: fromPaths({
+    'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.5,   // thin, watery leaves
     'fruit.densityKgPerM3': 150,   // dry seed heads
     'seed': 44128, 'habit.meristemLayout': 'BasalRosette', 'habit.basalCrownRadiusM': 0.03, 'orders[0].tropism.gravitropism': -0.2, 'orders[0].tropism.selfWeightSag': 0.08,
     'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.laminaAspect': 0.98, 'orders[0].leaf.laminaPeakPos01': 0.78, 'orders[0].leaf.petioleLengthRatio': 0.03,
@@ -5472,6 +5505,7 @@ const PRESET_PARAMS = {
     'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.4, 'growth.floweringTimeYears': 0.04, 'growth.ripeTimeYears': 0.5, 'view.distanceM': 0.75, 'view.targetHeightM': 0.1,
   }),
   cabbage: fromPaths({
+    'material.leafRoughness01': 0.35, 'material.leafTranslucency01': 0.25,   // smooth waxy leaves
     // A closed head of overlapping leaves inside a ring of broad, waxy, blue-green
     // wrapper leaves cupped upward (Brassica oleracea var. capitata)
     'seed': 52719, 'habit.meristemLayout': 'BasalRosette', 'habit.basalCrownRadiusM': 0.03, 'orders[0].tropism.gravitropism': -0.2, 'orders[0].tropism.selfWeightSag': 0.05,
@@ -5484,6 +5518,7 @@ const PRESET_PARAMS = {
     'inflorescence.layout': 'None', 'view.distanceM': 1.1, 'view.targetHeightM': 0.14,
   }),
   chilli: fromPaths({
+    'material.leafRoughness01': 0.45, 'material.reproductiveRoughness01': 0.2, 'material.reproductiveTranslucency01': 0.2,   // glossy pods
     'fruit.densityKgPerM3': 550,   // hollow pods
     'wood.disusedPipesPerYear': 0, 'wood.woodAreaPerLeafArea': 0.0001, 'orders[0].tipRadiusRatio': 0.08,   // one season, about a 2 cm stem
     'seed': 77219, 'orders[0].branchingHabit': 'Dichotomous', 'orders[0].phyllotaxis': 'Distichous', 'orders[0].apicalDominance01': 0.28, 'orderCount': 3, 'orders[0].nodeDeflectionDeg': 12,
@@ -5501,6 +5536,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 1.5, 'view.targetHeightM': 0.38,
   }),
   banana: fromPaths({
+    'material.woodRoughness01': 0.6, 'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.45, 'material.reproductiveTranslucency01': 0.1,
     'fruit.densityKgPerM3': 950,
     'seed': 33814, 'habit.meristemLayout': 'ApicalRosette', 'orders[0].branchingHabit': 'Monopodial', 'orders[0].apicalDominance01': 1.0, 'orderCount': 1, 'wood.pipeModel': 'Tips',
     'orders[0].stemChlorophyll01': 0.76, 'orders[0].tropism.gravitropism': -0.45, 'orders[0].tropism.selfWeightSag': 0.14, 'orders[0].tropism.phototropism': 0.35, 'orders[0].leaf.complexity': 'Simple',
@@ -5519,6 +5555,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 7.4, 'view.targetHeightM': 2.35,
   }),
   pumpkin: fromPaths({
+    'material.leafRoughness01': 0.8, 'material.leafTranslucency01': 0.3, 'material.reproductiveRoughness01': 0.45, 'material.reproductiveTranslucency01': 0.1,   // hairy leaves
     'fruit.densityKgPerM3': 600,   // a hollow fruit
     'seed': 61803, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].phyllotaxis': 'Distichous', 'orders[0].apicalDominance01': 0.42, 'orderCount': 2,
     'habit.basalStemCount': 3, 'habit.basalCrownRadiusM': 0.02, 'habit.basalSpreadAngleDeg': 76, 'orders[0].acrotony01': 0.18, 'orders[0].shadeTolerance01': 0.72,   // vines from one root crown
@@ -5537,6 +5574,7 @@ const PRESET_PARAMS = {
     'fruit.immatureColor': rgb('#2e6620'), 'fruit.matureColor': rgb('#e86a12'), 'view.distanceM': 5.2, 'view.targetHeightM': 0.65,
   }),
   grape: fromPaths({
+    'material.leafRoughness01': 0.6, 'material.reproductiveRoughness01': 0.45, 'material.reproductiveTranslucency01': 0.35,   // grapes let light through
     'fruit.densityKgPerM3': 1080,   // grapes sink
     'growth.leafOutTimeYears': 0.15,   // vines break bud late
     'wood.disusedPipesPerYear': 0.1, 'wood.woodAreaPerLeafArea': 0.00005, 'orders[0].tipRadiusRatio': 0.02,   // a liana: little wood per leaf, about a 5 cm trunk
@@ -5569,6 +5607,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 5.0, 'view.targetHeightM': 1.2,
   }),
   aloe: fromPaths({
+    'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.15,   // succulent leaves
     'fruit.densityKgPerM3': 300,   // dry capsules
     'seed': 55213, 'habit.meristemLayout': 'BasalRosette', 'habit.basalCrownRadiusM': 0.05, 'orders[0].tropism.gravitropism': -0.7, 'orders[0].tropism.selfWeightSag': 0.08,   // leaves held up
     'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.laminaAspect': 0.24, 'orders[0].leaf.laminaPeakPos01': 0.22, 'orders[0].leaf.petioleLengthRatio': 0.0,
@@ -5581,6 +5620,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 1.9, 'view.targetHeightM': 0.38,
   }),
   pitcher: fromPaths({
+    'material.leafRoughness01': 0.35, 'material.leafTranslucency01': 0.3,
     'seed': 29481, 'habit.meristemLayout': 'BasalRosette', 'habit.basalCrownRadiusM': 0.04, 'orders[0].tropism.gravitropism': -0.35, 'orders[0].tropism.selfWeightSag': 0.12,
     'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.laminaAspect': 0.56, 'orders[0].leaf.laminaPeakPos01': 0.72, 'orders[0].leaf.petioleLengthRatio': 0.12,
     'orders[0].leaf.laminaThicknessM': 0.008, 'orders[0].leaf.laminaClosure01': 0.98, 'orders[0].leaf.bladeArch': -0.55, 'orders[0].leaf.bladeVFoldDeg': 0,
@@ -5589,6 +5629,7 @@ const PRESET_PARAMS = {
     'environment.season01': 0.28, 'orders[0].leaf.normalUpBias01': 0.22, 'orders[0].leaf.sizeM': 0.4, 'view.distanceM': 1.15, 'view.targetHeightM': 0.24,
   }),
   baobab: fromPaths({
+    'material.woodRoughness01': 0.6,   // smooth bark
     'seed': 48201, 'growth.yearsToMaturity': 60, 'growth.foliageSeasons': 1, 'orders[0].shortShoots.share01': 0.2, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.18, 'orderCount': 5, 'maxAxes': 6000, 'orders[0].acrotony01': 0.88, 'wood.pipeModelExponent': 2.35,
     'wood.caudexSwelling': 1.3, 'wood.caudexPeakHeight01': 0.32, 'wood.buttressFlangeCount': 6, 'wood.buttressReachRatio': 0.18,   // a barrel, fluted at the foot
     'orders[0].dieback01': 0.16, 'orders[0].windFlagging01': 0.22, 'orders[0].tropism.gravitropism': -0.25, 'orders[0].tropism.selfWeightSag': 0.18, 'orders[0].tropism.phototropism': 0.42,
@@ -5607,6 +5648,7 @@ const PRESET_PARAMS = {
     'orders[0].leaf.sizeM': 0.36, 'view.distanceM': 13.2, 'view.targetHeightM': 3.6,
   }),
   banyan: fromPaths({
+    'material.woodRoughness01': 0.7, 'material.leafRoughness01': 0.35, 'material.leafTranslucency01': 0.25,   // glossy fig leaves
     'wood.disusedPipesPerYear': 0.22,
     'seed': 67329, 'growth.yearsToMaturity': 30, 'growth.foliageSeasons': 2, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.18, 'orderCount': 5, 'orders[0].acrotony01': 0.56, 'wood.pipeModelExponent': 2.25,
     'wood.buttressFlangeCount': 7, 'wood.buttressReachRatio': 0.65, 'roots.aerialRootDensity': 0.88, 'orders[0].shadeTolerance01': 0.52,
@@ -5624,6 +5666,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 12.2, 'view.targetHeightM': 3.1,
   }),
   bamboo: fromPaths({
+    'material.woodRoughness01': 0.35, 'material.leafTranslucency01': 0.45,   // glossy culms
     'seed': 11842, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].phyllotaxis': 'Distichous', 'orders[0].apicalDominance01': 0.94, 'orderCount': 3, 'wood.pipeModel': 'Tips',
     'habit.basalStemCount': 9, 'habit.basalCrownRadiusM': 0.6, 'habit.basalSpreadAngleDeg': 14, 'orders[0].acrotony01': 0.52, 'wood.pipeModelExponent': 2.15,   // culms lean out from the clump
     'orders[0].stemChlorophyll01': 0.75, 'wood.greenStemColor': rgb('#8c9e3a'), 'wood.barkColor': rgb('#b39a52'),   // yellow-green culms, golden with age nodalRingBulge: 0.30, internodeConstriction: 0.06,
@@ -5642,6 +5685,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 9.8, 'view.targetHeightM': 2.9,
   }),
   lotus: fromPaths({
+    'material.leafRoughness01': 0.7, 'material.leafTranslucency01': 0.2, 'material.reproductiveRoughness01': 0.6, 'material.reproductiveTranslucency01': 0.4,   // water-repellent leaves look matte
     'fruit.densityKgPerM3': 250,   // a spongy seed head
     // Emergent (buoyancy 0): round peltate blades, shallow bowls held above the water
     'seed': 93215, 'habit.meristemLayout': 'BasalRosette', 'environment.waterSurfaceHeightM': 1.05, 'orders[0].buoyancy': 0.0,
@@ -5654,6 +5698,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 3.5, 'view.targetHeightM': 0.95,
   }),
   orchid: fromPaths({
+    'material.leafRoughness01': 0.35, 'material.leafTranslucency01': 0.15, 'material.reproductiveRoughness01': 0.55, 'material.reproductiveTranslucency01': 0.45,   // thick waxy leaves
     'fruit.densityKgPerM3': 500,   // capsules
     'seed': 70419, 'habit.meristemLayout': 'BasalRosette', 'environment.substrateTiltDeg': 42, 'habit.basalCrownRadiusM': 0.03,
     'roots.aerialRootDensity': 0.72, 'orders[0].tropism.gravitropism': -0.35, 'orders[0].tropism.selfWeightSag': 0.20, 'orders[0].leaf.complexity': 'Simple',
@@ -5667,6 +5712,7 @@ const PRESET_PARAMS = {
   }),
   // ---- Habits added 2026-11-26: one preset per growth habit not covered above ----
   monstera: fromPaths({
+    'material.leafRoughness01': 0.35, 'material.leafTranslucency01': 0.25,   // glossy leaves
     // Hemiepiphytic climber on a moss pole: one thick stem clinging by aerial roots,
     // huge heart-shaped leaves on long petioles, split from the margin and holed
     'seed': 31207, 'growth.yearsToMaturity': 4, 'growth.foliageSeasons': 3, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].apicalDominance01': 0.95, 'orderCount': 1,
@@ -5682,6 +5728,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 3.2, 'view.targetHeightM': 0.95,
   }),
   birch: fromPaths({
+    'material.woodRoughness01': 0.6, 'material.leafTranslucency01': 0.45,   // smooth papery bark
     // Silver birch: a slender white trunk, a narrow open crown, fine twigs hanging
     // from the outer limbs; small toothed triangular leaves
     'growth.leafOutTimeYears': 0.09,   // birch early
@@ -5701,6 +5748,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 13, 'view.targetHeightM': 5,
   }),
   pine: fromPaths({
+    'material.woodRoughness01': 0.9, 'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.1, 'material.leafTwoSided': false, 'material.reproductiveRoughness01': 0.85, 'material.reproductiveTranslucency01': 0,   // needles are closed solids; woody cones
     'fruit.densityKgPerM3': 500,   // woody cones
     // Scots pine: an open, irregular, rounded crown high on a long bare trunk (lower
     // limbs shed in shade); needles in tufts on the last years' shoots, which turn up
@@ -5722,6 +5770,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 20, 'view.targetHeightM': 8,
   }),
   apple: fromPaths({
+    'material.leafRoughness01': 0.6, 'material.leafTranslucency01': 0.35, 'material.reproductiveRoughness01': 0.35, 'material.reproductiveTranslucency01': 0.15,   // waxy apples
     'fruit.densityKgPerM3': 800,   // apples float
     // Apple: a short clear trunk under a rounded spreading crown (branching as the oak's,
     // sagging more), round red pomes at the ends of the outer shoots
@@ -5741,6 +5790,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 8, 'view.targetHeightM': 2.4,
   }),
   rose: fromPaths({
+    'material.leafRoughness01': 0.4, 'material.leafTranslucency01': 0.35, 'material.reproductiveTranslucency01': 0.35,
     'fruit.densityKgPerM3': 900,   // hips
     // Dog rose: many thin canes arching out from the base, pinnate leaves of toothed
     // leaflets, single pink five-petalled flowers, red hips later
@@ -5759,6 +5809,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 5, 'view.targetHeightM': 0.9,
   }),
   tomato: fromPaths({
+    'material.leafRoughness01': 0.75, 'material.reproductiveRoughness01': 0.25, 'material.reproductiveTranslucency01': 0.15,   // hairy leaves, glossy fruit
     'fruit.densityKgPerM3': 1000,
     // Tomato: a sprawling herb tied to a stake, compound leaves, trusses of yellow
     // flowers and red round fruit
@@ -5776,6 +5827,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 3, 'view.targetHeightM': 0.8,
   }),
   bean: fromPaths({
+    'material.leafRoughness01': 0.65,
     'fruit.densityKgPerM3': 650,   // pods with seeds
     // Runner bean: an annual twining vine winding up a pole, leaves of three broad
     // leaflets, red flowers on racemes, long green pods
@@ -5793,6 +5845,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 3.6, 'view.targetHeightM': 1.2,
   }),
   ivy: fromPaths({
+    'material.leafRoughness01': 0.3, 'material.leafTranslucency01': 0.15,   // glossy leathery leaves
     // Ivy: stems clinging flat to a wall by adventitious roots, side shoots fanning out
     // across it, dark glossy evergreen leaves with three to five lobes in two ranks
     'orders[0].leaf.abscission01': 0.0,   // evergreen
@@ -5809,6 +5862,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 5, 'view.targetHeightM': 1.6,
   }),
   sunflower: fromPaths({
+    'material.woodRoughness01': 0.8, 'material.leafRoughness01': 0.8, 'material.leafTranslucency01': 0.35, 'material.reproductiveRoughness01': 0.7,   // rough hairy leaves
     // Sunflower: one stout unbranched stem, big rough heart-shaped leaves, one large
     // head (a capitulum: a dark disc ringed with yellow rays) nodding at the top
     'wood.disusedPipesPerYear': 0, 'wood.woodAreaPerLeafArea': 0.00012, 'orders[0].tipRadiusRatio': 0.5,
@@ -5823,6 +5877,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 3.6, 'view.targetHeightM': 1.3,
   }),
   tulip: fromPaths({
+    'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.25, 'material.reproductiveRoughness01': 0.45, 'material.reproductiveTranslucency01': 0.45,
     'fruit.densityKgPerM3': 350,   // dry capsules
     // Tulip: a few broad grey-green leaves from a bulb at ground level and one cupped
     // red flower on a bare stalk
@@ -5837,6 +5892,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 0.9, 'view.targetHeightM': 0.2,
   }),
   opuntia: fromPaths({
+    'material.woodRoughness01': 0.55, 'material.leafRoughness01': 0.55, 'material.leafTranslucency01': 0.1,   // waxy pads
     'fruit.densityKgPerM3': 1000,   // prickly pears
     // Prickly pear: a shrub of flat oval pads (cladodes) jointed end to end, each new
     // pad from the rim of the last; tufts of spines on the faces, yellow flowers and
@@ -5864,6 +5920,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 2.2, 'view.targetHeightM': 0.5,
   }),
   echeveria: fromPaths({
+    'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.15,   // succulent rosette
     'fruit.densityKgPerM3': 300,   // dry capsules
     // Echeveria: a tight ground rosette of thick spoon-shaped blue-grey leaves, the
     // outer ones spreading flat (shown out of flower)
@@ -6129,6 +6186,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
       season: res.season,
       seasonKeys: [res.seasonKeys[0], res.seasonKeys[1], res.seasonKeys[2], res.seasonKeys[3]],
       collider: { type: res.collider.type, radius: res.collider.radius, height: res.collider.height },
+      materials: res.materials,
       stats: { triangles: res.stats.tris, branches: res.stats.branches, leaves: res.stats.leaves, ms: res.stats.ms }
     };
     return { plant, templates, transfer: [...transfer] };
@@ -6457,17 +6515,18 @@ class VerdantClient {
       uniform mat4 uVP;
       uniform float uTime, uWind;
       ${SEASON_GLSL}
-      out vec3 vN, vC, vW;
+      out vec3 vN, vC, vW, vP;
       out float vOrd, vAO;
       void main() {
         float size = uVTime > 0.5 ? organSize(aTL, uSeason) : 1.0;
-        if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
+        if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
         vec3 p = uOrigin > 0.5 ? aOrigin + (aPos - aOrigin) * size : aPos;
         float sway = aWind.x * uWind;
         float flut = aWind.y * uWind;
         p.x += sin(uTime * 1.7 + aWind.z + p.y * 0.08) * sway * 0.22 + sin(uTime * 5.2 + aWind.z * 2.0) * flut * 0.03;
         p.z += cos(uTime * 1.3 + aWind.z * 1.4) * sway * 0.16;
         gl_Position = uVP * vec4(p, 1.0);
+        vP = p;
         vN = normalize(aNorm); vC = keyedColour(aCol, aCol2, aCol3); vW = aWind; vOrd = aUVOA.z; vAO = aUVOA.w;
       }`;
 
@@ -6494,7 +6553,7 @@ class VerdantClient {
       uniform float uTime, uWind;
       uniform float uKind;                 // the instances' timelines: 0 none, 1 organ, 2 fruit (by season)
       ${SEASON_GLSL}
-      out vec3 vN, vC, vW;
+      out vec3 vN, vC, vW, vP;
       out float vOrd, vAO;
       void main() {
         // a flower's or fruit's size and ripeness now (InstanceSet.timeline)
@@ -6502,7 +6561,7 @@ class VerdantClient {
         if (uKind > 1.5) { size = uSeason >= iTime.w ? 0.0 : ramp(iTime.x, iTime.y, uSeason); ripe = ramp(iTime.x, iTime.z, uSeason); }
         else if (uKind > 0.5) size = organSize(iTime, uSeason);
         if (uVTime > 0.5) size *= organSize(aTL, uSeason) > 0.0 ? 1.0 : 0.0;
-        if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
+        if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
         vec3 q = aPos, n = aNorm;
         float th = iBend.z;
         if (th > 1e-6) {
@@ -6522,19 +6581,23 @@ class VerdantClient {
         p.x += sin(uTime * 1.7 + w.z + p.y * 0.08) * sway * 0.22 + sin(uTime * 5.2 + w.z * 2.0) * flut * 0.03;
         p.z += cos(uTime * 1.3 + w.z * 1.4) * sway * 0.16;
         gl_Position = uVP * vec4(p, 1.0);
+        vP = p;
         vec3 col = uKind > 1.5 ? mix(aCol, aCol2, ripe) : keyedColour(aCol, aCol2, aCol3);
         vN = wn; vC = clamp(col * iMisc.x, 0.0, 1.0); vW = w; vOrd = iMisc.y; vAO = iMisc.z * aUVOA.w;
       }`;
 
     const FS_MAIN = `#version 300 es
       precision highp float;
-      in vec3 vN, vC, vW;
+      in vec3 vN, vC, vW, vP;
       in float vOrd, vAO;
-      uniform vec3 uLightDir;
+      uniform vec3 uLightDir, uEye;
       uniform int uDebug;
+      uniform vec4 uMat;                   // the part's material (PlantOutput.materials): roughness, translucency, two-sided
+      uniform vec3 uSSS;                   // the tint of light through it (0: its own colour)
       out vec4 oCol;
       void main() {
-        vec3 n = normalize(gl_FrontFacing ? vN : -vN);
+        // a sheet is lit on the side facing the viewer; a closed solid by its own normals
+        vec3 n = normalize(uMat.z > 0.5 && !gl_FrontFacing ? -vN : vN);
         if (uDebug == 1) { oCol = vec4(n * 0.5 + 0.5, 1.0); return; }
         if (uDebug == 2) { oCol = vec4(vW.x, vW.y, 0.2, 1.0); return; }
         if (uDebug == 3) {
@@ -6549,7 +6612,19 @@ class VerdantClient {
         float ndl = max(dot(n, uLightDir), 0.0);
         float wrap = clamp((dot(n, uLightDir) + 0.35) / 1.35, 0.0, 1.0);
         vec3 hemi = mix(vec3(0.18, 0.20, 0.26), vec3(0.42, 0.50, 0.62), n.y * 0.5 + 0.5);
-        vec3 lit = vC * (hemi * (0.45 + 0.55 * vAO) + vec3(1.05, 0.99, 0.90) * (ndl * 0.72 + wrap * 0.22) * (0.35 + 0.65 * vAO));
+        vec3 sun = vec3(1.05, 0.99, 0.90) * (0.35 + 0.65 * vAO);
+        vec3 lit = vC * (hemi * (0.45 + 0.55 * vAO) + sun * (ndl * 0.72 + wrap * 0.22));
+        // specular: a normalised Blinn-Phong lobe matched to the roughness, Fresnel
+        // (Schlick) from the 4% of a dielectric
+        vec3 V = normalize(uEye - vP), H = normalize(uLightDir + V);
+        float r2 = max(uMat.x * uMat.x, 0.03), shin = clamp(2.0 / (r2 * r2) - 2.0, 1.0, 2048.0);
+        float F = 0.04 + 0.96 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+        lit += sun * F * (shin + 8.0) / 8.0 * pow(max(dot(n, H), 0.0), shin) * ndl * 0.6;
+        // light through it from behind: diffuse through the sheet, and brightest
+        // looking into the light
+        float back = max(-dot(n, uLightDir), 0.0), into = pow(max(dot(-V, uLightDir), 0.0), 4.0);
+        vec3 tint = dot(uSSS, vec3(1.0)) > 0.0 ? mix(vC, uSSS, 0.6) : vC;
+        lit += tint * sun * uMat.y * (back * 0.55 + into * 0.45);
         oCol = vec4(pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
       }`;
 
@@ -6800,6 +6875,8 @@ class VerdantClient {
 
     let curLightDir = [0.5, 0.8, 0.3];
     let curSeasonKeys = [0, 1 / 2.2, 0.42, 0.78];   // the plant's (PlantOutput.seasonKeys)
+    let curMaterials = null;                        // the plant's (PlantOutput.materials)
+    const MESH_MATERIALS = ['wood', 'leaves', 'reproductive', 'support'];
     // Plants are built by the generator worker (src/verdant-worker.js, run from a Blob of
     // the page's own verdant-core and verdant-worker blocks: still one file). The client
     // keeps only the newest request; a build it replaces is abandoned after 300 ms, so a
@@ -6867,21 +6944,24 @@ class VerdantClient {
         for (const m of [...meshes, ...instMeshes.flatMap(im => im && im.lod ? im.lods : [im])]) { if (!m) continue; gl.deleteVertexArray(m.vao); m.vbos.forEach(b => gl.deleteBuffer(b)); }
         const M = plant.meshes;
         meshes = [uploadMesh(M.wood), uploadMesh(M.leaves), uploadMesh(M.reproductive), uploadMesh(M.support)];
+        meshes.forEach((m, i) => { if (m) m.mat = MESH_MATERIALS[i]; });
+        const tagged = (im, mat) => { if (im) im.mat = mat; return im; };
         // each set with its template's levels and settings (the renderer's form)
         // (a twig cluster: its wood at one level, its foliage at the level its leaves or
         // needles read at, lodSize times the instance's scale)
         instMeshes = plant.instanceSets.flatMap(set => {
           const t = templateOf(set.template);
           if (!t) throw new Error('template ' + set.template + ' missing');
-          if (t.kind === 'cluster') return t.parts.map(part => part.material === 'wood'
+          if (t.kind === 'cluster') return t.parts.map(part => tagged(part.material === 'wood'
             ? uploadInstanced({ lods: [part.lods[0]], count: set.count, instances: set.instances })
-            : uploadInstanced({ lods: part.lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.lodSize, lodSize: t.lodSize, perScale: true, count: set.count, instances: set.instances }));
-          if (t.kind === 'flower' || t.kind === 'fruit') return [uploadInstanced({ lods: t.parts[0].lods, count: set.count, instances: set.instances, timeline: set.timeline, timelineKind: t.timeline })];
-          return [uploadInstanced({ lods: t.parts[0].lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.needleWidth, count: set.count, instances: set.instances, timeline: set.timeline, timelineKind: 'leaf' })];
+            : uploadInstanced({ lods: part.lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.lodSize, lodSize: t.lodSize, perScale: true, count: set.count, instances: set.instances }), part.material));
+          if (t.kind === 'flower' || t.kind === 'fruit') return [tagged(uploadInstanced({ lods: t.parts[0].lods, count: set.count, instances: set.instances, timeline: set.timeline, timelineKind: t.timeline }), t.parts[0].material)];
+          return [tagged(uploadInstanced({ lods: t.parts[0].lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.needleWidth, count: set.count, instances: set.instances, timeline: set.timeline, timelineKind: 'leaf' }), t.parts[0].material)];
         });
         forgetUnused(plant);
         curLightDir = plant.lightDir;
         curSeasonKeys = plant.seasonKeys;
+        curMaterials = plant.materials;
         buildLines(plant.lightDir, plant.collider);
         document.getElementById('st-tris').textContent = Math.round(plant.stats.triangles).toLocaleString();
         document.getElementById('st-br').textContent = plant.stats.branches;
@@ -6907,6 +6987,8 @@ class VerdantClient {
       ['opuntia', 'Prickly Pear'], ['echeveria', 'Echeveria']
     ];
 
+    // the surface sliders change only how the plant is drawn: no rebuild
+    function liveMaterials() { curMaterials = VerdantCore.plantMaterials(state); return false; }
     const SECTIONS = [
       {
         title: 'Environment, Aquatic & Ontogeny', gravButtons: true, items: [
@@ -7164,6 +7246,17 @@ class VerdantClient {
         ]
       },
       {
+        title: 'Surfaces (Materials)', items: [
+          { type: 'range', k: 'woodRoughness', lbl: 'Bark Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+          { type: 'range', k: 'leafRoughness', lbl: 'Leaf Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+          { type: 'range', k: 'leafTranslucency', lbl: 'Leaf Translucency', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+          { type: 'check', k: 'leafTwoSided', lbl: 'Leaves Two-Sided (Sheets)' },
+          { type: 'range', k: 'reproRoughness', lbl: 'Flower & Fruit Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+          { type: 'range', k: 'reproTranslucency', lbl: 'Flower & Fruit Translucency', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+          { type: 'colors', lbl: 'Leaf Subsurface Tint & Support', k0: 'leafSubsurfaceColor', k1: 'supportColor' }
+        ]
+      },
+      {
         title: 'Colours', items: [
           { type: 'colors', lbl: 'Bark & Dead Wood', k0: 'barkColor', k1: 'deadBarkColor' },
           { type: 'colors', lbl: 'Green Stem & Velamen Roots', k0: 'stemGreenColor', k1: 'velamenColor' },
@@ -7235,7 +7328,7 @@ class VerdantClient {
     rule('shortShootLeaves shortShootLengthFrac shortShootAngleDeg shortShootLeafAngleDeg', pos('shortShootFraction'), 'No short shoots');
     rule('inflHeightBias inflHeightMin floralSymmetry corollaTubeWidth labellumScale petalCount petalLength corollaWhorls petalApexShape petalCurl corollaFusion spatheWrap'
       + ' terminalOrgan peduncleGrav whorlTiers unitsPerTier phenologySpread bloomTime floweringTime ripeTime fruitFallTime flowersPerApex apexFlowerTiltDeg apexFlowerAngleDeg apexFlowerProb rayCount capitulumRadius rayLengthRatio'
-      + ' subunitCount fruitAggregation fruitScale fruitElongation fruitDensity fruitPeak fruitTaper fruitBluntness fruitPolarIndent fruitRibCount fruitRibDepth fruitFlatness fruitLoment fruitGrav fruitCurve',
+      + ' subunitCount fruitAggregation fruitScale fruitElongation fruitDensity fruitPeak fruitTaper fruitBluntness fruitPolarIndent fruitRibCount fruitRibDepth fruitFlatness fruitLoment fruitGrav fruitCurve reproRoughness reproTranslucency',
       flowers, 'No flowers (Inflorescence None, or Phenology under 0.08)');
     rule('rayCount capitulumRadius rayLengthRatio', both(flowers, isSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
     rule('flowersPerApex apexFlowerProb', both(flowers, isSet('inflPos', 'terminal')), 'Only for terminal flowers');
@@ -7523,9 +7616,17 @@ class VerdantClient {
             gl.uniform1f(gl.getUniformLocation(prog, 'uSeason'), state.season);
             gl.uniform4fv(gl.getUniformLocation(prog, 'uSeasonKeys'), curSeasonKeys);
             const uKeysLoc = gl.getUniformLocation(prog, 'uKeys'), uVTimeLoc = gl.getUniformLocation(prog, 'uVTime');
+            gl.uniform3fv(gl.getUniformLocation(prog, 'uEye'), eye);
+            const uMatLoc = gl.getUniformLocation(prog, 'uMat'), uSSSLoc = gl.getUniformLocation(prog, 'uSSS');
+            const setMat = (name) => {
+              const q = curMaterials && curMaterials[name];
+              gl.uniform4f(uMatLoc, q ? q.roughness01 : 0.7, q ? q.translucency01 : 0, !q || q.twoSided ? 1 : 0, 0);
+              gl.uniform3fv(uSSSLoc, q && q.subsurfaceColor ? q.subsurfaceColor : [0, 0, 0]);
+            };
             if (prog === progMain) {
               for (const m of meshes) {
                 if (!m) continue;
+                setMat(m.mat);
                 gl.uniform1f(uKeysLoc, m.keys);
                 gl.uniform1f(uVTimeLoc, m.vtime);
                 gl.uniform1f(gl.getUniformLocation(prog, 'uOrigin'), m.origin);
@@ -7540,6 +7641,7 @@ class VerdantClient {
               for (const im of instMeshes) {
                 if (!im) continue;
                 if (im.lod) budget -= bucketLods(im, eye, pxPerRad, 0.12 * cam.dist, budget);
+                setMat(im.mat);
                 for (const m of im.lod ? im.lods : [im]) {
                   if (!m || !m.instances) continue;
                   gl.uniform1f(uKindLoc, m.kind || 0);

@@ -172,6 +172,20 @@ export interface InstanceSet {
   timeline?: Float32Array;
 }
 
+/** A mesh part's surface (params.material): what a renderer, or an engine baking
+ * impostors, needs besides the shapes and their colours. */
+export interface Material {
+  /** 0 mirror .. 1 matte. */
+  roughness01: number;
+  /** Light through the part when lit from behind, 0..1. */
+  translucency01: number;
+  /** A sheet seen from both sides (light it on the side facing the viewer); false: a
+   * closed solid, its normals point outward. */
+  twoSided: boolean;
+  /** Linear RGB of light through it (leaves); null: its own colour. */
+  subsurfaceColor: [number, number, number] | null;
+}
+
 /** A simple shape around the plant for physics. */
 export interface Collider {
   type: 'capsule' | 'cylinder';
@@ -221,6 +235,8 @@ export interface PlantOutput {
   /** The light direction the plant grew toward (unit, plant frame). */
   lightDir: [number, number, number];
   collider: Collider;
+  /** Each material's surface, by the names meshes and template parts use. */
+  materials: { wood: Material; leaves: Material; reproductive: Material; support: Material };
   stats: PlantStats;
 }
 

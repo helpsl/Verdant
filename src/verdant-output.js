@@ -241,6 +241,7 @@
       season: res.season,
       seasonKeys: [res.seasonKeys[0], res.seasonKeys[1], res.seasonKeys[2], res.seasonKeys[3]],
       collider: { type: res.collider.type, radius: res.collider.radius, height: res.collider.height },
+      materials: res.materials,
       stats: { triangles: res.stats.tris, branches: res.stats.branches, leaves: res.stats.leaves, ms: res.stats.ms }
     };
     return { plant, templates, transfer: [...transfer] };

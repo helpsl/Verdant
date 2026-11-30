@@ -354,6 +354,11 @@ function supportMesh(S, cfg) {
 const DEFAULTS = {
   seed: 40921, gravity: 9.81, gravSenseHalfG: 0, gravimorphism: 0, gravimorphFloorG: 0.25, lightAz: 45, lightEl: 62, wind: 0.25,
   juvenileFoliageFraction: 0.15, supportMode: 'none', supportHeight: 2.0, supportOffset: 0.12, supportSpan: 2.0, supportWireSpacing: 0.3, supportWireStart: 0.6,
+  // Surface values per mesh part for a renderer (and an engine's impostor bake): how rough
+  // (0 mirror .. 1 matte), how much light gets through (0..1), whether a part is a sheet
+  // seen from both sides, and the tint of light through a leaf
+  woodRoughness: 0.85, leafRoughness: 0.55, leafTranslucency: 0.4, leafTwoSided: true, leafSubsurfaceColor: '#a8c83c',
+  reproRoughness: 0.5, reproTranslucency: 0.3,
   supportRadius: 0.025, supportColor: '#8a7356', ontogenyAge: 1.0, yearsToMaturity: 1, foliageSeasons: 3,
   waterLevel: 0.0, buoyancy: 0.0, fluidCurrent: 0.0, substrateTilt: 0,
   meristemLayout: 'branching_axes', habit: 'sympodial', phyllo: 'spiral',
@@ -4264,10 +4269,23 @@ function growPlant(cfg, hooks, clusterCtx) {
     ...(placed ? { clusterDiag: placed.diag } : {}),
     ...(recOn ? { rec: { roots: clusterRoots, leafSets, wood, leaves } } : {}),
     support: supportMesh(SUP, cfg),
+    materials: plantMaterials(cfg),
     stats: {
       tris: (wood.idx.length + leaves.idx.length + repro.idx.length) / 3 + instTris,
       branches: branches.length, leaves: leafCount, ms: performance.now() - t0
     }
+  };
+}
+
+// Each mesh part's surface (PlantOutput.materials): wood and supports are closed solids,
+// flowers and fruit are seen from both sides (petals are sheets)
+function plantMaterials(cfg) {
+  const m = (roughness01, translucency01, twoSided, subsurfaceColor) => ({ roughness01: clamp(roughness01, 0, 1), translucency01: clamp(translucency01, 0, 1), twoSided, subsurfaceColor });
+  return {
+    wood: m(cfg.woodRoughness, 0, false, null),
+    leaves: m(cfg.leafRoughness, cfg.leafTranslucency, !!cfg.leafTwoSided, hexRgb(cfg.leafSubsurfaceColor)),
+    reproductive: m(cfg.reproRoughness, cfg.reproTranslucency, true, null),
+    support: m(0.7, 0, false, null)
   };
 }
 
@@ -4615,4 +4633,4 @@ const BUILD_VERSION = 3;   // 2: least-squares fruit bend, cycles both ways, com
 // 3: flowering time, leaf-out, last year's parts on last year's growth, resting stalks
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
-globalThis.VerdantCore = { generatePlant, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
+globalThis.VerdantCore = { generatePlant, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
