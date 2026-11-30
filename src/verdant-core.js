@@ -906,6 +906,29 @@ const PRESETS = {
 // =========================================================================
 // 4. GENERALIZED BOTANICAL GENERATOR (SPECIES-AGNOSTIC REFERENCE CORE)
 // =========================================================================
+// Keys whose flat value is Order 0's while higher orders derive their own from it,
+// unless perOrder sets them.
+const LATERAL = {
+  gravTrop: (c) => (c.gravTrop < -0.5 ? c.gravTrop * 0.95 : c.gravTrop * 0.45),
+};
+// The values order k grows with, before the generator derives the ones left null (its
+// AUTO rules): the flat parameters, perOrder[0..k] on top (each entry holds for its order
+// and the orders above), and for a lateral the LATERAL rules where perOrder doesn't set
+// those keys. (Also what tools/params_roundtrip.js compares.)
+function orderSettings(cfg, k) {
+  const c = { ...cfg }, set = new Set();
+  for (let j = 0; j <= k; j++) {
+    const o = (cfg.perOrder || [])[j];
+    if (o) for (const key of Object.keys(o)) { c[key] = o[key]; set.add(key); }
+  }
+  if (k > 0) for (const key of Object.keys(LATERAL)) if (!set.has(key)) c[key] = LATERAL[key](cfg);
+  // Old key names (rad/m noise amplitude) still load; a negative nutation means auto
+  if (c.noiseAmp != null) c.nutationDegPerM = c.noiseAmp * 180 / Math.PI;
+  if (c.noiseWavelength != null) c.nutationWavelength = c.noiseWavelength;
+  if (c.nutationDegPerM != null && c.nutationDegPerM < 0) c.nutationDegPerM = null;
+  return c;
+}
+
 // hooks (optional): { onPass(name, fraction) }, called as each pass starts (fraction: of
 // the expected work, from a profile of the oak). It can't change the plant.
 function generatePlant(cfg, hooks) {
@@ -1077,24 +1100,10 @@ function generatePlant(cfg, hooks) {
     bearsLeaves: (c, k) => k >= ((c.acrotony < 0.35 || c.stemChlorophyll > 0.5) ? 0 : Math.max(0, effMaxOrd - 2)),
     foliageStart: (c, k) => (k === 0 && c.crossSectionMode !== 'ribbed' ? 0.25 : 0),
   };
-  // Keys whose flat value is Order 0's while higher orders derive their own from it,
-  // unless perOrder sets them.
-  const LATERAL = {
-    gravTrop: (c) => (c.gravTrop < -0.5 ? c.gravTrop * 0.95 : c.gravTrop * 0.45),
-  };
   const PHYLLO_ALIAS = { alternate: 'distichous', opposite: 'decussate' };
   const orderCfgs = [];
   for (let k = 0; k <= maxOrders + 1; k++) {
-    const c = { ...cfg }, set = new Set();
-    for (let j = 0; j <= k; j++) {
-      const o = (cfg.perOrder || [])[j];
-      if (o) for (const key of Object.keys(o)) { c[key] = o[key]; set.add(key); }
-    }
-    if (k > 0) for (const key of Object.keys(LATERAL)) if (!set.has(key)) c[key] = LATERAL[key](cfg);
-    // Old key names (rad/m noise amplitude) still load; a negative nutation means auto
-    if (c.noiseAmp != null) c.nutationDegPerM = c.noiseAmp * 180 / Math.PI;
-    if (c.noiseWavelength != null) c.nutationWavelength = c.noiseWavelength;
-    if (c.nutationDegPerM != null && c.nutationDegPerM < 0) c.nutationDegPerM = null;
+    const c = orderSettings(cfg, k);
     c.leafyWhenYoung = c.bearsLeaves !== false;
     for (const key of Object.keys(AUTO)) if (c[key] == null) c[key] = AUTO[key](c, k);
     c.phyllo = PHYLLO_ALIAS[c.phyllo] || c.phyllo;
@@ -4403,4 +4412,4 @@ function expandLeafInstances(res) {
 
 // What the worker (src/verdant-worker.js) and other hosts use: the core's top-level
 // names aren't all properties of the global object (const isn't)
-globalThis.VerdantCore = { generatePlant, expandLeafInstances, DEFAULTS, PRESETS };
+globalThis.VerdantCore = { generatePlant, expandLeafInstances, orderSettings, DEFAULTS, PRESETS };

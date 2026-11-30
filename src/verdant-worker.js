@@ -18,7 +18,7 @@
 
 (() => {
   const scope = /** @type {DedicatedWorkerGlobalScope & { VerdantCore?: Core }} */ (/** @type {unknown} */ (self));
-  if (!scope.VerdantCore) scope.importScripts('verdant-core.js');
+  if (!scope.VerdantCore) scope.importScripts('verdant-core.js', 'verdant-params.js');
   const core = /** @type {Core} */ (scope.VerdantCore);
   const ENGINE = 'verdant-prototype-js';
 
