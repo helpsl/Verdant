@@ -6690,7 +6690,7 @@ class VerdantClient {
           // Time (the page's, not a parameter): years since germination; it sets Age (of
           // the years to maturity) and Season (the time of year), and Play runs it
           { type: 'range', k: 'timeYears', lbl: 'Time (Years: drives Age and Season)', min: 0, max: 2, step: 0.01, playBtn: true,
-            get: () => timeYears, set: setTime, max: () => Math.max(1, state.yearsToMaturity) + 1, fmt: v => v.toFixed(2) + ' y' },
+            get: () => timeYears, set: setTime, maxFn: () => Math.max(1, state.yearsToMaturity) + 1, fmt: v => v.toFixed(2) + ' y' },
           { type: 'range', k: 'ontogenyAge', lbl: 'Ontogeny Age', min: 0.08, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'yearsToMaturity', lbl: 'Years To Maturity', min: 1, max: 200, step: 1, fmt: v => v.toFixed(0) + ' yr' },
           { type: 'range', k: 'foliageSeasons', lbl: 'Foliage Seasons', min: 0.5, max: 12, step: 0.5, fmt: v => v.toFixed(1) + ' yr' }
@@ -7073,7 +7073,7 @@ class VerdantClient {
               });
             }
             uiBindings.push(() => {
-              if (it.max) inp.max = String(it.max());
+              if (it.maxFn) inp.max = String(it.maxFn());
               const v = it.get ? it.get() : state[it.k];
               inp.value = v; val.textContent = it.fmt(v);
             });
