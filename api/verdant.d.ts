@@ -177,6 +177,12 @@ export interface PlantStats {
 
 /** A generated plant. Meshes are one per material; empty meshes have vertexCount 0. */
 export interface PlantOutput {
+  /** The plant's key (16 hex digits): the same key, the same output. It covers every
+   * parameter the build reads (not `view`), the options that change the output and the
+   * generator's version; the season only when it changes what's built (reproductive
+   * instances off, or bakeInstances). An engine can key a cache of plant variants or of
+   * their impostor bakes by it. (The prototype's key; the C++ engine has its own.) */
+  key: string;
   meshes: {
     wood: MeshStream;
     /** Leaves made as meshes (and, with bakeInstances, every instanced leaf too). */

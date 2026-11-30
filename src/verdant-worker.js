@@ -40,7 +40,7 @@
       const hooks = opts.progress === false ? undefined
         : { onPass: (/** @type {string} */ pass, /** @type {number} */ fraction) => send({ type: 'progress', id, pass, fraction }) };
       const res = core.generatePlant(params, hooks);
-      const { plant, templates, transfer } = output.packPlant(core, res, opts, sent);
+      const { plant, templates, transfer } = output.packPlant(core, res, opts, sent, params);
       send({ type: 'result', id, plant, templates }, transfer);
     } catch (err) {
       send({ type: 'error', id, message: err instanceof Error ? err.message : String(err) });

@@ -91,14 +91,42 @@
     return fnvHex(h);
   }
 
+  /** Values in a fixed order (object keys sorted), for hashing
+   * @param {unknown} v @returns {string} */
+  const canonical = (v) => {
+    if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
+    if (v && typeof v === 'object') {
+      const o = /** @type {Record<string, unknown>} */ (v);
+      return '{' + Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => JSON.stringify(k) + ':' + canonical(o[k])).join(',') + '}';
+    }
+    return JSON.stringify(v === undefined ? null : v);
+  };
+  /** The plant's key: FNV-1a 64 of everything its output depends on (the generator's
+   * flat parameters it reads, the options that change the output, the build version),
+   * so the same key is the same plant: a variant cache's or an impostor bake's key.
+   * The season is left out when it is only what's drawn (reproductive instances, not
+   * baked).
+   * @param {Core} core @param {Record<string, unknown>} flat @param {GenerateOptions} opts
+   * @returns {string} */
+  function plantKey(core, flat, opts) {
+    /** @type {Record<string, unknown>} */
+    const p = { ...flat };
+    for (const k of core.VIEW_ONLY) delete p[k];
+    if (p.reproInstances && !opts.bakeInstances) p.season = 0;
+    const h = fnvStart();
+    fnvString(h, canonical({ build: core.BUILD_VERSION, bakeInstances: !!opts.bakeInstances, params: p }));
+    return fnvHex(h);
+  }
+
   /**
    * The plant, and the templates it uses that `sent` doesn't hold yet (added to `sent`).
    * Instance sets of the same template are merged, in the order they first appear.
    * @param {Core} core @param {CorePlant} res @param {GenerateOptions} opts
    * @param {Set<TemplateId>} sent  ids the receiver already has
+   * @param {Record<string, unknown>} flat  the flat parameters it was built from (its key)
    * @returns {{ plant: PlantOutput, templates: Template[], transfer: ArrayBuffer[] }}
    */
-  function packPlant(core, res, opts, sent) {
+  function packPlant(core, res, opts, sent, flat) {
     /** @type {Set<ArrayBuffer>} */
     const transfer = new Set();
     // (the kept-mesh form is a snapshot at the plant's season: leaves' colours then, and
@@ -206,6 +234,7 @@
     const mesh = (m) => { const s = stream(m); addBuffers(s, transfer); return s; };
     /** @type {PlantOutput} */
     const plant = {
+      key: plantKey(core, flat, opts),
       meshes: { wood: mesh(woodMesh), leaves: mesh(atSeason(leavesMesh)), reproductive: mesh(atSeason(reproMesh)), support: mesh(res.support) },
       instanceSets,
       lightDir: [res.lightDir[0], res.lightDir[1], res.lightDir[2]],
@@ -217,5 +246,5 @@
     return { plant, templates, transfer: [...transfer] };
   }
 
-  /** @type {any} */ (globalThis).VerdantOutput = { packPlant, templateId };
+  /** @type {any} */ (globalThis).VerdantOutput = { packPlant, templateId, plantKey };
 })();

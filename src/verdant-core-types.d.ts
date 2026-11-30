@@ -66,6 +66,10 @@ export interface Core {
   flattenSeason(mesh: CoreMesh, season: number, keys: number[]): CoreMesh;
   /** The generator's flat defaults and the presets' flat form (src/verdant-presets.js). */
   DEFAULTS: FlatParams;
+  /** The generator's output version (in every plant key) */
+  BUILD_VERSION: number;
+  /** Flat parameters the generator never reads */
+  VIEW_ONLY: string[];
   PRESETS: { [name: string]: FlatPreset };
   /** src/verdant-params.js and src/verdant-presets.js */
   DEFAULT_PARAMS: PlantParams;
@@ -77,7 +81,8 @@ export interface Core {
 
 /** src/verdant-output.js (globalThis.VerdantOutput) */
 export interface VerdantOutputModule {
-  packPlant(core: Core, res: CorePlant, opts: import('../api/verdant').GenerateOptions, sent: Set<import('../api/verdant').TemplateId>):
+  packPlant(core: Core, res: CorePlant, opts: import('../api/verdant').GenerateOptions, sent: Set<import('../api/verdant').TemplateId>, flat: Record<string, unknown>):
     { plant: import('../api/verdant').PlantOutput; templates: import('../api/verdant').Template[]; transfer: ArrayBuffer[] };
   templateId(t: Omit<import('../api/verdant').Template, 'id'>): import('../api/verdant').TemplateId;
+  plantKey(core: Core, flat: Record<string, unknown>, opts: import('../api/verdant').GenerateOptions): string;
 }

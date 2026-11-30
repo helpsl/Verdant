@@ -4462,4 +4462,9 @@ function concatMesh(a, b) {
 
 // What the worker (src/verdant-worker.js) and other hosts use: the core's top-level
 // names aren't all properties of the global object (const isn't)
-globalThis.VerdantCore = { generatePlant, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS };
+// The generator's output version: bump it by hand whenever the same parameters give a
+// different plant (it enters every plant key, as kBuildVersion does the C++ engine's)
+const BUILD_VERSION = 1;
+// Flat parameters the generator never reads (the page's camera and debug views)
+const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
+globalThis.VerdantCore = { generatePlant, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
