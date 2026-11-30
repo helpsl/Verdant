@@ -4306,6 +4306,9 @@ function growPlant(cfg, hooks, clusterCtx) {
       }
       if (!p) { const i = N.indexOf(nd); p = i > 0 ? N[i - 1] : null; }
       if (!p) return st;
+      // at least a fruit's length (and a tenth) back, so last year's doesn't sit in
+      // this year's (a cone on its own shoot's line)
+      for (let i = N.indexOf(p); i > 0 && V3.len(V3.sub(p.pos, nd.pos)) < fruitLen * 1.1; ) p = N[--i];
       // the rotation taking nd's frame to p's, then the golden angle about p's axis
       const ax = V3.cross(nd.dir, p.dir), sa = V3.len(ax), ca = clamp(V3.dot(nd.dir, p.dir), -1, 1);
       const turn = (v) => V3.rotAxis(sa > 1e-9 ? V3.rotAxis(v, V3.scale(ax, 1 / sa), Math.atan2(sa, ca)) : v, p.dir, 2.39996);

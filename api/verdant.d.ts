@@ -57,11 +57,15 @@ export interface MeshStream {
   color2?: Float32Array;
   color3?: Float32Array;
   /** Per-vertex timeline, 4 per vertex, read as an "organ" instance's (see
-   * InstanceSet.timeline): meshed leaves and cluster foliage carry when they fall,
-   * flower stalks when they grow and go. A vertex whose size is 0 is not drawn. */
+   * InstanceSet.timeline): meshed leaves and cluster foliage carry when they come out
+   * (growth.leafOutTimeYears: they unfold over t0..t1) and fall, flower stalks when they
+   * grow and go (a resting fruit's stalk on its fruit's times). A vertex whose size is
+   * 0 is not drawn. Cluster foliage (a template's per-vertex timeline) only appears and
+   * goes: it has no origin. */
   timeline?: Float32Array;
   /** Per-vertex growth origin (xyz): with `timeline`, a viewer draws the vertex at
-   * origin + (position - origin) × size (a stalk grows from its site). */
+   * origin + (position - origin) × size (a stalk grows from its site, a meshed leaf
+   * unfolds from its base). On any mesh that has it: foliage too. */
   origin?: Float32Array;
   /** Wind weights per vertex: sway (0..1, from the base), flutter (0..1), phase (radians). */
   wind?: Float32Array;
@@ -146,7 +150,8 @@ export interface InstanceSet {
    * Organs and fruit (a template with `timeline`): count × 4 floats, times in the
    * plant's year (season units: 0 start of spring; each flower's own stage and cycle
    * already in them: a time past 1 or below 0 is next or last year). Leaves and needle
-   * shoots are there until they fall. A viewer takes the season ph and, with ramp(a,
+   * shoots that fall come out at t0, are full size at t1 and fall at t2 = t3; the
+   * others are there all year. A viewer takes the season ph and, with ramp(a,
    * b) = clamp((ph - a) / (b - a), 0, 1) (a step at a when b ≤ a):
    *
    * | timeline | 0 | 1 | 2 | 3 | size (scales the placement) | ripeness (color to color2) |
@@ -157,7 +162,8 @@ export interface InstanceSet {
    * A fruit's t3 is 1e9 when nothing decides that it falls. The instance's index is
    * stable: a game can hide one fruit and spawn it as its own object (its template's
    * mesh and collider at the instance's placement, size and ripeness). A cycle that
-   * runs past the year's end is also in the set as last year's (times less one), one
+   * runs past the year's end is also in the set as last year's (times less one, on
+   * last year's growth: another place on the plant), one
    * that starts before it as next year's (times plus one); a part no season in 0 .. 1
    * shows is left out.
    */
