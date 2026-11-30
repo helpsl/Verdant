@@ -4497,15 +4497,24 @@ function growPlant(cfg, hooks, clusterCtx) {
       }
       sums.set(br, { A, B });
     }
+    // The set the past crops left (ls, as lb): wood under a crop year after year creeps
+    // and is thickened in its bent shape, so it keeps part of the bend: of each
+    // segment's own turn, CROP_SET_MAX x (1 - exp(-n / CROP_SET_YEARS)), n the crops its
+    // wood has carried (the years since it formed, from the first flowering at 0.45 of
+    // maturity). An estimate; it grows with the age and is the same all year.
+    const setShare = (nd) => { const n = Math.max(0, A - Math.max(nd.t || 0, 0.45 * Y)); return CROP_SET_MAX * (1 - Math.exp(-n / CROP_SET_YEARS)); };
     let maxTurn = 0;
     for (const br of branches) {
       const c = OC(SO(br)), E = Math.max(1e6, c.stemModulusGPa * 1e9 * gmE), S = sums.get(br);
-      let Om = [0, 0, 0], C = [0, 0, 0];
-      if (br.parentBr && br.parentBr.nodes[br.parentIdx].lb) ({ Om, C } = br.parentBr.nodes[br.parentIdx].lb);
+      let Om = [0, 0, 0], C = [0, 0, 0], OmS = [0, 0, 0], CS = [0, 0, 0];
+      if (br.parentBr && br.parentBr.nodes[br.parentIdx].lb) {
+        ({ Om, C } = br.parentBr.nodes[br.parentIdx].lb);
+        ({ Om: OmS, C: CS } = br.parentBr.nodes[br.parentIdx].ls);
+      }
       for (let i = 0; i < br.nodes.length; i++) {
         const nd = br.nodes[i];
-        if (nd.supported) { Om = [0, 0, 0]; C = [0, 0, 0]; }
-        nd.lb = { Om, C };
+        if (nd.supported) { Om = [0, 0, 0]; C = [0, 0, 0]; OmS = [0, 0, 0]; CS = [0, 0, 0]; }
+        nd.lb = { Om, C }; nd.ls = { Om: OmS, C: CS };
         if (i + 1 >= br.nodes.length) break;
         // (the segment to the next node carries what is beyond it: from that node on)
         const x = nd.pos, M = V3.sub(S.A[i + 1], V3.cross(x, S.B[i + 1]));
@@ -4515,11 +4524,41 @@ function growPlant(cfg, hooks, clusterCtx) {
         const now = V3.len(Om), dl = V3.len(d);
         if (now + dl > 0.6) d = V3.scale(d, Math.max(0, 0.6 - now) / Math.max(1e-12, dl));
         Om = V3.add(Om, d); C = V3.add(C, V3.cross(d, x));
+        const dS = V3.scale(d, setShare(nd));
+        OmS = V3.add(OmS, dS); CS = V3.add(CS, V3.cross(dS, x));
         maxTurn = Math.max(maxTurn, V3.len(Om));
       }
     }
     return { maxTurn };
   })();
+  // the set, built in: every vertex and instance moved by its carrier's set (before the
+  // colliders, the crop's live bend and anything measured from the shape)
+  const nearNode = (br, p) => { let best = null, bd = Infinity; for (const nd of br.nodes) { const d = V3.len(V3.sub(nd.pos, p)); if (d < bd) { bd = d; best = nd; } } return best; };
+  // (a point above the ground is held at it: a loaded low branch comes to rest there)
+  const moveBy = (key) => (car, p) => {
+    const nd = car && (car.nodes ? nearNode(car, p) : car), q = nd && nd[key];
+    if (!q) return null;
+    const d = V3.sub(V3.cross(q.Om, p), q.C), to = V3.add(p, d);
+    return heightOf(to) < 0 && heightOf(p) >= 0 ? V3.sub(liftTo(to, 0), p) : d;
+  };
+  if (loadBend) {
+    const setAt = moveBy('ls');
+    for (const b of [wood, leaves, repro]) {
+      const runs = b.carRuns || [];
+      for (let r = 0; r < runs.length; r++) {
+        const end = r + 1 < runs.length ? runs[r + 1].v : b.count;
+        if (runs[r].car) for (let v = runs[r].v; v < end; v++) {
+          const d = setAt(runs[r].car, sl3(b.pos, v));
+          if (d) for (let a = 0; a < 3; a++) { b.pos[v * 3 + a] += d[a]; if (b.org) b.org[v * 3 + a] += d[a]; }
+        }
+      }
+    }
+    const instSets = [...leafSets, ...Object.values(organSets), ...(placed ? placed.clusterSets : [])];
+    for (const st of instSets) for (let j = 0; j < st.n; j++) {
+      const o = j * LEAF_INST_STRIDE, d = st.car ? setAt(st.car[j], [st.inst[o], st.inst[o + 1], st.inst[o + 2]]) : null;
+      if (d) for (let a = 0; a < 3; a++) st.inst[o + a] += d[a];
+    }
+  }
 
   // Optional Subterranean Storage Organ (Taproot using Universal Pericarp)
   if (cfg.subterranean === 'taproot') {
@@ -4568,11 +4607,7 @@ function growPlant(cfg, hooks, clusterCtx) {
   // each fruit's mass grows as its size cubed and goes when it falls
   let cropLoad = null;
   if (loadBend) {
-    const near = (br, p) => { let best = null, bd = Infinity; for (const nd of br.nodes) { const d = V3.len(V3.sub(nd.pos, p)); if (d < bd) { bd = d; best = nd; } } return best; };
-    const dispAt = (car, p) => {
-      const nd = car && (car.nodes ? near(car, p) : car), lb = nd && nd.lb;
-      return lb ? V3.sub(V3.cross(lb.Om, p), lb.C) : [0, 0, 0];
-    };
+    const liveAt = moveBy('lb'), dispAt = (car, p) => liveAt(car, p) || [0, 0, 0];
     for (const b of [wood, leaves, repro]) {
       const runs = b.carRuns || [], lo = new Array(b.count * 3).fill(0);
       for (let r = 0; r < runs.length; r++) {
@@ -4628,6 +4663,9 @@ function plantMaterials(cfg) {
 // radians over its length, a circular arc: a point at z rotates by th * z about the
 // arc's centre, and so does its normal.
 const LEAF_INST_STRIDE = 22;
+// The set past crops leave in their wood (of its bend under a full crop): at most this
+// share, approached over this many crops
+const CROP_SET_MAX = 0.5, CROP_SET_YEARS = 3;
 const FRUIT_NEVER = 1e9;   // a timeline's "not yet decided" (fruit that never falls)
 const ALWAYS = [-1, -1, FRUIT_NEVER, FRUIT_NEVER];   // an organ timeline: there all year
 // Leaf fall: a leaf whose draw r is under its order's abscission falls at leafFallTime +
@@ -5011,8 +5049,9 @@ function concatMesh(a, b) {
 // names aren't all properties of the global object (const isn't)
 // The generator's output version: bump it by hand whenever the same parameters give a
 // different plant (it enters every plant key, as kBuildVersion does the C++ engine's)
-const BUILD_VERSION = 3;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
+const BUILD_VERSION = 4;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
 // 3: flowering time, leaf-out, last year's parts on last year's growth, resting stalks
+// 4: past crops' set in fruiting wood (the bend under fruit weight)
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
 globalThis.VerdantCore = { generatePlant, applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
