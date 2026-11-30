@@ -499,8 +499,9 @@ const DEFAULTS = {
   // main axis become instances of a pool of clusterTemplates shapes, baked from a
   // reference tree at the age rounded to clusterAgeStep. 0 = off.
   clusterSizeRatio: 0, clusterTemplates: 32, clusterAgeStep: 0.1,
-  // Flowers and fruit as instances with timelines, grown by the viewer (PLAN §5.7)
-  reproInstances: false,
+  // Flowers and fruit as instances with timelines, grown by the viewer (PLAN §5.7; on by
+  // default since 2026-11-30, the user: it only acts on plants that flower)
+  reproInstances: true,
   whorlCount: 4, pairTwist: 90, rankJitter: 0.2 * 180 / Math.PI, azimuthJitter: 0.15 * 180 / Math.PI,
   insertionJitter: 10, lateralLengthMin: 0.75, lateralLengthMax: 1.15, forkLengthMin: 0.58, forkLengthMax: 0.78, forkCount: null, forkContinuesAxis: false,
   segsPerM: null, flexCompliance: null, nutationDegPerM: -1, nodeDeflectionDeg: 0, bendLimit: null, windFlagWeight: null,
@@ -3905,7 +3906,9 @@ function growPlant(cfg, hooks, clusterCtx) {
   // over the next quarter of the life: each site has its own key and flowers once the
   // plant is old enough for it, so flowers come gradually and stay put.
   const flowerOn = clamp((age - 0.45) / 0.25, 0, 1);
-  if (cfg.inflorescenceType !== 'none' && (cfg.phenology > 0.08 || reproInst) && flowerOn > 0) {
+  // (with reproInstances too, for now: stalks have no times of their own yet, so before
+  // the buds they'd stand bare)
+  if (cfg.inflorescenceType !== 'none' && cfg.phenology > 0.08 && flowerOn > 0) {
     const sites = [];
     if (meristem === 'apical_rosette' && branches.length > 0) {
       const trunk = branches[0], tip = trunk.nodes[trunk.nodes.length - 1];
@@ -6786,7 +6789,7 @@ class VerdantClient {
               if (it.k === 'gravity') updateGravBadge();
               if (typeof it.regen === 'function' ? it.regen() : it.regen !== false) regenerateLive();
             });
-            inp.addEventListener('change', regenerateIfPending);
+            inp.addEventListener('change', regenerateIfPending);   // (a live-only drag rebuilds on release)
             if (it.playBtn) {
               const pb = row.querySelector('#play-age');
               pb.addEventListener('click', () => {

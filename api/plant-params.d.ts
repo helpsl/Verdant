@@ -153,7 +153,7 @@ export interface VerdantHabit {
   clusterAgeStep01: number;
   /** Flowers and fruit as instances that grow: each an instance of the plant's flower or
    * fruit template with a timeline, sized and ripened by the viewer at any phenology (and
-   * a fruit can fall). Stalks stay mesh. Default false. (Prototype: reproInstances.) */
+   * a fruit can fall). Stalks stay mesh. Default true. (Prototype: reproInstances.) */
   reproductiveInstances: boolean;
 }
 
