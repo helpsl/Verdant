@@ -14,6 +14,8 @@ export interface CoreMesh {
   tl?: number[] | null;
   /** Per-vertex growth origin (3 per vertex) */
   org?: number[] | null;
+  /** Per-vertex move under the full crop (3 per vertex) */
+  lo?: number[] | null;
 }
 
 export interface CoreLeafSet {
@@ -27,6 +29,8 @@ export interface CoreLeafSet {
   /** n × 4: when each falls (organ timelines) */
   timeline?: number[];
   n: number;
+  /** n × 3: each instance's move under the full crop */
+  lo?: number[] | null;
 }
 
 /** A twig cluster template (unit size, its own frame) and its instances in a plant. */
@@ -34,6 +38,8 @@ export interface CoreClusterSet {
   tmpl: { wood: CoreMesh; levels: CoreMesh[]; lodKind: 'rows' | 'needles'; lodRows: number[]; lodSize: number; bound: number };
   inst: number[];
   n: number;
+  /** n × 3: each instance's move under the full crop */
+  lo?: number[] | null;
 }
 
 export interface CoreReproSet {
@@ -42,6 +48,8 @@ export interface CoreReproSet {
   inst: number[];
   timeline: number[];
   n: number;
+  /** n × 3: each instance's move under the full crop */
+  lo?: number[] | null;
   collider?: { type: 'capsule'; radius: number; height: number; massKg: number };
 }
 
@@ -55,11 +63,16 @@ export interface CorePlant {
   lightDir: number[];
   collider: { type: 'capsule' | 'cylinder'; radius: number; height: number };
   materials: PlantOutput['materials'];
+  cropLoad?: number[];
+  cropMassKg?: number;
+  cropMaxTurn?: number;
   stats: { tris: number; branches: number; leaves: number; ms: number };
 }
 
 export interface Core {
   generatePlant(params: FlatParams, hooks?: { onPass?: (pass: string, fraction: number) => void; onClusterPool?: (key: string, pool: unknown) => void }): CorePlant;
+  /** Moves every vertex and instance by its bend under the crop at season s (the kept form). */
+  applyCropBend(res: CorePlant, s: number): void;
   /** Takes back a twig-cluster pool that onClusterPool handed out. */
   adoptClusterPool(key: string, pool: unknown): void;
   expandLeafInstances(plant: CorePlant, season?: number | null): CoreMesh;

@@ -69,6 +69,10 @@ export interface MeshStream {
    * origin + (position - origin) × size (a stalk grows from its site, a meshed leaf
    * unfolds from its base). On any mesh that has it: foliage too. */
   origin?: Float32Array;
+  /** The vertex's move under the plant's full crop (xyz, metres; PlantOutput.cropLoad):
+   * a viewer adds loadOffset × the crop's weight at the season, after any growth from
+   * `origin`. Present when the plant bears hanging fruit. */
+  loadOffset?: Float32Array;
   /** Wind weights per vertex: sway (0..1, from the base), flutter (0..1), phase (radians). */
   wind?: Float32Array;
   /** Branch order per vertex: axes 0, 1, 2…; leaves at order + 0.5, flowers at + 0.8. */
@@ -174,6 +178,10 @@ export interface InstanceSet {
    * shows is left out.
    */
   timeline?: Float32Array;
+  /** count × 3: each instance's move under the full crop (as MeshStream.loadOffset), added
+   * to its position (floats 0..2) times the crop's weight at the season; the shape keeps
+   * its turn. Present when the plant bears hanging fruit. */
+  loadOffset?: Float32Array;
 }
 
 /** A mesh part's surface (params.material): what a renderer, or an engine baking
@@ -239,6 +247,17 @@ export interface PlantOutput {
   /** The light direction the plant grew toward (unit, plant frame). */
   lightDir: [number, number, number];
   collider: Collider;
+  /** The weight of the crop over the year: 64 steps (season k / 64), each the share of
+   * the full crop's mass hanging then (each fruit's mass grows as its size cubed and goes
+   * when it falls), read with wrap-around and linear in between. The branches bend
+   * under it: a viewer draws every vertex and instance moved by loadOffset × this at the
+   * season. Present (with loadOffset) when the plant bears hanging fruit and there is
+   * gravity; with bakeInstances the meshes come already bent at `season`. The bend is a
+   * beam's (orders.tropism.stemModulusGpa) under each fruit's weight (fruit mass ×
+   * gravity), small-turn, at most 0.6 rad an axis. */
+  cropLoad?: number[];
+  /** The full crop's mass (kg). */
+  cropMassKg?: number;
   /** Each material's surface, by the names meshes and template parts use. */
   materials: { wood: Material; leaves: Material; reproductive: Material; support: Material };
   stats: PlantStats;
