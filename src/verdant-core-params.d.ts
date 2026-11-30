@@ -209,8 +209,10 @@ export interface FlatParams {
   terminalOrgan: TerminalOrgan;
   /** Growth dates (the plant's year, see api/plant-params.d.ts VerdantGrowth). */
   bloomTime: number;
+  floweringTime: number;
   ripeTime: number;
   fruitFallTime: number | null;
+  leafOutTime: number;
   leafAutumnTime: number;
   leafFallTime: number;
   /** Petal / Tepal Count. Range 3 .. 40. Default 5. */

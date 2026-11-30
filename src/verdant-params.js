@@ -50,8 +50,10 @@ const PARAM_TABLE = [
   ['juvenileFoliageFraction', 'growth.juvenileFoliage01', 'n'],
   ['phenologySpread', 'growth.phenologySpread01', 'n'],
   ['bloomTime', 'growth.bloomTimeYears', 'n'],
+  ['floweringTime', 'growth.floweringTimeYears', 'n'],
   ['ripeTime', 'growth.ripeTimeYears', 'n'],
   ['fruitFallTime', 'growth.fruitFallTimeYears', 'n'],
+  ['leafOutTime', 'growth.leafOutTimeYears', 'n'],
   ['leafAutumnTime', 'growth.leafAutumnTimeYears', 'n'],
   ['leafFallTime', 'growth.leafFallTimeYears', 'n'],
   ['meristemLayout', 'habit.meristemLayout', 'e:VerdantMeristemLayout'],
@@ -441,12 +443,18 @@ function flatToParams(flat) {
 // The struct form (complete, or sparse: then the flat form is sparse too) as the flat form
 // generatePlant() reads. Throws on an unknown field, a value of the wrong kind, or a
 // plant-wide field set on an order above 0.
+// fields an older API had, with what replaced them (still refused: an old saved plant
+// names what to set instead)
+const REMOVED_PATHS = {
+  'growth.phenologyStage01': 'the plant is drawn at environment.season01, with its own dates: growth.bloomTimeYears, floweringTimeYears, ripeTimeYears, fruitFallTimeYears'
+};
 function paramsToFlat(params) {
   if (!isPlainObject(params)) throw new Error('parameters: not an object');
   const flat = {};
   for (const [path, v] of leaves(params, '', [])) {
     if (path.startsWith('orders') || path.startsWith('view.')) continue;
     const row = rowByPath.get(path);
+    if (!row && REMOVED_PATHS[path]) throw new Error(path + ': removed in API 5 (' + REMOVED_PATHS[path] + ')');
     if (!row) throw new Error('unknown parameter: ' + path);
     flat[row.flat] = toFlatValue(row, v, path);
   }

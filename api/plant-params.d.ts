@@ -124,11 +124,20 @@ export interface VerdantGrowth {
   /** The plant's year (season 0 = start of spring, 1 = end of winter; a time past 1 is the
    * next year). Full bloom. Default 0.25. (Prototype: bloomTime.) */
   bloomTimeYears: number;
+  /** How long a flower lasts, bud to wilted (about bloomTimeYears: open from half of it
+   * before); its stalk grows over the half before the bud, and the fruit sets as it
+   * wilts. The whole plant's flowering spreads further by phenologySpread01. Default
+   * 0.06 (about three weeks). (Prototype: floweringTime.) */
+  floweringTimeYears: number;
   /** Fruit ripe (after bloomTimeYears; may pass 1: fruit over winter, two-year cones).
    * Default 0.55. (Prototype: ripeTime.) */
   ripeTimeYears: number;
   /** Fruit falls; null: a quarter year after ripe. Default null. (Prototype: fruitFallTime.) */
   fruitFallTimeYears: number | null;
+  /** Leaves come out (bud burst): the leaves that fall (the share abscission01 says) are
+   * bare until then and unfold to full size over the next 0.07 (later ones up to 0.03
+   * after); the others stay all year. Default 0.1. (Prototype: leafOutTime.) */
+  leafOutTimeYears: number;
   /** Leaves start turning to their autumn colour (full 0.36 later, as far as abscission
    * turns them). Default 0.42. (Prototype: leafAutumnTime.) */
   leafAutumnTimeYears: number;

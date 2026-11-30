@@ -10,8 +10,11 @@
 
 /** Bumped whenever a message or the output layout changes incompatibly. 2: parameters
  * are the C API's structs (plant-params.d.ts), no longer the prototype's flat keys.
- * 3: instanced shapes are Templates, sent once and referred to by id. */
-export type ApiVersion = 4;
+ * 3: instanced shapes are Templates, sent once and referred to by id. 4: flowers and
+ * fruit as instances with timelines. 5: the plant's year (season units throughout:
+ * the growth dates replace growth.phenologyStage01; leaves come out and fall on their
+ * timelines), MeshStream.origin, PlantOutput.key. */
+export type ApiVersion = 5;
 
 // ---------------------------------------------------------------------------
 // Parameters
