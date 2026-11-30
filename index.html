@@ -1961,7 +1961,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     const side0 = V3.norm(V3.cross(upAxis, [0, 0, 1]));
     for (const br of roots) {
       const sub = [];
-      const collect = (b) => { b.inCluster = true; sub.push(b); for (const k of kids(b)) collect(k); };
+      const collect = (b) => { b.inCluster = true; b.clusterRoot = br; sub.push(b); for (const k of kids(b)) collect(k); };
       collect(br);
       const p0 = br.nodes[0].pos;
       let c = [0, 0, 0], n = 0, light = 0;
@@ -4109,6 +4109,12 @@ function growPlant(cfg, hooks, clusterCtx) {
     }
   }
 
+  // ---- TWIG CLUSTERS: PLACED (before the flowers: those on a cluster go on its template's sites) ----
+  const placed = clusterCtx && clusterCtx.pool ? placeClusters(clusterRoots, clusterCtx.pool) : null;
+  // the reference tree: every candidate site on a cluster's twigs (each template keeps
+  // its own), whichever the plant then picks
+  let siteCands = null;
+
   // Collect reproductive sites
   // Flowering: none in the juvenile phase (before 0.45 of maturity), then building up
   // over the next quarter of the life: each site has its own key and flowers once the
@@ -4144,7 +4150,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       // gathered from every axis and picked in a seeded order, none nearer another
       // than restGap (it took the first found, neighbours on one vine, and they merged)
       const restGap = cfg.inflorescenceType === 'solitary' && cfg.prostrate > 0.35 && cfg.fruitScale > 0.08 ? cfg.fruitScale * 2.3 : 0;
-      const maxS = biasH || restGap > 0 ? Infinity : maxS0;
+      const maxS = biasH || restGap > 0 || recOn ? Infinity : maxS0;
       const tgtOrd = Math.max(0, effMaxOrd - 1);
       // Sites are chosen on the mature plant, so they are the same at every age; each
       // remembers its axis (below, the plant at the age keeps those already formed)
@@ -4163,11 +4169,11 @@ function growPlant(cfg, hooks, clusterCtx) {
           }
         } else if (cfg.inflPos === 'axillary') {
           const prob = cfg.prostrate > 0.35 ? 0.55 : (cfg.inflorescenceType === 'panicle' ? 0.45 : 0.72);
-          for (const ch of br.children) if (sites.length < maxS && reproRNG.next() < prob) {
+          for (const ch of br.children) if (sites.length < maxS && (reproRNG.next() < prob || recOn)) {   // (the reference tree: every place a cluster's template could offer)
             const nd = br.nodes[ch.nodeIdx], rad = V3.rotAxis(nd.normal, nd.dir, reproRNG.range(0, 6.28));
             sites.push({ pos: V3.addS(nd.pos, rad, nd.radius * 0.9), dir: V3.norm(V3.add(V3.scale(rad, 0.75), V3.scale(nd.dir, 0.25))), wind: nd.wind, order: br.order + 0.8, ao: nd.ao, nd });
           }
-        } else if (br.order >= Math.max(0, tgtOrd - 1) && reproRNG.next() < cfg.apexFlowerProb) {
+        } else if (br.order >= Math.max(0, tgtOrd - 1) && (reproRNG.next() < cfg.apexFlowerProb || recOn)) {
           if (cfg.inflorescenceType === 'strobilus') {
             const nd = br.nodes[Math.floor(br.nodes.length * 0.68)];
             sites.push({ pos: nd.pos, dir: nd.dir, wind: nd.wind, order: br.order + 0.8, ao: nd.ao, nd });
@@ -4202,6 +4208,23 @@ function growPlant(cfg, hooks, clusterCtx) {
             }
           }
         }
+      }
+      // the reference tree's candidates on its clusters, where they are at its age (a
+      // node formed: its own place; the apex's bud: on the tip)
+      if (recOn) {
+        siteCands = [];
+        const shownC = new Set(branches);
+        for (const st of sites) {
+          const br = st.br;
+          if (!br || !br.inCluster || !shownC.has(br)) continue;
+          const NM = br.nodesM;
+          let bi = 0, bd = Infinity;
+          for (let i = 0; i < NM.length; i++) { const dd = V3.len(V3.sub(NM[i].pos, st.pos)); if (dd < bd) { bd = dd; bi = i; } }
+          if (NM[bi].t > A && bi !== NM.length - 1) continue;
+          const tipN = br.nodesA[br.nodesA.length - 1];
+          siteCands.push(NM[bi].t > A ? { ...st, pos: V3.add(tipN.pos, V3.sub(st.pos, NM[bi].pos)), ao: tipN.ao } : st);
+        }
+        if (sites.length > maxS0 && !biasH && !(restGap > 0)) sites.length = maxS0;   // (its own pick as before)
       }
       // A younger plant's sites are drawn from the crown it has: candidates on axes or
       // nodes it has yet to grow go first, and the height rules below use where the rest
@@ -4322,6 +4345,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     // 1.5 years old there (or one whose whole life is a year: yearsToMaturity 1, a
     // palm's trunk), the node below; none (a culm), the site itself
     const lastYearSite = (st) => {
+      if (st.ly) return st.ly;   // (a site on a cluster: its template's)
       const nd = st.nd, N = st.axisN;
       if (!nd || !N || !N.length || st.hasCulm) return st;
       let p = null;
@@ -4341,6 +4365,26 @@ function growPlant(cfg, hooks, clusterCtx) {
       return { ...st, pos: at(st.pos), dir: V3.norm(turn(st.dir)), wind: p.wind, ao: p.ao,
         ...(st.stem ? { stem: { pos: at(st.stem.pos), dir: V3.norm(turn(st.stem.dir)), r: st.stem.r * k } } : {}) };
     };
+    if (siteCands) siteCands = siteCands.map(st => ({ root: st.br.clusterRoot, site: st, ly: lastYearSite(st) }));
+    // A site on a twig that a cluster replaced goes on the nearest of that cluster's
+    // template's sites (not yet taken), in the cluster's frame: so it hangs from wood
+    // that is drawn. A template without one drops it (the plant's count, its times and
+    // last year's place stay the template's)
+    if (placed) for (const site of sites) {
+      const root = site.br && site.br.inCluster ? site.br.clusterRoot : null;
+      const inst = root && root.cluster.inst;
+      if (!inst) continue;
+      const cands = inst.t.sites || [], used = inst.used || (inst.used = new Set());
+      const q = inst.local(site.pos);
+      let best = -1, bd = Infinity;
+      for (let i = 0; i < cands.length; i++) if (!used.has(i)) { const d = V3.len(V3.sub(cands[i].site.pos, q)); if (d < bd) { bd = d; best = i; } }
+      if (best < 0) { site.drop = true; placed.diag.sitesDropped++; continue; }
+      used.add(best);
+      placed.diag.sitesMoved++; placed.diag.siteMove.push(bd * inst.sc);
+      const w = inst.wind0, put = (c) => ({ pos: inst.world(c.pos), dir: V3.norm(inst.dir(c.dir)), wind: [w[0], c.wind[1], w[2]], order: c.order, ao: c.ao,
+        ...(c.stem ? { stem: { pos: inst.world(c.stem.pos), dir: V3.norm(inst.dir(c.stem.dir)), r: c.stem.r * inst.sc } } : {}) });
+      Object.assign(site, put(cands[best].site), { nd: null, axisN: null, ly: put(cands[best].ly) });
+    }
     // phenologySpread: each site's own stage about the plant's (asynchronous flowering:
     // buds, open flowers and fruit at once). Its own stream, so 0 changes nothing.
     const phRNG = new PRNG(hash32(cfg.seed, 0x7068656e));
@@ -4348,6 +4392,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       // (the site's offset before the clamp: an instance's timeline is the same whatever
       // stage the plant is built at)
       const dph = cfg.phenologySpread > 0 ? phRNG.signed() * cfg.phenologySpread : 0;
+      if (site.drop) continue;   // (after its draw: the other sites keep theirs)
       const ph = cfg.phenologySpread > 0 ? PY.stageAt(cfg.season - PY.spread(dph)) : cfg.phenology;
       const bloom = clamp(1 - Math.abs(ph - 0.34) / 0.26, 0, 1);
       const fruit = clamp((ph - 0.42) / 0.35, 0, 1);
@@ -4385,8 +4430,6 @@ function growPlant(cfg, hooks, clusterCtx) {
     }, colMat, [0, 0, 0], 0, 0.75);
   }
 
-  // ---- TWIG CLUSTERS: PLACED ----
-  const placed = clusterCtx && clusterCtx.pool ? placeClusters(clusterRoots, clusterCtx.pool) : null;
 
   // Compute simple trunk/bounding collider proxy
   let maxY = 0.5, maxR = 0.2;
@@ -4425,7 +4468,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     season: cfg.season, // (leaves' colour: spring to summer by 1/2.2 at the default autumn date, scaled with it)
     seasonKeys: [0, cfg.leafAutumnTime * (1 / 2.2) / 0.42, cfg.leafAutumnTime, cfg.leafAutumnTime + 0.36],
     ...(placed ? { clusterDiag: placed.diag } : {}),
-    ...(recOn ? { rec: { roots: clusterRoots, leafSets, wood, leaves } } : {}),
+    ...(recOn ? { rec: { roots: clusterRoots, leafSets, wood, leaves, siteCands: siteCands || [] } } : {}),
     support: supportMesh(SUP, cfg),
     materials: plantMaterials(cfg),
     stats: {
@@ -4691,8 +4734,13 @@ function bakeCluster(R, root) {
   }
   let bound = 0;
   for (const m of [wood, levels[0]]) for (let v = 0; v < m.count; v++) bound = Math.max(bound, Math.hypot(m.pos[v * 3], m.pos[v * 3 + 1], m.pos[v * 3 + 2]));
+  // its flower and fruit sites (every candidate the reference tree had on these twigs),
+  // each with last year's place, in the template's frame and units
+  const siteLocal = (st) => ({ pos: local(st.pos), dir: localN(st.dir), wind: st.wind.slice(), order: st.order, ao: st.ao,
+    ...(st.stem ? { stem: { pos: local(st.stem.pos), dir: localN(st.stem.dir), r: st.stem.r * inv } } : {}) });
+  const sites = (R.siteCands || []).filter(sc => sc.root === root).map(sc => ({ site: siteLocal(sc.site), ly: siteLocal(sc.ly) }));
   return {
-    wood, levels, lodKind, lodRows: BLADE_LOD_ROWS.slice(), bound,
+    wood, levels, lodKind, lodRows: BLADE_LOD_ROWS.slice(), bound, sites,
     // one leaf's length (rows) or one needle's width (needles), in the template's units
     lodSize: (nBlade + nNeedle) ? (sizeSum / (nBlade + nNeedle)) * inv : 0,
     desc: clusterDesc(c), S: c.S, r0: c.r0, dir0: localN(c.dir0)
@@ -4732,7 +4780,7 @@ function turnFrame(R, U, F, local, to) {
 // leaf's: no bend, colour 1, its order, AO 1 (the template's own), wind sway and phase
 // of its base). The scale fits its size within CLUSTER_SCALE_MIN..MAX.
 function placeClusters(roots, pool) {
-  const sets = pool.map(() => null), diag = { count: 0, scale: [], radius: [], tilt: [], lean: [] };
+  const sets = pool.map(() => null), diag = { count: 0, scale: [], radius: [], tilt: [], lean: [], sitesMoved: 0, sitesDropped: 0, siteMove: [] };
   for (const br of roots) {
     const c = br.cluster, d = clusterDesc(c);
     let best = 0;
@@ -4741,6 +4789,12 @@ function placeClusters(roots, pool) {
     // the template turned (the least turn) so its base leaves the parent along the real
     // twig's base: the junction meets; the rest of it leans by as much
     const [R, U, F] = turnFrame(c.R, c.U, c.F, t.dir0, c.dir0);
+    // (the flowers on it go on its template's sites: this frame both ways)
+    const p0 = c.p0;
+    c.inst = { t, sc, wind0: c.wind0,
+      local: (p) => { const d = V3.sub(p, p0); return [V3.dot(d, R) / sc, V3.dot(d, U) / sc, V3.dot(d, F) / sc]; },
+      world: (q) => V3.add(p0, V3.scale(V3.add(V3.add(V3.scale(R, q[0]), V3.scale(U, q[1])), V3.scale(F, q[2])), sc)),
+      dir: (q) => V3.add(V3.add(V3.scale(R, q[0]), V3.scale(U, q[1])), V3.scale(F, q[2])) };
     const st = sets[best] || (sets[best] = { tmpl: t, inst: [], n: 0 });
     st.inst.push(c.p0[0], c.p0[1], c.p0[2], ...V3.scale(R, sc), ...V3.scale(U, sc), ...V3.scale(F, sc),
       0, 0, 0, 0, 1, c.order, 1, c.wind0[0], 0, c.wind0[2]);
