@@ -264,6 +264,9 @@ class MeshBuf {
     // per-vertex timeline (4 per vertex, as an organ instance's: grows t0..t1, goes
     // t2..t3; leaves: there until they fall); tlNow is the one new vertices take
     this.tl = null; this.tlNow = null;
+    // per-vertex growth origin (3 per vertex): a part grows from there with its timeline
+    // (a stalk from its site); orgNow is the one new vertices take (none: the vertex)
+    this.org = null; this.orgNow = null;
   }
   vert(p, n, u, v, c, w, ord, ao) {
     // anchor {p, w, k}: sway rises from the anchor's by k a metre from it, with its phase,
@@ -278,6 +281,11 @@ class MeshBuf {
       if (!this.tl) { this.tl = []; for (let i = 0; i < this.count; i++) this.tl.push(-1, -1, FRUIT_NEVER, FRUIT_NEVER); }
       const t = this.tlNow || ALWAYS;
       this.tl.push(t[0], t[1], t[2], t[3]);
+    }
+    if (this.orgNow || this.org) {
+      if (!this.org) this.org = this.pos.slice(0, -3);
+      const o = this.orgNow || p;
+      this.org.push(o[0], o[1], o[2]);
     }
     this.wind.push(w[0], w[1], w[2]);
     this.order.push(ord);
@@ -509,7 +517,10 @@ const DEFAULTS = {
   pinnaePairs: 8, bladeArch: 0.22, bladeVFold: 14, laminaCamber: 0.0, marginRuffle: 0.0,
   rosetteHeading: 0.0, leafDensity: 1.0, abscission: 1.0, season: 0.32, normalBias: 0.55,
   trunkHeight: 5.5, trunkRadius: 0.36, flare: 1.4, insertionAngle: 46, forkProb: 0.42, leafSize: 0.45,
-  inflorescenceType: 'none', inflPos: 'terminal', terminalOrgan: 'none', phenology: 0.35,
+  inflorescenceType: 'none', inflPos: 'terminal', terminalOrgan: 'none',
+  // the plant's year (PLAN §5.7): full bloom, fruit ripe, fruit falls (null: a quarter
+  // year after ripe), leaves start turning and falling; season is only what's drawn
+  bloomTime: 0.25, ripeTime: 0.55, fruitFallTime: null, leafAutumnTime: 0.42, leafFallTime: 0.65,
   petalCount: 5, petalLength: null, corollaWhorls: 1, corollaFusion: 0.0, floralSymmetry: 'actinomorphic',
   spatheWrap: 0.0, petalColor: '#fae8ee',
   peduncleLen: 0.16, peduncleGrav: 0.45, whorlTiers: 4, unitsPerTier: 6,
@@ -598,11 +609,19 @@ function orderSettings(cfg, k) {
 // is built here, before the plant, and kept for the next plants of the same settings.
 const CLUSTER_REF_SEED = 0x5EEDC1;
 const clusterPools = new Map();   // settings (JSON) -> pool; the last few
-function generatePlant(cfg, hooks) {
+// The stage the season is at (the welded flowers and fruit, reproInstances off): full
+// bloom (0.34) at bloomTime, ripe (0.82) at ripeTime, this year's cycle
+function stageAt(cfg) {
+  const bloomT = cfg.bloomTime, ripeT = Math.max(cfg.ripeTime, cfg.bloomTime + 0.02);
+  return clamp(0.34 + (cfg.season - bloomT) * (0.82 - 0.34) / (ripeT - bloomT), 0, 1);
+}
+function generatePlant(cfgIn, hooks) {
+  const cfg = { ...cfgIn, phenology: stageAt(cfgIn) };
   if (!(cfg.clusterSizeRatio > 0) || cfg.meristemLayout !== 'branching_axes') return growPlant(cfg, hooks, null);
   const step = clamp(cfg.clusterAgeStep, 0.02, 1);
   const ageQ = clamp(Math.round(clamp(cfg.ontogenyAge, 0, 1) / step) * step, step, 1);
-  const refCfg = { ...cfg, seed: CLUSTER_REF_SEED, ontogenyAge: ageQ };
+  // (the season is only what's drawn: the same pool all year)
+  const refCfg = { ...cfg, seed: CLUSTER_REF_SEED, ontogenyAge: ageQ, season: 0, phenology: 0 };
   const key = JSON.stringify(refCfg);
   let pool = clusterPools.get(key);
   if (!pool) {
@@ -2093,7 +2112,7 @@ function growPlant(cfg, hooks, clusterCtx) {
   let leafAgeNow = 1;   // the leaf being built: 0 = just emerging, 1 = mature
   // a leaf's fall season from its draw (FRUIT_NEVER: it stays); instGone, the next
   // instanced leaf's or needle shoot's
-  const dropAt = (r) => (r < L.abscission ? LEAF_FALL0 + LEAF_FALL_SPAN * r / L.abscission : FRUIT_NEVER);
+  const dropAt = (r) => (r < L.abscission ? cfg.leafFallTime + LEAF_FALL_SPAN * r / L.abscission : FRUIT_NEVER);
   let instGone = FRUIT_NEVER;
   const goneTimeline = (g) => (g < FRUIT_NEVER ? [-1, -1, g, g] : null);
   function useLeafCfg(c) {
@@ -3421,18 +3440,40 @@ function growPlant(cfg, hooks, clusterCtx) {
   // ---- PASS 5: DECOUPLED INFLORESCENCE SCAFFOLD + UNIVERSAL SWEPT PERICARP ----
   const colImm = hexRgb(cfg.fruitImmatureColor), colMat = hexRgb(cfg.fruitMatureColor), bractRgb = hexRgb(cfg.bractColor), petalRgb = hexRgb(cfg.petalColor);
   // ---- Flowers and fruit as instances (reproInstances; PLAN §5.7) ----
-  // Each flower and fruit is an instance of the plant's one flower or fruit template
-  // (built straight, full size, in its own frame) with a timeline in units of the
-  // plant's phenology, so a viewer grows, ripens and drops them without a rebuild:
-  // a flower opens t0..t1, wilts t2..t3; a fruit sets at t0 and is full size at t1, its
-  // colour ripe at t2, and falls at t3 (FRUIT_NEVER: nothing decides it yet). Stalks stay
-  // mesh. Cones and fruit resting on the ground stay mesh.
+  // Each flower, fruit (or cone), ray, spathe and spikelet is an instance of the plant's
+  // one template of its kind (built straight, full size, in its own frame) with a
+  // timeline in the plant's year (season units), so a viewer grows, ripens and drops
+  // them by the season without a rebuild. The old stages (bud 0.08, full bloom 0.34,
+  // wilted 0.60; fruit set 0.42, full size 0.77, ripe 0.82) are put on the year by the
+  // growth dates: full bloom at bloomTime, ripe at ripeTime. Stalks stay mesh, with a
+  // per-vertex timeline (they grow from their site to the bud, and go when the fruit
+  // falls). A cycle running past the year's end is also built as last year's (its times
+  // less one): winter flowers, fruit over winter, two-year cones.
   const reproInst = !!cfg.reproInstances;
-  let siteDelta = 0, siteAnchor = null;   // the site being built: its own stage less the plant's, its sway anchor
-  let flowerSet = null, fruitSet = null, noFruitGrav = false;
+  const bloomT = cfg.bloomTime, ripeT = Math.max(cfg.ripeTime, cfg.bloomTime + 0.02), stK = (0.82 - 0.34) / (ripeT - bloomT);
+  const yr = (stage) => bloomT + (stage - 0.34) / stK;   // a stage's time in the cycle
+  const fallT = cfg.fruitFallTime != null ? Math.max(cfg.fruitFallTime, ripeT) : ripeT + 0.25;
+  const TL = {
+    flower: [yr(0.08), yr(0.34), yr(0.34), yr(0.60)],
+    fruit: [yr(0.42), yr(0.77), yr(0.82), fallT],
+    cone: [yr(0.34), yr(0.82), yr(0.82), fallT],
+    spikelet: [yr(0.08), yr(0.34), ripeT, fallT],
+    stalk: [yr(0), yr(0.08), fallT, fallT]
+  };
+  const cycles = Math.max(fallT, TL.flower[3]) > 1 ? [0, -1] : [0];
+  let siteShift = 0, siteAnchor = null;   // the site being built: its times' shift (own stage, cycle); sway anchor
+  const shifted = (t) => [t[0] + siteShift, t[1] + siteShift, t[2] + siteShift, t[3] + siteShift];
+  const organSets = {};   // by name: { tmpl, inst, timeline, n, kind, ... }
+  let noFruitGrav = false;
   const unitSock0 = { pos: [0, 0, 0], dir: [0, 0, 1], side: [1, 0, 0], wind: [0, 0, 0], order: 0, ao: 1 };
-  const buildInto = (fn) => { const keep = repro; repro = new MeshBuf(); const tm = repro; fn(); repro = keep; return tm; };
-  const instFrom = (tmpl, extra) => ({ tmpl, inst: [], timeline: [], n: 0, ...extra });
+  const buildInto = (fn) => {
+    const keep = repro; repro = new MeshBuf(); const tm = repro;
+    try { fn(); } finally { repro = keep; }
+    return tm;
+  };
+  // the fruit's size in its template (as emitPericarp's): length and rings
+  const fruitR0 = Math.max(0.006, cfg.fruitScale), fruitLen = Math.max(0.012, fruitR0 * 2 * cfg.fruitElongation);
+  const fruitRings = (Math.round(cfg.fruitRibCount) >= 8 || cfg.fruitPolarIndent > 0.15) ? 10 : (fruitR0 < 0.02 && cfg.fruitElongation < 1.8 ? 6 : 8);
   // where the fruit's tip ends, from its base, by the sweep's own steps (gravity, its curve)
   const fruitChord = (d0, n0, grav, rings) => {
     let d = [...d0], n = [...n0], p = [0, 0, 0];
@@ -3448,46 +3489,56 @@ function growPlant(cfg, hooks, clusterCtx) {
     }
     return V3.norm(p);
   };
+  // One instance of the named template (built by `build` the first time) at pos, its X,
+  // Y, Z axes (scaled) and bend; swaying as the welded part would, from the site's anchor
+  function organInstance(name, kind, build, pos, X, Y, Z, bend, tl, sock, extra) {
+    let st = organSets[name];
+    if (!st) st = organSets[name] = { tmpl: buildInto(build), inst: [], timeline: [], n: 0, kind, ...extra };
+    if (!st.tmpl.count) return;
+    const a = siteAnchor;
+    const sw = a ? [Math.min(1, a.w[0] + a.k * V3.len(V3.sub(pos, a.p))), sock.wind[1], a.w[2]] : sock.wind;
+    st.inst.push(pos[0], pos[1], pos[2], ...X, ...Y, ...Z, ...bend, 1, sock.order, sock.ao, ...sw);
+    st.timeline.push(...shifted(tl));
+    st.n++;
+  }
+  // a petal-like part's frame: Z along dir, X along side, Y = Z x X (emitPetal's), scaled
+  const petalFrame = (dir, side, k) => { const z = V3.norm(dir), x = V3.norm(V3.perp(side, z)); return [V3.scale(x, k), V3.scale(V3.cross(z, x), k), V3.scale(z, k)]; };
+  const NO_BEND = [0, 0, 0, 0];
   function unitInstances(sock, scM) {
-    const pd = V3.norm(sock.dir), a = siteAnchor, dl = siteDelta;
-    // sway as the welded flower's: rising from the site's by its anchor's rate
-    const sw = a ? [Math.min(1, a.w[0] + a.k * V3.len(V3.sub(sock.pos, a.p))), sock.wind[1], a.w[2]] : sock.wind;
-    if (!flowerSet) {
-      flowerSet = instFrom(buildInto(() => emitUnit(unitSock0, 1, 0, 0, 1, true)), { kind: 'flower' });
-      noFruitGrav = true;
-      const tm = buildInto(() => emitUnit(unitSock0, 0, 1, 0, 1, true));
-      noFruitGrav = false;
-      const maxR = Math.max(0.006, cfg.fruitScale), len = Math.max(0.012, maxR * 2 * cfg.fruitElongation);
-      const ribK = Math.round(cfg.fruitRibCount);
-      const rings = (ribK >= 8 || cfg.fruitPolarIndent > 0.15) ? 10 : (maxR < 0.02 && cfg.fruitElongation < 1.8 ? 6 : 8);
-      fruitSet = instFrom(tm, { kind: 'fruit', len, rings, collider: { type: 'capsule', radius: maxR, height: len } });
+    const pd = V3.norm(sock.dir), isCone = cfg.inflorescenceType === 'strobilus';
+    // flower: the template's X to the side, Z along the unit (none on a cone)
+    if (!isCone) {
+      const [X, Y, Z] = petalFrame(pd, sock.side || initNormal(pd), scM);
+      organInstance('flower', 'flower', () => emitUnit(unitSock0, 1, 0, 0, 1, true), sock.pos, X, Y, Z, NO_BEND, TL.flower, sock);
     }
-    // flower: the template's X to the side, Z along the unit
-    if (flowerSet.tmpl.count) {
-      let sr = sock.side || initNormal(pd);
-      sr = V3.norm(V3.sub(sr, V3.scale(pd, V3.dot(sr, pd))));
-      const by = V3.cross(pd, sr);
-      flowerSet.inst.push(...sock.pos, ...V3.scale(sr, scM), ...V3.scale(by, scM), ...V3.scale(pd, scM), 0, 0, 0, 0, 1, sock.order, sock.ao, ...sw);
-      flowerSet.timeline.push(0.08 - dl, 0.34 - dl, 0.34 - dl, 0.60 - dl);
-      flowerSet.n++;
+    // fruit (or cone): built without gravity; the template's frame (initNormal of +Z) to
+    // the unit's (initNormal of pd), the droop toward gravity as the instance's bend
+    const buildFruit = () => { noFruitGrav = true; try { emitUnit(unitSock0, 0, 1, 0, 1, true); } finally { noFruitGrav = false; } };
+    const extra = { len: fruitLen, collider: { type: 'capsule', radius: fruitR0, height: fruitLen } };
+    const d0 = [0, 0, 1], n0 = initNormal(d0), b0 = V3.cross(d0, n0);
+    const frameOf = (d, nw) => {
+      const bw = V3.cross(d, nw);
+      const ax = (e) => V3.add(V3.scale(nw, V3.dot(e, n0)), V3.add(V3.scale(bw, V3.dot(e, b0)), V3.scale(d, V3.dot(e, d0))));
+      return [ax([1, 0, 0]), ax([0, 1, 0])];
+    };
+    // a big fruit low on a sprawling plant rests on the ground (as emitPericarp's): its
+    // stalk down to the ground, the fruit lying there, pointing down
+    const fR = cfg.fruitScale * scM, rR = Math.max(0.006, fR), rLen = Math.max(0.012, rR * 2 * cfg.fruitElongation);
+    if (!isCone && cfg.prostrate > 0.35 && fR > 0.08 && s_g > 0.05 && sock.pos[1] - rLen * 0.55 < rR * 0.45) {
+      const settleTop = [sock.pos[0], rLen * 0.94, sock.pos[2]];
+      emitStalk(sock.pos, settleTop, rR * 0.14, rR * 0.19, hexRgb(cfg.calyxColor), sock.wind, sock.order, sock.ao, 0.22);
+      const [X, Y] = frameOf([0, -1, 0], [1, 0, 0]);
+      organInstance('fruit', 'fruit', buildFruit, settleTop, V3.scale(X, scM), V3.scale(Y, scM), [0, -scM, 0], NO_BEND, TL.fruit, sock, extra);
+      return;
     }
-    // fruit: the template's frame (initNormal of +Z) to the unit's (initNormal of pd),
-    // and the droop toward gravity as the instance's bend
-    if (fruitSet.tmpl.count) {
-      const d0 = [0, 0, 1], n0 = initNormal(d0), b0 = V3.cross(d0, n0);
-      const nw = initNormal(pd), bw = V3.cross(pd, nw);
-      const ax = (e) => V3.add(V3.scale(nw, V3.dot(e, n0)), V3.add(V3.scale(bw, V3.dot(e, b0)), V3.scale(pd, V3.dot(e, d0))));
-      const X = ax([1, 0, 0]), Y = ax([0, 1, 0]);
-      // an arc whose chord turns as the sweep's does: twice the chord's turn (an arc's
-      // chord is at half its angle)
-      const dFull = fruitChord(pd, nw, true, fruitSet.rings), dOwn = fruitChord(pd, nw, false, fruitSet.rings);
-      const ang = 2 * Math.acos(clamp(V3.dot(dFull, dOwn), -1, 1));
-      const dv = V3.sub(dFull, dOwn), bx = V3.dot(dv, X), byy = V3.dot(dv, Y), bl = Math.hypot(bx, byy);
-      const bend = ang > 1e-5 && bl > 1e-9 ? [bx / bl, byy / bl, ang / fruitSet.len, 0] : [0, 0, 0, 0];
-      fruitSet.inst.push(...sock.pos, ...V3.scale(X, scM), ...V3.scale(Y, scM), ...V3.scale(pd, scM), ...bend, 1, sock.order, sock.ao, ...sw);
-      fruitSet.timeline.push(0.42 - dl, 0.77 - dl, 0.82 - dl, FRUIT_NEVER);
-      fruitSet.n++;
-    }
+    const nw = initNormal(pd), [X, Y] = frameOf(pd, nw);
+    // an arc whose chord turns as the sweep's does: twice the chord's turn (an arc's
+    // chord is at half its angle)
+    const dFull = fruitChord(pd, nw, true, fruitRings), dOwn = fruitChord(pd, nw, false, fruitRings);
+    const ang = 2 * Math.acos(clamp(V3.dot(dFull, dOwn), -1, 1));
+    const dv = V3.sub(dFull, dOwn), bx = V3.dot(dv, X), byy = V3.dot(dv, Y), bl = Math.hypot(bx, byy);
+    const bend = ang > 1e-5 && bl > 1e-9 ? [bx / bl, byy / bl, ang / fruitLen, 0] : NO_BEND;
+    organInstance('fruit', 'fruit', buildFruit, sock.pos, V3.scale(X, scM), V3.scale(Y, scM), V3.scale(pd, scM), bend, isCone ? TL.cone : TL.fruit, sock, extra);
   }
 
   // apex (petalApexShape, 0-1): 0 a pointed petal, 1 obovate (widest high up, a
@@ -3689,8 +3740,8 @@ function growPlant(cfg, hooks, clusterCtx) {
   }
 
   function emitUnit(sock, bloom, fruit, ripe, scM = 1, asTemplate = false) {
-    // as instances (not cones; not fruit resting on the ground, which depends on its size)
-    if (reproInst && !asTemplate && cfg.inflorescenceType !== 'strobilus' && !(cfg.prostrate > 0.35 && cfg.fruitScale * scM > 0.08)) {
+    // as instances
+    if (reproInst && !asTemplate) {
       unitInstances(sock, scM);
       return;
     }
@@ -3794,7 +3845,10 @@ function growPlant(cfg, hooks, clusterCtx) {
     const sr = initNormal(pedD);
 
     // Optional enveloping spathe bract sheathing the base of the inflorescence (peace lily / calla / orchid bract)
-    if (cfg.spatheWrap > 0.08 && bloom > 0.1) {
+    if (cfg.spatheWrap > 0.08 && reproInst) {
+      const sLen = Math.max(0.08, cfg.fruitScale * 3.2) * cfg.spatheWrap, [X, Y, Z] = petalFrame(V3.norm(V3.add(pedD, V3.scale(sr, 0.28))), V3.norm(V3.cross(pedD, sr)), sLen);
+      organInstance('spathe', 'flower', () => emitPetal([0, 0, 0], [0, 0, 1], [1, 0, 0], 1, 0.48, petalRgb, [1, 1, 1], [0, 0, 0], 0, 1, 0.42), site.pos, X, Y, Z, NO_BEND, TL.flower, site);
+    } else if (cfg.spatheWrap > 0.08 && bloom > 0.1) {
       const sLen = Math.max(0.08, cfg.fruitScale * 3.2) * cfg.spatheWrap;
       emitPetal(site.pos, V3.norm(V3.add(pedD, V3.scale(sr, 0.28))), V3.norm(V3.cross(pedD, sr)), sLen, sLen * 0.48, petalRgb, [1, 1, 1], site.wind, site.order, site.ao, 0.42);
     }
@@ -3828,7 +3882,12 @@ function growPlant(cfg, hooks, clusterCtx) {
       else emitSphere(headP, 0.055 * sc, 0.026 * sc, hexRgb(cfg.discColor), site.wind, site.order, site.ao);
       const rayRgb = hexRgb(cfg.rayColor), nRay = Math.max(3, Math.round(cfg.rayCount));
       const rayL = capR != null ? capR * cfg.rayLengthRatio : 0.12 * sc, rayW = capR != null ? Math.min(capR * 0.5, (2 * Math.PI * capR / nRay) * 1.4) : 0.028 * sc;
-      if (bloom > 0.1) for (let r = 0; r < nRay; r++) {
+      if (reproInst) for (let r = 0; r < nRay; r++) {
+        // rays as instances: unit long, as wide as rayW is of rayL
+        const rad = V3.rotAxis(sr, pedD, (r / nRay) * Math.PI * 2), [X, Y, Z] = petalFrame(rad, V3.norm(V3.cross(pedD, rad)), rayL);
+        organInstance('ray', 'flower', () => emitPetal([0, 0, 0], [0, 0, 1], [1, 0, 0], 1, rayW / rayL, rayRgb, V3.lerp(rayRgb, [1, 1, 0.5], 0.3), [0, 0, 0], 0, 1),
+          V3.addS(headP, rad, 0.044 * sc), X, Y, Z, NO_BEND, TL.flower, site);
+      } else if (bloom > 0.1) for (let r = 0; r < nRay; r++) {
         const rad = V3.rotAxis(sr, pedD, (r / nRay) * Math.PI * 2);
         emitPetal(V3.addS(headP, rad, 0.044 * sc), rad, V3.norm(V3.cross(pedD, rad)), rayL * bloom, rayW, rayRgb, V3.lerp(rayRgb, [1, 1, 0.5], 0.3), site.wind, site.order, site.ao);
       }
@@ -3927,7 +3986,12 @@ function growPlant(cfg, hooks, clusterCtx) {
           const sP = V3.addS(sp.p, rad, brL);
           const sD = V3.norm(V3.add(V3.scale(rad, 0.3), V3.scale(sp.d, 0.95)));
           if (brL > 0.004) emitStalk(sp.p, sP, 0.0012, 0.001, stalkC, site.wind, site.order, site.ao, 0);
-          emitPetal(sP, sD, V3.norm(V3.cross(sp.d, rad)), sL, sL * 0.32, V3.lerp(hexRgb(cfg.spikeletColor), hexRgb(cfg.spikeletRipeColor), cfg.phenology), V3.lerp(hexRgb(cfg.spikeletColor), [1, 1, 1], 0.45), site.wind, site.order, site.ao);
+          if (reproInst) {
+            // as instances, ripening as fruit do (keyed colour: unripe, ripe)
+            const [X, Y, Z] = petalFrame(sD, V3.norm(V3.cross(sp.d, rad)), sL);
+            organInstance('spikelet', 'fruit', () => emitPetal([0, 0, 0], [0, 0, 1], [1, 0, 0], 1, 0.32, [...hexRgb(cfg.spikeletColor), ...hexRgb(cfg.spikeletRipeColor)], V3.lerp(hexRgb(cfg.spikeletColor), [1, 1, 1], 0.45), [0, 0, 0], 0, 1),
+              sP, X, Y, Z, NO_BEND, TL.spikelet, site);
+          } else emitPetal(sP, sD, V3.norm(V3.cross(sp.d, rad)), sL, sL * 0.32, V3.lerp(hexRgb(cfg.spikeletColor), hexRgb(cfg.spikeletRipeColor), cfg.phenology), V3.lerp(hexRgb(cfg.spikeletColor), [1, 1, 1], 0.45), site.wind, site.order, site.ao);
         } else {
           // each flower on its pedicel, nodding by fruitGrav (aloe's hang, an orchid's face out)
           const subP = V3.addS(sp.p, oD, 0.04);
@@ -3945,9 +4009,7 @@ function growPlant(cfg, hooks, clusterCtx) {
   // over the next quarter of the life: each site has its own key and flowers once the
   // plant is old enough for it, so flowers come gradually and stay put.
   const flowerOn = clamp((age - 0.45) / 0.25, 0, 1);
-  // (with reproInstances too, for now: stalks have no times of their own yet, so before
-  // the buds they'd stand bare)
-  if (cfg.inflorescenceType !== 'none' && cfg.phenology > 0.08 && flowerOn > 0) {
+  if (cfg.inflorescenceType !== 'none' && (reproInst || cfg.phenology > 0.08) && flowerOn > 0) {
     const sites = [];
     if (meristem === 'apical_rosette' && branches.length > 0) {
       const trunk = branches[0], tip = trunk.nodes[trunk.nodes.length - 1];
@@ -4162,10 +4224,18 @@ function growPlant(cfg, hooks, clusterCtx) {
       const ripe = clamp((ph - 0.48) / 0.34, 0, 1);
       // an inflorescence sways from where it is borne, more the farther out (0.6 a metre)
       repro.anchor = wood.anchor = { p: site.pos, w: site.wind, k: 0.6 };
-      siteDelta = dph; siteAnchor = repro.anchor;
-      buildScaffold(site, bloom, fruit, ripe);
+      if (reproInst) {
+        // every part full size, on its site's times (its own stage; each cycle); the
+        // stalks growing from the site
+        for (const cyc of cycles) {
+          siteShift = dph / stK + cyc; siteAnchor = repro.anchor;
+          repro.tlNow = shifted(TL.stalk); repro.orgNow = site.pos;
+          buildScaffold(site, 1, 1, 0);
+          repro.tlNow = null; repro.orgNow = null;
+        }
+        siteShift = 0; siteAnchor = null;
+      } else buildScaffold(site, bloom, fruit, ripe);
       repro.anchor = wood.anchor = null;
-      siteDelta = 0; siteAnchor = null;
     }
   }
 
@@ -4211,11 +4281,12 @@ function growPlant(cfg, hooks, clusterCtx) {
   // each plant gets its own copies of the pool's meshes (the output takes them over)
   const clusterSets = placed ? placed.clusterSets.map(st => ({ ...st, tmpl: cloneClusterTemplate(st.tmpl) })) : [];
   for (const st of clusterSets) instTris += ((st.tmpl.wood.idx.length + st.tmpl.levels[0].idx.length) / 3) * st.n;
-  const reproSets = [flowerSet, fruitSet].filter(st => st && st.n > 0 && st.tmpl.count > 0);
+  const reproSets = Object.values(organSets).filter(st => st.n > 0 && st.tmpl.count > 0);
   for (const st of reproSets) instTris += (st.tmpl.idx.length / 3) * st.n;
   return {
-    wood, leaves, repro, collider, lightDir, leafSets: sets, clusterSets, reproSets, phenology: cfg.phenology,
-    season: cfg.season, seasonKeys: SEASON_KEYS.slice(),
+    wood, leaves, repro, collider, lightDir, leafSets: sets, clusterSets, reproSets,
+    season: cfg.season, // (leaves' colour: spring to summer by 1/2.2 at the default autumn date, scaled with it)
+    seasonKeys: [0, cfg.leafAutumnTime * (1 / 2.2) / 0.42, cfg.leafAutumnTime, cfg.leafAutumnTime + 0.36],
     ...(placed ? { clusterDiag: placed.diag } : {}),
     ...(recOn ? { rec: { roots: clusterRoots, leafSets, wood, leaves } } : {}),
     support: supportMesh(SUP, cfg),
@@ -4233,13 +4304,9 @@ function growPlant(cfg, hooks, clusterCtx) {
 const LEAF_INST_STRIDE = 22;
 const FRUIT_NEVER = 1e9;   // a timeline's "not yet decided" (fruit that never falls)
 const ALWAYS = [-1, -1, FRUIT_NEVER, FRUIT_NEVER];   // an organ timeline: there all year
-// Leaf fall: a leaf whose draw r is under its order's abscission falls at 0.65 + 0.35 r /
-// abscission (the old curve: the share fallen rises from 0.65 to 1); others stay
-const LEAF_FALL0 = 0.65, LEAF_FALL_SPAN = 0.35;
-// Leaves' colour over the year: spring to summer over 0..1/2.2, summer to autumn over
-// 0.42..0.78 (the old fixed curve; per-plant dates to come). From 0.42 autumn's blend
-// starts from full summer (the old curve overlapped the two by 0.03).
-const SEASON_KEYS = [0, 1 / 2.2, 0.42, 0.78];
+// Leaf fall: a leaf whose draw r is under its order's abscission falls at leafFallTime +
+// 0.35 r / abscission (the share fallen rises over 0.35 of the year); others stay
+const LEAF_FALL_SPAN = 0.35;
 // An instance's (or vertex's) size and ripeness at ph from its timeline at o: a fruit's,
 // or any other organ's (a flower, a leaf: grows t0..t1, goes t2..t3)
 function reproStage(kind, T, o, ph) {
@@ -4247,7 +4314,7 @@ function reproStage(kind, T, o, ph) {
   if (kind !== 'fruit') return { size: ph < T[o + 2] ? ramp(T[o], T[o + 1]) : 1 - ramp(T[o + 2], T[o + 3]), ripe: 0 };
   return { size: ph >= T[o + 3] ? 0 : ramp(T[o], T[o + 1]), ripe: ramp(T[o], T[o + 2]) };
 }
-// Every flower and fruit baked at phenology ph (bakeInstances; the kept-mesh form)
+// Every flower and fruit baked at season ph (bakeInstances; the kept-mesh form)
 function expandReproInstances(res, ph) {
   const out = new MeshBuf();
   for (const st of res.reproSets || []) {
@@ -4294,6 +4361,7 @@ function expandLeafInstances(res, s = null) {
   for (const k of ['pos', 'norm', 'uv', 'col', 'wind', 'order', 'ao', 'idx']) out[k] = src[k].slice();
   out.colK = src.colK ? src.colK.map(a => a.slice()) : null;
   out.tl = src.tl ? src.tl.slice() : null;
+  out.org = src.org ? src.org.slice() : null;
   out.count = src.count;
   for (const st of res.leafSets || []) {
     for (let j = 0; j < st.n; j++) {
@@ -4356,6 +4424,12 @@ function flattenSeason(m, s, keys) {
   }
   if (m.tl) {
     const T = m.tl, here = (v) => reproStage('organ', T, v * 4, s).size > 0;
+    // a growing part at its size then, from its origin
+    if (m.org) for (let v = 0; v < m.count; v++) {
+      const k = reproStage('organ', T, v * 4, s).size;
+      for (let i = 0; i < 3; i++) o.pos[v * 3 + i] = m.org[v * 3 + i] + (m.pos[v * 3 + i] - m.org[v * 3 + i]) * k;
+    }
+    o.org = null;
     o.idx = [];
     for (let i = 0; i < m.idx.length; i += 3) if (here(m.idx[i]) && here(m.idx[i + 1]) && here(m.idx[i + 2])) o.idx.push(m.idx[i], m.idx[i + 1], m.idx[i + 2]);
     o.tl = null;
@@ -4447,6 +4521,7 @@ function cloneMesh(m) {
   for (const k of ['pos', 'norm', 'uv', 'col', 'wind', 'order', 'ao', 'idx']) o[k] = m[k].slice();
   o.colK = m.colK ? m.colK.map(a => a.slice()) : null;
   o.tl = m.tl ? m.tl.slice() : null;
+  o.org = m.org ? m.org.slice() : null;
   o.count = m.count;
   return o;
 }
@@ -4501,6 +4576,10 @@ function concatMesh(a, b) {
   if (K) {
     if (!o.colK) o.colK = Array.from({ length: K }, () => o.col.slice());
     for (let k = 0; k < K; k++) for (const x of (b.colK ? b.colK[k] : b.col)) o.colK[k].push(x);
+  }
+  if (a.org || b.org) {
+    if (!o.org) o.org = a.pos.slice();
+    for (const x of (b.org || b.pos)) o.org.push(x);
   }
   if (a.tl || b.tl) {
     if (!o.tl) { o.tl = []; for (let i = 0; i < a.count; i++) o.tl.push(...ALWAYS); }
@@ -4568,8 +4647,12 @@ const PARAM_TABLE = [
   ['yearsToMaturity', 'growth.yearsToMaturity', 'n'],
   ['foliageSeasons', 'growth.foliageSeasons', 'n'],
   ['juvenileFoliageFraction', 'growth.juvenileFoliage01', 'n'],
-  ['phenology', 'growth.phenologyStage01', 'n'],
   ['phenologySpread', 'growth.phenologySpread01', 'n'],
+  ['bloomTime', 'growth.bloomTimeYears', 'n'],
+  ['ripeTime', 'growth.ripeTimeYears', 'n'],
+  ['fruitFallTime', 'growth.fruitFallTimeYears', 'n'],
+  ['leafAutumnTime', 'growth.leafAutumnTimeYears', 'n'],
+  ['leafFallTime', 'growth.leafFallTimeYears', 'n'],
   ['meristemLayout', 'habit.meristemLayout', 'e:VerdantMeristemLayout'],
   ['stemCount', 'habit.basalStemCount', 'n'],
   ['crownRadius', 'habit.basalCrownRadiusM', 'n'],
@@ -5070,7 +5153,7 @@ const PRESET_PARAMS = {
   spruce: fromPaths({
     'seed': 71302, 'growth.yearsToMaturity': 25, 'growth.foliageSeasons': 7, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].phyllotaxis': 'Whorled', 'orders[0].apicalDominance01': 0.92, 'orderCount': 5, 'orders[0].acrotony01': 0,
     'orders[0].tropism.gravitropism': -0.55, 'orders[0].tropism.selfWeightSag': 0.45, 'orders[0].tropism.phototropism': 0.25, 'orders[0].leaf.leafDensity': 1.65,
-    'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.25, 'orders[0].lengthM': 7.4, 'orders[0].radiusScaleM': 0.30, 'orders[0].insertionAngleDeg': 78, 'orders[0].bifurcationProb01': 0.08,
+    'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.5, 'orders[0].lengthM': 7.4, 'orders[0].radiusScaleM': 0.30, 'orders[0].insertionAngleDeg': 78, 'orders[0].bifurcationProb01': 0.08,
     // Tiered excurrent conifer: annual whorls of 5 limbs on the leader, lower limbs
     // longest (conical crown), flat sprays (distichous ranks in the horizontal
     // plane) of fine shoots (five orders, about 3M needles) bearing real needles
@@ -5091,7 +5174,7 @@ const PRESET_PARAMS = {
     'orders[2].internodeLengthM': 0.035, 'orders[2].budBreakProb01': 0.8, 'orders[2].lengthRatio': 0.45, 'orders[2].leaf.bearsLeaves': 'Yes', 'orders[2].leaf.foliageStart01': 0,
     'orders[3].internodeLengthM': 0.02, 'orders[3].budBreakProb01': 0.6, 'orders[3].lengthRatio': 0.6, 'orders[3].leaf.bearsLeaves': 'Yes', 'orders[3].leaf.foliageStart01': 0,
     'orders[4].internodeLengthM': 0.015, 'orders[4].lengthRatio': 0.55, 'orders[4].leaf.bearsLeaves': 'Yes', 'orders[4].leaf.foliageStart01': 0,
-    'inflorescence.layout': 'Strobilus', 'inflorescence.heightBias': 1, 'inflorescence.minHeight01': 0.6, 'growth.phenologyStage01': 0.72, 'fruit.aggregation': 'PackedDrupelets',
+    'inflorescence.layout': 'Strobilus', 'inflorescence.heightBias': 1, 'inflorescence.minHeight01': 0.6, 'growth.bloomTimeYears': 0.2, 'growth.ripeTimeYears': 0.55, 'fruit.aggregation': 'PackedDrupelets',
     'fruit.radiusM': 0.055, 'fruit.elongation': 2.1, 'fruit.distalTaper01': 0.35, 'fruit.endBluntness01': 0.7, 'fruit.gravitropism': 0.85,   // blunt cylindrical cones
     'fruit.immatureColor': rgb('#4c6632'), 'fruit.matureColor': rgb('#694022'), 'view.distanceM': 12.2, 'view.targetHeightM': 3.9,
   }),
@@ -5120,7 +5203,7 @@ const PRESET_PARAMS = {
     'orders[1].internodeLengthM': 0.06, 'orders[1].budBreakProb01': 0.3,
     'orders[2].internodeLengthM': 0.035,
     'orders[3].internodeLengthM': 0.025, 'orders[3].lengthRatio': 0.45,
-    'inflorescence.layout': 'Solitary', 'growth.phenologyStage01': 0.40, 'fruit.radiusM': 0.028,
+    'inflorescence.layout': 'Solitary', 'environment.season01': 0.25, 'growth.bloomTimeYears': 0.2, 'growth.ripeTimeYears': 0.5, 'fruit.radiusM': 0.028,
     'view.distanceM': 4.5, 'view.targetHeightM': 0.95,
   }),
   fern: fromPaths({
@@ -5149,7 +5232,7 @@ const PRESET_PARAMS = {
     // Coconuts: clusters in the axils of the crown's leaves, hanging under the crown
     'inflorescence.layout': 'Panicle', 'inflorescence.position': 'Axillary', 'inflorescence.maxCount': 4, 'inflorescence.peduncleLengthM': 0.25, 'inflorescence.peduncleGravitropism': 0.3,
     'inflorescence.tierCount': 2, 'inflorescence.unitsPerTier': 4, 'fruit.radiusM': 0.11, 'fruit.elongation': 1.15, 'fruit.peakPos01': 0.5, 'fruit.distalTaper01': 0.05, 'fruit.gravitropism': 0.6,   // tight bunches
-    'fruit.immatureColor': rgb('#6b8a2c'), 'fruit.matureColor': rgb('#8a6a34'), 'growth.phenologyStage01': 0.7,
+    'fruit.immatureColor': rgb('#6b8a2c'), 'fruit.matureColor': rgb('#8a6a34'), 'environment.season01': 0.7, 'growth.bloomTimeYears': 0.3, 'growth.ripeTimeYears': 1.3,
   }),
   cactus: fromPaths({
     'seed': 99, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].apicalDominance01': 0.72, 'orderCount': 2, 'orders[0].acrotony01': 0.42, 'wood.pipeModelExponent': 3.0, 'wood.pipeModel': 'Tips',
@@ -5174,14 +5257,14 @@ const PRESET_PARAMS = {
     'flower.petalColor': rgb('#f8f4e6'), 'flower.centerColor': rgb('#f2d64b'), 'fruit.radiusM': 0.05,
     'inflorescence.peduncleLengthM': 0, 'inflorescence.peduncleGravitropism': -0.2, 'fruit.gravitropism': 0,
     // Flowers open over weeks, so an apex carries buds, flowers and red fruit at once
-    'growth.phenologyStage01': 0.5, 'growth.phenologySpread01': 0.26, 'fruit.elongation': 1.5, 'fruit.immatureColor': rgb('#5f8a3a'), 'fruit.matureColor': rgb('#c2272d'),
+    'environment.season01': 0.23, 'growth.bloomTimeYears': 0.22, 'growth.ripeTimeYears': 0.35, 'growth.phenologySpread01': 0.26, 'fruit.elongation': 1.5, 'fruit.immatureColor': rgb('#5f8a3a'), 'fruit.matureColor': rgb('#c2272d'),
   }),
   grass: fromPaths({
     // Hundreds of fine blades (1.5 cm wide on 1.25 m)
     'seed': 31044, 'habit.meristemLayout': 'CaespitoseTussock', 'habit.basalCrownRadiusM': 0.20, 'orders[0].tropism.selfWeightSag': 0.55,
     'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.laminaAspect': 0.012, 'orders[0].leaf.bladeArch': 0.78, 'orders[0].leaf.bladeVFoldDeg': 42,
-    'orders[0].leaf.leafDensity': 7, 'orders[0].leaf.abscission01': 0.15, 'environment.season01': 0.30, 'orders[0].leaf.sizeM': 1.25,
-    'inflorescence.layout': 'Panicle', 'growth.phenologyStage01': 0.65, 'inflorescence.peduncleGravitropism': -0.2, 'fruit.radiusM': 0.006, 'fruit.elongation': 2.6, 'fruit.immatureColor': rgb('#9aa865'), 'fruit.matureColor': rgb('#c9b47a'),
+    'orders[0].leaf.leafDensity': 7, 'orders[0].leaf.abscission01': 0.15, 'environment.season01': 0.35, 'orders[0].leaf.sizeM': 1.25,
+    'inflorescence.layout': 'Panicle', 'growth.bloomTimeYears': 0.27, 'growth.ripeTimeYears': 0.4, 'inflorescence.peduncleGravitropism': -0.2, 'fruit.radiusM': 0.006, 'fruit.elongation': 2.6, 'fruit.immatureColor': rgb('#9aa865'), 'fruit.matureColor': rgb('#c9b47a'),
     'view.distanceM': 3.2, 'view.targetHeightM': 0.65,
   }),
   orbital: fromPaths({
@@ -5193,15 +5276,15 @@ const PRESET_PARAMS = {
     'orders[0].leaf.petioleLengthRatio': 0.22, 'orders[0].leaf.leafDensity': 1.15, 'orders[0].leaf.abscission01': 0.0, 'orders[0].lengthM': 3.8, 'orders[0].radiusScaleM': 0.065,
     'orders[0].leaf.sizeM': 0.12, 'maxAxes': 3000, 'orders[0].leaf.leavesPerCluster': 1, 'orders[0].internodeLengthM': 0.06,
     'orders[1].budBreakProb01': 0.25,
-    'inflorescence.layout': 'Capitulum', 'growth.phenologyStage01': 0.35,
+    'inflorescence.layout': 'Capitulum', 'environment.season01': 0.35, 'growth.bloomTimeYears': 0.3, 'growth.ripeTimeYears': 0.55,
     'view.distanceM': 6.2, 'view.targetHeightM': 2.0,
   }),
   lettuce: fromPaths({
     'seed': 44128, 'habit.meristemLayout': 'BasalRosette', 'habit.basalCrownRadiusM': 0.03, 'orders[0].tropism.gravitropism': -0.2, 'orders[0].tropism.selfWeightSag': 0.08,
     'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.laminaAspect': 0.98, 'orders[0].leaf.laminaPeakPos01': 0.78, 'orders[0].leaf.petioleLengthRatio': 0.03,
     'orders[0].leaf.bladeArch': 0.35, 'orders[0].leaf.bladeVFoldDeg': 8, 'orders[0].leaf.laminaCamber': 0.85, 'orders[0].leaf.marginRuffle01': 0.5, 'orders[0].leaf.marginRuffleWaves': 9, 'orders[0].leaf.laminaApexRoundness01': 0.7, 'orders[0].leaf.laminaBaseRoundness01': 0.8, 'rosette.heading01': 0.90,
-    'orders[0].leaf.leafDensity': 1.65, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.18, 'orders[0].leaf.normalUpBias01': 0.45, 'orders[0].leaf.sizeM': 0.17,
-    'inflorescence.layout': 'Raceme', 'growth.phenologyStage01': 0.04, 'view.distanceM': 0.75, 'view.targetHeightM': 0.1,
+    'orders[0].leaf.leafDensity': 1.65, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.15, 'orders[0].leaf.normalUpBias01': 0.45, 'orders[0].leaf.sizeM': 0.17,
+    'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.4, 'growth.ripeTimeYears': 0.5, 'view.distanceM': 0.75, 'view.targetHeightM': 0.1,
   }),
   cabbage: fromPaths({
     // A closed head of overlapping leaves inside a ring of broad, waxy, blue-green
@@ -5220,13 +5303,13 @@ const PRESET_PARAMS = {
     'seed': 77219, 'orders[0].branchingHabit': 'Dichotomous', 'orders[0].phyllotaxis': 'Distichous', 'orders[0].apicalDominance01': 0.28, 'orderCount': 3, 'orders[0].nodeDeflectionDeg': 12,
     'orders[0].acrotony01': 0.38, 'orders[0].shadeTolerance01': 0.52, 'orders[0].stemChlorophyll01': 0.78, 'orders[0].tropism.gravitropism': -0.35, 'orders[0].tropism.selfWeightSag': 0.24,
     'orders[0].tropism.phototropism': 0.48, 'orders[0].tropism.autotropism01': 0.28, 'orders[0].leaf.laminaAspect': 0.48, 'orders[0].leaf.laminaPeakPos01': 0.38, 'orders[0].leaf.petioleLengthRatio': 0.28,
-    'orders[0].leaf.bladeArch': 0.24, 'orders[0].leaf.leafDensity': 1.25, 'orders[0].leaf.abscission01': 0.1, 'environment.season01': 0.26,
+    'orders[0].leaf.bladeArch': 0.24, 'orders[0].leaf.leafDensity': 1.25, 'orders[0].leaf.abscission01': 0.1, 'environment.season01': 0.48,
     'orders[0].lengthM': 0.55, 'orders[0].radiusScaleM': 0.016, 'orders[0].insertionAngleDeg': 44, 'orders[0].bifurcationProb01': 0.78,
     // Real leaf size (10 cm), ~1.9k leaves: paired leaves on 3 cm internodes, short leafy spurs
     'orders[0].leaf.sizeM': 0.10, 'maxAxes': 2000, 'orders[0].leaf.leavesPerCluster': 2, 'orders[0].internodeLengthM': 0.03,
     'orders[1].budBreakProb01': 0.3,
     'orders[0].shortShoots.share01': 0.5, 'orders[0].shortShoots.leafCount': 4, 'orders[0].shortShoots.lengthRatio': 0.1,
-    'inflorescence.layout': 'Solitary', 'inflorescence.position': 'Axillary', 'growth.phenologyStage01': 0.78, 'inflorescence.peduncleLengthM': 0.055,
+    'inflorescence.layout': 'Solitary', 'inflorescence.position': 'Axillary', 'growth.bloomTimeYears': 0.3, 'growth.ripeTimeYears': 0.52, 'inflorescence.peduncleLengthM': 0.055,
     'inflorescence.peduncleGravitropism': 0.75, 'fruit.radiusM': 0.009, 'fruit.elongation': 4.2, 'fruit.peakPos01': 0.28, 'fruit.distalTaper01': 0.85,
     'fruit.gravitropism': 0.85, 'fruit.curvature01': 0.38, 'fruit.immatureColor': rgb('#2f7a24'), 'fruit.matureColor': rgb('#dc1b17'),
     'view.distanceM': 1.5, 'view.targetHeightM': 0.38,
@@ -5235,13 +5318,13 @@ const PRESET_PARAMS = {
     'seed': 33814, 'habit.meristemLayout': 'ApicalRosette', 'orders[0].branchingHabit': 'Monopodial', 'orders[0].apicalDominance01': 1.0, 'orderCount': 1, 'wood.pipeModel': 'Tips',
     'orders[0].stemChlorophyll01': 0.76, 'orders[0].tropism.gravitropism': -0.45, 'orders[0].tropism.selfWeightSag': 0.14, 'orders[0].tropism.phototropism': 0.35, 'orders[0].leaf.complexity': 'Simple',
     'orders[0].leaf.laminaAspect': 0.36, 'orders[0].leaf.laminaPeakPos01': 0.48, 'orders[0].leaf.petioleLengthRatio': 0.20, 'orders[0].leaf.bladeArch': 0.76, 'orders[0].leaf.bladeVFoldDeg': 24,
-    'orders[0].leaf.laminaCamber': 0.14, 'orders[0].leaf.marginRuffle01': 0.12, 'orders[0].leaf.leafDensity': 0.78, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.24,
+    'orders[0].leaf.laminaCamber': 0.14, 'orders[0].leaf.marginRuffle01': 0.12, 'orders[0].leaf.leafDensity': 0.78, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.5,
     // Blunt oblong blades torn along the veins between the laterals
     'orders[0].leaf.laminaApexRoundness01': 0.85, 'orders[0].leaf.laminaBaseRoundness01': 0.5, 'orders[0].leaf.tearCount': 7, 'orders[0].leaf.tearDepth01': 0.85, 'orders[0].leaf.tearDroop01': 0.35,
     'rosette.leafSheathRatio': 1.5, 'orders[0].leaf.sheathColor': rgb('#8a9a52'), 'wood.rootFlareRatio': 1,   // a pseudostem of overlapping leaf sheaths
     'rosette.deadLeaves01': 0.2,   // old leaves hang dead against the pseudostem
     'orders[0].lengthM': 3.4, 'orders[0].radiusScaleM': 0.22, 'orders[0].leaf.sizeM': 2.25,
-    'inflorescence.layout': 'TieredWhorl', 'inflorescence.terminalOrgan': 'BractBud', 'growth.phenologyStage01': 0.84,
+    'inflorescence.layout': 'TieredWhorl', 'inflorescence.terminalOrgan': 'BractBud', 'growth.bloomTimeYears': 0.3, 'growth.ripeTimeYears': 0.55,
     // hands: half rings of blunt fingers leaving the stalk angled up and out, curving up
     'inflorescence.peduncleLengthM': 1.48, 'inflorescence.peduncleGravitropism': 0.96, 'inflorescence.tierCount': 7, 'inflorescence.unitsPerTier': 12, 'inflorescence.unitArcDeg': 200, 'inflorescence.unitSplay01': 0.75, 'inflorescence.unitAlong': -0.55,
     'fruit.radiusM': 0.032, 'fruit.elongation': 4.5, 'fruit.distalTaper01': 0.12, 'fruit.ribCount': 5, 'fruit.ribDepth01': 0.08,
@@ -5258,9 +5341,9 @@ const PRESET_PARAMS = {
     // that hold the blade up facing the sky
     'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.marginLobeCount': 2, 'orders[0].leaf.marginLobeDepth01': 0.5, 'orders[0].leaf.laminaAspect': 1.0, 'orders[0].leaf.laminaPeakPos01': 0.4, 'orders[0].leaf.leavesPerCluster': 1,   // alternate
     'orders[0].leaf.laminaBaseRoundness01': 0.8, 'orders[0].leaf.laminaApexRoundness01': 0.3, 'orders[0].leaf.petioleLengthRatio': 0.45, 'orders[0].leaf.normalUpBias01': 0.85,
-    'orders[0].leaf.bladeArch': 0.15, 'orders[0].leaf.leafDensity': 0.90, 'orders[0].leaf.abscission01': 0.1, 'environment.season01': 0.32, 'orders[0].leaf.droopDeg': 35,   // stalks lean out, blades open over the vines
+    'orders[0].leaf.bladeArch': 0.15, 'orders[0].leaf.leafDensity': 0.90, 'orders[0].leaf.abscission01': 0.1, 'environment.season01': 0.58, 'orders[0].leaf.droopDeg': 35,   // stalks lean out, blades open over the vines
     'orders[0].lengthM': 2.9, 'orders[0].radiusScaleM': 0.032, 'orders[0].insertionAngleDeg': 52, 'orders[0].bifurcationProb01': 0.30, 'orders[0].leaf.sizeM': 0.45,
-    'inflorescence.layout': 'Solitary', 'inflorescence.position': 'Axillary', 'growth.phenologyStage01': 0.88, 'inflorescence.peduncleLengthM': 0.16,
+    'inflorescence.layout': 'Solitary', 'inflorescence.position': 'Axillary', 'growth.bloomTimeYears': 0.35, 'growth.ripeTimeYears': 0.62, 'inflorescence.peduncleLengthM': 0.16,
     'inflorescence.peduncleGravitropism': 0.65, 'fruit.radiusM': 0.19, 'inflorescence.maxCount': 4, 'fruit.elongation': 1.0, 'fruit.distalTaper01': 0.0,   // a few large fruit
     'fruit.polarIndent01': 0.2, 'fruit.ribCount': 12, 'fruit.ribDepth01': 0.14, 'fruit.gravitropism': 0.85,
     'fruit.immatureColor': rgb('#2e6620'), 'fruit.matureColor': rgb('#e86a12'), 'view.distanceM': 5.2, 'view.targetHeightM': 0.65,
@@ -5287,10 +5370,10 @@ const PRESET_PARAMS = {
     'orders[0].tropism.phototropism': 0.45, 'orders[0].torsionDegPerM': 14, 'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.marginLobeCount': 2, 'orders[0].leaf.marginLobeDepth01': 0.45, 'orders[0].leaf.laminaAspect': 1.0,
     'orders[0].leaf.laminaPeakPos01': 0.45, 'orders[0].leaf.laminaBaseRoundness01': 0.8, 'orders[0].leaf.marginToothCount': 14,
     // one leaf a node (no spur rosettes), 12 cm internodes
-    'orders[0].leaf.petioleLengthRatio': 0.3, 'orders[0].leaf.leafDensity': 1.8, 'orders[0].leaf.leavesPerCluster': 1, 'orders[0].internodeLengthM': 0.12, 'orders[0].leaf.abscission01': 0.1, 'environment.season01': 0.36,
+    'orders[0].leaf.petioleLengthRatio': 0.3, 'orders[0].leaf.leafDensity': 1.8, 'orders[0].leaf.leavesPerCluster': 1, 'orders[0].internodeLengthM': 0.12, 'orders[0].leaf.abscission01': 0.1, 'environment.season01': 0.52,
     'orders[0].lengthM': 2.0, 'orders[0].radiusScaleM': 0.062, 'orders[0].insertionAngleDeg': 50, 'orders[0].leaf.sizeM': 0.26, 'orders[0].forkLengthRatioMin': 0.62, 'orders[0].forkLengthRatioMax': 0.66,
     // Bunches: a dense cone of berries about 20 cm long
-    'inflorescence.layout': 'Panicle', 'inflorescence.position': 'Axillary', 'growth.phenologyStage01': 0.90, 'inflorescence.peduncleLengthM': 0.22,
+    'inflorescence.layout': 'Panicle', 'inflorescence.position': 'Axillary', 'growth.bloomTimeYears': 0.25, 'growth.ripeTimeYears': 0.57, 'inflorescence.peduncleLengthM': 0.22,
     'inflorescence.peduncleGravitropism': 0.95, 'inflorescence.tierCount': 12, 'inflorescence.unitsPerTier': 8, 'fruit.radiusM': 0.009, 'fruit.elongation': 1.18,
     'fruit.distalTaper01': 0.05, 'fruit.gravitropism': 0.85, 'fruit.immatureColor': rgb('#78b836'), 'fruit.matureColor': rgb('#481b68'),
     'view.distanceM': 5.0, 'view.targetHeightM': 1.2,
@@ -5299,9 +5382,9 @@ const PRESET_PARAMS = {
     'seed': 55213, 'habit.meristemLayout': 'BasalRosette', 'habit.basalCrownRadiusM': 0.05, 'orders[0].tropism.gravitropism': -0.7, 'orders[0].tropism.selfWeightSag': 0.08,   // leaves held up
     'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.laminaAspect': 0.24, 'orders[0].leaf.laminaPeakPos01': 0.22, 'orders[0].leaf.petioleLengthRatio': 0.0,
     'orders[0].leaf.laminaThicknessM': 0.06, 'orders[0].leaf.laminaCamber': 0.26, 'orders[0].leaf.marginSerration01': 0.1, 'orders[0].leaf.marginToothCount': 22, 'orders[0].leaf.bladeArch': 0.12, 'orders[0].leaf.variegation01': 0.25,   // fleshy, pale-flecked
-    'orders[0].leaf.bladeVFoldDeg': 14, 'orders[0].leaf.leafDensity': 0.95, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.26, 'orders[0].leaf.normalUpBias01': 0.35,
+    'orders[0].leaf.bladeVFoldDeg': 14, 'orders[0].leaf.leafDensity': 0.95, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.88, 'orders[0].leaf.normalUpBias01': 0.35,
     'orders[0].leaf.abaxialColor': rgb('#5f8c63'), 'orders[0].leaf.sizeM': 0.5,
-    'inflorescence.layout': 'Raceme', 'growth.phenologyStage01': 0.35, 'inflorescence.peduncleLengthM': 0.42, 'inflorescence.peduncleGravitropism': -0.92,
+    'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.85, 'growth.ripeTimeYears': 1, 'inflorescence.peduncleLengthM': 0.42, 'inflorescence.peduncleGravitropism': -0.92,
     'flower.corollaFusion01': 1, 'flower.corollaTubeWidthRatio': 0.4, 'flower.corollaCup01': 1.5, 'flower.petalCount': 6, 'flower.petalColor': rgb('#f97316'),   // narrow tubes, lobes barely open fruitScale: 0.038,
     'inflorescence.tierCount': 9, 'fruit.gravitropism': 0.95,   // a dense raceme of hanging tubular flowers
     'view.distanceM': 1.9, 'view.targetHeightM': 0.38,
@@ -5372,8 +5455,8 @@ const PRESET_PARAMS = {
     'seed': 93215, 'habit.meristemLayout': 'BasalRosette', 'environment.waterSurfaceHeightM': 1.05, 'orders[0].buoyancy': 0.0,
     'environment.fluidCurrent01': 0.12, 'habit.basalCrownRadiusM': 0.26, 'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.petioleInsertion01': 0.50,
     'orders[0].leaf.petioleLengthRatio': 0.6, 'orders[0].leaf.laminaAspect': 1.0, 'orders[0].leaf.laminaCamber': 0.5, 'orders[0].leaf.marginRuffle01': 0.16, 'orders[0].leaf.padSinusDeg': 0,   // entire, bowl-shaped pads
-    'orders[0].leaf.leafDensity': 0.50, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.24, 'orders[0].leaf.normalUpBias01': 0.55, 'orders[0].leaf.sizeM': 1.48,
-    'inflorescence.layout': 'Solitary', 'growth.phenologyStage01': 0.34, 'inflorescence.peduncleGravitropism': -0.95,
+    'orders[0].leaf.leafDensity': 0.50, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.38, 'orders[0].leaf.normalUpBias01': 0.55, 'orders[0].leaf.sizeM': 1.48,
+    'inflorescence.layout': 'Solitary', 'growth.bloomTimeYears': 0.38, 'growth.ripeTimeYears': 0.5, 'inflorescence.peduncleGravitropism': -0.95,
     'flower.petalCount': 8, 'flower.corollaWhorlCount': 3, 'flower.petalColor': rgb('#f9a8d4'), 'fruit.radiusM': 0.088,
     'flower.corollaCup01': 0.8, 'fruit.gravitropism': -0.6, 'flower.petalApexRoundness01': 0.6, 'rosette.floatingLeaves01': 0.3,   // a cupped bloom facing up; some pads float
     'view.distanceM': 3.5, 'view.targetHeightM': 0.95,
@@ -5383,7 +5466,7 @@ const PRESET_PARAMS = {
     'roots.aerialRootDensity': 0.72, 'orders[0].tropism.gravitropism': -0.35, 'orders[0].tropism.selfWeightSag': 0.20, 'orders[0].leaf.complexity': 'Simple',
     'orders[0].leaf.laminaAspect': 0.5, 'orders[0].leaf.laminaPeakPos01': 0.52, 'orders[0].leaf.laminaThicknessM': 0.014, 'orders[0].leaf.bladeArch': 0.35, 'orders[0].divergenceAngleDeg': 180,   // broad leaves in two ranks
     'orders[0].leaf.variegation01': 0.26, 'orders[0].leaf.abaxialColor': rgb('#5d8a5a'), 'orders[0].leaf.leafDensity': 0.34, 'orders[0].leaf.abscission01': 0.0,
-    'environment.season01': 0.22, 'orders[0].leaf.sizeM': 0.28, 'inflorescence.layout': 'Raceme', 'growth.phenologyStage01': 0.34,
+    'environment.season01': 0.95, 'orders[0].leaf.sizeM': 0.28, 'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.92, 'growth.ripeTimeYears': 1.3,
     'inflorescence.peduncleLengthM': 0.68, 'inflorescence.peduncleGravitropism': 0.55, 'inflorescence.tierCount': 3, 'flower.symmetry': 'Zygomorphic', 'fruit.gravitropism': 0.1,   // an arching spike, flowers facing out
     'flower.petalCount': 5, 'flower.corollaFusion01': 0, 'flower.petalApexRoundness01': 1, 'inflorescence.spatheWrap01': 0.25, 'flower.petalColor': rgb('#e879f9'),
     'flower.labellumRatio': 0.6, 'flower.labellumColor': rgb('#b0185e'),   // a small cupped lip, darker than the petals
@@ -5438,7 +5521,7 @@ const PRESET_PARAMS = {
     'orders[1].internodeLengthM': 0.25, 'orders[1].budBreakProb01': 0.6, 'orders[1].nodeDeflectionDeg': 12, 'orders[1].lengthRatio': 0.5, 'orders[1].tropism.gravitropism': -0.15, 'orders[1].tropism.bendLimit': 0.18, 'orders[1].leaf.bearsLeaves': 'Yes', 'orders[1].leaf.foliageStart01': 0,
     'orders[2].internodeLengthM': 0.1, 'orders[2].budBreakProb01': 0.55, 'orders[2].lengthRatio': 0.3, 'orders[2].tropism.gravitropism': -0.25, 'orders[2].tropism.selfWeightSag': 0.05, 'orders[2].tropism.bendLimit': 0.15, 'orders[2].leaf.bearsLeaves': 'Yes', 'orders[2].leaf.foliageStart01': 0,
     'orders[3].internodeLengthM': 0.05, 'orders[3].lengthRatio': 0.45, 'orders[3].tropism.gravitropism': -0.3, 'orders[3].tropism.selfWeightSag': 0.05, 'orders[3].tropism.bendLimit': 0.15, 'orders[3].leaf.bearsLeaves': 'Yes', 'orders[3].leaf.foliageStart01': 0,
-    'inflorescence.layout': 'Strobilus', 'inflorescence.maxCount': 200, 'inflorescence.heightBias': 1, 'growth.phenologyStage01': 0.72, 'fruit.aggregation': 'PackedDrupelets',
+    'inflorescence.layout': 'Strobilus', 'inflorescence.maxCount': 200, 'inflorescence.heightBias': 1, 'environment.season01': 0.5, 'growth.bloomTimeYears': 0.2, 'growth.ripeTimeYears': 1.55, 'fruit.aggregation': 'PackedDrupelets',
     'fruit.radiusM': 0.03, 'fruit.elongation': 1.6, 'fruit.distalTaper01': 0.4, 'fruit.gravitropism': 0.7, 'fruit.immatureColor': rgb('#5a6a3a'), 'fruit.matureColor': rgb('#7a5a3a'),
     'view.distanceM': 20, 'view.targetHeightM': 8,
   }),
@@ -5455,7 +5538,7 @@ const PRESET_PARAMS = {
     'orders[2].internodeLengthM': 0.08, 'orders[2].nodeDeflectionDeg': 12, 'orders[2].budBreakProb01': 0.35,
     'orders[3].internodeLengthM': 0.04, 'orders[3].lengthRatio': 0.5, 'orders[3].budBreakProb01': 0.5,
     'orders[4].internodeLengthM': 0.025, 'orders[4].lengthRatio': 0.45,
-    'inflorescence.layout': 'Solitary', 'inflorescence.position': 'Terminal', 'inflorescence.apexFlowerProb01': 0.5, 'inflorescence.maxCount': 300, 'growth.phenologyStage01': 0.85, 'inflorescence.peduncleLengthM': 0.04, 'inflorescence.peduncleGravitropism': 0.9,
+    'inflorescence.layout': 'Solitary', 'inflorescence.position': 'Terminal', 'inflorescence.apexFlowerProb01': 0.5, 'inflorescence.maxCount': 300, 'environment.season01': 0.5, 'growth.bloomTimeYears': 0.13, 'growth.ripeTimeYears': 0.55, 'inflorescence.peduncleLengthM': 0.04, 'inflorescence.peduncleGravitropism': 0.9,
     'fruit.radiusM': 0.037, 'fruit.elongation': 1.0, 'fruit.polarIndent01': 0.12, 'fruit.gravitropism': 0.9, 'fruit.immatureColor': rgb('#8fb33a'), 'fruit.matureColor': rgb('#c8282a'),
     'view.distanceM': 8, 'view.targetHeightM': 2.4,
   }),
@@ -5470,7 +5553,7 @@ const PRESET_PARAMS = {
     'orders[0].leaf.leafDensity': 1.6, 'orders[0].leaf.leavesPerCluster': 1, 'orders[0].shortShoots.share01': 0.5, 'orders[0].shortShoots.leafCount': 4,   // old canes leaf from short shoots
     'orders[1].internodeLengthM': 0.06, 'orders[1].budBreakProb01': 0.7, 'orders[1].lengthRatio': 0.35, 'orders[1].tropism.gravitropism': -0.2,
     'orders[2].internodeLengthM': 0.04, 'orders[2].lengthRatio': 0.5,
-    'inflorescence.layout': 'Solitary', 'inflorescence.position': 'Terminal', 'inflorescence.apexFlowerProb01': 0.8, 'inflorescence.maxCount': 320, 'growth.phenologyStage01': 0.36,
+    'inflorescence.layout': 'Solitary', 'inflorescence.position': 'Terminal', 'inflorescence.apexFlowerProb01': 0.8, 'inflorescence.maxCount': 320, 'environment.season01': 0.3, 'growth.bloomTimeYears': 0.27, 'growth.ripeTimeYears': 0.6,
     'flower.petalCount': 5, 'flower.petalLengthM': 0.03, 'flower.corollaWhorlCount': 1, 'flower.corollaFusion01': 0.05, 'flower.petalColor': rgb('#f6a8c4'), 'flower.centerColor': rgb('#f2d04b'),
     'fruit.radiusM': 0.012, 'fruit.immatureColor': rgb('#4f8a2e'), 'fruit.matureColor': rgb('#d1301f'),
     'view.distanceM': 5, 'view.targetHeightM': 0.9,
@@ -5486,7 +5569,7 @@ const PRESET_PARAMS = {
     'orders[0].leaf.complexity': 'Pinnate', 'orders[0].leaf.pinnaPairCount': 3, 'orders[0].leaf.terminalLeaflet': true, 'orders[0].leaf.sizeM': 0.28, 'orders[0].leaf.laminaAspect': 0.5, 'orders[0].leaf.marginLobeCount': 2, 'orders[0].leaf.marginLobeDepth01': 0.3,
     'orders[0].leaf.petioleLengthRatio': 0.15, 'orders[0].leaf.leafDensity': 1.0, 'orders[0].leaf.leavesPerCluster': 1, 'orders[0].leaf.droopDeg': 30,
     'orders[1].budBreakProb01': 0.3, 'orders[1].lengthRatio': 0.32, 'orders[1].climbing.thigmotropism': 0,
-    'inflorescence.layout': 'Raceme', 'inflorescence.position': 'Axillary', 'inflorescence.maxCount': 8, 'inflorescence.tierCount': 3, 'growth.phenologyStage01': 0.8, 'inflorescence.peduncleLengthM': 0.08, 'inflorescence.peduncleGravitropism': 0.6,
+    'inflorescence.layout': 'Raceme', 'inflorescence.position': 'Axillary', 'inflorescence.maxCount': 8, 'inflorescence.tierCount': 3, 'environment.season01': 0.42, 'growth.bloomTimeYears': 0.27, 'growth.ripeTimeYears': 0.45, 'inflorescence.peduncleLengthM': 0.08, 'inflorescence.peduncleGravitropism': 0.6,
     'flower.petalColor': rgb('#f2d23a'), 'fruit.radiusM': 0.028, 'fruit.elongation': 1.0, 'fruit.peakPos01': 0.5, 'fruit.distalTaper01': 0, 'fruit.polarIndent01': 0.03, 'fruit.gravitropism': 0.9,
     'fruit.immatureColor': rgb('#5f9a3a'), 'fruit.matureColor': rgb('#d8261e'),
     'view.distanceM': 3, 'view.targetHeightM': 0.8,
@@ -5502,7 +5585,7 @@ const PRESET_PARAMS = {
     'orders[0].leaf.complexity': 'Pinnate', 'orders[0].leaf.pinnaPairCount': 1, 'orders[0].leaf.terminalLeaflet': true, 'orders[0].leaf.pinnaLengthRatio': 0.42, 'orders[0].leaf.sizeM': 0.22, 'orders[0].leaf.laminaAspect': 0.7, 'orders[0].leaf.petioleLengthRatio': 0.35,   // trifoliate
     'orders[0].leaf.leafDensity': 1.0, 'orders[0].leaf.leavesPerCluster': 1, 'orders[0].leaf.droopDeg': 20,
     'orders[1].budBreakProb01': 0.15, 'orders[1].lengthRatio': 0.25,
-    'inflorescence.layout': 'Raceme', 'inflorescence.position': 'Axillary', 'inflorescence.maxCount': 10, 'inflorescence.tierCount': 3, 'growth.phenologyStage01': 0.75, 'inflorescence.peduncleLengthM': 0.1, 'inflorescence.peduncleGravitropism': 0.6,
+    'inflorescence.layout': 'Raceme', 'inflorescence.position': 'Axillary', 'inflorescence.maxCount': 10, 'inflorescence.tierCount': 3, 'environment.season01': 0.4, 'growth.bloomTimeYears': 0.35, 'growth.ripeTimeYears': 0.5, 'inflorescence.peduncleLengthM': 0.1, 'inflorescence.peduncleGravitropism': 0.6,
     'flower.petalColor': rgb('#d8322a'), 'fruit.radiusM': 0.009, 'fruit.elongation': 14, 'fruit.curvature01': 0.2, 'fruit.gravitropism': 0.95,
     'fruit.immatureColor': rgb('#5a9a32'), 'fruit.matureColor': rgb('#6a9a3a'),
     'view.distanceM': 3.6, 'view.targetHeightM': 1.2,
@@ -5530,7 +5613,7 @@ const PRESET_PARAMS = {
     'orders[0].tropism.gravitropism': -0.9, 'orders[0].tropism.selfWeightSag': 0.05, 'orders[0].tropism.phototropism': 0.25, 'orders[0].lengthM': 2.2, 'orders[0].radiusScaleM': 0.02, 'orders[0].internodeLengthM': 0.12,
     'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.sizeM': 0.42, 'orders[0].leaf.laminaAspect': 0.95, 'orders[0].leaf.laminaPeakPos01': 0.32, 'orders[0].leaf.laminaBaseRoundness01': 0.8, 'orders[0].leaf.marginSerration01': 0.12,
     'orders[0].leaf.petioleLengthRatio': 0.3, 'orders[0].leaf.leafDensity': 1.0, 'orders[0].leaf.leavesPerCluster': 1, 'orders[0].leaf.droopDeg': 55, 'orders[0].leaf.bladeArch': 0.6,   // big leaves hang from their stalks
-    'inflorescence.layout': 'Capitulum', 'inflorescence.position': 'Terminal', 'inflorescence.apexFlowerProb01': 1, 'inflorescence.apexFlowerTiltDeg': 60, 'growth.phenologyStage01': 0.36, 'inflorescence.peduncleGravitropism': 0.5, 'flower.rayFloretCount': 30,
+    'inflorescence.layout': 'Capitulum', 'inflorescence.position': 'Terminal', 'inflorescence.apexFlowerProb01': 1, 'inflorescence.apexFlowerTiltDeg': 60, 'environment.season01': 0.43, 'growth.bloomTimeYears': 0.42, 'growth.ripeTimeYears': 0.56, 'inflorescence.peduncleGravitropism': 0.5, 'flower.rayFloretCount': 30,
     'inflorescence.peduncleLengthM': 0.3,   // a bare neck curving over to the nodding head
     'flower.capitulumRadiusM': 0.11, 'flower.rayLengthRatio': 1.0, 'orders[0].leaf.sizeAtTipRatio': 0.45,
     'flower.discColor': rgb('#4a2e14'), 'flower.rayColor': rgb('#f5c01f'),
@@ -5541,9 +5624,9 @@ const PRESET_PARAMS = {
     // red flower on a bare stalk
     'seed': 15091, 'habit.meristemLayout': 'BasalRosette', 'habit.basalCrownRadiusM': 0.01, 'orders[0].tropism.gravitropism': -0.8, 'orders[0].tropism.selfWeightSag': 0.1,
     'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.laminaAspect': 0.3, 'orders[0].leaf.laminaPeakPos01': 0.35, 'orders[0].leaf.petioleLengthRatio': 0.0, 'orders[0].leaf.laminaCamber': 0.4, 'orders[0].leaf.bladeArch': 0.3,
-    'orders[0].leaf.leafDensity': 0.25, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.2, 'orders[0].leaf.sizeM': 0.25, 'orders[0].leaf.abaxialColor': rgb('#6f9a7a'),
+    'orders[0].leaf.leafDensity': 0.25, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.1, 'orders[0].leaf.sizeM': 0.25, 'orders[0].leaf.abaxialColor': rgb('#6f9a7a'),
     'orders[0].leaf.springColor': rgb('#6f9a72'), 'orders[0].leaf.summerColor': rgb('#5a8a66'),
-    'inflorescence.layout': 'Solitary', 'growth.phenologyStage01': 0.3, 'inflorescence.peduncleLengthM': 0.35, 'inflorescence.peduncleGravitropism': -0.95,
+    'inflorescence.layout': 'Solitary', 'growth.bloomTimeYears': 0.1, 'growth.ripeTimeYears': 0.27, 'inflorescence.peduncleLengthM': 0.35, 'inflorescence.peduncleGravitropism': -0.95,
     'flower.petalCount': 6, 'flower.corollaWhorlCount': 1, 'flower.corollaFusion01': 0, 'flower.corollaCup01': 1.5,   // 2 x 3 tepals, drawn as one overlapping whorl
     'flower.petalApexRoundness01': 1, 'flower.petalCurl01': 0.5, 'flower.petalLengthM': 0.075, 'flower.petalColor': rgb('#d8202a'), 'flower.centerColor': rgb('#5a8a46'), 'fruit.radiusM': 0.05,
     'fruit.gravitropism': 0,   // the cup held upright on its stalk
@@ -5571,7 +5654,7 @@ const PRESET_PARAMS = {
     // pads sprout at the narrow top joint
     'inflorescence.layout': 'Solitary', 'inflorescence.position': 'Terminal', 'inflorescence.flowersPerApex': 3, 'inflorescence.apexFlowerProb01': 0.6, 'flower.petalCount': 12,
     'flower.corollaWhorlCount': 2, 'flower.corollaFusion01': 0.3, 'flower.petalColor': rgb('#f2cf3a'), 'flower.centerColor': rgb('#c8d24a'), 'fruit.radiusM': 0.03,
-    'inflorescence.peduncleLengthM': 0, 'fruit.gravitropism': 0, 'growth.phenologyStage01': 0.45, 'fruit.elongation': 1.4, 'fruit.immatureColor': rgb('#6a9a3a'), 'fruit.matureColor': rgb('#b0203a'),
+    'inflorescence.peduncleLengthM': 0, 'fruit.gravitropism': 0, 'environment.season01': 0.24, 'growth.bloomTimeYears': 0.22, 'growth.ripeTimeYears': 0.5, 'fruit.elongation': 1.4, 'fruit.immatureColor': rgb('#6a9a3a'), 'fruit.matureColor': rgb('#b0203a'),
     'view.distanceM': 2.2, 'view.targetHeightM': 0.5,
   }),
   echeveria: fromPaths({
@@ -5583,7 +5666,7 @@ const PRESET_PARAMS = {
     'orders[0].leaf.laminaThicknessM': 0.01, 'orders[0].leaf.laminaCamber': 0.3, 'orders[0].leaf.bladeArch': 0.05, 'orders[0].leaf.leafDensity': 2, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.3,   // (thickness in m)
     'orders[0].leaf.sizeM': 0.07, 'rosette.heading01': 0, 'orders[0].leaf.normalUpBias01': 0.4,
     'orders[0].leaf.springColor': rgb('#6f9a92'), 'orders[0].leaf.summerColor': rgb('#628c88'), 'orders[0].leaf.abaxialColor': rgb('#7f9494'),
-    'inflorescence.layout': 'Raceme', 'growth.phenologyStage01': 0, 'inflorescence.peduncleLengthM': 0.2, 'inflorescence.peduncleGravitropism': -0.5, 'flower.petalColor': rgb('#f28a4a'), 'inflorescence.tierCount': 4,
+    'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.35, 'growth.ripeTimeYears': 0.45, 'inflorescence.peduncleLengthM': 0.2, 'inflorescence.peduncleGravitropism': -0.5, 'flower.petalColor': rgb('#f28a4a'), 'inflorescence.tierCount': 4,
     'fruit.radiusM': 0.012,
     'view.distanceM': 0.45, 'view.targetHeightM': 0.05,
   }),
@@ -5634,7 +5717,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
   /** @param {{ hi: number, lo: number }} h */
   const fnvHex = (h) => h.hi.toString(16).padStart(8, '0') + h.lo.toString(16).padStart(8, '0');
 
-  const STREAMS = /** @type {const} */ (['position', 'normal', 'uv', 'color', 'color2', 'color3', 'timeline', 'wind', 'order', 'ao', 'index']);
+  const STREAMS = /** @type {const} */ (['position', 'normal', 'uv', 'color', 'color2', 'color3', 'timeline', 'origin', 'wind', 'order', 'ao', 'index']);
 
   /** A core mesh as a MeshStream; the core's arrays are let go as they're copied
    * (generation memory).
@@ -5656,6 +5739,8 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
     }
     // a per-vertex timeline (meshed leaves: when they fall)
     if (m.tl) { s.timeline = Float32Array.from(m.tl); m.tl = null; }
+    // a growing part's origin (stalks: their site)
+    if (m.org) { s.origin = Float32Array.from(m.org); m.org = null; }
     return s;
   }
   /** @param {MeshStream} s @param {Set<ArrayBuffer>} transfer */
@@ -5679,7 +5764,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
         fnvString(h, 'v' + s.vertexCount);
         for (const k of STREAMS) {
           const a = s[k];
-          if ((k === 'color2' || k === 'color3' || k === 'timeline') && !a) continue;
+          if ((k === 'color2' || k === 'color3' || k === 'timeline' || k === 'origin') && !a) continue;
           fnvString(h, k + ':' + (a ? a.length : -1)); if (a) fnvView(h, a);
         }
       }
@@ -5701,8 +5786,8 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
     // fallen leaves left out)
     const atSeason = (/** @type {CoreMesh} */ m) => (opts.bakeInstances ? core.flattenSeason(m, res.season, res.seasonKeys) : m);
     let woodMesh = res.wood, leavesMesh = opts.bakeInstances ? core.expandLeafInstances(res, res.season) : res.leaves, reproMesh = res.repro;
-    // flowers and fruit baked at the stage the plant was built at
-    if (opts.bakeInstances && res.reproSets && res.reproSets.length) reproMesh = core.concatMesh(reproMesh, core.expandReproInstances(res, res.phenology));
+    // flowers and fruit baked at the plant's season
+    if (opts.bakeInstances && res.reproSets && res.reproSets.length) reproMesh = core.concatMesh(reproMesh, core.expandReproInstances(res, res.season));
     if (opts.bakeInstances && res.clusterSets && res.clusterSets.length) {
       const cl = core.expandClusterInstances(res);
       woodMesh = core.concatMesh(woodMesh, cl.wood); leavesMesh = core.concatMesh(leavesMesh, atSeason(cl.leaves));
@@ -5805,7 +5890,6 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
       meshes: { wood: mesh(woodMesh), leaves: mesh(atSeason(leavesMesh)), reproductive: mesh(atSeason(reproMesh)), support: mesh(res.support) },
       instanceSets,
       lightDir: [res.lightDir[0], res.lightDir[1], res.lightDir[2]],
-      phenology: res.phenology,
       season: res.season,
       seasonKeys: [res.seasonKeys[0], res.seasonKeys[1], res.seasonKeys[2], res.seasonKeys[3]],
       collider: { type: res.collider.type, radius: res.collider.radius, height: res.collider.height },
@@ -6129,17 +6213,20 @@ class VerdantClient {
       layout(location=2) in vec4 aUVOA;    // uv, order, AO
       layout(location=3) in vec3 aCol;
       layout(location=4) in vec3 aWind;
-      layout(location=5) in vec4 aTL;      // per-vertex timeline (leaves: when they fall)
+      layout(location=5) in vec4 aTL;      // per-vertex timeline (leaves: when they fall; stalks)
       layout(location=6) in vec3 aCol2;
       layout(location=15) in vec3 aCol3;
+      layout(location=7) in vec3 aOrigin;  // growth origin (a stalk's site)
+      uniform float uOrigin;
       uniform mat4 uVP;
       uniform float uTime, uWind;
       ${SEASON_GLSL}
       out vec3 vN, vC, vW;
       out float vOrd, vAO;
       void main() {
-        if (uVTime > 0.5 && organSize(aTL, uSeason) <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
-        vec3 p = aPos;
+        float size = uVTime > 0.5 ? organSize(aTL, uSeason) : 1.0;
+        if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
+        vec3 p = uOrigin > 0.5 ? aOrigin + (aPos - aOrigin) * size : aPos;
         float sway = aWind.x * uWind;
         float flut = aWind.y * uWind;
         p.x += sin(uTime * 1.7 + aWind.z + p.y * 0.08) * sway * 0.22 + sin(uTime * 5.2 + aWind.z * 2.0) * flut * 0.03;
@@ -6169,16 +6256,15 @@ class VerdantClient {
       layout(location=14) in vec4 iTime;   // organs and fruit: their timeline
       uniform mat4 uVP;
       uniform float uTime, uWind;
-      uniform float uPheno, uKind;         // the stage drawn; 0 none, 1 flower, 2 fruit, 3 leaf (by season)
+      uniform float uKind;                 // the instances' timelines: 0 none, 1 organ, 2 fruit (by season)
       ${SEASON_GLSL}
       out vec3 vN, vC, vW;
       out float vOrd, vAO;
       void main() {
         // a flower's or fruit's size and ripeness now (InstanceSet.timeline)
         float size = 1.0, ripe = 0.0;
-        if (uKind > 2.5) size = organSize(iTime, uSeason);
-        else if (uKind > 1.5) { size = uPheno >= iTime.w ? 0.0 : ramp(iTime.x, iTime.y, uPheno); ripe = ramp(iTime.x, iTime.z, uPheno); }
-        else if (uKind > 0.5) size = organSize(iTime, uPheno);
+        if (uKind > 1.5) { size = uSeason >= iTime.w ? 0.0 : ramp(iTime.x, iTime.y, uSeason); ripe = ramp(iTime.x, iTime.z, uSeason); }
+        else if (uKind > 0.5) size = organSize(iTime, uSeason);
         if (uVTime > 0.5) size *= organSize(aTL, uSeason) > 0.0 ? 1.0 : 0.0;
         if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
         vec3 q = aPos, n = aNorm;
@@ -6300,13 +6386,14 @@ class VerdantClient {
       }
       addAttr(2, uo, 4);
       if (buf.timeline) addAttr(5, buf.timeline, 4);
+      if (buf.origin) addAttr(7, buf.origin, 3);   // (meshes only: instances use 7 and up)
       if (buf.color2) addAttr(6, buf.color2, 3);
       if (buf.color3) addAttr(15, buf.color3, 3);
       const ibo = gl.createBuffer(); vbos.push(ibo);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, buf.index, gl.STATIC_DRAW);
       gl.bindVertexArray(null);
-      return { vao, vbos, count: buf.index.length, keys: buf.color3 ? 3 : (buf.color2 ? 2 : 1), vtime: buf.timeline ? 1 : 0 };
+      return { vao, vbos, count: buf.index.length, keys: buf.color3 ? 3 : (buf.color2 ? 2 : 1), vtime: buf.timeline ? 1 : 0, origin: buf.origin ? 1 : 0 };
     }
 
     // A set's LOD meshes (needles, leaves), each with its own instance buffer (filled per view)
@@ -6330,7 +6417,7 @@ class VerdantClient {
           gl.enableVertexAttribArray(14);
           gl.vertexAttribPointer(14, 4, gl.FLOAT, false, 0, 0);
           gl.vertexAttribDivisor(14, 1);
-          m.kind = 3;
+          m.kind = 1;
         }
         gl.bindVertexArray(null);
         m.instances = 0;
@@ -6409,7 +6496,7 @@ class VerdantClient {
         gl.enableVertexAttribArray(14);
         gl.vertexAttribPointer(14, 4, gl.FLOAT, false, 0, 0);
         gl.vertexAttribDivisor(14, 1);
-        m.kind = set.timelineKind === 'fruit' ? 2 : (set.timelineKind === 'leaf' ? 3 : 1);
+        m.kind = set.timelineKind === 'fruit' ? 2 : 1;
       }
       gl.bindVertexArray(null);
       m.instances = set.count;
@@ -6779,7 +6866,9 @@ class VerdantClient {
           { type: 'range', k: 'shortShootLeafAngleDeg', lbl: 'Spur Leaf Spread', min: 10, max: 110, step: 1, fmt: v => Math.round(v) + '°' },
           { type: 'range', k: 'leafSizeApical', lbl: 'Leaf Size at Axis Tip (x Base)', min: 0.1, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'abscission', lbl: 'Abscission', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-          { type: 'range', k: 'season', lbl: 'Season', min: 0, max: 1, step: 0.02, regen: false, fmt: v => v.toFixed(2) },   // (live: leaves' colour and fall)
+          { type: 'range', k: 'season', lbl: 'Season (0 Spring .. 1 End of Winter)', min: 0, max: 1, step: 0.01, regen: false, fmt: v => v.toFixed(2) },   // (live: leaves, flowers, fruit)
+          { type: 'range', k: 'leafAutumnTime', lbl: 'Leaves Turn (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+          { type: 'range', k: 'leafFallTime', lbl: 'Leaves Fall (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'normalBias', lbl: 'Canopy Normal Up-Bias', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) }
         ]
       },
@@ -6801,7 +6890,11 @@ class VerdantClient {
           { type: 'range', k: 'spatheWrap', lbl: 'Spathe Bract Wrap', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
           { type: 'colors', lbl: 'Petal & Abaxial Colors', k0: 'petalColor', k1: 'abaxialColor' },
           { type: 'select', k: 'terminalOrgan', lbl: 'Terminal Organ', opts: [['none', 'None'], ['bract_bud', 'Bract Bud'], ['vegetative_crown', 'Vegetative Crown']] },
-          { type: 'range', k: 'phenology', lbl: 'Phenology (Bud→Fruit)', min: 0, max: 1, step: 0.02, regen: () => !state.reproInstances, fmt: v => v.toFixed(2) },
+          // the plant's year (season units; past 1 is next year): flowers and fruit follow
+          // the Season slider by these
+          { type: 'range', k: 'bloomTime', lbl: 'Full Bloom (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+          { type: 'range', k: 'ripeTime', lbl: 'Fruit Ripe (Time of Year; > 1 Next Year)', min: 0, max: 2, step: 0.01, fmt: v => v.toFixed(2) },
+          { type: 'range', k: 'fruitFallTime', lbl: 'Fruit Falls (null = a Quarter Year after Ripe)', min: 0, max: 2.5, step: 0.01, fmt: v => v == null ? 'default' : v.toFixed(2) },
           { type: 'range', k: 'whorlTiers', lbl: 'Whorl / Cluster Tiers', min: 1, max: 8, step: 1, fmt: v => Math.round(v) },
           { type: 'range', k: 'unitsPerTier', lbl: 'Units Per Tier', min: 1, max: 12, step: 1, fmt: v => Math.round(v) },
           { type: 'range', k: 'phenologySpread', lbl: 'Flowering Asynchrony (Phenology Spread)', min: 0, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) },
@@ -6866,7 +6959,7 @@ class VerdantClient {
     const pos = (key, t = 0) => (s) => anyOrder(s, key, x => x > t);
     const isSet = (key, ...v) => (s) => v.includes(s[key]);
     const both = (a, b) => (s) => a(s) && b(s);
-    const flowers = (s) => s.inflorescenceType !== 'none' && s.phenology > 0.08;
+    const flowers = (s) => s.inflorescenceType !== 'none';
     const blades = lcIs('simple', 'pinnate', 'palmate');
     const APPLIES = {};
     const rule = (keys, test, why) => { for (const k of keys.split(' ')) APPLIES[k] = [test, why]; };
@@ -6900,7 +6993,7 @@ class VerdantClient {
     rule('complementSpreadDeg', pos('branchComplement'), 'No branch complement');
     rule('shortShootLeaves shortShootLengthFrac shortShootAngleDeg shortShootLeafAngleDeg', pos('shortShootFraction'), 'No short shoots');
     rule('inflHeightBias inflHeightMin floralSymmetry corollaTubeWidth labellumScale petalCount petalLength corollaWhorls petalApexShape petalCurl corollaFusion spatheWrap'
-      + ' terminalOrgan peduncleGrav whorlTiers unitsPerTier phenologySpread flowersPerApex apexFlowerTiltDeg apexFlowerAngleDeg apexFlowerProb rayCount capitulumRadius rayLengthRatio'
+      + ' terminalOrgan peduncleGrav whorlTiers unitsPerTier phenologySpread bloomTime ripeTime fruitFallTime flowersPerApex apexFlowerTiltDeg apexFlowerAngleDeg apexFlowerProb rayCount capitulumRadius rayLengthRatio'
       + ' subunitCount fruitAggregation fruitScale fruitElongation fruitPeak fruitTaper fruitBluntness fruitPolarIndent fruitRibCount fruitRibDepth fruitFlatness fruitLoment fruitGrav fruitCurve',
       flowers, 'No flowers (Inflorescence None, or Phenology under 0.08)');
     rule('rayCount capitulumRadius rayLengthRatio', both(flowers, isSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
@@ -7194,14 +7287,13 @@ class VerdantClient {
                 if (!m) continue;
                 gl.uniform1f(uKeysLoc, m.keys);
                 gl.uniform1f(uVTimeLoc, m.vtime);
+                gl.uniform1f(gl.getUniformLocation(prog, 'uOrigin'), m.origin);
                 gl.bindVertexArray(m.vao);
                 gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
                 drawnTris += m.count / 3;
               }
             } else {
               const pxPerRad = canvas.height / (2 * Math.tan(deg2rad(46) / 2));
-              // flowers and fruit at the slider's stage: with reproInstances it doesn't rebuild
-              gl.uniform1f(gl.getUniformLocation(prog, 'uPheno'), state.phenology);
               const uKindLoc = gl.getUniformLocation(prog, 'uKind');
               let budget = 40000;
               for (const im of instMeshes) {

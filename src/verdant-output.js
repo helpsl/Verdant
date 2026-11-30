@@ -36,7 +36,7 @@
   /** @param {{ hi: number, lo: number }} h */
   const fnvHex = (h) => h.hi.toString(16).padStart(8, '0') + h.lo.toString(16).padStart(8, '0');
 
-  const STREAMS = /** @type {const} */ (['position', 'normal', 'uv', 'color', 'color2', 'color3', 'timeline', 'wind', 'order', 'ao', 'index']);
+  const STREAMS = /** @type {const} */ (['position', 'normal', 'uv', 'color', 'color2', 'color3', 'timeline', 'origin', 'wind', 'order', 'ao', 'index']);
 
   /** A core mesh as a MeshStream; the core's arrays are let go as they're copied
    * (generation memory).
@@ -58,6 +58,8 @@
     }
     // a per-vertex timeline (meshed leaves: when they fall)
     if (m.tl) { s.timeline = Float32Array.from(m.tl); m.tl = null; }
+    // a growing part's origin (stalks: their site)
+    if (m.org) { s.origin = Float32Array.from(m.org); m.org = null; }
     return s;
   }
   /** @param {MeshStream} s @param {Set<ArrayBuffer>} transfer */
@@ -81,7 +83,7 @@
         fnvString(h, 'v' + s.vertexCount);
         for (const k of STREAMS) {
           const a = s[k];
-          if ((k === 'color2' || k === 'color3' || k === 'timeline') && !a) continue;
+          if ((k === 'color2' || k === 'color3' || k === 'timeline' || k === 'origin') && !a) continue;
           fnvString(h, k + ':' + (a ? a.length : -1)); if (a) fnvView(h, a);
         }
       }
@@ -103,8 +105,8 @@
     // fallen leaves left out)
     const atSeason = (/** @type {CoreMesh} */ m) => (opts.bakeInstances ? core.flattenSeason(m, res.season, res.seasonKeys) : m);
     let woodMesh = res.wood, leavesMesh = opts.bakeInstances ? core.expandLeafInstances(res, res.season) : res.leaves, reproMesh = res.repro;
-    // flowers and fruit baked at the stage the plant was built at
-    if (opts.bakeInstances && res.reproSets && res.reproSets.length) reproMesh = core.concatMesh(reproMesh, core.expandReproInstances(res, res.phenology));
+    // flowers and fruit baked at the plant's season
+    if (opts.bakeInstances && res.reproSets && res.reproSets.length) reproMesh = core.concatMesh(reproMesh, core.expandReproInstances(res, res.season));
     if (opts.bakeInstances && res.clusterSets && res.clusterSets.length) {
       const cl = core.expandClusterInstances(res);
       woodMesh = core.concatMesh(woodMesh, cl.wood); leavesMesh = core.concatMesh(leavesMesh, atSeason(cl.leaves));
@@ -207,7 +209,6 @@
       meshes: { wood: mesh(woodMesh), leaves: mesh(atSeason(leavesMesh)), reproductive: mesh(atSeason(reproMesh)), support: mesh(res.support) },
       instanceSets,
       lightDir: [res.lightDir[0], res.lightDir[1], res.lightDir[2]],
-      phenology: res.phenology,
       season: res.season,
       seasonKeys: [res.seasonKeys[0], res.seasonKeys[1], res.seasonKeys[2], res.seasonKeys[3]],
       collider: { type: res.collider.type, radius: res.collider.radius, height: res.collider.height },

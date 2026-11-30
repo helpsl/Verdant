@@ -39,7 +39,7 @@ for (const set of plant.instanceSets) {
   const t = client.template(set.template);   // a leaf blade, needle shoot, twig cluster, flower or fruit, sent once
   // draw each of t.parts (one material each; a cluster has wood and leaves) at its level,
   // set.count times from set.instances (22 floats each); a flower or fruit set also has
-  // set.timeline (4 floats each): size and ripeness at any phenology, without a rebuild
+  // set.timeline (4 floats each): size and ripeness at any season, without a rebuild
 }
 client.forget(idsNoLongerDrawn);   // a later plant that uses one gets it again
 ```

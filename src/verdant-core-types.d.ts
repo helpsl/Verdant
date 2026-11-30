@@ -12,6 +12,8 @@ export interface CoreMesh {
   colK?: number[][] | null;
   /** Per-vertex timeline (4 per vertex) */
   tl?: number[] | null;
+  /** Per-vertex growth origin (3 per vertex) */
+  org?: number[] | null;
 }
 
 export interface CoreLeafSet {
@@ -48,7 +50,6 @@ export interface CorePlant {
   leafSets: CoreLeafSet[];
   clusterSets?: CoreClusterSet[];
   reproSets?: CoreReproSet[];
-  phenology: number;
   season: number;
   seasonKeys: number[];
   lightDir: number[];
@@ -61,7 +62,7 @@ export interface Core {
   expandLeafInstances(plant: CorePlant, season?: number | null): CoreMesh;
   expandClusterInstances(plant: CorePlant): { wood: CoreMesh; leaves: CoreMesh };
   concatMesh(a: CoreMesh, b: CoreMesh): CoreMesh;
-  expandReproInstances(plant: CorePlant, phenology: number): CoreMesh;
+  expandReproInstances(plant: CorePlant, season: number): CoreMesh;
   flattenSeason(mesh: CoreMesh, season: number, keys: number[]): CoreMesh;
   /** The generator's flat defaults and the presets' flat form (src/verdant-presets.js). */
   DEFAULTS: FlatParams;
