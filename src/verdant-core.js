@@ -494,17 +494,29 @@ function generatePlant(cfgIn, hooks) {
   const ageQ = clamp(Math.round(clamp(cfg.ontogenyAge, 0, 1) / step) * step, step, 1);
   // (the season is only what's drawn: the same pool all year)
   const refCfg = { ...cfg, seed: CLUSTER_REF_SEED, ontogenyAge: ageQ, season: 0, phenology: 0 };
-  const key = JSON.stringify(refCfg);
+  // (keyed by what the build reads: not the camera or debug views)
+  const key = JSON.stringify(refCfg, (k, v) => (VIEW_ONLY.includes(k) ? undefined : v));
   let pool = clusterPools.get(key);
   if (!pool) {
+    // (a host can keep the pool: hooks.onClusterPool hands it out, adoptClusterPool takes
+    // it back, e.g. into a worker that replaced one abandoned mid-build)
+    if (hooks && hooks.onPass) hooks.onPass('cluster pool', 0);
     const ref = growPlant(refCfg, null, { record: true });
     pool = bakeClusterPool(ref, Math.max(1, Math.round(cfg.clusterTemplates)));
-    clusterPools.set(key, pool);
-    while (clusterPools.size > 3) clusterPools.delete(clusterPools.keys().next().value);
+    keepClusterPool(key, pool);
+    if (hooks && hooks.onClusterPool) hooks.onClusterPool(key, pool);
   }
   // a reference tree too small to cut has no clusters to give: the plant stays whole
   return growPlant(cfg, hooks, pool.length ? { pool } : null);
 }
+
+function keepClusterPool(key, pool) {
+  clusterPools.delete(key);
+  clusterPools.set(key, pool);
+  while (clusterPools.size > 3) clusterPools.delete(clusterPools.keys().next().value);
+}
+// A pool handed out by onClusterPool (a structured clone: plain objects) taken back
+function adoptClusterPool(key, pool) { if (!clusterPools.has(key)) keepClusterPool(key, pool.map(cloneClusterTemplate)); }
 
 // clusterCtx: null (no clusters); { record: true } (the reference tree: each cluster's
 // wood, leaves and leaf instances recorded); { pool } (clusters replaced by the pool's)
@@ -4633,4 +4645,4 @@ const BUILD_VERSION = 3;   // 2: least-squares fruit bend, cycles both ways, com
 // 3: flowering time, leaf-out, last year's parts on last year's growth, resting stalks
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
-globalThis.VerdantCore = { generatePlant, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
+globalThis.VerdantCore = { generatePlant, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };

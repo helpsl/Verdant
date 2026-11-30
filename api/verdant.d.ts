@@ -13,8 +13,10 @@
  * 3: instanced shapes are Templates, sent once and referred to by id. 4: flowers and
  * fruit as instances with timelines. 5: the plant's year (season units throughout:
  * the growth dates replace growth.phenologyStage01; leaves come out and fall on their
- * timelines), MeshStream.origin, PlantOutput.key. */
-export type ApiVersion = 5;
+ * timelines), MeshStream.origin, PlantOutput.key. 6: fruit mass (Template.collider.massKg),
+ * PlantOutput.materials, cluster pools kept across workers (clusterPool, clusterPools),
+ * and the fruit-weight bend (to come in this version). */
+export type ApiVersion = 6;
 
 // ---------------------------------------------------------------------------
 // Parameters
@@ -265,7 +267,10 @@ export type ToWorker =
    * interrupted (neither engine yields mid-build): to abandon one, terminate the worker. */
   | { type: 'cancel'; id: number }
   /** The receiver dropped these templates: send them again if a later plant uses them. */
-  | { type: 'forget'; ids: TemplateId[] };
+  | { type: 'forget'; ids: TemplateId[] }
+  /** Twig-cluster pools a worker sent (`clusterPool`), handed to a worker that replaces it
+   * (one terminated mid-build), so it doesn't grow their reference trees again. */
+  | { type: 'clusterPools'; pools: { key: string; pool: unknown }[] };
 
 export interface Described {
   apiVersion: ApiVersion;
@@ -287,4 +292,9 @@ export type FromWorker =
    * worker sends them all again); typed arrays are transferred, not copied. */
   | { type: 'result'; id: number; plant: PlantOutput; templates: Template[] }
   | { type: 'cancelled'; id: number }
-  | { type: 'error'; id: number; message: string };
+  | { type: 'error'; id: number; message: string }
+  /** A twig-cluster pool the worker just built (habit.clusterMaxSizeRatio), opaque: sent
+   * mid-build, before the plant's result. Keep the last few and give them to a worker
+   * that replaces this one (`clusterPools`). (A pool serves every seed and season of the
+   * same other settings: Age moved within a step, a forest's seeds.) */
+  | { type: 'clusterPool'; key: string; pool: unknown };

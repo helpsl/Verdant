@@ -56,6 +56,9 @@ class VerdantClient {
     // forgotten while a build ran: that build's result may still use them (the worker
     // reads the forget after it), so they go when it has settled
     /** @type {TemplateId[]} */ this.forgetLater = [];
+    // twig-cluster pools the worker built (the last three): a replacement worker gets
+    // them, so abandoning a build doesn't cost the next one its pool
+    /** @type {Map<string, unknown>} */ this.clusterPools = new Map();
     /** @type {Worker} */ this.worker = this.spawn();
   }
 
@@ -133,6 +136,7 @@ class VerdantClient {
   restart() {
     this.worker.terminate();
     this.worker = this.spawn();
+    if (this.clusterPools.size) this.post({ type: 'clusterPools', pools: [...this.clusterPools].map(([key, pool]) => ({ key, pool })) });
     // the new worker has sent nothing: it sends every template again
     this.settleForgets();
   }
@@ -183,6 +187,12 @@ class VerdantClient {
       const d = this.describes.get(m.id); if (!d) return;
       this.describes.delete(m.id);
       d.resolve({ apiVersion: m.apiVersion, engine: m.engine, defaults: m.defaults, presets: m.presets });
+      return;
+    }
+    if (m.type === 'clusterPool') {
+      this.clusterPools.delete(m.key);
+      this.clusterPools.set(m.key, m.pool);
+      while (this.clusterPools.size > 3) this.clusterPools.delete(/** @type {string} */ (this.clusterPools.keys().next().value));
       return;
     }
     // kept from every result, even one no longer wanted: the worker counts them as sent

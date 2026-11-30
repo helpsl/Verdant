@@ -37,8 +37,11 @@
       // the request onto the defaults (field by field), then the generator's flat form;
       // an unknown field or a value of the wrong kind is answered `error`
       const params = { ...core.DEFAULTS, ...core.paramsToFlat(core.mergeParams(core.DEFAULT_PARAMS, req.params)) };
-      const hooks = opts.progress === false ? undefined
-        : { onPass: (/** @type {string} */ pass, /** @type {number} */ fraction) => send({ type: 'progress', id, pass, fraction }) };
+      const hooks = {
+        onPass: (/** @type {string} */ pass, /** @type {number} */ fraction) => { if (opts.progress !== false) send({ type: 'progress', id, pass, fraction }); },
+        // a new cluster pool, kept by the client for a worker that replaces this one
+        onClusterPool: (/** @type {string} */ key, /** @type {unknown} */ pool) => send({ type: 'clusterPool', key, pool })
+      };
       const res = core.generatePlant(params, hooks);
       const { plant, templates, transfer } = output.packPlant(core, res, opts, sent, params);
       send({ type: 'result', id, plant, templates }, transfer);
@@ -60,7 +63,7 @@
   scope.onmessage = (/** @type {MessageEvent<ToWorker>} */ e) => {
     const m = e.data;
     if (m.type === 'describe') {
-      send({ type: 'described', id: m.id, apiVersion: 5, engine: ENGINE,
+      send({ type: 'described', id: m.id, apiVersion: 6, engine: ENGINE,
         defaults: JSON.parse(JSON.stringify(core.DEFAULT_PARAMS)), presets: JSON.parse(JSON.stringify(core.PRESET_PARAMS)) });
     } else if (m.type === 'generate') {
       if (waiting) send({ type: 'cancelled', id: waiting.id });
@@ -70,7 +73,9 @@
       if (waiting && waiting.id === m.id) { send({ type: 'cancelled', id: m.id }); waiting = null; }
     } else if (m.type === 'forget') {
       for (const tid of m.ids) sent.delete(tid);
+    } else if (m.type === 'clusterPools') {
+      for (const p of m.pools) core.adoptClusterPool(p.key, p.pool);
     }
   };
-  send({ type: 'ready', apiVersion: 5, engine: ENGINE });
+  send({ type: 'ready', apiVersion: 6, engine: ENGINE });
 })();

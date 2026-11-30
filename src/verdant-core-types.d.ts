@@ -59,7 +59,9 @@ export interface CorePlant {
 }
 
 export interface Core {
-  generatePlant(params: FlatParams, hooks?: { onPass?: (pass: string, fraction: number) => void }): CorePlant;
+  generatePlant(params: FlatParams, hooks?: { onPass?: (pass: string, fraction: number) => void; onClusterPool?: (key: string, pool: unknown) => void }): CorePlant;
+  /** Takes back a twig-cluster pool that onClusterPool handed out. */
+  adoptClusterPool(key: string, pool: unknown): void;
   expandLeafInstances(plant: CorePlant, season?: number | null): CoreMesh;
   expandClusterInstances(plant: CorePlant): { wood: CoreMesh; leaves: CoreMesh };
   concatMesh(a: CoreMesh, b: CoreMesh): CoreMesh;

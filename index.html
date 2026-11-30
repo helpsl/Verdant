@@ -640,17 +640,29 @@ function generatePlant(cfgIn, hooks) {
   const ageQ = clamp(Math.round(clamp(cfg.ontogenyAge, 0, 1) / step) * step, step, 1);
   // (the season is only what's drawn: the same pool all year)
   const refCfg = { ...cfg, seed: CLUSTER_REF_SEED, ontogenyAge: ageQ, season: 0, phenology: 0 };
-  const key = JSON.stringify(refCfg);
+  // (keyed by what the build reads: not the camera or debug views)
+  const key = JSON.stringify(refCfg, (k, v) => (VIEW_ONLY.includes(k) ? undefined : v));
   let pool = clusterPools.get(key);
   if (!pool) {
+    // (a host can keep the pool: hooks.onClusterPool hands it out, adoptClusterPool takes
+    // it back, e.g. into a worker that replaced one abandoned mid-build)
+    if (hooks && hooks.onPass) hooks.onPass('cluster pool', 0);
     const ref = growPlant(refCfg, null, { record: true });
     pool = bakeClusterPool(ref, Math.max(1, Math.round(cfg.clusterTemplates)));
-    clusterPools.set(key, pool);
-    while (clusterPools.size > 3) clusterPools.delete(clusterPools.keys().next().value);
+    keepClusterPool(key, pool);
+    if (hooks && hooks.onClusterPool) hooks.onClusterPool(key, pool);
   }
   // a reference tree too small to cut has no clusters to give: the plant stays whole
   return growPlant(cfg, hooks, pool.length ? { pool } : null);
 }
+
+function keepClusterPool(key, pool) {
+  clusterPools.delete(key);
+  clusterPools.set(key, pool);
+  while (clusterPools.size > 3) clusterPools.delete(clusterPools.keys().next().value);
+}
+// A pool handed out by onClusterPool (a structured clone: plain objects) taken back
+function adoptClusterPool(key, pool) { if (!clusterPools.has(key)) keepClusterPool(key, pool.map(cloneClusterTemplate)); }
 
 // clusterCtx: null (no clusters); { record: true } (the reference tree: each cluster's
 // wood, leaves and leaf instances recorded); { pool } (clusters replaced by the pool's)
@@ -4779,7 +4791,7 @@ const BUILD_VERSION = 3;   // 2: least-squares fruit bend, cycles both ways, com
 // 3: flowering time, leaf-out, last year's parts on last year's growth, resting stalks
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
-globalThis.VerdantCore = { generatePlant, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
+globalThis.VerdantCore = { generatePlant, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
 </script>
   <script id="verdant-params">
 /* @inline src/verdant-params.js */
@@ -6236,8 +6248,11 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
       // the request onto the defaults (field by field), then the generator's flat form;
       // an unknown field or a value of the wrong kind is answered `error`
       const params = { ...core.DEFAULTS, ...core.paramsToFlat(core.mergeParams(core.DEFAULT_PARAMS, req.params)) };
-      const hooks = opts.progress === false ? undefined
-        : { onPass: (/** @type {string} */ pass, /** @type {number} */ fraction) => send({ type: 'progress', id, pass, fraction }) };
+      const hooks = {
+        onPass: (/** @type {string} */ pass, /** @type {number} */ fraction) => { if (opts.progress !== false) send({ type: 'progress', id, pass, fraction }); },
+        // a new cluster pool, kept by the client for a worker that replaces this one
+        onClusterPool: (/** @type {string} */ key, /** @type {unknown} */ pool) => send({ type: 'clusterPool', key, pool })
+      };
       const res = core.generatePlant(params, hooks);
       const { plant, templates, transfer } = output.packPlant(core, res, opts, sent, params);
       send({ type: 'result', id, plant, templates }, transfer);
@@ -6259,7 +6274,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
   scope.onmessage = (/** @type {MessageEvent<ToWorker>} */ e) => {
     const m = e.data;
     if (m.type === 'describe') {
-      send({ type: 'described', id: m.id, apiVersion: 5, engine: ENGINE,
+      send({ type: 'described', id: m.id, apiVersion: 6, engine: ENGINE,
         defaults: JSON.parse(JSON.stringify(core.DEFAULT_PARAMS)), presets: JSON.parse(JSON.stringify(core.PRESET_PARAMS)) });
     } else if (m.type === 'generate') {
       if (waiting) send({ type: 'cancelled', id: waiting.id });
@@ -6269,9 +6284,11 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
       if (waiting && waiting.id === m.id) { send({ type: 'cancelled', id: m.id }); waiting = null; }
     } else if (m.type === 'forget') {
       for (const tid of m.ids) sent.delete(tid);
+    } else if (m.type === 'clusterPools') {
+      for (const p of m.pools) core.adoptClusterPool(p.key, p.pool);
     }
   };
-  send({ type: 'ready', apiVersion: 5, engine: ENGINE });
+  send({ type: 'ready', apiVersion: 6, engine: ENGINE });
 })();
 </script>
   <script id="verdant-client">
@@ -6334,6 +6351,9 @@ class VerdantClient {
     // forgotten while a build ran: that build's result may still use them (the worker
     // reads the forget after it), so they go when it has settled
     /** @type {TemplateId[]} */ this.forgetLater = [];
+    // twig-cluster pools the worker built (the last three): a replacement worker gets
+    // them, so abandoning a build doesn't cost the next one its pool
+    /** @type {Map<string, unknown>} */ this.clusterPools = new Map();
     /** @type {Worker} */ this.worker = this.spawn();
   }
 
@@ -6411,6 +6431,7 @@ class VerdantClient {
   restart() {
     this.worker.terminate();
     this.worker = this.spawn();
+    if (this.clusterPools.size) this.post({ type: 'clusterPools', pools: [...this.clusterPools].map(([key, pool]) => ({ key, pool })) });
     // the new worker has sent nothing: it sends every template again
     this.settleForgets();
   }
@@ -6461,6 +6482,12 @@ class VerdantClient {
       const d = this.describes.get(m.id); if (!d) return;
       this.describes.delete(m.id);
       d.resolve({ apiVersion: m.apiVersion, engine: m.engine, defaults: m.defaults, presets: m.presets });
+      return;
+    }
+    if (m.type === 'clusterPool') {
+      this.clusterPools.delete(m.key);
+      this.clusterPools.set(m.key, m.pool);
+      while (this.clusterPools.size > 3) this.clusterPools.delete(/** @type {string} */ (this.clusterPools.keys().next().value));
       return;
     }
     // kept from every result, even one no longer wanted: the worker counts them as sent
