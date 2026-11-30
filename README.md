@@ -7,6 +7,29 @@ touch), shading and shedding, the pipe model for wood, growth through age, and w
 
 Open `index.html` in a browser, or see the hosted page (GitHub Pages).
 
+## Using the generator elsewhere
+
+The generator runs in a Web Worker behind a small message API:
+
+- `api/verdant.d.ts`: the messages and the plant they carry (meshes as typed arrays, instanced
+  leaves, a collider), for TypeScript users and as the contract for every engine behind the
+  worker (this JavaScript one now, the C++ library built to WebAssembly later).
+- `src/verdant-core.js`: the generator (no DOM, no dependencies).
+- `src/verdant-worker.js`: the worker; put it next to `verdant-core.js` and
+  `new Worker('verdant-worker.js')`.
+- `src/verdant-client.js`: `VerdantClient`, promises per request; keeps only the newest
+  request and abandons a replaced build after 300 ms (so dragging a control stays responsive).
+
+```js
+const client = new VerdantClient(() => new Worker('src/verdant-worker.js'));
+const { presets } = await client.describe();
+const plant = await client.generate({ params: presets.oak });
+// plant.meshes.wood.position (Float32Array), .index (Uint32Array), plant.instanceSets, ...
+```
+
+`index.html` stays one standalone file: `node tools/build_page.js` copies `src/` into it
+(edit `src/`, never the copies in the page), and `--check` fails if they differ.
+
 This is the reference prototype for a C++ library; the page here is a snapshot of it.
 
 MIT licence: see `LICENSE`.

@@ -5,7 +5,7 @@ headless, to review presets by numbers and pictures and to check that a change l
 presets as they were. Heavy: run them as `ulimit -v 24000000; timeout ... node --max-old-space-size=14000 ...`,
 one preset per process where they loop.
 
-Inputs: **html** is the prototype page itself; **gen.js** is its generator, made with
+Inputs: **html** is the prototype page itself; **gen.js** is its generator (`../src/verdant-core.js`, as the page holds it), made with
 `node extract.js page.html gen.js`, and **gen_br.js** the same with `--branches` (exposes the
 skeleton).
 
@@ -19,7 +19,9 @@ skeleton).
 | `node ground.js page.html` | html | the lowest point of each mesh (nothing below the ground but a tilted mount) |
 | `node thin.js page.html a,b,c` | html | no stem segment gets thinner as the plant ages |
 | `node applies_check.js page.html preset` | html | every control greyed out as not applying leaves the plant byte-identical when changed |
-| `node pagerun.js page.html oak spruce:3` | html | the page's renderer runs (stand-in WebGL): no page errors; triangles drawn per view |
+| `node pagerun.js page.html oak spruce:3` | html | the page runs with its generator worker (a real thread) and renderer (stand-in WebGL): no page errors; triangles drawn per view; `DRAG=key` drags a control 40 steps and checks the plant shown is the last value's |
+| `node build_page.js --check` | | `index.html` holds the current `../src/` files (without `--check`: copies them in) |
+| `bash typecheck.sh` | | the worker and client against `../api/verdant.d.ts` (`npm install` here first: TypeScript, a dev tool only) |
 
 ## Pictures
 

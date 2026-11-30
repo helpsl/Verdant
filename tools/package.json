@@ -1,0 +1,14 @@
+{
+  "name": "verdant-prototype-tools",
+  "private": true,
+  "description": "Development tools for the Verdant prototype (type checking); the page loads none of this.",
+  "license": "MIT",
+  "type": "commonjs",
+  "scripts": {
+    "typecheck": "bash typecheck.sh",
+    "check-page": "node build_page.js --check"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

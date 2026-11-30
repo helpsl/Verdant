@@ -2,7 +2,8 @@
 // against a stand-in WebGL2 and DOM (no browser needed): page errors, triangles drawn per
 // frame and instances per template size. TIMEMOVE=1 [STEP=rad] times frames while orbiting.
 const fs=require('fs');const html=fs.readFileSync(process.argv[2],'utf8');
-const js=html.split('<script>')[1].split('</script>')[0];
+// every script the page runs (not type="text/plain" blocks: the worker's source), in order
+const js=[...html.matchAll(/<script(?![^>]*text\/plain)[^>]*>([\s\S]*?)<\/script>/g)].map(m=>m[1]).join('\n;\n');
 const els={};const calls={draw:0,inst:0};let lastInst=[];
 const any=()=>new Proxy(function(){},{get:(t,k)=>k===Symbol.toPrimitive?()=>0:k==='then'?undefined:(k in t?t[k]:(t[k]=any())),apply:()=>any(),construct:()=>any(),set:(t,k,v)=>{t[k]=v;return true;}});
 const gl=new Proxy({},{get:(t,k)=>{
@@ -17,18 +18,49 @@ const el=(id)=>els[id]||(els[id]=new Proxy({id,textContent:'',value:'',style:{},
 const document={getElementById:el,querySelector:el,querySelectorAll:()=>[],createElement:(n)=>el('new'+Math.random()),addEventListener:()=>{},body:el('body'),documentElement:el('html')};
 let raf=[];const window={addEventListener:()=>{},devicePixelRatio:1,innerWidth:1600,innerHeight:900,location:{hash:''},localStorage:{getItem:()=>null,setItem:()=>{}}};
 const errs=[];const consoleX={...console,error:(...a)=>errs.push(a.join(' '))};
+// the page's script blocks by id (the worker is made from their text)
+for(const m of html.matchAll(/<script id="([\w-]+)"[^>]*>([\s\S]*?)<\/script>/g))el(m[1]).textContent=m[2];
+// Worker, Blob and URL stand-ins: the worker is a real thread (worker_threads), so it
+// runs beside the page and terminate() stops a build, as in a browser
+const {Worker:NodeWorker}=require('worker_threads');const blobs=new Map();let workers=0;
+class BlobX{constructor(parts){this.text=parts.join('');}}
+const URLX={createObjectURL:(b)=>{const u='blob:'+blobs.size;blobs.set(u,b.text);return u;},revokeObjectURL:()=>{}};
+const PRELUDE="const {parentPort}=require('worker_threads');globalThis.self=globalThis;"+
+ "self.postMessage=(m,t)=>parentPort.postMessage(m,t);self.importScripts=()=>{throw new Error('importScripts in the page worker');};"+
+ "parentPort.on('message',(d)=>{if(self.onmessage)self.onmessage({data:d});});\n";
+class WorkerX{constructor(url){workers++;this.w=new NodeWorker(PRELUDE+blobs.get(url),{eval:true,resourceLimits:{maxOldGenerationSizeMb:8000}});
+  this.w.on('message',(d)=>{if(this.onmessage)this.onmessage({data:d});});
+  this.w.on('error',(e)=>{if(this.onerror)this.onerror({message:e.message,preventDefault(){}});});}
+ postMessage(m){this.w.postMessage(m);}
+ terminate(){this.w.terminate();}}
 try{
- new Function('document','window','requestAnimationFrame','console','localStorage','performance','alert','setTimeout','ResizeObserver','__expose',
-  js+';initApp();__expose({state, cam, regenerate, syncUI: typeof syncUI==="function"?syncUI:null, PRESETS, DEFAULTS});')(document,window,(f)=>raf.push(f),consoleX,window.localStorage,{now:()=>0},(m)=>errs.push('alert '+m),()=>0,function(){return{observe(){}}},(o)=>{global.P=o;});
+ new Function('document','window','requestAnimationFrame','console','localStorage','performance','alert','setTimeout','ResizeObserver','Worker','Blob','URL','__expose',
+  js+';initApp();__expose({state, cam, regenerate, syncUI: typeof syncUI==="function"?syncUI:null, PRESETS, DEFAULTS, client: () => typeof verdant==="undefined"?null:verdant, direct: generatePlant});')(document,window,(f)=>raf.push(f),consoleX,window.localStorage,{now:()=>0},(m)=>errs.push('alert '+m),setTimeout,function(){return{observe(){}}},WorkerX,BlobX,URLX,(o)=>{global.P=o;});
 }catch(e){console.log('THROWS at load',e.stack.split('\n').slice(0,3).join(' | '));}
-for(const k in els){const t=String(els[k].textContent||"")+String(els[k].innerHTML||"");if(/rror/.test(t))console.log("PAGE ERROR",k,t.slice(0,300));}
-const run=(preset,dist)=>{
+const scriptIds=new Set([...html.matchAll(/<script id="([\w-]+)"/g)].map(m=>m[1]));
+for(const k in els){if(scriptIds.has(k))continue;const t=String(els[k].textContent||"")+String(els[k].innerHTML||"");if(/rror/.test(t))console.log("PAGE ERROR",k,t.slice(0,300));}
+// until the generator worker is idle (a build's result applied)
+const settle=async()=>{await new Promise(r=>setImmediate(r));const c=P.client&&P.client();while(c&&c.busy)await new Promise(r=>setTimeout(r,5));await new Promise(r=>setImmediate(r));};
+const run=async(preset,dist)=>{
  if(P.PRESETS&&preset){Object.assign(P.state,P.DEFAULTS,P.PRESETS[preset]);P.regenerate();}
+ await settle();
  if(dist)P.cam.dist=+dist;
  for(let f=0;f<3;f++){lastInst=[];const q=raf;raf=[];for(const cb of q)cb(16*(f+1));}
  const lv={};for(const[t,n]of lastInst){lv[t]=(lv[t]||0)+n;}
  console.log(preset,'dist',P.cam.dist,'drawn',els['st-drawn']&&els['st-drawn'].textContent,'| tris/instance: instances',JSON.stringify(lv),errs.length?'ERRORS '+errs.join(';'):'');
 };
-for(const a of process.argv.slice(3)){const [p,d]=a.split(':');run(p,d);}
+(async()=>{
+await settle();
+for(const a of process.argv.slice(3)){const [p,d]=a.split(':');await run(p,d);}
+const c=P.client&&P.client();console.log('generator:',c?'worker ('+workers+' started)':'on the page');
+// DRAG=key: a drag (40 steps of that control, 16 ms apart), then: is the plant shown the
+// last value's? (its counts against a build on this thread)
+if(process.env.DRAG){const k=process.env.DRAG,v0=P.state[k],w0=workers;
+ for(let i=0;i<40;i++){P.state[k]=v0*(1+0.01*i);P.regenerate();await new Promise(r=>setTimeout(r,16));}
+ await settle();
+ const want=P.direct(JSON.parse(JSON.stringify(P.state)));const got=[els['st-br'].textContent,els['st-lf'].textContent].join('/');
+ console.log('drag',k,'shown',got,'last value',want.stats.branches+'/'+want.stats.leaves,String(got)===want.stats.branches+'/'+want.stats.leaves?'OK':'WRONG','workers restarted',workers-w0);}
 if(process.env.TIMEMOVE){const t0=Date.now();const F=20;for(let f=0;f<F;f++){P.cam.yaw+=+(process.env.STEP||0.1);const q=raf;raf=[];for(const cb of q)cb(1000+16*f);}console.log('orbiting: ms per frame (CPU, incl. stub GL)',((Date.now()-t0)/F).toFixed(1));
  const t1=Date.now();for(let f=0;f<F;f++){const q=raf;raf=[];for(const cb of q)cb(5000+16*f);}console.log('still: ms per frame',((Date.now()-t1)/F).toFixed(1));}
+process.exit(0);   // the worker threads would keep node running
+})();
