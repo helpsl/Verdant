@@ -136,6 +136,10 @@ export interface VerdantHabit {
   prostrate01: number;
   /** Subterranean Organ. None, Taproot. Default "None". (Prototype: subterranean.) */
   subterraneanOrgan: VerdantSubterraneanOrgan;
+  /** Shared Templates Across Seeds: instanced shapes (needle shoots) made from the
+   * settings alone, not the seed, so every seed (variant) of these parameters uses the
+   * same templates; a forest sends them once. Default false. (Prototype: shareTemplates.) */
+  shareTemplatesAcrossSeeds: boolean;
 }
 
 /** Wood: the pipe model, thickening, stiffness, bark. */

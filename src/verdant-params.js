@@ -56,6 +56,7 @@ const PARAM_TABLE = [
   ['basalSpread', 'habit.basalSpreadAngleDeg', 'n'],
   ['prostrate', 'habit.prostrate01', 'n'],
   ['subterranean', 'habit.subterraneanOrgan', 'e:VerdantSubterraneanOrgan'],
+  ['shareTemplates', 'habit.shareTemplatesAcrossSeeds', 'b'],
   ['pipeModel', 'wood.pipeModel', 'e:VerdantPipeModel'],
   ['pipeExp', 'wood.pipeModelExponent', 'n'],
   ['woodAreaPerLeafArea', 'wood.woodAreaPerLeafArea', 'n'],

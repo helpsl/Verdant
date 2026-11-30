@@ -492,6 +492,9 @@ const DEFAULTS = {
   // Per-order structure: perOrder[k] overrides any key for order k and up.
   // null = automatic (the order-dependent rule; see AUTO in generatePlant).
   perOrder: [], maxBranches: 240,
+  // Shared templates: instanced shapes (needle shoots) made from the settings alone, not
+  // the seed, so every seed of a preset uses the same ones (forests; PLAN §5.6)
+  shareTemplates: false,
   whorlCount: 4, pairTwist: 90, rankJitter: 0.2 * 180 / Math.PI, azimuthJitter: 0.15 * 180 / Math.PI,
   insertionJitter: 10, lateralLengthMin: 0.75, lateralLengthMax: 1.15, forkLengthMin: 0.58, forkLengthMax: 0.78, forkCount: null, forkContinuesAxis: false,
   segsPerM: null, flexCompliance: null, nutationDegPerM: -1, nodeDeflectionDeg: 0, bendLimit: null, windFlagWeight: null,
@@ -2885,6 +2888,9 @@ function generatePlant(cfg, hooks) {
       const sites = Math.max(1, Math.round(c.needlesPerM * segLen / Math.max(1, Math.round(c.fascicleSize))));
       const fas = Math.max(1, Math.round(c.fascicleSize));
       const ang = deg2rad(c.needleAngleDeg);
+      // shareTemplates: the jitter from the template itself (its radius class), not the
+      // plant's seed, so every seed of these settings makes the same shoots
+      const rng = cfg.shareTemplates ? new PRNG((0x2545F491 ^ Math.imul(rb + 64, 0x9E3779B1)) >>> 0) : needleRNG;
       const col0 = V3.scale(baseLeafCol, 0.78), col1 = V3.scale(baseLeafCol, 1.08);
       const needles = [];
       for (let k = 0; k < sites; k++) {
@@ -2893,9 +2899,9 @@ function generatePlant(cfg, hooks) {
           const a2 = az + (fas > 1 ? (f / fas) * Math.PI * 2 : 0);
           const rad = [Math.cos(a2), Math.sin(a2), 0];
           // fascicle needles splay a little round the fascicle's own axis
-          const tilt = ang + (fas > 1 ? 0.12 * Math.sin(f * 2.1) : 0) + needleRNG.signed() * 0.12;
+          const tilt = ang + (fas > 1 ? 0.12 * Math.sin(f * 2.1) : 0) + rng.signed() * 0.12;
           const d = V3.norm(V3.add(V3.scale([0, 0, 1], Math.cos(tilt)), V3.scale(rad, Math.sin(tilt))));
-          const len = nLen * (1 + needleRNG.signed() * 0.12);
+          const len = nLen * (1 + rng.signed() * 0.12);
           const b = V3.addS([0, 0, z], rad, r0 * 0.9), tip = V3.addS(b, d, len);
           needles.push({ b, tip, e1: V3.norm(V3.cross(d, rad)), e2: V3.norm(V3.cross(d, V3.norm(V3.cross(d, rad)))) });
         }
@@ -4096,6 +4102,7 @@ const PARAM_TABLE = [
   ['basalSpread', 'habit.basalSpreadAngleDeg', 'n'],
   ['prostrate', 'habit.prostrate01', 'n'],
   ['subterranean', 'habit.subterraneanOrgan', 'e:VerdantSubterraneanOrgan'],
+  ['shareTemplates', 'habit.shareTemplatesAcrossSeeds', 'b'],
   ['pipeModel', 'wood.pipeModel', 'e:VerdantPipeModel'],
   ['pipeExp', 'wood.pipeModelExponent', 'n'],
   ['woodAreaPerLeafArea', 'wood.woodAreaPerLeafArea', 'n'],
@@ -5990,6 +5997,7 @@ class VerdantClient {
           { type: 'range', k: 'internodeLength', lbl: 'Internode Length (0 = auto)', min: 0, max: 0.6, step: 0.005, fmt: v => (v > 0 ? v.toFixed(3) + ' m' : 'auto') },
           { type: 'range', k: 'minNodesPerAxis', lbl: 'Min Nodes per Axis (auto)', min: 2, max: 12, step: 1, fmt: v => Math.round(v) },
           { type: 'range', k: 'maxBranches', lbl: 'Max Axes (Safety Cap)', min: 20, max: 1200, step: 10, fmt: v => Math.round(v) },
+          { type: 'check', k: 'shareTemplates', lbl: 'Shared Templates Across Seeds (Forests)' },
           { type: 'range', k: 'shadeTol', lbl: 'Shade Tolerance', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'lightExtinction', lbl: 'Light Extinction by Foliage (k)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'skyLightFraction', lbl: 'Sky Light Share (vs Sun Only)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },

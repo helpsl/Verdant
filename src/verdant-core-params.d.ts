@@ -267,6 +267,8 @@ export interface FlatParams {
   perOrder: (OrderOverride | null)[];
   /** Max Axes (Safety Cap). Range 20 .. 1200. Default 240. */
   maxBranches: number;
+  /** Shared Templates Across Seeds: instanced shapes from the settings, not the seed. Default false. */
+  shareTemplates: boolean;
   /** Whorl Count (Whorled). Range 2 .. 8. Default 4. */
   whorlCount: number;
   /** Pair Twist (Decussate). Range 0 .. 180. Default 90. */
