@@ -21,9 +21,17 @@ export interface CoreLeafSet {
   n: number;
 }
 
+/** A twig cluster template (unit size, its own frame) and its instances in a plant. */
+export interface CoreClusterSet {
+  tmpl: { wood: CoreMesh; levels: CoreMesh[]; lodKind: 'rows' | 'needles'; lodRows: number[]; lodSize: number; bound: number };
+  inst: number[];
+  n: number;
+}
+
 export interface CorePlant {
   wood: CoreMesh; leaves: CoreMesh; repro: CoreMesh; support: CoreMesh;
   leafSets: CoreLeafSet[];
+  clusterSets?: CoreClusterSet[];
   lightDir: number[];
   collider: { type: 'capsule' | 'cylinder'; radius: number; height: number };
   stats: { tris: number; branches: number; leaves: number; ms: number };
@@ -32,6 +40,8 @@ export interface CorePlant {
 export interface Core {
   generatePlant(params: FlatParams, hooks?: { onPass?: (pass: string, fraction: number) => void }): CorePlant;
   expandLeafInstances(plant: CorePlant): CoreMesh;
+  expandClusterInstances(plant: CorePlant): { wood: CoreMesh; leaves: CoreMesh };
+  concatMesh(a: CoreMesh, b: CoreMesh): CoreMesh;
   /** The generator's flat defaults and the presets' flat form (src/verdant-presets.js). */
   DEFAULTS: FlatParams;
   PRESETS: { [name: string]: FlatPreset };

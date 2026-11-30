@@ -269,6 +269,12 @@ export interface FlatParams {
   maxBranches: number;
   /** Shared Templates Across Seeds: instanced shapes from the settings, not the seed. Default false. */
   shareTemplates: boolean;
+  /** Twig Clusters: Max Size (of the main axis; 0 = off). Default 0. */
+  clusterSizeRatio: number;
+  /** Twig Clusters: Templates. Default 32. */
+  clusterTemplates: number;
+  /** Twig Clusters: Age Step. Default 0.1. */
+  clusterAgeStep: number;
   /** Whorl Count (Whorled). Range 2 .. 8. Default 4. */
   whorlCount: number;
   /** Pair Twist (Decussate). Range 0 .. 180. Default 90. */

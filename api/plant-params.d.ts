@@ -140,6 +140,17 @@ export interface VerdantHabit {
    * settings alone, not the seed, so every seed (variant) of these parameters uses the
    * same templates; a forest sends them once. Default false. (Prototype: shareTemplates.) */
   shareTemplatesAcrossSeeds: boolean;
+  /** Twig Clusters: Max Size. Subtrees (an axis of order 1 or more with everything on it)
+   * whose axes total at most this fraction of the main axis's length become instances of
+   * cluster templates (Template kind 'cluster'), shared by every seed. 0 = off. Range
+   * 0 .. 0.5. Default 0. (Prototype: clusterSizeRatio.) */
+  clusterMaxSizeRatio: number;
+  /** Twig Clusters: Templates. The pool's size per settings and age step. Range 4 .. 64.
+   * Default 32. (Prototype: clusterTemplates.) */
+  clusterTemplateCount: number;
+  /** Twig Clusters: Age Step. The pool is baked at the age rounded to this step. Range
+   * 0.02 .. 1. Default 0.1. (Prototype: clusterAgeStep.) */
+  clusterAgeStep01: number;
 }
 
 /** Wood: the pipe model, thickening, stiffness, bark. */

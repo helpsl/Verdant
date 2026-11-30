@@ -349,6 +349,10 @@ const DEFAULTS = {
   // Shared templates: instanced shapes (needle shoots) made from the settings alone, not
   // the seed, so every seed of a preset uses the same ones (forests; PLAN §5.6)
   shareTemplates: false,
+  // Twig clusters (PLAN §5.6): subtrees whose axes total at most clusterSizeRatio of the
+  // main axis become instances of a pool of clusterTemplates shapes, baked from a
+  // reference tree at the age rounded to clusterAgeStep. 0 = off.
+  clusterSizeRatio: 0, clusterTemplates: 32, clusterAgeStep: 0.1,
   whorlCount: 4, pairTwist: 90, rankJitter: 0.2 * 180 / Math.PI, azimuthJitter: 0.15 * 180 / Math.PI,
   insertionJitter: 10, lateralLengthMin: 0.75, lateralLengthMax: 1.15, forkLengthMin: 0.58, forkLengthMax: 0.78, forkCount: null, forkContinuesAxis: false,
   segsPerM: null, flexCompliance: null, nutationDegPerM: -1, nodeDeflectionDeg: 0, bendLimit: null, windFlagWeight: null,
@@ -410,7 +414,32 @@ function orderSettings(cfg, k) {
 
 // hooks (optional): { onPass(name, fraction) }, called as each pass starts (fraction: of
 // the expected work, from a profile of the oak). It can't change the plant.
+// Twig clusters (cfg.clusterSizeRatio > 0; PLAN §5.6): the plant's small subtrees are
+// replaced by instances of templates baked from a reference tree of the same settings
+// (a fixed seed, the age rounded to clusterAgeStep), so every seed shares them. The pool
+// is built here, before the plant, and kept for the next plants of the same settings.
+const CLUSTER_REF_SEED = 0x5EEDC1;
+const clusterPools = new Map();   // settings (JSON) -> pool; the last few
 function generatePlant(cfg, hooks) {
+  if (!(cfg.clusterSizeRatio > 0) || cfg.meristemLayout !== 'branching_axes') return growPlant(cfg, hooks, null);
+  const step = clamp(cfg.clusterAgeStep, 0.02, 1);
+  const ageQ = clamp(Math.round(clamp(cfg.ontogenyAge, 0, 1) / step) * step, step, 1);
+  const refCfg = { ...cfg, seed: CLUSTER_REF_SEED, ontogenyAge: ageQ };
+  const key = JSON.stringify(refCfg);
+  let pool = clusterPools.get(key);
+  if (!pool) {
+    const ref = growPlant(refCfg, null, { record: true });
+    pool = bakeClusterPool(ref, Math.max(1, Math.round(cfg.clusterTemplates)));
+    clusterPools.set(key, pool);
+    while (clusterPools.size > 3) clusterPools.delete(clusterPools.keys().next().value);
+  }
+  // a reference tree too small to cut has no clusters to give: the plant stays whole
+  return growPlant(cfg, hooks, pool.length ? { pool } : null);
+}
+
+// clusterCtx: null (no clusters); { record: true } (the reference tree: each cluster's
+// wood, leaves and leaf instances recorded); { pool } (clusters replaced by the pool's)
+function growPlant(cfg, hooks, clusterCtx) {
   const t0 = performance.now();
   const onPass = hooks && hooks.onPass ? hooks.onPass : null;
   const pass = (name, fraction) => { if (onPass) onPass(name, fraction); };
@@ -1681,6 +1710,61 @@ function generatePlant(cfg, hooks) {
     for (const ar of aerialRoots) for (const rn of ar.nodes) if (rn.windSrc) rn.wind[0] = rn.windSrc[0] * rn.windF;
   }
 
+  // ---- TWIG CLUSTERS: THE CUT ----
+  // The plant at its age is cut into clusters: the largest subtrees (an axis of order 1
+  // or more with everything on it) whose axes total at most clusterSizeRatio of the main
+  // axis's length. Each gets a shape description (size, base radius, the tilt of its
+  // mass against gravity, age, light) that a pool template is matched by.
+  const clusterRoots = clusterCtx ? cutClusters() : null;
+  const skipCluster = (br) => !!(clusterCtx && clusterCtx.pool && br.inCluster);
+  function cutClusters() {
+    const live = new Set(branches);
+    const arc = (br) => { let a = 0; for (let i = 1; i < br.nodes.length; i++) a += V3.len(V3.sub(br.nodes[i].pos, br.nodes[i - 1].pos)); return a; };
+    const kids = (br) => br.children.map(ch => ch.branch).filter(b => live.has(b));
+    const size = new Map();
+    const sizeOf = (br) => { let a = size.get(br); if (a !== undefined) return a; a = arc(br); for (const b of kids(br)) a += sizeOf(b); size.set(br, a); return a; };
+    const trunks = branches.filter(b => !b.parentBr);
+    const thr = cfg.clusterSizeRatio * Math.max(1e-6, ...trunks.map(arc));
+    const roots = [];
+    const walk = (br) => {
+      if (br.order >= 1 && br.nodes.length >= 2 && sizeOf(br) <= thr) { roots.push(br); return; }
+      for (const b of kids(br)) walk(b);
+    };
+    for (const t of trunks) walk(t);
+    const side0 = V3.norm(V3.cross(upAxis, [0, 0, 1]));
+    for (const br of roots) {
+      const sub = [];
+      const collect = (b) => { b.inCluster = true; sub.push(b); for (const k of kids(b)) collect(k); };
+      collect(br);
+      const p0 = br.nodes[0].pos;
+      let c = [0, 0, 0], n = 0, light = 0;
+      for (const b of sub) for (const nd of b.nodes) { c = V3.add(c, nd.pos); light += nd.ao; n++; }
+      c = V3.sub(V3.scale(c, 1 / n), p0);
+      const along = V3.dot(c, upAxis), horiz = V3.sub(c, V3.scale(upAxis, along)), hl = V3.len(horiz);
+      const F = hl > 1e-9 ? V3.scale(horiz, 1 / hl) : side0;
+      const R = V3.norm(V3.cross(upAxis, F));
+      br.cluster = {
+        sub, S: sizeOf(br), r0: br.nodes[0].radius, p0, R, U: upAxis, F,
+        tilt: Math.atan2(along, hl) / (Math.PI / 2),
+        age: clamp((A - br.birth) / Math.max(1, Y), 0, 1), light: light / n,
+        dir0: br.nodes[0].dir, wind0: br.nodes[0].wind, order: br.order
+      };
+    }
+    return roots;
+  }
+  // the reference tree: each branch's ranges in the meshes and instance sets, by pass
+  const recOn = !!(clusterCtx && clusterCtx.record);
+  const recorder = (field, mark) => {
+    let cur = null, at = null;
+    return (br) => {
+      if (!recOn) return;
+      const now = mark();
+      if (cur) (cur[field] || (cur[field] = [])).push({ from: at, to: now });
+      cur = br; at = br ? now : null;
+    };
+  };
+  const recWood = recorder('recW', () => ({ v: wood.count, i: wood.idx.length }));
+
   pass('wood mesh', 0.66);
   // ---- PASS 3: STEM TUBE SWEEP WITH FLUTED NORMALS, BUTTRESSES, NODAL RINGS & DOME CAPS ----
   const barkCol = hexRgb(cfg.barkColor);
@@ -1692,6 +1776,8 @@ function generatePlant(cfg, hooks) {
   const allStems = branches.concat(aerialRoots);
 
   for (const br of allStems) {
+    recWood(br);
+    if (skipCluster(br)) continue;
     const hasButtress = !br.isAerial && br.order === 0 && cfg.buttressCount > 0 && cfg.buttressReach > 0.02;
     const baseSides = br.isAerial ? 6 : (isRibbed ? clamp(Math.round(cfg.ribCount) * 4, 16, 48) : (br.order === 0 ? 12 : (br.order === 1 ? 8 : 6)));
     const sides = hasButtress ? Math.max(baseSides, Math.round(cfg.buttressCount) * 6) : baseSides;
@@ -1819,6 +1905,7 @@ function generatePlant(cfg, hooks) {
     }
   }
 
+  recWood(null);
   pass('foliage', 0.77);
   // ---- PASS 4: GENERALIZED FOLIAR ORGANS (SIMPLE, VOLUMETRIC, TUBULAR, PELTATE, BI/PINNATE, PALMATE, SPINES) ----
   let leafCount = 0;
@@ -2540,6 +2627,7 @@ function generatePlant(cfg, hooks) {
   // the bias toward world up). expandLeafInstances() bakes them back into a mesh.
   const LEAF_VARIANTS = 4;
   const leafSets = [];
+  const recFoliage = recorder('recF', () => ({ v: leaves.count, i: leaves.idx.length, s: leafSets.map(st => st.inst.length) }));
   const leafTmplOf = new Map();
   const canInstanceLeaf = (c) => c.leafComplexity === 'simple' && c.petioleInsertion <= 0.32
     && (c.laminaClosure || 0) <= 0.12 && !((c.laminaThickness || 0) > 0.002);
@@ -2874,6 +2962,8 @@ function generatePlant(cfg, hooks) {
     // axis, up to nodeSheathExtent of its length (culm sheaths of bamboos and grasses)
     const sheathRGB = hexRgb(cfg.sheathColor);
     for (const br of branches) {
+      recFoliage(br);
+      if (skipCluster(br)) continue;
       const c = OC(SO(br));
       if (!(c.nodeSheathLength > 0)) continue;
       const N = br.nodes;
@@ -3037,7 +3127,10 @@ function generatePlant(cfg, hooks) {
         }
       }
     };
+    recFoliage(null);
     for (const br of branches) {
+      recFoliage(br);
+      if (skipCluster(br)) continue;
       const c = OC(SO(br));
       if (!c.leafyWhenYoung) continue;
       useLeafCfg(c);
@@ -3132,6 +3225,7 @@ function generatePlant(cfg, hooks) {
     }
   }
 
+  recFoliage(null);
   pass('flowers and fruit', 0.91);
   // ---- PASS 5: DECOUPLED INFLORESCENCE SCAFFOLD + UNIVERSAL SWEPT PERICARP ----
   const colImm = hexRgb(cfg.fruitImmatureColor), colMat = hexRgb(cfg.fruitMatureColor), bractRgb = hexRgb(cfg.bractColor), petalRgb = hexRgb(cfg.petalColor);
@@ -3811,11 +3905,21 @@ function generatePlant(cfg, hooks) {
     }, colMat, [0, 0, 0], 0, 0.75);
   }
 
+  // ---- TWIG CLUSTERS: PLACED ----
+  const placed = clusterCtx && clusterCtx.pool ? placeClusters(clusterRoots, clusterCtx.pool) : null;
+
   // Compute simple trunk/bounding collider proxy
   let maxY = 0.5, maxR = 0.2;
   for (let i = 0; i < wood.pos.length; i += 3) {
     maxY = Math.max(maxY, wood.pos[i + 1]);
     maxR = Math.max(maxR, Math.hypot(wood.pos[i], wood.pos[i + 2]));
+  }
+  if (placed) for (const st of placed.clusterSets) {
+    for (let j = 0; j < st.n; j++) {
+      const o = j * LEAF_INST_STRIDE, I = st.inst, sc = Math.hypot(I[o + 3], I[o + 4], I[o + 5]) * st.tmpl.bound;
+      maxY = Math.max(maxY, I[o + 1] + sc);
+      maxR = Math.max(maxR, Math.hypot(I[o], I[o + 2]) + sc);
+    }
   }
   if (wood.count === 0) {
     for (let i = 0; i < leaves.pos.length; i += 3) {
@@ -3831,8 +3935,13 @@ function generatePlant(cfg, hooks) {
   const sets = leafSets.filter(st => st.n > 0);
   let instTris = 0;
   for (const st of sets) instTris += (st.tmpl.idx.length / 3) * st.n;
+  // each plant gets its own copies of the pool's meshes (the output takes them over)
+  const clusterSets = placed ? placed.clusterSets.map(st => ({ ...st, tmpl: cloneClusterTemplate(st.tmpl) })) : [];
+  for (const st of clusterSets) instTris += ((st.tmpl.wood.idx.length + st.tmpl.levels[0].idx.length) / 3) * st.n;
   return {
-    wood, leaves, repro, collider, lightDir, leafSets: sets,
+    wood, leaves, repro, collider, lightDir, leafSets: sets, clusterSets,
+    ...(placed ? { clusterDiag: placed.diag } : {}),
+    ...(recOn ? { rec: { roots: clusterRoots, leafSets, wood, leaves } } : {}),
     support: supportMesh(SUP, cfg),
     stats: {
       tris: (wood.idx.length + leaves.idx.length + repro.idx.length) / 3 + instTris,
@@ -3874,24 +3983,175 @@ function expandLeafInstances(res) {
   for (const k of ['pos', 'norm', 'uv', 'col', 'wind', 'order', 'ao', 'idx']) out[k] = src[k].slice();
   out.count = src.count;
   for (const st of res.leafSets || []) {
-    const t = st.tmpl, I = st.inst;
-    for (let j = 0; j < st.n; j++) {
-      const o = j * LEAF_INST_STRIDE, base = out.count;
-      const [bx, by, th, nb] = [I[o + 12], I[o + 13], I[o + 14], I[o + 15]];
-      for (let v = 0; v < t.count; v++) {
-        const q = bendLeafVertex(t.pos[v * 3], t.pos[v * 3 + 1], t.pos[v * 3 + 2], t.norm[v * 3], t.norm[v * 3 + 1], t.norm[v * 3 + 2], bx, by, th);
-        const wp = [0, 1, 2].map(a => I[o + a] + I[o + 3 + a] * q[0] + I[o + 6 + a] * q[1] + I[o + 9 + a] * q[2]);
-        let wn = V3.norm([0, 1, 2].map(a => I[o + 3 + a] * q[3] + I[o + 6 + a] * q[4] + I[o + 9 + a] * q[5]));
-        wn = V3.norm(V3.lerp(wn, [0, 1, 0], nb));
-        out.vert(wp, wn, t.uv[v * 2], t.uv[v * 2 + 1], V3.scale([t.col[v * 3], t.col[v * 3 + 1], t.col[v * 3 + 2]], I[o + 16]),
-          [I[o + 19], clamp(I[o + 20] + t.wind[v * 3 + 1], 0, 1), I[o + 21]], I[o + 17], I[o + 18] * t.ao[v]);
-      }
-      for (const i of t.idx) out.idx.push(base + i);
-    }
+    for (let j = 0; j < st.n; j++) expandLeafInstance(out, st.tmpl, st.inst, j * LEAF_INST_STRIDE, null, null);
   }
   return out;
+}
+// One leaf instance (I from o) of template t into out; xp/xn (optional) map the placed
+// positions and normals on (a cluster's frame)
+function expandLeafInstance(out, t, I, o, xp, xn) {
+  const base = out.count;
+  const [bx, by, th, nb] = [I[o + 12], I[o + 13], I[o + 14], I[o + 15]];
+  for (let v = 0; v < t.count; v++) {
+    const q = bendLeafVertex(t.pos[v * 3], t.pos[v * 3 + 1], t.pos[v * 3 + 2], t.norm[v * 3], t.norm[v * 3 + 1], t.norm[v * 3 + 2], bx, by, th);
+    const wp = [0, 1, 2].map(a => I[o + a] + I[o + 3 + a] * q[0] + I[o + 6 + a] * q[1] + I[o + 9 + a] * q[2]);
+    let wn = V3.norm([0, 1, 2].map(a => I[o + 3 + a] * q[3] + I[o + 6 + a] * q[4] + I[o + 9 + a] * q[5]));
+    wn = V3.norm(V3.lerp(wn, [0, 1, 0], nb));
+    out.vert(xp ? xp(wp) : wp, xn ? xn(wn) : wn, t.uv[v * 2], t.uv[v * 2 + 1], V3.scale([t.col[v * 3], t.col[v * 3 + 1], t.col[v * 3 + 2]], I[o + 16]),
+      [I[o + 19], clamp(I[o + 20] + t.wind[v * 3 + 1], 0, 1), I[o + 21]], I[o + 17], I[o + 18] * t.ao[v]);
+  }
+  for (const i of t.idx) out.idx.push(base + i);
+}
+
+// ---- Twig clusters (see generatePlant) ----
+// A cluster's description, scaled so the size dominates the match: log size (x3; a
+// factor of 1.25 is 0.67), base radius against size (x20), the tilt of its mass (-1 down
+// .. 1 up), age (of the plant's years), light (0..1), and the direction its base leaves
+// the parent in its own frame (x2: the junction shows it).
+function clusterDesc(c) {
+  const d = [V3.dot(c.dir0, c.R), V3.dot(c.dir0, c.U), V3.dot(c.dir0, c.F)];
+  return [Math.log(Math.max(1e-6, c.S)) * 3, (c.r0 / Math.max(1e-6, c.S)) * 20, c.tilt, c.age, c.light, d[0] * 2, d[1] * 2, d[2] * 2];
+}
+function descDist(a, b) { let d = 0; for (let i = 0; i < a.length; i++) d += (a[i] - b[i]) * (a[i] - b[i]); return d; }
+const CLUSTER_LEVELS = 4;   // foliage levels: BLADE_LOD_ROWS / NEEDLE_LOD_STEPS
+const CLUSTER_SCALE_MIN = 0.8, CLUSTER_SCALE_MAX = 1.25;
+const sl3 = (a, v) => [a[v * 3], a[v * 3 + 1], a[v * 3 + 2]];
+
+// The pool: `count` of the reference tree's clusters, spread over their descriptions
+// (farthest-point sampling from the one nearest the mean), each baked into its own
+// frame at unit size
+function bakeClusterPool(ref, count) {
+  const R = ref.rec, roots = R.roots || [];
+  if (!roots.length) return [];
+  const D = roots.map(r => clusterDesc(r.cluster));
+  const mean = D[0].map((_, i) => D.reduce((a, d) => a + d[i], 0) / D.length);
+  let first = 0;
+  for (let i = 1; i < D.length; i++) if (descDist(D[i], mean) < descDist(D[first], mean)) first = i;
+  const picked = [first], minD = D.map(d => descDist(d, D[first]));
+  while (picked.length < Math.min(count, D.length)) {
+    let best = 0;
+    for (let i = 1; i < D.length; i++) if (minD[i] > minD[best]) best = i;
+    if (!(minD[best] > 0)) break;
+    picked.push(best);
+    for (let i = 0; i < D.length; i++) minD[i] = Math.min(minD[i], descDist(D[i], D[best]));
+  }
+  return picked.map(i => bakeCluster(R, roots[i]));
+}
+
+// One cluster in its frame: origin at its base, X right, Y up (the plant's up: a cluster
+// is only ever turned about the vertical), Z its heading; 1 = its size (axis lengths).
+function bakeCluster(R, root) {
+  const c = root.cluster, inv = 1 / c.S;
+  const local = (p) => { const d = V3.sub(p, c.p0); return [V3.dot(d, c.R) * inv, V3.dot(d, c.U) * inv, V3.dot(d, c.F) * inv]; };
+  const localN = (n) => [V3.dot(n, c.R), V3.dot(n, c.U), V3.dot(n, c.F)];
+  const copyRanges = (out, src, ranges) => {
+    for (const { from, to } of ranges || []) {
+      const base = out.count;
+      for (let v = from.v; v < to.v; v++) {
+        out.vert(local(sl3(src.pos, v)), localN(sl3(src.norm, v)), src.uv[v * 2], src.uv[v * 2 + 1], sl3(src.col, v), sl3(src.wind, v), src.order[v], src.ao[v]);
+      }
+      for (let i = from.i; i < to.i; i++) {
+        const k = src.idx[i];
+        if (k < from.v || k >= to.v) throw new Error('twig cluster: a triangle reaches outside its branch');
+        out.idx.push(base + k - from.v);
+      }
+    }
+  };
+  const wood = new MeshBuf();
+  for (const b of c.sub) copyRanges(wood, R.wood, b.recW);
+  // the cluster's leaf instances: [set, first, end) per branch and pass
+  const runs = [];
+  for (const b of c.sub) for (const { from, to } of b.recF || []) {
+    for (let k = 0; k < to.s.length; k++) {
+      const a = (from.s[k] || 0) / LEAF_INST_STRIDE, z = to.s[k] / LEAF_INST_STRIDE;
+      if (z > a) runs.push([R.leafSets[k], a, z]);
+    }
+  }
+  let nBlade = 0, nNeedle = 0, sizeSum = 0;
+  for (const [st, a, z] of runs) {
+    if (st.needleW != null) { nNeedle += z - a; sizeSum += st.needleW * (z - a); }
+    else { nBlade += z - a; for (let j = a; j < z; j++) { const o = j * LEAF_INST_STRIDE; sizeSum += Math.hypot(st.inst[o + 9], st.inst[o + 10], st.inst[o + 11]); } }
+  }
+  const lodKind = nNeedle > nBlade ? 'needles' : 'rows';
+  const levels = [];
+  for (let L = 0; L < CLUSTER_LEVELS; L++) {
+    const m = new MeshBuf();
+    for (const b of c.sub) copyRanges(m, R.leaves, b.recF);
+    for (const [st, a, z] of runs) {
+      let t = null;
+      for (let l = Math.min(L, st.lods.length - 1); l >= 0 && !t; l--) if (st.lods[l] && st.lods[l].idx.length) t = st.lods[l];
+      if (!t) t = st.tmpl;
+      for (let j = a; j < z; j++) expandLeafInstance(m, t, st.inst, j * LEAF_INST_STRIDE, local, localN);
+    }
+    levels.push(m);
+  }
+  let bound = 0;
+  for (const m of [wood, levels[0]]) for (let v = 0; v < m.count; v++) bound = Math.max(bound, Math.hypot(m.pos[v * 3], m.pos[v * 3 + 1], m.pos[v * 3 + 2]));
+  return {
+    wood, levels, lodKind, lodRows: BLADE_LOD_ROWS.slice(), bound,
+    // one leaf's length (rows) or one needle's width (needles), in the template's units
+    lodSize: (nBlade + nNeedle) ? (sizeSum / (nBlade + nNeedle)) * inv : 0,
+    desc: clusterDesc(c), S: c.S, r0: c.r0, dir0: localN(c.dir0)
+  };
+}
+function cloneMesh(m) {
+  const o = new MeshBuf();
+  for (const k of ['pos', 'norm', 'uv', 'col', 'wind', 'order', 'ao', 'idx']) o[k] = m[k].slice();
+  o.count = m.count;
+  return o;
+}
+function cloneClusterTemplate(t) { return { ...t, wood: cloneMesh(t.wood), levels: t.levels.map(cloneMesh) }; }
+
+// Each cluster of a plant as an instance of its nearest pool template (22 floats, as a
+// leaf's: no bend, colour 1, its order, AO 1 (the template's own), wind sway and phase
+// of its base). The scale fits its size within CLUSTER_SCALE_MIN..MAX.
+function placeClusters(roots, pool) {
+  const sets = pool.map(() => null), diag = { count: 0, scale: [], radius: [], tilt: [] };
+  for (const br of roots) {
+    const c = br.cluster, d = clusterDesc(c);
+    let best = 0;
+    for (let i = 1; i < pool.length; i++) if (descDist(d, pool[i].desc) < descDist(d, pool[best].desc)) best = i;
+    const t = pool[best], raw = c.S / t.S, k = clamp(raw, CLUSTER_SCALE_MIN, CLUSTER_SCALE_MAX), sc = t.S * k;
+    const st = sets[best] || (sets[best] = { tmpl: t, inst: [], n: 0 });
+    st.inst.push(c.p0[0], c.p0[1], c.p0[2], ...V3.scale(c.R, sc), ...V3.scale(c.U, sc), ...V3.scale(c.F, sc),
+      0, 0, 0, 0, 1, c.order, 1, c.wind0[0], 0, c.wind0[2]);
+    st.n++;
+    diag.count++; diag.scale.push(raw); diag.radius.push((t.r0 * k) / Math.max(1e-9, c.r0));
+    const dl = [V3.dot(c.dir0, c.R), V3.dot(c.dir0, c.U), V3.dot(c.dir0, c.F)];
+    diag.tilt.push(Math.acos(clamp(V3.dot(dl, t.dir0), -1, 1)) * 180 / Math.PI);
+  }
+  return { clusterSets: sets.filter(Boolean), diag };
+}
+
+// Every cluster instance baked into meshes (bakeInstances; the kept-mesh form): its
+// wood, and its foliage at full detail
+function expandClusterInstances(res) {
+  const wood = new MeshBuf(), leaves = new MeshBuf();
+  for (const st of res.clusterSets || []) {
+    for (let j = 0; j < st.n; j++) {
+      const o = j * LEAF_INST_STRIDE, I = st.inst;
+      const P = (q) => [0, 1, 2].map(a => I[o + a] + I[o + 3 + a] * q[0] + I[o + 6 + a] * q[1] + I[o + 9 + a] * q[2]);
+      const Nn = (q) => V3.norm([0, 1, 2].map(a => I[o + 3 + a] * q[0] + I[o + 6 + a] * q[1] + I[o + 9 + a] * q[2]));
+      for (const [src, out] of [[st.tmpl.wood, wood], [st.tmpl.levels[0], leaves]]) {
+        const base = out.count;
+        for (let v = 0; v < src.count; v++) {
+          out.vert(P(sl3(src.pos, v)), Nn(sl3(src.norm, v)), src.uv[v * 2], src.uv[v * 2 + 1], sl3(src.col, v),
+            [I[o + 19], src.wind[v * 3 + 1], I[o + 21]], src.order[v], src.ao[v]);
+        }
+        for (const i of src.idx) out.idx.push(base + i);
+      }
+    }
+  }
+  return { wood, leaves };
+}
+function concatMesh(a, b) {
+  const o = cloneMesh(a);
+  for (const k of ['pos', 'norm', 'uv', 'col', 'wind', 'order', 'ao']) for (const x of b[k]) o[k].push(x);
+  for (const i of b.idx) o.idx.push(o.count + i);
+  o.count += b.count;
+  return o;
 }
 
 // What the worker (src/verdant-worker.js) and other hosts use: the core's top-level
 // names aren't all properties of the global object (const isn't)
-globalThis.VerdantCore = { generatePlant, expandLeafInstances, orderSettings, LATERAL, DEFAULTS };
+globalThis.VerdantCore = { generatePlant, expandLeafInstances, expandClusterInstances, concatMesh, orderSettings, LATERAL, DEFAULTS };

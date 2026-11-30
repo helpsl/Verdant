@@ -60,7 +60,8 @@
    * @param {Omit<Template, 'id'>} t @returns {TemplateId} */
   function templateId(t) {
     const h = fnvStart();
-    fnvString(h, JSON.stringify([t.kind, t.lodKind, t.lodRows || null, t.needleWidth == null ? null : t.needleWidth, t.parts.length]));
+    fnvString(h, JSON.stringify([t.kind, t.lodKind, t.lodRows || null, t.needleWidth == null ? null : t.needleWidth, t.parts.length]
+      .concat(t.lodSize == null ? [] : [t.lodSize])));
     for (const p of t.parts) {
       fnvString(h, p.material + ':' + p.lods.length);
       for (const s of p.lods) {
@@ -82,7 +83,11 @@
   function packPlant(core, res, opts, sent) {
     /** @type {Set<ArrayBuffer>} */
     const transfer = new Set();
-    const leavesMesh = opts.bakeInstances ? core.expandLeafInstances(res) : res.leaves;
+    let woodMesh = res.wood, leavesMesh = opts.bakeInstances ? core.expandLeafInstances(res) : res.leaves;
+    if (opts.bakeInstances && res.clusterSets && res.clusterSets.length) {
+      const cl = core.expandClusterInstances(res);
+      woodMesh = core.concatMesh(woodMesh, cl.wood); leavesMesh = core.concatMesh(leavesMesh, cl.leaves);
+    }
     /** @type {Template[]} */
     const templates = [];
     /** @type {Map<TemplateId, { count: number, chunks: number[][] }>} */
@@ -113,6 +118,27 @@
         if (!set) { set = { count: 0, chunks: [] }; sets.set(id, set); }
         set.count += st.n; set.chunks.push(st.inst); st.inst = [];
       }
+      // twig clusters: wood and foliage parts, the foliage at its levels
+      for (const st of res.clusterSets || []) {
+        const tp = st.tmpl;
+        /** @type {Omit<Template, 'id'>} */
+        const t = {
+          kind: 'cluster',
+          parts: [{ material: 'wood', lods: [stream(tp.wood)] }, { material: 'leaves', lods: tp.levels.map((m) => (m.idx.length ? stream(m) : null)) }],
+          lodKind: tp.lodKind, lodSize: tp.lodSize
+        };
+        if (tp.lodKind === 'rows') t.lodRows = tp.lodRows.slice();
+        const id = templateId(t);
+        if (!sent.has(id)) {
+          sent.add(id);
+          const full = /** @type {Template} */ ({ id, ...t });
+          for (const p of full.parts) for (const s of p.lods) if (s) addBuffers(s, transfer);
+          templates.push(full);
+        }
+        let set = sets.get(id);
+        if (!set) { set = { count: 0, chunks: [] }; sets.set(id, set); }
+        set.count += st.n; set.chunks.push(st.inst); st.inst = [];
+      }
     }
     /** @type {InstanceSet[]} */
     const instanceSets = [...sets].map(([template, s]) => {
@@ -128,7 +154,7 @@
     const mesh = (m) => { const s = stream(m); addBuffers(s, transfer); return s; };
     /** @type {PlantOutput} */
     const plant = {
-      meshes: { wood: mesh(res.wood), leaves: mesh(leavesMesh), reproductive: mesh(res.repro), support: mesh(res.support) },
+      meshes: { wood: mesh(woodMesh), leaves: mesh(leavesMesh), reproductive: mesh(res.repro), support: mesh(res.support) },
       instanceSets,
       lightDir: [res.lightDir[0], res.lightDir[1], res.lightDir[2]],
       collider: { type: res.collider.type, radius: res.collider.radius, height: res.collider.height },

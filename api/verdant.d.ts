@@ -80,14 +80,22 @@ export interface Template {
   /** How a viewer picks a level. "rows": a blade, drawn at the coarsest level whose rows
    * (lodRows[level], 0 = all) are a few pixels apart. "needles": a needle shoot keeping
    * every 1st, 2nd, 4th, 8th needle while one needle (needleWidth, m) stays a pixel wide.
-   * "distance": a cluster (to come). */
+   * A cluster's foliage part uses its foliage's kind ("rows" or "needles") with
+   * lodSize. ("distance": reserved.) */
   lodKind: 'rows' | 'needles' | 'distance';
   lodRows?: number[];
   needleWidth?: number;
+  /** A cluster: one leaf's length ("rows") or one needle's width ("needles") in the
+   * template's units; a viewer multiplies it by the instance's scale (the length of its
+   * Z axis) to pick the foliage part's level. The wood part has one level. */
+  lodSize?: number;
 }
 
 /**
- * The copies of one template in a plant, 22 floats each (one set per template):
+ * The copies of one template in a plant, 22 floats each (one set per template). A
+ * cluster's instance is a rigid placement: X, Y, Z its axes scaled alike (Y the plant's
+ * up: clusters turn only about the vertical), no bend (12..15 zero), colour 1, AO 1 (the
+ * template carries its own), and the sway and phase of the point it grows from:
  *
  * | floats | meaning |
  * |---|---|

@@ -42,7 +42,7 @@ for(const k in els){if(scriptIds.has(k))continue;const t=String(els[k].textConte
 // until the generator worker is idle (a build's result applied)
 const settle=async()=>{await new Promise(r=>setImmediate(r));const c=P.client&&P.client();while(c&&c.busy)await new Promise(r=>setTimeout(r,5));await new Promise(r=>setImmediate(r));};
 const run=async(preset,dist)=>{
- if(P.PRESETS&&preset){Object.assign(P.state,P.DEFAULTS,P.PRESETS[preset]);P.regenerate();}
+ if(P.PRESETS&&preset){Object.assign(P.state,P.DEFAULTS,P.PRESETS[preset],process.env.OVR?JSON.parse(process.env.OVR):{});P.regenerate();}
  await settle();
  if(dist)P.cam.dist=+dist;
  for(let f=0;f<3;f++){lastInst=[];const q=raf;raf=[];for(const cb of q)cb(16*(f+1));}
