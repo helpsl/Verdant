@@ -3527,8 +3527,23 @@ function growPlant(cfg, hooks, clusterCtx) {
     if (!isCone && cfg.prostrate > 0.35 && fR > 0.08 && s_g > 0.05 && sock.pos[1] - rLen * 0.55 < rR * 0.45) {
       const settleTop = [sock.pos[0], rLen * 0.94, sock.pos[2]];
       emitStalk(sock.pos, settleTop, rR * 0.14, rR * 0.19, hexRgb(cfg.calyxColor), sock.wind, sock.order, sock.ao, 0.22);
+      // its own template, turned over (180 degrees about X) so the origin is where it
+      // touches the ground: it grows on the ground, and at full size is placed as the
+      // fruit's template would be (base at settleTop, pointing down)
       const [X, Y] = frameOf([0, -1, 0], [1, 0, 0]);
-      organInstance('fruit', 'fruit', buildFruit, settleTop, V3.scale(X, scM), V3.scale(Y, scM), [0, -scM, 0], NO_BEND, TL.fruit, sock, extra);
+      let tipZ = 0;
+      const buildRest = () => {
+        buildFruit();
+        const m = repro;
+        for (let v = 0; v < m.count; v++) tipZ = Math.max(tipZ, m.pos[v * 3 + 2]);
+        for (let v = 0; v < m.count; v++) {
+          m.pos[v * 3 + 1] = -m.pos[v * 3 + 1]; m.pos[v * 3 + 2] = tipZ - m.pos[v * 3 + 2];
+          m.norm[v * 3 + 1] = -m.norm[v * 3 + 1]; m.norm[v * 3 + 2] = -m.norm[v * 3 + 2];
+        }
+      };
+      if (!organSets.fruitRest) organSets.fruitRest = { tmpl: buildInto(buildRest), inst: [], timeline: [], n: 0, kind: 'fruit', ...extra, tipZ };
+      const L = organSets.fruitRest.tipZ * scM;
+      organInstance('fruitRest', 'fruit', buildRest, [settleTop[0], settleTop[1] - L, settleTop[2]], V3.scale(X, scM), V3.scale(Y, -scM), [0, scM, 0], NO_BEND, TL.fruit, sock, extra);
       return;
     }
     const nw = initNormal(pd), [X, Y] = frameOf(pd, nw);
@@ -6586,7 +6601,8 @@ class VerdantClient {
     }
     // what a build depends on: everything but the season (drawn live: leaves' colour and
     // fall), so moving only the season (or Time within a year) never rebuilds
-    const buildKey = () => JSON.stringify({ ...state, season: 0 });
+    // (season is only what's drawn, unless flowers and fruit are welded: then it sets their stage)
+    const buildKey = () => JSON.stringify(state.reproInstances ? { ...state, season: 0 } : state);
     function regenerateLive() { if (buildKey() !== lastRequested) regenerate(); }
     // a control let go: build only if its last value wasn't already asked for
     function regenerateIfPending() { if (buildKey() !== lastRequested) regenerate(); }
@@ -6866,7 +6882,7 @@ class VerdantClient {
           { type: 'range', k: 'shortShootLeafAngleDeg', lbl: 'Spur Leaf Spread', min: 10, max: 110, step: 1, fmt: v => Math.round(v) + '°' },
           { type: 'range', k: 'leafSizeApical', lbl: 'Leaf Size at Axis Tip (x Base)', min: 0.1, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'abscission', lbl: 'Abscission', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-          { type: 'range', k: 'season', lbl: 'Season (0 Spring .. 1 End of Winter)', min: 0, max: 1, step: 0.01, regen: false, fmt: v => v.toFixed(2) },   // (live: leaves, flowers, fruit)
+          { type: 'range', k: 'season', lbl: 'Season (0 Spring .. 1 End of Winter)', min: 0, max: 1, step: 0.01, regen: () => !state.reproInstances, fmt: v => v.toFixed(2) },   // (live: leaves, flowers, fruit)
           { type: 'range', k: 'leafAutumnTime', lbl: 'Leaves Turn (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'leafFallTime', lbl: 'Leaves Fall (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'normalBias', lbl: 'Canopy Normal Up-Bias', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) }
