@@ -41,6 +41,7 @@ skeleton).
 | `bands.js page.html preset age` | html | share of leaves in five height bands, crown radius per band |
 | `lc.js page.html preset json...` | html | leaf and axis counts per override set |
 | `tris.js page.html preset` | html | triangles per mesh, leaf instances expanded |
+| `instcheck.js [preset,...]` | src/ | every quantised instance (API 9) decoded against the core's floats; worst errors and sizes per preset, exit 1 past tolerance |
 | `posture.js page.html preset` | html | per leaf: petiole elevation, mid-blade heading, blade face tilt |
 | `windchk.js page.html preset` | html | sway and phase near the ground and at the top, per mesh |
 | `skel.js gen_br.js preset order` | gen_br.js | per axis of an order: base and tip height, length, reach, direction |

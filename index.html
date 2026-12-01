@@ -5151,9 +5151,10 @@ function concatMesh(a, b) {
 // names aren't all properties of the global object (const isn't)
 // The generator's output version: bump it by hand whenever the same parameters give a
 // different plant (it enters every plant key, as kBuildVersion does the C++ engine's)
-const BUILD_VERSION = 4;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
+const BUILD_VERSION = 5;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
 // 3: flowering time, leaf-out, last year's parts on last year's growth, resting stalks
 // 4: past crops' set in fruiting wood (the bend under fruit weight)
+// 5: instance sets quantised (API 9: the same parameters, different output bytes)
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
 globalThis.VerdantCore = { generatePlant, applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
@@ -6502,6 +6503,175 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
     return fnvHex(h);
   }
 
+  // ---- quantised instance sets (InstanceSet) ----
+
+  const f32Bits = new Float32Array(1), u32Bits = new Uint32Array(f32Bits.buffer);
+  /** A float's IEEE half bits (round to nearest even; overflow to infinity).
+   * @param {number} v @returns {number} */
+  function toHalf(v) {
+    f32Bits[0] = v;
+    const x = u32Bits[0], sign = (x >>> 16) & 0x8000, e = (x >>> 23) & 0xff, m = x & 0x7fffff;
+    if (e === 0xff) return sign | 0x7c00 | (m ? 0x200 : 0);
+    const he = e - 127 + 15;
+    if (he >= 0x1f) return sign | 0x7c00;
+    if (he <= 0) {
+      if (he < -10) return sign;
+      const mm = m | 0x800000, shift = 14 - he, half = 1 << (shift - 1);
+      let r = mm >>> shift;
+      const rest = mm & ((1 << shift) - 1);
+      if (rest > half || (rest === half && (r & 1))) r++;
+      return sign | r;
+    }
+    let r = (he << 10) | (m >>> 13);
+    const rest = m & 0x1fff;
+    if (rest > 0x1000 || (rest === 0x1000 && (r & 1))) r++;
+    return sign | r;
+  }
+  /** v over [lo, lo + span] as an unsigned integer of `max` steps (0 when span is 0)
+   * @param {number} v @param {number} lo @param {number} span @param {number} max @param {number} [dir] -1 down, 1 up, 0 nearest */
+  const unorm = (v, lo, span, max, dir = 0) => {
+    if (!(span > 0)) return 0;
+    const t = Math.min(1, Math.max(0, (v - lo) / span)) * max;
+    return dir < 0 ? Math.floor(t + 1e-9) : dir > 0 ? Math.ceil(t - 1e-9) : Math.round(t);
+  };
+  /** @param {number} v @param {number} max */
+  const snorm = (v, max) => Math.round(Math.min(1, Math.max(-1, v)) * max);
+  const TIME_MIN = -2, TIME_MAX = 3;   // (always before, never: InstanceSet.timeline)
+  const STRIDE = 22;                   // the core's instances (verdant-core.js, addLeafInstance)
+
+  /**
+   * One InstanceSet from the core's instances of one template and normal up-bias.
+   * @param {TemplateId} template
+   * @param {{ inst: number[], j: number, tl: number[] | null, lo: number[] | null }[]} rows
+   * @param {boolean} timed  the template has a timeline
+   * @param {boolean} bends  flowers and fruit: their droop is kept (leaves are placed rigid)
+   * @param {number} normalUp
+   * @param {Set<ArrayBuffer>} transfer
+   * @returns {InstanceSet}
+   */
+  function quantiseSet(template, rows, timed, bends, normalUp, transfer) {
+    const n = rows.length;
+    const lo3 = [Infinity, Infinity, Infinity], hi3 = [-Infinity, -Infinity, -Infinity];
+    let cLo = Infinity, cHi = -Infinity, swayMax = 0, pLo = Infinity, pHi = -Infinity, bendMax = 0, loadMax = 0;
+    for (const { inst: I, j } of rows) {
+      const o = j * STRIDE;
+      for (let k = 0; k < 3; k++) { lo3[k] = Math.min(lo3[k], I[o + k]); hi3[k] = Math.max(hi3[k], I[o + k]); }
+      cLo = Math.min(cLo, I[o + 16]); cHi = Math.max(cHi, I[o + 16]);
+      swayMax = Math.max(swayMax, I[o + 19]);
+      pLo = Math.min(pLo, I[o + 21]); pHi = Math.max(pHi, I[o + 21]);
+    }
+    const range3 = [hi3[0] - lo3[0], hi3[1] - lo3[1], hi3[2] - lo3[2]];
+    const bytes = new Uint8Array(n * 24), dv = new DataView(bytes.buffer);
+    rows.forEach(({ inst: I, j }, i) => {
+      const o = j * STRIDE, b = i * 24;
+      for (let k = 0; k < 3; k++) dv.setUint16(b + k * 2, unorm(I[o + k], lo3[k], range3[k], 65535), true);
+      // the frame: three axes at right angles with one length (the core's placements)
+      const X = [I[o + 3], I[o + 4], I[o + 5]], Y = [I[o + 6], I[o + 7], I[o + 8]], Z = [I[o + 9], I[o + 10], I[o + 11]];
+      const s = Math.hypot(Z[0], Z[1], Z[2]);
+      const sx = Math.hypot(X[0], X[1], X[2]), sy = Math.hypot(Y[0], Y[1], Y[2]);
+      const det = X[0] * (Y[1] * Z[2] - Y[2] * Z[1]) - X[1] * (Y[0] * Z[2] - Y[2] * Z[0]) + X[2] * (Y[0] * Z[1] - Y[1] * Z[0]);
+      if (!(s > 0) || Math.abs(sx / s - 1) > 1e-4 || Math.abs(sy / s - 1) > 1e-4 || !(det > 0)) throw new Error('Verdant: an instance of ' + template + ' is not a rotation and one scale');
+      dv.setUint16(b + 6, toHalf(s), true);
+      // rotation matrix columns X/s, Y/s, Z/s to a quaternion (w ≥ 0)
+      const m00 = X[0] / s, m10 = X[1] / s, m20 = X[2] / s, m01 = Y[0] / s, m11 = Y[1] / s, m21 = Y[2] / s, m02 = Z[0] / s, m12 = Z[1] / s, m22 = Z[2] / s;
+      let qx, qy, qz, qw;
+      const tr = m00 + m11 + m22;
+      if (tr > 0) { const t = Math.sqrt(tr + 1) * 2; qw = t / 4; qx = (m21 - m12) / t; qy = (m02 - m20) / t; qz = (m10 - m01) / t; }
+      else if (m00 > m11 && m00 > m22) { const t = Math.sqrt(1 + m00 - m11 - m22) * 2; qw = (m21 - m12) / t; qx = t / 4; qy = (m01 + m10) / t; qz = (m02 + m20) / t; }
+      else if (m11 > m22) { const t = Math.sqrt(1 + m11 - m00 - m22) * 2; qw = (m02 - m20) / t; qx = (m01 + m10) / t; qy = t / 4; qz = (m12 + m21) / t; }
+      else { const t = Math.sqrt(1 + m22 - m00 - m11) * 2; qw = (m10 - m01) / t; qx = (m02 + m20) / t; qy = (m12 + m21) / t; qz = t / 4; }
+      const ql = Math.hypot(qx, qy, qz, qw) * (qw < 0 ? -1 : 1);
+      dv.setInt16(b + 8, snorm(qx / ql, 32767), true); dv.setInt16(b + 10, snorm(qy / ql, 32767), true);
+      dv.setInt16(b + 12, snorm(qz / ql, 32767), true); dv.setInt16(b + 14, snorm(qw / ql, 32767), true);
+      bytes[b + 16] = unorm(I[o + 18], 0, 1, 255);
+      bytes[b + 17] = unorm(I[o + 16], cLo, cHi - cLo, 255);
+      bytes[b + 18] = unorm(I[o + 19], 0, swayMax, 255);
+      bytes[b + 19] = unorm(I[o + 20], 0, 1, 255);
+      dv.setUint16(b + 20, unorm(I[o + 21], pLo, pHi - pLo, 65535), true);
+      bytes[b + 22] = Math.min(255, Math.max(0, Math.round(I[o + 17] * 20)));
+      if (bends) bendMax = Math.max(bendMax, I[o + 14]);
+    });
+    transfer.add(bytes.buffer);
+    /** @type {InstanceSet} */
+    const set = {
+      template, count: n, instances: bytes,
+      positionMin: [lo3[0], lo3[1], lo3[2]], positionRange: [range3[0], range3[1], range3[2]],
+      colorRange: [cLo, cHi], swayMax, phaseRange: [pLo, pHi], normalUp
+    };
+    // when each comes and goes: per instance only where they differ
+    if (timed) {
+      const tmin = [Infinity, Infinity, Infinity, Infinity], tmax = [-Infinity, -Infinity, -Infinity, -Infinity];
+      /** @param {number} v */
+      const clampT = (v) => Math.min(TIME_MAX, Math.max(TIME_MIN, v));
+      for (const { tl, j } of rows) for (let k = 0; k < 4; k++) { const v = clampT(tl ? tl[j * 4 + k] : TIME_MIN); tmin[k] = Math.min(tmin[k], v); tmax[k] = Math.max(tmax[k], v); }
+      const span = [0, 1, 2, 3].map((k) => tmax[k] - tmin[k]);
+      set.timelineMin = [tmin[0], tmin[1], tmin[2], tmin[3]];
+      set.timelineRange = [span[0], span[1], span[2], span[3]];
+      if (span.some((x) => x > 0)) {
+        const t8 = new Uint8Array(n * 4);
+        rows.forEach(({ tl, j }, i) => { for (let k = 0; k < 4; k++) t8[i * 4 + k] = unorm(clampT(tl ? tl[j * 4 + k] : TIME_MIN), tmin[k], span[k], 255, k % 2 ? 1 : -1); });
+        set.timeline = t8; transfer.add(t8.buffer);
+      }
+    }
+    // a droop (flowers and fruit only)
+    if (bendMax > 0) {
+      const bb = new Uint8Array(n * 4), bv = new DataView(bb.buffer);
+      rows.forEach(({ inst: I, j }, i) => {
+        const o = j * STRIDE;
+        bv.setInt8(i * 4, snorm(I[o + 12], 127)); bv.setInt8(i * 4 + 1, snorm(I[o + 13], 127));
+        bv.setUint16(i * 4 + 2, unorm(I[o + 14], 0, bendMax, 65535), true);
+      });
+      set.bend = bb; set.bendMax = bendMax; transfer.add(bb.buffer);
+    }
+    // the move under the crop, where something moves
+    for (const { lo, j } of rows) if (lo) for (let k = 0; k < 3; k++) loadMax = Math.max(loadMax, Math.abs(lo[j * 3 + k]));
+    if (loadMax > 0) {
+      const l16 = new Int16Array(n * 3);
+      rows.forEach(({ lo, j }, i) => { if (lo) for (let k = 0; k < 3; k++) l16[i * 3 + k] = snorm(lo[j * 3 + k] / loadMax, 32767); });
+      set.loadOffset = l16; set.loadOffsetMax = loadMax; transfer.add(l16.buffer);
+    }
+    return set;
+  }
+
+  /** A half's value @param {number} h */
+  const fromHalf = (h) => {
+    const e = (h >>> 10) & 0x1f, m = h & 0x3ff, sg = h & 0x8000 ? -1 : 1;
+    return sg * (e === 0 ? m * 2 ** -24 : e === 31 ? (m ? NaN : Infinity) : (1 + m / 1024) * 2 ** (e - 15));
+  };
+  /**
+   * The reference decoder (what a viewer's shader does): instance i of a set as plain
+   * numbers: position, the template's X, Y, Z axes scaled, and the rest.
+   * @param {InstanceSet} set @param {number} i
+   */
+  function decodeInstance(set, i) {
+    const b = set.instances.byteOffset + i * 24, dv = new DataView(set.instances.buffer);
+    const pos = [0, 1, 2].map((k) => set.positionMin[k] + dv.getUint16(b + k * 2, true) / 65535 * set.positionRange[k]);
+    const s = fromHalf(dv.getUint16(b + 6, true));
+    const q = [0, 1, 2, 3].map((k) => Math.max(-1, dv.getInt16(b + 8 + k * 2, true) / 32767));
+    const ql = Math.hypot(q[0], q[1], q[2], q[3]), [x, y, z, w] = q.map((v) => v / ql);
+    const X = [1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)].map((v) => v * s);
+    const Y = [2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)].map((v) => v * s);
+    const Z = [2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)].map((v) => v * s);
+    /** @param {number} k */
+    const u8 = (k) => dv.getUint8(b + k) / 255;
+    const out = {
+      pos, scale: s, X, Y, Z, ao: u8(16), color: set.colorRange[0] + u8(17) * (set.colorRange[1] - set.colorRange[0]),
+      sway: u8(18) * set.swayMax, flutter: u8(19), phase: set.phaseRange[0] + dv.getUint16(b + 20, true) / 65535 * (set.phaseRange[1] - set.phaseRange[0]),
+      order: dv.getUint8(b + 22) / 20, normalUp: set.normalUp,
+      /** @type {number[] | null} */ timeline: null, bend: [0, 0, 0], loadOffset: [0, 0, 0]
+    };
+    if (set.timelineMin && set.timelineRange) {
+      const tm = set.timelineMin, tr = set.timelineRange, t8 = set.timeline;
+      out.timeline = [0, 1, 2, 3].map((k) => tm[k] + (t8 ? t8[i * 4 + k] / 255 : 0) * tr[k]);
+    }
+    if (set.bend && set.bendMax) {
+      const bv = new DataView(set.bend.buffer, set.bend.byteOffset);
+      out.bend = [Math.max(-1, bv.getInt8(i * 4) / 127), Math.max(-1, bv.getInt8(i * 4 + 1) / 127), bv.getUint16(i * 4 + 2, true) / 65535 * set.bendMax];
+    }
+    if (set.loadOffset && set.loadOffsetMax) { const lo = set.loadOffset, m = set.loadOffsetMax; out.loadOffset = [0, 1, 2].map((k) => Math.max(-1, lo[i * 3 + k] / 32767) * m); }
+    return out;
+  }
+
   /** Values in a fixed order (object keys sorted), for hashing
    * @param {unknown} v @returns {string} */
   const canonical = (v) => {
@@ -6544,8 +6714,15 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
     const woodMesh = res.wood, leavesMesh = res.leaves, reproMesh = res.repro;
     /** @type {Template[]} */
     const templates = [];
-    /** @type {Map<TemplateId, { count: number, chunks: number[][], timelines: number[][], loads: number[][] }>} */
+    /** @type {Map<TemplateId, { timed: boolean, bends: boolean, chunks: { inst: number[], n: number, tl: number[] | null, lo: number[] | null }[] }>} */
     const sets = new Map();
+    /** @param {TemplateId} id @param {boolean} timed @param {boolean} bends @param {{ inst: number[], n: number, timeline?: number[], lo?: number[] | null }} st */
+    const addTo = (id, timed, bends, st) => {
+      let set = sets.get(id);
+      if (!set) { set = { timed, bends, chunks: [] }; sets.set(id, set); }
+      set.chunks.push({ inst: st.inst, n: st.n, tl: st.timeline && st.timeline.length ? st.timeline : null, lo: st.lo || null });
+      st.inst = []; if (st.timeline) st.timeline = [];
+    };
     {
       for (const st of res.leafSets) {
         // a level shared by two levels is one stream
@@ -6569,11 +6746,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
           for (const p of full.parts) for (const s of p.lods) if (s) addBuffers(s, transfer);
           templates.push(full);
         }
-        let set = sets.get(id);
-        if (!set) { set = { count: 0, chunks: [], timelines: [], loads: [] }; sets.set(id, set); }
-        set.loads.push(st.lo || (res.cropLoad ? new Array(st.n * 3).fill(0) : []));
-        set.count += st.n; set.chunks.push(st.inst); st.inst = [];
-        if (st.timeline) { set.timelines.push(st.timeline); st.timeline = []; }
+        addTo(id, !!st.timeline, false, st);
       }
       // twig clusters: wood and foliage parts, the foliage at its levels
       for (const st of res.clusterSets || []) {
@@ -6592,10 +6765,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
           for (const p of full.parts) for (const s of p.lods) if (s) addBuffers(s, transfer);
           templates.push(full);
         }
-        let set = sets.get(id);
-        if (!set) { set = { count: 0, chunks: [], timelines: [], loads: [] }; sets.set(id, set); }
-        set.loads.push(st.lo || (res.cropLoad ? new Array(st.n * 3).fill(0) : []));
-        set.count += st.n; set.chunks.push(st.inst); st.inst = [];
+        addTo(id, false, false, st);
       }
       // flowers and fruit: one level, and a timeline per instance
       for (const st of res.reproSets || []) {
@@ -6613,30 +6783,23 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
           for (const p of full.parts) for (const s of p.lods) if (s) addBuffers(s, transfer);
           templates.push(full);
         }
-        let set = sets.get(id);
-        if (!set) { set = { count: 0, chunks: [], timelines: [], loads: [] }; sets.set(id, set); }
-        set.loads.push(st.lo || (res.cropLoad ? new Array(st.n * 3).fill(0) : []));
-        set.count += st.n; set.chunks.push(st.inst); set.timelines.push(st.timeline); st.inst = []; st.timeline = [];
+        addTo(id, true, true, st);
       }
     }
-    /** @param {number[][]} chunks */
-    const join = (chunks) => {
-      let n = 0;
-      for (const c of chunks) n += c.length;
-      const a = new Float32Array(n);
-      let o = 0;
-      for (const c of chunks) { a.set(c, o); o += c.length; }
-      transfer.add(a.buffer);
-      return a;
-    };
+    // one set per template and normal up-bias, in the order they first appear
     /** @type {InstanceSet[]} */
-    const instanceSets = [...sets].map(([template, s]) => {
-      /** @type {InstanceSet} */
-      const set = { template, count: s.count, instances: join(s.chunks) };
-      if (s.timelines.length) set.timeline = join(s.timelines);
-      if (res.cropLoad) set.loadOffset = join(s.loads);
-      return set;
-    });
+    const instanceSets = [];
+    for (const [template, s] of sets) {
+      /** @type {Map<number, { inst: number[], j: number, tl: number[] | null, lo: number[] | null }[]>} */
+      const byUp = new Map();
+      for (const c of s.chunks) for (let j = 0; j < c.n; j++) {
+        const up = c.inst[j * STRIDE + 15];
+        let rows = byUp.get(up);
+        if (!rows) { rows = []; byUp.set(up, rows); }
+        rows.push({ inst: c.inst, j, tl: c.tl, lo: c.lo });
+      }
+      for (const [up, rows] of byUp) instanceSets.push(quantiseSet(template, rows, s.timed, s.bends, up, transfer));
+    }
     /** @param {CoreMesh} m */
     const mesh = (m) => { const s = stream(m); addBuffers(s, transfer); return s; };
     /** @type {PlantOutput} */
@@ -6655,7 +6818,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
     return { plant, templates, transfer: [...transfer] };
   }
 
-  /** @type {any} */ (globalThis).VerdantOutput = { packPlant, templateId, plantKey };
+  /** @type {any} */ (globalThis).VerdantOutput = { packPlant, templateId, plantKey, decodeInstance };
 })();
 </script>
   <script id="verdant-worker" type="text/plain">
@@ -6725,7 +6888,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
   scope.onmessage = (/** @type {MessageEvent<ToWorker>} */ e) => {
     const m = e.data;
     if (m.type === 'describe') {
-      send({ type: 'described', id: m.id, apiVersion: 8, engine: ENGINE,
+      send({ type: 'described', id: m.id, apiVersion: 9, engine: ENGINE,
         defaults: JSON.parse(JSON.stringify(core.DEFAULT_PARAMS)), presets: JSON.parse(JSON.stringify(core.PRESET_PARAMS)) });
     } else if (m.type === 'generate') {
       if (waiting) send({ type: 'cancelled', id: waiting.id });
@@ -6739,7 +6902,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
       for (const p of m.pools) core.adoptClusterPool(p.key, p.pool);
     }
   };
-  send({ type: 'ready', apiVersion: 8, engine: ENGINE });
+  send({ type: 'ready', apiVersion: 9, engine: ENGINE });
 })();
 </script>
   <script id="verdant-client">
@@ -7009,8 +7172,9 @@ class VerdantClient {
         vN = normalize(aNorm); vC = keyedColour(aCol, aCol2, aCol3); vW = aWind; vOrd = aUVOA.z; vAO = aUVOA.w;
       }`;
 
-    // Leaf instances: the template vertex is bent (gravity sag) and placed by the
-    // instance's scaled frame; the rest matches VS_MAIN (see bendLeafVertex)
+    // Instances (InstanceSet, quantised): decoded with the set's ranges, the template
+    // vertex bent (a flower's or fruit's droop) and placed by the instance's turn and
+    // scale; the rest matches VS_MAIN
     const VS_INST = `#version 300 es
       layout(location=0) in vec3 aPos;
       layout(location=1) in vec3 aNorm;
@@ -7020,41 +7184,49 @@ class VerdantClient {
       layout(location=5) in vec4 aTL;      // per-vertex timeline (a cluster's leaves)
       layout(location=6) in vec3 aCol2;    // a keyed colour's second key (summer; a fruit's ripe)
       layout(location=15) in vec3 aCol3;   // its third (autumn)
-      layout(location=7) in vec3 iPos;
-      layout(location=8) in vec3 iX;
-      layout(location=9) in vec3 iY;
-      layout(location=10) in vec3 iZ;
-      layout(location=11) in vec4 iBend;
-      layout(location=12) in vec3 iMisc;
-      layout(location=13) in vec3 iWind;
-      layout(location=14) in vec4 iTime;   // organs and fruit: their timeline
+      layout(location=7) in vec3 iPos;     // unorm16 x 3 over uPosMin + uPosRange
+      layout(location=8) in float iScale;  // float16
+      layout(location=9) in vec4 iQuat;    // snorm16 x 4
+      layout(location=10) in vec4 iMisc;   // unorm8: AO, colour, sway, flutter
+      layout(location=11) in vec4 iPhOrd;  // bytes: phase (unorm16, low byte first), order x 20, 0
+      layout(location=12) in vec4 iBend;   // bytes: direction (int8 x 2), curvature (unorm16)
+      layout(location=13) in vec3 iLoad;   // snorm16 x 3 (x uLoadMax); 0 when absent
+      layout(location=14) in vec4 iTime;   // unorm8 x 4 over uTMin + uTRange; 0 when absent
       uniform mat4 uVP;
-      uniform float uTime, uWind;
+      uniform float uTime, uWind, uCrop;
       uniform float uKind;                 // the instances' timelines: 0 none, 1 organ, 2 fruit (by season)
+      uniform vec3 uPosMin, uPosRange;     // the set's ranges (InstanceSet)
+      uniform vec2 uColRange, uPhRange;
+      uniform float uSwayMax, uNormalUp, uBendMax, uLoadMax;
+      uniform vec4 uTMin, uTRange;
+      vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
       ${SEASON_GLSL}
       out vec3 vN, vC, vW, vP;
       out float vOrd, vAO;
       void main() {
         // a flower's or fruit's size and ripeness now (InstanceSet.timeline)
+        vec4 tl = uTMin + iTime * uTRange;
         float size = 1.0, ripe = 0.0;
-        if (uKind > 1.5) { size = uSeason >= iTime.w ? 0.0 : ramp(iTime.x, iTime.y, uSeason); ripe = ramp(iTime.x, iTime.z, uSeason); }
-        else if (uKind > 0.5) size = organSize(iTime, uSeason);
+        if (uKind > 1.5) { size = uSeason >= tl.w ? 0.0 : ramp(tl.x, tl.y, uSeason); ripe = ramp(tl.x, tl.z, uSeason); }
+        else if (uKind > 0.5) size = organSize(tl, uSeason);
         if (uVTime > 0.5) size *= organSize(aTL, uSeason) > 0.0 ? 1.0 : 0.0;
         if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
         vec3 q = aPos, n = aNorm;
-        float th = iBend.z;
+        float th = (iBend.z + iBend.w * 256.0) / 65535.0 * uBendMax;
         if (th > 1e-6) {
-          vec2 b = iBend.xy;
+          vec2 b = vec2(iBend.x > 127.5 ? iBend.x - 256.0 : iBend.x, iBend.y > 127.5 ? iBend.y - 256.0 : iBend.y) / 127.0;
           float ph = th * aPos.z, c = cos(ph), s = sin(ph);
           float h = dot(aPos.xy, b), nh = dot(aNorm.xy, b);
           vec2 r = aPos.xy - h * b, nr = aNorm.xy - nh * b;
           q = vec3(r + ((1.0 - c) / th + h * c) * b, s / th - h * s);
           n = vec3(nr + (aNorm.z * s + nh * c) * b, aNorm.z * c - nh * s);
         }
-        vec3 p = iPos + (iX * q.x + iY * q.y + iZ * q.z) * size;
-        vec3 wn = normalize(iX * n.x + iY * n.y + iZ * n.z);
-        wn = normalize(mix(wn, vec3(0.0, 1.0, 0.0), iBend.w));
-        vec3 w = vec3(iWind.x, min(iWind.y + aWind.y, 1.0), iWind.z);
+        vec4 qt = normalize(iQuat);
+        vec3 p = uPosMin + iPos * uPosRange + iLoad * (uLoadMax * uCrop) + qrot(qt, q) * (iScale * size);
+        vec3 wn = normalize(qrot(qt, n));
+        wn = normalize(mix(wn, vec3(0.0, 1.0, 0.0), uNormalUp));
+        float phase = uPhRange.x + (iPhOrd.x + iPhOrd.y * 256.0) / 65535.0 * (uPhRange.y - uPhRange.x);
+        vec3 w = vec3(iMisc.z * uSwayMax, min(iMisc.w + aWind.y, 1.0), phase);
         float sway = w.x * uWind;
         float flut = w.y * uWind;
         p.x += sin(uTime * 1.7 + w.z + p.y * 0.08) * sway * 0.22 + sin(uTime * 5.2 + w.z * 2.0) * flut * 0.03;
@@ -7062,7 +7234,7 @@ class VerdantClient {
         gl_Position = uVP * vec4(p, 1.0);
         vP = p;
         vec3 col = uKind > 1.5 ? mix(aCol, aCol2, ripe) : keyedColour(aCol, aCol2, aCol3);
-        vN = wn; vC = clamp(col * iMisc.x, 0.0, 1.0); vW = w; vOrd = iMisc.y; vAO = iMisc.z * aUVOA.w;
+        vN = wn; vC = clamp(col * mix(uColRange.x, uColRange.y, iMisc.y), 0.0, 1.0); vW = w; vOrd = iPhOrd.z / 20.0; vAO = iMisc.x * aUVOA.w;
       }`;
 
     const FS_MAIN = `#version 300 es
@@ -7187,37 +7359,66 @@ class VerdantClient {
       return { vao, vbos, count: buf.index.length, keys: buf.color3 ? 3 : (buf.color2 ? 2 : 1), vtime: buf.timeline ? 1 : 0, origin: buf.origin ? 1 : 0 };
     }
 
-    // A set's LOD meshes (needles, leaves), each with its own instance buffer (filled per view)
+    // An InstanceSet's streams as instanced attributes (VS_INST): the 24-byte records
+    // (7-11), and the optional bend (12), crop move (13) and times (14)
+    function bindInstanceStreams(st) {
+      const attr = (buf, loc, size, type, norm, stride, off) => {
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, size, type, norm, stride, off);
+        gl.vertexAttribDivisor(loc, 1);
+      };
+      attr(st.rec, 7, 3, gl.UNSIGNED_SHORT, true, 24, 0);
+      attr(st.rec, 8, 1, gl.HALF_FLOAT, false, 24, 6);
+      attr(st.rec, 9, 4, gl.SHORT, true, 24, 8);
+      attr(st.rec, 10, 4, gl.UNSIGNED_BYTE, true, 24, 16);
+      attr(st.rec, 11, 4, gl.UNSIGNED_BYTE, false, 24, 20);
+      if (st.bend) attr(st.bend, 12, 4, gl.UNSIGNED_BYTE, false, 4, 0);
+      if (st.load) attr(st.load, 13, 3, gl.SHORT, true, 6, 0);
+      if (st.time) attr(st.time, 14, 4, gl.UNSIGNED_BYTE, true, 4, 0);
+    }
+    // Each stream's buffers for one draw (one level, or the whole set), filled from `data`
+    // (the set's arrays, or a level's share of them)
+    function instanceBuffers(m, data, usage) {
+      const mk = (a) => { if (!a) return null; const b = gl.createBuffer(); m.vbos.push(b); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, a, usage); return b; };
+      m.ib = { rec: mk(data.rec), bend: mk(data.bend), load: mk(data.load), time: mk(data.time) };
+      gl.bindVertexArray(m.vao);
+      bindInstanceStreams(m.ib);
+      gl.bindVertexArray(null);
+    }
+    // The set's ranges (uniforms) and, for picking levels, each instance's position and
+    // scale decoded on the CPU
+    const halfToFloat = (h) => { const e = (h >>> 10) & 0x1f, f = h & 0x3ff, sg = h & 0x8000 ? -1 : 1; return sg * (e === 0 ? f * 2 ** -24 : e === 31 ? Infinity : (1 + f / 1024) * 2 ** (e - 15)); };
+    function setUniforms(set) {
+      const tm = set.timelineMin || [0, 0, 0, 0], tr = set.timelineRange || [0, 0, 0, 0];
+      return { posMin: set.positionMin, posRange: set.positionRange, colRange: set.colorRange, phRange: set.phaseRange,
+        swayMax: set.swayMax, normalUp: set.normalUp, bendMax: set.bend ? set.bendMax : 0, loadMax: set.loadOffset ? set.loadOffsetMax : 0, tMin: tm, tRange: tr };
+    }
+    function decodePlaces(set) {
+      const n = set.count, P = new Float32Array(n * 3), Sc = new Float32Array(n);
+      const dv = new DataView(set.instances.buffer, set.instances.byteOffset, set.instances.byteLength);
+      for (let j = 0; j < n; j++) {
+        for (let k = 0; k < 3; k++) P[j * 3 + k] = set.positionMin[k] + dv.getUint16(j * 24 + k * 2, true) / 65535 * set.positionRange[k];
+        Sc[j] = halfToFloat(dv.getUint16(j * 24 + 6, true));
+      }
+      return { P, Sc };
+    }
+    // A set's LOD meshes (needles, leaves), each with its own instance buffers (filled per view)
     function uploadLods(set) {
       const lods = set.lods.map(t => {
         const m = uploadMesh(t);
         if (!m) return null;
-        gl.bindVertexArray(m.vao);
-        const b = gl.createBuffer(); m.vbos.push(b); m.instBuf = b;
-        gl.bindBuffer(gl.ARRAY_BUFFER, b);
-        const stride = LEAF_INST_STRIDE * 4;
-        [[7, 3, 0], [8, 3, 3], [9, 3, 6], [10, 3, 9], [11, 4, 12], [12, 3, 16], [13, 3, 19]].forEach(([loc, size, off]) => {
-          gl.enableVertexAttribArray(loc);
-          gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride, off * 4);
-          gl.vertexAttribDivisor(loc, 1);
-        });
-        // each instance's timeline (when the leaf falls), in the same order
-        if (set.timeline) {
-          const tb = gl.createBuffer(); m.vbos.push(tb); m.timeBuf = tb;
-          gl.bindBuffer(gl.ARRAY_BUFFER, tb);
-          gl.enableVertexAttribArray(14);
-          gl.vertexAttribPointer(14, 4, gl.FLOAT, false, 0, 0);
-          gl.vertexAttribDivisor(14, 1);
-          m.kind = 1;
-        }
-        gl.bindVertexArray(null);
+        // (empty until the first sort: each level gets its share of every stream)
+        instanceBuffers(m, { rec: new Uint8Array(0), bend: set.bend ? new Uint8Array(0) : null, load: set.loadOffset ? new Int16Array(0) : null, time: set.timeline ? new Uint8Array(0) : null }, gl.DYNAMIC_DRAW);
+        if (set.timelineKind) m.kind = 1;
         m.instances = 0;
         return m;
       });
-      const n = set.count;
-      return { lod: true, set, lods, src: set.loadOffset ? set.instances.slice() : set.instances, base: set.loadOffset ? set.instances : null, load: set.loadOffset || null,
-        out: new Float32Array(n * LEAF_INST_STRIDE), lv: new Uint8Array(n), eyeAt: null,
-        tsrc: set.timeline || null, tout: set.timeline ? new Float32Array(n * 4) : null };
+      const n = set.count, { P, Sc } = decodePlaces(set);
+      // each stream: the set's array, its share per instance, and the sorted copy
+      const streams = [['rec', set.instances, 24], ['bend', set.bend, 4], ['load', set.loadOffset, 3], ['time', set.timeline, 4]]
+        .filter(([, a]) => a).map(([k, a, per]) => ({ k, src: a, per, out: new a.constructor(a.length) }));
+      return { lod: true, set, lods, P, Sc, streams, u: setUniforms(set), lv: new Uint8Array(n), eyeAt: null };
     }
     // Each instance drawn at its coarsest level that still reads at this distance
     // (pxPerRad: pixels per radian of view): a needle shoot while its widened needles
@@ -7227,15 +7428,15 @@ class VerdantClient {
     function bucketLods(nm, eye, pxPerRad, moved, budget) {
       if (nm.eyeAt && (budget <= 0 || V3.len(V3.sub(eye, nm.eyeAt)) < moved)) return 0;
       nm.eyeAt = [...eye];
-      const S = LEAF_INST_STRIDE, src = nm.src, out = nm.out, lv = nm.lv, n = nm.set.count, K = nm.lods.length, rows = nm.set.lodKind === 'rows' ? nm.set.lodRows : null;
+      const P = nm.P, Sc = nm.Sc, lv = nm.lv, n = nm.set.count, K = nm.lods.length, rows = nm.set.lodKind === 'rows' ? nm.set.lodRows : null;
       const cnt = new Array(K).fill(0);
       for (let j = 0; j < n; j++) {
-        const o = j * S, dist = Math.max(0.05, Math.hypot(src[o] - eye[0], src[o + 1] - eye[1], src[o + 2] - eye[2]));
+        const dist = Math.max(0.05, Math.hypot(P[j * 3] - eye[0], P[j * 3 + 1] - eye[1], P[j * 3 + 2] - eye[2]));
         let L = 0;
         // a cluster's foliage: one leaf (or needle) is lodSize of the instance's scale
-        const unit = nm.set.perScale ? Math.hypot(src[o + 9], src[o + 10], src[o + 11]) : 1;
+        const unit = nm.set.perScale ? Sc[j] : 1;
         if (rows) {
-          const px = (Math.hypot(src[o + 9], src[o + 10], src[o + 11]) * (nm.set.perScale ? nm.set.lodSize : 1) / dist) * pxPerRad;
+          const px = (Sc[j] * (nm.set.perScale ? nm.set.lodSize : 1) / dist) * pxPerRad;
           L = K - 1;
           while (L > 0 && (!nm.lods[L] || rows[L] * BLADE_LOD_PX < px)) L--;
         } else {
@@ -7248,51 +7449,29 @@ class VerdantClient {
       for (let L = 1; L < K; L++) at.push(at[L - 1] + cnt[L - 1]);
       const fill = at.slice();
       for (let j = 0; j < n; j++) {
-        out.set(src.subarray(j * S, j * S + S), fill[lv[j]] * S);
-        if (nm.tout) nm.tout.set(nm.tsrc.subarray(j * 4, j * 4 + 4), fill[lv[j]] * 4);
-        fill[lv[j]]++;
+        const to = fill[lv[j]]++;
+        for (const s of nm.streams) s.out.set(s.src.subarray(j * s.per, j * s.per + s.per), to * s.per);
       }
       nm.lods.forEach((m, L) => {
         if (!m) return;
-        gl.bindBuffer(gl.ARRAY_BUFFER, m.instBuf);
-        gl.bufferData(gl.ARRAY_BUFFER, out.subarray(at[L] * S, (at[L] + cnt[L]) * S), gl.DYNAMIC_DRAW);
-        if (m.timeBuf) {
-          gl.bindBuffer(gl.ARRAY_BUFFER, m.timeBuf);
-          gl.bufferData(gl.ARRAY_BUFFER, nm.tout.subarray(at[L] * 4, (at[L] + cnt[L]) * 4), gl.DYNAMIC_DRAW);
+        for (const s of nm.streams) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, m.ib[s.k]);
+          gl.bufferData(gl.ARRAY_BUFFER, s.out.subarray(at[L] * s.per, (at[L] + cnt[L]) * s.per), gl.DYNAMIC_DRAW);
         }
         m.instances = cnt[L];
       });
       return n;
     }
 
-    // A leaf template with its instances (attributes 7-13, one per instance)
+    // A template drawn at one level with all its instances (InstanceSet's streams)
     function uploadInstanced(set) {
       if (set.lods.length > 1 && set.count > 0) return uploadLods(set);
       const m = uploadMesh(set.lods[0]);
       if (!m || set.count === 0) return m;
-      gl.bindVertexArray(m.vao);
-      const b = gl.createBuffer(); m.vbos.push(b);
-      gl.bindBuffer(gl.ARRAY_BUFFER, b);
-      gl.bufferData(gl.ARRAY_BUFFER, set.instances, set.loadOffset ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
-      // moved under the crop (bendInstances): the places as built, and each one's move
-      if (set.loadOffset) { m.instBuf = b; m.base = set.instances.slice(); m.cur = set.instances.slice(); m.load = set.loadOffset; }
-      const stride = LEAF_INST_STRIDE * 4;
-      [[7, 3, 0], [8, 3, 3], [9, 3, 6], [10, 3, 9], [11, 4, 12], [12, 3, 16], [13, 3, 19]].forEach(([loc, size, off]) => {
-        gl.enableVertexAttribArray(loc);
-        gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride, off * 4);
-        gl.vertexAttribDivisor(loc, 1);
-      });
-      // flowers and fruit: their timelines (14); a fruit's ripe colour is its second key (6)
-      if (set.timeline) {
-        const tb = gl.createBuffer(); m.vbos.push(tb);
-        gl.bindBuffer(gl.ARRAY_BUFFER, tb);
-        gl.bufferData(gl.ARRAY_BUFFER, set.timeline, gl.STATIC_DRAW);
-        gl.enableVertexAttribArray(14);
-        gl.vertexAttribPointer(14, 4, gl.FLOAT, false, 0, 0);
-        gl.vertexAttribDivisor(14, 1);
-        m.kind = set.timelineKind === 'fruit' ? 2 : 1;
-      }
-      gl.bindVertexArray(null);
+      instanceBuffers(m, { rec: set.instances, bend: set.bend, load: set.loadOffset, time: set.timeline }, gl.STATIC_DRAW);
+      // flowers, fruit and leaves: their times (a fruit's ripe colour is its second key, 6)
+      if (set.timelineKind) m.kind = set.timelineKind === 'fruit' ? 2 : 1;
+      m.u = setUniforms(set);
       m.instances = set.count;
       return m;
     }
@@ -7359,19 +7538,7 @@ class VerdantClient {
     let curLightDir = [0.5, 0.8, 0.3];
     let curSeasonKeys = [0, 1 / 2.2, 0.42, 0.78];   // the plant's (PlantOutput.seasonKeys)
     let curMaterials = null;                        // the plant's (PlantOutput.materials)
-    let curCropLoad = null, cropShown = NaN;        // the crop's weight over the year (PlantOutput.cropLoad); the weight drawn
-    // Instances moved under the crop's weight w (their loadOffset): set again when the
-    // season changes it (meshes move in the shader)
-    function bendInstances(w) {
-      const S = LEAF_INST_STRIDE;
-      for (const im of instMeshes) {
-        if (!im || !im.load) continue;
-        const out = im.lod ? im.src : im.cur;
-        for (let j = 0; j < im.load.length / 3; j++) for (let a = 0; a < 3; a++) out[j * S + a] = im.base[j * S + a] + im.load[j * 3 + a] * w;
-        if (im.lod) im.eyeAt = null;   // (sorted into its levels again)
-        else { gl.bindBuffer(gl.ARRAY_BUFFER, im.instBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, im.cur); }
-      }
-    }
+    let curCropLoad = null;                         // the crop's weight over the year (PlantOutput.cropLoad: meshes and instances move by it in the shaders)
     const MESH_MATERIALS = ['wood', 'leaves', 'reproductive', 'support'];
     // Plants are built by the generator worker (src/verdant-worker.js, run from a Blob of
     // the page's own verdant-core and verdant-worker blocks: still one file). The client
@@ -7449,16 +7616,16 @@ class VerdantClient {
           const t = templateOf(set.template);
           if (!t) throw new Error('template ' + set.template + ' missing');
           if (t.kind === 'cluster') return t.parts.map(part => tagged(part.material === 'wood'
-            ? uploadInstanced({ lods: [part.lods[0]], count: set.count, instances: set.instances, loadOffset: set.loadOffset })
-            : uploadInstanced({ lods: part.lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.lodSize, lodSize: t.lodSize, perScale: true, count: set.count, instances: set.instances, loadOffset: set.loadOffset }), part.material));
-          if (t.kind === 'flower' || t.kind === 'fruit') return [tagged(uploadInstanced({ lods: t.parts[0].lods, count: set.count, instances: set.instances, timeline: set.timeline, timelineKind: t.timeline, loadOffset: set.loadOffset }), t.parts[0].material)];
-          return [tagged(uploadInstanced({ lods: t.parts[0].lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.needleWidth, count: set.count, instances: set.instances, timeline: set.timeline, timelineKind: 'leaf', loadOffset: set.loadOffset }), t.parts[0].material)];
+            ? uploadInstanced({ ...set, lods: [part.lods[0]] })
+            : uploadInstanced({ ...set, lods: part.lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.lodSize, lodSize: t.lodSize, perScale: true }), part.material));
+          if (t.kind === 'flower' || t.kind === 'fruit') return [tagged(uploadInstanced({ ...set, lods: t.parts[0].lods, timelineKind: t.timeline }), t.parts[0].material)];
+          return [tagged(uploadInstanced({ ...set, lods: t.parts[0].lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.needleWidth, timelineKind: t.timeline ? 'leaf' : null }), t.parts[0].material)];
         });
         forgetUnused(plant);
         curLightDir = plant.lightDir;
         curSeasonKeys = plant.seasonKeys;
         curMaterials = plant.materials;
-        curCropLoad = plant.cropLoad || null; cropShown = NaN;
+        curCropLoad = plant.cropLoad || null;
         buildLines(plant.lightDir, plant.collider);
         document.getElementById('st-tris').textContent = Math.round(plant.stats.triangles).toLocaleString();
         document.getElementById('st-br').textContent = plant.stats.branches;
@@ -8126,7 +8293,6 @@ class VerdantClient {
             gl.uniform1f(gl.getUniformLocation(prog, 'uSeason'), state.season);
             const cropW = curCropLoad ? VerdantCore.cropWeightAt({ cropLoad: curCropLoad }, state.season) : 0;
             gl.uniform1f(gl.getUniformLocation(prog, 'uCrop'), cropW);
-            if (prog === progMain && cropW !== cropShown) { cropShown = cropW; bendInstances(cropW); }
             gl.uniform4fv(gl.getUniformLocation(prog, 'uSeasonKeys'), curSeasonKeys);
             const uKeysLoc = gl.getUniformLocation(prog, 'uKeys'), uVTimeLoc = gl.getUniformLocation(prog, 'uVTime');
             gl.uniform3fv(gl.getUniformLocation(prog, 'uEye'), eye);
@@ -8150,11 +8316,20 @@ class VerdantClient {
             } else {
               const pxPerRad = canvas.height / (2 * Math.tan(deg2rad(46) / 2));
               const uKindLoc = gl.getUniformLocation(prog, 'uKind');
+              const U = {};
+              for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange']) U[k] = gl.getUniformLocation(prog, k);
               let budget = 40000;
               for (const im of instMeshes) {
                 if (!im) continue;
                 if (im.lod) budget -= bucketLods(im, eye, pxPerRad, 0.12 * cam.dist, budget);
                 setMat(im.mat);
+                const u = im.u;
+                if (!u) continue;
+                gl.uniform3fv(U.uPosMin, u.posMin); gl.uniform3fv(U.uPosRange, u.posRange);
+                gl.uniform2fv(U.uColRange, u.colRange); gl.uniform2fv(U.uPhRange, u.phRange);
+                gl.uniform1f(U.uSwayMax, u.swayMax); gl.uniform1f(U.uNormalUp, u.normalUp);
+                gl.uniform1f(U.uBendMax, u.bendMax); gl.uniform1f(U.uLoadMax, u.loadMax);
+                gl.uniform4fv(U.uTMin, u.tMin); gl.uniform4fv(U.uTRange, u.tRange);
                 for (const m of im.lod ? im.lods : [im]) {
                   if (!m || !m.instances) continue;
                   gl.uniform1f(uKindLoc, m.kind || 0);

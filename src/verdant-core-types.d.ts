@@ -24,7 +24,7 @@ export interface CoreLeafSet {
   lodRows?: number[];
   needleW?: number;
   perInst?: number;
-  /** n × 22 floats (InstanceSet's layout). */
+  /** n × 22 floats (the core's layout: verdant-core.js, addLeafInstance; packPlant quantises it into InstanceSet's). */
   inst: number[];
   /** n × 4: when each falls (organ timelines) */
   timeline?: number[];
@@ -101,4 +101,10 @@ export interface VerdantOutputModule {
     { plant: import('../api/verdant').PlantOutput; templates: import('../api/verdant').Template[]; transfer: ArrayBuffer[] };
   templateId(t: Omit<import('../api/verdant').Template, 'id'>): import('../api/verdant').TemplateId;
   plantKey(core: Core, flat: Record<string, unknown>): string;
+  /** The reference decoder of a quantised instance (what a viewer's shader does). */
+  decodeInstance(set: import('../api/verdant').InstanceSet, i: number): {
+    pos: number[]; scale: number; X: number[]; Y: number[]; Z: number[]; ao: number; color: number;
+    sway: number; flutter: number; phase: number; order: number; normalUp: number;
+    timeline: number[] | null; bend: number[]; loadOffset: number[];
+  };
 }
