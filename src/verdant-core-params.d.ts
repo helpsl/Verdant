@@ -219,6 +219,8 @@ export interface FlatParams {
   petalCount: number;
   /** Petal Length (m, null = from Fruit). Range 0.005 .. 0.2. null: derived (auto). Default null. */
   petalLength: number;
+  flowerVariants: number;
+  petalJitter: number;
   /** Corolla Whorls (Double). Range 1 .. 4. Default 1. */
   corollaWhorls: number;
   /** Corolla Fusion (Free↔Tube). Range 0 .. 1. Default 0. */
@@ -245,6 +247,8 @@ export interface FlatParams {
   fruitElongation: number;
   fruitDensity: number;
   fruitSet: number;
+  fruitVariants: number;
+  fruitAsymmetry: number;
   woodRoughness: number;
   leafRoughness: number;
   leafTranslucency: number;
@@ -442,6 +446,8 @@ export interface FlatParams {
   marginLobes: number;
   /** Lobe Sinus Depth (to Midrib). Range 0 .. 0.95. Default 0.5. */
   marginLobeDepth: number;
+  leafVariants: number;
+  leafOutlineJitter: number;
   /** Sinus angle (degrees) at a peltate pad's notch (0 = entire). null: derived (auto). Default null. */
   padSinusDeg: number | null;
   /** Corolla cupping (0..1.5). Default 0. */

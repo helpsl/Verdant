@@ -344,6 +344,12 @@ export interface VerdantFlower {
    * spatheWrap01). Range 0.005 .. 0.35. Default 0.074. (It followed the fruit's radius,
    * 1.65 times, until 2026-12-01.) (Prototype: petalLength.) */
   petalLengthM: number;
+  /** Flower Variants: how many flower templates the plant's flowers share; each flower
+   * takes one by its own draw. Range 1 .. 16. Default 1. (Prototype: flowerVariants.) */
+  variantCount: number;
+  /** Petal Jitter: how ragged each flower variant's petals are: each petal's place,
+   * length, width and spread. Range 0 .. 1. Default 0. (Prototype: petalJitter.) */
+  petalJitter01: number;
   /** Corolla Whorls (Double). Range 1 .. 4. Default 1. (Prototype: corollaWhorls.) */
   corollaWhorlCount: number;
   /** Corolla Fusion (Free↔Tube). Range 0 .. 1. Free petals .. tube. Default 0. (Prototype: corollaFusion.) */
@@ -398,6 +404,14 @@ export interface VerdantFruit {
    * (each flower's own draw from the seed). About 0.1 for an apple, 0.6 for a tomato,
    * 1 for a cone. Range 0 .. 1. Default 1. (Prototype: fruitSet.) */
   setFraction01: number;
+  /** Fruit Variants: how many fruit templates the plant's fruit share; each fruit takes
+   * one by its own draw (a few for apples or tomatoes, 1 for a cone or grain). Range
+   * 1 .. 16. Default 1. (Prototype: fruitVariants.) */
+  variantCount: number;
+  /** Fruit Asymmetry: how unlike each other the fruit variants are: one side swollen and
+   * the body leaning (the volume, so the mass, stays). Range 0 .. 1. Default 0.
+   * (Prototype: fruitAsymmetry.) */
+  asymmetry01: number;
   /** Fruit Peak Pos. Range 0.18 .. 0.82. Default 0.5. (Prototype: fruitPeak.) */
   peakPos01: number;
   /** Fruit Distal Taper. Range 0 .. 0.95. Default 0.1. (Prototype: fruitTaper.) */
@@ -624,6 +638,12 @@ export interface VerdantLeaf {
   marginLobeCount: number;
   /** Lobe Sinus Depth (to Midrib). Range 0 .. 0.95. Sinus depth to the midrib. Default 0.5. (Prototype: marginLobeDepth.) */
   marginLobeDepth01: number;
+  /** Leaf Variants: how many templates each leaf kind has; each leaf takes one by its own
+   * draw. Range 1 .. 16. Default 4. (Prototype: leafVariants.) */
+  variantCount: number;
+  /** Leaf Outline Jitter: how unlike each other the leaf variants are: lobe depth, tooth
+   * size and tip shape. Range 0 .. 1. Default 0. (Prototype: leafOutlineJitter.) */
+  outlineJitter01: number;
   /** Leaf Holes (per Side). Range 0 .. 8. Per side. Default 0. (Prototype: laminaHoles.) */
   holeCount: number;
   /** Leaf Hole Size. Range 0.05 .. 0.95. Default 0.5. (Prototype: laminaHoleSize.) */

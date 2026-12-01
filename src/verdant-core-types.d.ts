@@ -100,5 +100,5 @@ export interface VerdantOutputModule {
   packPlant(core: Core, res: CorePlant, opts: import('../api/verdant').GenerateOptions, sent: Set<import('../api/verdant').TemplateId>, flat: Record<string, unknown>):
     { plant: import('../api/verdant').PlantOutput; templates: import('../api/verdant').Template[]; transfer: ArrayBuffer[] };
   templateId(t: Omit<import('../api/verdant').Template, 'id'>): import('../api/verdant').TemplateId;
-  plantKey(core: Core, flat: Record<string, unknown>, opts: import('../api/verdant').GenerateOptions): string;
+  plantKey(core: Core, flat: Record<string, unknown>): string;
 }

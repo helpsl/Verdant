@@ -106,48 +106,38 @@
   /** The plant's key: FNV-1a 64 of everything its output depends on (the generator's
    * flat parameters it reads, the options that change the output, the build version),
    * so the same key is the same plant: a variant cache's or an impostor bake's key.
-   * The season is left out when it is only what's drawn (reproductive instances, not
-   * baked).
-   * @param {Core} core @param {Record<string, unknown>} flat @param {GenerateOptions} opts
+   * The season is left out when it is only what's drawn (reproductive instances).
+   * @param {Core} core @param {Record<string, unknown>} flat
    * @returns {string} */
-  function plantKey(core, flat, opts) {
+  function plantKey(core, flat) {
     /** @type {Record<string, unknown>} */
     const p = { ...flat };
     for (const k of core.VIEW_ONLY) delete p[k];
-    if (p.reproInstances && !opts.bakeInstances) p.season = 0;
+    if (p.reproInstances) p.season = 0;
     const h = fnvStart();
-    fnvString(h, canonical({ build: core.BUILD_VERSION, bakeInstances: !!opts.bakeInstances, params: p }));
+    fnvString(h, canonical({ build: core.BUILD_VERSION, params: p }));
     return fnvHex(h);
   }
 
   /**
    * The plant, and the templates it uses that `sent` doesn't hold yet (added to `sent`).
    * Instance sets of the same template are merged, in the order they first appear.
-   * @param {Core} core @param {CorePlant} res @param {GenerateOptions} opts
+   * @param {Core} core @param {CorePlant} res @param {GenerateOptions} _opts  (none change the output now)
    * @param {Set<TemplateId>} sent  ids the receiver already has
    * @param {Record<string, unknown>} flat  the flat parameters it was built from (its key)
    * @returns {{ plant: PlantOutput, templates: Template[], transfer: ArrayBuffer[] }}
    */
-  function packPlant(core, res, opts, sent, flat) {
+  function packPlant(core, res, _opts, sent, flat) {
     /** @type {Set<ArrayBuffer>} */
     const transfer = new Set();
-    // (the kept-mesh form is a snapshot at the plant's season: leaves' colours then, and
-    // fallen leaves left out)
-    const atSeason = (/** @type {CoreMesh} */ m) => (opts.bakeInstances ? core.flattenSeason(m, res.season, res.seasonKeys) : m);
-    // (and bent under the crop as it is then)
-    if (opts.bakeInstances) core.applyCropBend(res, res.season);
-    let woodMesh = res.wood, leavesMesh = opts.bakeInstances ? core.expandLeafInstances(res, res.season) : res.leaves, reproMesh = res.repro;
-    // flowers and fruit baked at the plant's season
-    if (opts.bakeInstances && res.reproSets && res.reproSets.length) reproMesh = core.concatMesh(reproMesh, core.expandReproInstances(res, res.season));
-    if (opts.bakeInstances && res.clusterSets && res.clusterSets.length) {
-      const cl = core.expandClusterInstances(res);
-      woodMesh = core.concatMesh(woodMesh, cl.wood); leavesMesh = core.concatMesh(leavesMesh, atSeason(cl.leaves));
-    }
+    // (instances are always sent as instances: the kept form too, so a crown of hundreds
+    // of thousands of leaves is its templates and their placements, never one mesh)
+    const woodMesh = res.wood, leavesMesh = res.leaves, reproMesh = res.repro;
     /** @type {Template[]} */
     const templates = [];
     /** @type {Map<TemplateId, { count: number, chunks: number[][], timelines: number[][], loads: number[][] }>} */
     const sets = new Map();
-    if (!opts.bakeInstances) {
+    {
       for (const st of res.leafSets) {
         // a level shared by two levels is one stream
         /** @type {Map<CoreMesh, MeshStream>} */
@@ -242,15 +232,15 @@
     const mesh = (m) => { const s = stream(m); addBuffers(s, transfer); return s; };
     /** @type {PlantOutput} */
     const plant = {
-      key: plantKey(core, flat, opts),
-      meshes: { wood: mesh(woodMesh), leaves: mesh(atSeason(leavesMesh)), reproductive: mesh(atSeason(reproMesh)), support: mesh(res.support) },
+      key: plantKey(core, flat),
+      meshes: { wood: mesh(woodMesh), leaves: mesh(leavesMesh), reproductive: mesh(reproMesh), support: mesh(res.support) },
       instanceSets,
       lightDir: [res.lightDir[0], res.lightDir[1], res.lightDir[2]],
       season: res.season,
       seasonKeys: [res.seasonKeys[0], res.seasonKeys[1], res.seasonKeys[2], res.seasonKeys[3]],
       collider: { type: res.collider.type, radius: res.collider.radius, height: res.collider.height },
       materials: res.materials,
-      ...(res.cropLoad && !opts.bakeInstances ? { cropLoad: res.cropLoad.slice(), cropMassKg: /** @type {number} */ (res.cropMassKg) } : {}),
+      ...(res.cropLoad ? { cropLoad: res.cropLoad.slice(), cropMassKg: /** @type {number} */ (res.cropMassKg) } : {}),
       stats: { triangles: res.stats.tris, branches: res.stats.branches, leaves: res.stats.leaves, ms: res.stats.ms }
     };
     return { plant, templates, transfer: [...transfer] };

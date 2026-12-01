@@ -16,8 +16,12 @@
  * timelines), MeshStream.origin, PlantOutput.key. 6: fruit mass (Template.collider.massKg),
  * PlantOutput.materials, cluster pools kept across workers (clusterPool, clusterPools),
  * the fruit-weight bend (MeshStream.loadOffset, InstanceSet.loadOffset, PlantOutput.cropLoad).
- * 7: flower.petalLengthM a plain value (no longer from the fruit), fruit.setFraction01. */
-export type ApiVersion = 7;
+ * 7: flower.petalLengthM a plain value (no longer from the fruit), fruit.setFraction01.
+ * 8: variants per organ (orders.leaf.variantCount, flower.variantCount,
+ * fruit.variantCount) and how unlike they are (orders.leaf.outlineJitter01,
+ * flower.petalJitter01, fruit.asymmetry01); GenerateOptions.bakeInstances gone (instances
+ * stay instances, the kept form too); keys change once (the option left the key). */
+export type ApiVersion = 8;
 
 // ---------------------------------------------------------------------------
 // Parameters
@@ -221,22 +225,22 @@ export interface PlantOutput {
   /** The plant's key (16 hex digits): the same key, the same output. It covers every
    * parameter the build reads (not `view`), the options that change the output and the
    * generator's version; the season only when it changes what's built (reproductive
-   * instances off, or bakeInstances). An engine can key a cache of plant variants or of
+   * instances off). An engine can key a cache of plant variants or of
    * their impostor bakes by it. (The prototype's key; the C++ engine has its own.) */
   key: string;
   meshes: {
     wood: MeshStream;
-    /** Leaves made as meshes (and, with bakeInstances, every instanced leaf too). */
+    /** Leaves made as meshes (the instanced ones are in instanceSets). */
     leaves: MeshStream;
     /** Flowers, fruit, cones, and their stalks (with reproductive instances: the stalks,
-     * cones, and what stays mesh; with bakeInstances, every flower and fruit too, at
-     * `season`). */
+     * cones, and what stays mesh). */
     reproductive: MeshStream;
     /** Stakes, trellis wires, walls the plant grew on (scene props, not the plant). */
     support: MeshStream;
   };
-  /** Instanced leaves, needles, twig clusters, flowers and fruit, one set per template;
-   * empty with bakeInstances. */
+  /** Instanced leaves, needles, twig clusters, flowers and fruit, one set per template
+   * (and per variant: leaf.variantCount, flower.variantCount, fruit.variantCount). They
+   * are never baked into the meshes: the kept form keeps them as instances too. */
   instanceSets: InstanceSet[];
   /** The season the plant was asked for (0 = start of spring .. 1 = end of winter): what
    * a viewer shows unless it moves it. */
@@ -244,7 +248,7 @@ export interface PlantOutput {
   /** Leaves' colour over the year: spring to summer over [0]..[1], summer to autumn over
    * [2]..[3] (season units). A viewer takes the season s and, with ramp as for
    * timelines: s < [2] ? mix(color, color2, ramp([0], [1])) : mix(color2, color3,
-   * ramp([2], [3])). With bakeInstances, colours come already at `season`. */
+   * ramp([2], [3])). */
   seasonKeys: [number, number, number, number];
   /** The light direction the plant grew toward (unit, plant frame). */
   lightDir: [number, number, number];
@@ -254,7 +258,7 @@ export interface PlantOutput {
    * when it falls), read with wrap-around and linear in between. The branches bend
    * under it: a viewer draws every vertex and instance moved by loadOffset × this at the
    * season. Present (with loadOffset) when the plant bears hanging fruit and there is
-   * gravity; with bakeInstances the meshes come already bent at `season`. The bend is a
+   * gravity. The bend is a
    * beam's (orders.tropism.stemModulusGpa) under each fruit's weight (fruit mass ×
    * gravity), small-turn, at most 0.6 rad an axis. */
   cropLoad?: number[];
@@ -270,9 +274,6 @@ export interface PlantOutput {
 // ---------------------------------------------------------------------------
 
 export interface GenerateOptions {
-  /** Bake every instance into meshes.leaves (for a renderer without instancing; the
-   * kept-mesh form). Default false. */
-  bakeInstances?: boolean;
   /** Send progress messages. Default true. */
   progress?: boolean;
 }

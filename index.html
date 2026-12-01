@@ -532,6 +532,7 @@ const DEFAULTS = {
   spatheWrap: 0.0, petalColor: '#fae8ee',
   peduncleLen: 0.16, peduncleGrav: 0.45, whorlTiers: 4, unitsPerTier: 6,
   fruitAggregation: 'simple', fruitScale: 0.045, fruitElongation: 1.1, fruitDensity: 1000, fruitSet: 1, fruitPeak: 0.50,
+  leafVariants: 4, leafOutlineJitter: 0, flowerVariants: 1, petalJitter: 0, fruitVariants: 1, fruitAsymmetry: 0,
   fruitTaper: 0.10, fruitPolarIndent: 0.0, fruitRibCount: 0, fruitRibDepth: 0.0,
   fruitFlatness: 0.0, fruitLoment: 0.0, fruitGrav: 0.50, fruitCurve: 0.0,
   fruitImmatureColor: '#3d8229', fruitMatureColor: '#dc2626', bractColor: '#5c152e',
@@ -2888,7 +2889,12 @@ function growPlant(cfg, hooks, clusterCtx) {
   // +Y) without gravity sag or the normal up-bias, which depend on the leaf's
   // orientation: the instance applies both (the sag as a circular bend toward gravity,
   // the bias toward world up). expandLeafInstances() bakes them back into a mesh.
-  const LEAF_VARIANTS = 4;
+  // A variant's own draws (-1 .. 1): from the plant's seed, or with shareTemplates from
+  // the variant alone, so every seed of these settings makes the same templates
+  const variantDraw = (v, salt, i) => hash32((cfg.shareTemplates ? 0x5eed5eed : cfg.seed) >>> 0, salt, v, i) / 4294967296 * 2 - 1;
+  const leafVariantCount = (c) => clamp(Math.round(c.leafVariants != null ? c.leafVariants : 4), 1, 16);
+  // leafVariants templates per leaf kind (orders.leaf.variantCount), each its own
+  // ruffle phase and, with leafOutlineJitter, its own lobe depth, tooth size and tip
   const leafSets = [];
   const recFoliage = recorder('recF', () => ({ v: leaves.count, i: leaves.idx.length, s: leafSets.map(st => st.inst.length) }));
   const leafTmplOf = new Map();
@@ -2901,8 +2907,16 @@ function growPlant(cfg, hooks, clusterCtx) {
     const keepBuf = leaves, keepRNG = leafRNG, keepCount = leafCount, keepL = L;
     useLeafCfg({ ...c, sag: 0, normalBias: 0 });
     const T = V3.scale(upAxis, 1000);   // far above the substrate and any water: no clamps
-    for (let v = 0; v < LEAF_VARIANTS; v++) {
-      const phase = ((v + 0.5) / LEAF_VARIANTS) * Math.PI * 2;
+    const nVar = leafVariantCount(c), oj = clamp(c.leafOutlineJitter || 0, 0, 1);
+    for (let v = 0; v < nVar; v++) {
+      const phase = ((v + 0.5) / nVar) * Math.PI * 2;
+      if (oj > 0) {
+        const h = (i) => variantDraw(v, 0x1eaf, i);
+        useLeafCfg({ ...c, sag: 0, normalBias: 0,
+          marginLobeDepth: clamp((c.marginLobeDepth || 0) * (1 + oj * 0.6 * h(1)), 0, 0.95),
+          marginSerration: Math.max(0, (c.marginSerration || 0) * (1 + oj * 0.6 * h(2))),
+          laminaApexShape: clamp((c.laminaApexShape || 0) + oj * 0.5 * h(3), 0, 1) });
+      }
       leafRNG = { next: () => 1, range: () => phase, signed: () => 0 };
       // level 0 is the template; the coarser levels (viewer only) are as wide as keeps
       // the blade's area, so a far crown keeps its cover
@@ -3185,8 +3199,8 @@ function growPlant(cfg, hooks, clusterCtx) {
         // the same draws as the mesh path: the drop test, then the ruffle phase
         instLife = leafLife(leafRNG.next()) || ALWAYS;
         const ph = leafRNG.range(0, Math.PI * 2);
-        const v = Math.min(LEAF_VARIANTS - 1, Math.floor((ph / (Math.PI * 2)) * LEAF_VARIANTS));
-        addLeafInstance(leafSets[leafTemplates(c)[v]], baseP, outD, side, lSz, wind, ord);
+        const ids = leafTemplates(c), v = Math.min(ids.length - 1, Math.floor((ph / (Math.PI * 2)) * ids.length));
+        addLeafInstance(leafSets[ids[v]], baseP, outD, side, lSz, wind, ord);
         leafCount++;
       } else {
         emitFoliarOrgan(baseP, outD, side, lSz, wind, ord);
@@ -3527,6 +3541,12 @@ function growPlant(cfg, hooks, clusterCtx) {
   const shifted = (t) => [t[0] + siteShift, t[1] + siteShift, t[2] + siteShift, t[3] + siteShift];
   const organSets = {};   // by name: { tmpl, inst, timeline, n, kind, ... }
   let noFruitGrav = false, unitSerial = 0;
+  // Organ variants (flowerVariants, fruitVariants): each instance takes one of N
+  // templates by its own draw (organSerial); organVar holds the variant's settings while
+  // its template is built (petal jitter; a fruit's asymmetry and lean)
+  let organVar = null, organSerial = 0;
+  const pickVariant = (n) => { const N = clamp(Math.round(n || 1), 1, 16); return N > 1 ? hash32(cfg.seed >>> 0, 0x7a41, organSerial++) % N : 0; };
+  const withVariant = (o, f) => { const keep = organVar; organVar = o; try { return f(); } finally { organVar = keep; } };
   const unitSock0 = { pos: [0, 0, 0], dir: [0, 0, 1], side: [1, 0, 0], wind: [0, 0, 0], order: 0, ao: 1 };
   const buildInto = (fn) => {
     const keep = repro; repro = new MeshBuf(); const tm = repro;
@@ -3588,12 +3608,15 @@ function growPlant(cfg, hooks, clusterCtx) {
     // flower: the template's X to the side, Z along the unit (none on a cone)
     if (!isCone) {
       const [X, Y, Z] = petalFrame(pd, sock.side || initNormal(pd), scM);
-      organInstance('flower', 'flower', () => emitUnit(unitSock0, 1, 0, 0, 1, true), sock.pos, X, Y, Z, NO_BEND, TL.flower, sock);
+      const fv = pickVariant(cfg.flowerVariants), pjit = clamp(cfg.petalJitter || 0, 0, 1);
+      organInstance(fv ? 'flower#' + fv : 'flower', 'flower', () => withVariant({ v: fv, petal: pjit }, () => emitUnit(unitSock0, 1, 0, 0, 1, true)), sock.pos, X, Y, Z, NO_BEND, TL.flower, sock);
     }
     if (!sets) return;   // (a flower that sets no fruit)
     // fruit (or cone): built without gravity; the template's frame (initNormal of +Z) to
     // the unit's (initNormal of pd), the droop toward gravity as the instance's bend
-    const buildFruit = () => { noFruitGrav = true; try { emitUnit(unitSock0, 0, 1, 0, 1, true); } finally { noFruitGrav = false; } };
+    const frv = pickVariant(cfg.fruitVariants), fa = clamp(cfg.fruitAsymmetry || 0, 0, 1);
+    const fVar = { v: frv, fruit: true, asym: fa * 0.25 * Math.abs(variantDraw(frv, 0xa5e, 0)), lean: fa * 0.1 * variantDraw(frv, 0xa5e, 1), thA: Math.PI * variantDraw(frv, 0xa5e, 2) };
+    const buildFruit = () => { noFruitGrav = true; try { withVariant(fa > 0 ? fVar : null, () => emitUnit(unitSock0, 0, 1, 0, 1, true)); } finally { noFruitGrav = false; } };
     const extra = { len: fruitLen, collider: { type: 'capsule', radius: fruitR0, height: fruitLen } };
     const d0 = [0, 0, 1], n0 = initNormal(d0), b0 = V3.cross(d0, n0);
     const frameOf = (d, nw) => {
@@ -3675,7 +3698,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       }
       bend = th > 1e-6 ? [Math.cos(phi), Math.sin(phi), th, 0] : NO_BEND;
     }
-    organInstance('fruit', 'fruit', buildFruit, sock.pos, V3.scale(X, scM), V3.scale(Y, scM), V3.scale(pd, scM), bend, isCone ? TL.cone : TL.fruit, sock, extra);
+    organInstance(frv ? 'fruit#' + frv : 'fruit', 'fruit', buildFruit, sock.pos, V3.scale(X, scM), V3.scale(Y, scM), V3.scale(pd, scM), bend, isCone ? TL.cone : TL.fruit, sock, extra);
   }
 
   // apex (petalApexShape, 0-1): 0 a pointed petal, 1 obovate (widest high up, a
@@ -3792,6 +3815,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     if (!opt.noCalyx) emitSphere(p, maxR * (pInd > 0.1 ? 0.28 : 0.58), maxR * 0.26, hexRgb(cfg.calyxColor), w, ord, ao, 3, 5);
 
     const ds = len / rings, baseV = repro.count, spine = [];
+    const fv = organVar && organVar.fruit ? organVar : null;   // (a fruit variant's template)
     for (let i = 0; i <= rings; i++) {
       const u = i / rings;
       // round fruit (elong < 1.3) close round at the ends like a sphere, not to a cone;
@@ -3809,13 +3833,19 @@ function growPlant(cfg, hooks, clusterCtx) {
       if (pInd > 0.005) {
         axOff = (Math.pow(Math.max(0, 1 - u * 4.2), 2) - Math.pow(Math.max(0, (u - 0.76) * 4.2), 2)) * pInd * len * 0.45;
       }
-      const rCtr = V3.addS(p, d, axOff), bVec = V3.cross(d, n), rFade = Math.sin(u * Math.PI), fSc = 1 - flat;
+      let rCtr = V3.addS(p, d, axOff);
+      const bVec = V3.cross(d, n), rFade = Math.sin(u * Math.PI), fSc = 1 - flat;
+      // a fruit variant's lean: each ring shifted sideways (a shear: the volume stays)
+      if (fv && fv.lean !== 0) rCtr = V3.add(rCtr, V3.add(V3.scale(n, Math.cos(fv.thA) * fv.lean * len * u * u), V3.scale(bVec, Math.sin(fv.thA) * fv.lean * len * u * u)));
       spine.push({ p: rCtr, d: [...d], n: [...n], r: rB });
 
       for (let j = 0; j <= sides; j++) {
         const th = (j / sides) * Math.PI * 2, ct = Math.cos(th), st = Math.sin(th);
         const rMod = ribK > 0 ? (1 + ribD * rFade * Math.cos(th * ribK)) : 1;
-        const rx = rB * rMod, ry = rB * rMod * fSc;
+        // a fruit variant's asymmetry: one side swollen, the other in (a cosine round the
+        // ring: the cross-section's area changes only by asym^2 / 2)
+        const rAs = fv && fv.asym > 0 ? 1 + fv.asym * rFade * Math.cos(th - fv.thA) : 1;
+        const rx = rB * rMod * rAs, ry = rB * rMod * fSc * rAs;
         const vp = V3.add(rCtr, V3.add(V3.scale(n, ct * rx), V3.scale(bVec, st * ry)));
         let vn;
         if (i === 0) vn = V3.scale(d, -1);
@@ -3941,7 +3971,9 @@ function growPlant(cfg, hooks, clusterCtx) {
         const whLen = freeLen * mix(1.0, 0.68, wf);
         const azOff = (wh % 2) * (Math.PI / pCnt);
         for (let k = 0; k < pCnt; k++) {
-          const az = azOff + (k / pCnt) * Math.PI * 2;
+          // a flower variant's petal jitter: each petal's place, length, width and spread
+          const pj = organVar && organVar.petal > 0 ? organVar : null, ph = (i) => variantDraw(pj.v, 0x9e7a, wh * 97 + k * 5 + i);
+          const az = azOff + (k / pCnt) * Math.PI * 2 + (pj ? pj.petal * 0.3 * (Math.PI / pCnt) * ph(0) : 0);
           const rad = V3.rotAxis(sr, pd, az);
           // (a fused corolla's lobes as long and wide as its tube allows: corollaTubeWidth)
           let pLenUse = whLen * (tubeRimR > 0 ? clamp(cfg.corollaTubeWidth != null ? cfg.corollaTubeWidth : 1, 0.2, 1) : 1), pHw = whLen * (pCnt > 6 ? 0.30 : 0.42) * (1 + 0.5 * cupC) * (tubeRimR > 0 ? clamp(cfg.corollaTubeWidth != null ? cfg.corollaTubeWidth : 1, 0.2, 2) : 1), cup = mix(0.16, 0.42, cupC) * mix(1, 0.35, (cupX - cupC) / 0.5), c0 = cBase, c1 = cTip;
@@ -3958,6 +3990,7 @@ function growPlant(cfg, hooks, clusterCtx) {
               pLenUse *= 0.95; dOut = 0.65; dUp = 0.75;
             }
           }
+          if (pj) { pLenUse *= 1 + pj.petal * 0.22 * ph(1); pHw *= 1 + pj.petal * 0.18 * ph(2); dUp += pj.petal * 0.15 * ph(3); }
           const pDir = V3.norm(V3.add(V3.scale(rad, dOut), V3.scale(pd, dUp)));
           const pStart = tubeRimR > 0 ? V3.addS(lobeOrigin, rad, tubeRimR * 0.95) : sock.pos;
           emitPetal(pStart, pDir, V3.norm(V3.cross(pd, rad)), pLenUse, pHw, c0, c1, sock.wind, sock.order, sock.ao, cup, clamp(cfg.petalApexShape || 0, 0, 1), clamp(cfg.petalCurl || 0, 0, 1));
@@ -4791,7 +4824,7 @@ function applyCropBend(res, s) {
     st.lo = null;
   }
 }
-// Every flower and fruit baked at season ph (bakeInstances; the kept-mesh form)
+// Every flower and fruit baked at season ph (for tools and viewers without instancing)
 function expandReproInstances(res, ph) {
   const out = new MeshBuf();
   for (const st of res.reproSets || []) {
@@ -5089,7 +5122,7 @@ function placeClusters(roots, pool) {
   return { clusterSets: sets.filter(Boolean), diag };
 }
 
-// Every cluster instance baked into meshes (bakeInstances; the kept-mesh form): its
+// Every cluster instance baked into meshes (for tools and viewers without instancing): its
 // wood, and its foliage at full detail
 function expandClusterInstances(res) {
   const wood = new MeshBuf(), leaves = new MeshBuf();
@@ -5275,6 +5308,8 @@ const PARAM_TABLE = [
   ['spikeletRipeColor', 'inflorescence.spikeletRipeColor', 'c'],
   ['petalCount', 'flower.petalCount', 'n'],
   ['petalLength', 'flower.petalLengthM', 'n'],
+  ['flowerVariants', 'flower.variantCount', 'n'],
+  ['petalJitter', 'flower.petalJitter01', 'n'],
   ['corollaWhorls', 'flower.corollaWhorlCount', 'n'],
   ['corollaFusion', 'flower.corollaFusion01', 'n'],
   ['corollaCup', 'flower.corollaCup01', 'n'],
@@ -5298,6 +5333,8 @@ const PARAM_TABLE = [
   ['fruitElongation', 'fruit.elongation', 'n'],
   ['fruitDensity', 'fruit.densityKgPerM3', 'n'],
   ['fruitSet', 'fruit.setFraction01', 'n'],
+  ['fruitVariants', 'fruit.variantCount', 'n'],
+  ['fruitAsymmetry', 'fruit.asymmetry01', 'n'],
   ['woodRoughness', 'material.woodRoughness01', 'n'],
   ['leafRoughness', 'material.leafRoughness01', 'n'],
   ['leafTranslucency', 'material.leafTranslucency01', 'n'],
@@ -5407,6 +5444,8 @@ const PARAM_TABLE = [
   ['marginRuffleCycles', 'orders.leaf.marginRuffleWaves', 'n'],
   ['marginLobes', 'orders.leaf.marginLobeCount', 'n'],
   ['marginLobeDepth', 'orders.leaf.marginLobeDepth01', 'n'],
+  ['leafVariants', 'orders.leaf.variantCount', 'n'],
+  ['leafOutlineJitter', 'orders.leaf.outlineJitter01', 'n'],
   ['laminaHoles', 'orders.leaf.holeCount', 'n'],
   ['laminaHoleSize', 'orders.leaf.holeSize01', 'n'],
   ['laminaHolePosition', 'orders.leaf.holePos01', 'n'],
@@ -5697,6 +5736,7 @@ function fromPaths(paths) {
 
 const PRESET_PARAMS = {
   oak: fromPaths({
+    'orders[0].leaf.outlineJitter01': 0.5,
     'wood.woodAreaPerLeafArea': 0.00012,   // a 100-year open-grown oak: 18 m, crown 24 m, trunk 83 cm
     'material.woodRoughness01': 0.9, 'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.35,   // leathery leaves
     'growth.leafOutTimeYears': 0.16,   // oak leafs out late
@@ -5719,6 +5759,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 18.2, 'view.targetHeightM': 5.4,
   }),
   spruce: fromPaths({
+    'fruit.variantCount': 3, 'fruit.asymmetry01': 0.25,
     // a 25-year Norway spruce: 10.5 m, crown 5.6 m, trunk 19 cm
     'inflorescence.maxCount': 150,   // a cone crop in the top of the crown
     'flower.petalLengthM': 0.038,   // (the length it had from the fruit's size)
@@ -5752,6 +5793,7 @@ const PRESET_PARAMS = {
     'fruit.immatureColor': rgb('#4c6632'), 'fruit.matureColor': rgb('#694022'), 'view.distanceM': 17.3, 'view.targetHeightM': 5.5,
   }),
   willow: fromPaths({
+    'orders[0].leaf.outlineJitter01': 0.25,
     // a 12-year weeping willow: 11 m, trunk 38 cm
     'material.leafTranslucency01': 0.45,   // thin leaves
     'growth.leafOutTimeYears': 0.07,   // willow early
@@ -5770,6 +5812,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 18.3, 'view.targetHeightM': 5.1,
   }),
   bush: fromPaths({
+    'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'flower.petalJitter01': 0.35, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'inflorescence.maxCount': 600, 'fruit.setFraction01': 0.6,   // hundreds of flowers, most set berries
     'flower.petalLengthM': 0.009,   // flowers about 1.5 cm
     'fruit.densityKgPerM3': 1000,   // berries
@@ -5799,6 +5842,7 @@ const PRESET_PARAMS = {
     'rosette.emergingLeaves01': 0.14, 'orders[0].leaf.circinateCoil': 7, 'rosette.deadLeaves01': 0.1,
   }),
   palm: fromPaths({
+    'flower.variantCount': 3, 'flower.petalJitter01': 0.2, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'flower.petalLengthM': 0.009,   // small flowers, about 1.5 cm
     'material.woodRoughness01': 0.8, 'material.leafRoughness01': 0.4, 'material.leafTranslucency01': 0.3, 'material.reproductiveRoughness01': 0.6, 'material.reproductiveTranslucency01': 0,   // waxy fronds
     'fruit.densityKgPerM3': 400,   // husked coconuts float
@@ -5818,6 +5862,7 @@ const PRESET_PARAMS = {
     'fruit.immatureColor': rgb('#6b8a2c'), 'fruit.matureColor': rgb('#8a6a34'), 'environment.season01': 0.7, 'growth.bloomTimeYears': 0.3, 'growth.floweringTimeYears': 0.1, 'growth.ripeTimeYears': 1.3,
   }),
   cactus: fromPaths({
+    'flower.variantCount': 3, 'flower.petalJitter01': 0.25, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'fruit.setFraction01': 0.6,   // about 60% of the flowers set fruit
     'flower.petalLengthM': 0.032,   // flowers about 7 cm across
     'material.woodRoughness01': 0.5, 'material.leafRoughness01': 0.6, 'material.leafTranslucency01': 0.05, 'material.reproductiveTranslucency01': 0.4,   // a waxy green stem
@@ -5859,6 +5904,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 3.2, 'view.targetHeightM': 0.65,
   }),
   orbital: fromPaths({
+    'flower.variantCount': 3, 'flower.petalJitter01': 0.3,
     'flower.petalLengthM': 0.07425,   // (the length it had from the fruit's size)
     'wood.disusedPipesPerYear': 0.05,
     'seed': 90909, 'growth.yearsToMaturity': 3, 'growth.foliageSeasons': 2, 'environment.gravityMps2': 0.0, 'environment.lightAzimuthDeg': 25, 'environment.lightElevationDeg': 50, 'environment.windStrength01': 0.05,
@@ -5872,6 +5918,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 6.2, 'view.targetHeightM': 2.0,
   }),
   lettuce: fromPaths({
+    'flower.variantCount': 3, 'flower.petalJitter01': 0.35,
     'fruit.setFraction01': 0.9,   // nearly all set seed
     'fruit.radiusM': 0.004, 'fruit.elongation': 1.5,   // real fruit size
     'flower.petalLengthM': 0.008,   // flower heads about 1.3 cm
@@ -5897,6 +5944,7 @@ const PRESET_PARAMS = {
     'inflorescence.layout': 'None', 'view.distanceM': 1.1, 'view.targetHeightM': 0.14,
   }),
   chilli: fromPaths({
+    'orders[0].leaf.outlineJitter01': 0.25, 'flower.variantCount': 3, 'flower.petalJitter01': 0.35, 'fruit.variantCount': 4, 'fruit.asymmetry01': 0.6,
     'fruit.setFraction01': 0.8,   // most flowers set
     'flower.petalLengthM': 0.008,   // flowers about 1.3 cm
     'material.leafRoughness01': 0.45, 'material.reproductiveRoughness01': 0.2, 'material.reproductiveTranslucency01': 0.2,   // glossy pods
@@ -5917,6 +5965,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 1.5, 'view.targetHeightM': 0.38,
   }),
   banana: fromPaths({
+    'flower.variantCount': 3, 'flower.petalJitter01': 0.2, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.35,
     'flower.petalLengthM': 0.0528,   // (the length it had from the fruit's size)
     'material.woodRoughness01': 0.6, 'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.45, 'material.reproductiveTranslucency01': 0.1,
     'fruit.densityKgPerM3': 950,
@@ -5937,6 +5986,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 7.4, 'view.targetHeightM': 2.35,
   }),
   pumpkin: fromPaths({
+    'orders[0].leaf.outlineJitter01': 0.35, 'flower.variantCount': 3, 'flower.petalJitter01': 0.4, 'fruit.variantCount': 4, 'fruit.asymmetry01': 0.6,
     'fruit.setFraction01': 0.5,   // more flowers than fruit
     'flower.petalLengthM': 0.06,   // flowers about 10 cm
     'material.leafRoughness01': 0.8, 'material.leafTranslucency01': 0.3, 'material.reproductiveRoughness01': 0.45, 'material.reproductiveTranslucency01': 0.1,   // hairy leaves
@@ -5958,6 +6008,7 @@ const PRESET_PARAMS = {
     'fruit.immatureColor': rgb('#2e6620'), 'fruit.matureColor': rgb('#e86a12'), 'view.distanceM': 5.2, 'view.targetHeightM': 0.65,
   }),
   grape: fromPaths({
+    'orders[0].leaf.outlineJitter01': 0.35, 'flower.variantCount': 3, 'flower.petalJitter01': 0.2, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.25,
     'inflorescence.maxCount': 10, 'fruit.setFraction01': 0.4,   // ten bunches, about 40% of the flowers set berries
     'flower.petalLengthM': 0.005,   // tiny flowers, under 1 cm
     'material.leafRoughness01': 0.6, 'material.reproductiveRoughness01': 0.45, 'material.reproductiveTranslucency01': 0.35,   // grapes let light through
@@ -5993,6 +6044,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 5.0, 'view.targetHeightM': 1.2,
   }),
   aloe: fromPaths({
+    'flower.variantCount': 3, 'flower.petalJitter01': 0.25, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'fruit.setFraction01': 0.3,   // few flowers set capsules
     'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.15,   // succulent leaves
     'fruit.densityKgPerM3': 300,   // dry capsules
@@ -6018,6 +6070,7 @@ const PRESET_PARAMS = {
     'environment.season01': 0.28, 'orders[0].leaf.normalUpBias01': 0.22, 'orders[0].leaf.sizeM': 0.4, 'view.distanceM': 1.15, 'view.targetHeightM': 0.24,
   }),
   baobab: fromPaths({
+    'orders[0].leaf.outlineJitter01': 0.3,
     // a 60-year baobab: 12 m, trunk 1.5 m
     'material.woodRoughness01': 0.6,   // smooth bark
     'seed': 48201, 'growth.yearsToMaturity': 60, 'growth.foliageSeasons': 1, 'orders[0].shortShoots.share01': 0.2, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.18, 'orderCount': 5, 'maxAxes': 6000, 'orders[0].acrotony01': 0.88, 'wood.pipeModelExponent': 2.35,
@@ -6038,6 +6091,7 @@ const PRESET_PARAMS = {
     'orders[0].leaf.sizeM': 0.36, 'view.distanceM': 17.6, 'view.targetHeightM': 4.8,
   }),
   banyan: fromPaths({
+    'orders[0].leaf.outlineJitter01': 0.25,
     // a 30-year banyan: 15 m, crown 23 m
     'material.woodRoughness01': 0.7, 'material.leafRoughness01': 0.35, 'material.leafTranslucency01': 0.25,   // glossy fig leaves
     'wood.disusedPipesPerYear': 0.22,
@@ -6076,6 +6130,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 9.8, 'view.targetHeightM': 2.9,
   }),
   lotus: fromPaths({
+    'flower.variantCount': 3, 'flower.petalJitter01': 0.2,
     'flower.petalLengthM': 0.1452,   // (the length it had from the fruit's size)
     'material.leafRoughness01': 0.7, 'material.leafTranslucency01': 0.2, 'material.reproductiveRoughness01': 0.6, 'material.reproductiveTranslucency01': 0.4,   // water-repellent leaves look matte
     'fruit.densityKgPerM3': 250,   // a spongy seed head
@@ -6090,6 +6145,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 3.5, 'view.targetHeightM': 0.95,
   }),
   orchid: fromPaths({
+    'flower.variantCount': 2, 'flower.petalJitter01': 0.12, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'fruit.setFraction01': 0.1,   // rarely pollinated: a capsule now and then
     'material.leafRoughness01': 0.35, 'material.leafTranslucency01': 0.15, 'material.reproductiveRoughness01': 0.55, 'material.reproductiveTranslucency01': 0.45,   // thick waxy leaves
     'fruit.densityKgPerM3': 500,   // capsules
@@ -6122,37 +6178,41 @@ const PRESET_PARAMS = {
     'view.distanceM': 3.2, 'view.targetHeightM': 0.95,
   }),
   birch: fromPaths({
+    'orders[0].leaf.outlineJitter01': 0.35,
+    'wood.woodAreaPerLeafArea': 0.00009, 'wood.pipeModelExponent': 2.4,   // a 40-year silver birch: 20 m, narrow crown 12 m, trunk 34 cm
     'material.woodRoughness01': 0.6, 'material.leafTranslucency01': 0.45,   // smooth papery bark
     // Silver birch: a slender white trunk, a narrow open crown, fine twigs hanging
     // from the outer limbs; small toothed triangular leaves
     'growth.leafOutTimeYears': 0.09,   // birch early
-    'wood.disusedPipesPerYear': 0.05, 'growth.juvenileFoliage01': 0.4,
+    'wood.disusedPipesPerYear': 0.01, 'growth.juvenileFoliage01': 0.4,
     'seed': 52811, 'growth.yearsToMaturity': 40, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].apicalDominance01': 0.7, 'orderCount': 5, 'maxAxes': 8000,
-    'orders[0].acrotony01': 0.5, 'orders[0].shadeTolerance01': 0.75, 'orders[0].tropism.gravitropism': -0.3, 'orders[0].tropism.selfWeightSag': 0.4, 'orders[0].tropism.phototropism': 0.35, 'orders[0].lengthM': 9, 'orders[0].radiusScaleM': 0.2, 'orders[0].insertionAngleDeg': 50,
+    'orders[0].acrotony01': 0.5, 'orders[0].shadeTolerance01': 0.75, 'orders[0].tropism.gravitropism': -0.3, 'orders[0].tropism.selfWeightSag': 0.4, 'orders[0].tropism.phototropism': 0.35, 'orders[0].lengthM': 17.5, 'orders[0].radiusScaleM': 0.2, 'orders[0].insertionAngleDeg': 50,
     'wood.barkColor': rgb('#ddd8cf'), 'orders[0].leaf.sizeM': 0.05, 'orders[0].leaf.laminaAspect': 0.75, 'orders[0].leaf.laminaPeakPos01': 0.3, 'orders[0].leaf.laminaApexRoundness01': 0, 'orders[0].leaf.marginSerration01': 0.25, 'orders[0].leaf.marginToothCount': 16,
     'orders[0].leaf.petioleLengthRatio': 0.25, 'orders[0].leaf.leafDensity': 1.3, 'orders[0].leaf.leavesPerCluster': 1, 'orders[0].shortShoots.share01': 0.4, 'orders[0].shortShoots.leafCount': 2,
     'orders[0].leaf.springColor': rgb('#7cae3c'), 'orders[0].leaf.summerColor': rgb('#4f8a2e'), 'inflorescence.layout': 'None',
     'orders[0].branchingStart01': 0.22, 'orders[0].budBreakProb01': 0.75, 'orders[0].internodeLengthM': 0.3,
-    'orders[1].internodeLengthM': 0.13, 'orders[1].budBreakProb01': 0.45, 'orders[1].lengthRatio': 0.34, 'orders[1].insertionAngleDeg': 40, 'orders[1].tropism.gravitropism': -0.8, 'orders[1].tropism.selfWeightSag': 0.25,
+    'orders[1].internodeLengthM': 0.13, 'orders[1].budBreakProb01': 0.45, 'orders[1].lengthRatio': 0.24, 'orders[1].insertionAngleDeg': 40, 'orders[1].tropism.gravitropism': -0.8, 'orders[1].tropism.selfWeightSag': 0.25,
     // limbs short and ascending: a narrow crown
     'orders[2].internodeLengthM': 0.07, 'orders[2].budBreakProb01': 0.35, 'orders[2].lengthRatio': 0.75,
     'orders[3].internodeLengthM': 0.04, 'orders[3].budBreakProb01': 0.4, 'orders[3].tropism.gravitropism': 1.5, 'orders[3].tropism.autotropism01': 0, 'orders[3].lengthRatio': 0.9,
     // twigs hang
     'orders[4].internodeLengthM': 0.025, 'orders[4].tropism.gravitropism': 2, 'orders[4].tropism.autotropism01': 0, 'orders[4].tropism.phototropism': 0,
-    'view.distanceM': 13, 'view.targetHeightM': 5,
+    'view.distanceM': 22.6, 'view.targetHeightM': 8.7,
   }),
   pine: fromPaths({
+    'fruit.variantCount': 3, 'fruit.asymmetry01': 0.25,
+    'wood.woodAreaPerLeafArea': 0.00009,   // a 60-year Scots pine: 20 m, trunk 35 cm
     'flower.petalLengthM': 0.0495,   // (the length it had from the fruit's size)
     'material.woodRoughness01': 0.9, 'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.1, 'material.leafTwoSided': false, 'material.reproductiveRoughness01': 0.85, 'material.reproductiveTranslucency01': 0,   // needles are closed solids; woody cones
     'fruit.densityKgPerM3': 800,   // green cones, two years ripening
     // Scots pine: an open, irregular, rounded crown high on a long bare trunk (lower
     // limbs shed in shade); needles in tufts on the last years' shoots, which turn up
     'orders[0].leaf.abscission01': 0.0,   // evergreen: needles kept
-    'wood.disusedPipesPerYear': 0.15, 'orders[0].tipRadiusRatio': 0.005, 'growth.juvenileFoliage01': 0.4,
+    'wood.disusedPipesPerYear': 0.02, 'orders[0].tipRadiusRatio': 0.005, 'growth.juvenileFoliage01': 0.4,
     // (needles from a shoot's base: foliageSeasons already bares the older wood, and a
     // young pine's short shoots never reached a mature-length foliageStart)
     'seed': 64093, 'growth.yearsToMaturity': 60, 'growth.foliageSeasons': 4, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].phyllotaxis': 'Whorled', 'orders[0].apicalDominance01': 0.6, 'orderCount': 4,
-    'orders[0].acrotony01': 0.6, 'orders[0].shadeTolerance01': 0.35, 'orders[0].tropism.gravitropism': -0.35, 'orders[0].tropism.selfWeightSag': 0.3, 'orders[0].tropism.phototropism': 0.5, 'orders[0].lengthM': 13, 'orders[0].radiusScaleM': 0.3, 'orders[0].insertionAngleDeg': 70,
+    'orders[0].acrotony01': 0.6, 'orders[0].shadeTolerance01': 0.35, 'orders[0].tropism.gravitropism': -0.35, 'orders[0].tropism.selfWeightSag': 0.3, 'orders[0].tropism.phototropism': 0.5, 'orders[0].lengthM': 16.5, 'orders[0].radiusScaleM': 0.3, 'orders[0].insertionAngleDeg': 70,
     'wood.barkColor': rgb('#8a5a3a'), 'orders[0].leaf.complexity': 'Needle', 'orders[0].leaf.sizeM': 0.07, 'orders[0].leaf.laminaAspect': 0.04, 'orders[0].needles.perM': 3000, 'orders[0].needles.angleDeg': 40,
     'orders[0].leaf.leafDensity': 1.6, 'orders[0].leaf.springColor': rgb('#4a7a4a'), 'orders[0].leaf.summerColor': rgb('#36603e'), 'orders[0].leaf.clumpingIndex01': 0.5, 'maxAxes': 8000, 'orders[0].branchingStart01': 0.55,
     'orders[0].internodeLengthM': 0.8, 'orders[0].whorlCount': 4, 'orders[0].budBreakProb01': 0.8, 'orders[0].lengthRatio': 0.45,
@@ -6162,9 +6222,10 @@ const PRESET_PARAMS = {
     'orders[3].internodeLengthM': 0.05, 'orders[3].lengthRatio': 0.45, 'orders[3].tropism.gravitropism': -0.3, 'orders[3].tropism.selfWeightSag': 0.05, 'orders[3].tropism.bendLimit': 0.15, 'orders[3].leaf.bearsLeaves': 'Yes', 'orders[3].leaf.foliageStart01': 0,
     'inflorescence.layout': 'Strobilus', 'inflorescence.maxCount': 200, 'inflorescence.heightBias': 1, 'environment.season01': 0.5, 'growth.bloomTimeYears': 0.2, 'growth.ripeTimeYears': 1.55, 'fruit.aggregation': 'PackedDrupelets',
     'fruit.radiusM': 0.014, 'fruit.elongation': 1.8, 'fruit.distalTaper01': 0.4, 'fruit.gravitropism': 0.7, 'fruit.immatureColor': rgb('#5a6a3a'), 'fruit.matureColor': rgb('#7a5a3a'),
-    'view.distanceM': 20, 'view.targetHeightM': 8,
+    'view.distanceM': 25.8, 'view.targetHeightM': 10.3,
   }),
   apple: fromPaths({
+    'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'flower.petalJitter01': 0.3, 'fruit.variantCount': 4, 'fruit.asymmetry01': 0.45,
     'inflorescence.flowersPerApex': 5, 'fruit.setFraction01': 0.15,   // clusters of five blossoms, about one in seven sets fruit
     'flower.petalLengthM': 0.022,   // blossom about 3.5 cm
     'material.leafRoughness01': 0.6, 'material.leafTranslucency01': 0.35, 'material.reproductiveRoughness01': 0.35, 'material.reproductiveTranslucency01': 0.15,   // waxy apples
@@ -6187,6 +6248,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 8, 'view.targetHeightM': 2.4,
   }),
   rose: fromPaths({
+    'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'flower.petalJitter01': 0.25, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'fruit.setFraction01': 0.7,   // most flowers set hips
     'material.leafRoughness01': 0.4, 'material.leafTranslucency01': 0.35, 'material.reproductiveTranslucency01': 0.35,
     'fruit.densityKgPerM3': 900,   // hips
@@ -6207,6 +6269,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 5, 'view.targetHeightM': 0.9,
   }),
   tomato: fromPaths({
+    'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'flower.petalJitter01': 0.4, 'fruit.variantCount': 4, 'fruit.asymmetry01': 0.5,
     'fruit.setFraction01': 0.7,   // trusses of 8 flowers, most set
     'flower.petalLengthM': 0.012,   // flowers about 2 cm
     'material.leafRoughness01': 0.75, 'material.reproductiveRoughness01': 0.25, 'material.reproductiveTranslucency01': 0.15,   // hairy leaves, glossy fruit
@@ -6227,6 +6290,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 3, 'view.targetHeightM': 0.8,
   }),
   bean: fromPaths({
+    'orders[0].leaf.outlineJitter01': 0.25, 'flower.variantCount': 3, 'flower.petalJitter01': 0.3, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'fruit.setFraction01': 0.35,   // racemes of 16 flowers, about a third set pods
     'flower.petalLengthM': 0.016,   // flowers about 2 cm
     'material.leafRoughness01': 0.65,
@@ -6247,6 +6311,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 3.6, 'view.targetHeightM': 1.2,
   }),
   ivy: fromPaths({
+    'orders[0].leaf.outlineJitter01': 0.35,
     'material.leafRoughness01': 0.3, 'material.leafTranslucency01': 0.15,   // glossy leathery leaves
     // Ivy: stems clinging flat to a wall by adventitious roots, side shoots fanning out
     // across it, dark glossy evergreen leaves with three to five lobes in two ranks
@@ -6296,6 +6361,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 0.9, 'view.targetHeightM': 0.2,
   }),
   opuntia: fromPaths({
+    'flower.variantCount': 3, 'flower.petalJitter01': 0.3, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.4,
     'fruit.setFraction01': 0.8,   // most flowers set
     'flower.petalLengthM': 0.03,   // flowers about 7 cm
     'material.woodRoughness01': 0.55, 'material.leafRoughness01': 0.55, 'material.leafTranslucency01': 0.1,   // waxy pads
@@ -6326,6 +6392,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 2.2, 'view.targetHeightM': 0.5,
   }),
   echeveria: fromPaths({
+    'flower.variantCount': 3, 'flower.petalJitter01': 0.25, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.2,
     'fruit.setFraction01': 0.5,   // about half set
     'flower.petalLengthM': 0.008,   // bell flowers about 1 cm
     'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.15,   // succulent rosette
@@ -6459,48 +6526,38 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
   /** The plant's key: FNV-1a 64 of everything its output depends on (the generator's
    * flat parameters it reads, the options that change the output, the build version),
    * so the same key is the same plant: a variant cache's or an impostor bake's key.
-   * The season is left out when it is only what's drawn (reproductive instances, not
-   * baked).
-   * @param {Core} core @param {Record<string, unknown>} flat @param {GenerateOptions} opts
+   * The season is left out when it is only what's drawn (reproductive instances).
+   * @param {Core} core @param {Record<string, unknown>} flat
    * @returns {string} */
-  function plantKey(core, flat, opts) {
+  function plantKey(core, flat) {
     /** @type {Record<string, unknown>} */
     const p = { ...flat };
     for (const k of core.VIEW_ONLY) delete p[k];
-    if (p.reproInstances && !opts.bakeInstances) p.season = 0;
+    if (p.reproInstances) p.season = 0;
     const h = fnvStart();
-    fnvString(h, canonical({ build: core.BUILD_VERSION, bakeInstances: !!opts.bakeInstances, params: p }));
+    fnvString(h, canonical({ build: core.BUILD_VERSION, params: p }));
     return fnvHex(h);
   }
 
   /**
    * The plant, and the templates it uses that `sent` doesn't hold yet (added to `sent`).
    * Instance sets of the same template are merged, in the order they first appear.
-   * @param {Core} core @param {CorePlant} res @param {GenerateOptions} opts
+   * @param {Core} core @param {CorePlant} res @param {GenerateOptions} _opts  (none change the output now)
    * @param {Set<TemplateId>} sent  ids the receiver already has
    * @param {Record<string, unknown>} flat  the flat parameters it was built from (its key)
    * @returns {{ plant: PlantOutput, templates: Template[], transfer: ArrayBuffer[] }}
    */
-  function packPlant(core, res, opts, sent, flat) {
+  function packPlant(core, res, _opts, sent, flat) {
     /** @type {Set<ArrayBuffer>} */
     const transfer = new Set();
-    // (the kept-mesh form is a snapshot at the plant's season: leaves' colours then, and
-    // fallen leaves left out)
-    const atSeason = (/** @type {CoreMesh} */ m) => (opts.bakeInstances ? core.flattenSeason(m, res.season, res.seasonKeys) : m);
-    // (and bent under the crop as it is then)
-    if (opts.bakeInstances) core.applyCropBend(res, res.season);
-    let woodMesh = res.wood, leavesMesh = opts.bakeInstances ? core.expandLeafInstances(res, res.season) : res.leaves, reproMesh = res.repro;
-    // flowers and fruit baked at the plant's season
-    if (opts.bakeInstances && res.reproSets && res.reproSets.length) reproMesh = core.concatMesh(reproMesh, core.expandReproInstances(res, res.season));
-    if (opts.bakeInstances && res.clusterSets && res.clusterSets.length) {
-      const cl = core.expandClusterInstances(res);
-      woodMesh = core.concatMesh(woodMesh, cl.wood); leavesMesh = core.concatMesh(leavesMesh, atSeason(cl.leaves));
-    }
+    // (instances are always sent as instances: the kept form too, so a crown of hundreds
+    // of thousands of leaves is its templates and their placements, never one mesh)
+    const woodMesh = res.wood, leavesMesh = res.leaves, reproMesh = res.repro;
     /** @type {Template[]} */
     const templates = [];
     /** @type {Map<TemplateId, { count: number, chunks: number[][], timelines: number[][], loads: number[][] }>} */
     const sets = new Map();
-    if (!opts.bakeInstances) {
+    {
       for (const st of res.leafSets) {
         // a level shared by two levels is one stream
         /** @type {Map<CoreMesh, MeshStream>} */
@@ -6595,15 +6652,15 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
     const mesh = (m) => { const s = stream(m); addBuffers(s, transfer); return s; };
     /** @type {PlantOutput} */
     const plant = {
-      key: plantKey(core, flat, opts),
-      meshes: { wood: mesh(woodMesh), leaves: mesh(atSeason(leavesMesh)), reproductive: mesh(atSeason(reproMesh)), support: mesh(res.support) },
+      key: plantKey(core, flat),
+      meshes: { wood: mesh(woodMesh), leaves: mesh(leavesMesh), reproductive: mesh(reproMesh), support: mesh(res.support) },
       instanceSets,
       lightDir: [res.lightDir[0], res.lightDir[1], res.lightDir[2]],
       season: res.season,
       seasonKeys: [res.seasonKeys[0], res.seasonKeys[1], res.seasonKeys[2], res.seasonKeys[3]],
       collider: { type: res.collider.type, radius: res.collider.radius, height: res.collider.height },
       materials: res.materials,
-      ...(res.cropLoad && !opts.bakeInstances ? { cropLoad: res.cropLoad.slice(), cropMassKg: /** @type {number} */ (res.cropMassKg) } : {}),
+      ...(res.cropLoad ? { cropLoad: res.cropLoad.slice(), cropMassKg: /** @type {number} */ (res.cropMassKg) } : {}),
       stats: { triangles: res.stats.tris, branches: res.stats.branches, leaves: res.stats.leaves, ms: res.stats.ms }
     };
     return { plant, templates, transfer: [...transfer] };
@@ -6679,7 +6736,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
   scope.onmessage = (/** @type {MessageEvent<ToWorker>} */ e) => {
     const m = e.data;
     if (m.type === 'describe') {
-      send({ type: 'described', id: m.id, apiVersion: 7, engine: ENGINE,
+      send({ type: 'described', id: m.id, apiVersion: 8, engine: ENGINE,
         defaults: JSON.parse(JSON.stringify(core.DEFAULT_PARAMS)), presets: JSON.parse(JSON.stringify(core.PRESET_PARAMS)) });
     } else if (m.type === 'generate') {
       if (waiting) send({ type: 'cancelled', id: waiting.id });
@@ -6693,7 +6750,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
       for (const p of m.pools) core.adoptClusterPool(p.key, p.pool);
     }
   };
-  send({ type: 'ready', apiVersion: 7, engine: ENGINE });
+  send({ type: 'ready', apiVersion: 8, engine: ENGINE });
 })();
 </script>
   <script id="verdant-client">
@@ -7575,6 +7632,8 @@ class VerdantClient {
           { type: 'range', k: 'laminaHoleSize', lbl: 'Leaf Hole Size', min: 0.05, max: 0.95, step: 0.01, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'marginLobes', lbl: 'Margin Lobes (per Side)', min: 0, max: 12, step: 1, fmt: v => String(v) },
           { type: 'range', k: 'marginLobeDepth', lbl: 'Lobe Sinus Depth (to Midrib)', min: 0, max: 0.95, step: 0.05, fmt: v => v.toFixed(2) },
+          { type: 'range', k: 'leafVariants', lbl: 'Leaf Variants (templates per leaf kind)', min: 1, max: 16, step: 1, fmt: v => String(Math.round(v)) },
+          { type: 'range', k: 'leafOutlineJitter', lbl: 'Leaf Outline Jitter (between variants)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'tendrilProb', lbl: 'Tendril per Node (Probability)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'tendrilLength', lbl: 'Tendril Length (x Leaf Size)', min: 0.1, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'tendrilCoils', lbl: 'Tendril Coil Turns', min: 0.5, max: 12, step: 0.5, fmt: v => v.toFixed(1) },
@@ -7655,6 +7714,8 @@ class VerdantClient {
           { type: 'range', k: 'labellumScale', lbl: 'Lip Size (x Petal)', min: 0.3, max: 2, step: 0.02, fmt: v => v == null ? 'auto' : v.toFixed(2) },
           { type: 'range', k: 'petalCount', lbl: 'Petal / Tepal Count', min: 3, max: 40, step: 1, fmt: v => Math.round(v) },
           { type: 'range', k: 'petalLength', lbl: 'Petal Length (m)', min: 0.005, max: 0.35, step: 0.001, fmt: v => v == null ? 'default' : v.toFixed(3) },
+          { type: 'range', k: 'flowerVariants', lbl: 'Flower Variants (templates)', min: 1, max: 16, step: 1, fmt: v => String(Math.round(v)) },
+          { type: 'range', k: 'petalJitter', lbl: 'Petal Jitter (between variants)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'corollaWhorls', lbl: 'Corolla Whorls (Double)', min: 1, max: 4, step: 1, fmt: v => Math.round(v) },
           { type: 'range', k: 'petalApexShape', lbl: 'Petal Apex (Pointed↔Rounded)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'petalCurl', lbl: 'Petal Curl (Across)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
@@ -7684,6 +7745,8 @@ class VerdantClient {
           { type: 'range', k: 'fruitElongation', lbl: 'Fruit Elongation (L/W)', min: 0.45, max: 7, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'fruitDensity', lbl: 'Fruit Density (kg/m³)', min: 50, max: 1200, step: 10, fmt: v => v.toFixed(0) },
           { type: 'range', k: 'fruitSet', lbl: 'Fruit Set (share of flowers)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+          { type: 'range', k: 'fruitVariants', lbl: 'Fruit Variants (templates)', min: 1, max: 16, step: 1, fmt: v => String(Math.round(v)) },
+          { type: 'range', k: 'fruitAsymmetry', lbl: 'Fruit Asymmetry (between variants)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'fruitPeak', lbl: 'Fruit Peak Pos', min: 0.18, max: 0.82, step: 0.02, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'fruitTaper', lbl: 'Fruit Distal Taper', min: 0, max: 0.95, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'fruitBluntness', lbl: 'Fruit End Bluntness', min: 0, max: 1, step: 0.05, fmt: v => v == null ? 'auto' : v.toFixed(2) },
@@ -7789,6 +7852,13 @@ class VerdantClient {
     rule('apexFlowerAngleDeg', both(flowers, (s) => s.inflPos === 'terminal' && Math.round(s.flowersPerApex) > 1), 'Only for several flowers per apex');
     rule('labellumScale', both(flowers, isSet('floralSymmetry', 'zygomorphic')), 'Only for zygomorphic flowers');
     rule('fruitRibDepth', both(flowers, pos('fruitRibCount')), 'No fruit ribs');
+    // organ variants: templates of instances (welded flowers and fruit have none)
+    const reproInst = both(flowers, (s) => !!s.reproInstances);
+    rule('flowerVariants fruitVariants', reproInst, 'Only with flowers and fruit as instances');
+    rule('petalJitter', both(reproInst, (s) => Math.round(s.flowerVariants) > 1), 'Only with more than one flower variant');
+    rule('fruitAsymmetry', both(reproInst, (s) => Math.round(s.fruitVariants) > 1), 'Only with more than one fruit variant');
+    rule('leafVariants', blades, 'No leaf blades (needles or spines)');
+    rule('leafOutlineJitter', both(blades, pos('leafVariants', 1)), 'Only with more than one leaf variant');
     const grav = (s) => s.gravity > 0;
     rule('gravTrop gravTropOnset sag leafDroopDeg', grav, 'No gravity (0 g): phototropism and autotropism steer growth');
     rule('gravSenseHalfG', grav, 'No gravity (0 g)');

@@ -386,6 +386,7 @@ const DEFAULTS = {
   spatheWrap: 0.0, petalColor: '#fae8ee',
   peduncleLen: 0.16, peduncleGrav: 0.45, whorlTiers: 4, unitsPerTier: 6,
   fruitAggregation: 'simple', fruitScale: 0.045, fruitElongation: 1.1, fruitDensity: 1000, fruitSet: 1, fruitPeak: 0.50,
+  leafVariants: 4, leafOutlineJitter: 0, flowerVariants: 1, petalJitter: 0, fruitVariants: 1, fruitAsymmetry: 0,
   fruitTaper: 0.10, fruitPolarIndent: 0.0, fruitRibCount: 0, fruitRibDepth: 0.0,
   fruitFlatness: 0.0, fruitLoment: 0.0, fruitGrav: 0.50, fruitCurve: 0.0,
   fruitImmatureColor: '#3d8229', fruitMatureColor: '#dc2626', bractColor: '#5c152e',
@@ -2742,7 +2743,12 @@ function growPlant(cfg, hooks, clusterCtx) {
   // +Y) without gravity sag or the normal up-bias, which depend on the leaf's
   // orientation: the instance applies both (the sag as a circular bend toward gravity,
   // the bias toward world up). expandLeafInstances() bakes them back into a mesh.
-  const LEAF_VARIANTS = 4;
+  // A variant's own draws (-1 .. 1): from the plant's seed, or with shareTemplates from
+  // the variant alone, so every seed of these settings makes the same templates
+  const variantDraw = (v, salt, i) => hash32((cfg.shareTemplates ? 0x5eed5eed : cfg.seed) >>> 0, salt, v, i) / 4294967296 * 2 - 1;
+  const leafVariantCount = (c) => clamp(Math.round(c.leafVariants != null ? c.leafVariants : 4), 1, 16);
+  // leafVariants templates per leaf kind (orders.leaf.variantCount), each its own
+  // ruffle phase and, with leafOutlineJitter, its own lobe depth, tooth size and tip
   const leafSets = [];
   const recFoliage = recorder('recF', () => ({ v: leaves.count, i: leaves.idx.length, s: leafSets.map(st => st.inst.length) }));
   const leafTmplOf = new Map();
@@ -2755,8 +2761,16 @@ function growPlant(cfg, hooks, clusterCtx) {
     const keepBuf = leaves, keepRNG = leafRNG, keepCount = leafCount, keepL = L;
     useLeafCfg({ ...c, sag: 0, normalBias: 0 });
     const T = V3.scale(upAxis, 1000);   // far above the substrate and any water: no clamps
-    for (let v = 0; v < LEAF_VARIANTS; v++) {
-      const phase = ((v + 0.5) / LEAF_VARIANTS) * Math.PI * 2;
+    const nVar = leafVariantCount(c), oj = clamp(c.leafOutlineJitter || 0, 0, 1);
+    for (let v = 0; v < nVar; v++) {
+      const phase = ((v + 0.5) / nVar) * Math.PI * 2;
+      if (oj > 0) {
+        const h = (i) => variantDraw(v, 0x1eaf, i);
+        useLeafCfg({ ...c, sag: 0, normalBias: 0,
+          marginLobeDepth: clamp((c.marginLobeDepth || 0) * (1 + oj * 0.6 * h(1)), 0, 0.95),
+          marginSerration: Math.max(0, (c.marginSerration || 0) * (1 + oj * 0.6 * h(2))),
+          laminaApexShape: clamp((c.laminaApexShape || 0) + oj * 0.5 * h(3), 0, 1) });
+      }
       leafRNG = { next: () => 1, range: () => phase, signed: () => 0 };
       // level 0 is the template; the coarser levels (viewer only) are as wide as keeps
       // the blade's area, so a far crown keeps its cover
@@ -3039,8 +3053,8 @@ function growPlant(cfg, hooks, clusterCtx) {
         // the same draws as the mesh path: the drop test, then the ruffle phase
         instLife = leafLife(leafRNG.next()) || ALWAYS;
         const ph = leafRNG.range(0, Math.PI * 2);
-        const v = Math.min(LEAF_VARIANTS - 1, Math.floor((ph / (Math.PI * 2)) * LEAF_VARIANTS));
-        addLeafInstance(leafSets[leafTemplates(c)[v]], baseP, outD, side, lSz, wind, ord);
+        const ids = leafTemplates(c), v = Math.min(ids.length - 1, Math.floor((ph / (Math.PI * 2)) * ids.length));
+        addLeafInstance(leafSets[ids[v]], baseP, outD, side, lSz, wind, ord);
         leafCount++;
       } else {
         emitFoliarOrgan(baseP, outD, side, lSz, wind, ord);
@@ -3381,6 +3395,12 @@ function growPlant(cfg, hooks, clusterCtx) {
   const shifted = (t) => [t[0] + siteShift, t[1] + siteShift, t[2] + siteShift, t[3] + siteShift];
   const organSets = {};   // by name: { tmpl, inst, timeline, n, kind, ... }
   let noFruitGrav = false, unitSerial = 0;
+  // Organ variants (flowerVariants, fruitVariants): each instance takes one of N
+  // templates by its own draw (organSerial); organVar holds the variant's settings while
+  // its template is built (petal jitter; a fruit's asymmetry and lean)
+  let organVar = null, organSerial = 0;
+  const pickVariant = (n) => { const N = clamp(Math.round(n || 1), 1, 16); return N > 1 ? hash32(cfg.seed >>> 0, 0x7a41, organSerial++) % N : 0; };
+  const withVariant = (o, f) => { const keep = organVar; organVar = o; try { return f(); } finally { organVar = keep; } };
   const unitSock0 = { pos: [0, 0, 0], dir: [0, 0, 1], side: [1, 0, 0], wind: [0, 0, 0], order: 0, ao: 1 };
   const buildInto = (fn) => {
     const keep = repro; repro = new MeshBuf(); const tm = repro;
@@ -3442,12 +3462,15 @@ function growPlant(cfg, hooks, clusterCtx) {
     // flower: the template's X to the side, Z along the unit (none on a cone)
     if (!isCone) {
       const [X, Y, Z] = petalFrame(pd, sock.side || initNormal(pd), scM);
-      organInstance('flower', 'flower', () => emitUnit(unitSock0, 1, 0, 0, 1, true), sock.pos, X, Y, Z, NO_BEND, TL.flower, sock);
+      const fv = pickVariant(cfg.flowerVariants), pjit = clamp(cfg.petalJitter || 0, 0, 1);
+      organInstance(fv ? 'flower#' + fv : 'flower', 'flower', () => withVariant({ v: fv, petal: pjit }, () => emitUnit(unitSock0, 1, 0, 0, 1, true)), sock.pos, X, Y, Z, NO_BEND, TL.flower, sock);
     }
     if (!sets) return;   // (a flower that sets no fruit)
     // fruit (or cone): built without gravity; the template's frame (initNormal of +Z) to
     // the unit's (initNormal of pd), the droop toward gravity as the instance's bend
-    const buildFruit = () => { noFruitGrav = true; try { emitUnit(unitSock0, 0, 1, 0, 1, true); } finally { noFruitGrav = false; } };
+    const frv = pickVariant(cfg.fruitVariants), fa = clamp(cfg.fruitAsymmetry || 0, 0, 1);
+    const fVar = { v: frv, fruit: true, asym: fa * 0.25 * Math.abs(variantDraw(frv, 0xa5e, 0)), lean: fa * 0.1 * variantDraw(frv, 0xa5e, 1), thA: Math.PI * variantDraw(frv, 0xa5e, 2) };
+    const buildFruit = () => { noFruitGrav = true; try { withVariant(fa > 0 ? fVar : null, () => emitUnit(unitSock0, 0, 1, 0, 1, true)); } finally { noFruitGrav = false; } };
     const extra = { len: fruitLen, collider: { type: 'capsule', radius: fruitR0, height: fruitLen } };
     const d0 = [0, 0, 1], n0 = initNormal(d0), b0 = V3.cross(d0, n0);
     const frameOf = (d, nw) => {
@@ -3529,7 +3552,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       }
       bend = th > 1e-6 ? [Math.cos(phi), Math.sin(phi), th, 0] : NO_BEND;
     }
-    organInstance('fruit', 'fruit', buildFruit, sock.pos, V3.scale(X, scM), V3.scale(Y, scM), V3.scale(pd, scM), bend, isCone ? TL.cone : TL.fruit, sock, extra);
+    organInstance(frv ? 'fruit#' + frv : 'fruit', 'fruit', buildFruit, sock.pos, V3.scale(X, scM), V3.scale(Y, scM), V3.scale(pd, scM), bend, isCone ? TL.cone : TL.fruit, sock, extra);
   }
 
   // apex (petalApexShape, 0-1): 0 a pointed petal, 1 obovate (widest high up, a
@@ -3646,6 +3669,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     if (!opt.noCalyx) emitSphere(p, maxR * (pInd > 0.1 ? 0.28 : 0.58), maxR * 0.26, hexRgb(cfg.calyxColor), w, ord, ao, 3, 5);
 
     const ds = len / rings, baseV = repro.count, spine = [];
+    const fv = organVar && organVar.fruit ? organVar : null;   // (a fruit variant's template)
     for (let i = 0; i <= rings; i++) {
       const u = i / rings;
       // round fruit (elong < 1.3) close round at the ends like a sphere, not to a cone;
@@ -3663,13 +3687,19 @@ function growPlant(cfg, hooks, clusterCtx) {
       if (pInd > 0.005) {
         axOff = (Math.pow(Math.max(0, 1 - u * 4.2), 2) - Math.pow(Math.max(0, (u - 0.76) * 4.2), 2)) * pInd * len * 0.45;
       }
-      const rCtr = V3.addS(p, d, axOff), bVec = V3.cross(d, n), rFade = Math.sin(u * Math.PI), fSc = 1 - flat;
+      let rCtr = V3.addS(p, d, axOff);
+      const bVec = V3.cross(d, n), rFade = Math.sin(u * Math.PI), fSc = 1 - flat;
+      // a fruit variant's lean: each ring shifted sideways (a shear: the volume stays)
+      if (fv && fv.lean !== 0) rCtr = V3.add(rCtr, V3.add(V3.scale(n, Math.cos(fv.thA) * fv.lean * len * u * u), V3.scale(bVec, Math.sin(fv.thA) * fv.lean * len * u * u)));
       spine.push({ p: rCtr, d: [...d], n: [...n], r: rB });
 
       for (let j = 0; j <= sides; j++) {
         const th = (j / sides) * Math.PI * 2, ct = Math.cos(th), st = Math.sin(th);
         const rMod = ribK > 0 ? (1 + ribD * rFade * Math.cos(th * ribK)) : 1;
-        const rx = rB * rMod, ry = rB * rMod * fSc;
+        // a fruit variant's asymmetry: one side swollen, the other in (a cosine round the
+        // ring: the cross-section's area changes only by asym^2 / 2)
+        const rAs = fv && fv.asym > 0 ? 1 + fv.asym * rFade * Math.cos(th - fv.thA) : 1;
+        const rx = rB * rMod * rAs, ry = rB * rMod * fSc * rAs;
         const vp = V3.add(rCtr, V3.add(V3.scale(n, ct * rx), V3.scale(bVec, st * ry)));
         let vn;
         if (i === 0) vn = V3.scale(d, -1);
@@ -3795,7 +3825,9 @@ function growPlant(cfg, hooks, clusterCtx) {
         const whLen = freeLen * mix(1.0, 0.68, wf);
         const azOff = (wh % 2) * (Math.PI / pCnt);
         for (let k = 0; k < pCnt; k++) {
-          const az = azOff + (k / pCnt) * Math.PI * 2;
+          // a flower variant's petal jitter: each petal's place, length, width and spread
+          const pj = organVar && organVar.petal > 0 ? organVar : null, ph = (i) => variantDraw(pj.v, 0x9e7a, wh * 97 + k * 5 + i);
+          const az = azOff + (k / pCnt) * Math.PI * 2 + (pj ? pj.petal * 0.3 * (Math.PI / pCnt) * ph(0) : 0);
           const rad = V3.rotAxis(sr, pd, az);
           // (a fused corolla's lobes as long and wide as its tube allows: corollaTubeWidth)
           let pLenUse = whLen * (tubeRimR > 0 ? clamp(cfg.corollaTubeWidth != null ? cfg.corollaTubeWidth : 1, 0.2, 1) : 1), pHw = whLen * (pCnt > 6 ? 0.30 : 0.42) * (1 + 0.5 * cupC) * (tubeRimR > 0 ? clamp(cfg.corollaTubeWidth != null ? cfg.corollaTubeWidth : 1, 0.2, 2) : 1), cup = mix(0.16, 0.42, cupC) * mix(1, 0.35, (cupX - cupC) / 0.5), c0 = cBase, c1 = cTip;
@@ -3812,6 +3844,7 @@ function growPlant(cfg, hooks, clusterCtx) {
               pLenUse *= 0.95; dOut = 0.65; dUp = 0.75;
             }
           }
+          if (pj) { pLenUse *= 1 + pj.petal * 0.22 * ph(1); pHw *= 1 + pj.petal * 0.18 * ph(2); dUp += pj.petal * 0.15 * ph(3); }
           const pDir = V3.norm(V3.add(V3.scale(rad, dOut), V3.scale(pd, dUp)));
           const pStart = tubeRimR > 0 ? V3.addS(lobeOrigin, rad, tubeRimR * 0.95) : sock.pos;
           emitPetal(pStart, pDir, V3.norm(V3.cross(pd, rad)), pLenUse, pHw, c0, c1, sock.wind, sock.order, sock.ao, cup, clamp(cfg.petalApexShape || 0, 0, 1), clamp(cfg.petalCurl || 0, 0, 1));
@@ -4645,7 +4678,7 @@ function applyCropBend(res, s) {
     st.lo = null;
   }
 }
-// Every flower and fruit baked at season ph (bakeInstances; the kept-mesh form)
+// Every flower and fruit baked at season ph (for tools and viewers without instancing)
 function expandReproInstances(res, ph) {
   const out = new MeshBuf();
   for (const st of res.reproSets || []) {
@@ -4943,7 +4976,7 @@ function placeClusters(roots, pool) {
   return { clusterSets: sets.filter(Boolean), diag };
 }
 
-// Every cluster instance baked into meshes (bakeInstances; the kept-mesh form): its
+// Every cluster instance baked into meshes (for tools and viewers without instancing): its
 // wood, and its foliage at full detail
 function expandClusterInstances(res) {
   const wood = new MeshBuf(), leaves = new MeshBuf();
