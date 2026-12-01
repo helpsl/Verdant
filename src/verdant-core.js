@@ -4445,11 +4445,11 @@ function growPlant(cfg, hooks, clusterCtx) {
     if (seg) lastSeg.set(br, seg.j);
     return seg;
   };
-  const held = (p, to) => {   // (stops where its path meets the ground)
+  const held = (p, to, floor = 0) => {   // (stops where its path meets the ground, or the floor)
     const hp = heightOf(p), ht = heightOf(to);
-    return ht < 0 && hp >= 0 ? V3.add(p, V3.scale(V3.sub(to, p), hp / (hp - ht))) : to;
+    return ht < floor && hp >= floor ? V3.add(p, V3.scale(V3.sub(to, p), (hp - floor) / (hp - ht))) : to;
   };
-  const bendOf = (car, p) => {
+  const bendOf = (car, p, floor = 0) => {
     if (!car) return null;
     let seg;
     if (car.at) seg = car.nd.lb ? { a: car.nd, b: car.nd, u: 0 } : null;
@@ -4465,7 +4465,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         p[1] + v * (RA[3] * q0 + RA[4] * q1 + RA[5] * q2 + tA[1]) + u * (RB[3] * q0 + RB[4] * q1 + RB[5] * q2 + tB[1]) - q1,
         p[2] + v * (RA[6] * q0 + RA[7] * q1 + RA[8] * q2 + tA[2]) + u * (RB[6] * q0 + RB[7] * q1 + RB[8] * q2 + tB[2]) - q2];
     };
-    const s = held(p, moved(seg.a.ls, seg.b.ls)), f = held(p, moved(seg.a.lb, seg.b.lb));
+    const s = held(p, moved(seg.a.ls, seg.b.ls), floor), f = held(p, moved(seg.a.lb, seg.b.lb), floor);
     return { s, lo: [f[0] - s[0], f[1] - s[1], f[2] - s[2]] };
   };
   if (loadBend) {
@@ -4484,8 +4484,19 @@ function growPlant(cfg, hooks, clusterCtx) {
     const instSets = [...leafSets, ...Object.values(organSets), ...(placed ? placed.clusterSets : [])];
     for (const st of instSets) {
       st.lo = new Array(st.n * 3).fill(0);
+      // (an instance only moves, so its origin stops where its lowest point would meet the
+      // ground: the corners of its shape's box, through its axes)
+      const tp = st.tmpl && st.tmpl.pos, lo3 = [Infinity, Infinity, Infinity], hi3 = [-Infinity, -Infinity, -Infinity];
+      if (tp) for (let i = 0; i < tp.length; i += 3) for (let a = 0; a < 3; a++) { lo3[a] = Math.min(lo3[a], tp[i + a]); hi3[a] = Math.max(hi3[a], tp[i + a]); }
       for (let j = 0; j < st.n; j++) {
-        const o = j * LEAF_INST_STRIDE, m = st.car ? bendOf(st.car[j], [st.inst[o], st.inst[o + 1], st.inst[o + 2]]) : null;
+        const o = j * LEAF_INST_STRIDE, pj = [st.inst[o], st.inst[o + 1], st.inst[o + 2]];
+        let floor = 0;
+        if (tp && tp.length) {
+          const hx = heightOf([st.inst[o + 3], st.inst[o + 4], st.inst[o + 5]]), hy = heightOf([st.inst[o + 6], st.inst[o + 7], st.inst[o + 8]]), hz = heightOf([st.inst[o + 9], st.inst[o + 10], st.inst[o + 11]]);
+          const reach = Math.min(hx * lo3[0], hx * hi3[0]) + Math.min(hy * lo3[1], hy * hi3[1]) + Math.min(hz * lo3[2], hz * hi3[2]);
+          floor = clamp(-reach, 0, Math.max(0, heightOf(pj)));
+        }
+        const m = st.car ? bendOf(st.car[j], pj, floor) : null;
         if (m) for (let a = 0; a < 3; a++) { st.inst[o + a] = m.s[a]; st.lo[j * 3 + a] = m.lo[a]; }
       }
     }
