@@ -8,7 +8,7 @@ const blk=(id)=>html.includes('<script id="'+id+'">')?html.split('<script id="'+
 const js=html.includes('<script id="verdant-core">')?['verdant-core','verdant-params','verdant-presets'].map(blk).join('\n;\n'):html.split('<script>')[1].split('</script>')[0].split('// 5. PURE WEBGL2 RENDERER')[0];
 // LOD=n draws every leaf template at level n; LOD=auto picks each leaf's level by its size
 // in this view, as the page does (BLADE_LOD_PX)
-const M=new Function('performance',js+'; return {generatePlant, expand: typeof expandLeafInstances==="function" ? expandLeafInstances : null, DEFAULTS, PRESETS, repro: typeof expandReproInstances==="function" ? {expandReproInstances, flattenSeason, concatMesh} : null, PXR: typeof BLADE_LOD_PX==="number" ? BLADE_LOD_PX : 4};')({now:()=>0});
+const M=new Function('performance',js+'; return {generatePlant, expand: typeof expandLeafInstances==="function" ? expandLeafInstances : null, DEFAULTS, PRESETS, clusters: typeof expandClusterInstances==="function" ? expandClusterInstances : null, repro: typeof expandReproInstances==="function" ? {expandReproInstances, flattenSeason, concatMesh} : null, PXR: typeof BLADE_LOD_PX==="number" ? BLADE_LOD_PX : 4};')({now:()=>0});
 const cfg={...M.DEFAULTS,...M.PRESETS[preset],...(ovr?JSON.parse(ovr):{})};
 const r=M.generatePlant(cfg); const sets0=r.leafSets, leaves0=r.leaves;
 // as at the plant's season (the kept mesh): leaves' colours then and fallen ones left out,
@@ -18,6 +18,8 @@ const fitLeaves=(r,max=2e7)=>{const S=r.leafSets||[];const t=(k)=>S.reduce((a,s)
 if(M.expand&&!process.env.LOD) fitLeaves(r);   // (a tree too big to bake whole: its leaves at a coarser level)
 if(M.expand) r.leaves=atS?M.expand(r,r.season):M.expand(r);
 if(atS&&M.repro){r.repro=M.repro.flattenSeason(r.repro,r.season,r.seasonKeys);if(r.reproSets&&r.reproSets.length)r.repro=M.repro.concatMesh(r.repro,M.repro.expandReproInstances(r,r.season));}
+// twig clusters: their wood and foliage baked in (foliage at a coarser level when too big)
+if(M.clusters&&r.clusterSets&&r.clusterSets.length&&M.repro){const C=r.clusterSets;const t=(k)=>C.reduce((a,s)=>a+s.n*(s.tmpl.levels[k]||s.tmpl.levels[0]).count,0);let k=0;while(k<3&&t(k)>2e7)k++;if(k){for(const s of C)s.tmpl={...s.tmpl,levels:[s.tmpl.levels[k],...s.tmpl.levels.slice(1)]};console.error('(cluster foliage baked at level '+k+')');}const cl=M.clusters(r);r.wood=M.repro.concatMesh(r.wood,cl.wood);r.leaves=M.repro.concatMesh(r.leaves,atS?M.repro.flattenSeason(cl.leaves,r.season,r.seasonKeys):cl.leaves);}
 const W=900,H=900, img=new Float32Array(W*H*3), zb=new Float32Array(W*H).fill(1e9);
 for(let i=0;i<W*H;i++){const t=Math.floor(i/W)/H; img[i*3]=0.55+0.3*t;img[i*3+1]=0.65+0.25*t;img[i*3+2]=0.8+0.1*t;}
 const yaw=(+yawS||35)*Math.PI/180, pit=(+pitchS||12)*Math.PI/180;

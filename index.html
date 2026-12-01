@@ -5716,6 +5716,7 @@ function fromPaths(paths) {
 
 const PRESET_PARAMS = {
   oak: fromPaths({
+    'habit.clusterMaxSizeRatio': 0.1,   // twig clusters where they pay (swept 2026-12-01)
     'orders[0].leaf.outlineJitter01': 0.5,
     'wood.woodAreaPerLeafArea': 0.00012,   // a 100-year open-grown oak: 18 m, crown 24 m, trunk 83 cm
     'material.woodRoughness01': 0.9, 'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.35,   // leathery leaves
@@ -5739,6 +5740,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 18.2, 'view.targetHeightM': 5.4,
   }),
   spruce: fromPaths({
+    'habit.clusterMaxSizeRatio': 0.06,   // twig clusters where they pay (swept 2026-12-01)
     'fruit.variantCount': 3, 'fruit.asymmetry01': 0.25,
     // a 25-year Norway spruce: 10.5 m, crown 5.6 m, trunk 19 cm
     'inflorescence.maxCount': 150,   // a cone crop in the top of the crown
@@ -5792,6 +5794,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 18.3, 'view.targetHeightM': 5.1,
   }),
   bush: fromPaths({
+    'habit.clusterMaxSizeRatio': 0.15,   // twig clusters where they pay (swept 2026-12-01)
     'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'flower.petalJitter01': 0.35, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'inflorescence.maxCount': 600, 'fruit.setFraction01': 0.6,   // hundreds of flowers, most set berries
     'flower.petalLengthM': 0.009,   // flowers about 1.5 cm
@@ -6050,6 +6053,7 @@ const PRESET_PARAMS = {
     'environment.season01': 0.28, 'orders[0].leaf.normalUpBias01': 0.22, 'orders[0].leaf.sizeM': 0.4, 'view.distanceM': 1.15, 'view.targetHeightM': 0.24,
   }),
   baobab: fromPaths({
+    'habit.clusterMaxSizeRatio': 0.15,   // twig clusters where they pay (swept 2026-12-01)
     'orders[0].leaf.outlineJitter01': 0.3,
     // a 60-year baobab: 12 m, trunk 1.5 m
     'material.woodRoughness01': 0.6,   // smooth bark
@@ -6071,6 +6075,7 @@ const PRESET_PARAMS = {
     'orders[0].leaf.sizeM': 0.36, 'view.distanceM': 17.6, 'view.targetHeightM': 4.8,
   }),
   banyan: fromPaths({
+    'habit.clusterMaxSizeRatio': 0.15,   // twig clusters where they pay (swept 2026-12-01)
     'orders[0].leaf.outlineJitter01': 0.25,
     // a 30-year banyan: 15 m, crown 23 m
     'material.woodRoughness01': 0.7, 'material.leafRoughness01': 0.35, 'material.leafTranslucency01': 0.25,   // glossy fig leaves
@@ -6091,6 +6096,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 23.5, 'view.targetHeightM': 6.0,
   }),
   bamboo: fromPaths({
+    'habit.clusterMaxSizeRatio': 0.06,   // twig clusters where they pay (swept 2026-12-01)
     'material.woodRoughness01': 0.35, 'material.leafTranslucency01': 0.45,   // glossy culms
     'seed': 11842, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].phyllotaxis': 'Distichous', 'orders[0].apicalDominance01': 0.94, 'orderCount': 3, 'wood.pipeModel': 'Tips',
     'habit.basalStemCount': 9, 'habit.basalCrownRadiusM': 0.6, 'habit.basalSpreadAngleDeg': 14, 'orders[0].acrotony01': 0.52, 'wood.pipeModelExponent': 2.15,   // culms lean out from the clump
@@ -6158,6 +6164,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 3.2, 'view.targetHeightM': 0.95,
   }),
   birch: fromPaths({
+    'habit.clusterMaxSizeRatio': 0.1,   // twig clusters where they pay (swept 2026-12-01)
     'orders[0].leaf.outlineJitter01': 0.35,
     'wood.woodAreaPerLeafArea': 0.00009, 'wood.pipeModelExponent': 2.4,   // a 40-year silver birch: 20 m, narrow crown 12 m, trunk 34 cm
     'material.woodRoughness01': 0.6, 'material.leafTranslucency01': 0.45,   // smooth papery bark
@@ -6180,6 +6187,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 22.6, 'view.targetHeightM': 8.7,
   }),
   pine: fromPaths({
+    'habit.clusterMaxSizeRatio': 0.06,   // twig clusters where they pay (swept 2026-12-01)
     'fruit.variantCount': 3, 'fruit.asymmetry01': 0.25,
     'wood.woodAreaPerLeafArea': 0.00009,   // a 60-year Scots pine: 20 m, trunk 35 cm
     'flower.petalLengthM': 0.0495,   // (the length it had from the fruit's size)
@@ -6228,6 +6236,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 8, 'view.targetHeightM': 2.4,
   }),
   rose: fromPaths({
+    'habit.clusterMaxSizeRatio': 0.15,   // twig clusters where they pay (swept 2026-12-01)
     'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'flower.petalJitter01': 0.25, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'fruit.setFraction01': 0.7,   // most flowers set hips
     'material.leafRoughness01': 0.4, 'material.leafTranslucency01': 0.35, 'material.reproductiveTranslucency01': 0.35,
