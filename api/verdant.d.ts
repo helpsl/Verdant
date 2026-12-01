@@ -125,8 +125,7 @@ export interface Template {
   lodRows?: number[];
   needleWidth?: number;
   /** A cluster: one leaf's length ("rows") or one needle's width ("needles") in the
-   * template's units; a viewer multiplies it by the instance's scale (the length of its
-   * Z axis) to pick the foliage part's level. The wood part has one level. */
+   * template's units; a viewer multiplies it by the instance's scale to pick the foliage part's level. The wood part has one level. */
   lodSize?: number;
   /** How its sets' timelines read (see InstanceSet.timeline): "organ" (a flower, a
    * leaf, a needle shoot) or "fruit". A flower or fruit is built full size (open, or grown
@@ -185,11 +184,12 @@ export interface InstanceSet {
   /**
    * Organs and fruit (a template with `timeline`): when each comes and goes, 4 times in
    * the plant's year (season units: 0 start of spring; each flower's own stage and cycle
-   * already in them: a time past 1 or below 0 is next or last year). Each time k is
-   * timelineMin[k] + value × timelineRange[k], with value from this stream (count × 4
-   * unorm8), or 0 for every instance when the stream is absent (the whole set shares
-   * its times). Times are kept within -2 .. 3: -2 is "always there before", 3 "never"
-   * (a fruit nothing makes fall). Leaves and needle shoots that fall come out at t0,
+   * already in them: a time past 1 or below 0 is next or last year). This stream is
+   * count × 4 bytes, one code per time: 0 "always" (there from before the year: decode
+   * as -2), 255 "never" (a fruit nothing makes fall: decode as 3), and 1 .. 254 the time
+   * timelineMin[k] + (code - 1) / 253 × timelineRange[k]. Absent when the whole set
+   * shares its times: then they are timelineMin (with -2 and 3 for always and never)
+   * and timelineRange is 0. Leaves and needle shoots that fall come out at t0,
    * are full size at t1 and fall at t2 = t3; the others are there all year. A viewer
    * takes the season ph and, with ramp(a, b) = clamp((ph - a) / (b - a), 0, 1) (a step at
    * a when b ≤ a):

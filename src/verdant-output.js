@@ -126,7 +126,11 @@
   };
   /** @param {number} v @param {number} max */
   const snorm = (v, max) => Math.round(Math.min(1, Math.max(-1, v)) * max);
-  const TIME_MIN = -2, TIME_MAX = 3;   // (always before, never: InstanceSet.timeline)
+  // InstanceSet.timeline's codes: 0 "always" (a time at or before -1: there from before the
+  // year), 255 "never" (the core's 1e9: not decided), 1 .. 254 the set's real times
+  const ALWAYS_AT = -1, NEVER_AT = 1e6, TIME_ALWAYS = -2, TIME_NEVER = 3;
+  /** @param {number} v */
+  const timeKind = (v) => (v <= ALWAYS_AT ? 0 : v >= NEVER_AT ? 255 : -1);
   const STRIDE = 22;                   // the core's instances (verdant-core.js, addLeafInstance)
 
   /**
@@ -158,6 +162,9 @@
       // the frame: three axes at right angles with one length (the core's placements)
       const X = [I[o + 3], I[o + 4], I[o + 5]], Y = [I[o + 6], I[o + 7], I[o + 8]], Z = [I[o + 9], I[o + 10], I[o + 11]];
       const s = Math.hypot(Z[0], Z[1], Z[2]);
+      // (a part of no size: scale 0, no turn)
+      if (!(s > 1e-12) && Math.hypot(X[0], X[1], X[2], Y[0], Y[1], Y[2]) <= 1e-12) { dv.setInt16(b + 14, 32767, true); }
+      else {
       const sx = Math.hypot(X[0], X[1], X[2]), sy = Math.hypot(Y[0], Y[1], Y[2]);
       const det = X[0] * (Y[1] * Z[2] - Y[2] * Z[1]) - X[1] * (Y[0] * Z[2] - Y[2] * Z[0]) + X[2] * (Y[0] * Z[1] - Y[1] * Z[0]);
       if (!(s > 0) || Math.abs(sx / s - 1) > 1e-4 || Math.abs(sy / s - 1) > 1e-4 || !(det > 0)) throw new Error('Verdant: an instance of ' + template + ' is not a rotation and one scale');
@@ -173,6 +180,7 @@
       const ql = Math.hypot(qx, qy, qz, qw) * (qw < 0 ? -1 : 1);
       dv.setInt16(b + 8, snorm(qx / ql, 32767), true); dv.setInt16(b + 10, snorm(qy / ql, 32767), true);
       dv.setInt16(b + 12, snorm(qz / ql, 32767), true); dv.setInt16(b + 14, snorm(qw / ql, 32767), true);
+      }
       bytes[b + 16] = unorm(I[o + 18], 0, 1, 255);
       bytes[b + 17] = unorm(I[o + 16], cLo, cHi - cLo, 255);
       bytes[b + 18] = unorm(I[o + 19], 0, swayMax, 255);
@@ -190,16 +198,25 @@
     };
     // when each comes and goes: per instance only where they differ
     if (timed) {
-      const tmin = [Infinity, Infinity, Infinity, Infinity], tmax = [-Infinity, -Infinity, -Infinity, -Infinity];
-      /** @param {number} v */
-      const clampT = (v) => Math.min(TIME_MAX, Math.max(TIME_MIN, v));
-      for (const { tl, j } of rows) for (let k = 0; k < 4; k++) { const v = clampT(tl ? tl[j * 4 + k] : TIME_MIN); tmin[k] = Math.min(tmin[k], v); tmax[k] = Math.max(tmax[k], v); }
-      const span = [0, 1, 2, 3].map((k) => tmax[k] - tmin[k]);
-      set.timelineMin = [tmin[0], tmin[1], tmin[2], tmin[3]];
-      set.timelineRange = [span[0], span[1], span[2], span[3]];
-      if (span.some((x) => x > 0)) {
+      /** @param {number} i @param {number} k */
+      const at = (i, k) => { const r = rows[i]; return r.tl ? r.tl[r.j * 4 + k] : ALWAYS_AT; };
+      // the whole set shares its times: no stream (timelineMin holds them, sentinels as -2, 3)
+      let same = true;
+      for (let i = 1; i < n && same; i++) for (let k = 0; k < 4; k++) if (at(i, k) !== at(0, k)) { same = false; break; }
+      if (same) {
+        const t = [0, 1, 2, 3].map((k) => { const v = at(0, k), c = timeKind(v); return c === 0 ? TIME_ALWAYS : c === 255 ? TIME_NEVER : v; });
+        set.timelineMin = [t[0], t[1], t[2], t[3]]; set.timelineRange = [0, 0, 0, 0];
+      } else {
+        const tmin = [Infinity, Infinity, Infinity, Infinity], tmax = [-Infinity, -Infinity, -Infinity, -Infinity];
+        for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) { const v = at(i, k); if (timeKind(v) < 0) { tmin[k] = Math.min(tmin[k], v); tmax[k] = Math.max(tmax[k], v); } }
+        for (let k = 0; k < 4; k++) if (!(tmin[k] <= tmax[k])) { tmin[k] = 0; tmax[k] = 0; }
+        set.timelineMin = [tmin[0], tmin[1], tmin[2], tmin[3]];
+        set.timelineRange = [tmax[0] - tmin[0], tmax[1] - tmin[1], tmax[2] - tmin[2], tmax[3] - tmin[3]];
         const t8 = new Uint8Array(n * 4);
-        rows.forEach(({ tl, j }, i) => { for (let k = 0; k < 4; k++) t8[i * 4 + k] = unorm(clampT(tl ? tl[j * 4 + k] : TIME_MIN), tmin[k], span[k], 255, k % 2 ? 1 : -1); });
+        for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) {
+          const v = at(i, k), c = timeKind(v);
+          t8[i * 4 + k] = c >= 0 ? c : 1 + unorm(v, tmin[k], set.timelineRange[k], 253, k % 2 ? 1 : -1);
+        }
         set.timeline = t8; transfer.add(t8.buffer);
       }
     }
@@ -252,7 +269,11 @@
     };
     if (set.timelineMin && set.timelineRange) {
       const tm = set.timelineMin, tr = set.timelineRange, t8 = set.timeline;
-      out.timeline = [0, 1, 2, 3].map((k) => tm[k] + (t8 ? t8[i * 4 + k] / 255 : 0) * tr[k]);
+      out.timeline = [0, 1, 2, 3].map((k) => {
+        if (!t8) return tm[k];
+        const c = t8[i * 4 + k];
+        return c === 0 ? TIME_ALWAYS : c === 255 ? TIME_NEVER : tm[k] + (c - 1) / 253 * tr[k];
+      });
     }
     if (set.bend && set.bendMax) {
       const bv = new DataView(set.bend.buffer, set.bend.byteOffset);

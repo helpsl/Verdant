@@ -6536,7 +6536,11 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
   };
   /** @param {number} v @param {number} max */
   const snorm = (v, max) => Math.round(Math.min(1, Math.max(-1, v)) * max);
-  const TIME_MIN = -2, TIME_MAX = 3;   // (always before, never: InstanceSet.timeline)
+  // InstanceSet.timeline's codes: 0 "always" (a time at or before -1: there from before the
+  // year), 255 "never" (the core's 1e9: not decided), 1 .. 254 the set's real times
+  const ALWAYS_AT = -1, NEVER_AT = 1e6, TIME_ALWAYS = -2, TIME_NEVER = 3;
+  /** @param {number} v */
+  const timeKind = (v) => (v <= ALWAYS_AT ? 0 : v >= NEVER_AT ? 255 : -1);
   const STRIDE = 22;                   // the core's instances (verdant-core.js, addLeafInstance)
 
   /**
@@ -6568,6 +6572,9 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
       // the frame: three axes at right angles with one length (the core's placements)
       const X = [I[o + 3], I[o + 4], I[o + 5]], Y = [I[o + 6], I[o + 7], I[o + 8]], Z = [I[o + 9], I[o + 10], I[o + 11]];
       const s = Math.hypot(Z[0], Z[1], Z[2]);
+      // (a part of no size: scale 0, no turn)
+      if (!(s > 1e-12) && Math.hypot(X[0], X[1], X[2], Y[0], Y[1], Y[2]) <= 1e-12) { dv.setInt16(b + 14, 32767, true); }
+      else {
       const sx = Math.hypot(X[0], X[1], X[2]), sy = Math.hypot(Y[0], Y[1], Y[2]);
       const det = X[0] * (Y[1] * Z[2] - Y[2] * Z[1]) - X[1] * (Y[0] * Z[2] - Y[2] * Z[0]) + X[2] * (Y[0] * Z[1] - Y[1] * Z[0]);
       if (!(s > 0) || Math.abs(sx / s - 1) > 1e-4 || Math.abs(sy / s - 1) > 1e-4 || !(det > 0)) throw new Error('Verdant: an instance of ' + template + ' is not a rotation and one scale');
@@ -6583,6 +6590,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
       const ql = Math.hypot(qx, qy, qz, qw) * (qw < 0 ? -1 : 1);
       dv.setInt16(b + 8, snorm(qx / ql, 32767), true); dv.setInt16(b + 10, snorm(qy / ql, 32767), true);
       dv.setInt16(b + 12, snorm(qz / ql, 32767), true); dv.setInt16(b + 14, snorm(qw / ql, 32767), true);
+      }
       bytes[b + 16] = unorm(I[o + 18], 0, 1, 255);
       bytes[b + 17] = unorm(I[o + 16], cLo, cHi - cLo, 255);
       bytes[b + 18] = unorm(I[o + 19], 0, swayMax, 255);
@@ -6600,16 +6608,25 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
     };
     // when each comes and goes: per instance only where they differ
     if (timed) {
-      const tmin = [Infinity, Infinity, Infinity, Infinity], tmax = [-Infinity, -Infinity, -Infinity, -Infinity];
-      /** @param {number} v */
-      const clampT = (v) => Math.min(TIME_MAX, Math.max(TIME_MIN, v));
-      for (const { tl, j } of rows) for (let k = 0; k < 4; k++) { const v = clampT(tl ? tl[j * 4 + k] : TIME_MIN); tmin[k] = Math.min(tmin[k], v); tmax[k] = Math.max(tmax[k], v); }
-      const span = [0, 1, 2, 3].map((k) => tmax[k] - tmin[k]);
-      set.timelineMin = [tmin[0], tmin[1], tmin[2], tmin[3]];
-      set.timelineRange = [span[0], span[1], span[2], span[3]];
-      if (span.some((x) => x > 0)) {
+      /** @param {number} i @param {number} k */
+      const at = (i, k) => { const r = rows[i]; return r.tl ? r.tl[r.j * 4 + k] : ALWAYS_AT; };
+      // the whole set shares its times: no stream (timelineMin holds them, sentinels as -2, 3)
+      let same = true;
+      for (let i = 1; i < n && same; i++) for (let k = 0; k < 4; k++) if (at(i, k) !== at(0, k)) { same = false; break; }
+      if (same) {
+        const t = [0, 1, 2, 3].map((k) => { const v = at(0, k), c = timeKind(v); return c === 0 ? TIME_ALWAYS : c === 255 ? TIME_NEVER : v; });
+        set.timelineMin = [t[0], t[1], t[2], t[3]]; set.timelineRange = [0, 0, 0, 0];
+      } else {
+        const tmin = [Infinity, Infinity, Infinity, Infinity], tmax = [-Infinity, -Infinity, -Infinity, -Infinity];
+        for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) { const v = at(i, k); if (timeKind(v) < 0) { tmin[k] = Math.min(tmin[k], v); tmax[k] = Math.max(tmax[k], v); } }
+        for (let k = 0; k < 4; k++) if (!(tmin[k] <= tmax[k])) { tmin[k] = 0; tmax[k] = 0; }
+        set.timelineMin = [tmin[0], tmin[1], tmin[2], tmin[3]];
+        set.timelineRange = [tmax[0] - tmin[0], tmax[1] - tmin[1], tmax[2] - tmin[2], tmax[3] - tmin[3]];
         const t8 = new Uint8Array(n * 4);
-        rows.forEach(({ tl, j }, i) => { for (let k = 0; k < 4; k++) t8[i * 4 + k] = unorm(clampT(tl ? tl[j * 4 + k] : TIME_MIN), tmin[k], span[k], 255, k % 2 ? 1 : -1); });
+        for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) {
+          const v = at(i, k), c = timeKind(v);
+          t8[i * 4 + k] = c >= 0 ? c : 1 + unorm(v, tmin[k], set.timelineRange[k], 253, k % 2 ? 1 : -1);
+        }
         set.timeline = t8; transfer.add(t8.buffer);
       }
     }
@@ -6662,7 +6679,11 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
     };
     if (set.timelineMin && set.timelineRange) {
       const tm = set.timelineMin, tr = set.timelineRange, t8 = set.timeline;
-      out.timeline = [0, 1, 2, 3].map((k) => tm[k] + (t8 ? t8[i * 4 + k] / 255 : 0) * tr[k]);
+      out.timeline = [0, 1, 2, 3].map((k) => {
+        if (!t8) return tm[k];
+        const c = t8[i * 4 + k];
+        return c === 0 ? TIME_ALWAYS : c === 255 ? TIME_NEVER : tm[k] + (c - 1) / 253 * tr[k];
+      });
     }
     if (set.bend && set.bendMax) {
       const bv = new DataView(set.bend.buffer, set.bend.byteOffset);
@@ -7199,13 +7220,16 @@ class VerdantClient {
       uniform vec2 uColRange, uPhRange;
       uniform float uSwayMax, uNormalUp, uBendMax, uLoadMax;
       uniform vec4 uTMin, uTRange;
+      uniform float uTStream;              // 1: per-instance times (iTime), 0: the set's (uTMin)
       vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
       ${SEASON_GLSL}
       out vec3 vN, vC, vW, vP;
       out float vOrd, vAO;
       void main() {
         // a flower's or fruit's size and ripeness now (InstanceSet.timeline)
-        vec4 tl = uTMin + iTime * uTRange;
+        // times: codes 0 always (-2), 255 never (3), 1..254 over the set's ranges
+        vec4 tc = floor(iTime * 255.0 + 0.5);
+        vec4 tl = uTStream > 0.5 ? mix(mix(uTMin + (tc - 1.0) / 253.0 * uTRange, vec4(-2.0), step(tc, vec4(0.5))), vec4(3.0), step(vec4(254.5), tc)) : uTMin;
         float size = 1.0, ripe = 0.0;
         if (uKind > 1.5) { size = uSeason >= tl.w ? 0.0 : ramp(tl.x, tl.y, uSeason); ripe = ramp(tl.x, tl.z, uSeason); }
         else if (uKind > 0.5) size = organSize(tl, uSeason);
@@ -7392,7 +7416,7 @@ class VerdantClient {
     function setUniforms(set) {
       const tm = set.timelineMin || [0, 0, 0, 0], tr = set.timelineRange || [0, 0, 0, 0];
       return { posMin: set.positionMin, posRange: set.positionRange, colRange: set.colorRange, phRange: set.phaseRange,
-        swayMax: set.swayMax, normalUp: set.normalUp, bendMax: set.bend ? set.bendMax : 0, loadMax: set.loadOffset ? set.loadOffsetMax : 0, tMin: tm, tRange: tr };
+        swayMax: set.swayMax, normalUp: set.normalUp, bendMax: set.bend ? set.bendMax : 0, loadMax: set.loadOffset ? set.loadOffsetMax : 0, tMin: tm, tRange: tr, tStream: set.timeline ? 1 : 0 };
     }
     function decodePlaces(set) {
       const n = set.count, P = new Float32Array(n * 3), Sc = new Float32Array(n);
@@ -8317,7 +8341,7 @@ class VerdantClient {
               const pxPerRad = canvas.height / (2 * Math.tan(deg2rad(46) / 2));
               const uKindLoc = gl.getUniformLocation(prog, 'uKind');
               const U = {};
-              for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange']) U[k] = gl.getUniformLocation(prog, k);
+              for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange', 'uTStream']) U[k] = gl.getUniformLocation(prog, k);
               let budget = 40000;
               for (const im of instMeshes) {
                 if (!im) continue;
@@ -8329,7 +8353,7 @@ class VerdantClient {
                 gl.uniform2fv(U.uColRange, u.colRange); gl.uniform2fv(U.uPhRange, u.phRange);
                 gl.uniform1f(U.uSwayMax, u.swayMax); gl.uniform1f(U.uNormalUp, u.normalUp);
                 gl.uniform1f(U.uBendMax, u.bendMax); gl.uniform1f(U.uLoadMax, u.loadMax);
-                gl.uniform4fv(U.uTMin, u.tMin); gl.uniform4fv(U.uTRange, u.tRange);
+                gl.uniform4fv(U.uTMin, u.tMin); gl.uniform4fv(U.uTRange, u.tRange); gl.uniform1f(U.uTStream, u.tStream);
                 for (const m of im.lod ? im.lods : [im]) {
                   if (!m || !m.instances) continue;
                   gl.uniform1f(uKindLoc, m.kind || 0);

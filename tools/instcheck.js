@@ -10,11 +10,14 @@ const S=path.join(__dirname,'..','src')+'/';
 const ctx={performance:{now:()=>0},console,TextEncoder,Float32Array,Uint8Array,Uint16Array,Int16Array,Uint32Array,DataView};ctx.globalThis=ctx;ctx.self=ctx;vm.createContext(ctx);
 for(const f of ['verdant-core.js','verdant-params.js','verdant-presets.js','verdant-output.js'])vm.runInContext(fs.readFileSync(S+f,'utf8'),ctx,{filename:f});
 const C=ctx.VerdantCore,O=ctx.VerdantOutput,PRE=vm.runInContext('PRESETS',ctx);
+// INST_OVER='{"ontogenyAge":0.5}' etc.: flat parameters over every preset
+const OVER=process.env.INST_OVER?JSON.parse(process.env.INST_OVER):{};
+const tcl=(v)=>v<=-1?-2:v>=1e6?3:v;
 const names=process.argv[2]?process.argv[2].split(','):Object.keys(PRE);
-const TOL={posMm:1,turnDeg:0.05,scale:1e-3,ao:0.003,color:0.003,sway:0.02,flutter:0.003,phase:0.001,order:0.026,days:4,bendDir:0.012,bendRel:1e-5,loadMm:0.01};
+const TOL={posMm:1,turnDeg:0.05,scale:1e-3,ao:0.003,color:0.003,sway:0.02,flutter:0.003,phase:0.001,order:0.026,days:1,bendDir:0.012,bendRel:1e-5,loadMm:0.01};
 let bad=0;
 for(const n of names){
-  const flat={...C.DEFAULTS,...PRE[n]};let res;
+  const flat={...C.DEFAULTS,...PRE[n],...OVER};let res;
   try{res=C.generatePlant(flat);}catch(e){console.log(n.padEnd(10),'THROWS',e.message);continue;}
   // the core's placements before packPlant takes them
   const core=[];let leafBend=0;
@@ -35,21 +38,22 @@ for(const n of names){
       const d=O.decodeInstance(set,i);N++;
       const c0=d.pos.map(v=>Math.floor(v/cell));let best=null,be=Infinity;
       for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(let e=-1;e<=1;e++)for(const c of grid.get([c0[0]+a,c0[1]+b,c0[2]+e].join(','))||[]){
-        if(c.used)continue;const I=c.I,s=L(I.slice(9,12));
+        if(c.used)continue;const I=c.I,s=L(I.slice(9,12))||1;
         let err=D(d.pos,I.slice(0,3))+D(d.Z,I.slice(9,12))/s+D(d.X,I.slice(3,6))/s;
         // (a flower and a fruit, or this year's and next year's, can share a place)
-        if(d.timeline&&c.tl)for(let k=0;k<4;k++)err+=Math.abs(d.timeline[k]-Math.min(3,Math.max(-2,c.tl[k])));
+        if(d.timeline&&c.tl)for(let k=0;k<4;k++)err+=Math.abs(d.timeline[k]-tcl(c.tl[k]));
         if(!c.leaf)err+=Math.abs(d.bend[2]-I[14]);
         if(err<be){be=err;best=c;}}
       if(!best){miss++;continue;}
       best.used=true;const I=best.I,s=L(I.slice(9,12));
       W.pos=Math.max(W.pos,D(d.pos,I.slice(0,3))*1000);
-      for(const [a,o] of [[d.X,3],[d.Y,6],[d.Z,9]]){const u=I.slice(o,o+3);const cs=(a[0]*u[0]+a[1]*u[1]+a[2]*u[2])/(L(a)*L(u));W.turn=Math.max(W.turn,Math.acos(Math.min(1,cs))*180/Math.PI);}
-      W.scale=Math.max(W.scale,Math.abs(d.scale/s-1));
+      if(s>0)for(const [a,o] of [[d.X,3],[d.Y,6],[d.Z,9]]){const u=I.slice(o,o+3);const cs=(a[0]*u[0]+a[1]*u[1]+a[2]*u[2])/(L(a)*L(u));W.turn=Math.max(W.turn,Math.acos(Math.min(1,cs))*180/Math.PI);}
+      W.scale=Math.max(W.scale,s>0?Math.abs(d.scale/s-1):d.scale);
+      W.up=Math.max(W.up||0,Math.abs(d.normalUp-I[15]));
       W.ao=Math.max(W.ao,Math.abs(d.ao-I[18]));W.color=Math.max(W.color,Math.abs(d.color-I[16]));
       W.sway=Math.max(W.sway,Math.abs(d.sway-I[19]));W.flutter=Math.max(W.flutter,Math.abs(d.flutter-I[20]));
       W.phase=Math.max(W.phase,Math.abs(d.phase-I[21]));W.order=Math.max(W.order,Math.abs(d.order-I[17]));
-      if(d.timeline&&best.tl)for(let k=0;k<4;k++){const t=Math.min(3,Math.max(-2,best.tl[k]));W.days=Math.max(W.days,Math.abs(d.timeline[k]-t)*365);}
+      if(d.timeline&&best.tl)for(let k=0;k<4;k++){const t=tcl(best.tl[k]);W.days=Math.max(W.days,Math.abs(d.timeline[k]-t)*365);}
       if(!best.leaf&&I[14]>0){W.bendDir=Math.max(W.bendDir,Math.abs(d.bend[0]-I[12]),Math.abs(d.bend[1]-I[13]));W.bend=Math.max(W.bend,Math.abs(d.bend[2]-I[14])/(set.bendMax||1));}
       if(best.lo)W.load=Math.max(W.load,D(d.loadOffset,best.lo)*1000);
     }
@@ -57,7 +61,7 @@ for(const n of names){
   const unused=core.filter(c=>!c.used).length;
   const fails=[];const chk=(v,t,nm)=>{if(v>t)fails.push(nm);};
   chk(W.pos,TOL.posMm,'pos');chk(W.turn,TOL.turnDeg,'turn');chk(W.scale,TOL.scale,'scale');chk(W.ao,TOL.ao,'ao');chk(W.color,TOL.color,'color');chk(W.sway,TOL.sway,'sway');
-  chk(W.flutter,TOL.flutter,'flutter');chk(W.order,TOL.order,'order');chk(W.days,TOL.days,'days');chk(W.bendDir,TOL.bendDir,'bendDir');chk(W.bend,TOL.bendRel,'bend');chk(W.load,TOL.loadMm,'load');
+  chk(W.flutter,TOL.flutter,'flutter');chk(W.order,TOL.order,'order');chk(W.days,TOL.days,'days');chk(W.bendDir,TOL.bendDir,'bendDir');chk(W.bend,TOL.bendRel,'bend');chk(W.load,TOL.loadMm,'load');chk(W.up||0,1e-6,'normalUp');
   if(miss||unused||N!==core.length)fails.push(`count ${N}/${core.length} miss ${miss} unused ${unused}`);
   if(fails.length)bad++;
   console.log(n.padEnd(10),String(N).padStart(7),'inst',(bytes/1024).toFixed(0).padStart(6)+' KB (was '+(old/1024).toFixed(0)+')',
