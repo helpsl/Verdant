@@ -15,7 +15,7 @@
  * the growth dates replace growth.phenologyStage01; leaves come out and fall on their
  * timelines), MeshStream.origin, PlantOutput.key. 6: fruit mass (Template.collider.massKg),
  * PlantOutput.materials, cluster pools kept across workers (clusterPool, clusterPools),
- * and the fruit-weight bend (to come in this version). */
+ * the fruit-weight bend (MeshStream.loadOffset, InstanceSet.loadOffset, PlantOutput.cropLoad). */
 export type ApiVersion = 6;
 
 // ---------------------------------------------------------------------------
@@ -194,7 +194,8 @@ export interface Material {
   /** A sheet seen from both sides (light it on the side facing the viewer); false: a
    * closed solid, its normals point outward. */
   twoSided: boolean;
-  /** Linear RGB of light through it (leaves); null: its own colour. */
+  /** RGB of light through it, 0..1 as the colour streams (the preset's hex / 255);
+   * null: its own colour. */
   subsurfaceColor: [number, number, number] | null;
 }
 

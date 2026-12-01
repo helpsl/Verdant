@@ -6,7 +6,7 @@ const crypto=require('crypto');const h=require('fs').readFileSync(process.argv[2
 const blk=(id)=>h.includes('<script id="'+id+'">')?h.split('<script id="'+id+'">')[1].split('</script>')[0]:'';
 const gen=h.includes('<script id="verdant-core">')?['verdant-core','verdant-params','verdant-presets'].map(blk).join('\n;\n'):js.split('// 5. PURE WEBGL2 RENDERER')[0];
 const a=js.indexOf('    const anyOrder'),b=js.indexOf('    const uiApplies');const c=js.indexOf('    const SECTIONS = ['),d=js.indexOf('];',js.indexOf('Engine Inspection',c))+2;
-const P=new Function('performance',gen+';'+js.slice(a,b)+';let timeYears=0;const setTime=()=>{};'+js.slice(c,d)+';return {APPLIES,PRESETS,DEFAULTS,SECTIONS,generatePlant,expand:expandLeafInstances};')({now:()=>0});
+const P=new Function('performance',gen+';'+js.slice(a,b)+';let timeYears=0;const setTime=()=>{},liveMaterials=()=>{};'+js.slice(c,d)+';return {APPLIES,PRESETS,DEFAULTS,SECTIONS,generatePlant,expand:expandLeafInstances};')({now:()=>0});
 const items={};for(const s of P.SECTIONS)for(const it of s.items)if(it.k)items[it.k]=it;
 const hash=(cfg)=>{const r=P.generatePlant(cfg);r.leaves=P.expand(r);const H=crypto.createHash('sha1');
  for(const k of ['wood','leaves','repro','support'])if(r[k])for(const f of ['pos','norm','uv','col','wind','order','ao','idx'])if(r[k][f])H.update(Buffer.from(new Float64Array(r[k][f]).buffer));return H.digest('hex');};

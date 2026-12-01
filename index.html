@@ -180,6 +180,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mix = (a, b, t) => a + (b - a) * t;
 const deg2rad = (d) => d * Math.PI / 180;
 
+// A 3x3 matrix (rows, 9 numbers) times a vector
+const mulR = (R, v) => [R[0] * v[0] + R[1] * v[1] + R[2] * v[2], R[3] * v[0] + R[4] * v[1] + R[5] * v[2], R[6] * v[0] + R[7] * v[1] + R[8] * v[2]];
 function hexRgb(hex) {
   const h = (hex || '#808080').replace('#', '');
   return h.length === 6
@@ -3573,7 +3575,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     // one resting on the ground loads nothing
     if (kind === 'fruit' && name !== 'fruitRest' && st.collider && carNow) {
       const k = V3.len(Z);
-      loads.push({ p: pos, m: st.collider.massKg * k * k * k, car: carNow, tl: t });
+      if (st.collider.massKg > 0) loads.push({ p: pos, m: st.collider.massKg * k * k * k, car: carNow, tl: t });
     }
     st.n++;
   }
@@ -4414,11 +4416,18 @@ function growPlant(cfg, hooks, clusterCtx) {
       Object.assign(site, put(cands[best].site), { nd: null, axisN: null, ly: put(cands[best].ly) });
     }
     // what a site rides on: the node of its axis nearest it, or for a site on a twig
-    // cluster the node the cluster grows from (a cluster moves as one)
+    // cluster the node the cluster grows from, moved as the cluster's base is (`at`: a
+    // cluster instance only moves, it doesn't turn, so what it bears moves with it)
+    const clusterCars = new Map();
     const siteCarrier = (st) => {
       const br = st.br;
       if (!br) return null;
-      if (br.inCluster && placed) { const root = br.clusterRoot; return root.parentBr ? root.parentBr.nodes[root.parentIdx] : null; }
+      if (br.inCluster && placed) {
+        const root = br.clusterRoot;
+        if (!root.parentBr) return null;
+        if (!clusterCars.has(root)) clusterCars.set(root, { nd: root.parentBr.nodes[root.parentIdx], at: root.cluster.p0 });
+        return clusterCars.get(root);
+      }
       let best = null, bd = Infinity;
       for (const nd of br.nodes) { const d = V3.len(V3.sub(nd.pos, st.pos)); if (d < bd) { bd = d; best = nd; } }
       return best;
@@ -4474,10 +4483,10 @@ function growPlant(cfg, hooks, clusterCtx) {
     if (!loads.length || !(cfg.gravity > 0)) return null;
     const at = new Map();
     for (const L of loads) {
-      const F = V3.scale(gravDir, L.m * cfg.gravity);
-      const q = at.get(L.car) || { A: [0, 0, 0], B: [0, 0, 0] };
+      const F = V3.scale(gravDir, L.m * cfg.gravity), key = L.car.at ? L.car.nd : L.car;
+      const q = at.get(key) || { A: [0, 0, 0], B: [0, 0, 0] };
       q.A = V3.add(q.A, V3.cross(L.p, F)); q.B = V3.add(q.B, F);
-      at.set(L.car, q);
+      at.set(key, q);
     }
     const live = new Set(branches), sums = new Map();
     for (let bi = branches.length - 1; bi >= 0; bi--) {
@@ -4503,18 +4512,34 @@ function growPlant(cfg, hooks, clusterCtx) {
     // wood has carried (the years since it formed, from the first flowering at 0.45 of
     // maturity). An estimate; it grows with the age and is the same all year.
     const setShare = (nd) => { const n = Math.max(0, A - Math.max(nd.t || 0, 0.45 * Y)); return CROP_SET_MAX * (1 - Math.exp(-n / CROP_SET_YEARS)); };
+    // Each node's move as a rigid motion (R, t: p -> R p + t), the turns of the segments
+    // below it chained outward, each about its own node: no stretch however far it turns.
+    // ls: the set; lb: under the full crop (the set and the crop's own turn)
+    const ID = { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] };
+    const turnAbout = (T, d, x) => {
+      const a = V3.len(d);
+      if (a < 1e-12) return T;
+      const k = V3.scale(d, 1 / a), c = Math.cos(a), sn = Math.sin(a), v = 1 - c;
+      const Rd = [c + k[0] * k[0] * v, k[0] * k[1] * v - k[2] * sn, k[0] * k[2] * v + k[1] * sn,
+        k[1] * k[0] * v + k[2] * sn, c + k[1] * k[1] * v, k[1] * k[2] * v - k[0] * sn,
+        k[2] * k[0] * v - k[1] * sn, k[2] * k[1] * v + k[0] * sn, c + k[2] * k[2] * v];
+      const R = T.R, RR = new Array(9);
+      for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) RR[r * 3 + q] = R[r * 3] * Rd[q] + R[r * 3 + 1] * Rd[3 + q] + R[r * 3 + 2] * Rd[6 + q];
+      const xr = V3.sub(x, mulR(Rd, x));
+      return { R: RR, t: V3.add(mulR(R, xr), T.t) };
+    };
     let maxTurn = 0;
     for (const br of branches) {
       const c = OC(SO(br)), E = Math.max(1e6, c.stemModulusGPa * 1e9 * gmE), S = sums.get(br);
-      let Om = [0, 0, 0], C = [0, 0, 0], OmS = [0, 0, 0], CS = [0, 0, 0];
+      let Om = [0, 0, 0], TF = ID, TS = ID;
       if (br.parentBr && br.parentBr.nodes[br.parentIdx].lb) {
-        ({ Om, C } = br.parentBr.nodes[br.parentIdx].lb);
-        ({ Om: OmS, C: CS } = br.parentBr.nodes[br.parentIdx].ls);
+        const pn = br.parentBr.nodes[br.parentIdx];
+        Om = pn.lbOm; TF = pn.lb; TS = pn.ls;
       }
       for (let i = 0; i < br.nodes.length; i++) {
         const nd = br.nodes[i];
-        if (nd.supported) { Om = [0, 0, 0]; C = [0, 0, 0]; OmS = [0, 0, 0]; CS = [0, 0, 0]; }
-        nd.lb = { Om, C }; nd.ls = { Om: OmS, C: CS };
+        if (nd.supported) { Om = [0, 0, 0]; TF = ID; TS = ID; }
+        nd.lb = TF; nd.ls = TS; nd.lbOm = Om;
         if (i + 1 >= br.nodes.length) break;
         // (the segment to the next node carries what is beyond it: from that node on)
         const x = nd.pos, M = V3.sub(S.A[i + 1], V3.cross(x, S.B[i + 1]));
@@ -4523,40 +4548,92 @@ function growPlant(cfg, hooks, clusterCtx) {
         let d = V3.scale(Mp, segL / (E * Math.PI * r * r * r * r / 4));
         const now = V3.len(Om), dl = V3.len(d);
         if (now + dl > 0.6) d = V3.scale(d, Math.max(0, 0.6 - now) / Math.max(1e-12, dl));
-        Om = V3.add(Om, d); C = V3.add(C, V3.cross(d, x));
-        const dS = V3.scale(d, setShare(nd));
-        OmS = V3.add(OmS, dS); CS = V3.add(CS, V3.cross(dS, x));
+        Om = V3.add(Om, d);
+        const sh = setShare(nd);
+        TS = turnAbout(TS, V3.scale(d, sh), x); TF = turnAbout(TF, V3.scale(d, 1 + sh), x);
         maxTurn = Math.max(maxTurn, V3.len(Om));
       }
     }
     return { maxTurn };
   })();
-  // the set, built in: every vertex and instance moved by its carrier's set (before the
-  // colliders, the crop's live bend and anything measured from the shape)
-  const nearNode = (br, p) => { let best = null, bd = Infinity; for (const nd of br.nodes) { const d = V3.len(V3.sub(nd.pos, p)); if (d < bd) { bd = d; best = nd; } } return best; };
-  // (a point above the ground is held at it: a loaded low branch comes to rest there)
-  const moveBy = (key) => (car, p) => {
-    const nd = car && (car.nodes ? nearNode(car, p) : car), q = nd && nd[key];
-    if (!q) return null;
-    const d = V3.sub(V3.cross(q.Om, p), q.C), to = V3.add(p, d);
-    return heightOf(to) < 0 && heightOf(p) >= 0 ? V3.sub(liftTo(to, 0), p) : d;
+  // The bend, from the shape as grown: every vertex and instance moved by its carrier's
+  // set (built in, before the colliders and anything measured from the shape), and its
+  // further move under the full crop kept (lo, the live bend). A cluster moves as its
+  // base does (car.at); a point above the ground stops where its path meets it (a
+  // loaded low branch comes to rest there)
+  // A point along a branch moves as the wood there does: between its segment's two
+  // nodes' moves by where it lies along it (the tube between two rings is so drawn).
+  // A carrier node stands for its branch near it (the segments either side of it).
+  const nodeAt = new Map();
+  if (loadBend) for (const br of branches) br.nodes.forEach((nd, i) => nodeAt.set(nd, { br, i }));
+  const alongBranch = (br, i0, i1, p) => {
+    const N = br.nodes;
+    if (N.length < 2) return { a: N[0], b: N[0], u: 0 };
+    let best = null, bd = Infinity, bj = -1;
+    const j0 = Math.max(0, i0), j1 = Math.min(N.length - 1, i1);
+    for (let j = j0; j < j1; j++) {
+      const x = N[j].pos, e0 = N[j + 1].pos[0] - x[0], e1 = N[j + 1].pos[1] - x[1], e2 = N[j + 1].pos[2] - x[2];
+      const ee = e0 * e0 + e1 * e1 + e2 * e2, q0 = p[0] - x[0], q1 = p[1] - x[1], q2 = p[2] - x[2];
+      const u = ee > 0 ? clamp((q0 * e0 + q1 * e1 + q2 * e2) / ee, 0, 1) : 0;
+      const r0 = q0 - e0 * u, r1 = q1 - e1 * u, r2 = q2 - e2 * u, dd = r0 * r0 + r1 * r1 + r2 * r2;
+      if (dd < bd) { bd = dd; bj = j; best = { a: N[j], b: N[j + 1], u }; }
+    }
+    if (best) best.j = bj; best && (best.edge = (bj === j0 && best.u === 0 && j0 > 0) || (bj === j1 - 1 && best.u === 1 && j1 < N.length - 1));
+    return best;
+  };
+  // (foliage on a branch: its vertices come leaf by leaf, so looked for first near the
+  // last one's segment, and along the whole branch when that lands on the window's edge)
+  const lastSeg = new Map();
+  const onBranch = (br, p) => {
+    const h = lastSeg.get(br);
+    let seg = h != null ? alongBranch(br, h - 2, h + 3, p) : null;
+    if (!seg || seg.edge) seg = alongBranch(br, 0, br.nodes.length, p);
+    if (seg) lastSeg.set(br, seg.j);
+    return seg;
+  };
+  const held = (p, to) => {   // (stops where its path meets the ground)
+    const hp = heightOf(p), ht = heightOf(to);
+    return ht < 0 && hp >= 0 ? V3.add(p, V3.scale(V3.sub(to, p), hp / (hp - ht))) : to;
+  };
+  const bendOf = (car, p) => {
+    if (!car) return null;
+    let seg;
+    if (car.at) seg = car.nd.lb ? { a: car.nd, b: car.nd, u: 0 } : null;
+    else if (car.nodes) seg = onBranch(car, p);
+    else { const w = nodeAt.get(car); seg = w ? alongBranch(w.br, w.i - 1, w.i + 1, p) : null; }
+    if (!seg || !seg.a.lb) return null;
+    // (in scalars: run for every vertex of the plant)
+    const q = car.at || p, q0 = q[0], q1 = q[1], q2 = q[2], u = seg.u, v = 1 - u;
+    const moved = (A, B) => {
+      const RA = A.R, RB = B.R, tA = A.t, tB = B.t;
+      return [
+        p[0] + v * (RA[0] * q0 + RA[1] * q1 + RA[2] * q2 + tA[0]) + u * (RB[0] * q0 + RB[1] * q1 + RB[2] * q2 + tB[0]) - q0,
+        p[1] + v * (RA[3] * q0 + RA[4] * q1 + RA[5] * q2 + tA[1]) + u * (RB[3] * q0 + RB[4] * q1 + RB[5] * q2 + tB[1]) - q1,
+        p[2] + v * (RA[6] * q0 + RA[7] * q1 + RA[8] * q2 + tA[2]) + u * (RB[6] * q0 + RB[7] * q1 + RB[8] * q2 + tB[2]) - q2];
+    };
+    const s = held(p, moved(seg.a.ls, seg.b.ls)), f = held(p, moved(seg.a.lb, seg.b.lb));
+    return { s, lo: [f[0] - s[0], f[1] - s[1], f[2] - s[2]] };
   };
   if (loadBend) {
-    const setAt = moveBy('ls');
     for (const b of [wood, leaves, repro]) {
-      const runs = b.carRuns || [];
+      const runs = b.carRuns || [], lo = new Array(b.count * 3).fill(0);
       for (let r = 0; r < runs.length; r++) {
         const end = r + 1 < runs.length ? runs[r + 1].v : b.count;
         if (runs[r].car) for (let v = runs[r].v; v < end; v++) {
-          const d = setAt(runs[r].car, sl3(b.pos, v));
-          if (d) for (let a = 0; a < 3; a++) { b.pos[v * 3 + a] += d[a]; if (b.org) b.org[v * 3 + a] += d[a]; }
+          const m = bendOf(runs[r].car, sl3(b.pos, v)), mO = b.org ? bendOf(runs[r].car, sl3(b.org, v)) : null;   // (a growth origin by its own place)
+          if (m) for (let a = 0; a < 3; a++) { b.pos[v * 3 + a] = m.s[a]; lo[v * 3 + a] = m.lo[a]; }
+          if (mO) for (let a = 0; a < 3; a++) b.org[v * 3 + a] = mO.s[a];
         }
       }
+      b.lo = lo;
     }
     const instSets = [...leafSets, ...Object.values(organSets), ...(placed ? placed.clusterSets : [])];
-    for (const st of instSets) for (let j = 0; j < st.n; j++) {
-      const o = j * LEAF_INST_STRIDE, d = st.car ? setAt(st.car[j], [st.inst[o], st.inst[o + 1], st.inst[o + 2]]) : null;
-      if (d) for (let a = 0; a < 3; a++) st.inst[o + a] += d[a];
+    for (const st of instSets) {
+      st.lo = new Array(st.n * 3).fill(0);
+      for (let j = 0; j < st.n; j++) {
+        const o = j * LEAF_INST_STRIDE, m = st.car ? bendOf(st.car[j], [st.inst[o], st.inst[o + 1], st.inst[o + 2]]) : null;
+        if (m) for (let a = 0; a < 3; a++) { st.inst[o + a] = m.s[a]; st.lo[j * 3 + a] = m.lo[a]; }
+      }
     }
   }
 
@@ -4607,19 +4684,9 @@ function growPlant(cfg, hooks, clusterCtx) {
   // each fruit's mass grows as its size cubed and goes when it falls
   let cropLoad = null;
   if (loadBend) {
-    const liveAt = moveBy('lb'), dispAt = (car, p) => liveAt(car, p) || [0, 0, 0];
-    for (const b of [wood, leaves, repro]) {
-      const runs = b.carRuns || [], lo = new Array(b.count * 3).fill(0);
-      for (let r = 0; r < runs.length; r++) {
-        const end = r + 1 < runs.length ? runs[r + 1].v : b.count;
-        if (runs[r].car) for (let v = runs[r].v; v < end; v++) { const d = dispAt(runs[r].car, sl3(b.pos, v)); lo[v * 3] = d[0]; lo[v * 3 + 1] = d[1]; lo[v * 3 + 2] = d[2]; }
-      }
-      b.lo = lo;
-    }
-    for (const st of [...sets, ...clusterSets, ...reproSets]) {
-      st.lo = [];
-      for (let j = 0; j < st.n; j++) { const o = j * LEAF_INST_STRIDE; st.lo.push(...dispAt(st.car ? st.car[j] : null, [st.inst[o], st.inst[o + 1], st.inst[o + 2]])); }
-    }
+    // (kept from the bend above; vertices added since move with nothing)
+    for (const b of [wood, leaves, repro]) { const lo = b.lo || []; while (lo.length < b.count * 3) lo.push(0); b.lo = lo; }
+    for (const st of [...sets, ...clusterSets, ...reproSets]) { const lo = st.lo || []; while (lo.length < st.n * 3) lo.push(0); st.lo = lo; }
     let total = 0;
     for (const L of loads) total += L.m;
     cropLoad = [];
@@ -4993,7 +5060,7 @@ function placeClusters(roots, pool) {
     st.inst.push(c.p0[0], c.p0[1], c.p0[2], ...V3.scale(R, sc), ...V3.scale(U, sc), ...V3.scale(F, sc),
       0, 0, 0, 0, 1, c.order, 1, c.wind0[0], 0, c.wind0[2]);
     st.n++;
-    (st.car || (st.car = [])).push(br.parentBr ? br.parentBr.nodes[br.parentIdx] : null);   // (it moves with where it grows from)
+    (st.car || (st.car = [])).push(br.parentBr ? { nd: br.parentBr.nodes[br.parentIdx], at: c.p0 } : null);   // (it moves as its base does)
     diag.count++; diag.scale.push(raw); diag.radius.push((t.r0 * k) / Math.max(1e-9, c.r0));
     const dl = [V3.dot(c.dir0, R), V3.dot(c.dir0, U), V3.dot(c.dir0, F)];
     diag.tilt.push(Math.acos(clamp(V3.dot(dl, t.dir0), -1, 1)) * 180 / Math.PI);
