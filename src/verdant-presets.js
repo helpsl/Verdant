@@ -30,10 +30,11 @@ function fromPaths(paths) {
 
 const PRESET_PARAMS = {
   oak: fromPaths({
+    'wood.woodAreaPerLeafArea': 0.00012,   // a 100-year open-grown oak: 18 m, crown 24 m, trunk 83 cm
     'material.woodRoughness01': 0.9, 'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.35,   // leathery leaves
     'growth.leafOutTimeYears': 0.16,   // oak leafs out late
-    'wood.disusedPipesPerYear': 0.07,   // a 1.3 m trunk at 100 years under the fuller crown
-    'seed': 40921, 'growth.yearsToMaturity': 100, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.32, 'orderCount': 6, 'maxAxes': 12000, 'orders[0].lengthM': 5.2, 'orders[0].radiusScaleM': 0.40,
+    'wood.disusedPipesPerYear': 0.04,   // a 1.3 m trunk at 100 years under the fuller crown
+    'seed': 40921, 'growth.yearsToMaturity': 100, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.32, 'orderCount': 6, 'maxAxes': 12000, 'orders[0].lengthM': 11, 'orders[0].radiusScaleM': 0.40,
     // Real leaf size (0.11 m) and count (~150k): six orders with internodes shortening
     // to 2.5 cm on the twigs, and 60% of the buds growing spurs of seven leaves; leaves
     // clumped on their shoots (clumpingIndex) so inner spurs keep their light. Lobed,
@@ -43,21 +44,22 @@ const PRESET_PARAMS = {
     // Open-grown habit: heavy limbs spreading wide and crooked, a crown wider than tall
     'orders[0].insertionAngleDeg': 64, 'orders[0].tropism.gravitropism': -0.2,
     // enough bud break to fill the crown between the limbs (it was see-through)
-    'orders[1].budBreakProb01': 0.35, 'orders[1].lengthRatio': 0.8, 'orders[1].nodeDeflectionDeg': 14,
+    'orders[1].budBreakProb01': 0.35, 'orders[1].lengthRatio': 0.7, 'orders[1].nodeDeflectionDeg': 14,
     'orders[2].internodeLengthM': 0.1, 'orders[2].nodeDeflectionDeg': 12, 'orders[2].budBreakProb01': 0.3,
     'orders[3].internodeLengthM': 0.06, 'orders[3].lengthRatio': 0.5, 'orders[3].budBreakProb01': 0.5,
     'orders[4].internodeLengthM': 0.04, 'orders[4].lengthRatio': 0.45,
     'orders[5].internodeLengthM': 0.025, 'orders[5].lengthRatio': 0.4,
-    'view.distanceM': 11.5, 'view.targetHeightM': 3.4,
+    'view.distanceM': 18.2, 'view.targetHeightM': 5.4,
   }),
   spruce: fromPaths({
+    // a 25-year Norway spruce: 10.5 m, crown 5.6 m, trunk 19 cm
     'inflorescence.maxCount': 150,   // a cone crop in the top of the crown
     'flower.petalLengthM': 0.038,   // (the length it had from the fruit's size)
     'material.woodRoughness01': 0.9, 'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.1, 'material.leafTwoSided': false, 'material.reproductiveRoughness01': 0.85, 'material.reproductiveTranslucency01': 0,   // needles are closed solids; woody cones
     'fruit.densityKgPerM3': 450,   // ripe cones, dry and open
     'seed': 71302, 'growth.yearsToMaturity': 25, 'growth.foliageSeasons': 7, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].phyllotaxis': 'Whorled', 'orders[0].apicalDominance01': 0.92, 'orderCount': 5, 'orders[0].acrotony01': 0,
     'orders[0].tropism.gravitropism': -0.55, 'orders[0].tropism.selfWeightSag': 0.45, 'orders[0].tropism.phototropism': 0.25, 'orders[0].leaf.leafDensity': 1.65,
-    'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.5, 'orders[0].lengthM': 7.4, 'orders[0].radiusScaleM': 0.30, 'orders[0].insertionAngleDeg': 78, 'orders[0].bifurcationProb01': 0.08,
+    'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.5, 'orders[0].lengthM': 10.5, 'orders[0].radiusScaleM': 0.30, 'orders[0].insertionAngleDeg': 78, 'orders[0].bifurcationProb01': 0.08,
     // Tiered excurrent conifer: annual whorls of 5 limbs on the leader, lower limbs
     // longest (conical crown), flat sprays (distichous ranks in the horizontal
     // plane) of fine shoots (five orders, about 3M needles) bearing real needles
@@ -67,28 +69,29 @@ const PRESET_PARAMS = {
     // shaded inner shoots shed (stems shade only by the foliage they carry); needles
     // packed round their shoots shade at half their area
     'orders[0].shadeTolerance01': 0.6, 'orders[0].leaf.clumpingIndex01': 0.5, 'maxAxes': 30000, 'orders[0].lateralLengthTaper': 1.0, 'orders[0].branchingStart01': 0.04,
-    'wood.disusedPipesPerYear': 0.18, 'orders[0].tipRadiusRatio': 0.0022,   // 1.3 mm end shoots: 20k tips keep a ~22 cm trunk
+    'wood.disusedPipesPerYear': 0.05, 'orders[0].tipRadiusRatio': 0.0022,   // 1.3 mm end shoots: 20k tips keep a ~22 cm trunk
     'orders[0].internodeLengthM': 0.4, 'orders[0].whorlCount': 5, 'orders[0].budBreakProb01': 1.0, 'orders[0].lengthRatio': 0.42, 'orders[0].spaceCompetition': 0.2,
     // limbs leave the trunk sloping down (insertion 100 deg) and turn their tips up
     // (gravTrop -0.3), as spruce limbs do; no space
     // competition (the trunk's 0.2 lifted them 1 m, leaving a bare band above the skirt)
     // limbs bare on their inner third when mature; there the young tree's early
     // shoots grow and are shed (a dense young cone)
-    'orders[1].branchingStart01': 0.35, 'orders[1].phyllotaxis': 'Distichous', 'orders[1].distichousPlane': 'Horizontal', 'orders[1].internodeLengthM': 0.06, 'orders[1].budBreakProb01': 1.0, 'orders[1].spaceCompetition': 0, 'orders[1].insertionAngleDeg': 100, 'orders[1].tropism.gravitropism': -0.3, 'orders[1].tropism.selfWeightSag': 0.4, 'orders[1].lengthRatio': 0.4, 'orders[1].lateralLengthTaper': 0.8, 'orders[1].leaf.bearsLeaves': 'Yes', 'orders[1].leaf.foliageStart01': 0.3,
+    'orders[1].branchingStart01': 0.35, 'orders[1].phyllotaxis': 'Distichous', 'orders[1].distichousPlane': 'Horizontal', 'orders[1].internodeLengthM': 0.06, 'orders[1].budBreakProb01': 1.0, 'orders[1].spaceCompetition': 0, 'orders[1].insertionAngleDeg': 100, 'orders[1].tropism.gravitropism': -0.3, 'orders[1].tropism.selfWeightSag': 0.4, 'orders[1].lengthRatio': 0.27, 'orders[1].lateralLengthTaper': 0.8, 'orders[1].leaf.bearsLeaves': 'Yes', 'orders[1].leaf.foliageStart01': 0.3,
     'orders[2].internodeLengthM': 0.035, 'orders[2].budBreakProb01': 0.8, 'orders[2].lengthRatio': 0.45, 'orders[2].leaf.bearsLeaves': 'Yes', 'orders[2].leaf.foliageStart01': 0,
     'orders[3].internodeLengthM': 0.02, 'orders[3].budBreakProb01': 0.6, 'orders[3].lengthRatio': 0.6, 'orders[3].leaf.bearsLeaves': 'Yes', 'orders[3].leaf.foliageStart01': 0,
     'orders[4].internodeLengthM': 0.015, 'orders[4].lengthRatio': 0.55, 'orders[4].leaf.bearsLeaves': 'Yes', 'orders[4].leaf.foliageStart01': 0,
     'inflorescence.layout': 'Strobilus', 'inflorescence.heightBias': 1, 'inflorescence.minHeight01': 0.6, 'growth.bloomTimeYears': 0.2, 'growth.ripeTimeYears': 0.55, 'fruit.aggregation': 'PackedDrupelets',
     'fruit.radiusM': 0.018, 'fruit.elongation': 3.6, 'fruit.distalTaper01': 0.35, 'fruit.endBluntness01': 0.7, 'fruit.gravitropism': 0.85,   // blunt cylindrical cones, 13 x 3.6 cm
-    'fruit.immatureColor': rgb('#4c6632'), 'fruit.matureColor': rgb('#694022'), 'view.distanceM': 12.2, 'view.targetHeightM': 3.9,
+    'fruit.immatureColor': rgb('#4c6632'), 'fruit.matureColor': rgb('#694022'), 'view.distanceM': 17.3, 'view.targetHeightM': 5.5,
   }),
   willow: fromPaths({
+    // a 12-year weeping willow: 11 m, trunk 38 cm
     'material.leafTranslucency01': 0.45,   // thin leaves
     'growth.leafOutTimeYears': 0.07,   // willow early
     'wood.disusedPipesPerYear': 0.35,   // about a 42 cm trunk at 12 years
     'seed': 19408, 'growth.yearsToMaturity': 12, 'growth.foliageSeasons': 1, 'orders[0].shortShoots.share01': 0.22, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.26, 'orderCount': 4, 'orders[0].acrotony01': 0.78, 'orders[0].shadeTolerance01': 0.9,
     'orders[0].tropism.gravitropism': -0.35, 'orders[0].tropism.selfWeightSag': 0.8, 'orders[0].tropism.phototropism': 0.22, 'orders[0].tropism.autotropism01': 0.14, 'orders[0].leaf.laminaAspect': 0.16, 'orders[0].leaf.bladeArch': 0.85,
-    'orders[0].leaf.leafDensity': 1.55, 'orders[0].lengthM': 5.0, 'orders[0].radiusScaleM': 0.42, 'orders[0].insertionAngleDeg': 48, 'orders[0].bifurcationProb01': 0.48,
+    'orders[0].leaf.leafDensity': 1.55, 'orders[0].lengthM': 8, 'orders[0].radiusScaleM': 0.42, 'orders[0].insertionAngleDeg': 48, 'orders[0].bifurcationProb01': 0.48,
     // Real leaves (11 cm, ~28k) on pendulous whips: the last order turns toward gravity
     // (gravTrop > 0) with no autotropism, phototropism or space competition to hold it up
     'orders[0].leaf.sizeM': 0.11, 'orders[0].leaf.leavesPerCluster': 1, 'maxAxes': 8000,
@@ -97,7 +100,7 @@ const PRESET_PARAMS = {
     'orders[1].internodeLengthM': 0.12, 'orders[1].budBreakProb01': 0.4,
     'orders[2].internodeLengthM': 0.035, 'orders[2].budBreakProb01': 0.45, 'orders[2].branchingStart01': 0.05,
     'orders[3].internodeLengthM': 0.02, 'orders[3].tropism.gravitropism': 10, 'orders[3].tropism.gravitropismOnset': 0.06, 'orders[3].tropism.autotropism01': 0, 'orders[3].tropism.phototropism': 0, 'orders[3].spaceCompetition': 0, 'orders[3].tropism.bendLimit': 4, 'orders[3].lengthRatio': 1.25, 'orders[3].nutationDegPerM': 3, 'orders[3].tipRadiusRatio': 0.004, 'orders[3].leaf.droopDeg': 35, 'orders[3].stemChlorophyll01': 0.7,
-    'view.distanceM': 11.8, 'view.targetHeightM': 3.3,
+    'view.distanceM': 18.3, 'view.targetHeightM': 5.1,
   }),
   bush: fromPaths({
     'inflorescence.maxCount': 600, 'fruit.setFraction01': 0.6,   // hundreds of flowers, most set berries
@@ -348,31 +351,33 @@ const PRESET_PARAMS = {
     'environment.season01': 0.28, 'orders[0].leaf.normalUpBias01': 0.22, 'orders[0].leaf.sizeM': 0.4, 'view.distanceM': 1.15, 'view.targetHeightM': 0.24,
   }),
   baobab: fromPaths({
+    // a 60-year baobab: 12 m, trunk 1.5 m
     'material.woodRoughness01': 0.6,   // smooth bark
     'seed': 48201, 'growth.yearsToMaturity': 60, 'growth.foliageSeasons': 1, 'orders[0].shortShoots.share01': 0.2, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.18, 'orderCount': 5, 'maxAxes': 6000, 'orders[0].acrotony01': 0.88, 'wood.pipeModelExponent': 2.35,
     'wood.caudexSwelling': 1.3, 'wood.caudexPeakHeight01': 0.32, 'wood.buttressFlangeCount': 6, 'wood.buttressReachRatio': 0.18,   // a barrel, fluted at the foot
     'orders[0].dieback01': 0.16, 'orders[0].windFlagging01': 0.22, 'orders[0].tropism.gravitropism': -0.25, 'orders[0].tropism.selfWeightSag': 0.18, 'orders[0].tropism.phototropism': 0.42,
     'orders[0].leaf.complexity': 'Palmate', 'orders[0].leaf.pinnaPairCount': 5, 'orders[0].leaf.laminaAspect': 0.55,
-    'environment.season01': 0.44, 'orders[0].lengthM': 4.6, 'orders[0].radiusScaleM': 0.68, 'orders[0].insertionAngleDeg': 58, 'orders[0].bifurcationProb01': 0.55,
+    'environment.season01': 0.44, 'orders[0].lengthM': 6, 'orders[0].radiusScaleM': 0.68, 'orders[0].insertionAngleDeg': 58, 'orders[0].bifurcationProb01': 0.55,
     // A massive water-storing trunk (a strong low caudex swelling) under a crown of
     // thick limbs tapering to fine twigs: the limbs are old wood (60 years of disused
     // pipes), the twigs young. Limbs branch along their length (spawnStart 0.15, else
     // they inherit the trunk's 0.72 and branch only at their ends).
-    'wood.disusedPipesPerYear': 2, 'orders[0].leaf.leafDensity': 1.2,   // a light wet-season crown
+    'wood.disusedPipesPerYear': 0.35, 'orders[0].leaf.leafDensity': 1.2,   // a light wet-season crown
     'orders[0].branchingStart01': 0.72, 'orders[0].earlyShootStart01': 0.72,
     'orders[1].branchingStart01': 0.15, 'orders[1].lengthRatio': 0.95, 'orders[1].insertionAngleDeg': 62, 'orders[1].budBreakProb01': 0.35,
     'orders[2].lengthRatio': 0.5, 'orders[2].internodeLengthM': 0.12, 'orders[2].budBreakProb01': 0.3,
     'orders[3].lengthRatio': 0.45, 'orders[3].internodeLengthM': 0.06, 'orders[3].budBreakProb01': 0.5,
     'orders[4].lengthRatio': 0.4, 'orders[4].internodeLengthM': 0.04,
-    'orders[0].leaf.sizeM': 0.36, 'view.distanceM': 13.2, 'view.targetHeightM': 3.6,
+    'orders[0].leaf.sizeM': 0.36, 'view.distanceM': 17.6, 'view.targetHeightM': 4.8,
   }),
   banyan: fromPaths({
+    // a 30-year banyan: 15 m, crown 23 m
     'material.woodRoughness01': 0.7, 'material.leafRoughness01': 0.35, 'material.leafTranslucency01': 0.25,   // glossy fig leaves
     'wood.disusedPipesPerYear': 0.22,
     'seed': 67329, 'growth.yearsToMaturity': 30, 'growth.foliageSeasons': 2, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.18, 'orderCount': 5, 'orders[0].acrotony01': 0.56, 'wood.pipeModelExponent': 2.25,
     'wood.buttressFlangeCount': 7, 'wood.buttressReachRatio': 0.65, 'roots.aerialRootDensity': 0.88, 'orders[0].shadeTolerance01': 0.52,
     'orders[0].tropism.gravitropism': -0.16, 'orders[0].tropism.selfWeightSag': 0.34, 'orders[0].tropism.phototropism': 0.45, 'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.laminaAspect': 0.62,
-    'orders[0].leaf.leafDensity': 1.15, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.28, 'orders[0].lengthM': 4.8, 'orders[0].radiusScaleM': 0.46,
+    'orders[0].leaf.leafDensity': 1.15, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.28, 'orders[0].lengthM': 9.5, 'orders[0].radiusScaleM': 0.46,
     'orders[0].insertionAngleDeg': 64, 'orders[0].bifurcationProb01': 0.52,
     // Real leaf size (16 cm), ~10k leaves: five orders, short twig internodes, spurs
     'orders[0].leaf.sizeM': 0.16, 'maxAxes': 6000, 'orders[0].leaf.leavesPerCluster': 1, 'orders[0].shortShoots.share01': 0.35, 'orders[0].shortShoots.leafCount': 5,
@@ -382,7 +387,7 @@ const PRESET_PARAMS = {
     'orders[2].internodeLengthM': 0.1,
     'orders[3].internodeLengthM': 0.06, 'orders[3].lengthRatio': 0.5,
     'orders[4].internodeLengthM': 0.04, 'orders[4].lengthRatio': 0.45,
-    'view.distanceM': 12.2, 'view.targetHeightM': 3.1,
+    'view.distanceM': 23.5, 'view.targetHeightM': 6.0,
   }),
   bamboo: fromPaths({
     'material.woodRoughness01': 0.35, 'material.leafTranslucency01': 0.45,   // glossy culms
