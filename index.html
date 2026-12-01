@@ -7716,6 +7716,7 @@ class VerdantClient {
     rule('spineCount spineSpreadDeg centralSpineCount centralSpineSpreadDeg centralSpineLength spineLengthJitter spineWidth areoleSize', lcIs('spine_cluster'), 'Only for spine clusters');
     rule('laminaAspect laminaPeak laminaThickness laminaClosure petioleRatio petioleThickness petioleInsertion marginSerration laminaHoles marginLobes'
       + ' bladeArch bladeVFold laminaCamber marginRuffle laminaApexShape laminaBaseShape laminaTears laminaBendDeg', blades, 'No leaf blades (needles or spines)');
+    rule('laminaAspect', (s) => blades(s) || lcIs('needle')(s), 'No leaf blades or needles (spines)');   // (a needle's width)
     rule('laminaHolePosition laminaHoleSize', both(blades, pos('laminaHoles')), 'No leaf holes');
     rule('marginLobeDepth', both(blades, pos('marginLobes')), 'No margin lobes');
     rule('marginRuffleCycles', both(blades, pos('marginRuffle')), 'No margin ruffle');
