@@ -106,14 +106,14 @@
   /** The plant's key: FNV-1a 64 of everything its output depends on (the generator's
    * flat parameters it reads, the options that change the output, the build version),
    * so the same key is the same plant: a variant cache's or an impostor bake's key.
-   * The season is left out when it is only what's drawn (reproductive instances).
+   * The season is left out: it is only what's drawn (every timeline is in the output).
    * @param {Core} core @param {Record<string, unknown>} flat
    * @returns {string} */
   function plantKey(core, flat) {
     /** @type {Record<string, unknown>} */
     const p = { ...flat };
     for (const k of core.VIEW_ONLY) delete p[k];
-    if (p.reproInstances) p.season = 0;
+    p.season = 0;
     const h = fnvStart();
     fnvString(h, canonical({ build: core.BUILD_VERSION, params: p }));
     return fnvHex(h);

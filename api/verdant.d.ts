@@ -20,7 +20,10 @@
  * 8: variants per organ (orders.leaf.variantCount, flower.variantCount,
  * fruit.variantCount) and how unlike they are (orders.leaf.outlineJitter01,
  * flower.petalJitter01, fruit.asymmetry01); GenerateOptions.bakeInstances gone (instances
- * stay instances, the kept form too); keys change once (the option left the key). */
+ * stay instances, the kept form too); keys change once (the option left the key).
+ * Shared templates and reproductive instances always on: habit.shareTemplatesAcrossSeeds
+ * and habit.reproductiveInstances gone (templates never depend on the seed; flowers and
+ * fruit are always instances), and the key never holds the season. */
 export type ApiVersion = 8;
 
 // ---------------------------------------------------------------------------
@@ -224,16 +227,15 @@ export interface PlantStats {
 export interface PlantOutput {
   /** The plant's key (16 hex digits): the same key, the same output. It covers every
    * parameter the build reads (not `view`), the options that change the output and the
-   * generator's version; the season only when it changes what's built (reproductive
-   * instances off). An engine can key a cache of plant variants or of
+   * generator's version; not the season (it changes only what's drawn). An engine can key a cache of plant variants or of
    * their impostor bakes by it. (The prototype's key; the C++ engine has its own.) */
   key: string;
   meshes: {
     wood: MeshStream;
     /** Leaves made as meshes (the instanced ones are in instanceSets). */
     leaves: MeshStream;
-    /** Flowers, fruit, cones, and their stalks (with reproductive instances: the stalks,
-     * cones, and what stays mesh). */
+    /** What of the flowers and fruit stays mesh: their stalks (the flowers, fruit, cones,
+     * rays and spikelets are instances). */
     reproductive: MeshStream;
     /** Stakes, trellis wires, walls the plant grew on (scene props, not the plant). */
     support: MeshStream;

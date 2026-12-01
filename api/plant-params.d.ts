@@ -181,10 +181,6 @@ export interface VerdantHabit {
   prostrate01: number;
   /** Subterranean Organ. None, Taproot. Default "None". (Prototype: subterranean.) */
   subterraneanOrgan: VerdantSubterraneanOrgan;
-  /** Shared Templates Across Seeds: instanced shapes (needle shoots) made from the
-   * settings alone, not the seed, so every seed (variant) of these parameters uses the
-   * same templates; a forest sends them once. Default false. (Prototype: shareTemplates.) */
-  shareTemplatesAcrossSeeds: boolean;
   /** Twig Clusters: Max Size. Subtrees (an axis of order 1 or more with everything on it)
    * whose axes total at most this fraction of the main axis's length become instances of
    * cluster templates (Template kind 'cluster'), shared by every seed. 0 = off. Range
@@ -196,10 +192,6 @@ export interface VerdantHabit {
   /** Twig Clusters: Age Step. The pool is baked at the age rounded to this step. Range
    * 0.02 .. 1. Default 0.1. (Prototype: clusterAgeStep.) */
   clusterAgeStep01: number;
-  /** Flowers and fruit as instances that grow: each an instance of the plant's flower or
-   * fruit template with a timeline, sized and ripened by the viewer at any phenology (and
-   * a fruit can fall). Stalks stay mesh. Default true. (Prototype: reproInstances.) */
-  reproductiveInstances: boolean;
 }
 
 /** Wood: the pipe model, thickening, stiffness, bark. */

@@ -540,16 +540,10 @@ const DEFAULTS = {
   // Per-order structure: perOrder[k] overrides any key for order k and up.
   // null = automatic (the order-dependent rule; see AUTO in generatePlant).
   perOrder: [], maxBranches: 240,
-  // Shared templates: instanced shapes (needle shoots) made from the settings alone, not
-  // the seed, so every seed of a preset uses the same ones (forests; PLAN §5.6)
-  shareTemplates: false,
   // Twig clusters (PLAN §5.6): subtrees whose axes total at most clusterSizeRatio of the
   // main axis become instances of a pool of clusterTemplates shapes, baked from a
   // reference tree at the age rounded to clusterAgeStep. 0 = off.
   clusterSizeRatio: 0, clusterTemplates: 32, clusterAgeStep: 0.1,
-  // Flowers and fruit as instances with timelines, grown by the viewer (PLAN §5.7; on by
-  // default since 2026-11-30, the user: it only acts on plants that flower)
-  reproInstances: true,
   whorlCount: 4, pairTwist: 90, rankJitter: 0.2 * 180 / Math.PI, azimuthJitter: 0.15 * 180 / Math.PI,
   insertionJitter: 10, lateralLengthMin: 0.75, lateralLengthMax: 1.15, forkLengthMin: 0.58, forkLengthMax: 0.78, forkCount: null, forkContinuesAxis: false,
   segsPerM: null, flexCompliance: null, nutationDegPerM: -1, nodeDeflectionDeg: 0, bendLimit: null, windFlagWeight: null,
@@ -617,12 +611,11 @@ function orderSettings(cfg, k) {
 // is built here, before the plant, and kept for the next plants of the same settings.
 const CLUSTER_REF_SEED = 0x5EEDC1;
 const clusterPools = new Map();   // settings (JSON) -> pool; the last few
-// The stage the season is at (the welded flowers and fruit, reproInstances off): full
 // The plant's year: the old stages (stalk 0, bud 0.08, full bloom 0.34, wilted 0.60,
 // ripe 0.82) put on the year by the growth dates, piecewise: a flower lasts
 // floweringTime (bud to wilted, about full bloom); the fruit swells from the wilt to
 // ripeTime; the stalk grows in the half of floweringTime before the bud. yr(stage) is
-// a stage's time in this year's cycle, stageAt(t) its inverse (the welded path);
+// a stage's time in this year's cycle, stageAt(t) its inverse;
 // spread(dph) a site's own offset (phenologySpread, in stages) as a time shift.
 const STAGE_KNOTS = [0, 0.08, 0.34, 0.60, 0.82];
 function plantYear(cfg) {
@@ -635,14 +628,13 @@ function plantYear(cfg) {
   const rate = (0.82 - 0.34) / (ripeT - bloomT);   // (stages a year, bloom to ripe: the spread's scale)
   return { bloomT, ripeT, yr, stageAt, spread: (dph) => dph / rate };
 }
-function stageAt(cfg) { return plantYear(cfg).stageAt(cfg.season); }
 function generatePlant(cfgIn, hooks) {
-  const cfg = { ...cfgIn, phenology: stageAt(cfgIn) };
+  const cfg = { ...cfgIn };
   if (!(cfg.clusterSizeRatio > 0) || cfg.meristemLayout !== 'branching_axes') return growPlant(cfg, hooks, null);
   const step = clamp(cfg.clusterAgeStep, 0.02, 1);
   const ageQ = clamp(Math.round(clamp(cfg.ontogenyAge, 0, 1) / step) * step, step, 1);
   // (the season is only what's drawn: the same pool all year)
-  const refCfg = { ...cfg, seed: CLUSTER_REF_SEED, ontogenyAge: ageQ, season: 0, phenology: 0 };
+  const refCfg = { ...cfg, seed: CLUSTER_REF_SEED, ontogenyAge: ageQ, season: 0 };
   // (keyed by what the build reads: not the camera or debug views)
   const key = JSON.stringify(refCfg, (k, v) => (VIEW_ONLY.includes(k) ? undefined : v));
   let pool = clusterPools.get(key);
@@ -2889,9 +2881,10 @@ function growPlant(cfg, hooks, clusterCtx) {
   // +Y) without gravity sag or the normal up-bias, which depend on the leaf's
   // orientation: the instance applies both (the sag as a circular bend toward gravity,
   // the bias toward world up). expandLeafInstances() bakes them back into a mesh.
-  // A variant's own draws (-1 .. 1): from the plant's seed, or with shareTemplates from
-  // the variant alone, so every seed of these settings makes the same templates
-  const variantDraw = (v, salt, i) => hash32((cfg.shareTemplates ? 0x5eed5eed : cfg.seed) >>> 0, salt, v, i) / 4294967296 * 2 - 1;
+  // A variant's own draws (-1 .. 1): from the variant alone, never the seed, so every
+  // seed of these settings makes the same templates (shared templates: always, the user
+  // 2026-12-01; a forest sends them once)
+  const variantDraw = (v, salt, i) => hash32(0x5eed5eed, salt, v, i) / 4294967296 * 2 - 1;
   const leafVariantCount = (c) => clamp(Math.round(c.leafVariants != null ? c.leafVariants : 4), 1, 16);
   // leafVariants templates per leaf kind (orders.leaf.variantCount), each its own
   // ruffle phase and, with leafOutlineJitter, its own lobe depth, tooth size and tip
@@ -3108,9 +3101,9 @@ function growPlant(cfg, hooks, clusterCtx) {
       const sites = Math.max(1, Math.round(c.needlesPerM * segLen / Math.max(1, Math.round(c.fascicleSize))));
       const fas = Math.max(1, Math.round(c.fascicleSize));
       const ang = deg2rad(c.needleAngleDeg);
-      // shareTemplates: the jitter from the template itself (its radius class), not the
-      // plant's seed, so every seed of these settings makes the same shoots
-      const rng = cfg.shareTemplates ? new PRNG((0x2545F491 ^ Math.imul(rb + 64, 0x9E3779B1)) >>> 0) : needleRNG;
+      // the jitter from the template itself (its radius class), never the plant's seed, so
+      // every seed of these settings makes the same shoots (shared templates: always)
+      const rng = new PRNG((0x2545F491 ^ Math.imul(rb + 64, 0x9E3779B1)) >>> 0);
       const col0 = V3.scale(baseLeafCol, 0.78), col1 = V3.scale(baseLeafCol, 1.08);
       const needles = [];
       for (let k = 0; k < sites; k++) {
@@ -3512,7 +3505,7 @@ function growPlant(cfg, hooks, clusterCtx) {
   pass('flowers and fruit', 0.91);
   // ---- PASS 5: DECOUPLED INFLORESCENCE SCAFFOLD + UNIVERSAL SWEPT PERICARP ----
   const colImm = hexRgb(cfg.fruitImmatureColor), colMat = hexRgb(cfg.fruitMatureColor), bractRgb = hexRgb(cfg.bractColor), petalRgb = hexRgb(cfg.petalColor);
-  // ---- Flowers and fruit as instances (reproInstances; PLAN §5.7) ----
+  // ---- Flowers and fruit as instances (always; PLAN §5.7) ----
   // Each flower, fruit (or cone), ray, spathe and spikelet is an instance of the plant's
   // one template of its kind (built straight, full size, in its own frame) with a
   // timeline in the plant's year (season units), so a viewer grows, ripens and drops
@@ -3523,7 +3516,6 @@ function growPlant(cfg, hooks, clusterCtx) {
   // per-vertex timeline (they grow from their site to the bud, and go when the fruit
   // falls). A cycle running past the year's end is also built as last year's (its times
   // less one): winter flowers, fruit over winter, two-year cones.
-  const reproInst = !!cfg.reproInstances;
   const PY = plantYear(cfg), { ripeT, yr } = PY;
   const fallT = cfg.fruitFallTime != null ? Math.max(cfg.fruitFallTime, ripeT) : ripeT + 0.25;
   const TL = {
@@ -3915,7 +3907,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       if (!sets) fruit = -1;
     }
     // as instances
-    if (reproInst && !asTemplate) {
+    if (!asTemplate) {
       unitInstances(sock, scM, fruit >= 0);
       return;
     }
@@ -4022,12 +4014,9 @@ function growPlant(cfg, hooks, clusterCtx) {
     const sr = initNormal(pedD);
 
     // Optional enveloping spathe bract sheathing the base of the inflorescence (peace lily / calla / orchid bract)
-    if (cfg.spatheWrap > 0.08 && reproInst) {
+    if (cfg.spatheWrap > 0.08) {
       const sLen = Math.max(0.08, (cfg.petalLength != null ? cfg.petalLength : 0.074) * (3.2 / 1.65)) * cfg.spatheWrap, [X, Y, Z] = petalFrame(V3.norm(V3.add(pedD, V3.scale(sr, 0.28))), V3.norm(V3.cross(pedD, sr)), sLen);
       organInstance('spathe', 'flower', () => emitPetal([0, 0, 0], [0, 0, 1], [1, 0, 0], 1, 0.48, petalRgb, [1, 1, 1], [0, 0, 0], 0, 1, 0.42), site.pos, X, Y, Z, NO_BEND, TL.flower, site);
-    } else if (cfg.spatheWrap > 0.08 && bloom > 0.1) {
-      const sLen = Math.max(0.08, (cfg.petalLength != null ? cfg.petalLength : 0.074) * (3.2 / 1.65)) * cfg.spatheWrap;
-      emitPetal(site.pos, V3.norm(V3.add(pedD, V3.scale(sr, 0.28))), V3.norm(V3.cross(pedD, sr)), sLen, sLen * 0.48, petalRgb, [1, 1, 1], site.wind, site.order, site.ao, 0.42);
     }
 
     if (type === 'solitary' || type === 'strobilus') {
@@ -4059,14 +4048,11 @@ function growPlant(cfg, hooks, clusterCtx) {
       else emitSphere(headP, 0.055 * sc, 0.026 * sc, hexRgb(cfg.discColor), site.wind, site.order, site.ao);
       const rayRgb = hexRgb(cfg.rayColor), nRay = Math.max(3, Math.round(cfg.rayCount));
       const rayL = capR != null ? capR * cfg.rayLengthRatio : 0.12 * sc, rayW = capR != null ? Math.min(capR * 0.5, (2 * Math.PI * capR / nRay) * 1.4) : 0.028 * sc;
-      if (reproInst) for (let r = 0; r < nRay; r++) {
+      for (let r = 0; r < nRay; r++) {
         // rays as instances: unit long, as wide as rayW is of rayL
         const rad = V3.rotAxis(sr, pedD, (r / nRay) * Math.PI * 2), [X, Y, Z] = petalFrame(rad, V3.norm(V3.cross(pedD, rad)), rayL);
         organInstance('ray', 'flower', () => emitPetal([0, 0, 0], [0, 0, 1], [1, 0, 0], 1, rayW / rayL, rayRgb, V3.lerp(rayRgb, [1, 1, 0.5], 0.3), [0, 0, 0], 0, 1),
           V3.addS(headP, rad, 0.044 * sc), X, Y, Z, NO_BEND, TL.flower, site);
-      } else if (bloom > 0.1) for (let r = 0; r < nRay; r++) {
-        const rad = V3.rotAxis(sr, pedD, (r / nRay) * Math.PI * 2);
-        emitPetal(V3.addS(headP, rad, 0.044 * sc), rad, V3.norm(V3.cross(pedD, rad)), rayL * bloom, rayW, rayRgb, V3.lerp(rayRgb, [1, 1, 0.5], 0.3), site.wind, site.order, site.ao);
       }
       return;
     }
@@ -4163,12 +4149,12 @@ function growPlant(cfg, hooks, clusterCtx) {
           const sP = V3.addS(sp.p, rad, brL);
           const sD = V3.norm(V3.add(V3.scale(rad, 0.3), V3.scale(sp.d, 0.95)));
           if (brL > 0.004) emitStalk(sp.p, sP, 0.0012, 0.001, stalkC, site.wind, site.order, site.ao, 0);
-          if (reproInst) {
+          {
             // as instances, ripening as fruit do (keyed colour: unripe, ripe)
             const [X, Y, Z] = petalFrame(sD, V3.norm(V3.cross(sp.d, rad)), sL);
             organInstance('spikelet', 'fruit', () => emitPetal([0, 0, 0], [0, 0, 1], [1, 0, 0], 1, 0.32, [...hexRgb(cfg.spikeletColor), ...hexRgb(cfg.spikeletRipeColor)], V3.lerp(hexRgb(cfg.spikeletColor), [1, 1, 1], 0.45), [0, 0, 0], 0, 1),
               sP, X, Y, Z, NO_BEND, TL.spikelet, site);
-          } else emitPetal(sP, sD, V3.norm(V3.cross(sp.d, rad)), sL, sL * 0.32, V3.lerp(hexRgb(cfg.spikeletColor), hexRgb(cfg.spikeletRipeColor), cfg.phenology), V3.lerp(hexRgb(cfg.spikeletColor), [1, 1, 1], 0.45), site.wind, site.order, site.ao);
+          }
         } else {
           // each flower on its pedicel, nodding by fruitGrav (aloe's hang, an orchid's face out)
           const subP = V3.addS(sp.p, oD, 0.04);
@@ -4192,7 +4178,7 @@ function growPlant(cfg, hooks, clusterCtx) {
   // over the next quarter of the life: each site has its own key and flowers once the
   // plant is old enough for it, so flowers come gradually and stay put.
   const flowerOn = clamp((age - 0.45) / 0.25, 0, 1);
-  if (cfg.inflorescenceType !== 'none' && (reproInst || cfg.phenology > 0.08) && flowerOn > 0) {
+  if (cfg.inflorescenceType !== 'none' && flowerOn > 0) {
     const sites = [];
     if (meristem === 'apical_rosette' && branches.length > 0) {
       const trunk = branches[0], tip = trunk.nodes[trunk.nodes.length - 1];
@@ -4482,13 +4468,9 @@ function growPlant(cfg, hooks, clusterCtx) {
       // stage the plant is built at)
       const dph = cfg.phenologySpread > 0 ? phRNG.signed() * cfg.phenologySpread : 0;
       if (site.drop) continue;   // (after its draw: the other sites keep theirs)
-      const ph = cfg.phenologySpread > 0 ? PY.stageAt(cfg.season - PY.spread(dph)) : cfg.phenology;
-      const bloom = clamp(1 - Math.abs(ph - 0.34) / 0.26, 0, 1);
-      const fruit = clamp((ph - 0.42) / 0.35, 0, 1);
-      const ripe = clamp((ph - 0.48) / 0.34, 0, 1);
       // an inflorescence sways from where it is borne, more the farther out (0.6 a metre)
       repro.anchor = wood.anchor = { p: site.pos, w: site.wind, k: 0.6 };
-      if (reproInst) {
+      {
         // every part full size, on its site's times (its own stage; each cycle); the
         // stalks growing from the site
         for (const cyc of cycles) {
@@ -4507,7 +4489,7 @@ function growPlant(cfg, hooks, clusterCtx) {
           repro.tlNow = null; repro.orgNow = null;
         }
         siteShift = 0; siteAnchor = null;
-      } else { setCar(siteCarrier(site)); buildScaffold(site, bloom, fruit, ripe); setCar(null); }
+      }
       repro.anchor = wood.anchor = null;
     }
   }
@@ -5242,11 +5224,9 @@ const PARAM_TABLE = [
   ['basalSpread', 'habit.basalSpreadAngleDeg', 'n'],
   ['prostrate', 'habit.prostrate01', 'n'],
   ['subterranean', 'habit.subterraneanOrgan', 'e:VerdantSubterraneanOrgan'],
-  ['shareTemplates', 'habit.shareTemplatesAcrossSeeds', 'b'],
   ['clusterSizeRatio', 'habit.clusterMaxSizeRatio', 'n'],
   ['clusterTemplates', 'habit.clusterTemplateCount', 'n'],
   ['clusterAgeStep', 'habit.clusterAgeStep01', 'n'],
-  ['reproInstances', 'habit.reproductiveInstances', 'b'],
   ['pipeModel', 'wood.pipeModel', 'e:VerdantPipeModel'],
   ['pipeExp', 'wood.pipeModelExponent', 'n'],
   ['woodAreaPerLeafArea', 'wood.woodAreaPerLeafArea', 'n'],
@@ -6526,14 +6506,14 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
   /** The plant's key: FNV-1a 64 of everything its output depends on (the generator's
    * flat parameters it reads, the options that change the output, the build version),
    * so the same key is the same plant: a variant cache's or an impostor bake's key.
-   * The season is left out when it is only what's drawn (reproductive instances).
+   * The season is left out: it is only what's drawn (every timeline is in the output).
    * @param {Core} core @param {Record<string, unknown>} flat
    * @returns {string} */
   function plantKey(core, flat) {
     /** @type {Record<string, unknown>} */
     const p = { ...flat };
     for (const k of core.VIEW_ONLY) delete p[k];
-    if (p.reproInstances) p.season = 0;
+    p.season = 0;
     const h = fnvStart();
     fnvString(h, canonical({ build: core.BUILD_VERSION, params: p }));
     return fnvHex(h);
@@ -7407,7 +7387,7 @@ class VerdantClient {
     // what a build depends on: everything but the season (drawn live: leaves' colour and
     // fall), so moving only the season (or Time within a year) never rebuilds
     // (season is only what's drawn, unless flowers and fruit are welded: then it sets their stage)
-    const buildKey = () => JSON.stringify(state.reproInstances ? { ...state, season: 0 } : state);
+    const buildKey = () => JSON.stringify({ ...state, season: 0 });   // (the season is only what's drawn)
     function regenerateLive() { if (buildKey() !== lastRequested) regenerate(); }
     // a control let go: build only if its last value wasn't already asked for
     function regenerateIfPending() { if (buildKey() !== lastRequested) regenerate(); }
@@ -7565,11 +7545,9 @@ class VerdantClient {
           { type: 'range', k: 'internodeLength', lbl: 'Internode Length (0 = auto)', min: 0, max: 0.6, step: 0.005, fmt: v => (v > 0 ? v.toFixed(3) + ' m' : 'auto') },
           { type: 'range', k: 'minNodesPerAxis', lbl: 'Min Nodes per Axis (auto)', min: 2, max: 12, step: 1, fmt: v => Math.round(v) },
           { type: 'range', k: 'maxBranches', lbl: 'Max Axes (Safety Cap)', min: 20, max: 1200, step: 10, fmt: v => Math.round(v) },
-          { type: 'check', k: 'shareTemplates', lbl: 'Shared Templates Across Seeds (Forests)' },
           { type: 'range', k: 'clusterSizeRatio', lbl: 'Twig Clusters: Max Size (of the Main Axis; 0 = Off)', min: 0, max: 0.5, step: 0.005, fmt: v => v > 0 ? v.toFixed(3) : 'off' },
           { type: 'range', k: 'clusterTemplates', lbl: 'Twig Clusters: Templates', min: 4, max: 64, step: 1, fmt: v => Math.round(v) },
           { type: 'range', k: 'clusterAgeStep', lbl: 'Twig Clusters: Age Step', min: 0.02, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
-          { type: 'check', k: 'reproInstances', lbl: 'Flowers and Fruit as Growing Instances' },
           { type: 'range', k: 'shadeTol', lbl: 'Shade Tolerance', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'lightExtinction', lbl: 'Light Extinction by Foliage (k)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'skyLightFraction', lbl: 'Sky Light Share (vs Sun Only)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
@@ -7696,7 +7674,7 @@ class VerdantClient {
           { type: 'range', k: 'shortShootLeafAngleDeg', lbl: 'Spur Leaf Spread', min: 10, max: 110, step: 1, fmt: v => Math.round(v) + '°' },
           { type: 'range', k: 'leafSizeApical', lbl: 'Leaf Size at Axis Tip (x Base)', min: 0.1, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'abscission', lbl: 'Abscission', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-          { type: 'range', k: 'season', lbl: 'Season (0 Spring .. 1 End of Winter)', min: 0, max: 1, step: 0.01, regen: () => !state.reproInstances, fmt: v => v.toFixed(2) },   // (live: leaves, flowers, fruit)
+          { type: 'range', k: 'season', lbl: 'Season (0 Spring .. 1 End of Winter)', min: 0, max: 1, step: 0.01, regen: false, fmt: v => v.toFixed(2) },   // (live: leaves, flowers, fruit)
           { type: 'range', k: 'leafOutTime', lbl: 'Leaves Come Out (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'leafAutumnTime', lbl: 'Leaves Turn (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
           { type: 'range', k: 'leafFallTime', lbl: 'Leaves Fall (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
@@ -7845,7 +7823,7 @@ class VerdantClient {
     rule('inflHeightBias inflHeightMin floralSymmetry corollaTubeWidth labellumScale petalCount petalLength corollaWhorls petalApexShape petalCurl corollaFusion spatheWrap'
       + ' terminalOrgan peduncleGrav whorlTiers unitsPerTier phenologySpread bloomTime floweringTime ripeTime fruitFallTime flowersPerApex apexFlowerTiltDeg apexFlowerAngleDeg apexFlowerProb rayCount capitulumRadius rayLengthRatio'
       + ' subunitCount fruitAggregation fruitScale fruitElongation fruitDensity fruitSet fruitPeak fruitTaper fruitBluntness fruitPolarIndent fruitRibCount fruitRibDepth fruitFlatness fruitLoment fruitGrav fruitCurve reproRoughness reproTranslucency',
-      flowers, 'No flowers (Inflorescence None, or Phenology under 0.08)');
+      flowers, 'No flowers (Inflorescence None)');
     rule('rayCount capitulumRadius rayLengthRatio', both(flowers, isSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
     rule('flowersPerApex apexFlowerProb', both(flowers, isSet('inflPos', 'terminal')), 'Only for terminal flowers');
     rule('apexFlowerTiltDeg', both(flowers, (s) => s.inflPos === 'terminal' && Math.round(s.flowersPerApex) <= 1), 'Only for one terminal flower per apex');
@@ -7853,8 +7831,8 @@ class VerdantClient {
     rule('labellumScale', both(flowers, isSet('floralSymmetry', 'zygomorphic')), 'Only for zygomorphic flowers');
     rule('fruitRibDepth', both(flowers, pos('fruitRibCount')), 'No fruit ribs');
     // organ variants: templates of instances (welded flowers and fruit have none)
-    const reproInst = both(flowers, (s) => !!s.reproInstances);
-    rule('flowerVariants fruitVariants', reproInst, 'Only with flowers and fruit as instances');
+    const reproInst = flowers;
+    rule('flowerVariants fruitVariants', reproInst, 'No flowers (Inflorescence None)');
     rule('petalJitter', both(reproInst, (s) => Math.round(s.flowerVariants) > 1), 'Only with more than one flower variant');
     rule('fruitAsymmetry', both(reproInst, (s) => Math.round(s.fruitVariants) > 1), 'Only with more than one fruit variant');
     rule('leafVariants', blades, 'No leaf blades (needles or spines)');
