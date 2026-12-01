@@ -3534,7 +3534,8 @@ function growPlant(cfg, hooks, clusterCtx) {
     return tm;
   };
   // the fruit's size in its template (as emitPericarp's): length and rings
-  const fruitR0 = Math.max(0.006, cfg.fruitScale), fruitLen = Math.max(0.012, fruitR0 * 2 * cfg.fruitElongation);
+  // (from 2 mm: grain and seed are that small)
+  const fruitR0 = Math.max(0.002, cfg.fruitScale), fruitLen = Math.max(0.004, fruitR0 * 2 * cfg.fruitElongation);
   const fruitRings = (Math.round(cfg.fruitRibCount) >= 8 || cfg.fruitPolarIndent > 0.15) ? 10 : (fruitR0 < 0.02 && cfg.fruitElongation < 1.8 ? 6 : 8);
   // the fruit's centreline, from its base, by the sweep's own steps (gravity, its curve):
   // the ring centres, one step apart
@@ -3601,7 +3602,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     };
     // a big fruit low on a sprawling plant rests on the ground (as emitPericarp's): its
     // stalk down to the ground, the fruit lying there, pointing down
-    const fR = cfg.fruitScale * scM, rR = Math.max(0.006, fR), rLen = Math.max(0.012, rR * 2 * cfg.fruitElongation);
+    const fR = cfg.fruitScale * scM, rR = Math.max(0.002, fR), rLen = Math.max(0.004, rR * 2 * cfg.fruitElongation);
     if (!isCone && cfg.prostrate > 0.35 && fR > 0.08 && s_g > 0.05 && sock.pos[1] - rLen * 0.55 < rR * 0.45) {
       const settleTop = [sock.pos[0], rLen * 0.94, sock.pos[2]];
       // its own template, turned over (180 degrees about X) so the origin is where it
@@ -3772,7 +3773,7 @@ function growPlant(cfg, hooks, clusterCtx) {
 
   // Universal Swept Pericarp (handles berries, bananas, pumpkins, chillies, cones, taproots)
   function emitPericarp(baseP, startDir, opt, col, w, ord, ao) {
-    const maxR = Math.max(0.006, opt.maxR), len = Math.max(0.012, maxR * 2 * opt.elong);
+    const maxR = Math.max(0.002, opt.maxR), len = Math.max(0.004, maxR * 2 * opt.elong);
     const ribK = opt.ribK || 0, ribD = opt.ribD || 0, flat = opt.flat || 0, lom = opt.lom || 0, pInd = opt.pInd || 0;
     const pPow = Math.log(0.5) / Math.log(clamp(opt.peak ?? 0.5, 0.18, 0.82));
     // (berries under 2 cm radius coarse; anything bigger reads as a polygon at 7 sides)
@@ -5756,7 +5757,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 11.8, 'view.targetHeightM': 3.3,
   }),
   bush: fromPaths({
-    'flower.petalLengthM': 0.0462,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.009,   // flowers about 1.5 cm
     'fruit.densityKgPerM3': 1000,   // berries
     'wood.disusedPipesPerYear': 0.04, 'orders[0].tipRadiusRatio': 0.012, 'wood.woodAreaPerLeafArea': 0.0001,   // canes about 3 cm at the base
     'seed': 51204, 'growth.yearsToMaturity': 8, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.16, 'habit.basalStemCount': 8, 'habit.basalCrownRadiusM': 0.24,
@@ -5767,7 +5768,7 @@ const PRESET_PARAMS = {
     'orders[1].internodeLengthM': 0.06, 'orders[1].budBreakProb01': 0.3,
     'orders[2].internodeLengthM': 0.035,
     'orders[3].internodeLengthM': 0.025, 'orders[3].lengthRatio': 0.45,
-    'inflorescence.layout': 'Solitary', 'environment.season01': 0.25, 'growth.bloomTimeYears': 0.2, 'growth.ripeTimeYears': 0.5, 'fruit.radiusM': 0.028,
+    'inflorescence.layout': 'Solitary', 'environment.season01': 0.25, 'growth.bloomTimeYears': 0.2, 'growth.ripeTimeYears': 0.5, 'fruit.radiusM': 0.006,
     'view.distanceM': 4.5, 'view.targetHeightM': 0.95,
   }),
   fern: fromPaths({
@@ -5784,7 +5785,7 @@ const PRESET_PARAMS = {
     'rosette.emergingLeaves01': 0.14, 'orders[0].leaf.circinateCoil': 7, 'rosette.deadLeaves01': 0.1,
   }),
   palm: fromPaths({
-    'flower.petalLengthM': 0.1815,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.009,   // small flowers, about 1.5 cm
     'material.woodRoughness01': 0.8, 'material.leafRoughness01': 0.4, 'material.leafTranslucency01': 0.3, 'material.reproductiveRoughness01': 0.6, 'material.reproductiveTranslucency01': 0,   // waxy fronds
     'fruit.densityKgPerM3': 400,   // husked coconuts float
     'seed': 88412, 'habit.meristemLayout': 'ApicalRosette', 'orders[0].branchingHabit': 'Monopodial', 'orders[0].apicalDominance01': 1.0, 'orderCount': 1, 'wood.pipeModel': 'Tips',
@@ -5803,7 +5804,7 @@ const PRESET_PARAMS = {
     'fruit.immatureColor': rgb('#6b8a2c'), 'fruit.matureColor': rgb('#8a6a34'), 'environment.season01': 0.7, 'growth.bloomTimeYears': 0.3, 'growth.floweringTimeYears': 0.1, 'growth.ripeTimeYears': 1.3,
   }),
   cactus: fromPaths({
-    'flower.petalLengthM': 0.0825,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.032,   // flowers about 7 cm across
     'material.woodRoughness01': 0.5, 'material.leafRoughness01': 0.6, 'material.leafTranslucency01': 0.05, 'material.reproductiveTranslucency01': 0.4,   // a waxy green stem
     'fruit.densityKgPerM3': 950,   // fleshy fruit
     'seed': 99, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].apicalDominance01': 0.72, 'orderCount': 2, 'orders[0].acrotony01': 0.42, 'wood.pipeModelExponent': 3.0, 'wood.pipeModel': 'Tips',
@@ -5825,20 +5826,20 @@ const PRESET_PARAMS = {
     // A ring of sessile flowers round each apex; red fruit later in the season
     'inflorescence.layout': 'Solitary', 'inflorescence.position': 'Terminal', 'inflorescence.flowersPerApex': 8, 'inflorescence.apexFlowerProb01': 0.9,
     'inflorescence.maxCount': 64, 'flower.petalCount': 20, 'flower.corollaWhorlCount': 2, 'flower.corollaFusion01': 0.5,
-    'flower.petalColor': rgb('#f8f4e6'), 'flower.centerColor': rgb('#f2d64b'), 'fruit.radiusM': 0.05,
+    'flower.petalColor': rgb('#f8f4e6'), 'flower.centerColor': rgb('#f2d64b'), 'fruit.radiusM': 0.025,
     'inflorescence.peduncleLengthM': 0, 'inflorescence.peduncleGravitropism': -0.2, 'fruit.gravitropism': 0,
     // Flowers open over weeks, so an apex carries buds, flowers and red fruit at once
     'environment.season01': 0.23, 'growth.bloomTimeYears': 0.22, 'growth.floweringTimeYears': 0.04, 'growth.ripeTimeYears': 0.35, 'growth.phenologySpread01': 0.26, 'fruit.elongation': 1.5, 'fruit.immatureColor': rgb('#5f8a3a'), 'fruit.matureColor': rgb('#c2272d'),
   }),
   grass: fromPaths({
-    'flower.petalLengthM': 0.038,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.005,   // florets under 1 cm
     'material.leafRoughness01': 0.6, 'material.leafTranslucency01': 0.45,
     'fruit.densityKgPerM3': 600,   // spikelets, husks and grain
     // Hundreds of fine blades (1.5 cm wide on 1.25 m)
     'seed': 31044, 'habit.meristemLayout': 'CaespitoseTussock', 'habit.basalCrownRadiusM': 0.20, 'orders[0].tropism.selfWeightSag': 0.55,
     'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.laminaAspect': 0.012, 'orders[0].leaf.bladeArch': 0.78, 'orders[0].leaf.bladeVFoldDeg': 42,
     'orders[0].leaf.leafDensity': 7, 'orders[0].leaf.abscission01': 0.15, 'environment.season01': 0.35, 'orders[0].leaf.sizeM': 1.25,
-    'inflorescence.layout': 'Panicle', 'growth.bloomTimeYears': 0.27, 'growth.floweringTimeYears': 0.05, 'growth.ripeTimeYears': 0.4, 'inflorescence.peduncleGravitropism': -0.2, 'fruit.radiusM': 0.006, 'fruit.elongation': 2.6, 'fruit.immatureColor': rgb('#9aa865'), 'fruit.matureColor': rgb('#c9b47a'),
+    'inflorescence.layout': 'Panicle', 'growth.bloomTimeYears': 0.27, 'growth.floweringTimeYears': 0.05, 'growth.ripeTimeYears': 0.4, 'inflorescence.peduncleGravitropism': -0.2, 'fruit.radiusM': 0.003, 'fruit.elongation': 2.6, 'fruit.immatureColor': rgb('#9aa865'), 'fruit.matureColor': rgb('#c9b47a'),
     'view.distanceM': 3.2, 'view.targetHeightM': 0.65,
   }),
   orbital: fromPaths({
@@ -5855,7 +5856,8 @@ const PRESET_PARAMS = {
     'view.distanceM': 6.2, 'view.targetHeightM': 2.0,
   }),
   lettuce: fromPaths({
-    'flower.petalLengthM': 0.07425,   // (the length it had from the fruit's size)
+    'fruit.radiusM': 0.004, 'fruit.elongation': 1.5,   // real fruit size
+    'flower.petalLengthM': 0.008,   // flower heads about 1.3 cm
     'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.5,   // thin, watery leaves
     'fruit.densityKgPerM3': 150,   // dry seed heads
     'seed': 44128, 'habit.meristemLayout': 'BasalRosette', 'habit.basalCrownRadiusM': 0.03, 'orders[0].tropism.gravitropism': -0.2, 'orders[0].tropism.selfWeightSag': 0.08,
@@ -5878,7 +5880,7 @@ const PRESET_PARAMS = {
     'inflorescence.layout': 'None', 'view.distanceM': 1.1, 'view.targetHeightM': 0.14,
   }),
   chilli: fromPaths({
-    'flower.petalLengthM': 0.038,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.008,   // flowers about 1.3 cm
     'material.leafRoughness01': 0.45, 'material.reproductiveRoughness01': 0.2, 'material.reproductiveTranslucency01': 0.2,   // glossy pods
     'fruit.densityKgPerM3': 550,   // hollow pods
     'wood.disusedPipesPerYear': 0, 'wood.woodAreaPerLeafArea': 0.0001, 'orders[0].tipRadiusRatio': 0.08,   // one season, about a 2 cm stem
@@ -5912,12 +5914,12 @@ const PRESET_PARAMS = {
     'inflorescence.layout': 'TieredWhorl', 'inflorescence.terminalOrgan': 'BractBud', 'growth.bloomTimeYears': 0.3, 'growth.floweringTimeYears': 0.15, 'growth.ripeTimeYears': 0.55,
     // hands: half rings of blunt fingers leaving the stalk angled up and out, curving up
     'inflorescence.peduncleLengthM': 1.48, 'inflorescence.peduncleGravitropism': 0.96, 'inflorescence.tierCount': 7, 'inflorescence.unitsPerTier': 12, 'inflorescence.unitArcDeg': 200, 'inflorescence.unitSplay01': 0.75, 'inflorescence.unitAlong': -0.55,
-    'fruit.radiusM': 0.032, 'fruit.elongation': 4.5, 'fruit.distalTaper01': 0.12, 'fruit.ribCount': 5, 'fruit.ribDepth01': 0.08,
+    'fruit.radiusM': 0.02, 'fruit.elongation': 5.3, 'fruit.distalTaper01': 0.12, 'fruit.ribCount': 5, 'fruit.ribDepth01': 0.08,
     'fruit.gravitropism': -0.45, 'fruit.curvature01': 0.22, 'fruit.immatureColor': rgb('#488824'), 'fruit.matureColor': rgb('#f2ce26'),
     'view.distanceM': 7.4, 'view.targetHeightM': 2.35,
   }),
   pumpkin: fromPaths({
-    'flower.petalLengthM': 0.3135,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.06,   // flowers about 10 cm
     'material.leafRoughness01': 0.8, 'material.leafTranslucency01': 0.3, 'material.reproductiveRoughness01': 0.45, 'material.reproductiveTranslucency01': 0.1,   // hairy leaves
     'fruit.densityKgPerM3': 600,   // a hollow fruit
     'seed': 61803, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].phyllotaxis': 'Distichous', 'orders[0].apicalDominance01': 0.42, 'orderCount': 2,
@@ -5932,12 +5934,12 @@ const PRESET_PARAMS = {
     'orders[0].leaf.bladeArch': 0.15, 'orders[0].leaf.leafDensity': 0.90, 'orders[0].leaf.abscission01': 0.1, 'environment.season01': 0.58, 'orders[0].leaf.droopDeg': 35,   // stalks lean out, blades open over the vines
     'orders[0].lengthM': 2.9, 'orders[0].radiusScaleM': 0.032, 'orders[0].insertionAngleDeg': 52, 'orders[0].bifurcationProb01': 0.30, 'orders[0].leaf.sizeM': 0.45,
     'inflorescence.layout': 'Solitary', 'inflorescence.position': 'Axillary', 'growth.bloomTimeYears': 0.35, 'growth.floweringTimeYears': 0.04, 'growth.ripeTimeYears': 0.62, 'inflorescence.peduncleLengthM': 0.16,
-    'inflorescence.peduncleGravitropism': 0.65, 'fruit.radiusM': 0.19, 'inflorescence.maxCount': 4, 'fruit.elongation': 1.0, 'fruit.distalTaper01': 0.0,   // a few large fruit
+    'inflorescence.peduncleGravitropism': 0.65, 'fruit.radiusM': 0.15, 'inflorescence.maxCount': 4, 'fruit.elongation': 1.0, 'fruit.distalTaper01': 0.0,   // a few large fruit
     'fruit.polarIndent01': 0.2, 'fruit.ribCount': 12, 'fruit.ribDepth01': 0.14, 'fruit.gravitropism': 0.85,
     'fruit.immatureColor': rgb('#2e6620'), 'fruit.matureColor': rgb('#e86a12'), 'view.distanceM': 5.2, 'view.targetHeightM': 0.65,
   }),
   grape: fromPaths({
-    'flower.petalLengthM': 0.038,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.005,   // tiny flowers, under 1 cm
     'material.leafRoughness01': 0.6, 'material.reproductiveRoughness01': 0.45, 'material.reproductiveTranslucency01': 0.35,   // grapes let light through
     'fruit.densityKgPerM3': 1080,   // grapes sink
     'growth.leafOutTimeYears': 0.15,   // vines break bud late
@@ -5981,7 +5983,7 @@ const PRESET_PARAMS = {
     'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.85, 'growth.floweringTimeYears': 0.1, 'growth.ripeTimeYears': 1, 'inflorescence.peduncleLengthM': 0.42, 'inflorescence.peduncleGravitropism': -0.92,
     'flower.corollaFusion01': 1, 'flower.corollaTubeWidthRatio': 0.4, 'flower.corollaCup01': 1.5, 'flower.petalCount': 6, 'flower.petalColor': rgb('#f97316'),   // narrow tubes, lobes barely open
     'fruit.radiusM': 0.006, 'fruit.elongation': 2,   // capsules 2.4 x 1.2 cm
-    'flower.petalLengthM': 0.074,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.025,   // tubular flowers about 2.5 cm
     'inflorescence.tierCount': 9, 'fruit.gravitropism': 0.95,   // a dense raceme of hanging tubular flowers
     'view.distanceM': 1.9, 'view.targetHeightM': 0.38,
   }),
@@ -6060,7 +6062,7 @@ const PRESET_PARAMS = {
     'orders[0].leaf.petioleLengthRatio': 0.6, 'orders[0].leaf.laminaAspect': 1.0, 'orders[0].leaf.laminaCamber': 0.5, 'orders[0].leaf.marginRuffle01': 0.16, 'orders[0].leaf.padSinusDeg': 0,   // entire, bowl-shaped pads
     'orders[0].leaf.leafDensity': 0.50, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.38, 'orders[0].leaf.normalUpBias01': 0.55, 'orders[0].leaf.sizeM': 1.48,
     'inflorescence.layout': 'Solitary', 'growth.bloomTimeYears': 0.38, 'growth.floweringTimeYears': 0.04, 'growth.ripeTimeYears': 0.5, 'inflorescence.peduncleGravitropism': -0.95,
-    'flower.petalCount': 8, 'flower.corollaWhorlCount': 3, 'flower.petalColor': rgb('#f9a8d4'), 'fruit.radiusM': 0.088,
+    'flower.petalCount': 8, 'flower.corollaWhorlCount': 3, 'flower.petalColor': rgb('#f9a8d4'), 'fruit.radiusM': 0.045,
     'flower.corollaCup01': 0.8, 'fruit.gravitropism': -0.6, 'flower.petalApexRoundness01': 0.6, 'rosette.floatingLeaves01': 0.3,   // a cupped bloom facing up; some pads float
     'view.distanceM': 3.5, 'view.targetHeightM': 0.95,
   }),
@@ -6076,7 +6078,7 @@ const PRESET_PARAMS = {
     'flower.petalCount': 5, 'flower.corollaFusion01': 0, 'flower.petalApexRoundness01': 1, 'inflorescence.spatheWrap01': 0.25, 'flower.petalColor': rgb('#e879f9'),
     'flower.labellumRatio': 0.6, 'flower.labellumColor': rgb('#b0185e'),   // a small cupped lip, darker than the petals
     'fruit.radiusM': 0.009, 'fruit.elongation': 3.5, 'view.distanceM': 1.5, 'view.targetHeightM': 0.36,   // capsules 6 x 1.8 cm
-    'flower.petalLengthM': 0.112,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.055,   // flowers about 6 x 9 cm
   }),
   // ---- Habits added 2026-11-26: one preset per growth habit not covered above ----
   monstera: fromPaths({
@@ -6118,7 +6120,7 @@ const PRESET_PARAMS = {
   pine: fromPaths({
     'flower.petalLengthM': 0.0495,   // (the length it had from the fruit's size)
     'material.woodRoughness01': 0.9, 'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.1, 'material.leafTwoSided': false, 'material.reproductiveRoughness01': 0.85, 'material.reproductiveTranslucency01': 0,   // needles are closed solids; woody cones
-    'fruit.densityKgPerM3': 500,   // woody cones
+    'fruit.densityKgPerM3': 800,   // green cones, two years ripening
     // Scots pine: an open, irregular, rounded crown high on a long bare trunk (lower
     // limbs shed in shade); needles in tufts on the last years' shoots, which turn up
     'orders[0].leaf.abscission01': 0.0,   // evergreen: needles kept
@@ -6135,11 +6137,11 @@ const PRESET_PARAMS = {
     'orders[2].internodeLengthM': 0.1, 'orders[2].budBreakProb01': 0.55, 'orders[2].lengthRatio': 0.3, 'orders[2].tropism.gravitropism': -0.25, 'orders[2].tropism.selfWeightSag': 0.05, 'orders[2].tropism.bendLimit': 0.15, 'orders[2].leaf.bearsLeaves': 'Yes', 'orders[2].leaf.foliageStart01': 0,
     'orders[3].internodeLengthM': 0.05, 'orders[3].lengthRatio': 0.45, 'orders[3].tropism.gravitropism': -0.3, 'orders[3].tropism.selfWeightSag': 0.05, 'orders[3].tropism.bendLimit': 0.15, 'orders[3].leaf.bearsLeaves': 'Yes', 'orders[3].leaf.foliageStart01': 0,
     'inflorescence.layout': 'Strobilus', 'inflorescence.maxCount': 200, 'inflorescence.heightBias': 1, 'environment.season01': 0.5, 'growth.bloomTimeYears': 0.2, 'growth.ripeTimeYears': 1.55, 'fruit.aggregation': 'PackedDrupelets',
-    'fruit.radiusM': 0.03, 'fruit.elongation': 1.6, 'fruit.distalTaper01': 0.4, 'fruit.gravitropism': 0.7, 'fruit.immatureColor': rgb('#5a6a3a'), 'fruit.matureColor': rgb('#7a5a3a'),
+    'fruit.radiusM': 0.014, 'fruit.elongation': 1.8, 'fruit.distalTaper01': 0.4, 'fruit.gravitropism': 0.7, 'fruit.immatureColor': rgb('#5a6a3a'), 'fruit.matureColor': rgb('#7a5a3a'),
     'view.distanceM': 20, 'view.targetHeightM': 8,
   }),
   apple: fromPaths({
-    'flower.petalLengthM': 0.06105,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.022,   // blossom about 3.5 cm
     'material.leafRoughness01': 0.6, 'material.leafTranslucency01': 0.35, 'material.reproductiveRoughness01': 0.35, 'material.reproductiveTranslucency01': 0.15,   // waxy apples
     'fruit.densityKgPerM3': 800,   // apples float
     // Apple: a short clear trunk under a rounded spreading crown (branching as the oak's,
@@ -6179,7 +6181,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 5, 'view.targetHeightM': 0.9,
   }),
   tomato: fromPaths({
-    'flower.petalLengthM': 0.0462,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.012,   // flowers about 2 cm
     'material.leafRoughness01': 0.75, 'material.reproductiveRoughness01': 0.25, 'material.reproductiveTranslucency01': 0.15,   // hairy leaves, glossy fruit
     'fruit.densityKgPerM3': 1000,
     // Tomato: a sprawling herb tied to a stake, compound leaves, trusses of yellow
@@ -6198,7 +6200,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 3, 'view.targetHeightM': 0.8,
   }),
   bean: fromPaths({
-    'flower.petalLengthM': 0.038,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.016,   // flowers about 2 cm
     'material.leafRoughness01': 0.65,
     'fruit.densityKgPerM3': 650,   // pods with seeds
     // Runner bean: an annual twining vine winding up a pole, leaves of three broad
@@ -6266,7 +6268,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 0.9, 'view.targetHeightM': 0.2,
   }),
   opuntia: fromPaths({
-    'flower.petalLengthM': 0.0495,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.03,   // flowers about 7 cm
     'material.woodRoughness01': 0.55, 'material.leafRoughness01': 0.55, 'material.leafTranslucency01': 0.1,   // waxy pads
     'fruit.densityKgPerM3': 1000,   // prickly pears
     // Prickly pear: a shrub of flat oval pads (cladodes) jointed end to end, each new
@@ -6295,7 +6297,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 2.2, 'view.targetHeightM': 0.5,
   }),
   echeveria: fromPaths({
-    'flower.petalLengthM': 0.038,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.008,   // bell flowers about 1 cm
     'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.15,   // succulent rosette
     'fruit.densityKgPerM3': 300,   // dry capsules
     // Echeveria: a tight ground rosette of thick spoon-shaped blue-grey leaves, the
@@ -6307,7 +6309,7 @@ const PRESET_PARAMS = {
     'orders[0].leaf.sizeM': 0.07, 'rosette.heading01': 0, 'orders[0].leaf.normalUpBias01': 0.4,
     'orders[0].leaf.springColor': rgb('#6f9a92'), 'orders[0].leaf.summerColor': rgb('#628c88'), 'orders[0].leaf.abaxialColor': rgb('#7f9494'),
     'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.35, 'growth.floweringTimeYears': 0.08, 'growth.ripeTimeYears': 0.45, 'inflorescence.peduncleLengthM': 0.2, 'inflorescence.peduncleGravitropism': -0.5, 'flower.petalColor': rgb('#f28a4a'), 'inflorescence.tierCount': 4,
-    'fruit.radiusM': 0.012,
+    'fruit.radiusM': 0.003, 'fruit.elongation': 1.5,
     'view.distanceM': 0.45, 'view.targetHeightM': 0.05,
   }),
 };

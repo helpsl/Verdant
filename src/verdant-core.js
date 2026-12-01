@@ -3388,7 +3388,8 @@ function growPlant(cfg, hooks, clusterCtx) {
     return tm;
   };
   // the fruit's size in its template (as emitPericarp's): length and rings
-  const fruitR0 = Math.max(0.006, cfg.fruitScale), fruitLen = Math.max(0.012, fruitR0 * 2 * cfg.fruitElongation);
+  // (from 2 mm: grain and seed are that small)
+  const fruitR0 = Math.max(0.002, cfg.fruitScale), fruitLen = Math.max(0.004, fruitR0 * 2 * cfg.fruitElongation);
   const fruitRings = (Math.round(cfg.fruitRibCount) >= 8 || cfg.fruitPolarIndent > 0.15) ? 10 : (fruitR0 < 0.02 && cfg.fruitElongation < 1.8 ? 6 : 8);
   // the fruit's centreline, from its base, by the sweep's own steps (gravity, its curve):
   // the ring centres, one step apart
@@ -3455,7 +3456,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     };
     // a big fruit low on a sprawling plant rests on the ground (as emitPericarp's): its
     // stalk down to the ground, the fruit lying there, pointing down
-    const fR = cfg.fruitScale * scM, rR = Math.max(0.006, fR), rLen = Math.max(0.012, rR * 2 * cfg.fruitElongation);
+    const fR = cfg.fruitScale * scM, rR = Math.max(0.002, fR), rLen = Math.max(0.004, rR * 2 * cfg.fruitElongation);
     if (!isCone && cfg.prostrate > 0.35 && fR > 0.08 && s_g > 0.05 && sock.pos[1] - rLen * 0.55 < rR * 0.45) {
       const settleTop = [sock.pos[0], rLen * 0.94, sock.pos[2]];
       // its own template, turned over (180 degrees about X) so the origin is where it
@@ -3626,7 +3627,7 @@ function growPlant(cfg, hooks, clusterCtx) {
 
   // Universal Swept Pericarp (handles berries, bananas, pumpkins, chillies, cones, taproots)
   function emitPericarp(baseP, startDir, opt, col, w, ord, ao) {
-    const maxR = Math.max(0.006, opt.maxR), len = Math.max(0.012, maxR * 2 * opt.elong);
+    const maxR = Math.max(0.002, opt.maxR), len = Math.max(0.004, maxR * 2 * opt.elong);
     const ribK = opt.ribK || 0, ribD = opt.ribD || 0, flat = opt.flat || 0, lom = opt.lom || 0, pInd = opt.pInd || 0;
     const pPow = Math.log(0.5) / Math.log(clamp(opt.peak ?? 0.5, 0.18, 0.82));
     // (berries under 2 cm radius coarse; anything bigger reads as a polygon at 7 sides)
