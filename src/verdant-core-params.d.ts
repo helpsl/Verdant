@@ -244,6 +244,7 @@ export interface FlatParams {
   /** Fruit Elongation (L/W). Range 0.45 .. 7. Default 1.1. */
   fruitElongation: number;
   fruitDensity: number;
+  fruitSet: number;
   woodRoughness: number;
   leafRoughness: number;
   leafTranslucency: number;

@@ -15,8 +15,9 @@
  * the growth dates replace growth.phenologyStage01; leaves come out and fall on their
  * timelines), MeshStream.origin, PlantOutput.key. 6: fruit mass (Template.collider.massKg),
  * PlantOutput.materials, cluster pools kept across workers (clusterPool, clusterPools),
- * the fruit-weight bend (MeshStream.loadOffset, InstanceSet.loadOffset, PlantOutput.cropLoad). */
-export type ApiVersion = 6;
+ * the fruit-weight bend (MeshStream.loadOffset, InstanceSet.loadOffset, PlantOutput.cropLoad).
+ * 7: flower.petalLengthM a plain value (no longer from the fruit), fruit.setFraction01. */
+export type ApiVersion = 7;
 
 // ---------------------------------------------------------------------------
 // Parameters

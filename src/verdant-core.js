@@ -385,7 +385,7 @@ const DEFAULTS = {
   petalCount: 5, petalLength: 0.074, corollaWhorls: 1, corollaFusion: 0.0, floralSymmetry: 'actinomorphic',
   spatheWrap: 0.0, petalColor: '#fae8ee',
   peduncleLen: 0.16, peduncleGrav: 0.45, whorlTiers: 4, unitsPerTier: 6,
-  fruitAggregation: 'simple', fruitScale: 0.045, fruitElongation: 1.1, fruitDensity: 1000, fruitPeak: 0.50,
+  fruitAggregation: 'simple', fruitScale: 0.045, fruitElongation: 1.1, fruitDensity: 1000, fruitSet: 1, fruitPeak: 0.50,
   fruitTaper: 0.10, fruitPolarIndent: 0.0, fruitRibCount: 0, fruitRibDepth: 0.0,
   fruitFlatness: 0.0, fruitLoment: 0.0, fruitGrav: 0.50, fruitCurve: 0.0,
   fruitImmatureColor: '#3d8229', fruitMatureColor: '#dc2626', bractColor: '#5c152e',
@@ -3380,7 +3380,7 @@ function growPlant(cfg, hooks, clusterCtx) {
   let siteShift = 0, siteAnchor = null;   // the site being built: its times' shift (own stage, cycle); sway anchor
   const shifted = (t) => [t[0] + siteShift, t[1] + siteShift, t[2] + siteShift, t[3] + siteShift];
   const organSets = {};   // by name: { tmpl, inst, timeline, n, kind, ... }
-  let noFruitGrav = false;
+  let noFruitGrav = false, unitSerial = 0;
   const unitSock0 = { pos: [0, 0, 0], dir: [0, 0, 1], side: [1, 0, 0], wind: [0, 0, 0], order: 0, ao: 1 };
   const buildInto = (fn) => {
     const keep = repro; repro = new MeshBuf(); const tm = repro;
@@ -3437,13 +3437,14 @@ function growPlant(cfg, hooks, clusterCtx) {
   // a petal-like part's frame: Z along dir, X along side, Y = Z x X (emitPetal's), scaled
   const petalFrame = (dir, side, k) => { const z = V3.norm(dir), x = V3.norm(V3.perp(side, z)); return [V3.scale(x, k), V3.scale(V3.cross(z, x), k), V3.scale(z, k)]; };
   const NO_BEND = [0, 0, 0, 0];
-  function unitInstances(sock, scM) {
+  function unitInstances(sock, scM, sets = true) {
     const pd = V3.norm(sock.dir), isCone = cfg.inflorescenceType === 'strobilus';
     // flower: the template's X to the side, Z along the unit (none on a cone)
     if (!isCone) {
       const [X, Y, Z] = petalFrame(pd, sock.side || initNormal(pd), scM);
       organInstance('flower', 'flower', () => emitUnit(unitSock0, 1, 0, 0, 1, true), sock.pos, X, Y, Z, NO_BEND, TL.flower, sock);
     }
+    if (!sets) return;   // (a flower that sets no fruit)
     // fruit (or cone): built without gravity; the template's frame (initNormal of +Z) to
     // the unit's (initNormal of pd), the droop toward gravity as the instance's bend
     const buildFruit = () => { noFruitGrav = true; try { emitUnit(unitSock0, 0, 1, 0, 1, true); } finally { noFruitGrav = false; } };
@@ -3730,9 +3731,16 @@ function growPlant(cfg, hooks, clusterCtx) {
   }
 
   function emitUnit(sock, bloom, fruit, ripe, scM = 1, asTemplate = false) {
+    // fruit set (fruitSet, 0-1): the share of flowers that set fruit; the others bloom
+    // and bear none. Each flower's draw is its own (the seed and its place in the
+    // order), so the plant's other draws are untouched
+    if (!asTemplate && cfg.fruitSet < 1) {
+      const sets = hash32(cfg.seed >>> 0, 0x5e7f, unitSerial++) / 4294967296 < Math.max(0, cfg.fruitSet);
+      if (!sets) fruit = -1;
+    }
     // as instances
     if (reproInst && !asTemplate) {
-      unitInstances(sock, scM);
+      unitInstances(sock, scM, fruit >= 0);
       return;
     }
     // (a template's fruit: unripe and ripe keys, blended by the viewer)
@@ -3814,7 +3822,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       if (tubeRimR > 0 && tw < 1) emitSphere(lobeOrigin, tubeRimR * 0.55, tubeRimR * 0.55, hexRgb(cfg.floralCenterColor), sock.wind, sock.order, sock.ao, 3, 5);
       else emitSphere(sock.pos, pL * 0.22, pL * 0.22, hexRgb(cfg.floralCenterColor), sock.wind, sock.order, sock.ao, 3, 5);
     }
-    if (fruit > 0.12) {
+    if (fruit > 0.12) {   // (-1: it set none)
       const fR = cfg.fruitScale * fruit * scM;
       const res = emitPericarp(sock.pos, pd, {
         maxR: fR, elong: cfg.fruitElongation, peak: cfg.fruitPeak, taper: cfg.fruitTaper,

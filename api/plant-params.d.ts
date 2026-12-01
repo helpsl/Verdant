@@ -394,6 +394,10 @@ export interface VerdantFruit {
    * the volume its template encloses (Template.collider.massKg): about 800 for an
    * apple, 1000 for a tomato, 450 for a ripe cone. Default 1000. (Prototype: fruitDensity.) */
   densityKgPerM3: number;
+  /** Fruit Set: the share of flowers that set fruit; the others bloom and bear none
+   * (each flower's own draw from the seed). About 0.1 for an apple, 0.6 for a tomato,
+   * 1 for a cone. Range 0 .. 1. Default 1. (Prototype: fruitSet.) */
+  setFraction01: number;
   /** Fruit Peak Pos. Range 0.18 .. 0.82. Default 0.5. (Prototype: fruitPeak.) */
   peakPos01: number;
   /** Fruit Distal Taper. Range 0 .. 0.95. Default 0.1. (Prototype: fruitTaper.) */

@@ -150,6 +150,7 @@ const PARAM_TABLE = [
   ['fruitScale', 'fruit.radiusM', 'n'],
   ['fruitElongation', 'fruit.elongation', 'n'],
   ['fruitDensity', 'fruit.densityKgPerM3', 'n'],
+  ['fruitSet', 'fruit.setFraction01', 'n'],
   ['woodRoughness', 'material.woodRoughness01', 'n'],
   ['leafRoughness', 'material.leafRoughness01', 'n'],
   ['leafTranslucency', 'material.leafTranslucency01', 'n'],
