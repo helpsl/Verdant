@@ -77,7 +77,7 @@ const PRESET_PARAMS = {
     'orders[3].internodeLengthM': 0.02, 'orders[3].budBreakProb01': 0.6, 'orders[3].lengthRatio': 0.6, 'orders[3].leaf.bearsLeaves': 'Yes', 'orders[3].leaf.foliageStart01': 0,
     'orders[4].internodeLengthM': 0.015, 'orders[4].lengthRatio': 0.55, 'orders[4].leaf.bearsLeaves': 'Yes', 'orders[4].leaf.foliageStart01': 0,
     'inflorescence.layout': 'Strobilus', 'inflorescence.heightBias': 1, 'inflorescence.minHeight01': 0.6, 'growth.bloomTimeYears': 0.2, 'growth.ripeTimeYears': 0.55, 'fruit.aggregation': 'PackedDrupelets',
-    'fruit.radiusM': 0.055, 'fruit.elongation': 2.1, 'fruit.distalTaper01': 0.35, 'fruit.endBluntness01': 0.7, 'fruit.gravitropism': 0.85,   // blunt cylindrical cones
+    'fruit.radiusM': 0.018, 'fruit.elongation': 3.6, 'fruit.distalTaper01': 0.35, 'fruit.endBluntness01': 0.7, 'fruit.gravitropism': 0.85,   // blunt cylindrical cones, 13 x 3.6 cm
     'fruit.immatureColor': rgb('#4c6632'), 'fruit.matureColor': rgb('#694022'), 'view.distanceM': 12.2, 'view.targetHeightM': 3.9,
   }),
   willow: fromPaths({
@@ -311,7 +311,9 @@ const PRESET_PARAMS = {
     'orders[0].leaf.bladeVFoldDeg': 14, 'orders[0].leaf.leafDensity': 0.95, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.88, 'orders[0].leaf.normalUpBias01': 0.35,
     'orders[0].leaf.abaxialColor': rgb('#5f8c63'), 'orders[0].leaf.sizeM': 0.5,
     'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.85, 'growth.floweringTimeYears': 0.1, 'growth.ripeTimeYears': 1, 'inflorescence.peduncleLengthM': 0.42, 'inflorescence.peduncleGravitropism': -0.92,
-    'flower.corollaFusion01': 1, 'flower.corollaTubeWidthRatio': 0.4, 'flower.corollaCup01': 1.5, 'flower.petalCount': 6, 'flower.petalColor': rgb('#f97316'),   // narrow tubes, lobes barely open fruitScale: 0.038,
+    'flower.corollaFusion01': 1, 'flower.corollaTubeWidthRatio': 0.4, 'flower.corollaCup01': 1.5, 'flower.petalCount': 6, 'flower.petalColor': rgb('#f97316'),   // narrow tubes, lobes barely open
+    'fruit.radiusM': 0.006, 'fruit.elongation': 2,   // capsules 2.4 x 1.2 cm
+    'flower.petalLengthM': 0.074,   // (as it was when it followed the fruit's size)
     'inflorescence.tierCount': 9, 'fruit.gravitropism': 0.95,   // a dense raceme of hanging tubular flowers
     'view.distanceM': 1.9, 'view.targetHeightM': 0.38,
   }),
@@ -404,7 +406,8 @@ const PRESET_PARAMS = {
     'inflorescence.peduncleLengthM': 0.68, 'inflorescence.peduncleGravitropism': 0.55, 'inflorescence.tierCount': 3, 'flower.symmetry': 'Zygomorphic', 'fruit.gravitropism': 0.1,   // an arching spike, flowers facing out
     'flower.petalCount': 5, 'flower.corollaFusion01': 0, 'flower.petalApexRoundness01': 1, 'inflorescence.spatheWrap01': 0.25, 'flower.petalColor': rgb('#e879f9'),
     'flower.labellumRatio': 0.6, 'flower.labellumColor': rgb('#b0185e'),   // a small cupped lip, darker than the petals
-    'fruit.radiusM': 0.068, 'view.distanceM': 1.5, 'view.targetHeightM': 0.36,
+    'fruit.radiusM': 0.009, 'fruit.elongation': 3.5, 'view.distanceM': 1.5, 'view.targetHeightM': 0.36,   // capsules 6 x 1.8 cm
+    'flower.petalLengthM': 0.112,   // (as it was when it followed the fruit's size)
   }),
   // ---- Habits added 2026-11-26: one preset per growth habit not covered above ----
   monstera: fromPaths({
@@ -583,7 +586,8 @@ const PRESET_PARAMS = {
     'orders[0].leaf.springColor': rgb('#6f9a72'), 'orders[0].leaf.summerColor': rgb('#5a8a66'),
     'inflorescence.layout': 'Solitary', 'growth.bloomTimeYears': 0.1, 'growth.floweringTimeYears': 0.06, 'growth.ripeTimeYears': 0.27, 'inflorescence.peduncleLengthM': 0.35, 'inflorescence.peduncleGravitropism': -0.95,
     'flower.petalCount': 6, 'flower.corollaWhorlCount': 1, 'flower.corollaFusion01': 0, 'flower.corollaCup01': 1.5,   // 2 x 3 tepals, drawn as one overlapping whorl
-    'flower.petalApexRoundness01': 1, 'flower.petalCurl01': 0.5, 'flower.petalLengthM': 0.075, 'flower.petalColor': rgb('#d8202a'), 'flower.centerColor': rgb('#5a8a46'), 'fruit.radiusM': 0.05,
+    'flower.petalApexRoundness01': 1, 'flower.petalCurl01': 0.5, 'flower.petalLengthM': 0.075, 'flower.petalColor': rgb('#d8202a'), 'flower.centerColor': rgb('#5a8a46'),
+    'fruit.radiusM': 0.011, 'fruit.elongation': 1.8,   // a capsule 4 x 2.2 cm
     'fruit.gravitropism': 0,   // the cup held upright on its stalk
     'view.distanceM': 0.9, 'view.targetHeightM': 0.2,
   }),
