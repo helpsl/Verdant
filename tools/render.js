@@ -14,6 +14,8 @@ const r=M.generatePlant(cfg); const sets0=r.leafSets, leaves0=r.leaves;
 // as at the plant's season (the kept mesh): leaves' colours then and fallen ones left out,
 // flowers and fruit made as instances baked in, growing stalks at their size
 const atS=r.season!=null;
+const fitLeaves=(r,max=2e7)=>{const S=r.leafSets||[];const t=(k)=>S.reduce((a,s)=>a+s.n*((s.lods&&s.lods[k])||s.tmpl).idx.length/3,0);const nv=(k)=>S.reduce((a,s)=>a+s.n*((s.lods&&s.lods[k])||s.tmpl).count,0);let k=0;while(k<3&&(t(k)>max||nv(k)>max))k++;if(k){for(const s of S)if(s.lods&&s.lods[k])s.tmpl=s.lods[k];if(typeof console!=='undefined')console.error('(leaves baked at level '+k+': '+Math.round(t(0)/1e6)+'M triangles at full detail)');}return k;};
+if(M.expand&&!process.env.LOD) fitLeaves(r);   // (a tree too big to bake whole: its leaves at a coarser level)
 if(M.expand) r.leaves=atS?M.expand(r,r.season):M.expand(r);
 if(atS&&M.repro){r.repro=M.repro.flattenSeason(r.repro,r.season,r.seasonKeys);if(r.reproSets&&r.reproSets.length)r.repro=M.repro.concatMesh(r.repro,M.repro.expandReproInstances(r,r.season));}
 const W=900,H=900, img=new Float32Array(W*H*3), zb=new Float32Array(W*H).fill(1e9);
