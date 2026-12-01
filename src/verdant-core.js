@@ -382,7 +382,7 @@ const DEFAULTS = {
   // the plant's year (PLAN §5.7): full bloom, fruit ripe, fruit falls (null: a quarter
   // year after ripe), leaves start turning and falling; season is only what's drawn
   bloomTime: 0.25, floweringTime: 0.06, ripeTime: 0.55, fruitFallTime: null, leafOutTime: 0.1, leafAutumnTime: 0.42, leafFallTime: 0.65,
-  petalCount: 5, petalLength: null, corollaWhorls: 1, corollaFusion: 0.0, floralSymmetry: 'actinomorphic',
+  petalCount: 5, petalLength: 0.074, corollaWhorls: 1, corollaFusion: 0.0, floralSymmetry: 'actinomorphic',
   spatheWrap: 0.0, petalColor: '#fae8ee',
   peduncleLen: 0.16, peduncleGrav: 0.45, whorlTiers: 4, unitsPerTier: 6,
   fruitAggregation: 'simple', fruitScale: 0.045, fruitElongation: 1.1, fruitDensity: 1000, fruitPeak: 0.50,
@@ -3737,8 +3737,8 @@ function growPlant(cfg, hooks, clusterCtx) {
     // (a template's fruit: unripe and ripe keys, blended by the viewer)
     const pd = sock.dir, sr = sock.side || initNormal(pd), fCol = asTemplate ? [...colImm, ...colMat] : V3.lerp(colImm, colMat, ripe);
     if (bloom > 0.15 && cfg.inflorescenceType !== 'strobilus') {
-      // petalLength (m); unset, petals scale with the fruit
-      const pL = (cfg.petalLength != null ? cfg.petalLength : Math.max(0.038, cfg.fruitScale * 1.65)) * bloom * scM;
+      // petalLength (m; null, as saved before 2026-12-01: the default)
+      const pL = (cfg.petalLength != null ? cfg.petalLength : 0.074) * bloom * scM;
       const pCnt = clamp(Math.round(cfg.petalCount || 5), 3, 60);
       const whorls = clamp(Math.round(cfg.corollaWhorls || 1), 1, 4);
       const fusion = clamp(cfg.corollaFusion || 0, 0, 1);
@@ -3835,10 +3835,10 @@ function growPlant(cfg, hooks, clusterCtx) {
 
     // Optional enveloping spathe bract sheathing the base of the inflorescence (peace lily / calla / orchid bract)
     if (cfg.spatheWrap > 0.08 && reproInst) {
-      const sLen = Math.max(0.08, cfg.fruitScale * 3.2) * cfg.spatheWrap, [X, Y, Z] = petalFrame(V3.norm(V3.add(pedD, V3.scale(sr, 0.28))), V3.norm(V3.cross(pedD, sr)), sLen);
+      const sLen = Math.max(0.08, (cfg.petalLength != null ? cfg.petalLength : 0.074) * (3.2 / 1.65)) * cfg.spatheWrap, [X, Y, Z] = petalFrame(V3.norm(V3.add(pedD, V3.scale(sr, 0.28))), V3.norm(V3.cross(pedD, sr)), sLen);
       organInstance('spathe', 'flower', () => emitPetal([0, 0, 0], [0, 0, 1], [1, 0, 0], 1, 0.48, petalRgb, [1, 1, 1], [0, 0, 0], 0, 1, 0.42), site.pos, X, Y, Z, NO_BEND, TL.flower, site);
     } else if (cfg.spatheWrap > 0.08 && bloom > 0.1) {
-      const sLen = Math.max(0.08, cfg.fruitScale * 3.2) * cfg.spatheWrap;
+      const sLen = Math.max(0.08, (cfg.petalLength != null ? cfg.petalLength : 0.074) * (3.2 / 1.65)) * cfg.spatheWrap;
       emitPetal(site.pos, V3.norm(V3.add(pedD, V3.scale(sr, 0.28))), V3.norm(V3.cross(pedD, sr)), sLen, sLen * 0.48, petalRgb, [1, 1, 1], site.wind, site.order, site.ao, 0.42);
     }
 

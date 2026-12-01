@@ -218,7 +218,7 @@ export interface FlatParams {
   /** Petal / Tepal Count. Range 3 .. 40. Default 5. */
   petalCount: number;
   /** Petal Length (m, null = from Fruit). Range 0.005 .. 0.2. null: derived (auto). Default null. */
-  petalLength: number | null;
+  petalLength: number;
   /** Corolla Whorls (Double). Range 1 .. 4. Default 1. */
   corollaWhorls: number;
   /** Corolla Fusion (Free↔Tube). Range 0 .. 1. Default 0. */

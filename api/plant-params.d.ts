@@ -340,8 +340,10 @@ export interface VerdantInflorescence {
 export interface VerdantFlower {
   /** Petal / Tepal Count. Range 3 .. 40. Default 5. (Prototype: petalCount.) */
   petalCount: number;
-  /** Petal Length (m, null = from Fruit). Range 0.005 .. 0.2. null: derived (auto). NaN = from the fruit. null: derived (auto; C: VERDANT_AUTO). Default null. (Prototype: petalLength.) */
-  petalLengthM: number | null;
+  /** Petal Length (m): a petal's or tepal's length; a spathe is 1.94 times it (times
+   * spatheWrap01). Range 0.005 .. 0.35. Default 0.074. (It followed the fruit's radius,
+   * 1.65 times, until 2026-12-01.) (Prototype: petalLength.) */
+  petalLengthM: number;
   /** Corolla Whorls (Double). Range 1 .. 4. Default 1. (Prototype: corollaWhorls.) */
   corollaWhorlCount: number;
   /** Corolla Fusion (Free↔Tube). Range 0 .. 1. Free petals .. tube. Default 0. (Prototype: corollaFusion.) */
