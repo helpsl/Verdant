@@ -52,19 +52,20 @@ the decisions behind them are in the Verdant repo (`docs/PLAN.md` §5.4.6).
   Rosettes, ferns, palms' fronds, lettuce, cabbage and aloe scale the whole plant with
   age, with no dated nodes. Spur pegs, sheaths and tendrils are mesh too.
 
-## Open questions for the user (not yet asked)
+## Answered by the user (2026-12-02)
+
+- **Shape baked into templates:** templates per age band (leaf curl, needle templates by
+  stem radius, juvenile sprays), not mature shapes held through playback.
+- **Flowers on growing tips:** anchor the instance to its tube's tip (the tube and
+  point go in the record).
+- **Mesh foliage:** leave it at the age for now.
+
+## Still open (asked, skipped)
 
 1. **Record:** an optional per-set stream of appear and gone years beside `timeline`
    (count × 2 unorm16, 4 bytes an instance, absent when nothing changes), and the same
    per vertex for the meshes; API 11.
-2. **Shape baked into templates** (leaf curl by age, needle templates by stem radius,
-   juvenile sprays): keep mature shapes in playback, or templates per age band.
-3. **Flowers on growing tips:** show a site only once its node forms (fixed place; a
-   young plant flowers a little later than generating at that age shows), or anchor the
-   instance to its tube's tip (needs the tube and point in the record).
-4. **Mesh foliage:** a per-vertex years stream on the leaves and reproductive meshes
-   (heavy: rose ×1.5 of 4.9 M vertices), make compound leaves instances, or leave mesh
-   foliage at the age for now.
+   Since mesh foliage stays at the age, only the per-instance half is in question.
 
 Also to settle in code (no design choice): solve each leaf's on and off years through
 the date blend, as the tubes do (`nd.t` is blended after PASS 1A; `nd.t0` is the
