@@ -1236,6 +1236,7 @@ function growPlant(cfg, hooks, clusterCtx) {
   const rootPlan = [];   // aerial roots: { br, i, nd, u } (PASS 1A, grown in PASS 1B)
   let freshShootR = Infinity;   // (m) PASS 1A
   let leafAreaMax = null;       // (axis, t) -> the most leaf area it had carried by t (m^2), PASS 1A
+  let tubeAxes = null;          // every axis ever grown, with all its nodes (nodesAll): the tubes, PASS 1A
   const matureList = [];   // the axes at maturity, with their full nodes (nodesM, childrenM)
   pass('shading history', 0.18);
   // ---- PASS 1A: SELF-SHADING SHED, THEN CUT BACK TO THE AGE ----
@@ -1593,6 +1594,11 @@ function growPlant(cfg, hooks, clusterCtx) {
       setCrownT();
     }
 
+    // The tubes (TUBES below) keep every axis ever grown, whole, shed ones too, so one
+    // plant plays its growth back: the cut below shortens the shown axes' own node lists
+    for (const br of branches) br.nodesAll = br.nodes.slice();
+    tubeAxes = branches.slice();
+
     // The plant at age A: axes born and not yet dead, each cut back to what had grown,
     // its tip between the last node formed and the next
     const shown = (br) => (A - br.birth > 1e-6 || br.nodes[br.nodes.length - 1].t <= A) && br.death > A;
@@ -1634,7 +1640,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         if (A <= tb || o.br.death <= A || o.i >= o.br.nodes.length - 1) continue;   // not yet, or its limb not there
         const nd = o.nd;
         rootOrigins.push({ pos: nd.pos, r: Math.max(0.012, nd.rMat * 0.42), wind: nd.wind, ao: clamp(lightAt(nd.pos), 0.15, 1), isEpiphyte: false,
-          seed: hash32(o.br.seed, o.i, 0x72746b), grow: clamp((A - tb) / rootGrowT, 0, 1), thick: clamp((A - tb) / Math.max(1e-6, Y - tb), 0, 1) });
+          seed: hash32(o.br.seed, o.i, 0x72746b), grow: clamp((A - tb) / rootGrowT, 0, 1), thick: clamp((A - tb) / Math.max(1e-6, Y - tb), 0, 1), tb, par: o });
       }
     } else {
       // Epiphytic basal aerial roots (orchids / bromeliads)
@@ -1648,7 +1654,7 @@ function growPlant(cfg, hooks, clusterCtx) {
           pos: V3.scale(radSub, cfg.crownRadius * 0.8 + 0.015),
           dir: V3.norm(V3.add(V3.scale(radSub, 0.85), V3.scale(upAxis, -0.52))),
           r: 0.0045, wind: [0.1, 0.3, a], ao: 0.85, isEpiphyte: true,   // velamen roots ~9 mm across
-          seed: hash32(cfg.seed, k, 0x72746b), grow: clamp((A - tb) / rootGrowT, 0, 1), thick: clamp((A - tb) / Math.max(1e-6, Y - tb), 0, 1)
+          seed: hash32(cfg.seed, k, 0x72746b), grow: clamp((A - tb) / rootGrowT, 0, 1), thick: clamp((A - tb) / Math.max(1e-6, Y - tb), 0, 1), tb, par: null
         });
       }
     }
@@ -1669,7 +1675,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       const ds = maxLen / segs, segsNow = orig.grow * segs;   // reached down so far
       orig.r *= mix(0.4, 1, orig.thick);
       let anchored = false;
-      rNodes.push({ pos: [...p], dir: [...d], normal: [...n], radius: orig.r, u: 0, wind: orig.wind, ao: orig.ao });
+      rNodes.push({ pos: [...p], dir: [...d], normal: [...n], radius: orig.r, u: 0, wind: orig.wind, ao: orig.ao, tApp: orig.tb });
       for (let s = 1; s <= segs; s++) {
         if (s > segsNow + 1) break;
         const u = s / segs;
@@ -1697,12 +1703,13 @@ function growPlant(cfg, hooks, clusterCtx) {
           n = transport(d, n, nd); d = nd;
         }
         const windF = 1 - u * (anchored ? 1 : 0.2);
-        rNodes.push({ pos: [...p], dir: [...d], normal: [...n], radius: orig.r * (anchored ? 1.15 : mix(1.0, 0.55, u)), u, wind: [orig.wind[0] * windF, orig.wind[1], orig.wind[2]], windSrc: orig.isEpiphyte ? null : orig.wind, windF, ao: orig.ao });
+        rNodes.push({ pos: [...p], dir: [...d], normal: [...n], radius: orig.r * (anchored ? 1.15 : mix(1.0, 0.55, u)), u, wind: [orig.wind[0] * windF, orig.wind[1], orig.wind[2]], windSrc: orig.isEpiphyte ? null : orig.wind, windF, ao: orig.ao,
+          tApp: part < 1 ? A : orig.tb + rootGrowT * s / segs });   // (the growing tip is where it is at A)
         if (anchored) break;
       }
       // Anchored prop roots thicken into load-bearing pillars
       if (anchored) rNodes.forEach((rn, idx) => { rn.radius = orig.r * mix(0.85, 1.45, idx / Math.max(1, rNodes.length - 1)); });
-      aerialRoots.push({ order: 1, nodes: rNodes, children: [], isAerial: true, isEpiphyte: orig.isEpiphyte });
+      aerialRoots.push({ order: 1, nodes: rNodes, children: [], isAerial: true, isEpiphyte: orig.isEpiphyte, tb: orig.tb, par: orig.par, thickA: mix(0.4, 1, orig.thick) });
     }
   }
 
@@ -1713,20 +1720,29 @@ function growPlant(cfg, hooks, clusterCtx) {
   // formed, to its mature radius at maturity (or at its death, if shed). Its added wood
   // area follows the leaf area its axis carries since it formed (the pipe model: a
   // sapling's trunk is slim, a full crown's thick). Thickness only grows with age.
-  for (const br of branches) {
-    // (on the plant's history: a younger plant shows shoots sooner, PASS 1A, but their
-    // wood follows the leaf area they carried then)
+  // (on the plant's history: a younger plant shows shoots sooner, PASS 1A, but their
+  // wood follows the leaf area they carried then.) A node's radius at age x, before the
+  // cap by the axis bearing it: here at A, and for the tubes' radius keys at every age
+  const woodRule = (br, nd) => {
     const end = Math.min(Y, br.death0 !== undefined ? br.death0 : br.death);
+    const t = nd.t0 !== undefined ? nd.t0 : nd.t;
+    const c0 = leafAreaMax(br, t), c1 = leafAreaMax(br, end);
+    return { br, end, t, c0, c1, r0: Math.min(br.rTipMat, nd.rMat, freshShootR), rMat: nd.rMat,
+      byLeaves: end - t > 1e-9 && c1 - c0 > 1e-12, caudex: br.order === 0 && cfg.caudexSwelling > 0.01 };
+  };
+  const woodRAt = (w, x) => {
+    const fTime = x >= w.end ? 1 : clamp((x - w.t) / Math.max(1e-9, w.end - w.t), 0, 1);
+    const f = w.byLeaves ? clamp((leafAreaMax(w.br, x) - w.c0) / (w.c1 - w.c0), 0, 1) : fTime;
+    const r0 = w.r0;
+    let r = Math.sqrt(r0 * r0 + (w.rMat * w.rMat - r0 * r0) * f);
+    // a water-storing trunk (caudexSwelling) fills out with the years, not with the leaves it feeds
+    if (w.caudex) r = mix(r, r0 + (w.rMat - r0) * fTime, clamp(cfg.caudexSwelling, 0, 1));
+    return r * gmR;
+  };
+  const woodR = (br, nd, x) => woodRAt(woodRule(br, nd), x);
+  for (const br of branches) {
     for (const nd of br.nodes) {
-      const t = nd.t0 !== undefined ? nd.t0 : nd.t;
-      const c0 = leafAreaMax(br, t), c1 = leafAreaMax(br, end);
-      const fTime = A >= end ? 1 : clamp((A - t) / Math.max(1e-9, end - t), 0, 1);
-      const f = end - t > 1e-9 && c1 - c0 > 1e-12 ? clamp((leafAreaMax(br, A) - c0) / (c1 - c0), 0, 1) : fTime;
-      const r0 = Math.min(br.rTipMat, nd.rMat, freshShootR);
-      nd.radius = Math.sqrt(r0 * r0 + (nd.rMat * nd.rMat - r0 * r0) * f);
-      // a water-storing trunk (caudexSwelling) fills out with the years, not with the leaves it feeds
-      if (br.order === 0 && cfg.caudexSwelling > 0.01) nd.radius = mix(nd.radius, r0 + (nd.rMat - r0) * fTime, clamp(cfg.caudexSwelling, 0, 1));
-      nd.radius *= gmR;
+      nd.radius = woodR(br, nd, A);
       nd.ao = clamp(lightAt(nd.pos), 0.15, 1.0);
     }
   }
@@ -1854,6 +1870,100 @@ function growPlant(cfg, hooks, clusterCtx) {
     };
   };
   const recWood = recorder('recW', () => ({ v: wood.count, i: wood.idx.length }));
+
+  // ---- TUBES: THE WOOD AS CURVES (PlantOutput.tubes; docs/PLAN.md §5.4.6) ----
+  const tubePointNode = [];   // each tube point's node (the crop's bend moves it, below)
+  const tubes = collectTubes();
+  function collectTubes() {
+    // A point shows at age x once its shown date (blended toward the history date as the
+    // plant ages, PASS 1A) is past x: solved for x. Likewise an axis's death; a child goes
+    // with its parent.
+    const shownAt = (T, s) => { const den = Y - T + s; return Math.max(0, den > 1e-9 ? s * Y / den : T); };
+    const appear = (nd) => { const T = nd.t0 !== undefined ? nd.t0 : nd.t; return shownAt(T, nd.ts !== undefined ? nd.ts : T); };
+    const idx = new Map(), T = [], P = [];
+    // the radius at age x, capped by the axis bearing it (PASS 2): the cap (the parent's
+    // radius where the axis starts, itself capped) kept per axis on a grid of ages
+    const CAP_GRID = 64, capGrid = new Map();
+    const rAt = (br, i, x, w = woodRule(br, (br.nodesAll || br.nodes)[i])) => {
+      const r = woodRAt(w, x), g = capGrid.get(br);
+      if (!g) return r;
+      const u = clamp((x - g.x0) / Math.max(1e-12, g.x1 - g.x0), 0, 1) * CAP_GRID, m = Math.min(CAP_GRID - 1, Math.floor(u));
+      return Math.min(r, mix(g.v[m], g.v[m + 1], u - m));
+    };
+    const makeCap = (br, x0, x1) => {
+      if (br.order === 0 || !br.parentBr) return;
+      const k = OC(SO(br)).junctionCap, v = new Float64Array(CAP_GRID + 1);
+      const w = woodRule(br.parentBr, (br.parentBr.nodesAll || br.parentBr.nodes)[br.parentIdx]);
+      for (let m = 0; m <= CAP_GRID; m++) v[m] = rAt(br.parentBr, br.parentIdx, x0 + (x1 - x0) * m / CAP_GRID, w) * k;
+      capGrid.set(br, { x0, x1, v });
+    };
+    const S = TUBE_KEY_SAMPLES, xs = new Float64Array(S + 1), rs = new Float64Array(S + 1);
+    const barkCol = hexRgb(cfg.barkColor);
+    const tintOf = (br, nd) => {
+      if (br.isAerial) return br.isEpiphyte ? 1 : 1 / 3;
+      const dead = cfg.dieback > 0.02 && br.order >= effMaxOrd - 1 && nd.u > (1 - cfg.dieback * 0.85);
+      return dead ? 0 : (1 + OC(SO(br)).stemChlorophyll * clamp(0.35 + nd.u * 0.65 + br.order * 0.25, 0, 1)) / 3;
+    };
+    const point = (br, nd, keys, tint, ao) => {
+      tubePointNode.push(nd);
+      P.push(nd.pos[0], nd.pos[1], nd.pos[2], nd.normal[0], nd.normal[1], nd.normal[2], ...keys,
+        ao, tint, nd.wind[0], nd.wind[1], nd.wind[2]);
+    };
+    // AO: the shown plant's (PASS 2); an axis shed or not yet shown takes its parent's where
+    // it starts (the light at A says little about a shoot shed decades before)
+    const live = new Set(branches);
+    for (const br of tubeAxes || branches) {
+      // (an axis whose parent isn't a tube, or starts past what the parent has grown, isn't one)
+      if (skipCluster(br) || (br.parentBr && !(idx.has(br.parentBr) && br.parentIdx < T[idx.get(br.parentBr) * TUBE_STRIDE + 1]))) continue;
+      const N = br.nodesAll || br.nodes;
+      if (appear(N[0]) > A + 1e-9) continue;   // not yet grown
+      const D = br.death0 !== undefined ? br.death0 : br.death;
+      let death = isFinite(D) ? shownAt(D, br.tsMap ? br.tsMap(D) : D) : Infinity;
+      if (br.parentBr) death = Math.min(death, T[idx.get(br.parentBr) * TUBE_STRIDE + 4]);
+      const first = P.length / TUBE_POINT_STRIDE;
+      const aoIn = live.has(br) ? null : br.parentBr ? P[(T[idx.get(br.parentBr) * TUBE_STRIDE] + br.parentIdx) * TUBE_POINT_STRIDE + 14] : 1;
+      // (a shed axis's radius matters only while it stands)
+      const xEnd = Math.max(appear(N[0]), Math.min(A, death));
+      makeCap(br, appear(N[0]), xEnd);
+      let nLive = 0;   // (the shown axis's own nodes, before its cut tip)
+      if (aoIn === null) while (nLive < br.nodes.length && br.nodes[nLive] === N[nLive]) nLive++;
+      let a = 0;
+      for (let i = 0; i < N.length; i++) {
+        const nd = N[i];
+        a = Math.max(a, appear(nd));   // (in order along the axis)
+        const keys = new Array(8);
+        const w = woodRule(br, nd);
+        if (a > xEnd) {   // the next node to form (or one never formed before the axis died)
+          const r = rAt(br, i, xEnd, w);
+          for (let k = 0; k < 4; k++) { keys[k] = a; keys[4 + k] = r; }
+        } else {
+          for (let q = 0; q <= S; q++) { const u = q / S; xs[q] = a + (xEnd - a) * u * u; rs[q] = rAt(br, i, xs[q], w); }
+          fitKeys(xs, rs, keys);
+        }
+        point(br, nd, keys, tintOf(br, nd), aoIn !== null ? aoIn : N[Math.min(i, Math.max(0, nLive - 1))].ao);
+        if (a > xEnd) break;
+      }
+      idx.set(br, T.length / TUBE_STRIDE);
+      T.push(first, P.length / TUBE_POINT_STRIDE - first, br.parentBr ? idx.get(br.parentBr) : -1, br.parentBr ? br.parentIdx : 0,
+        death, br.order, TUBE_CAP_NONE, TUBE_CAP_ROUND);
+    }
+    // aerial roots: a node forms as the root reaches it; the root thickens linearly from
+    // its start to maturity (PASS 1B), so two keys are exact
+    for (const ar of aerialRoots) {
+      const parT = ar.par ? idx.get(ar.par.br) : -1;
+      if (ar.par && (parT === undefined || ar.par.i >= T[parT * TUBE_STRIDE + 1])) continue;
+      const first = P.length / TUBE_POINT_STRIDE;
+      const thick = (x) => mix(0.4, 1, clamp((x - ar.tb) / Math.max(1e-6, Y - ar.tb), 0, 1));
+      for (const nd of ar.nodes) {
+        const a = Math.min(A, nd.tApp), base = nd.radius / ar.thickA;
+        point(ar, nd, [a, A, A, A, base * thick(a), nd.radius, nd.radius, nd.radius], tintOf(ar, nd), nd.ao);
+      }
+      T.push(first, ar.nodes.length, ar.par ? parT : -1, ar.par ? ar.par.i : 0,
+        ar.par ? T[parT * TUBE_STRIDE + 4] : Infinity, ar.order, TUBE_CAP_NONE, TUBE_CAP_ROUND);
+    }
+    return { tubes: new Float32Array(T), points: new Float32Array(P), years: Y, age: A,
+      tintColors: [hexRgb(cfg.deadBarkColor), barkCol, hexRgb(cfg.stemGreenColor), hexRgb(cfg.velamenColor)] };
+  }
 
   pass('wood mesh', 0.66);
   // ---- PASS 3: STEM TUBE SWEEP WITH FLUTED NORMALS, BUTTRESSES, NODAL RINGS & DOME CAPS ----
@@ -4505,6 +4615,21 @@ function growPlant(cfg, hooks, clusterCtx) {
       }
       b.lo = lo;
     }
+    // the tubes: a point moves as its node (the set past crops left now; lo under the full crop)
+    {
+      const P = tubes.points, lo = new Float32Array(tubePointNode.length * 3);
+      let any = false;
+      const apply = (X, p) => [X.R[0] * p[0] + X.R[1] * p[1] + X.R[2] * p[2] + X.t[0], X.R[3] * p[0] + X.R[4] * p[1] + X.R[5] * p[2] + X.t[1], X.R[6] * p[0] + X.R[7] * p[1] + X.R[8] * p[2] + X.t[2]];
+      for (let j = 0; j < tubePointNode.length; j++) {
+        const nd = tubePointNode[j];
+        if (!nd || !nd.lb || !nd.ls) continue;
+        const o = j * TUBE_POINT_STRIDE, p = [P[o], P[o + 1], P[o + 2]], n = [P[o + 3], P[o + 4], P[o + 5]];
+        const sp = held(p, apply(nd.ls, p)), fp = held(p, apply(nd.lb, p));
+        const R = nd.ls.R, rn = V3.norm([R[0] * n[0] + R[1] * n[1] + R[2] * n[2], R[3] * n[0] + R[4] * n[1] + R[5] * n[2], R[6] * n[0] + R[7] * n[1] + R[8] * n[2]]);
+        for (let a = 0; a < 3; a++) { P[o + a] = sp[a]; P[o + 3 + a] = rn[a]; lo[j * 3 + a] = fp[a] - sp[a]; if (lo[j * 3 + a] !== 0) any = true; }
+      }
+      if (any) tubes.lo = lo;
+    }
     const instSets = [...leafSets, ...Object.values(organSets), ...(placed ? placed.clusterSets : [])];
     for (const st of instSets) {
       st.lo = new Array(st.n * 3).fill(0);
@@ -4587,7 +4712,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     }
   }
   return {
-    wood, leaves, repro, collider, lightDir, leafSets: sets, clusterSets, reproSets,
+    wood, tubes, leaves, repro, collider, lightDir, leafSets: sets, clusterSets, reproSets,
     season: cfg.season, // (leaves' colour: spring to summer by 1/2.2 at the default autumn date, scaled with it)
     seasonKeys: [0, cfg.leafAutumnTime * (1 / 2.2) / 0.42, cfg.leafAutumnTime, cfg.leafAutumnTime + 0.36],
     ...(placed ? { clusterDiag: placed.diag } : {}),
@@ -4597,7 +4722,8 @@ function growPlant(cfg, hooks, clusterCtx) {
     ...(cropLoad ? { cropLoad, cropMassKg: loads.reduce((a, L) => a + L.m, 0), cropMaxTurn: loadBend.maxTurn } : {}),
     stats: {
       tris: (wood.idx.length + leaves.idx.length + repro.idx.length) / 3 + instTris,
-      branches: branches.length, leaves: leafCount, ms: performance.now() - t0
+      branches: branches.length, leaves: leafCount, ms: performance.now() - t0,
+      woodAxes: allStems.filter(br => !skipCluster(br)).length   // (the axes in the wood mesh: tools/tubecheck.js)
     }
   };
 }
@@ -4619,6 +4745,38 @@ function plantMaterials(cfg) {
 // radians over its length, a circular arc: a point at z rotates by th * z about the
 // arc's centre, and so does its normal.
 const LEAF_INST_STRIDE = 22;
+// Tubes (generatePlant's `tubes`): per tube [first point, point count, parent tube (-1:
+// none), the parent's point it starts at, death (years; Infinity: never), order, start
+// cap, end cap]; per point [x, y, z, frame normal xyz, four (time, radius) keys as four
+// times (years) then four radii (m), AO, tint, sway, flutter, phase]. The first key's
+// time is when the point forms; the radius is linear between keys and held past them.
+const TUBE_STRIDE = 8, TUBE_POINT_STRIDE = 19;
+const TUBE_CAP_NONE = 0, TUBE_CAP_FLAT = 1, TUBE_CAP_ROUND = 2;
+const TUBE_KEY_SAMPLES = 16;   // radius samples a point's keys are fitted to (denser early)
+// Four keys through samples (xs ascending, rs): the ends, then the sample fitting worst
+// (relative to its radius: a thin young stem drawn twice too thick shows) added until
+// four. Linear keys chosen so did best of three fits tried (2026-12-02: chosen by
+// absolute miss, or log-linear: tools/tubecheck.js). out: four times then four radii
+function fitKeys(xs, rs, out) {
+  // (the radius holds after the last key: where it has stopped growing, the keys can end)
+  let n = xs.length;
+  while (n > 2 && Math.abs(rs[n - 2] - rs[n - 1]) <= 1e-4 * rs[n - 1]) n--;
+  const keep = [0, n - 1];
+  const at = (x) => {
+    let q = 0;
+    while (q + 2 < keep.length && xs[keep[q + 1]] <= x) q++;
+    const a = keep[q], b = keep[q + 1], d = xs[b] - xs[a];
+    return d > 1e-12 ? rs[a] + (rs[b] - rs[a]) * (x - xs[a]) / d : rs[b];
+  };
+  while (keep.length < 4) {
+    let we = 0, wj = -1;
+    for (let j = 1; j < n - 1; j++) { const e = Math.abs(at(xs[j]) - rs[j]) / Math.max(rs[j], 1e-6); if (e > we) { we = e; wj = j; } }
+    if (wj < 0 || we < 1e-4) break;
+    keep.push(wj); keep.sort((a, b) => a - b);
+  }
+  while (keep.length < 4) keep.push(n - 1);
+  for (let k = 0; k < 4; k++) { out[k] = xs[keep[k]]; out[4 + k] = rs[keep[k]]; }
+}
 // The set past crops leave in their wood (of its bend under a full crop): at most this
 // share, approached over this many crops
 const CROP_SET_MAX = 0.5, CROP_SET_YEARS = 3;
@@ -4653,6 +4811,11 @@ function applyCropBend(res, s) {
     if (!b.lo) continue;
     for (let i = 0; i < b.lo.length; i++) { b.pos[i] += b.lo[i] * w; if (b.org) b.org[i] += b.lo[i] * w; }
     b.lo = null;
+  }
+  if (res.tubes && res.tubes.lo) {
+    const P = res.tubes.points, lo = res.tubes.lo;
+    for (let j = 0; j < lo.length / 3; j++) for (let a = 0; a < 3; a++) P[j * TUBE_POINT_STRIDE + a] += lo[j * 3 + a] * w;
+    res.tubes.lo = null;
   }
   for (const st of [...res.leafSets, ...(res.clusterSets || []), ...(res.reproSets || [])]) {
     if (!st.lo) continue;
@@ -5005,10 +5168,11 @@ function concatMesh(a, b) {
 // names aren't all properties of the global object (const isn't)
 // The generator's output version: bump it by hand whenever the same parameters give a
 // different plant (it enters every plant key, as kBuildVersion does the C++ engine's)
-const BUILD_VERSION = 5;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
+const BUILD_VERSION = 6;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
 // 3: flowering time, leaf-out, last year's parts on last year's growth, resting stalks
 // 4: past crops' set in fruiting wood (the bend under fruit weight)
 // 5: instance sets quantised (API 9: the same parameters, different output bytes)
+// 6: the wood as tubes too (API 10)
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
 globalThis.VerdantCore = { generatePlant, applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };

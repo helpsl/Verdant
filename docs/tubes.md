@@ -1,0 +1,143 @@
+# Drawing Verdant's tubes
+
+Verdant exports a plant's wood as **tubes** (`PlantOutput.tubes`, a `TubeSet`; the byte
+tables are in `api/verdant.d.ts`), not as a mesh. Each tube is one axis of the plant: a
+curve through points, a radius at each point that grows over time, a parent it starts on.
+Engines draw them. This page explains how, for any graphics API. Two references come with
+it, and both make the same geometry:
+
+- `docs/tubes-to-mesh.js`: a CPU conversion to a triangle mesh at a growth time. Use it
+  when there is no GPU tube pass, or to keep or bake a mesh. It is not part of the API.
+- `index.html`, `VS_TUBE` and `uploadTubes`: the prototype's WebGL2 renderer, with
+  instancing and no compute.
+
+`tools/tubemesh.js` checks the CPU mesh against the generator's own wood mesh, and
+`tools/tubecheck.js` checks growth playback and the packing.
+
+## What is in a TubeSet
+
+- **Tubes**, 16 bytes each: first point, point count, parent tube, the parent's point it
+  starts at, death time, branch order, cap kinds. A parent always comes before its
+  children.
+- **Points**, 24 bytes each, consecutive per tube from the base: position (unorm16 × 3 over
+  the set's box), a frame normal (octahedral snorm8 × 2), when the point formed, four
+  (time, radius) keys, AO, tint, and wind sway, flutter and phase.
+- **Per-set values**: the decode ranges (`positionMin`, `positionRange`, `timeMax`,
+  `radiusMax`, `swayMax`, `phaseRange`), `age` (the latest time the set shows), the tint's
+  colour stops, and an optional `loadOffset` stream (the crop's weight bends the wood).
+
+Times are in years since the plant began. A viewer picks a **growth time** `t` from 0 to
+`age`. At `t = age` it draws the plant as generated; at a smaller `t` it plays growth back.
+Points never move as a plant ages, so playback needs no other data.
+
+## The rules every renderer follows
+
+At growth time `t`:
+
+1. **A tube stands** while `formed(first point) <= t < death`. Otherwise draw nothing for it.
+2. **Its points formed by `t`** are the first `k + 1` (formed times rise along a tube).
+3. **The growing tip.** If point `k + 1` exists but hasn't formed, the tube ends partway
+   toward it:
+   - centre `mix(p[k], p[k+1], g)`, where `g = (t - formed[k]) / (formed[k+1] - formed[k])`;
+   - radius and frame are point `k + 1`'s.
+4. **Radius at `t`.** Use the point's four keys: linear between keys, held before the first
+   and after the last. `end = min(age, death)` turns the key bytes back into times.
+5. **Rings.** At each point:
+   - tangent: `normalize(p[min(j+1, last)] - p[max(j-1, first)])`;
+   - frame normal `n`: made square to the tangent;
+   - `b = cross(tangent, n)`;
+   - vertex `i` of `S` sides: `c + r (n cos θ + b sin θ)`, where `θ = 2π i / S`. The normal is
+     the radial direction.
+
+   `u = i / S` around the tube; `v` is the arc length.
+6. **Caps** (bits in the tube record): round is three rings over 0.65 radii, leaning along
+   the tangent, as the generator's own mesh does; flat is a fan.
+7. **Joints.** A child's first point lies on its parent's axis, inside the parent. The
+   parent's surface hides the overlap; nothing is stitched.
+8. **The crop.** Add `loadOffset × cropWeight(season)` to every point (`PlantOutput.cropLoad`;
+   the same weight as the instances and meshes).
+9. **Wind.** Use the same function as for the leaf and fruit instances, with the point's
+   sway, flutter and phase, so leaves stay on their twigs. Verdant's sway is the static
+   deflection at the point under a reference wind, already integrated from the plant's
+   base, so a child's base sways as its parent does there. A renderer that bends the
+   skeleton itself instead (a GPU pass walking up the hierarchy) adds the parent's move at
+   the child's `parentPoint` to the child's own: children follow their parents.
+
+Decoding, in shading-language pseudo-code (little-endian words: `a` is bytes 0..15, `b` is
+16..23):
+
+```
+pos      = posMin + vec3(a.x & 0xffff, a.x >> 16, a.y & 0xffff) / 65535 * posRange
+octUV    = snorm8((a.y >> 16) & 0xff), snorm8(a.y >> 24)
+formed   = (a.z & 0xffff) / 65535 * timeMax
+keyTime1..3 = formed + ((a.z >> 16) & 0xff, a.z >> 24, a.w & 0xff) / 255 * max(0, end - formed)
+radius3  = ((a.w >> 8) & 0xffff) / 65535 * radiusMax
+radius0..2 = radius3 * ((a.w >> 24), b.x & 0xff, (b.x >> 8) & 0xff)^2 / 255^2
+ao, tint = (b.x >> 16) & 0xff, b.x >> 24          (/ 255)
+sway, flutter, phase = b.y & 0xff, (b.y >> 8) & 0xff, (b.y >> 16) & 0xff   (/ 255, then ranges)
+
+tube: first = T.x; count = T.y & 0xffff; parent = (T.y >> 16) | (T.z & 0xffff) << 16;
+      parentPoint = T.z >> 16; death = (T.w & 0xffff) == 0xffff ? never : (T.w & 0xffff) / 65534 * age;
+      order = (T.w >> 16) & 0xff; capStart = (T.w >> 24) & 3; capEnd = (T.w >> 26) & 3
+```
+
+Put the records on the GPU as they come: storage buffers, or integer textures where there
+are none (the prototype uses RGBA32UI textures, 2048 texels a row). Decoding is a few
+shifts. Don't expand to floats.
+
+## Path 1: instancing, no compute
+
+This fits WebGL2, GLES 3, D3D11-class hardware, or anything without indirect draws. It is
+what the prototype does.
+
+- **One instance per segment** (two consecutive points of a tube). The instance attribute
+  is `(first point, tube)`. The vertex stream is empty: the vertex id is a ring (0 or 1)
+  and a side. A static index buffer per side count joins ring 0 to ring 1.
+- **One instance per tube tip** for its dome: the same idea with rings 0..3. The vertex
+  shader finds the tip by binary search over the tube's formed times.
+- **Hidden geometry is collapsed.** A segment not yet formed, or a tube not standing,
+  moves every vertex outside the clip volume, so the GPU drops its triangles. A plant
+  playing growth back needs no new buffers, only the time uniform.
+- **Detail.** Sort tubes into a few side counts (for example 3, 4, 6, 8, 12, 16) by the
+  projected radius of their thickest point, on the CPU each frame or when the camera moves
+  enough. Draw each class with its own instance list. Under about a pixel, draw a tube as
+  lines (one per segment) or camera-facing ribbons.
+- **Cost.** Wood is a few hundred thousand segments at most (oak about 200,000 points with
+  its shed branches, which a frame mostly skips). Per vertex, the shader reads four
+  points.
+
+## Path 2: GPU-driven
+
+This fits Vulkan, D3D12, Metal, WebGPU, or an engine's own GPU-driven pipeline. The same
+records feed a culling and expansion pass instead of the CPU:
+
+1. **Cull per tube** (or per run of segments) against the frustum and occlusion. Use a
+   bound from its points and `radiusMax`, or a precomputed per-tube sphere. Drop tubes
+   not standing at `t`.
+2. **Pick detail per segment** from its projected radius: a side count, a ribbon, or a
+   line.
+3. **Write compacted instance lists and indirect draw arguments**, one per detail class.
+   Or, with mesh shaders, have one workgroup expand a run of segments into a meshlet
+   (for example 16 segments × 8 sides).
+4. **Draw.** The vertex or mesh stage runs the rules above unchanged.
+
+Bounds for culling can come from the points alone: a segment lies within its two points
+plus their radius at `t`. The wind and crop moves are small and bounded by `swayMax` and
+`loadOffsetMax`, so pad the bounds by them.
+
+## Shading
+
+- **Colour.** `tint` runs along the set's `tintColors` stops, evenly spaced: dead bark,
+  bark, green stem, velamen. Multiply by AO.
+- **Material.** `PlantOutput.materials.wood` (roughness; a closed solid).
+- **Bark textures.** Use `u` around (from the frame normal, so the bark doesn't twist
+  along the tube) and `v` the arc length in metres. Divide `v` by the circumference for
+  square texels.
+
+## Not yet in tubes
+
+The generator's wood mesh still has a few shapes that tubes lack: nodal bulges and
+constrictions, branch collars, buttresses, ribbed and flat (cladode) stems, and the blend
+of normals where a branch meets its parent. They are planned as generic tube values
+(lobes, flattening, a radius profile at joints; docs/PLAN.md §5.4.6). The wood mesh leaves
+the API when they land.

@@ -27,8 +27,11 @@
  * 9: instance sets quantised (24 bytes an instance: position, one scale, a quaternion,
  * AO, colour, wind, order; per-set ranges and normalUp), timelines unorm8 over per-set
  * ranges, bend only on flowers and fruit that droop, load offsets snorm16 and only where
- * something moves. */
-export type ApiVersion = 9;
+ * something moves.
+ * 10: the wood as tubes (PlantOutput.tubes, TubeSet): every axis ever grown, shed ones
+ * too, as points with when each forms and four (time, radius) keys, to draw wood and play
+ * growth back without a mesh. */
+export type ApiVersion = 10;
 
 // ---------------------------------------------------------------------------
 // Parameters
@@ -222,6 +225,78 @@ export interface InstanceSet {
   loadOffsetMax?: number;
 }
 
+/**
+ * The wood as tubes (docs/PLAN.md §5.4.6): every axis the plant grew up to its age, the
+ * shed ones too, each a curve through points with a radius that grows over time. A
+ * viewer draws the plant at any time t from 0 to `age` (years since it began): a tube
+ * stands from its first point forming until its death; its points formed by t are drawn,
+ * and the tip runs from the last formed point toward the next by
+ * (t - formed[k]) / (formed[k + 1] - formed[k]). Points never move as a plant ages. A tube
+ * starts at a point of its parent (children follow their parents: a viewer that bends the
+ * wood moves a child by its parent's move there). Engines tessellate tubes themselves
+ * (on the GPU, or once to a mesh on the CPU); Verdant ships a reference for both beside
+ * the API (docs/tubes.md).
+ *
+ * Tube records, 16 bytes each, little-endian:
+ *
+ * | bytes | type | meaning |
+ * |---|---|---|
+ * | 0..3   | uint32 | first point (index into points) |
+ * | 4..5   | uint16 | point count (at least 1) |
+ * | 6..9   | uint32 | parent tube (0xffffffff: none; a parent comes before its children) |
+ * | 10..11 | uint16 | the parent's point this tube starts at |
+ * | 12..13 | unorm16 | death: value / 65534 × age (rounded down); 65535: stands at `age` |
+ * | 14     | uint8 | branch order (0 trunk) |
+ * | 15     | uint8 | caps: bits 0..1 the start's, bits 2..3 the end's: 0 none, 1 flat, 2 round |
+ *
+ * Point records, 24 bytes each (a tube's points are consecutive, base first):
+ *
+ * | bytes | type | meaning |
+ * |---|---|---|
+ * | 0..5   | unorm16 × 3 | position: positionMin + value × positionRange (plant frame, m) |
+ * | 6..7   | snorm8 × 2 | frame normal, octahedral: a unit vector across the tube where u = 0 (orthogonalise against the curve's tangent) |
+ * | 8..9   | unorm16 | formed: value / 65535 × timeMax (years); the first key's time |
+ * | 10..12 | unorm8 × 3 | keys 1..3's times: formed + value / 255 × (end - formed), end = min(age, the tube's death) |
+ * | 13..14 | unorm16 | key 3's radius: value / 65535 × radiusMax (m) |
+ * | 15..17 | unorm8 × 3 | keys 0..2's radii: key 3's × (value / 255)² |
+ * | 18     | unorm8 | ambient occlusion |
+ * | 19     | unorm8 | tint: 0..1 along tintColors (stops evenly spaced) |
+ * | 20     | unorm8 | wind sway: value × swayMax |
+ * | 21     | unorm8 | wind flutter |
+ * | 22     | unorm8 | wind phase: phaseRange[0] + value × (phaseRange[1] - phaseRange[0]) (radians) |
+ * | 23     | — | 0 (reserved) |
+ *
+ * The radius at time t is linear between keys and held before the first and after the
+ * last; it never shrinks. The last point of an axis still growing at `age` forms after
+ * it (formed > age): the tip grows toward it.
+ */
+export interface TubeSet {
+  tubeCount: number;
+  pointCount: number;
+  /** tubeCount × 16 bytes. */
+  tubes: Uint8Array;
+  /** pointCount × 24 bytes. */
+  points: Uint8Array;
+  positionMin: [number, number, number];
+  positionRange: [number, number, number];
+  /** The plant's age (years since it began): the latest time it shows. */
+  age: number;
+  /** Years to maturity (growth.yearsToMaturity). */
+  years: number;
+  /** Time decode (years): at least age. */
+  timeMax: number;
+  radiusMax: number;
+  swayMax: number;
+  phaseRange: [number, number];
+  /** Linear RGB stops a point's tint runs along: dead bark, bark, green stem, velamen. */
+  tintColors: [number, number, number][];
+  /** pointCount × 3 snorm16 × loadOffsetMax: each point's move under the full crop (as
+   * MeshStream.loadOffset, metres), added times the crop's weight at the season. Present
+   * when some point moves. */
+  loadOffset?: Int16Array;
+  loadOffsetMax?: number;
+}
+
 /** A mesh part's surface (params.material): what a renderer, or an engine baking
  * impostors, needs besides the shapes and their colours. */
 export interface Material {
@@ -270,6 +345,8 @@ export interface PlantOutput {
     /** Stakes, trellis wires, walls the plant grew on (scene props, not the plant). */
     support: MeshStream;
   };
+  /** The wood as tubes (the wood mesh's axes; twig clusters' wood is in their templates). */
+  tubes: TubeSet;
   /** Instanced leaves, needles, twig clusters, flowers and fruit, one set per template
    * (and per variant: leaf.variantCount, flower.variantCount, fruit.variantCount). They
    * are never baked into the meshes: the kept form keeps them as instances too. */

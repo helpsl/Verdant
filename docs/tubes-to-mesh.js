@@ -1,0 +1,156 @@
+// tubes-to-mesh.js: a Verdant TubeSet (api/verdant.d.ts, API 10) as a triangle mesh, on the
+// CPU, at a growth time. A reference for engines: one that has no GPU tube pass, or wants a
+// mesh to keep or bake, ports this. It is not part of Verdant's API (the API exports tubes
+// only) and has no dependencies. Its geometry is the reference shader's (index.html,
+// VS_TUBE), so a mesh made here and tubes drawn there match; docs/tubes.md explains both.
+//
+//   const mesh = tubesToMesh(plant.tubes, { time: plant.tubes.age, crop: 0 });
+//   // mesh.positions, normals, uvs, colors, ao, wind, order (per vertex), indices
+//
+// Options:
+//   time   growth time in years (0 .. set.age; default set.age): what had formed by then
+//   crop   the crop's weight now, 0 .. 1 (PlantOutput.cropLoad at the season; default 0):
+//          adds each point's loadOffset times it
+//   sides  (radius m, order) => sides around a ring (default: 12 on the trunk, 8 on its
+//          branches, 6 beyond, as the reference renderer; an engine would pick by size)
+//   caps   true (default): round ends where a tube's record asks for them
+'use strict';
+
+(function (root) {
+  const TAU = Math.PI * 2;
+
+  // ---- decoding the records (the tables in api/verdant.d.ts, TubeSet) ----
+  function reader(set) {
+    const tv = new DataView(set.tubes.buffer, set.tubes.byteOffset, set.tubes.byteLength);
+    const pv = new DataView(set.points.buffer, set.points.byteOffset, set.points.byteLength);
+    const pb = set.points, s8 = (b) => Math.max(-1, b / 127);
+    return {
+      tube(i) {
+        const b = i * 16, d = tv.getUint16(b + 12, true), par = tv.getUint32(b + 6, true), caps = set.tubes[b + 15];
+        return {
+          first: tv.getUint32(b, true), count: tv.getUint16(b + 4, true),
+          parent: par === 0xffffffff ? -1 : par, parentPoint: tv.getUint16(b + 10, true),
+          death: d === 65535 ? Infinity : d / 65534 * set.age, order: set.tubes[b + 14],
+          capStart: caps & 3, capEnd: (caps >> 2) & 3
+        };
+      },
+      pos(j, crop) {
+        const c = j * 24, p = [0, 1, 2].map((k) => set.positionMin[k] + pv.getUint16(c + k * 2, true) / 65535 * set.positionRange[k]);
+        if (crop && set.loadOffset && set.loadOffsetMax) for (let k = 0; k < 3; k++) p[k] += Math.max(-1, set.loadOffset[j * 3 + k] / 32767) * set.loadOffsetMax * crop;
+        return p;
+      },
+      formed(j) { return pv.getUint16(j * 24 + 8, true) / 65535 * set.timeMax; },
+      frameNormal(j) {   // octahedral
+        const u = s8(pv.getInt8(j * 24 + 6)), v = s8(pv.getInt8(j * 24 + 7)), z = 1 - Math.abs(u) - Math.abs(v);
+        const n = z < 0 ? [(1 - Math.abs(v)) * Math.sign(u || 1), (1 - Math.abs(u)) * Math.sign(v || 1), z] : [u, v, z];
+        return norm(n);
+      },
+      // the radius at t from the point's four keys: linear between them, held outside
+      radius(j, end, t) {
+        const c = j * 24, f = pv.getUint16(c + 8, true) / 65535 * set.timeMax, span = Math.max(0, end - f);
+        const T = [f, f + pb[c + 10] / 255 * span, f + pb[c + 11] / 255 * span, f + pb[c + 12] / 255 * span];
+        const r3 = pv.getUint16(c + 13, true) / 65535 * set.radiusMax;
+        const R = [r3 * (pb[c + 15] / 255) ** 2, r3 * (pb[c + 16] / 255) ** 2, r3 * (pb[c + 17] / 255) ** 2, r3];
+        if (t <= T[0]) return R[0];
+        for (let k = 0; k < 3; k++) if (t <= T[k + 1]) return T[k + 1] > T[k] ? R[k] + (R[k + 1] - R[k]) * (t - T[k]) / (T[k + 1] - T[k]) : R[k + 1];
+        return R[3];
+      },
+      misc(j) {
+        const c = j * 24;
+        return {
+          ao: pb[c + 18] / 255, tint: pb[c + 19] / 255, sway: pb[c + 20] / 255 * set.swayMax, flutter: pb[c + 21] / 255,
+          phase: set.phaseRange[0] + pb[c + 22] / 255 * (set.phaseRange[1] - set.phaseRange[0])
+        };
+      }
+    };
+  }
+
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const lerp = (a, b, u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
+  function norm(a) { const l = Math.hypot(a[0], a[1], a[2]); return l > 0 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 1, 0]; }
+  // a tint (0..1) along the set's colour stops, evenly spaced
+  function tintColour(stops, x) {
+    const s = Math.min(1, Math.max(0, x)) * (stops.length - 1), k = Math.min(Math.floor(s), stops.length - 2), u = s - k;
+    return lerp(stops[k], stops[k + 1], u);
+  }
+
+  function tubesToMesh(set, opts = {}) {
+    const t = opts.time == null ? set.age : opts.time, crop = opts.crop || 0, caps = opts.caps !== false;
+    const sidesOf = opts.sides || ((r, order) => (order === 0 ? 12 : order === 1 ? 8 : 6));
+    const R = reader(set);
+    const P = [], N = [], UV = [], C = [], AO = [], WD = [], OR = [], I = [];
+
+    for (let i = 0; i < set.tubeCount; i++) {
+      const tb = R.tube(i), first = tb.first, last = tb.first + tb.count - 1, end = Math.min(set.age, tb.death);
+      if (tb.death <= t || R.formed(first) > t) continue;   // not yet grown, or shed
+      // the points formed by t, and the growing tip toward the next
+      let k = first;
+      while (k < last && R.formed(k + 1) <= t) k++;
+      const ring = [];   // { c, tan, n, r, j (its point) }
+      const tangentAt = (j) => norm(sub(R.pos(Math.min(j + 1, last), crop), R.pos(j > first ? j - 1 : j, crop)));
+      for (let j = first; j <= k; j++) ring.push({ c: R.pos(j, crop), tan: tangentAt(j), j });
+      if (k < last) {
+        const f0 = R.formed(k), f1 = R.formed(k + 1), grow = f1 > f0 ? Math.min(1, Math.max(0, (t - f0) / (f1 - f0))) : 1;
+        if (grow > 0) {
+          const a = R.pos(k, crop), b = R.pos(k + 1, crop);
+          ring.push({ c: lerp(a, b, grow), tan: norm(sub(b, a)), j: k + 1 });
+        }
+      }
+      const order = tb.order, S = Math.max(3, sidesOf(R.radius(first, end, t), order));
+      // each ring's frame: the point's frame normal made square to the tangent
+      let arc = 0;
+      for (let q = 0; q < ring.length; q++) {
+        const g = ring[q];
+        if (q > 0) arc += Math.hypot(...sub(g.c, ring[q - 1].c));
+        let n = R.frameNormal(g.j);
+        n = sub(n, g.tan.map((v) => v * dot(n, g.tan)));
+        n = dot(n, n) > 1e-8 ? norm(n) : norm(cross(g.tan, Math.abs(g.tan[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
+        g.n = n; g.b = cross(g.tan, n); g.r = R.radius(g.j, end, t); g.v = arc; g.m = R.misc(g.j);
+      }
+      // a ring of S + 1 vertices (the seam doubled for uvs); dome rings lean along the tangent
+      const emit = (g, phi = 0, along = 0) => {
+        const base = P.length / 3, col = tintColour(set.tintColors, g.m.tint);
+        for (let s = 0; s <= S; s++) {
+          const th = s / S * TAU, ct = Math.cos(th), st = Math.sin(th);
+          const rad = [g.n[0] * ct + g.b[0] * st, g.n[1] * ct + g.b[1] * st, g.n[2] * ct + g.b[2] * st];
+          const rr = phi ? Math.max(1e-4, g.r * Math.cos(phi)) : g.r;
+          P.push(g.c[0] + rad[0] * rr + g.tan[0] * along, g.c[1] + rad[1] * rr + g.tan[1] * along, g.c[2] + rad[2] * rr + g.tan[2] * along);
+          const nn = phi ? norm(rad.map((v, a) => v * Math.cos(phi) + g.tan[a] * Math.sin(phi))) : rad;
+          N.push(nn[0], nn[1], nn[2]);
+          UV.push(s / S, g.v + along);
+          C.push(col[0], col[1], col[2]); AO.push(g.m.ao); WD.push(g.m.sway, g.m.flutter, g.m.phase); OR.push(order);
+        }
+        return base;
+      };
+      const band = (a, b) => { for (let s = 0; s < S; s++) I.push(a + s, a + s + 1, b + s + 1, a + s, b + s + 1, b + s); };
+      let prev = -1;
+      for (const g of ring) { const cur = emit(g); if (prev >= 0) band(prev, cur); prev = cur; }
+      const tip = ring[ring.length - 1];
+      if (caps && tb.capEnd === 2) {   // a round end: three rings over 0.65 radii, as the mesh's
+        for (let c = 1; c <= 3; c++) { const phi = c / 3 * Math.PI / 2, cur = emit(tip, phi, Math.sin(phi) * tip.r * 0.65); band(prev, cur); prev = cur; }
+      } else if (caps && tb.capEnd === 1) {   // flat: a fan to the centre
+        const centre = P.length / 3;
+        P.push(...tip.c); N.push(...tip.tan); UV.push(0.5, tip.v); C.push(...tintColour(set.tintColors, tip.m.tint)); AO.push(tip.m.ao); WD.push(tip.m.sway, tip.m.flutter, tip.m.phase); OR.push(order);
+        const rimBase = emit({ ...tip });
+        for (let s = 0; s < S; s++) I.push(rimBase + s, rimBase + s + 1, centre);
+        for (let s = 0; s <= S; s++) N.splice((rimBase + s) * 3, 3, ...tip.tan);
+      }
+      if (caps && tb.capStart === 1) {
+        const g = ring[0], centre = P.length / 3, back = g.tan.map((v) => -v);
+        P.push(...g.c); N.push(...back); UV.push(0.5, 0); C.push(...tintColour(set.tintColors, g.m.tint)); AO.push(g.m.ao); WD.push(g.m.sway, g.m.flutter, g.m.phase); OR.push(order);
+        const rimBase = emit({ ...g });
+        for (let s = 0; s < S; s++) I.push(rimBase + s + 1, rimBase + s, centre);
+        for (let s = 0; s <= S; s++) N.splice((rimBase + s) * 3, 3, ...back);
+      }
+    }
+    return {
+      vertexCount: P.length / 3, positions: new Float32Array(P), normals: new Float32Array(N), uvs: new Float32Array(UV),
+      colors: new Float32Array(C), ao: new Float32Array(AO), wind: new Float32Array(WD), order: new Float32Array(OR), indices: new Uint32Array(I)
+    };
+  }
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = { tubesToMesh };
+  else root.tubesToMesh = tubesToMesh;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -53,8 +53,28 @@ export interface CoreReproSet {
   collider?: { type: 'capsule'; radius: number; height: number; massKg: number };
 }
 
+/** The wood as tubes (docs/PLAN.md §5.4.6), unquantised: every axis ever grown up to the
+ * plant's age, shed ones too. Per tube (8): first point, point count, parent tube (-1:
+ * none), the parent's point it starts at, death (years; Infinity: never), order, start
+ * cap, end cap (0 none, 1 flat, 2 round). Per point (19): x y z, frame normal xyz, four
+ * key times (years; the first: when the point forms), four radii (m), AO, tint (along
+ * tintColors), sway, flutter, phase. The last point of a growing axis may form after
+ * `age`: the tip grows toward it. */
+export interface CoreTubes {
+  tubes: Float32Array;
+  points: Float32Array;
+  /** Years to maturity, and the plant's age (years). */
+  years: number;
+  age: number;
+  /** Linear RGB stops a point's tint runs along: dead bark, bark, green stem, velamen. */
+  tintColors: number[][];
+  /** Points × 3: each point's move under the full crop (absent: nothing moves). */
+  lo?: Float32Array | null;
+}
+
 export interface CorePlant {
   wood: CoreMesh; leaves: CoreMesh; repro: CoreMesh; support: CoreMesh;
+  tubes: CoreTubes;
   leafSets: CoreLeafSet[];
   clusterSets?: CoreClusterSet[];
   reproSets?: CoreReproSet[];
@@ -66,7 +86,7 @@ export interface CorePlant {
   cropLoad?: number[];
   cropMassKg?: number;
   cropMaxTurn?: number;
-  stats: { tris: number; branches: number; leaves: number; ms: number };
+  stats: { tris: number; branches: number; leaves: number; ms: number; woodAxes: number };
 }
 
 export interface Core {
@@ -107,4 +127,13 @@ export interface VerdantOutputModule {
     sway: number; flutter: number; phase: number; order: number; normalUp: number;
     timeline: number[] | null; bend: number[]; loadOffset: number[];
   };
+  /** The reference decoders of a TubeSet's tube and point records. */
+  decodeTube(set: import('../api/verdant').TubeSet, i: number): {
+    first: number; count: number; parent: number; parentPoint: number; death: number; order: number; capStart: number; capEnd: number;
+  };
+  decodeTubePoint(set: import('../api/verdant').TubeSet, tube: { death: number }, j: number): {
+    pos: number[]; normal: number[]; times: number[]; radii: number[]; loadOffset: number[]; ao: number; tint: number; sway: number; flutter: number; phase: number;
+  };
+  /** A point's radius at time t from its four keys. */
+  tubeRadius(times: number[], radii: number[], t: number): number;
 }

@@ -63,7 +63,7 @@
   scope.onmessage = (/** @type {MessageEvent<ToWorker>} */ e) => {
     const m = e.data;
     if (m.type === 'describe') {
-      send({ type: 'described', id: m.id, apiVersion: 9, engine: ENGINE,
+      send({ type: 'described', id: m.id, apiVersion: 10, engine: ENGINE,
         defaults: JSON.parse(JSON.stringify(core.DEFAULT_PARAMS)), presets: JSON.parse(JSON.stringify(core.PRESET_PARAMS)) });
     } else if (m.type === 'generate') {
       if (waiting) send({ type: 'cancelled', id: waiting.id });
@@ -77,5 +77,5 @@
       for (const p of m.pools) core.adoptClusterPool(p.key, p.pool);
     }
   };
-  send({ type: 'ready', apiVersion: 9, engine: ENGINE });
+  send({ type: 'ready', apiVersion: 10, engine: ENGINE });
 })();
