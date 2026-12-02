@@ -90,7 +90,13 @@ export interface CoreOrgan {
 }
 /** Organs whose every vertex is linear in x: the mesh at x = 1, each vertex's rate (3). */
 export interface CoreLinearOrganSet { kind: 'linear'; years: number; x: number; mesh: CoreMesh; rate: number[] }
-export type CoreOrganSet = CoreBladeOrganSet | CoreLinearOrganSet;
+/** Fronds: blade organs' inputs plus ageF and draws (frondMesh's, replayed), and the layout (each blade grid at x = 1). */
+export interface CoreFrondOrganSet extends Omit<CoreBladeOrganSet, 'kind' | 'rows' | 'cols' | 'organs' | 'derived'> {
+  kind: 'frond'; layout: number[][];
+  derived: CoreBladeOrganSet['derived'] & { stipeCol: number[] };
+  organs: (Omit<CoreOrgan, 'aspect' | 'camber' | 'ruffle' | 'pet' | 'ord' | 'phase'> & { ageF: number; draws: number[] })[];
+}
+export type CoreOrganSet = CoreBladeOrganSet | CoreLinearOrganSet | CoreFrondOrganSet;
 export interface CoreBladeOrganSet {
   kind: 'blade'; rows: number; cols: number; years: number; x: number;
   blade: Record<string, any>;

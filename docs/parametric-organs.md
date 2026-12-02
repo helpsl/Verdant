@@ -18,9 +18,13 @@ exercise each case.
   petiole, not over water (`bladeIsFlat` in the core). They are kind `blade`; a thick
   (succulent) lamina (`laminaThicknessM` > 0.002) adds its underside shell. Tested on
   lettuce, grass, tulip, cabbage's outer leaves; thick: aloe, echeveria, orchid.
+- **Fronds of a basal rosette** (`leafComplexity` pinnate, pinnae open laminae): kind
+  `frond`. A rachis walk carries the pinnae (bipinnate too), each pinna a blade; the stipe
+  and rachis are tubes. Pinnae shorter than 6 mm at an age are not drawn, so they grow
+  in. The frond's random draws are recorded and replayed. Tested on fern.
 - **Head-forming leaves of a basal rosette** (`rosette.headLeaves01` > 0): kind
   `linear` (each vertex linear in the age fraction). Tested on cabbage.
-- **Later** (not done; the mesh as before): pinnate fronds, tubular laminae (pitchers),
+- **Later** (not done; the mesh as before): tubular laminae (pitchers),
   peltate laminae and laminae over water, apical rosettes (crowns on a trunk), meshed
   leaves on climbing axes, cladodes and succulent stems.
 - **Not made parametric:** the wood (tubes, API 10), instanced leaves (life, API 11),
@@ -48,6 +52,13 @@ with age. A parametric organ keeps the rows of its curliest age (`X.coilRows`), 
 age has the same grid. Where a build at a late age used fewer rows (tulip: 6 rows past
 mid-age), the organ has more (tulip 10). It is the same curve, sampled more finely.
 
+**Draws must not depend on age.** A frond skipped a pinna under 6 mm without taking its
+random draws (its tint, its blades' ruffle phases), so at a younger age every later
+pinna, and every later frond, drew different numbers. `frondMesh` now takes a skipped
+pinna's draws all the same. It changes nothing where no pinna is skipped. Fern's
+young fronds have pinnae under 6 mm even at full age, so fern's random details (frond
+angles, tints) differ from before. Its form is the same.
+
 ## Output (api/verdant.d.ts)
 
 `PlantOutput.organSets: OrganSet[]`. Each set has `kind: 'blade'`, `rows` and `cols`
@@ -70,6 +81,11 @@ leaves as before.
   11 texels an organ. Each vertex walks its blade's frames from the base to its row,
   step for step as `bladeMesh`. The JS evaluator takes about 100 ms a frame on lettuce;
   the shader is per frame and free.
+  `BLADE_GLSL` holds the blade walk as a function. `VS_FROND` uses it after walking the
+  rachis to the pinna's segment; a tube vertex walks the rachis with the tube's frames
+  carried by parallel transport. A frond set's layout (each blade grid, then the
+  tubes) is a small texture; each frond's inputs and draws are a texture row.
+  Linear sets (head leaves) are drawn by `VS_MAIN` with a per-vertex rate.
 
 ## Checks
 
@@ -95,6 +111,13 @@ leaves as before.
   as a linear set) among them. Grass, tulip, orchid: the fixed grid (orchid 630 → 990
   leaf vertices). Aloe, echeveria: the same vertices, uvs, colours and normals;
   positions differ in the last bit (at most 6e-17 m: the base evaluated as a + b x).
+- **Phase 3** (fronds): organcheck on fern at 5 ages, in order, every vertex within
+  1e-9 m (2e-16 at most), with pinnae appearing as the fronds grow (196,452 vertices at
+  0.15, 206,538 at full age). GLSL (`VS_FROND`): within 0.04 mm on a 1.3 m frond, and the
+  same pinnae shown as the JS at each age. With the draw fix taken out, the refactor
+  (`frondMesh`, `polyTube` to module level) hashed fern identical.
+- **Hashes, phase 3** (7b18d6b against it, all 34): as phase 2, plus fern (the draw
+  fix). Palm, rose, tomato and bean, also built by `frondMesh`, are identical.
 - **Page:** lettuce, grass, tulip and cabbage drawn at 0.2, 0.6 and 1 look the same as
   before the change. Moving Time moves the foliage at once, with no rebuild.
 

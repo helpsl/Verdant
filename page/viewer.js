@@ -238,16 +238,14 @@ const VS_TUBE = `#version 300 es
     vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu); vAO = float((b.y >> 16) & 0xffu) / 255.0;
   }`;
 
-// Parametric organs (OrganSet, docs/parametric-organs.md): a blade at the age fraction
-// uX, as the generator's bladeMesh makes it (flat blades), one instance an organ, its
-// inputs a texture row (ORGAN_TEXELS texels: OrganSet.organs' 44 floats), the vertex
-// (row s, column c) from gl_VertexID; the walk along the blade's frames from its base
-// to the vertex's row. The rest as VS_MAIN.
+// Parametric organs (OrganSet, docs/parametric-organs.md), at the age fraction uX, as the
+// generator makes them: one instance an organ, its inputs a texture row, the vertex from
+// gl_VertexID. BLADE_GLSL is bladeMesh (the walk along a blade's frames from its base to
+// the vertex's row); VS_ORGAN draws blade sets, VS_FROND fronds (frondMesh: the rachis
+// walk to a pinna, then its blade; the stipe and rachis tubes). The rest as VS_MAIN.
 const ORGAN_TEXELS = 11, ORGAN_TEX_ROW = 64;   // texels an organ; organs a texture row
-const VS_ORGAN = `#version 300 es
-  precision highp float; precision highp int;
-  uniform highp sampler2D uOrg;
-  uniform int uRows, uCols;
+const FROND_TEXELS = 10;                       // texels a frond's inputs (its draws after them)
+const BLADE_GLSL = `
   uniform float uX;
   uniform float uPeakPow, uVFold, uNBias, uSag, uApex, uBase, uLobes, uLobeDepth, uSerr, uTeeth, uBendDeg, uVarieg, uCoil, uGrav, uFloor, uThick;
   uniform vec3 uVarCol, uGravDir, uUp, uAbax;
@@ -257,34 +255,25 @@ const VS_ORGAN = `#version 300 es
   out vec3 vN, vC, vW, vP;
   out float vOrd, vAO;
   const float PI = 3.14159265358979;
-  vec4 R(int j) { int i = gl_InstanceID; return texelFetch(uOrg, ivec2((i % ${ORGAN_TEX_ROW}) * ${ORGAN_TEXELS} + j, i / ${ORGAN_TEX_ROW}), 0); }
   vec3 nrm(vec3 a) { float l = length(a); return l > 1e-7 ? a / l : vec3(0.0, 1.0, 0.0); }
   vec3 perp(vec3 v, vec3 t) { return v - t * dot(v, t); }
-  void main() {
-    vec4 r0 = R(0), r1 = R(1), r2 = R(2), r3 = R(3), r4 = R(4), r5 = R(5), r6 = R(6), r7 = R(7), r8 = R(8), r9 = R(9), r10 = R(10);
-    vec3 base = vec3(r0.xyz) + vec3(r0.w, r1.xy) * uX;
-    vec3 sDir = vec3(r1.zw, r2.x), sHint = r2.yzw;
-    float len = r3.x + r3.y * uX, aspect = r3.z, arch = r3.w, camber = r4.x, ruffle = r4.y, pet = r4.z, tint = r4.w;
-    vec3 wind = r5.xyz; float light = r5.w, phase = r6.x, ord = r6.y, timed = r6.z;
-    vec4 tl = r7;
-    vec3 k1 = r8.xyz, k2 = vec3(r8.w, r9.xy), k3 = vec3(r9.zw, r10.x);
-    // (a thick blade: the underside shell, a second layer of the grid)
-    int grid = (uRows + 1) * uCols, vid = gl_VertexID, under = vid >= grid ? 1 : 0;
-    if (under == 1) vid -= grid;
-    int s = vid / uCols, c = vid - s * uCols;
-    float halfW = len * aspect * 0.5, du = 1.0 / float(uRows), ds = len * du, coil = (1.0 - uX) * uCoil;
+  void hide() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; }
+  // a blade's vertex (row s, column c; under: its underside), bladeMesh's walk step for step
+  void bladeVertex(vec3 base, vec3 sDir, vec3 sHint, float len, float halfW, float arch, float camber, float ruffle, float pet,
+      float phase, float tint, vec3 k1, vec3 k2, vec3 k3, int rows, int cols, int s, int c, int under,
+      out vec3 pt, out vec3 n, out vec3 c1, out vec3 c2, out vec3 c3, out float aoMul, out float u) {
+    float du = 1.0 / float(rows), ds = len * du, coil = (1.0 - uX) * uCoil;
     vec3 p = base, d = nrm(sDir);
     vec3 side = -nrm(perp(sHint, d));
     vec3 up = nrm(cross(side, d));
-    // the walk to row s (bladeMesh's, step for step)
     for (int k = 0; k < s; k++) {
-      float u = float(k) * du;
-      if (uBendDeg != 0.0 && pet > 0.01 && u < pet && float(k + 1) * du >= pet) {
+      float uk = float(k) * du;
+      if (uBendDeg != 0.0 && pet > 0.01 && uk < pet && float(k + 1) * du >= pet) {
         float ba = radians(uBendDeg);
         d = nrm(d * cos(ba) - up * sin(ba));
         side = nrm(perp(side, d)); up = nrm(cross(side, d));
       }
-      float ib = (arch + coil * pow(u, 1.5)) * du, gb = uGrav * uSag * 0.42 * ds;
+      float ib = (arch + coil * pow(uk, 1.5)) * du, gb = uGrav * uSag * 0.42 * ds;
       vec3 fB = -up * ib + perp(uGravDir, d) * gb;
       float fm = length(fB);
       if (fm > 1e-5) {
@@ -299,10 +288,12 @@ const VS_ORGAN = `#version 300 es
         if (dot(d, uUp) < 0.0) { d = nrm(d - uUp * dot(d, uUp)); side = nrm(perp(side, d)); up = nrm(cross(side, d)); }
       }
     }
-    float u = float(s) * du, hw, lu = 0.0;
+    u = float(s) * du;
+    float hw, lu = 0.0;
     if (u < pet && pet > 0.01) hw = max(0.0015, halfW * 0.045);
     else {
-      lu = clamp((u - pet) / max(0.05, 1.0 - pet), 0.0, 1.0); float tw = pow(lu, uPeakPow);
+      lu = clamp((u - pet) / max(0.05, 1.0 - pet), 0.0, 1.0);
+      float tw = pow(lu, uPeakPow);
       // (the ends closed: sin(pi) is not 0 in floats)
       float env = (tw <= 0.0 || tw >= 1.0) ? 0.0 : sin(tw * PI);
       float sh = tw > 0.5 ? uApex : uBase;
@@ -311,32 +302,159 @@ const VS_ORGAN = `#version 300 es
       if (uLobes > 0.0) hw *= 1.0 - clamp(uLobeDepth, 0.0, 0.95) * pow(1.0 - abs(sin(PI * uLobes * lu)), 2.2);
       if (uSerr > 0.01) hw *= 1.0 + uSerr * pow(abs(sin(lu * PI * uTeeth)), 2.6) * sin(lu * PI);
     }
-    float halfC = float(uCols - 1) * 0.5, x = (float(c) - halfC) / halfC, ax = abs(x);
+    float halfC = float(cols - 1) * 0.5, x = (float(c) - halfC) / halfC, ax = abs(x);
     float lift = sin(uVFold) * hw * ax + camber * hw * 0.55 * x * x + ruffle * hw * 0.34 * x * x * pow(u, 0.7) * sin(u * 22.0 + phase + x * 1.6);
-    vec3 pt = p + side * (x * hw * cos(uVFold)) + up * lift;
+    pt = p + side * (x * hw * cos(uVFold)) + up * lift;
     float h = dot(pt, uUp);
     if (h < uFloor) pt += uUp * (uFloor - h);
-    vec3 n = nrm(mix(nrm(up - side * (x * (sin(uVFold) + camber * 0.5))), vec3(0.0, 1.0, 0.0), uNBias));
+    n = nrm(mix(nrm(up - side * (x * (sin(uVFold) + camber * 0.5))), vec3(0.0, 1.0, 0.0), uNBias));
     float cm = tint * mix(0.88, 1.12, u), vm = uVarieg > 0.01 ? uVarieg * clamp((ax - 0.52) * 2.2, 0.0, 1.0) : 0.0;
-    vec3 c1 = clamp(mix(k1 * cm, uVarCol, vm), 0.0, 1.0), c2 = clamp(mix(k2 * cm, uVarCol, vm), 0.0, 1.0), c3 = clamp(mix(k3 * cm, uVarCol, vm), 0.0, 1.0);
-    float ao = clamp(light, 0.22, 1.0);
+    c1 = clamp(mix(k1 * cm, uVarCol, vm), 0.0, 1.0); c2 = clamp(mix(k2 * cm, uVarCol, vm), 0.0, 1.0); c3 = clamp(mix(k3 * cm, uVarCol, vm), 0.0, 1.0);
+    aoMul = 1.0;
     if (under == 1) {
       pt -= up * (uThick * sin(pow(lu, 0.55) * PI) * (1.0 - x * x));
       float hb = dot(pt, uUp);
       if (hb < uFloor) pt += uUp * (uFloor - hb);
       n = nrm(-up + side * (x * 0.75));
-      c1 = clamp(uAbax * tint, 0.0, 1.0); c2 = c1; c3 = c1; ao *= 0.85;
+      c1 = clamp(uAbax * tint, 0.0, 1.0); c2 = c1; c3 = c1; aoMul = 0.85;
     }
-    // a timed blade grows from its base and goes on its timeline
+  }
+  // the vertex out: grown from base by its timeline, swayed, as VS_MAIN
+  void emitVertex(vec3 pt, vec3 n, vec3 c1, vec3 c2, vec3 c3, vec3 base, float timed, vec4 tl, vec3 w, float ord, float ao) {
     float size = timed > 0.5 ? organSize(tl, uSeason) : 1.0;
-    if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
+    if (size <= 0.0) { hide(); return; }
     pt = base + (pt - base) * size;
-    vec3 w = vec3(wind.x, clamp(wind.y + u * 0.5, 0.0, 1.0), wind.z);
     float sway = w.x * uWind, flut = w.y * uWind;
     pt.x += sin(uTime * 1.7 + w.z + pt.y * 0.08) * sway * 0.22 + sin(uTime * 5.2 + w.z * 2.0) * flut * 0.03;
     pt.z += cos(uTime * 1.3 + w.z * 1.4) * sway * 0.16;
     gl_Position = uVP * vec4(pt, 1.0);
     vP = pt; vN = n; vC = keyedColour(c1, c2, c3); vW = w; vOrd = ord; vAO = ao;
+  }`;
+const VS_ORGAN = `#version 300 es
+  precision highp float; precision highp int;
+  uniform highp sampler2D uOrg;
+  uniform int uRows, uCols;
+  ${BLADE_GLSL}
+  vec4 R(int j) { int i = gl_InstanceID; return texelFetch(uOrg, ivec2((i % ${ORGAN_TEX_ROW}) * ${ORGAN_TEXELS} + j, i / ${ORGAN_TEX_ROW}), 0); }
+  void main() {
+    vec4 r0 = R(0), r1 = R(1), r2 = R(2), r3 = R(3), r4 = R(4), r5 = R(5), r6 = R(6), r7 = R(7), r8 = R(8), r9 = R(9), r10 = R(10);
+    vec3 base = vec3(r0.xyz) + vec3(r0.w, r1.xy) * uX;
+    float len = r3.x + r3.y * uX;
+    // (a thick blade: the underside shell, a second layer of the grid)
+    int grid = (uRows + 1) * uCols, vid = gl_VertexID, under = vid >= grid ? 1 : 0;
+    if (under == 1) vid -= grid;
+    int s = vid / uCols, c = vid - s * uCols;
+    vec3 pt, n, c1, c2, c3; float aoMul, u;
+    bladeVertex(base, vec3(r1.zw, r2.x), r2.yzw, len, len * r3.z * 0.5, r3.w, r4.x, r4.y, r4.z, r6.x, r4.w,
+      r8.xyz, vec3(r8.w, r9.xy), vec3(r9.zw, r10.x), uRows, uCols, s, c, under, pt, n, c1, c2, c3, aoMul, u);
+    emitVertex(pt, n, c1, c2, c3, base, r6.z, r7, vec3(r5.x, clamp(r5.y + u * 0.5, 0.0, 1.0), r5.z), r6.y, clamp(r5.w, 0.22, 1.0) * aoMul);
+  }`;
+const VS_FROND = `#version 300 es
+  precision highp float; precision highp int;
+  uniform highp sampler2D uOrg, uLay;
+  uniform int uPairs, uBip, uSubPairs, uSegs, uStipeEnd, uEntries;
+  uniform float uPinLen, uPinAng, uSweep, uDroop, uCirc, uRachR, uAspect, uStipe;
+  uniform vec3 uStipeCol;
+  ${BLADE_GLSL}
+  vec4 R(int j) { return texelFetch(uOrg, ivec2(j, gl_InstanceID), 0); }
+  float draw(int i) { vec4 t = R(${FROND_TEXELS} + i / 4); int m = i - (i / 4) * 4; return m == 0 ? t.x : m == 1 ? t.y : m == 2 ? t.z : t.w; }
+  // one rachis segment (frondMesh's): bend, step, kept above the floor
+  void rstep(int si, inout vec3 p, inout vec3 d, inout vec3 side, inout vec3 up, float arch, float ageF, float coil, float du, float ds) {
+    float u = (float(si) + 0.5) * du;
+    float bend = arch * ageF * du - coil * pow(u, 2.2) * du * 3.0 + uGrav * uSag * 0.35 * ds * ageF;
+    vec3 nd = nrm(d + up * (-bend));
+    side = nrm(perp(side, nd)); up = nrm(cross(side, nd)); d = nd;
+    p += d * ds;
+    float h = dot(p, uUp);
+    if (h < uFloor) p += uUp * (uFloor - h);
+  }
+  vec3 initNormal(vec3 d) { return nrm(cross(abs(d.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), d)); }
+  vec3 transport(vec3 d0, vec3 n0, vec3 d1) {
+    vec3 ax = cross(d0, d1); float s = length(ax);
+    if (s < 1e-6) return n0;
+    float ang = atan(s, clamp(dot(d0, d1), -1.0, 1.0)), c = cos(ang), sn = sin(ang);
+    vec3 a = ax / s;
+    return nrm(perp(n0 * c + cross(a, n0) * sn + a * dot(a, n0) * (1.0 - c), d1));
+  }
+  void main() {
+    // its blade grid or tube: the last entry starting at or before this vertex
+    int vid = gl_VertexID, e = 0;
+    for (int i = 1; i < uEntries; i++) if (int(texelFetch(uLay, ivec2(1, i), 0).w) <= vid) e = i;
+    vec4 L0 = texelFetch(uLay, ivec2(0, e), 0), L1 = texelFetch(uLay, ivec2(1, e), 0);
+    int type = int(L0.x), local = vid - int(L1.w);
+    vec4 r0 = R(0), r1 = R(1), r2 = R(2), r3 = R(3), r4 = R(4), r5 = R(5), r6 = R(6), r7 = R(7), r8 = R(8), r9 = R(9);
+    vec3 base = vec3(r0.xyz) + vec3(r0.w, r1.xy) * uX;
+    float sz = r3.x + r3.y * uX, arch = r3.z, ftint = r3.w, light = r4.w, ageF = r5.x, timed = r5.y;
+    vec3 wind = r4.xyz, k1 = r7.xyz, k2 = vec3(r7.w, r8.xy), k3 = vec3(r8.zw, r9.x);
+    float coil = (1.0 - ageF) * uCirc + (1.0 - uX) * uCoil, pinFrac = uPinLen * pow(ageF, 1.5);
+    float du = 1.0 / float(uSegs), ds = sz * du, span = max(0.05, 1.0 - uStipe), ao = clamp(light, 0.22, 1.0);
+    vec3 p = base, d = nrm(vec3(r1.zw, r2.x));
+    vec3 side = -nrm(perp(r2.yzw, d));
+    vec3 up = nrm(cross(side, d));
+    if (type <= 1) {
+      // a pinna's blade (type 1: the end leaflet)
+      int k = int(L0.y), nb = uBip == 1 ? 4 * uSubPairs : 2, si = 0;
+      float sg = L0.z, sk = L0.w, ss = L1.x;
+      int rows = int(L1.y), cols = int(L1.z), grid = (rows + 1) * cols, under = local >= grid ? 1 : 0;
+      if (under == 1) local -= grid;
+      int s = local / cols, c = local - s * cols;
+      vec3 bb, bd, bh; float bl, bw, ba, phase, tint;
+      if (type == 1) {
+        for (int i = 0; i < uSegs; i++) rstep(i, p, d, side, up, arch, ageF, coil, du, ds);
+        bl = sz * pinFrac * 1.15;
+        if (bl <= 0.006) { hide(); return; }
+        bb = p; bd = d; bh = nrm(cross(up, d)); bw = bl * uAspect; ba = arch * 0.35;
+        phase = draw(uPairs * (1 + nb)) * 2.0 * PI; tint = ftint;
+      } else {
+        float pu = (float(k) + 0.5) / float(uPairs);
+        // (the segment it leaves from: the first whose end passes it)
+        while (si < uSegs && !(pu < ((float(si + 1) * du - uStipe) / span))) { rstep(si, p, d, side, up, arch, ageF, coil, du, ds); si++; }
+        float pLen = sz * pinFrac * sin(pow(pu, 0.65) * PI);
+        if (pLen < 0.006) { hide(); return; }
+        float angB = radians(uPinAng) - radians(uSweep) * clamp((pu - 0.55) / 0.45, 0.0, 1.0), droop = radians(uDroop);
+        int d0 = k * (1 + nb);
+        tint = ftint * (1.0 + 0.06 * (draw(d0) * 2.0 - 1.0));
+        vec3 pDir = nrm(side * (sg * sin(angB)) + d * cos(angB));
+        pDir = nrm(pDir * cos(droop) - up * sin(droop));
+        vec3 pSide = nrm(cross(up, pDir));
+        int j = sg < 0.0 ? 0 : 1;
+        if (uBip == 1) {
+          float su = (sk + 0.5) / float(uSubPairs);
+          bl = pLen * 0.32 * sin(su * PI);
+          bb = p + pDir * (su * pLen); bd = nrm(pSide * (ss * 0.85) + pDir * 0.52); bh = nrm(cross(up, bd));
+          ba = arch * 0.2; j = j * 2 * uSubPairs + int(sk) * 2 + (ss < 0.0 ? 0 : 1);
+        } else { bl = pLen; bb = p; bd = pDir; bh = pSide; ba = arch * 0.35; }
+        bw = bl * uAspect;
+        phase = draw(d0 + 1 + j) * 2.0 * PI;
+      }
+      vec3 pt, n, c1, c2, c3; float aoMul, u;
+      bladeVertex(bb, bd, bh, bl, bw, ba, 0.0, 0.0, 0.0, phase, tint, k1, k2, k3, rows, cols, s, c, under, pt, n, c1, c2, c3, aoMul, u);
+      emitVertex(pt, n, c1, c2, c3, base, timed, r6, vec3(wind.x, clamp(wind.y + u * 0.5, 0.0, 1.0), wind.z), 1.0, ao * aoMul);
+      return;
+    }
+    // the stipe (type 2: rachis points 0..stipeEnd) or the rachis (3: stipeEnd..segments)
+    // tube, its frames carried by parallel transport from its start (polyTube's)
+    int g0 = type == 2 ? 0 : uStipeEnd, last = (type == 2 ? uStipeEnd : uSegs) - g0;
+    int ring = local / 6, j = local - ring * 6;
+    for (int i = 0; i < g0; i++) rstep(i, p, d, side, up, arch, ageF, coil, du, ds);
+    vec3 q0 = p;
+    rstep(g0, p, d, side, up, arch, ageF, coil, du, ds);
+    int stepped = g0 + 1;
+    vec3 prevD = nrm(p - q0), nn = initNormal(prevD), a = q0, b = q0, cp = p, tan = prevD;
+    for (int m = 0; m <= ring; m++) {
+      tan = nrm(cp - a);
+      nn = transport(prevD, nn, tan); prevD = tan;
+      if (m == ring) break;
+      a = b; b = cp;
+      if (m + 2 <= last) { rstep(stepped, p, d, side, up, arch, ageF, coil, du, ds); stepped++; cp = p; }
+    }
+    float t = float(ring) / float(last), R0 = max(0.0015, sz * uRachR);
+    float r = type == 2 ? mix(R0 * 1.15, R0, t) : mix(R0, R0 * 0.35, t);
+    float th = float(j) / 5.0 * 2.0 * PI;
+    vec3 nr = nn * cos(th) + cross(tan, nn) * sin(th);
+    vec3 g1 = k1 * 0.8, g2 = k2 * 0.8, g3 = k3 * 0.8;
+    if (type == 2) { g1 = mix(g1, uStipeCol, 0.6); g2 = mix(g2, uStipeCol, 0.6); g3 = mix(g3, uStipeCol, 0.6); }
+    emitVertex(b + nr * r, nr, clamp(g1, 0.0, 1.0), clamp(g2, 0.0, 1.0), clamp(g3, 0.0, 1.0), base, timed, r6, vec3(wind.x, wind.y * t, wind.z), 1.0, ao);
   }`;
 
 const FS_MAIN = `#version 300 es
@@ -393,7 +511,7 @@ const FS_LINE = `#version 300 es
   in vec3 vC; out vec4 oCol;
   void main() { oCol = vec4(vC, 1.0); }`;
 
-let gl, progMain, progInst, progLine, progTube, progOrgan, meshes = [], instMeshes = [], organGL = [], linearGL = [], lineVAO, lineCount = 0;
+let gl, progMain, progInst, progLine, progTube, progOrgan, progFrond, meshes = [], instMeshes = [], organGL = [], frondGL = [], linearGL = [], lineVAO, lineCount = 0;
 let tubeGL = null, woodTubes = true;   // the plant's tubes on the GPU; T: the wood mesh instead (to compare)
 const cam = { yaw: 0.65, pitch: 0.34, dist: 10.5, targetY: 3.1 };
 let ontogenyPlaying = false;
@@ -588,6 +706,79 @@ function uploadOrgans(sets) {
 }
 function deleteOrgans(list) {
   for (const o of list) { gl.deleteTexture(o.tex); gl.deleteBuffer(o.ebo); gl.deleteVertexArray(o.vao); }
+}
+// FrondOrganSets (VS_FROND): each frond's inputs and draws a texture row; the layout
+// (each blade grid, then the stipe and rachis tubes) a texture of two texels an entry
+// (type, pinna, side, pinnule; pinnule side, rows, columns, first vertex); the
+// triangles of them all
+function uploadFronds(sets) {
+  const texOf = (w, h, data) => {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, data);
+    return t;
+  };
+  return (sets || []).filter(os => os.kind === 'frond' && os.organCount).map(os => {
+    const n = os.organCount, D = os.drawCount, W = FROND_TEXELS + Math.ceil(D / 4), org = new Float32Array(W * 4 * n);
+    for (let i = 0; i < n; i++) {
+      org.set(os.organs.subarray(i * 40, i * 40 + 40), i * W * 4);
+      org.set(os.draws.subarray(i * D, i * D + D), i * W * 4 + FROND_TEXELS * 4);
+    }
+    const F = os.frond, under = os.blade.thickness > 0, entries = [], idx = [];
+    let v = 0;
+    const quads = (v0, rows, cols, flip) => {
+      for (let si = 0; si < rows; si++) for (let c = 0; c < cols - 1; c++) {
+        const a = v0 + si * cols + c, b = a + cols;
+        if (flip) idx.push(a, b, a + 1, b, b + 1, a + 1); else idx.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+    };
+    for (const bl of os.blades) {
+      entries.push([bl.pinna < 0 ? 1 : 0, bl.pinna, bl.side, bl.sub, bl.subSide, bl.rows, bl.cols, v]);
+      const G = (bl.rows + 1) * bl.cols;
+      quads(v, bl.rows, bl.cols, false);
+      if (under) quads(v + G, bl.rows, bl.cols, true);
+      v += G * (under ? 2 : 1);
+    }
+    for (const [type, pts] of [[2, F.stipeEnd > 0 ? F.stipeEnd + 1 : 0], [3, F.segments - F.stipeEnd + 1]]) {
+      if (pts < 2) continue;
+      entries.push([type, 0, 0, 0, 0, pts - 1, 6, v]);
+      quads(v, pts - 1, 6, false);
+      v += pts * 6;
+    }
+    const lay = new Float32Array(entries.length * 8);
+    entries.forEach((e, i) => lay.set(e, i * 8));
+    const vao = gl.createVertexArray(), ebo = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    return { set: os, tex: texOf(W, n, org), lay: texOf(2, entries.length, lay), entries: entries.length, vao, ebo, count: idx.length, n, verts: v };
+  });
+}
+function deleteFronds(list) {
+  for (const o of list) { gl.deleteTexture(o.tex); gl.deleteTexture(o.lay); gl.deleteBuffer(o.ebo); gl.deleteVertexArray(o.vao); }
+}
+// the uniforms BLADE_GLSL reads (a BladeShape)
+function bladeUniforms(prog, B) {
+  const u = (k) => gl.getUniformLocation(prog, k);
+  gl.uniform1f(u('uPeakPow'), B.peakPow); gl.uniform1f(u('uVFold'), B.vFoldRad); gl.uniform1f(u('uNBias'), B.normalBias);
+  gl.uniform1f(u('uSag'), B.sag); gl.uniform1f(u('uApex'), B.apexShape); gl.uniform1f(u('uBase'), B.baseShape);
+  gl.uniform1f(u('uLobes'), B.lobes); gl.uniform1f(u('uLobeDepth'), B.lobeDepth); gl.uniform1f(u('uSerr'), B.serration);
+  gl.uniform1f(u('uTeeth'), B.teeth); gl.uniform1f(u('uBendDeg'), B.bendDeg); gl.uniform1f(u('uVarieg'), B.variegation);
+  gl.uniform1f(u('uCoil'), B.coil); gl.uniform1f(u('uGrav'), B.gravity); gl.uniform1f(u('uFloor'), B.floor);
+  gl.uniform3fv(u('uVarCol'), B.variegationColor); gl.uniform3fv(u('uGravDir'), B.gravityDir); gl.uniform3fv(u('uUp'), B.up);
+  gl.uniform1f(u('uThick'), B.thickness); gl.uniform3fv(u('uAbax'), B.abaxialColor);
+}
+// the uniforms VS_FROND reads besides (a FrondShape)
+function frondUniforms(prog, F) {
+  const u = (k) => gl.getUniformLocation(prog, k);
+  gl.uniform1i(u('uPairs'), F.pairs); gl.uniform1i(u('uBip'), F.bipinnate ? 1 : 0); gl.uniform1i(u('uSubPairs'), F.subPairs);
+  gl.uniform1i(u('uSegs'), F.segments); gl.uniform1i(u('uStipeEnd'), F.stipeEnd);
+  gl.uniform1f(u('uPinLen'), F.pinnaLength); gl.uniform1f(u('uPinAng'), F.angleDeg); gl.uniform1f(u('uSweep'), F.apexSweepDeg);
+  gl.uniform1f(u('uDroop'), F.droopDeg); gl.uniform1f(u('uCirc'), F.circinateCoil); gl.uniform1f(u('uRachR'), F.rachisRadius);
+  gl.uniform1f(u('uAspect'), F.aspect); gl.uniform1f(u('uStipe'), F.stipe); gl.uniform3fv(u('uStipeCol'), F.stipeColor);
 }
 // LinearOrganSets (VS_MAIN): the mesh at x = 1, each vertex's rate at location 9
 function uploadLinearOrgans(sets) {
@@ -1097,6 +1288,7 @@ function applyPlant(plant, playback = false, tubesOk = true) {
     meshes.forEach((m, i) => { if (m) m.mat = MESH_MATERIALS[i]; });
     deleteTubes(tubeGL); tubeGL = uploadTubes(plant.tubes);
     deleteOrgans(organGL); organGL = uploadOrgans(plant.organSets);
+    deleteFronds(frondGL); frondGL = uploadFronds(plant.organSets);
     for (const m of linearGL) { gl.deleteVertexArray(m.vao); m.vbos.forEach(b => gl.deleteBuffer(b)); }
     linearGL = uploadLinearOrgans(plant.organSets);
     const tagged = (im, mat) => { if (im) im.mat = mat; return im; };
@@ -1744,6 +1936,7 @@ function initApp() {
     progLine = makeProg(VS_LINE, FS_LINE);
     progTube = makeProg(VS_TUBE, FS_MAIN);
     progOrgan = makeProg(VS_ORGAN, FS_MAIN);
+    progFrond = makeProg(VS_FROND, FS_MAIN);
     gl.enable(gl.DEPTH_TEST);
     // T: the wood as its mesh instead of its tubes (to compare)
     window.addEventListener('keydown', (e) => {
@@ -1814,10 +2007,11 @@ function initApp() {
       }
 
       // Draw generated plant meshes (wood, leaves, reproductive organs)
-      for (const prog of [progMain, progInst, progTube, progOrgan]) {
+      for (const prog of [progMain, progInst, progTube, progOrgan, progFrond]) {
         const tubesNow = woodTubes && tubeGL && curTubesOk;
         if (prog === progTube && !tubesNow) continue;
         if (prog === progOrgan && !organGL.length) continue;
+        if (prog === progFrond && !frondGL.length) continue;
         gl.useProgram(prog);
         gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uVP'), false, vp);
         gl.uniform1f(gl.getUniformLocation(prog, 'uTime'), now * 0.001);
@@ -1870,18 +2064,30 @@ function initApp() {
             gl.bindTexture(gl.TEXTURE_2D, o.tex);
             gl.uniform1i(u('uRows'), os.rows); gl.uniform1i(u('uCols'), os.cols);
             gl.uniform1f(u('uX'), clamp(organNow() / Math.max(0.05, os.years), 0.08, 1));
-            gl.uniform1f(u('uPeakPow'), B.peakPow); gl.uniform1f(u('uVFold'), B.vFoldRad); gl.uniform1f(u('uNBias'), B.normalBias);
-            gl.uniform1f(u('uSag'), B.sag); gl.uniform1f(u('uApex'), B.apexShape); gl.uniform1f(u('uBase'), B.baseShape);
-            gl.uniform1f(u('uLobes'), B.lobes); gl.uniform1f(u('uLobeDepth'), B.lobeDepth); gl.uniform1f(u('uSerr'), B.serration);
-            gl.uniform1f(u('uTeeth'), B.teeth); gl.uniform1f(u('uBendDeg'), B.bendDeg); gl.uniform1f(u('uVarieg'), B.variegation);
-            gl.uniform1f(u('uCoil'), B.coil); gl.uniform1f(u('uGrav'), B.gravity); gl.uniform1f(u('uFloor'), B.floor);
-            gl.uniform3fv(u('uVarCol'), B.variegationColor); gl.uniform3fv(u('uGravDir'), B.gravityDir); gl.uniform3fv(u('uUp'), B.up);
-            gl.uniform1f(u('uThick'), B.thickness); gl.uniform3fv(u('uAbax'), B.abaxialColor);
+            bladeUniforms(prog, B);
             gl.bindVertexArray(o.vao);
             gl.drawElementsInstanced(gl.TRIANGLES, o.count, gl.UNSIGNED_SHORT, 0, o.n);
             drawnTris += o.count / 3 * o.n;
           }
           gl.bindTexture(gl.TEXTURE_2D, null);
+        } else if (prog === progFrond) {
+          const u = (k) => gl.getUniformLocation(prog, k);
+          setMat('leaves');
+          gl.uniform1f(uKeysLoc, 3);
+          gl.uniform1i(u('uOrg'), 0); gl.uniform1i(u('uLay'), 1);
+          for (const o of frondGL) {
+            const os = o.set;
+            gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, o.tex);
+            gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, o.lay);
+            gl.uniform1f(u('uX'), clamp(organNow() / Math.max(0.05, os.years), 0.08, 1));
+            bladeUniforms(prog, os.blade); frondUniforms(prog, os.frond);
+            gl.uniform1i(u('uEntries'), o.entries);
+            gl.bindVertexArray(o.vao);
+            gl.drawElementsInstanced(gl.TRIANGLES, o.count, gl.UNSIGNED_INT, 0, o.n);
+            drawnTris += o.count / 3 * o.n;
+          }
+          gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
+          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null);
         } else if (prog === progMain) {
           for (const m of meshes) {
             if (!m || (m.mat === 'wood' && tubesNow)) continue;

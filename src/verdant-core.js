@@ -485,6 +485,120 @@ function plantYear(cfg) {
 // A leaf blade (or lamina) as mesh: rows along its midrib, bent step by step (arch,
 // young curl, gravity, buoyancy), columns across; X is its context (generatePlant's
 // leaf settings and buffers, or a parametric-organ evaluator's).
+// A tube along pts (5 sides, frames carried along by parallel transport) into buf
+function polyTube(buf, pts, r0, r1, col, w, ord, ao, windFade = true) {
+  if (pts.length < 2) return;
+  const sides = 5, stride = sides + 1, baseV = buf.count, last = pts.length - 1;
+  let prevD = V3.norm(V3.sub(pts[1], pts[0])), n = initNormal(prevD);
+  for (let i = 0; i <= last; i++) {
+    const t = i / last;
+    const tan = V3.norm(V3.sub(pts[Math.min(last, i + 1)], pts[Math.max(0, i - 1)]));
+    n = transport(prevD, n, tan); prevD = tan;
+    const b = V3.cross(tan, n), r = mix(r0, r1, t);
+    for (let j = 0; j <= sides; j++) {
+      const th = (j / sides) * Math.PI * 2, nr = V3.add(V3.scale(n, Math.cos(th)), V3.scale(b, Math.sin(th)));
+      buf.vert(V3.addS(pts[i], nr, r), nr, j / sides, t, col, windFade ? [w[0], w[1] * t, w[2]] : w, ord, ao);
+    }
+  }
+  for (let i = 0; i < last; i++) for (let j = 0; j < sides; j++) {
+    const a = baseV + i * stride + j, b = a + stride;
+    buf.quad(a, a + 1, b, b + 1);
+  }
+}
+
+// A frond (pinnate leaf): a bare stipe (petioleRatio), then a rachis bearing pinnae in
+// pairs (bipinnate with compoundOrder 2), each pinna a blade (bladeMesh). Module level,
+// as bladeMesh: a parametric organ's evaluator runs the same code.
+function frondMesh(X, baseP, outDir, sideHint, sz, windW, ord, arch, colTint) {
+  const { L, LEAF_FLOOR, baseLeafCol, heightOf, leafAgeNow, leafRNG, leaves, liftTo, lightAt, s_g, vernCoil } = X;
+  // A frond: a bare stipe (petioleRatio), then a rachis bearing pinnae in pairs
+  // (bipinnate with compoundOrder 2). Pinnae leave at pinnaAngleDeg to the rachis,
+  // swept toward the tip near the apex (pinnaApexSweepDeg) and drooping below the
+  // frond's plane (pinnaDroopDeg). A young frond (leafAgeNow < 1) is smaller and
+  // rolled into a crozier toward its upper face (circinate vernation).
+  const pairs = clamp(Math.round(L.pinnaePairs), 1, 60);
+  const isBipinnate = Math.round(L.compoundOrder || 1) >= 2;
+  const ageF = clamp(leafAgeNow, 0, 1);
+  const stipe = clamp(L.petioleRatio, 0, 0.8);
+  const nSeg = Math.max(pairs + 2, Math.ceil(pairs / Math.max(0.2, 1 - stipe)));
+  const du = 1 / nSeg, ds = sz * du;
+  const pinFrac = (L.pinnaLengthFrac > 0 ? L.pinnaLengthFrac : (isBipinnate ? 0.30 : 0.24)) * Math.pow(ageF, 1.5);
+  const coil = (1 - ageF) * L.circinateCoil + vernCoil;
+  let p = [...baseP], d = V3.norm(outDir);
+  // up is the frond's upper (adaxial) face; a positive arch bends away from it
+  let side = V3.scale(V3.norm(V3.perp(sideHint, d)), -1);
+  if (V3.len(side) < 1e-4) side = initNormal(d);
+  let up = V3.norm(V3.cross(side, d));
+  const rachis = [[...p]];
+  let stipeEnd = 0, k = 0;
+  const pinAo = clamp(lightAt(baseP), 0.22, 1.0);
+
+  for (let si = 0; si < nSeg; si++) {
+    const u = (si + 0.5) * du, span = Math.max(0.05, 1 - stipe);
+    const lu = (u - stipe) / span;   // along the blade
+    const lu1 = ((si + 1) * du - stipe) / span;
+    {
+      // pinnae spaced evenly along the blade: the pairs that fall in this segment
+      while (k < pairs && (k + 0.5) / pairs < lu1) {
+        const pu = (k + 0.5) / pairs;
+        k++;
+        const env = Math.sin(Math.pow(pu, 0.65) * Math.PI);
+        const pLen = sz * pinFrac * env;
+        // (too small to show yet: its draws taken all the same, so the pinnae after it
+        // draw what they do at every age: a parametric frond)
+        if (pLen < 0.006) { leafRNG.signed(); for (let b = 0; b < (isBipinnate ? 4 * Math.max(1, Math.round(L.subPinnaePairs)) : 2); b++) leafRNG.range(0, Math.PI * 2); continue; }
+        const angB = deg2rad(L.pinnaAngleDeg) - deg2rad(L.pinnaApexSweepDeg) * clamp((pu - 0.55) / 0.45, 0, 1);
+        const droop = deg2rad(L.pinnaDroopDeg);
+        const tint = colTint * (1 + 0.06 * leafRNG.signed());
+        for (const sign of [-1, 1]) {
+          let pDir = V3.norm(V3.add(V3.scale(side, sign * Math.sin(angB)), V3.scale(d, Math.cos(angB))));
+          pDir = V3.norm(V3.add(V3.scale(pDir, Math.cos(droop)), V3.scale(up, -Math.sin(droop))));
+          const pSide = V3.norm(V3.cross(up, pDir));
+          if (isBipinnate) {
+            const subPairs = Math.max(1, Math.round(L.subPinnaePairs));
+            for (let sk = 0; sk < subPairs; sk++) {
+              const su = (sk + 0.5) / subPairs;
+              const sp = V3.addS(p, pDir, su * pLen);
+              const sLen = pLen * 0.32 * Math.sin(su * Math.PI);
+              for (const ss of [-1, 1]) {
+                const sd2 = V3.norm(V3.add(V3.scale(pSide, ss * 0.85), V3.scale(pDir, 0.52)));
+                if (X.onPinna) X.onPinna(k - 1, sign, sk, ss);
+                bladeMesh(X, sp, sd2, V3.norm(V3.cross(up, sd2)), sLen, sLen * L.laminaAspect, arch * 0.2, 0, 0, 0, windW, ord, tint);
+              }
+            }
+          } else {
+            if (X.onPinna) X.onPinna(k - 1, sign, 0, 0);
+            bladeMesh(X, p, pDir, pSide, pLen, pLen * L.laminaAspect, arch * 0.35, 0, 0, 0, windW, ord, tint);
+          }
+        }
+      }
+    }
+    if (lu <= 0) stipeEnd = rachis.length;
+    // Arch away from the upper face; a crozier coils toward it, tightest at the tip
+    const bend = arch * ageF * du - coil * Math.pow(u, 2.2) * du * 3.0 + s_g * L.sag * 0.35 * ds * ageF;
+    const nextD = V3.norm(V3.add(d, V3.scale(up, -bend)));
+    side = V3.norm(V3.perp(side, nextD));
+    up = V3.norm(V3.cross(side, nextD));
+    d = nextD;
+    p = V3.addS(p, d, ds);
+    if (heightOf(p) < LEAF_FLOOR) p = liftTo(p, LEAF_FLOOR);
+    rachis.push([...p]);
+  }
+  // Stipe (browner) and rachis
+  const rachisR = Math.max(0.0015, sz * L.rachisRadiusFrac);
+  // pinnaTerminal: an odd-pinnate leaf ends in a leaflet (rose, bean, tomato)
+  if (L.pinnaTerminal && !isBipinnate) {
+    const tLen = sz * pinFrac * 1.15;
+    if (tLen > 0.006) { if (X.onPinna) X.onPinna(-1, 0, 0, 0); bladeMesh(X, p, d, V3.norm(V3.cross(up, d)), tLen, tLen * L.laminaAspect, arch * 0.35, 0, 0, 0, windW, ord, colTint); }
+    else leafRNG.range(0, Math.PI * 2);   // (its draw all the same, as a pinna's)
+  }
+  const green = V3.scale(baseLeafCol, 0.8);
+  if (stipeEnd > 0) {
+    polyTube(leaves, rachis.slice(0, stipeEnd + 1), rachisR * 1.15, rachisR, V3.lerp(green, hexRgb(L.stipeColor), 0.6), windW, ord, pinAo);
+  }
+  polyTube(leaves, rachis.slice(stipeEnd), rachisR, rachisR * 0.35, green, windW, ord, pinAo);
+}
+
 function bladeMesh(X, baseP, startDir, sideHint, len, maxHalfW, archAmt, camberAmt, ruffleAmt, petRatio, windW, ord, colTint = 1.0) {
   const { L, LEAF_FLOOR, abaxCol, alongSubstrate, baseLeafCol, bladeLod, emitPeltatePad, emitPolyTube, gravDir, heightOf, leafRNG, leaves, liftTo, lightAt, peakPow, s_g, upAxis, vFoldRad, varCol, vernCoil, waterY } = X;
   if (L.petioleInsertion > 0.32 && L.leafComplexity === 'simple') {
@@ -866,10 +980,14 @@ function bladeMesh(X, baseP, startDir, sideHint, len, maxHalfW, archAmt, camberA
 const BLADE_KEYS = ['buoyancy', 'laminaApexShape', 'laminaBaseShape', 'laminaBendDeg', 'laminaClosure', 'laminaHolePosition', 'laminaHoleSize', 'laminaHoles', 'laminaTearDepth', 'laminaTearDroop', 'laminaTearGap', 'laminaTears', 'laminaThickness', 'leafComplexity', 'marginLobeDepth', 'marginLobes', 'marginRuffleCycles', 'marginSerration', 'marginTeeth', 'normalBias', 'petioleInsertion', 'petioleThickness', 'pitcherHood', 'pitcherLip', 'pitcherMouthSlope', 'pitcherWing', 'sag', 'variegation'];
 // a leaf setting whose blades are open (bladeMesh's plain path, thick ones with their
 // underside shell): the organs cover these
-const bladeIsFlat = (L) => L.leafComplexity === 'simple' && !(L.petioleInsertion > 0.32) && !((L.laminaClosure || 0) > 0.12)
-  && !(Math.round(L.laminaTears || 0) > 0) && !(Math.round(L.laminaHoles || 0) > 0) && !(L.petioleThickness > 0 && L.petioleRatio > 0.01);
+const bladeIsFlat = (L) => L.leafComplexity === 'simple' && !(L.petioleInsertion > 0.32) && bladeIsOpen(L) && !(L.petioleThickness > 0 && L.petioleRatio > 0.01);
+// a lamina bladeMesh draws on its plain path (open, thick or not): no tube, tears, holes
+const bladeIsOpen = (L) => !((L.laminaClosure || 0) > 0.12) && !(Math.round(L.laminaTears || 0) > 0) && !(Math.round(L.laminaHoles || 0) > 0);
+// the frond settings frondMesh reads (with BLADE_KEYS: a frond organ set's)
+const FROND_KEYS = ['circinateCoil', 'compoundOrder', 'laminaAspect', 'petioleRatio', 'pinnaAngleDeg', 'pinnaApexSweepDeg', 'pinnaDroopDeg', 'pinnaLengthFrac', 'pinnaTerminal', 'pinnaePairs', 'rachisRadiusFrac', 'stipeColor', 'subPinnaePairs', 'bladeArch'];
 // one organ at age fraction x into buf (a MeshBuf), as the build at that age emits it
-function evalOrgan(os, o, x, buf) {
+// (hooks: a frond's onPinna and onBlade, the layout's record)
+function evalOrgan(os, o, x, buf, hooks = null) {
   const sc = os.scene, lin = (v) => v[0] + v[1] * x;
   const base = [o.base[0][0] + o.base[1][0] * x, o.base[0][1] + o.base[1][1] * x, o.base[0][2] + o.base[1][2] * x];
   const up = sc.upAxis, heightOf = (p) => V3.dot(p, up);
@@ -883,6 +1001,19 @@ function evalOrgan(os, o, x, buf) {
     vernCoil: (1 - x) * os.coilK, waterY: sc.waterY, coilRows: os.coilRows, counted: () => {}
   };
   const len = lin(o.len);
+  if (os.kind === 'frond') {
+    // its draws replayed (the build's, kept: the same at every age)
+    let di = 0;
+    X.leafRNG = Object.create(PRNG.prototype); X.leafRNG.next = () => o.draws[di++];
+    X.leafAgeNow = o.ageF;
+    if (hooks) { X.onPinna = hooks.onPinna; X.onBlade = hooks.onBlade; }
+    const keepT = buf.tlNow, keepO = buf.orgNow;
+    buf.tlNow = o.tl; buf.orgNow = o.tl ? base : null;
+    try { frondMesh(X, base, o.dir, o.side, len, o.wind, 1, o.arch, o.tint); }
+    finally { buf.tlNow = keepT; buf.orgNow = keepO; }
+    if (di !== o.draws.length) throw new Error('frond draws: ' + di + ' of ' + o.draws.length);
+    return;
+  }
   // (as emitFoliarOrgan: its timeline, unfolding from its base)
   const keepT = buf.tlNow, keepO = buf.orgNow;
   buf.tlNow = o.tl; buf.orgNow = o.tl ? base : null;
@@ -892,7 +1023,7 @@ function evalOrgan(os, o, x, buf) {
 // an organ set at age fraction x into buf: a blade set organ by organ; a linear set
 // (organs whose every vertex is linear in x) its mesh at x = 1 moved by (x - 1) × rate
 function evalOrganSet(os, x, buf) {
-  if (os.kind === 'blade') { for (const o of os.organs) evalOrgan(os, o, x, buf); return; }
+  if (os.kind === 'blade' || os.kind === 'frond') { for (const o of os.organs) evalOrgan(os, o, x, buf); return; }
   const m = os.mesh, b0 = buf.count;
   for (let v = 0; v < m.count; v++) {
     buf.vert([0, 1, 2].map(k => m.pos[v * 3 + k] + (x - 1) * os.rate[v * 3 + k]), [0, 1, 2].map(k => m.norm[v * 3 + k]),
@@ -2740,25 +2871,7 @@ function growPlant(cfg, hooks, clusterCtx) {
   const LEAF_FLOOR = 0.004;   // leaves rest this far above the substrate plane
 
   // A tube along a polyline (rachis), with transported frames
-  function emitPolyTube(pts, r0, r1, col, w, ord, ao, buf = leaves, windFade = true) {
-    if (pts.length < 2) return;
-    const sides = 5, stride = sides + 1, baseV = buf.count, last = pts.length - 1;
-    let prevD = V3.norm(V3.sub(pts[1], pts[0])), n = initNormal(prevD);
-    for (let i = 0; i <= last; i++) {
-      const t = i / last;
-      const tan = V3.norm(V3.sub(pts[Math.min(last, i + 1)], pts[Math.max(0, i - 1)]));
-      n = transport(prevD, n, tan); prevD = tan;
-      const b = V3.cross(tan, n), r = mix(r0, r1, t);
-      for (let j = 0; j <= sides; j++) {
-        const th = (j / sides) * Math.PI * 2, nr = V3.add(V3.scale(n, Math.cos(th)), V3.scale(b, Math.sin(th)));
-        buf.vert(V3.addS(pts[i], nr, r), nr, j / sides, t, col, windFade ? [w[0], w[1] * t, w[2]] : w, ord, ao);
-      }
-    }
-    for (let i = 0; i < last; i++) for (let j = 0; j < sides; j++) {
-      const a = baseV + i * stride + j, b = a + stride;
-      buf.quad(a, a + 1, b, b + 1);
-    }
-  }
+  function emitPolyTube(pts, r0, r1, col, w, ord, ao, buf = leaves, windFade = true) { polyTube(buf, pts, r0, r1, col, w, ord, ao, windFade); }
 
   function emitLeafTube(p0, p1, r0, r1, col, w, ord, ao) {
     const segs = 5, sides = 5, stride = sides + 1, baseV = leaves.count;
@@ -2907,7 +3020,7 @@ function growPlant(cfg, hooks, clusterCtx) {
   const bladeX = {
     get L() { return L; }, LEAF_FLOOR, get abaxCol() { return abaxCol; }, alongSubstrate, get baseLeafCol() { return baseLeafCol; },
     get bladeLod() { return bladeLod; }, emitPeltatePad, emitPolyTube, gravDir, heightOf, get leafRNG() { return leafRNG; }, get leaves() { return leaves; }, liftTo, lightAt,
-    get peakPow() { return peakPow; }, s_g, upAxis, get vFoldRad() { return vFoldRad; }, get varCol() { return varCol; }, get vernCoil() { return vernCoil; }, waterY,
+    get leafAgeNow() { return leafAgeNow; }, get peakPow() { return peakPow; }, s_g, upAxis, get vFoldRad() { return vFoldRad; }, get varCol() { return varCol; }, get vernCoil() { return vernCoil; }, waterY,
     counted: () => { leafCount++; }
   };
   function emitBlade(...a) { bladeMesh(bladeX, ...a); }
@@ -2970,87 +3083,8 @@ function growPlant(cfg, hooks, clusterCtx) {
     }
 
     if (L.leafComplexity === 'pinnate') {
-      // A frond: a bare stipe (petioleRatio), then a rachis bearing pinnae in pairs
-      // (bipinnate with compoundOrder 2). Pinnae leave at pinnaAngleDeg to the rachis,
-      // swept toward the tip near the apex (pinnaApexSweepDeg) and drooping below the
-      // frond's plane (pinnaDroopDeg). A young frond (leafAgeNow < 1) is smaller and
-      // rolled into a crozier toward its upper face (circinate vernation).
-      const pairs = clamp(Math.round(L.pinnaePairs), 1, 60);
-      const isBipinnate = Math.round(L.compoundOrder || 1) >= 2;
-      const ageF = clamp(leafAgeNow, 0, 1);
-      const stipe = clamp(L.petioleRatio, 0, 0.8);
-      const nSeg = Math.max(pairs + 2, Math.ceil(pairs / Math.max(0.2, 1 - stipe)));
-      const du = 1 / nSeg, ds = sz * du;
-      const pinFrac = (L.pinnaLengthFrac > 0 ? L.pinnaLengthFrac : (isBipinnate ? 0.30 : 0.24)) * Math.pow(ageF, 1.5);
-      const coil = (1 - ageF) * L.circinateCoil + vernCoil;
-      let p = [...baseP], d = V3.norm(outDir);
-      // up is the frond's upper (adaxial) face; a positive arch bends away from it
-      let side = V3.scale(V3.norm(V3.perp(sideHint, d)), -1);
-      if (V3.len(side) < 1e-4) side = initNormal(d);
-      let up = V3.norm(V3.cross(side, d));
-      const rachis = [[...p]];
-      let stipeEnd = 0, k = 0;
-      const pinAo = clamp(lightAt(baseP), 0.22, 1.0);
-
-      for (let si = 0; si < nSeg; si++) {
-        const u = (si + 0.5) * du, span = Math.max(0.05, 1 - stipe);
-        const lu = (u - stipe) / span;   // along the blade
-        const lu1 = ((si + 1) * du - stipe) / span;
-        {
-          // pinnae spaced evenly along the blade: the pairs that fall in this segment
-          while (k < pairs && (k + 0.5) / pairs < lu1) {
-            const pu = (k + 0.5) / pairs;
-            k++;
-            const env = Math.sin(Math.pow(pu, 0.65) * Math.PI);
-            const pLen = sz * pinFrac * env;
-            if (pLen < 0.006) continue;
-            const angB = deg2rad(L.pinnaAngleDeg) - deg2rad(L.pinnaApexSweepDeg) * clamp((pu - 0.55) / 0.45, 0, 1);
-            const droop = deg2rad(L.pinnaDroopDeg);
-            const tint = colTint * (1 + 0.06 * leafRNG.signed());
-            for (const sign of [-1, 1]) {
-              let pDir = V3.norm(V3.add(V3.scale(side, sign * Math.sin(angB)), V3.scale(d, Math.cos(angB))));
-              pDir = V3.norm(V3.add(V3.scale(pDir, Math.cos(droop)), V3.scale(up, -Math.sin(droop))));
-              const pSide = V3.norm(V3.cross(up, pDir));
-              if (isBipinnate) {
-                const subPairs = Math.max(1, Math.round(L.subPinnaePairs));
-                for (let sk = 0; sk < subPairs; sk++) {
-                  const su = (sk + 0.5) / subPairs;
-                  const sp = V3.addS(p, pDir, su * pLen);
-                  const sLen = pLen * 0.32 * Math.sin(su * Math.PI);
-                  for (const ss of [-1, 1]) {
-                    const sd2 = V3.norm(V3.add(V3.scale(pSide, ss * 0.85), V3.scale(pDir, 0.52)));
-                    emitBlade(sp, sd2, V3.norm(V3.cross(up, sd2)), sLen, sLen * L.laminaAspect, arch * 0.2, 0, 0, 0, windW, ord, tint);
-                  }
-                }
-              } else {
-                emitBlade(p, pDir, pSide, pLen, pLen * L.laminaAspect, arch * 0.35, 0, 0, 0, windW, ord, tint);
-              }
-            }
-          }
-        }
-        if (lu <= 0) stipeEnd = rachis.length;
-        // Arch away from the upper face; a crozier coils toward it, tightest at the tip
-        const bend = arch * ageF * du - coil * Math.pow(u, 2.2) * du * 3.0 + s_g * L.sag * 0.35 * ds * ageF;
-        const nextD = V3.norm(V3.add(d, V3.scale(up, -bend)));
-        side = V3.norm(V3.perp(side, nextD));
-        up = V3.norm(V3.cross(side, nextD));
-        d = nextD;
-        p = V3.addS(p, d, ds);
-        if (heightOf(p) < LEAF_FLOOR) p = liftTo(p, LEAF_FLOOR);
-        rachis.push([...p]);
-      }
-      // Stipe (browner) and rachis
-      const rachisR = Math.max(0.0015, sz * L.rachisRadiusFrac);
-      // pinnaTerminal: an odd-pinnate leaf ends in a leaflet (rose, bean, tomato)
-      if (L.pinnaTerminal && !isBipinnate) {
-        const tLen = sz * pinFrac * 1.15;
-        if (tLen > 0.006) emitBlade(p, d, V3.norm(V3.cross(up, d)), tLen, tLen * L.laminaAspect, arch * 0.35, 0, 0, 0, windW, ord, colTint);
-      }
-      const green = V3.scale(baseLeafCol, 0.8);
-      if (stipeEnd > 0) {
-        emitPolyTube(rachis.slice(0, stipeEnd + 1), rachisR * 1.15, rachisR, V3.lerp(green, hexRgb(L.stipeColor), 0.6), windW, ord, pinAo);
-      }
-      emitPolyTube(rachis.slice(stipeEnd), rachisR, rachisR * 0.35, green, windW, ord, pinAo);
+      // (frondMesh: module level, the parametric organs' evaluator runs it too)
+      frondMesh(bladeX, baseP, outDir, sideHint, sz, windW, ord, arch, colTint);
       return;
     }
 
@@ -3199,6 +3233,8 @@ function growPlant(cfg, hooks, clusterCtx) {
     // kept form, and the evaluator's check)
     const organsOn = !(clusterCtx && clusterCtx.record) && !(waterY > 0.02);
     const organMode = organsOn && bladeIsFlat(L) ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
+    // fronds (pinnate) whose pinnae are open blades: organ kind 'frond', draws recorded
+    const frondMode = organsOn && L.leafComplexity === 'pinnate' && bladeIsOpen(L) ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
     // head leaves: each vertex the leaf's base plus its size times a fixed offset, the
     // size linear in x: a mesh at x = 1 and each vertex's rate (an organ set 'linear')
     const headMode = organsOn ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
@@ -3287,7 +3323,30 @@ function growPlant(cfg, hooks, clusterCtx) {
       leafAgeNow = leafAge;
       // anchored at the base, tips fluttering nearly in step with their neighbours
       const wind = [0, 0.05, rosetteWindPh + leafRNG.signed() * 0.35];
-      if (organMode) {
+      if (frondMode) {
+        const log = [], real = leafRNG, keepBuf = leaves;
+        leafRNG = Object.create(PRNG.prototype); leafRNG.next = () => { const v = real.next(); log.push(v); return v; };
+        bladeX.coilRows = (1 - 0.08) * coilK;
+        if (frondMode === 'sets') leaves = new MeshBuf();
+        try { emitFoliarOrgan(baseP, dir, side, sz, wind, 1, archUse, tint); if (frondMode === 'sets') organTris += leaves.idx.length / 3; }
+        finally { leaves = keepBuf; leafRNG = real; bladeX.coilRows = 0; }
+        const b0 = baseAt(0), b1 = baseAt(1), s0 = szAt(0), s1 = szAt(1);
+        const o = { base: [b0, V3.sub(b1, b0)], len: [s0, s1 - s0], dir, side, arch: archUse, tint, wind, ageF: leafAge,
+          col: [...baseLeafCol], light: lightAt(baseP), draws: log.slice(1), tl: leafLife(log[0]) };
+        const err = Math.max(...[0, 1, 2].map(i => Math.abs(o.base[0][i] + o.base[1][i] * age - baseP[i])), Math.abs(s0 + (s1 - s0) * age - sz));
+        if (err > 1e-9) throw new Error('parametric organ not linear in age (' + err + ')');
+        const osNew = { kind: 'frond', years: Y, x: age, blade: Object.fromEntries([...BLADE_KEYS, ...FROND_KEYS].map(k => [k, L[k]])),
+          derived: { peakPow, vFoldRad, varCol, abaxCol, stipeCol: hexRgb(L.stipeColor) }, coilK, coilRows: (1 - 0.08) * coilK,
+          scene: { s_g, gravDir, upAxis, waterY, floor: LEAF_FLOOR }, organs: [o] };
+        // (its layout at x = 1, the most it shows: each pinna's blade grid, in order)
+        const layout = [];
+        let pin = null;
+        evalOrgan(osNew, o, 1, new MeshBuf(), { onPinna: (k, sg, sk, ss) => { pin = [k, sg, sk, ss]; }, onBlade: (ph, segs, cols) => { layout.push([...pin, segs, cols]); } });
+        const key = 'frond:' + JSON.stringify(layout);
+        let os = organSetsBy.get(key);
+        if (!os) { os = { ...osNew, layout, organs: [] }; organSetsBy.set(key, os); bladeOrgans.push(os); }
+        os.organs.push(o);
+      } else if (organMode) {
         let cap = null;
         bladeX.coilRows = (1 - 0.08) * coilK;
         bladeX.onBlade = (phase, segs, cols) => { cap = { phase, segs, cols, tl: leaves.tlNow }; };

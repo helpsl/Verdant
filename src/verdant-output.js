@@ -597,10 +597,56 @@
 
   /** Floats an organ (OrganSet.organs; api/verdant.d.ts has the layout). */
   const ORGAN_STRIDE = 44;
+  /** Floats a frond (FrondOrganSet.organs). */
+  const FROND_STRIDE = 40;
+  /** @param {any} L @param {any} d @param {any} sc @param {number} coilK */
+  const bladeShape = (L, d, sc, coilK) => ({
+    peakPow: d.peakPow, vFoldRad: d.vFoldRad, normalBias: L.normalBias, sag: L.sag,
+    apexShape: L.laminaApexShape, baseShape: L.laminaBaseShape,
+    lobes: Math.max(0, Math.round(L.marginLobes || 0)), lobeDepth: L.marginLobeDepth,
+    serration: L.marginSerration, teeth: L.marginTeeth != null ? Math.max(1, L.marginTeeth) : 10,
+    bendDeg: L.laminaBendDeg || 0, variegation: L.variegation, variegationColor: /** @type {[number, number, number]} */ ([d.varCol[0], d.varCol[1], d.varCol[2]]),
+    coil: coilK, gravity: sc.s_g, gravityDir: /** @type {[number, number, number]} */ ([sc.gravDir[0], sc.gravDir[1], sc.gravDir[2]]),
+    up: /** @type {[number, number, number]} */ ([sc.upAxis[0], sc.upAxis[1], sc.upAxis[2]]), floor: sc.floor,
+    // (a thick blade's underside shell: bladeMesh's volumetric blades)
+    thickness: Math.max(0, L.laminaThickness || 0) > 0.002 ? Math.max(0, L.laminaThickness) : 0,
+    abaxialColor: /** @type {[number, number, number]} */ ([d.abaxCol[0], d.abaxCol[1], d.abaxCol[2]])
+  });
+
   /** The core's organ sets as OrganSets.
    * @param {CorePlant} res @param {Set<ArrayBuffer>} transfer @returns {OrganSet[]} */
   function packOrgans(res, transfer) {
     return (res.organSets || []).map((os) => {
+      if (os.kind === 'frond') {
+        const n = os.organs.length, a = new Float32Array(n * FROND_STRIDE), L = os.blade;
+        const D = n ? os.organs[0].draws.length : 0, draws = new Float32Array(n * D);
+        for (let i = 0; i < n; i++) {
+          const o = os.organs[i], b = i * FROND_STRIDE;
+          a.set(o.base[0], b); a.set(o.base[1], b + 3); a.set(o.dir, b + 6); a.set(o.side, b + 9);
+          a[b + 12] = o.len[0]; a[b + 13] = o.len[1]; a[b + 14] = o.arch; a[b + 15] = o.tint;
+          a.set(o.wind, b + 16); a[b + 19] = o.light; a[b + 20] = o.ageF; a[b + 21] = o.tl ? 1 : 0;
+          if (o.tl) a.set(o.tl, b + 24);
+          for (let k = 0; k < 9; k++) a[b + 28 + k] = o.col[o.col.length >= 9 ? k : k % 3];
+          if (o.draws.length !== D) throw new Error('frond draws differ in count');
+          draws.set(o.draws, i * D);
+        }
+        const pairs = Math.min(60, Math.max(1, Math.round(L.pinnaePairs))), stipe = Math.min(0.8, Math.max(0, L.petioleRatio));
+        const nSeg = Math.max(pairs + 2, Math.ceil(pairs / Math.max(0.2, 1 - stipe)));
+        let stipeEnd = 0;
+        for (let si = 0; si < nSeg; si++) if (((si + 0.5) / nSeg - stipe) / Math.max(0.05, 1 - stipe) <= 0) stipeEnd = si + 1;
+        transfer.add(/** @type {ArrayBuffer} */ (a.buffer)); transfer.add(/** @type {ArrayBuffer} */ (draws.buffer));
+        return /** @type {OrganSet} */ ({
+          kind: 'frond', material: 'leaves', years: os.years, organCount: n, organs: a, drawCount: D, draws,
+          blade: bladeShape(L, os.derived, os.scene, os.coilK),
+          frond: {
+            pairs, bipinnate: Math.round(L.compoundOrder || 1) >= 2, subPairs: Math.max(1, Math.round(L.subPinnaePairs)),
+            terminal: !!L.pinnaTerminal, pinnaLength: L.pinnaLengthFrac > 0 ? L.pinnaLengthFrac : (Math.round(L.compoundOrder || 1) >= 2 ? 0.30 : 0.24),
+            angleDeg: L.pinnaAngleDeg, apexSweepDeg: L.pinnaApexSweepDeg, droopDeg: L.pinnaDroopDeg, circinateCoil: L.circinateCoil,
+            rachisRadius: L.rachisRadiusFrac, aspect: L.laminaAspect, stipe, segments: nSeg, stipeEnd, stipeColor: /** @type {[number, number, number]} */ (os.derived.stipeCol.slice(0, 3))
+          },
+          blades: os.layout.map((/** @type {number[]} */ e) => ({ pinna: e[0], side: e[1], sub: e[2], subSide: e[3], rows: e[4], cols: e[5] }))
+        });
+      }
       if (os.kind === 'linear') {
         const rate = Float32Array.from(os.rate), mesh = stream(os.mesh);
         addBuffers(mesh, transfer); transfer.add(/** @type {ArrayBuffer} */ (rate.buffer));
@@ -622,21 +668,10 @@
       return /** @type {OrganSet} */ ({
         kind: /** @type {'blade'} */ ('blade'), material: /** @type {'leaves'} */ ('leaves'),
         rows: os.rows, cols: os.cols, years: os.years, organCount: n, organs: a,
-        blade: {
-          peakPow: d.peakPow, vFoldRad: d.vFoldRad, normalBias: L.normalBias, sag: L.sag,
-          apexShape: L.laminaApexShape, baseShape: L.laminaBaseShape,
-          lobes: Math.max(0, Math.round(L.marginLobes || 0)), lobeDepth: L.marginLobeDepth,
-          serration: L.marginSerration, teeth: L.marginTeeth != null ? Math.max(1, L.marginTeeth) : 10,
-          bendDeg: L.laminaBendDeg || 0, variegation: L.variegation, variegationColor: [d.varCol[0], d.varCol[1], d.varCol[2]],
-          coil: os.coilK, gravity: sc.s_g, gravityDir: [sc.gravDir[0], sc.gravDir[1], sc.gravDir[2]],
-          up: [sc.upAxis[0], sc.upAxis[1], sc.upAxis[2]], floor: sc.floor,
-          // (a thick blade's underside shell: bladeMesh's volumetric blades)
-          thickness: Math.max(0, L.laminaThickness || 0) > 0.002 ? Math.max(0, L.laminaThickness) : 0,
-          abaxialColor: [d.abaxCol[0], d.abaxCol[1], d.abaxCol[2]]
-        }
+        blade: bladeShape(L, d, sc, os.coilK)
       });
     });
   }
 
-  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, packPlant, templateId, plantKey, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
+  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, packPlant, templateId, plantKey, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
 })();

@@ -27,6 +27,56 @@ const { chromium } = require('playwright');
         let maxP = 0, maxN = 0, maxC = 0, nv = 0, maxLen = 0;
         for (let si = 0; si < plant.organSets.length; si++) {
           const os = plant.organSets[si], cos = res.organSets[si], B = os.blade, nO = os.organCount;
+          if (os.kind === 'linear') continue;   // (VS_MAIN: position + (x - 1) rate)
+          if (os.kind === 'frond') {
+            // the page's own upload, on this context; hidden vertices (pinnae too small
+            // yet) dropped, the rest in order against the JS evaluator
+            const keepGl = gl; gl = g;
+            let fo;
+            try {
+              const fp = (globalThis.__fp = globalThis.__fp || (() => {
+                const sh2 = (t, src) => { const q = g.createShader(t); g.shaderSource(q, src); g.compileShader(q); if (!g.getShaderParameter(q, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(q)); return q; };
+                const q = g.createProgram(); g.attachShader(q, sh2(g.VERTEX_SHADER, VS_FROND));
+                g.attachShader(q, sh2(g.FRAGMENT_SHADER, '#version 300 es\nprecision highp float; out vec4 o; void main(){ o = vec4(1.0); }'));
+                g.transformFeedbackVaryings(q, ['vP', 'vN', 'vC', 'vAO'], g.SEPARATE_ATTRIBS); g.linkProgram(q);
+                if (!g.getProgramParameter(q, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(q)); return q; })());
+              g.useProgram(fp);
+              fo = uploadFronds([os])[0];
+              bladeUniforms(fp, B); frondUniforms(fp, os.frond);
+              const u2 = (k) => g.getUniformLocation(fp, k);
+              g.uniform1i(u2('uEntries'), fo.entries); g.uniform1i(u2('uOrg'), 0); g.uniform1i(u2('uLay'), 1);
+              g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, fo.tex); g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, fo.lay);
+              g.uniform1f(u2('uX'), x); g.uniform1f(u2('uKeys'), 1); g.uniform1f(u2('uSeason'), 0.3); g.uniform1f(u2('uWind'), 0); g.uniform1f(u2('uTime'), 0);
+              g.uniformMatrix4fv(u2('uVP'), false, [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+            } finally { gl = keepGl; }
+            const vpo = fo.verts, N = vpo * nO;
+            const bufs = [3, 3, 3, 1].map((k) => { const bb = g.createBuffer(); g.bindBuffer(g.TRANSFORM_FEEDBACK_BUFFER, bb); g.bufferData(g.TRANSFORM_FEEDBACK_BUFFER, N * 4 * k, g.STREAM_READ); return bb; });
+            const tf = g.createTransformFeedback(); g.bindTransformFeedback(g.TRANSFORM_FEEDBACK, tf);
+            bufs.forEach((bb, i) => g.bindBufferBase(g.TRANSFORM_FEEDBACK_BUFFER, i, bb));
+            g.bindVertexArray(g.createVertexArray());
+            g.enable(g.RASTERIZER_DISCARD); g.beginTransformFeedback(g.POINTS); g.drawArraysInstanced(g.POINTS, 0, vpo, nO); g.endTransformFeedback(); g.disable(g.RASTERIZER_DISCARD);
+            g.bindTransformFeedback(g.TRANSFORM_FEEDBACK, null);
+            const rd = bufs.map((bb, i) => { const a = new Float32Array(N * (i === 3 ? 1 : 3)); g.bindBuffer(g.TRANSFORM_FEEDBACK_BUFFER, bb); g.getBufferSubData(g.TRANSFORM_FEEDBACK_BUFFER, 0, a); return a; });
+            for (let oi = 0; oi < nO; oi++) {
+              const m = new MeshBuf(); C.evalOrgan(cos, cos.organs[oi], x, m);
+              const L = cos.organs[oi].len[0] + cos.organs[oi].len[1] * x; maxLen = Math.max(maxLen, L);
+              let v = 0;
+              for (let q = 0; q < vpo; q++) {
+                const k = (oi * vpo + q) * 3;
+                if (rd[3][oi * vpo + q] === 0 && rd[1][k] === 0 && rd[1][k + 1] === 0 && rd[1][k + 2] === 0) continue;   // (hidden)
+                if (v >= m.count) { v++; continue; }
+                for (let a2 = 0; a2 < 3; a2++) {
+                  maxP = Math.max(maxP, Math.abs(rd[0][k + a2] - m.pos[v * 3 + a2]));
+                  maxN = Math.max(maxN, Math.abs(rd[1][k + a2] - m.norm[v * 3 + a2]));
+                  maxC = Math.max(maxC, Math.abs(rd[2][k + a2] - m.col[v * 3 + a2]));
+                }
+                v++;
+              }
+              if (v !== m.count) throw new Error('frond ' + oi + ': ' + v + ' shown, JS ' + m.count);
+              nv += v;
+            }
+            continue;
+          }
           const W = ORGAN_TEX_ROW * ORGAN_TEXELS, H = Math.ceil(nO / ORGAN_TEX_ROW), data = new Float32Array(W * H * 4); data.set(os.organs);
           const tex = g.createTexture(); g.bindTexture(g.TEXTURE_2D, tex);
           g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST);

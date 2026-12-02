@@ -19,6 +19,11 @@ for(const n of names){
     const sets=C.generatePlant({...base,ontogenyAge:a}).leaves;
     const ev=C.expandOrgans(full,t);
     const M=ms(mesh),R=ms(sets); for(const [k,v] of ms(ev)) R.set(k,(R.get(k)||0)+v);
+    // all the foliage organs: vertex by vertex in order, to a tolerance (a multiset's
+    // rounded keys can split values 1e-16 apart)
+    if(sets.count===0){let bad=0,mp=0;for(let i=0;i<mesh.count;i++){let d=0,dn=0;for(let k=0;k<3;k++){d=Math.max(d,Math.abs(mesh.pos[3*i+k]-ev.pos[3*i+k]));dn=Math.max(dn,Math.abs(mesh.norm[3*i+k]-ev.norm[3*i+k]),Math.abs(mesh.col[3*i+k]-ev.col[3*i+k]));}
+      for(let k=0;k<2;k++)dn=Math.max(dn,Math.abs(mesh.uv[2*i+k]-ev.uv[2*i+k]));mp=Math.max(mp,d);if(d>1e-9||dn>1e-6)bad++;}
+      console.log(' a',a,'mesh',mesh.count,'eval',ev.count,'in order: off',bad+(mesh.count!==ev.count?' COUNTS DIFFER':''),'max dpos',mp.toExponential(1));continue;}
     let miss=0,extra=0; for(const [k,v] of M){const r=R.get(k)||0; if(r<v)miss+=v-r;} for(const [k,v] of R){const m=M.get(k)||0; if(m<v)extra+=v-m;}
     // max position error by matching in order of organ verts (diagnostic)
     console.log(' a',a,'mesh',mesh.count,'rest',sets.count,'eval',ev.count,'unmatched',miss,extra);

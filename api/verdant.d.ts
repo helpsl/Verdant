@@ -419,7 +419,53 @@ export interface BladeShape {
  * blade grows from its base over .x..y and goes over .z..w, season units, as
  * MeshStream.timeline with origin the base at x); 27 unused; colour keys 32..40 (three
  * RGB keys, PlantOutput.seasonKeys); 41..43 unused. */
-export type OrganSet = BladeOrganSet | LinearOrganSet;
+export type OrganSet = BladeOrganSet | LinearOrganSet | FrondOrganSet;
+
+/** A frond's form, shared by a FrondOrganSet's organs (leaf.pinnae*, compoundOrder,
+ * circinateCoil, rachisRadius; docs/parametric-organs.md has the walk). */
+export interface FrondShape {
+  /** Pinna pairs; bipinnate: each pinna subPairs pairs of pinnules; an end leaflet. */
+  pairs: number; bipinnate: boolean; subPairs: number; terminal: boolean;
+  /** A pinna's length (× the frond's, × ageF^1.5, × its place's envelope). */
+  pinnaLength: number;
+  angleDeg: number; apexSweepDeg: number; droopDeg: number;
+  /** A young frond's crozier: (1 - ageF) × this, plus the blade's coil. */
+  circinateCoil: number;
+  /** The rachis's radius (× the frond's length; at least 1.5 mm). */
+  rachisRadius: number;
+  /** A pinna's width / length. */
+  aspect: number;
+  /** The bare stipe's share of the frond; the rachis's segments; the points the stipe
+   * tube runs over (0..stipeEnd; none when 0). */
+  stipe: number; segments: number; stipeEnd: number;
+  stipeColor: [number, number, number];
+}
+
+/** Fronds (pinnate leaves of a rosette, leaf.leafComplexity pinnate): each a rachis
+ * walk bearing pinnae, each pinna a blade (BladeShape), with the stipe and rachis as
+ * 5-sided tubes. The vertices, in order: each of `blades` (a grid as BladeOrganSet's, its
+ * underside after it when thick), then the stipe tube ((stipeEnd + 1) rings × 6, when
+ * stipeEnd > 0), then the rachis tube ((segments - stipeEnd + 1) rings × 6). A pinna
+ * shorter than 6 mm at x is not drawn (it grows in). `organs`: organCount × 40 floats:
+ * base [a 0..2, b 3..5]; dir 6..8; side 9..11; length [a 12, b 13]; arch 14; tint 15;
+ * wind 16..18; light 19; ageF 20 (the frond's own maturity: young ones are croziers);
+ * timed 21 (timeline 24..27 as BladeOrganSet's); colour keys 28..36. `draws`:
+ * organCount × drawCount, the frond's random draws in the order the walk takes them
+ * (per pinna: its tint, then each blade's ruffle phase; the end leaflet's phase). */
+export interface FrondOrganSet {
+  kind: 'frond';
+  material: 'leaves';
+  years: number;
+  blade: BladeShape;
+  frond: FrondShape;
+  /** The blade grids, in vertex order: pinna index (-1: the end leaflet), side (±1),
+   * pinnule and its side (bipinnate), rows, columns. */
+  blades: { pinna: number; side: number; sub: number; subSide: number; rows: number; cols: number }[];
+  organCount: number;
+  organs: Float32Array;
+  drawCount: number;
+  draws: Float32Array;
+}
 
 /** Organs whose every vertex moves linearly with the age fraction (a basal rosette's
  * head-forming leaves, rosette.headLeaves01: each vertex the leaf's base plus its size,
