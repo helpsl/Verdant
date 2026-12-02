@@ -1,7 +1,7 @@
 // node tris.js page.html preset : triangles per mesh; leaves split into baked (mesh) and
 // instanced (template triangles x instances), and the instanced leaves' lengths
 const fs = require('fs');
-const js = fs.readFileSync(process.argv[2], 'utf8').split('<script>')[1].split('</script>')[0].split('// 5. PURE WEBGL2 RENDERER')[0];
+const js = require(__dirname+'/pagejs.js').generator(process.argv[2]);
 const r = new Function('performance', js + ';return generatePlant({...DEFAULTS,...PRESETS["' + process.argv[3] + '"]});')({ now: () => 0 });
 const t = m => m && m.idx ? m.idx.length / 3 : 0;
 let inst = 0, n = 0, needle = 0; const lens = [];

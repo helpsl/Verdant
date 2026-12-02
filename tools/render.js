@@ -3,9 +3,8 @@
 const fs=require('fs'), zlib=require('zlib');
 const [file,preset,out,ovr,yawS,pitchS]=process.argv.slice(2);
 const html=fs.readFileSync(file,'utf8');
-// the generator: its own script blocks (since the worker split), else the old page script
-const blk=(id)=>html.includes('<script id="'+id+'">')?html.split('<script id="'+id+'">')[1].split('</script>')[0]:'';
-const js=html.includes('<script id="verdant-core">')?['verdant-core','verdant-params','verdant-presets'].map(blk).join('\n;\n'):html.split('<script>')[1].split('</script>')[0].split('// 5. PURE WEBGL2 RENDERER')[0];
+// the generator, whatever the page's layout (tools/pagejs.js)
+const js=require(__dirname+'/pagejs.js').generator(file);
 // LOD=n draws every leaf template at level n; LOD=auto picks each leaf's level by its size
 // in this view, as the page does (BLADE_LOD_PX)
 const M=new Function('performance',js+'; return {generatePlant, expand: typeof expandLeafInstances==="function" ? expandLeafInstances : null, DEFAULTS, PRESETS, clusters: typeof expandClusterInstances==="function" ? expandClusterInstances : null, repro: typeof expandReproInstances==="function" ? {expandReproInstances, flattenSeason, concatMesh} : null, PXR: typeof BLADE_LOD_PX==="number" ? BLADE_LOD_PX : 4};')({now:()=>0});

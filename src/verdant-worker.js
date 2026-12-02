@@ -1,8 +1,9 @@
 // @ts-check
 // Verdant's generator worker: answers the messages in api/verdant.d.ts with the
 // prototype generator (src/verdant-core.js), its parameter structs (verdant-params.js)
-// and example presets (verdant-presets.js), packed by verdant-output.js. In the page, index.html runs it from a Blob
-// made of those and this file; elsewhere, new Worker('verdant-worker.js') next to them.
+// and example presets (verdant-presets.js), packed by verdant-output.js. The page runs it as new Worker('src/verdant-worker.js')
+// (a standalone copy, tools/build_page.js: from a Blob of its inlined blocks); elsewhere,
+// new Worker('verdant-worker.js') next to them.
 // One build at a time; only the newest waiting request is kept.
 /** @typedef {import('../api/verdant').ToWorker} ToWorker */
 /** @typedef {import('../api/verdant').FromWorker} FromWorker */

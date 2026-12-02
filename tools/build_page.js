@@ -1,23 +1,26 @@
-// node tools/build_page.js [--check]: copies src/ into index.html, so the page stays one
-// standalone file. Each block in the page that starts with a line /* @inline src/X.js */
-// is replaced, up to its </script>, by that file. --check changes nothing and fails
-// (exit 1) if the page differs from src/.
+// node tools/build_page.js out.html : a standalone copy of the page, one file that runs
+// opened from disk or sent on its own: index.html with its stylesheet and scripts inlined
+// (src/ and page/), and the generator worker's source as a text/plain block, which the
+// page runs from a Blob (page/viewer.js, makeVerdantWorker). Also the way to keep a page
+// to compare against later (compare_hashes.sh, params_roundtrip.js): the tools read
+// either layout (tools/pagejs.js).
 const fs = require('fs'), path = require('path');
-const root = path.join(__dirname, '..'), pagePath = path.join(root, 'index.html');
-const page = fs.readFileSync(pagePath, 'utf8');
-const nl = page.includes('\r\n') ? '\r\n' : '\n';
-const re = /(\/\* @inline (src\/[\w.-]+\.js) \*\/\r?\n)([\s\S]*?)(<\/script>)/g;
-let n = 0;
-const out = page.replace(re, (m, marker, file, body, close) => {
-  n++;
-  let src = fs.readFileSync(path.join(root, file), 'utf8').replace(/\r?\n/g, nl);
-  if (src.includes('</script')) throw new Error(file + ' contains </script');
-  if (!src.endsWith(nl)) src += nl;
-  return marker + src + close;
+const root = path.join(__dirname, '..');
+const out = process.argv[2];
+if (!out) { console.error('usage: node tools/build_page.js out.html'); process.exit(2); }
+const read = (f) => {
+  const s = fs.readFileSync(path.join(root, f), 'utf8');
+  if (/<\/(script|style)/i.test(s)) throw new Error(f + ' contains a closing tag');
+  return s.endsWith('\n') ? s : s + '\n';
+};
+let page = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+page = page.replace(/<link rel="stylesheet" href="([^"]+)" \/>/g, (m, f) => '<style>\n' + read(f) + '  </style>');
+page = page.replace(/<script src="([^"]+)"><\/script>/g, (m, f) => {
+  const id = path.basename(f, '.js');
+  // (the worker's own source, not run on the page: before the client)
+  const worker = id === 'verdant-client' ? '<script id="verdant-worker" type="text/plain">\n' + read('src/verdant-worker.js') + '</script>\n  ' : '';
+  return worker + '<script' + (f.startsWith('src/') ? ' id="' + id + '"' : '') + '>\n' + read(f) + '</script>';
 });
-if (n === 0) throw new Error('no /* @inline src/... */ blocks in index.html');
-if (process.argv.includes('--check')) {
-  if (out !== page) { console.error('index.html differs from src/: run node tools/build_page.js'); process.exit(1); }
-  console.log('index.html matches src/ (' + n + ' blocks)');
-} else if (out !== page) { fs.writeFileSync(pagePath, out); console.log('index.html updated (' + n + ' blocks)'); }
-else console.log('index.html already matches src/ (' + n + ' blocks)');
+if (/<script src=|<link rel="stylesheet"/.test(page)) throw new Error('index.html: something left unlinked');
+fs.writeFileSync(out, page);
+console.log(out + ': ' + (page.length / 1024).toFixed(0) + ' KB, standalone');

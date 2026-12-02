@@ -1,11 +1,16 @@
 # Verdant botanical prototype
 
-A procedural plant generator that runs in the browser (pure WebGL2, one self-contained HTML
-page). 34 example species, from oak and spruce to tulip, monstera and a 0 g orbital plant, are
+A procedural plant generator that runs in the browser (pure WebGL2, no dependencies). 34 example species, from oak and spruce to tulip, monstera and a 0 g orbital plant, are
 parameter sets for one general growth model: node-based branching, tropisms (gravity, light,
 touch), shading and shedding, the pipe model for wood, growth through age, and wind.
 
-Open `index.html` in a browser, or see the hosted page (GitHub Pages).
+See the hosted page (GitHub Pages), or serve this folder (`python3 -m http.server`, then
+open `index.html`): the page loads `src/` and `page/` beside it. Opened straight from disk
+it builds plants on its own thread (a worker can't load from a file); `node
+tools/build_page.js verdant.html` makes a standalone copy, one file, that runs anywhere.
+
+The page: `index.html` (markup), `page/viewer.css`, `page/viewer.js` (the WebGL2 renderer
+and the controls), and the generator's scripts in `src/`, each its own file.
 
 ## Using the generator elsewhere
 
@@ -48,9 +53,6 @@ Instanced shapes are templates with a content id: the worker sends each one once
 the result of the first plant that uses it, and every plant (any seed) that makes the
 same shape refers to the same id. API version 3 (2026-11-30); version 2 replaced the
 prototype's flat parameter keys with these structs.
-
-`index.html` stays one standalone file: `node tools/build_page.js` copies `src/` into it
-(edit `src/`, never the copies in the page), and `--check` fails if they differ.
 
 This is the reference prototype for a C++ library; the page here is a snapshot of it.
 

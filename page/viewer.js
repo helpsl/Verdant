@@ -1,0 +1,1463 @@
+// Verdant's viewer page (index.html): the WebGL2 renderer, the controls and the generator
+// client's use. Loaded after src/ (it uses DEFAULTS, PRESETS, VerdantClient: their globals).
+'use strict';
+const state = { ...DEFAULTS, ...PRESETS.oak };
+let activePreset = 'oak';
+
+// =========================================================================
+// 5. PURE WEBGL2 RENDERER (COMPACT INSPECTION VIEWPORT)
+// =========================================================================
+// Leaves' colour over the year (PlantOutput.seasonKeys): spring, summer, autumn keys
+const SEASON_GLSL = `
+  uniform float uSeason, uKeys;        // the season drawn; this mesh's colour keys (1..3)
+  uniform float uVTime;                // 1: the mesh has per-vertex timelines (aTL)
+  uniform vec4 uSeasonKeys;
+  float ramp(float a, float b, float x) { return b > a ? clamp((x - a) / (b - a), 0.0, 1.0) : (x >= a ? 1.0 : 0.0); }
+  // an organ's size at x from its timeline (InstanceSet.timeline): grows .x..y, goes .z..w
+  float organSize(vec4 t, float x) { return x < t.z ? ramp(t.x, t.y, x) : 1.0 - ramp(t.z, t.w, x); }
+  vec3 keyedColour(vec3 c1, vec3 c2, vec3 c3) {
+    if (uKeys < 2.5) return c1;
+    return uSeason < uSeasonKeys.z ? mix(c1, c2, ramp(uSeasonKeys.x, uSeasonKeys.y, uSeason)) : mix(c2, c3, ramp(uSeasonKeys.z, uSeasonKeys.w, uSeason));
+  }`;
+const VS_MAIN = `#version 300 es
+  layout(location=0) in vec3 aPos;
+  layout(location=1) in vec3 aNorm;
+  layout(location=2) in vec4 aUVOA;    // uv, order, AO
+  layout(location=3) in vec3 aCol;
+  layout(location=4) in vec3 aWind;
+  layout(location=5) in vec4 aTL;      // per-vertex timeline (leaves: when they fall; stalks)
+  layout(location=6) in vec3 aCol2;
+  layout(location=15) in vec3 aCol3;
+  layout(location=7) in vec3 aOrigin;  // growth origin (a stalk's site)
+  layout(location=8) in vec3 aLoad;    // its move under the full crop (MeshStream.loadOffset; 0 when absent)
+  uniform float uOrigin, uCrop;        // uCrop: the crop's weight now (PlantOutput.cropLoad)
+  uniform mat4 uVP;
+  uniform float uTime, uWind;
+  ${SEASON_GLSL}
+  out vec3 vN, vC, vW, vP;
+  out float vOrd, vAO;
+  void main() {
+    float size = uVTime > 0.5 ? organSize(aTL, uSeason) : 1.0;
+    if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
+    vec3 p = (uOrigin > 0.5 ? aOrigin + (aPos - aOrigin) * size : aPos) + aLoad * uCrop;
+    float sway = aWind.x * uWind;
+    float flut = aWind.y * uWind;
+    p.x += sin(uTime * 1.7 + aWind.z + p.y * 0.08) * sway * 0.22 + sin(uTime * 5.2 + aWind.z * 2.0) * flut * 0.03;
+    p.z += cos(uTime * 1.3 + aWind.z * 1.4) * sway * 0.16;
+    gl_Position = uVP * vec4(p, 1.0);
+    vP = p;
+    vN = normalize(aNorm); vC = keyedColour(aCol, aCol2, aCol3); vW = aWind; vOrd = aUVOA.z; vAO = aUVOA.w;
+  }`;
+
+// Instances (InstanceSet, quantised): decoded with the set's ranges, the template
+// vertex bent (a flower's or fruit's droop) and placed by the instance's turn and
+// scale; the rest matches VS_MAIN
+const VS_INST = `#version 300 es
+  layout(location=0) in vec3 aPos;
+  layout(location=1) in vec3 aNorm;
+  layout(location=2) in vec4 aUVOA;    // uv, order, AO
+  layout(location=3) in vec3 aCol;
+  layout(location=4) in vec3 aWind;
+  layout(location=5) in vec4 aTL;      // per-vertex timeline (a cluster's leaves)
+  layout(location=6) in vec3 aCol2;    // a keyed colour's second key (summer; a fruit's ripe)
+  layout(location=15) in vec3 aCol3;   // its third (autumn)
+  layout(location=7) in vec3 iPos;     // unorm16 x 3 over uPosMin + uPosRange
+  layout(location=8) in float iScale;  // float16
+  layout(location=9) in vec4 iQuat;    // snorm16 x 4
+  layout(location=10) in vec4 iMisc;   // unorm8: AO, colour, sway, flutter
+  layout(location=11) in vec4 iPhOrd;  // bytes: phase (unorm16, low byte first), order x 20, 0
+  layout(location=12) in vec4 iBend;   // bytes: direction (int8 x 2), curvature (unorm16)
+  layout(location=13) in vec3 iLoad;   // snorm16 x 3 (x uLoadMax); 0 when absent
+  layout(location=14) in vec4 iTime;   // unorm8 x 4 over uTMin + uTRange; 0 when absent
+  uniform mat4 uVP;
+  uniform float uTime, uWind, uCrop;
+  uniform float uKind;                 // the instances' timelines: 0 none, 1 organ, 2 fruit (by season)
+  uniform vec3 uPosMin, uPosRange;     // the set's ranges (InstanceSet)
+  uniform vec2 uColRange, uPhRange;
+  uniform float uSwayMax, uNormalUp, uBendMax, uLoadMax;
+  uniform vec4 uTMin, uTRange;
+  uniform float uTStream;              // 1: per-instance times (iTime), 0: the set's (uTMin)
+  vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+  ${SEASON_GLSL}
+  out vec3 vN, vC, vW, vP;
+  out float vOrd, vAO;
+  void main() {
+    // a flower's or fruit's size and ripeness now (InstanceSet.timeline)
+    // times: codes 0 always (-2), 255 never (3), 1..254 over the set's ranges
+    vec4 tc = floor(iTime * 255.0 + 0.5);
+    vec4 tl = uTStream > 0.5 ? mix(mix(uTMin + (tc - 1.0) / 253.0 * uTRange, vec4(-2.0), step(tc, vec4(0.5))), vec4(3.0), step(vec4(254.5), tc)) : uTMin;
+    float size = 1.0, ripe = 0.0;
+    if (uKind > 1.5) { size = uSeason >= tl.w ? 0.0 : ramp(tl.x, tl.y, uSeason); ripe = ramp(tl.x, tl.z, uSeason); }
+    else if (uKind > 0.5) size = organSize(tl, uSeason);
+    if (uVTime > 0.5) size *= organSize(aTL, uSeason) > 0.0 ? 1.0 : 0.0;
+    if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
+    vec3 q = aPos, n = aNorm;
+    float th = (iBend.z + iBend.w * 256.0) / 65535.0 * uBendMax;
+    if (th > 1e-6) {
+      vec2 b = vec2(iBend.x > 127.5 ? iBend.x - 256.0 : iBend.x, iBend.y > 127.5 ? iBend.y - 256.0 : iBend.y) / 127.0;
+      float ph = th * aPos.z, c = cos(ph), s = sin(ph);
+      float h = dot(aPos.xy, b), nh = dot(aNorm.xy, b);
+      vec2 r = aPos.xy - h * b, nr = aNorm.xy - nh * b;
+      q = vec3(r + ((1.0 - c) / th + h * c) * b, s / th - h * s);
+      n = vec3(nr + (aNorm.z * s + nh * c) * b, aNorm.z * c - nh * s);
+    }
+    vec4 qt = normalize(iQuat);
+    vec3 p = uPosMin + iPos * uPosRange + iLoad * (uLoadMax * uCrop) + qrot(qt, q) * (iScale * size);
+    vec3 wn = normalize(qrot(qt, n));
+    wn = normalize(mix(wn, vec3(0.0, 1.0, 0.0), uNormalUp));
+    float phase = uPhRange.x + (iPhOrd.x + iPhOrd.y * 256.0) / 65535.0 * (uPhRange.y - uPhRange.x);
+    vec3 w = vec3(iMisc.z * uSwayMax, min(iMisc.w + aWind.y, 1.0), phase);
+    float sway = w.x * uWind;
+    float flut = w.y * uWind;
+    p.x += sin(uTime * 1.7 + w.z + p.y * 0.08) * sway * 0.22 + sin(uTime * 5.2 + w.z * 2.0) * flut * 0.03;
+    p.z += cos(uTime * 1.3 + w.z * 1.4) * sway * 0.16;
+    gl_Position = uVP * vec4(p, 1.0);
+    vP = p;
+    vec3 col = uKind > 1.5 ? mix(aCol, aCol2, ripe) : keyedColour(aCol, aCol2, aCol3);
+    vN = wn; vC = clamp(col * mix(uColRange.x, uColRange.y, iMisc.y), 0.0, 1.0); vW = w; vOrd = iPhOrd.z / 20.0; vAO = iMisc.x * aUVOA.w;
+  }`;
+
+const TUBE_TEX_W = 2048;   // texels a row in the tube textures (VS_TUBE, uploadTubes)
+// Tubes (PlantOutput.tubes, TubeSet; docs/PLAN.md §5.4.6): the wood drawn from its
+// points at the growth time uGrow (years) with no mesh. Points and tubes are integer
+// textures (the 24- and 16-byte records as they come); a segment (two points of a
+// tube) is one instance, its vertex id a ring (0, 1) and a side; a tube's tip is one
+// instance of a dome (rings 0..3). A point formed after uGrow is hidden; the growing
+// tip runs toward the next point. Wind and the crop's move as VS_MAIN.
+const VS_TUBE = `#version 300 es
+  precision highp float; precision highp int;
+  precision highp usampler2D; precision highp isampler2D;
+  layout(location=0) in uvec2 iSeg;        // a segment: its first point, its tube; a tip: its tube
+  uniform usampler2D uPts0, uPts1, uTubes; // point bytes 0..15, 16..27; tube records
+  uniform isampler2D uLoad;                // the points' moves under the full crop
+  uniform int uHasLoad, uSides, uTip;
+  uniform vec3 uPosMin, uPosRange, uTint[4];
+  uniform vec2 uPhRange;
+  uniform float uTimeMax, uAge, uRadiusMax, uSwayMax, uLoadMax, uCrop, uGrow;
+  uniform mat4 uVP;
+  uniform float uTime, uWind;
+  out vec3 vN, vC, vW, vP;
+  out float vOrd, vAO;
+  const int TW = ${TUBE_TEX_W};
+  ivec2 at(uint i) { return ivec2(int(i % uint(TW)), int(i / uint(TW))); }
+  uvec4 P0(uint i) { return texelFetch(uPts0, at(i), 0); }
+  uvec4 P1(uint i) { return texelFetch(uPts1, at(i), 0); }
+  float s8(uint b) { return max(-1.0, float(int(b) - (b > 127u ? 256 : 0)) / 127.0); }
+  vec3 pos(uint i) {
+    uvec4 a = P0(i);
+    vec3 p = uPosMin + vec3(float(a.x & 0xffffu), float(a.x >> 16), float(a.y & 0xffffu)) / 65535.0 * uPosRange;
+    if (uHasLoad == 1) p += vec3(texelFetch(uLoad, at(i), 0).xyz) / 32767.0 * uLoadMax * uCrop;
+    return p;
+  }
+  float formed(uint i) { return float(P0(i).z & 0xffffu) / 65535.0 * uTimeMax; }
+  vec3 frameNormal(uint i) {   // octahedral
+    uvec4 a = P0(i);
+    float u = s8((a.y >> 16) & 0xffu), v = s8(a.y >> 24), z = 1.0 - abs(u) - abs(v);
+    vec3 n = z < 0.0 ? vec3((1.0 - abs(v)) * (u < 0.0 ? -1.0 : 1.0), (1.0 - abs(u)) * (v < 0.0 ? -1.0 : 1.0), z) : vec3(u, v, z);
+    return normalize(n);
+  }
+  // the radius at t from the point's six keys (linear, held outside)
+  float radius(uint i, float end, float t) {
+    uvec4 a = P0(i), b = P1(i);
+    float f = float(a.z & 0xffffu) / 65535.0 * uTimeMax, span = max(0.0, end - f);
+    float rl = float(a.z >> 16) / 65535.0 * uRadiusMax;   // the largest key's
+    uint tb[5] = uint[5](a.w & 0xffu, (a.w >> 8) & 0xffu, (a.w >> 16) & 0xffu, a.w >> 24, b.x & 0xffu);
+    uint qb[6] = uint[6]((b.x >> 8) & 0xffu, (b.x >> 16) & 0xffu, b.x >> 24, b.y & 0xffu, (b.y >> 8) & 0xffu, b.z >> 24);
+    float q = float(qb[0]) / 255.0, t0 = f, r0 = rl * q * q;
+    if (t <= t0) return r0;
+    for (int k = 0; k < 5; k++) {
+      float t1 = f + float(tb[k]) / 255.0 * span;
+      q = float(qb[k + 1]) / 255.0;
+      float r1 = rl * q * q;
+      if (t <= t1) return t1 > t0 ? mix(r0, r1, (t - t0) / (t1 - t0)) : r1;
+      t0 = t1; r0 = r1;
+    }
+    return r0;
+  }
+  vec3 tintColour(float x) { float s = clamp(x, 0.0, 1.0) * 3.0; int k = min(int(s), 2); return mix(uTint[k], uTint[k + 1], s - float(k)); }
+  void hide() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; }
+  void main() {
+    uint tube = uTip == 1 ? iSeg.x : iSeg.y;
+    uvec4 T = texelFetch(uTubes, at(tube), 0);
+    uint first = T.x, last = T.x + (T.y & 0xffffu) - 1u, dc = T.w & 0xffffu;
+    float death = dc == 0xffffu ? 1e9 : float(dc) / 65534.0 * uAge, end = min(uAge, death), t = uGrow;
+    if (death <= t || formed(first) > t) { hide(); return; }
+    int ring = gl_VertexID / (uSides + 1), side = gl_VertexID - ring * (uSides + 1);
+    // the ring's point k (and, growing, how far toward the next): a segment's ring 0 or
+    // 1, or the tip (the last point formed by t)
+    uint k; float grow = 1.0;
+    if (uTip == 1) {
+      uint lo = first, hi = last;   // (formed times rise along a tube)
+      while (lo < hi) { uint mid = (lo + hi + 1u) / 2u; if (formed(mid) <= t) lo = mid; else hi = mid - 1u; }
+      k = lo;
+      if (k < last) { float f0 = formed(k), f1 = formed(k + 1u); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 1.0; k = k + 1u; }
+    } else {
+      k = iSeg.x + uint(min(ring, 1));
+      if (formed(iSeg.x) > t) { hide(); return; }
+      if (ring == 1 && formed(k) > t) { float f0 = formed(k - 1u), f1 = formed(k); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 0.0; }
+    }
+    vec3 pk = pos(k), c = pk;
+    vec3 tan = normalize(pos(min(k + 1u, last)) - pos(k > first ? k - 1u : k) + vec3(0.0, 1e-9, 0.0));
+    if (grow < 1.0) { vec3 pb = pos(k - 1u); c = mix(pb, pk, grow); tan = normalize(pk - pb + vec3(0.0, 1e-9, 0.0)); }
+    float r = radius(k, end, t);
+    vec3 nf = frameNormal(k);
+    nf = nf - tan * dot(nf, tan);
+    nf = dot(nf, nf) > 1e-8 ? normalize(nf) : normalize(cross(tan, abs(tan.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 bf = cross(tan, nf);
+    float th = float(side) / float(uSides) * 6.28318530718;
+    vec3 radial = nf * cos(th) + bf * sin(th), n = radial, p;
+    if (uTip == 1) {   // a dome over the tip, as the mesh's three cap rings
+      float phi = float(ring) / 3.0 * 1.57079632679;
+      p = c + tan * (sin(phi) * r * 0.65) + radial * max(1e-4, r * cos(phi));
+      n = normalize(radial * cos(phi) + tan * sin(phi));
+    } else {
+      p = c + radial * r;
+    }
+    uvec4 b = P1(k);
+    float sway = float(b.z & 0xffu) / 255.0 * uSwayMax, flut = float((b.z >> 8) & 0xffu) / 255.0;
+    float ph = uPhRange.x + float((b.z >> 16) & 0xffu) / 255.0 * (uPhRange.y - uPhRange.x);
+    p.x += sin(uTime * 1.7 + ph + p.y * 0.08) * sway * uWind * 0.22 + sin(uTime * 5.2 + ph * 2.0) * flut * uWind * 0.03;
+    p.z += cos(uTime * 1.3 + ph * 1.4) * sway * uWind * 0.16;
+    gl_Position = uVP * vec4(p, 1.0);
+    vP = p; vN = n;
+    vC = tintColour(float(b.y >> 24) / 255.0);
+    vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu); vAO = float((b.y >> 16) & 0xffu) / 255.0;
+  }`;
+
+const FS_MAIN = `#version 300 es
+  precision highp float;
+  in vec3 vN, vC, vW, vP;
+  in float vOrd, vAO;
+  uniform vec3 uLightDir, uEye;
+  uniform int uDebug;
+  uniform vec4 uMat;                   // the part's material (PlantOutput.materials): roughness, translucency, two-sided
+  uniform vec3 uSSS;                   // the tint of light through it (0: its own colour)
+  out vec4 oCol;
+  void main() {
+    // a sheet is lit on the side facing the viewer; a closed solid by its own normals
+    vec3 n = normalize(uMat.z > 0.5 && !gl_FrontFacing ? -vN : vN);
+    if (uDebug == 1) { oCol = vec4(n * 0.5 + 0.5, 1.0); return; }
+    if (uDebug == 2) { oCol = vec4(vW.x, vW.y, 0.2, 1.0); return; }
+    if (uDebug == 3) {
+      vec3 lo = vec3(0.08, 0.16, 0.45), hi = vec3(0.98, 0.88, 0.28);
+      oCol = vec4(mix(lo, hi, clamp(vAO, 0.0, 1.0)), 1.0); return;
+    }
+    if (uDebug == 4) {
+      vec3 c0 = vec3(0.95, 0.35, 0.25), c1 = vec3(0.95, 0.78, 0.2), c2 = vec3(0.25, 0.85, 0.45), c3 = vec3(0.3, 0.65, 0.98);
+      vec3 c = vOrd < 0.5 ? c0 : (vOrd < 1.5 ? c1 : (vOrd < 2.5 ? c2 : c3));
+      oCol = vec4(c * (0.55 + 0.45 * max(dot(n, uLightDir), 0.0)), 1.0); return;
+    }
+    float ndl = max(dot(n, uLightDir), 0.0);
+    float wrap = clamp((dot(n, uLightDir) + 0.35) / 1.35, 0.0, 1.0);
+    vec3 hemi = mix(vec3(0.18, 0.20, 0.26), vec3(0.42, 0.50, 0.62), n.y * 0.5 + 0.5);
+    vec3 sun = vec3(1.05, 0.99, 0.90) * (0.35 + 0.65 * vAO);
+    vec3 lit = vC * (hemi * (0.45 + 0.55 * vAO) + sun * (ndl * 0.72 + wrap * 0.22));
+    // specular: a normalised Blinn-Phong lobe matched to the roughness, Fresnel
+    // (Schlick) from the 4% of a dielectric
+    vec3 V = normalize(uEye - vP), H = normalize(uLightDir + V);
+    float r2 = max(uMat.x * uMat.x, 0.03), shin = clamp(2.0 / (r2 * r2) - 2.0, 1.0, 2048.0);
+    float F = 0.04 + 0.96 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+    lit += sun * F * (shin + 8.0) / 8.0 * pow(max(dot(n, H), 0.0), shin) * ndl * 0.6;
+    // light through it from behind: diffuse through the sheet, and brightest
+    // looking into the light
+    float back = max(-dot(n, uLightDir), 0.0), into = pow(max(dot(-V, uLightDir), 0.0), 4.0);
+    vec3 tint = dot(uSSS, vec3(1.0)) > 0.0 ? mix(vC, uSSS, 0.6) : vC;
+    lit += tint * sun * uMat.y * (back * 0.55 + into * 0.45);
+    oCol = vec4(pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
+  }`;
+
+const VS_LINE = `#version 300 es
+  layout(location=0) in vec3 aPos;
+  layout(location=1) in vec3 aCol;
+  uniform mat4 uVP;
+  out vec3 vC;
+  void main() { gl_Position = uVP * vec4(aPos, 1.0); vC = aCol; }`;
+
+const FS_LINE = `#version 300 es
+  precision mediump float;
+  in vec3 vC; out vec4 oCol;
+  void main() { oCol = vec4(vC, 1.0); }`;
+
+let gl, progMain, progInst, progLine, progTube, meshes = [], instMeshes = [], lineVAO, lineCount = 0;
+let tubeGL = null, woodTubes = true;   // the plant's tubes on the GPU; T: the wood mesh instead (to compare)
+const cam = { yaw: 0.65, pitch: 0.34, dist: 10.5, targetY: 3.1 };
+let ontogenyPlaying = false;
+// The page's time: years since germination (the last year's season when a preset loads)
+let timeYears = 0;
+const timeMax = () => Math.max(1, state.yearsToMaturity) + 1;
+function setTime(t) {
+  timeYears = clamp(t, 0, timeMax());
+  const Y = Math.max(0.05, state.yearsToMaturity);
+  state.ontogenyAge = clamp(timeYears / Y, 0.08, 1);
+  state.season = Math.min(timeYears - Math.floor(timeYears), 0.999);
+}
+// from Age and Season (a preset, or either slider moved): the year that age is in
+function timeFromState() {
+  const Y = Math.max(0.05, state.yearsToMaturity), yr = Math.max(0, Math.ceil(state.ontogenyAge * Y - 1e-6) - 1);
+  timeYears = Math.min(timeMax(), yr + state.season);
+}
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function makeProg(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+
+function uploadMesh(buf) {
+  if (!buf || buf.index.length === 0) return null;
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const vbos = [];
+  const addAttr = (loc, arr, size) => {
+    const b = gl.createBuffer(); vbos.push(b);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+  };
+  const n = buf.vertexCount, ones = (k) => new Float32Array(n * k).fill(1);
+  addAttr(0, buf.position, 3); addAttr(1, buf.normal, 3);
+  addAttr(3, buf.color || ones(3), 3); addAttr(4, buf.wind || new Float32Array(n * 3), 3);
+  // uv, order and AO share a slot (WebGL2 guarantees 16), freeing slots for the colour
+  // keys and the per-vertex timeline
+  const uo = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    uo[i * 4] = buf.uv[i * 2]; uo[i * 4 + 1] = buf.uv[i * 2 + 1];
+    uo[i * 4 + 2] = buf.order ? buf.order[i] : 0; uo[i * 4 + 3] = buf.ao ? buf.ao[i] : 1;
+  }
+  addAttr(2, uo, 4);
+  if (buf.timeline) addAttr(5, buf.timeline, 4);
+  if (buf.origin) addAttr(7, buf.origin, 3);   // (meshes only: instances use 7 and up)
+  if (buf.loadOffset) addAttr(8, buf.loadOffset, 3);   // (meshes only, as origin)
+  if (buf.color2) addAttr(6, buf.color2, 3);
+  if (buf.color3) addAttr(15, buf.color3, 3);
+  const ibo = gl.createBuffer(); vbos.push(ibo);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, buf.index, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  return { vao, vbos, count: buf.index.length, keys: buf.color3 ? 3 : (buf.color2 ? 2 : 1), vtime: buf.timeline ? 1 : 0, origin: buf.origin ? 1 : 0 };
+}
+
+// A TubeSet on the GPU (VS_TUBE): its records as integer textures, and per side count
+// (the wood mesh's: 12 sides on the trunk, 8 on its branches, 6 beyond) the segments
+// and tips to draw as instances
+function uploadTubes(ts) {
+  if (!ts || !ts.tubeCount) return null;
+  const W = TUBE_TEX_W, tex = (internal, format, type, data, comps) => {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internal, W, data.length / comps / W, 0, format, type, data);
+    return t;
+  };
+  const rows = (n) => Math.max(1, Math.ceil(n / W));
+  const np = ts.pointCount, pr = rows(np), src = new DataView(ts.points.buffer, ts.points.byteOffset);
+  const p0 = new Uint32Array(pr * W * 4), p1 = new Uint32Array(pr * W * 4);
+  for (let i = 0; i < np; i++) {
+    for (let k = 0; k < 4; k++) p0[i * 4 + k] = src.getUint32(i * 28 + k * 4, true);
+    for (let k = 0; k < 3; k++) p1[i * 4 + k] = src.getUint32(i * 28 + 16 + k * 4, true);
+  }
+  const nt = ts.tubeCount, tr = rows(nt), tv = new DataView(ts.tubes.buffer, ts.tubes.byteOffset);
+  const tb = new Uint32Array(tr * W * 4);
+  for (let i = 0; i < nt * 4; i++) tb[i] = tv.getUint32(i * 4, true);
+  const texs = [tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, p0, 4), tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, p1, 4),
+    tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, tb, 4)];
+  if (ts.loadOffset) {
+    const lo = new Int16Array(pr * W * 3); lo.set(ts.loadOffset);
+    texs.push(tex(gl.RGB16I, gl.RGB_INTEGER, gl.SHORT, lo, 3));
+  }
+  // segments and tips by side count
+  const bySides = new Map();
+  for (let i = 0; i < nt; i++) {
+    const first = tv.getUint32(i * 16, true), count = tv.getUint16(i * 16 + 4, true), order = ts.tubes[i * 16 + 14];
+    const S = order === 0 ? 12 : order === 1 ? 8 : 6;
+    let c = bySides.get(S);
+    if (!c) { c = { seg: [], tip: [] }; bySides.set(S, c); }
+    for (let j = 0; j + 1 < count; j++) c.seg.push(first + j, i);
+    if (((ts.tubes[i * 16 + 15] >> 2) & 3) === 2) c.tip.push(i, 0);
+  }
+  const bufs = [], vaos = [], draws = [];
+  const grid = (S, rings) => {   // quads between consecutive rings of S + 1 vertices
+    const idx = [];
+    for (let r = 0; r + 1 < rings; r++) for (let j = 0; j < S; j++) {
+      const a = r * (S + 1) + j, b = a + 1, c2 = a + S + 1, d = c2 + 1;
+      idx.push(a, b, d, a, d, c2);
+    }
+    return new Uint16Array(idx);
+  };
+  for (const [S, c] of bySides) for (const [list, tip] of [[c.seg, 0], [c.tip, 1]]) {
+    if (!list.length) continue;
+    const vao = gl.createVertexArray(); gl.bindVertexArray(vao); vaos.push(vao);
+    const ib = gl.createBuffer(); bufs.push(ib);
+    gl.bindBuffer(gl.ARRAY_BUFFER, ib);
+    gl.bufferData(gl.ARRAY_BUFFER, new Uint32Array(list), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribIPointer(0, 2, gl.UNSIGNED_INT, 8, 0);
+    gl.vertexAttribDivisor(0, 1);
+    const idx = grid(S, tip ? 4 : 2), eb = gl.createBuffer(); bufs.push(eb);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+    draws.push({ vao, sides: S, tip, count: idx.length, instances: list.length / 2 });
+  }
+  gl.bindVertexArray(null);
+  return { texs, bufs, vaos, draws, set: ts, hasLoad: !!ts.loadOffset };
+}
+function deleteTubes(t) {
+  if (!t) return;
+  t.texs.forEach(x => gl.deleteTexture(x)); t.bufs.forEach(b => gl.deleteBuffer(b)); t.vaos.forEach(v => gl.deleteVertexArray(v));
+}
+
+// An InstanceSet's streams as instanced attributes (VS_INST): the 24-byte records
+// (7-11), and the optional bend (12), crop move (13) and times (14)
+function bindInstanceStreams(st) {
+  const attr = (buf, loc, size, type, norm, stride, off) => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, type, norm, stride, off);
+    gl.vertexAttribDivisor(loc, 1);
+  };
+  attr(st.rec, 7, 3, gl.UNSIGNED_SHORT, true, 24, 0);
+  attr(st.rec, 8, 1, gl.HALF_FLOAT, false, 24, 6);
+  attr(st.rec, 9, 4, gl.SHORT, true, 24, 8);
+  attr(st.rec, 10, 4, gl.UNSIGNED_BYTE, true, 24, 16);
+  attr(st.rec, 11, 4, gl.UNSIGNED_BYTE, false, 24, 20);
+  if (st.bend) attr(st.bend, 12, 4, gl.UNSIGNED_BYTE, false, 4, 0);
+  if (st.load) attr(st.load, 13, 3, gl.SHORT, true, 6, 0);
+  if (st.time) attr(st.time, 14, 4, gl.UNSIGNED_BYTE, true, 4, 0);
+}
+// Each stream's buffers for one draw (one level, or the whole set), filled from `data`
+// (the set's arrays, or a level's share of them)
+function instanceBuffers(m, data, usage) {
+  const mk = (a) => { if (!a) return null; const b = gl.createBuffer(); m.vbos.push(b); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, a, usage); return b; };
+  m.ib = { rec: mk(data.rec), bend: mk(data.bend), load: mk(data.load), time: mk(data.time) };
+  gl.bindVertexArray(m.vao);
+  bindInstanceStreams(m.ib);
+  gl.bindVertexArray(null);
+}
+// The set's ranges (uniforms) and, for picking levels, each instance's position and
+// scale decoded on the CPU
+const halfToFloat = (h) => { const e = (h >>> 10) & 0x1f, f = h & 0x3ff, sg = h & 0x8000 ? -1 : 1; return sg * (e === 0 ? f * 2 ** -24 : e === 31 ? Infinity : (1 + f / 1024) * 2 ** (e - 15)); };
+function setUniforms(set) {
+  const tm = set.timelineMin || [0, 0, 0, 0], tr = set.timelineRange || [0, 0, 0, 0];
+  return { posMin: set.positionMin, posRange: set.positionRange, colRange: set.colorRange, phRange: set.phaseRange,
+    swayMax: set.swayMax, normalUp: set.normalUp, bendMax: set.bend ? set.bendMax : 0, loadMax: set.loadOffset ? set.loadOffsetMax : 0, tMin: tm, tRange: tr, tStream: set.timeline ? 1 : 0 };
+}
+function decodePlaces(set) {
+  const n = set.count, P = new Float32Array(n * 3), Sc = new Float32Array(n);
+  const dv = new DataView(set.instances.buffer, set.instances.byteOffset, set.instances.byteLength);
+  for (let j = 0; j < n; j++) {
+    for (let k = 0; k < 3; k++) P[j * 3 + k] = set.positionMin[k] + dv.getUint16(j * 24 + k * 2, true) / 65535 * set.positionRange[k];
+    Sc[j] = halfToFloat(dv.getUint16(j * 24 + 6, true));
+  }
+  return { P, Sc };
+}
+// A set's LOD meshes (needles, leaves), each with its own instance buffers (filled per view)
+function uploadLods(set) {
+  const lods = set.lods.map(t => {
+    const m = uploadMesh(t);
+    if (!m) return null;
+    // (empty until the first sort: each level gets its share of every stream)
+    instanceBuffers(m, { rec: new Uint8Array(0), bend: set.bend ? new Uint8Array(0) : null, load: set.loadOffset ? new Int16Array(0) : null, time: set.timeline ? new Uint8Array(0) : null }, gl.DYNAMIC_DRAW);
+    if (set.timelineKind) m.kind = 1;
+    m.instances = 0;
+    return m;
+  });
+  const n = set.count, { P, Sc } = decodePlaces(set);
+  // each stream: the set's array, its share per instance, and the sorted copy
+  const streams = [['rec', set.instances, 24], ['bend', set.bend, 4], ['load', set.loadOffset, 3], ['time', set.timeline, 4]]
+    .filter(([, a]) => a).map(([k, a, per]) => ({ k, src: a, per, out: new a.constructor(a.length) }));
+  return { lod: true, set, lods, P, Sc, streams, u: setUniforms(set), lv: new Uint8Array(n), eyeAt: null };
+}
+// Each instance drawn at its coarsest level that still reads at this distance
+// (pxPerRad: pixels per radian of view): a needle shoot while its widened needles
+// are about a pixel across, a leaf while its rows are BLADE_LOD_PX apart. Sorted
+// again only when the eye has moved some way, and only while this frame's budget of
+// instances lasts (a large crown catches up over a few frames); returns the cost.
+function bucketLods(nm, eye, pxPerRad, moved, budget) {
+  if (nm.eyeAt && (budget <= 0 || V3.len(V3.sub(eye, nm.eyeAt)) < moved)) return 0;
+  nm.eyeAt = [...eye];
+  const P = nm.P, Sc = nm.Sc, lv = nm.lv, n = nm.set.count, K = nm.lods.length, rows = nm.set.lodKind === 'rows' ? nm.set.lodRows : null;
+  const cnt = new Array(K).fill(0);
+  for (let j = 0; j < n; j++) {
+    const dist = Math.max(0.05, Math.hypot(P[j * 3] - eye[0], P[j * 3 + 1] - eye[1], P[j * 3 + 2] - eye[2]));
+    let L = 0;
+    // a cluster's foliage: one leaf (or needle) is lodSize of the instance's scale
+    const unit = nm.set.perScale ? Sc[j] : 1;
+    if (rows) {
+      const px = (Sc[j] * (nm.set.perScale ? nm.set.lodSize : 1) / dist) * pxPerRad;
+      L = K - 1;
+      while (L > 0 && (!nm.lods[L] || rows[L] * BLADE_LOD_PX < px)) L--;
+    } else {
+      const px = (nm.set.needleWidth * unit / dist) * pxPerRad;
+      while (L < K - 1 && px * NEEDLE_LOD_STEPS[L] < 1 && nm.lods[L + 1]) L++;
+    }
+    lv[j] = L; cnt[L]++;
+  }
+  const at = [0];
+  for (let L = 1; L < K; L++) at.push(at[L - 1] + cnt[L - 1]);
+  const fill = at.slice();
+  for (let j = 0; j < n; j++) {
+    const to = fill[lv[j]]++;
+    for (const s of nm.streams) s.out.set(s.src.subarray(j * s.per, j * s.per + s.per), to * s.per);
+  }
+  nm.lods.forEach((m, L) => {
+    if (!m) return;
+    for (const s of nm.streams) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, m.ib[s.k]);
+      gl.bufferData(gl.ARRAY_BUFFER, s.out.subarray(at[L] * s.per, (at[L] + cnt[L]) * s.per), gl.DYNAMIC_DRAW);
+    }
+    m.instances = cnt[L];
+  });
+  return n;
+}
+
+// A template drawn at one level with all its instances (InstanceSet's streams)
+function uploadInstanced(set) {
+  if (set.lods.length > 1 && set.count > 0) return uploadLods(set);
+  const m = uploadMesh(set.lods[0]);
+  if (!m || set.count === 0) return m;
+  instanceBuffers(m, { rec: set.instances, bend: set.bend, load: set.loadOffset, time: set.timeline }, gl.STATIC_DRAW);
+  // flowers, fruit and leaves: their times (a fruit's ripe colour is its second key, 6)
+  if (set.timelineKind) m.kind = set.timelineKind === 'fruit' ? 2 : 1;
+  m.u = setUniforms(set);
+  m.instances = set.count;
+  return m;
+}
+
+function buildLines(lightDir, collider) {
+  const lp = [], lc = [];
+  const seg = (a, b, c) => { lp.push(...a, ...b); lc.push(...c, ...c); };
+  // Ground grid
+  for (let i = -6; i <= 6; i++) {
+    const c = i === 0 ? [0.22, 0.30, 0.42] : [0.13, 0.18, 0.26];
+    seg([i, 0, -6], [i, 0, 6], c); seg([-6, 0, i], [6, 0, i], c);
+  }
+  // Light direction indicator
+  const lo = [0, Math.max(1.5, cam.targetY), 0];
+  seg(lo, V3.addS(lo, lightDir, 2.2), [1.0, 0.86, 0.25]);
+
+  const circle = (cx, y, cz, r, c, segs = 24) => {
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+      seg([cx + Math.cos(a0) * r, y, cz + Math.sin(a0) * r], [cx + Math.cos(a1) * r, y, cz + Math.sin(a1) * r], c);
+    }
+  };
+
+  // Support / Obstacle wireframe
+  const oc = [0.25, 0.72, 0.95];
+  if (state.waterLevel > 0.02) {
+    const wc = [0.16, 0.72, 0.88];
+    circle(0, state.waterLevel, 0, 2.2, wc, 32);
+    circle(0, state.waterLevel, 0, 1.1, wc, 24);
+    seg([-2.2, state.waterLevel, 0], [2.2, state.waterLevel, 0], wc);
+    seg([0, state.waterLevel, -2.2], [0, state.waterLevel, 2.2], wc);
+  }
+  // posts, wires and walls are drawn as the support mesh; only the pod stays a wireframe
+  if (state.supportMode === 'pod') {
+    for (let k = -2; k <= 2; k++) {
+      const y = 2.2 + k * 0.75, r = Math.sqrt(Math.max(0.01, 2.2 * 2.2 - (k * 0.75) ** 2));
+      circle(0, y, 0, r, oc, 28);
+    }
+  }
+
+  // Collider proxy wireframe
+  if (state.showCollider && collider) {
+    const cc = [0.22, 0.95, 0.55];
+    circle(0, 0.02, 0, collider.radius, cc);
+    circle(0, collider.height, 0, collider.radius, cc);
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2;
+      seg([Math.cos(a) * collider.radius, 0.02, Math.sin(a) * collider.radius], [Math.cos(a) * collider.radius, collider.height, Math.sin(a) * collider.radius], cc);
+    }
+  }
+
+  if (lineVAO) gl.deleteVertexArray(lineVAO);
+  lineVAO = gl.createVertexArray(); gl.bindVertexArray(lineVAO);
+  const b0 = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b0);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lp), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  const b1 = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b1);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lc), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+  lineCount = lp.length / 3;
+}
+
+let curLightDir = [0.5, 0.8, 0.3];
+let curSeasonKeys = [0, 1 / 2.2, 0.42, 0.78];   // the plant's (PlantOutput.seasonKeys)
+let curMaterials = null;                        // the plant's (PlantOutput.materials)
+let curCropLoad = null;                         // the crop's weight over the year (PlantOutput.cropLoad: meshes and instances move by it in the shaders)
+const MESH_MATERIALS = ['wood', 'leaves', 'reproductive', 'support'];
+// Plants are built by the generator worker (src/verdant-worker.js, beside the page; in
+// a standalone copy, tools/build_page.js, from a Blob of its inlined blocks). The client
+// keeps only the newest request; a build it replaces is abandoned after 300 ms, so a
+// drag over a slow plant builds where the control is let go and a quick plant follows
+// the drag live. Without workers (an old browser, or the page opened from a file, where
+// a worker can't load) the page builds on its own thread.
+let verdant = null, lastRequested = '';
+function makeVerdantWorker() {
+  const inl = document.getElementById('verdant-worker');
+  if (inl && inl.textContent) {   // (a standalone copy)
+    if (!makeVerdantWorker.url) {
+      const src = ['verdant-core', 'verdant-params', 'verdant-presets', 'verdant-output', 'verdant-worker'].map(id => document.getElementById(id).textContent).join('\n;\n');
+      makeVerdantWorker.url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+    }
+    return new Worker(makeVerdantWorker.url);
+  }
+  if (location.protocol === 'file:') throw new Error('a page opened from a file runs no worker');
+  return new Worker('src/verdant-worker.js');
+}
+function verdantClient() {
+  if (verdant === null) {
+    try { verdant = new VerdantClient(makeVerdantWorker); }
+    catch (err) { verdant = false; console.warn('no generator worker; building on the page:', err.message); }
+  }
+  return verdant;
+}
+// what a build depends on: everything but the season (drawn live: leaves' colour and
+// fall), so moving only the season (or Time within a year) never rebuilds
+// (season is only what's drawn, unless flowers and fruit are welded: then it sets their stage)
+const buildKey = () => JSON.stringify({ ...state, season: 0 });   // (the season is only what's drawn)
+function regenerateLive() { if (buildKey() !== lastRequested) regenerate(); }
+// a control let go: build only if its last value wasn't already asked for
+function regenerateIfPending() { if (buildKey() !== lastRequested) regenerate(); }
+function regenerate() {
+  lastRequested = buildKey();
+  refreshApplies();
+  // the request: the parameter structs, only what differs from the defaults
+  const params = presetParams();
+  const client = verdantClient();
+  const msEl = document.getElementById('st-ms');
+  if (!client) {
+    try { applyPlant(localPlant(params)); } catch (err) { showError('Generation Error: ' + err.message); }
+    return;
+  }
+  msEl.textContent = 'building';
+  client.generate({ params, onProgress: (pass, f) => { msEl.textContent = pass + ' ' + Math.round(f * 100) + '%'; } })
+    .then(applyPlant, (err) => { if (err.name !== 'VerdantCancelled') showError('Generation Error: ' + err.message); });
+}
+// the page's own build (no worker): packed as the worker packs it, its templates
+// kept here as the client keeps them
+const localTemplates = new Map(), localSent = new Set();
+function localPlant(params) {
+  const { DEFAULTS: D, DEFAULT_PARAMS, paramsToFlat, mergeParams } = VerdantCore;
+  const flat = { ...D, ...paramsToFlat(mergeParams(DEFAULT_PARAMS, params)) };
+  const res = generatePlant(flat);
+  const { plant, templates } = VerdantOutput.packPlant(VerdantCore, res, {}, localSent, flat);
+  for (const t of templates) localTemplates.set(t.id, t);
+  return plant;
+}
+// where the templates live: the client's, or the page's own
+const templateOf = (id) => (verdant ? verdant.template(id) : localTemplates.get(id));
+// templates the shown plant doesn't use are dropped (each build of a changed leaf
+// makes new ones)
+function forgetUnused(plant) {
+  const used = new Set(plant.instanceSets.map(s => s.template));
+  if (verdant) verdant.forget([...verdant.templates.keys()].filter(id => !used.has(id)));
+  else for (const id of [...localTemplates.keys()]) if (!used.has(id)) { localTemplates.delete(id); localSent.delete(id); }
+}
+// A set's instances there at growth time t (InstanceSet.life: the leaves the plant
+// ever carried, gone ones too), every stream cut to them; the set itself when all are
+// (the vertex shader has no attribute left for the years: until the Time slider
+// plays growth back, the page draws the plant at its age)
+function shownAt(set, t) {
+  if (!set.life || !set.lifeMax) return set;
+  const L = set.life, keep = [];
+  for (let j = 0; j < set.count; j++) {
+    const a = L[j * 2] / 65534 * set.lifeMax, g = L[j * 2 + 1];
+    if (a <= t && (g === 65535 || t < g / 65534 * set.lifeMax)) keep.push(j);
+  }
+  if (keep.length === set.count) return set;
+  const cut = (arr, per) => { if (!arr) return arr; const o = new arr.constructor(keep.length * per); keep.forEach((j, i) => o.set(arr.subarray(j * per, j * per + per), i * per)); return o; };
+  return { ...set, count: keep.length, instances: cut(set.instances, 24), timeline: cut(set.timeline, 4), bend: cut(set.bend, 4), loadOffset: cut(set.loadOffset, 3), life: cut(set.life, 2) };
+}
+function applyPlant(plant) {
+  try {
+    for (const m of [...meshes, ...instMeshes.flatMap(im => im && im.lod ? im.lods : [im])]) { if (!m) continue; gl.deleteVertexArray(m.vao); m.vbos.forEach(b => gl.deleteBuffer(b)); }
+    const M = plant.meshes;
+    meshes = [uploadMesh(M.wood), uploadMesh(M.leaves), uploadMesh(M.reproductive), uploadMesh(M.support)];
+    meshes.forEach((m, i) => { if (m) m.mat = MESH_MATERIALS[i]; });
+    deleteTubes(tubeGL); tubeGL = uploadTubes(plant.tubes);
+    const tagged = (im, mat) => { if (im) im.mat = mat; return im; };
+    // each set with its template's levels and settings (the renderer's form)
+    // (a twig cluster: its wood at one level, its foliage at the level its leaves or
+    // needles read at, lodSize times the instance's scale)
+    instMeshes = plant.instanceSets.map(set => shownAt(set, plant.tubes.age)).flatMap(set => {
+      const t = templateOf(set.template);
+      if (!t) throw new Error('template ' + set.template + ' missing');
+      if (t.kind === 'cluster') return t.parts.map(part => tagged(part.material === 'wood'
+        ? uploadInstanced({ ...set, lods: [part.lods[0]] })
+        : uploadInstanced({ ...set, lods: part.lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.lodSize, lodSize: t.lodSize, perScale: true }), part.material));
+      if (t.kind === 'flower' || t.kind === 'fruit') return [tagged(uploadInstanced({ ...set, lods: t.parts[0].lods, timelineKind: t.timeline }), t.parts[0].material)];
+      return [tagged(uploadInstanced({ ...set, lods: t.parts[0].lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.needleWidth, timelineKind: t.timeline ? 'leaf' : null }), t.parts[0].material)];
+    });
+    forgetUnused(plant);
+    curLightDir = plant.lightDir;
+    curSeasonKeys = plant.seasonKeys;
+    curMaterials = plant.materials;
+    curCropLoad = plant.cropLoad || null;
+    buildLines(plant.lightDir, plant.collider);
+    document.getElementById('st-tris').textContent = Math.round(plant.stats.triangles).toLocaleString();
+    document.getElementById('st-br').textContent = plant.stats.branches;
+    document.getElementById('st-lf').textContent = plant.stats.leaves;
+    document.getElementById('st-ms').textContent = plant.stats.ms.toFixed(1) + 'ms';
+  } catch (err) {
+    showError('Display Error: ' + err.message);
+  }
+}
+
+// =========================================================================
+// 6. DECLARATIVE UI SCHEMA (COMPACT, ZERO DUPLICATION)
+// =========================================================================
+const PRESET_LIST = [
+  ['oak', 'Oak'], ['spruce', 'Spruce'], ['willow', 'Willow'], ['bush', 'Shrub'],
+  ['fern', 'Fern'], ['palm', 'Palm'], ['cactus', 'Cactus'], ['grass', 'Grass'],
+  ['orbital', '0g Vine'], ['lettuce', 'Lettuce'], ['cabbage', 'Cabbage'], ['chilli', 'Chilli'],
+  ['banana', 'Banana'], ['pumpkin', 'Pumpkin'], ['grape', 'Grape'],
+  ['aloe', 'Aloe'], ['pitcher', 'Pitcher'], ['baobab', 'Baobab'],
+  ['banyan', 'Banyan'], ['bamboo', 'Bamboo'], ['lotus', 'Lotus'], ['orchid', 'Orchid'],
+  ['monstera', 'Monstera (Moss Pole)'], ['birch', 'Birch'], ['pine', 'Scots Pine'], ['apple', 'Apple'], ['rose', 'Dog Rose'],
+  ['tomato', 'Tomato (Staked)'], ['bean', 'Runner Bean'], ['ivy', 'Ivy (Wall)'], ['sunflower', 'Sunflower'], ['tulip', 'Tulip'],
+  ['opuntia', 'Prickly Pear'], ['echeveria', 'Echeveria']
+];
+
+// the surface sliders change only how the plant is drawn: no rebuild
+function liveMaterials() { curMaterials = VerdantCore.plantMaterials(state); return false; }
+const SECTIONS = [
+  {
+    title: 'Environment, Aquatic & Ontogeny', gravButtons: true, items: [
+      { type: 'range', k: 'gravity', lbl: 'Gravity (m/s²)', min: 0, max: 15, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'lightAz', lbl: 'Light Azimuth', min: 0, max: 360, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'lightEl', lbl: 'Light Elevation', min: -20, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'wind', lbl: 'Wind Strength', min: 0, max: 1, step: 0.02, regen: false, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'waterLevel', lbl: 'Water Surface Y (m)', min: 0, max: 3.5, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'buoyancy', lbl: 'Aquatic Buoyancy at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'fluidCurrent', lbl: 'Fluid Current', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'substrateTilt', lbl: 'Epiphyte Substrate Tilt', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'select', k: 'supportMode', lbl: 'Support / Obstacle', opts: [['none', 'None'], ['stake', 'Stake'], ['trellis', 'Wire Trellis'], ['mesh', 'Mesh Fence'], ['pergola', 'Pergola'], ['pillar', 'Pillar'], ['wall', 'Wall'], ['pod', '0g Habitat Pod']] },
+      { type: 'range', k: 'supportHeight', lbl: 'Support Height', min: 0.3, max: 5, step: 0.05, fmt: v => v.toFixed(2) + ' m' },
+      { type: 'range', k: 'supportOffset', lbl: 'Support Offset', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) + ' m' },
+      { type: 'range', k: 'supportSpan', lbl: 'Support Span', min: 0.3, max: 5, step: 0.05, fmt: v => v.toFixed(2) + ' m' },
+      { type: 'range', k: 'supportWireSpacing', lbl: 'Wire / Rafter Spacing', min: 0.05, max: 1, step: 0.01, fmt: v => v.toFixed(2) + ' m' },
+      { type: 'range', k: 'supportWireStart', lbl: 'Lowest Wire', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) + ' m' },
+      { type: 'range', k: 'supportRadius', lbl: 'Post Radius', min: 0.005, max: 0.1, step: 0.001, fmt: v => (v * 100).toFixed(1) + ' cm' },
+      // Time (the page's, not a parameter): years since germination; it sets Age (of
+      // the years to maturity) and Season (the time of year), and Play runs it
+      { type: 'range', k: 'timeYears', lbl: 'Time (Years: drives Age and Season)', min: 0, max: 2, step: 0.01, playBtn: true,
+        get: () => timeYears, set: setTime, maxFn: () => Math.max(1, state.yearsToMaturity) + 1, fmt: v => v.toFixed(2) + ' y' },
+      { type: 'range', k: 'ontogenyAge', lbl: 'Ontogeny Age', min: 0.08, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'yearsToMaturity', lbl: 'Years To Maturity', min: 1, max: 200, step: 1, fmt: v => v.toFixed(0) + ' yr' },
+      { type: 'range', k: 'foliageSeasons', lbl: 'Foliage Seasons', min: 0.5, max: 12, step: 0.5, fmt: v => v.toFixed(1) + ' yr' }
+    ]
+  },
+  {
+    title: 'Tropisms: Response to Gravity & Light', items: [
+      { type: 'range', k: 'gravSenseHalfG', lbl: 'Gravity Sensing: Half Response At (0 = linear in g)', min: 0, max: 1, step: 0.005, fmt: v => v > 0 ? v.toFixed(3) + ' g' : 'linear' },
+      { type: 'range', k: 'gravimorphism', lbl: 'Gravimorphism: Build Adapts to Gravity (1 = typical measured)', min: 0, max: 4, step: 0.05, fmt: v => v > 0 ? v.toFixed(2) : 'off' },
+      { type: 'range', k: 'gravimorphFloorG', lbl: 'Gravimorphism: Built as in 0 g Below', min: 0.01, max: 1, step: 0.01, fmt: v => v.toFixed(2) + ' g' },
+      { type: 'range', k: 'gravTrop', lbl: 'Gravitropism at 1 g (-Up/+Down)', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'gravTropOnset', lbl: 'Gravitropism Onset (Elbow)', min: 0, max: 2, step: 0.02, fmt: v => v.toFixed(2) + ' m' },
+      { type: 'range', k: 'sag', lbl: 'Self-Weight Sag at 1 g', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafDroopDeg', lbl: 'Leaf Droop at 1 g', min: 0, max: 120, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'peduncleGrav', lbl: 'Peduncle Gravitropism at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'fruitGrav', lbl: 'Fruit Gravitropism at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'prostrate', lbl: 'Prostrate Conformance at 1 g', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'selfSupportLength', lbl: 'Self-Support Length (m beyond a support, 0 = any)', min: 0, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'photo', lbl: 'Phototropism', min: -0.5, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'auto', lbl: 'Autotropism', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) }
+    ]
+  },
+  {
+    title: 'Meristem & Architecture', items: [
+      { type: 'select', k: 'meristemLayout', lbl: 'Meristem Layout', opts: [['branching_axes', 'Branching Axes'], ['basal_rosette', 'Basal Rosette'], ['apical_rosette', 'Apical Rosette'], ['caespitose_tussock', 'Caespitose Tussock']] },
+      { type: 'select', k: 'habit', lbl: 'Branching Habit', opts: [['monopodial', 'Monopodial'], ['sympodial', 'Sympodial'], ['dichotomous', 'Dichotomous']] },
+      { type: 'range', k: 'forkCount', lbl: 'Shoots at a Fork (0 auto)', min: 0, max: 3, step: 1, fmt: v => v > 0 ? String(v) : 'auto' },
+      { type: 'check', k: 'forkContinuesAxis', lbl: 'Fork Shoots Continue the Axis' },
+      { type: 'select', k: 'phyllo', lbl: 'Phyllotaxis', opts: [['spiral', 'Spiral'], ['distichous', 'Distichous (2 ranks)'], ['decussate', 'Decussate (pairs)'], ['whorled', 'Whorled']] },
+      { type: 'select', k: 'distichousPlane', lbl: 'Distichous Ranks Plane', opts: [['random', 'Any (Random)'], ['horizontal', 'Horizontal (Flat Sprays)']] },
+      { type: 'range', k: 'lateralLengthTaper', lbl: 'Lateral Length Taper to Tip (1 = Conical)', min: 0, max: 1.05, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'divAngle', lbl: 'Divergence Angle', min: 30, max: 180, step: 0.5, fmt: v => v.toFixed(1) + '°' },
+      { type: 'range', k: 'apical', lbl: 'Apical Dominance', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'orders', lbl: 'Branch Orders', min: 1, max: 8, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'stemCount', lbl: 'Basal Stems', min: 1, max: 12, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'basalSpread', lbl: 'Basal Spread', min: 0, max: 78, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'acrotony', lbl: 'Acrotony (Bush ↔ Tree)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'pipeExp', lbl: 'Pipe Model Exponent', min: 1.8, max: 3.0, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'select', k: 'pipeModel', lbl: 'Pipe Model', opts: [['tips', 'From Tip Radii'], ['leaf_area', 'From Leaf Area (Shinozaki)']] },
+      { type: 'range', k: 'woodAreaPerLeafArea', lbl: 'Wood Area per Leaf Area', min: 0.00002, max: 0.002, step: 0.00001, fmt: v => v.toFixed(5) },
+      { type: 'range', k: 'disusedPipesPerYear', lbl: 'Disused Pipes per Year of Wood Age', min: 0, max: 2, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'whorlCount', lbl: 'Whorl Count (Whorled)', min: 2, max: 8, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'pairTwist', lbl: 'Pair Twist (Decussate)', min: 0, max: 180, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'internodeLength', lbl: 'Internode Length (0 = auto)', min: 0, max: 0.6, step: 0.005, fmt: v => (v > 0 ? v.toFixed(3) + ' m' : 'auto') },
+      { type: 'range', k: 'minNodesPerAxis', lbl: 'Min Nodes per Axis (auto)', min: 2, max: 12, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'maxBranches', lbl: 'Max Axes (Safety Cap)', min: 20, max: 1200, step: 10, fmt: v => Math.round(v) },
+      { type: 'range', k: 'clusterSizeRatio', lbl: 'Twig Clusters: Max Size (of the Main Axis; 0 = Off)', min: 0, max: 0.5, step: 0.005, fmt: v => v > 0 ? v.toFixed(3) : 'off' },
+      { type: 'range', k: 'clusterTemplates', lbl: 'Twig Clusters: Templates', min: 4, max: 64, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'clusterAgeStep', lbl: 'Twig Clusters: Age Step', min: 0.02, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'shadeTol', lbl: 'Shade Tolerance', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'lightExtinction', lbl: 'Light Extinction by Foliage (k)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'skyLightFraction', lbl: 'Sky Light Share (vs Sun Only)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'spaceComp', lbl: 'Space Competition', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'windFlagging', lbl: 'Wind Flagging (Krummholz)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'dieback', lbl: 'Crown Dieback', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) }
+    ]
+  },
+  {
+    title: 'Stem Swelling, Roots & Climbing', items: [
+      { type: 'select', k: 'crossSectionMode', lbl: 'Cross-Section', opts: [['circular', 'Circular'], ['ribbed', 'Ribbed / Fluted'], ['cladode_flat', 'Cladode Flat']] },
+      { type: 'range', k: 'cladodeWidth', lbl: 'Cladode Width (x Radius)', min: 0.5, max: 8, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'cladodeThickness', lbl: 'Cladode Thickness (x Radius)', min: 0.1, max: 1.5, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'cladodeProfile', lbl: 'Cladode Pad Profile (0 = Even, 1 = Oval Pads)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'ribCount', lbl: 'Rib Count', min: 4, max: 18, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'ribDepth', lbl: 'Rib Depth', min: 0, max: 0.4, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'caudexSwelling', lbl: 'Caudex Swelling (Bottle)', min: 0, max: 1.4, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'caudexPeak', lbl: 'Caudex Peak Height', min: 0.15, max: 0.85, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'buttressCount', lbl: 'Plank Buttress Flanges', min: 0, max: 10, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'buttressReach', lbl: 'Buttress Reach', min: 0, max: 1.4, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'nodalRingBulge', lbl: 'Nodal Ring Bulge (Culm)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'internodeConstriction', lbl: 'Internode Constriction', min: 0, max: 0.85, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'aerialRootDensity', lbl: 'Aerial Root Density', min: 0, max: 3.5, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'aerialRootSpread', lbl: 'Aerial Roots Far Out on Limbs (null = First Found)', min: 0, max: 1, step: 0.05, fmt: v => v == null ? 'first found' : v.toFixed(2) },
+      { type: 'range', k: 'stemChlorophyll', lbl: 'Stem Chlorophyll', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'nutationDegPerM', lbl: 'Nutation Imprint (°/m, left = auto)', min: -1, max: 60, step: 1, fmt: v => (v < 0 ? 'auto' : Math.round(v) + '°/m') },
+      { type: 'range', k: 'nutationWavelength', lbl: 'Nutation Wavelength', min: 0.1, max: 3, step: 0.05, fmt: v => (v == null ? 'auto' : v.toFixed(2) + ' m') },
+      { type: 'range', k: 'nodeDeflectionDeg', lbl: 'Node Deflection (Zig-Zag)', min: 0, max: 40, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'junctionBlend', lbl: 'Junction Weld (Shading Blend)', min: 0, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'branchCollar', lbl: 'Branch Collar Swelling', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'jointConstriction', lbl: 'Joint Constriction (Ribbed/Cladode)', min: 0, max: 0.8, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'radiusSmoothing', lbl: 'Radius Smoothing at Junctions', min: 0, max: 4, step: 0.1, fmt: v => v.toFixed(1) },
+      { type: 'range', k: 'stemModulusGPa', lbl: 'Stem Stiffness E (Wind Sway)', min: 0.2, max: 20, step: 0.1, fmt: v => v.toFixed(1) + ' GPa' },
+      { type: 'range', k: 'windRefSpeed', lbl: 'Wind Speed at Wind 1', min: 1, max: 20, step: 0.5, fmt: v => v.toFixed(1) + ' m/s' },
+      { type: 'range', k: 'torsion', lbl: 'Axial Torsion (°/m)', min: -40, max: 40, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'select', k: 'climbingMode', lbl: 'Climbing Mechanism', opts: [['none', 'None'], ['twining', 'Twining'], ['adventitious_cling', 'Adventitious Cling'], ['tied', 'Tied (trained)']] },
+      { type: 'range', k: 'circumnutationRadius', lbl: 'Circumnutation Sweep Radius (m, 0 = reach 1.8 m)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'thigmoWeight', lbl: 'Thigmotropism Weight', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
+    ]
+  },
+  {
+    title: 'Foliar Organs (3D, Tubular & Peltate)', items: [
+      { type: 'select', k: 'leafComplexity', lbl: 'Leaf Complexity', opts: [['simple', 'Simple Blade'], ['pinnate', 'Pinnate Frond'], ['palmate', 'Palmate Lobed'], ['needle', 'Needles'], ['spine_cluster', 'Areole Spines']] },
+      { type: 'range', k: 'clumpingIndex', lbl: 'Foliage Clumping Index (shade share)', min: 0.05, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'needlesPerM', lbl: 'Needles per Metre of Shoot', min: 50, max: 3000, step: 10, fmt: v => String(Math.round(v)) },
+      { type: 'range', k: 'needleAngleDeg', lbl: 'Needle Angle to Shoot', min: 10, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'fascicleSize', lbl: 'Needles per Fascicle', min: 1, max: 5, step: 1, fmt: v => String(Math.round(v)) },
+      { type: 'range', k: 'needleSegmentLength', lbl: 'Needled Segment (Instance) Length', min: 0.01, max: 0.2, step: 0.005, fmt: v => v.toFixed(3) + ' m' },
+      { type: 'range', k: 'compoundOrder', lbl: 'Compound Order (1=Pin, 2=Bipin)', min: 1, max: 2, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'laminaAspect', lbl: 'Lamina Aspect (W/L)', min: 0.05, max: 1.2, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaPeak', lbl: 'Lamina Peak Pos', min: 0.15, max: 0.85, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaThickness', lbl: 'Lamina Thickness (Succulence)', min: 0, max: 0.06, step: 0.002, fmt: v => v.toFixed(3) },
+      { type: 'range', k: 'laminaClosure', lbl: 'Lamina Closure (Sheet↔Tube)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'petioleRatio', lbl: 'Petiole Ratio', min: 0, max: 0.45, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'petioleThickness', lbl: 'Petiole Thickness', min: 0, max: 0.06, step: 0.002, fmt: v => v.toFixed(3) },
+      { type: 'range', k: 'petioleInsertion', lbl: 'Petiole Insertion (Base↔Peltate)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'marginSerration', lbl: 'Margin Serration (Teeth)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaHoles', lbl: 'Leaf Holes (per Side)', min: 0, max: 8, step: 1, fmt: v => String(v) },
+      { type: 'range', k: 'laminaHolePosition', lbl: 'Leaf Hole Position (Midrib to Margin)', min: 0.1, max: 0.9, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaHoleSize', lbl: 'Leaf Hole Size', min: 0.05, max: 0.95, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'marginLobes', lbl: 'Margin Lobes (per Side)', min: 0, max: 12, step: 1, fmt: v => String(v) },
+      { type: 'range', k: 'marginLobeDepth', lbl: 'Lobe Sinus Depth (to Midrib)', min: 0, max: 0.95, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafVariants', lbl: 'Leaf Variants (templates per leaf kind)', min: 1, max: 16, step: 1, fmt: v => String(Math.round(v)) },
+      { type: 'range', k: 'leafOutlineJitter', lbl: 'Leaf Outline Jitter (between variants)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'tendrilProb', lbl: 'Tendril per Node (Probability)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'tendrilLength', lbl: 'Tendril Length (x Leaf Size)', min: 0.1, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'tendrilCoils', lbl: 'Tendril Coil Turns', min: 0.5, max: 12, step: 0.5, fmt: v => v.toFixed(1) },
+      { type: 'range', k: 'nodeSheathLength', lbl: 'Node Sheath (x Internode)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'nodeSheathExtent', lbl: 'Node Sheaths up to (Fraction of Axis)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafSheathLength', lbl: 'Leaf Sheath (Pseudostem, x Leaf Size)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'pitcherHood', lbl: 'Pitcher Hood (x Mouth Width)', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'pitcherWing', lbl: 'Pitcher Wing (x Tube Radius)', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'pitcherLip', lbl: 'Pitcher Lip Roll (x Mouth Radius)', min: 0, max: 0.4, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'pitcherMouthSlope', lbl: 'Pitcher Mouth Slope (x Mouth Width)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'colors', lbl: 'Sheath & Stipe Colors', k0: 'sheathColor', k1: 'stipeColor' },
+      { type: 'range', k: 'variegation', lbl: 'Margin Variegation', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'pinnaePairs', lbl: 'Pinnae / Lobes', min: 3, max: 40, step: 1, fmt: v => Math.round(v) },
+      { type: 'check', k: 'pinnaTerminal', lbl: 'Terminal Leaflet (Odd-Pinnate)' },
+      { type: 'range', k: 'pinnaLengthFrac', lbl: 'Pinna Length (of Frond; left = auto)', min: 0, max: 0.5, step: 0.005, fmt: v => (v > 0 ? v.toFixed(3) : 'auto') },
+      { type: 'range', k: 'pinnaAngleDeg', lbl: 'Pinna Angle to Rachis', min: 10, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'pinnaApexSweepDeg', lbl: 'Pinna Sweep toward Apex', min: 0, max: 60, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'pinnaDroopDeg', lbl: 'Pinna Droop below Frond', min: -40, max: 70, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'rachisRadiusFrac', lbl: 'Rachis / Stipe Radius (of Frond)', min: 0.001, max: 0.02, step: 0.0005, fmt: v => v.toFixed(4) },
+      { type: 'range', k: 'circinateCoil', lbl: 'Crozier Coil (Young Fronds)', min: 0, max: 14, step: 0.1, fmt: v => v.toFixed(1) },
+      { type: 'range', k: 'rosetteYoungFraction', lbl: 'Rosette: Emerging Leaves (Inner)', min: 0, max: 0.6, step: 0.01, fmt: v => Math.round(v * 100) + '%' },
+      { type: 'range', k: 'rosetteDeadFraction', lbl: 'Rosette: Dead Leaves (Outer)', min: 0, max: 0.6, step: 0.01, fmt: v => Math.round(v * 100) + '%' },
+      { type: 'range', k: 'subPinnaePairs', lbl: 'Sub-Pinnae (Bipinnate)', min: 1, max: 12, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'palmateSpreadDeg', lbl: 'Palmate Fan Half-Spread', min: 15, max: 175, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'spineCount', lbl: 'Spines per Areole', min: 1, max: 24, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'spineSpreadDeg', lbl: 'Radial Spine Spread', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'centralSpineCount', lbl: 'Central Spines', min: 0, max: 8, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'centralSpineSpreadDeg', lbl: 'Central Spine Spread', min: 0, max: 60, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'centralSpineLength', lbl: 'Central / Radial Length', min: 0.5, max: 4, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { type: 'range', k: 'spineLengthJitter', lbl: 'Spine Length Variation', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'spineWidth', lbl: 'Spine Base Width (of length)', min: 0.01, max: 0.2, step: 0.005, fmt: v => v.toFixed(3) },
+      { type: 'range', k: 'areoleSize', lbl: 'Areole Felt Pad (of spine length)', min: 0, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'bladeArch', lbl: 'Blade Arch', min: -2.2, max: 1.8, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'bladeVFold', lbl: 'Blade V-Fold', min: 0, max: 65, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'laminaCamber', lbl: 'Lamina Camber (U-Cup)', min: -0.8, max: 1.2, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'marginRuffle', lbl: 'Margin Ruffle', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'marginRuffleCycles', lbl: 'Ruffle Waves Along Margin (null = Default)', min: 1, max: 40, step: 0.5, fmt: v => v == null ? 'default' : v.toFixed(1) },
+      { type: 'range', k: 'marginTeeth', lbl: 'Margin Teeth Count (null = 10)', min: 2, max: 60, step: 1, fmt: v => v == null ? 'default' : String(v) },
+      { type: 'range', k: 'laminaApexShape', lbl: 'Lamina Apex (0 Acute .. 1 Blunt)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaBaseShape', lbl: 'Lamina Base (0 Tapered .. 1 Rounded)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaTears', lbl: 'Tears Along Veins (per Side)', min: 0, max: 16, step: 1, fmt: v => String(v) },
+      { type: 'range', k: 'laminaTearDepth', lbl: 'Tear Depth (Fraction to Midrib)', min: 0.05, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaTearDroop', lbl: 'Torn Strip Droop', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaTearGap', lbl: 'Tear Gap', min: 0, max: 0.9, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaBendDeg', lbl: 'Blade Bend at Petiole', min: 0, max: 120, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'rosetteHeading', lbl: 'Rosette Heading (Bulb)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'headLeaves', lbl: 'Head Leaves (Fraction Closing into a Head)', min: 0, max: 0.9, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'headElongation', lbl: 'Head Elongation (Height / Width)', min: 0.5, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'headWrapDeg', lbl: 'Head Leaf Wrap', min: 60, max: 176, step: 5, fmt: v => v + '°' },
+      { type: 'range', k: 'headPeel', lbl: 'Head Outer Leaves Peel Open', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'headBlanch', lbl: 'Head Blanching (Pale Inner Leaves)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafDensity', lbl: 'Foliar Density', min: 0, max: 2.4, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'branchComplement', lbl: 'Shoots per Breaking Bud (Complement)', min: 1, max: 9, step: 1, fmt: v => String(Math.round(v)) },
+      { type: 'range', k: 'complementSpreadDeg', lbl: 'Complement Spread', min: 0, max: 180, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'shortShootFraction', lbl: 'Short Shoots (Share of Buds)', min: 0, max: 1, step: 0.01, fmt: v => Math.round(v * 100) + '%' },
+      { type: 'range', k: 'shortShootLeaves', lbl: 'Leaves per Short Shoot', min: 1, max: 40, step: 1, fmt: v => String(Math.round(v)) },
+      { type: 'range', k: 'shortShootLengthFrac', lbl: 'Short Shoot Length (of Leaf)', min: 0.02, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'shortShootAngleDeg', lbl: 'Short Shoot Angle to Axis', min: 10, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'leafAngleJitterDeg', lbl: 'Leaf Angle Jitter', min: 0, max: 45, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'shortShootLeafAngleDeg', lbl: 'Spur Leaf Spread', min: 10, max: 110, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'leafSizeApical', lbl: 'Leaf Size at Axis Tip (x Base)', min: 0.1, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'abscission', lbl: 'Abscission', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'season', lbl: 'Season (0 Spring .. 1 End of Winter)', min: 0, max: 1, step: 0.01, regen: false, fmt: v => v.toFixed(2) },   // (live: leaves, flowers, fruit)
+      { type: 'range', k: 'leafOutTime', lbl: 'Leaves Come Out (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafAutumnTime', lbl: 'Leaves Turn (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafFallTime', lbl: 'Leaves Fall (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'normalBias', lbl: 'Canopy Normal Up-Bias', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) }
+    ]
+  },
+  {
+    title: 'Floral Symmetry, Scaffold & Carpology', items: [
+      { type: 'select', k: 'inflorescenceType', lbl: 'Inflorescence Scaffold', opts: [['none', 'None'], ['solitary', 'Solitary'], ['raceme', 'Raceme / Spike'], ['tiered_whorl', 'Tiered Whorl (Hands)'], ['panicle', 'Panicle (Cluster)'], ['umbel', 'Umbel'], ['capitulum', 'Capitulum'], ['strobilus', 'Strobilus (Cone)']] },
+      { type: 'select', k: 'inflPos', lbl: 'Attachment Position', opts: [['terminal', 'Terminal'], ['axillary', 'Axillary (Forks)'], ['cauliflorous', 'Cauliflorous (Trunk)']] },
+      { type: 'range', k: 'inflHeightBias', lbl: 'Borne Low .. High in Crown (null = First Found)', min: -1, max: 1, step: 0.05, fmt: v => v == null ? 'first found' : v.toFixed(2) },
+      { type: 'range', k: 'inflHeightMin', lbl: 'Borne Only Above (Fraction of Crown)', min: 0, max: 0.95, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+      { type: 'select', k: 'floralSymmetry', lbl: 'Floral Symmetry', opts: [['actinomorphic', 'Actinomorphic (Radial)'], ['zygomorphic', 'Zygomorphic (Bilateral Lip)']] },
+      { type: 'range', k: 'corollaTubeWidth', lbl: 'Corolla Tube Width', min: 0.2, max: 2, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'labellumScale', lbl: 'Lip Size (x Petal)', min: 0.3, max: 2, step: 0.02, fmt: v => v == null ? 'auto' : v.toFixed(2) },
+      { type: 'range', k: 'petalCount', lbl: 'Petal / Tepal Count', min: 3, max: 40, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'petalLength', lbl: 'Petal Length (m)', min: 0.005, max: 0.35, step: 0.001, fmt: v => v == null ? 'default' : v.toFixed(3) },
+      { type: 'range', k: 'flowerVariants', lbl: 'Flower Variants (templates)', min: 1, max: 16, step: 1, fmt: v => String(Math.round(v)) },
+      { type: 'range', k: 'petalJitter', lbl: 'Petal Jitter (between variants)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'corollaWhorls', lbl: 'Corolla Whorls (Double)', min: 1, max: 4, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'petalApexShape', lbl: 'Petal Apex (Pointed↔Rounded)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'petalCurl', lbl: 'Petal Curl (Across)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'corollaFusion', lbl: 'Corolla Fusion (Free↔Tube)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'spatheWrap', lbl: 'Spathe Bract Wrap', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'colors', lbl: 'Petal & Abaxial Colors', k0: 'petalColor', k1: 'abaxialColor' },
+      { type: 'select', k: 'terminalOrgan', lbl: 'Terminal Organ', opts: [['none', 'None'], ['bract_bud', 'Bract Bud'], ['vegetative_crown', 'Vegetative Crown']] },
+      // the plant's year (season units; past 1 is next year): flowers and fruit follow
+      // the Season slider by these
+      { type: 'range', k: 'bloomTime', lbl: 'Full Bloom (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'floweringTime', lbl: 'Flower Lasts (Bud to Wilted, Years)', min: 0.01, max: 0.4, step: 0.005, fmt: v => v.toFixed(3) },
+      { type: 'range', k: 'ripeTime', lbl: 'Fruit Ripe (Time of Year; > 1 Next Year)', min: 0, max: 2, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'fruitFallTime', lbl: 'Fruit Falls (null = a Quarter Year after Ripe)', min: 0, max: 2.5, step: 0.01, fmt: v => v == null ? 'default' : v.toFixed(2) },
+      { type: 'range', k: 'whorlTiers', lbl: 'Whorl / Cluster Tiers', min: 1, max: 8, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'unitsPerTier', lbl: 'Units Per Tier', min: 1, max: 12, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'phenologySpread', lbl: 'Flowering Asynchrony (Phenology Spread)', min: 0, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'flowersPerApex', lbl: 'Flowers per Apex (Terminal)', min: 1, max: 24, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'apexFlowerTiltDeg', lbl: 'Lone Apex Flower Tilt (deg)', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'apexFlowerAngleDeg', lbl: 'Apex Flower Ring Angle', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'apexFlowerProb', lbl: 'Apex Flowering Chance', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'rayCount', lbl: 'Capitulum Ray Florets', min: 3, max: 60, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'capitulumRadius', lbl: 'Capitulum Disc Radius (m, null = from Leaves)', min: 0.005, max: 0.25, step: 0.001, fmt: v => v == null ? 'default' : v.toFixed(3) },
+      { type: 'range', k: 'rayLengthRatio', lbl: 'Ray Length (x Disc Radius)', min: 0.2, max: 4, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'subunitCount', lbl: 'Drupelets / Subunits', min: 4, max: 200, step: 1, fmt: v => Math.round(v) },
+      { type: 'select', k: 'fruitAggregation', lbl: 'Pericarp Aggregation', opts: [['simple', 'Simple Pericarp'], ['packed_drupelets', 'Packed Drupelets']] },
+      { type: 'range', k: 'fruitScale', lbl: 'Fruit Radius (m)', min: 0.015, max: 0.32, step: 0.005, fmt: v => v.toFixed(3) },
+      { type: 'range', k: 'fruitElongation', lbl: 'Fruit Elongation (L/W)', min: 0.45, max: 7, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'fruitDensity', lbl: 'Fruit Density (kg/m³)', min: 50, max: 1200, step: 10, fmt: v => v.toFixed(0) },
+      { type: 'range', k: 'fruitSet', lbl: 'Fruit Set (share of flowers)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'fruitVariants', lbl: 'Fruit Variants (templates)', min: 1, max: 16, step: 1, fmt: v => String(Math.round(v)) },
+      { type: 'range', k: 'fruitAsymmetry', lbl: 'Fruit Asymmetry (between variants)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'fruitPeak', lbl: 'Fruit Peak Pos', min: 0.18, max: 0.82, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'fruitTaper', lbl: 'Fruit Distal Taper', min: 0, max: 0.95, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'fruitBluntness', lbl: 'Fruit End Bluntness', min: 0, max: 1, step: 0.05, fmt: v => v == null ? 'auto' : v.toFixed(2) },
+      { type: 'range', k: 'fruitPolarIndent', lbl: 'Fruit Polar Indent', min: 0, max: 0.45, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'fruitRibCount', lbl: 'Fruit Rib Count', min: 0, max: 16, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'fruitRibDepth', lbl: 'Fruit Rib Depth', min: 0, max: 0.45, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'fruitFlatness', lbl: 'Fruit Flatness', min: 0, max: 0.8, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'fruitLoment', lbl: 'Seed Locule Bulge', min: 0, max: 0.35, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'fruitCurve', lbl: 'Fruit Curvature', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'colors', lbl: 'Ripening Colors', k0: 'fruitImmatureColor', k1: 'fruitMatureColor' },
+      { type: 'select', k: 'subterranean', lbl: 'Subterranean Organ', opts: [['none', 'None'], ['taproot', 'Taproot']] }
+    ]
+  },
+  {
+    title: 'Surfaces (Materials)', items: [
+      { type: 'range', k: 'woodRoughness', lbl: 'Bark Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafRoughness', lbl: 'Leaf Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafTranslucency', lbl: 'Leaf Translucency', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'check', k: 'leafTwoSided', lbl: 'Leaves Two-Sided (Sheets)' },
+      { type: 'range', k: 'reproRoughness', lbl: 'Flower & Fruit Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'reproTranslucency', lbl: 'Flower & Fruit Translucency', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'colors', lbl: 'Leaf Subsurface Tint & Support', k0: 'leafSubsurfaceColor', k1: 'supportColor' }
+    ]
+  },
+  {
+    title: 'Colours', items: [
+      { type: 'colors', lbl: 'Bark & Dead Wood', k0: 'barkColor', k1: 'deadBarkColor' },
+      { type: 'colors', lbl: 'Green Stem & Velamen Roots', k0: 'stemGreenColor', k1: 'velamenColor' },
+      { type: 'colors', lbl: 'Leaf Spring & Summer', k0: 'leafSpringColor', k1: 'leafSummerColor' },
+      { type: 'colors', lbl: 'Leaf Autumn & Variegation', k0: 'leafAutumnColor', k1: 'variegationColor' },
+      { type: 'colors', lbl: 'Ray Florets & Disc', k0: 'rayColor', k1: 'discColor' },
+      { type: 'colors', lbl: 'Floral Centre & Calyx', k0: 'floralCenterColor', k1: 'calyxColor' },
+      { type: 'colors', lbl: 'Stalks & Radial Spines', k0: 'stalkColor', k1: 'spineColor' },
+      { type: 'colors', lbl: 'Dead Leaves & Fern Stipe', k0: 'senescentColor', k1: 'stipeColor' },
+      { type: 'colors', lbl: 'Central Spines & Areole Felt', k0: 'centralSpineColor', k1: 'areoleColor' },
+      { type: 'colors', lbl: 'Spikelets & Ripe Spikelets', k0: 'spikeletColor', k1: 'spikeletRipeColor' },
+      { type: 'colors', lbl: 'Bracts & Petals', k0: 'bractColor', k1: 'petalColor' }
+    ]
+  },
+  {
+    title: 'Per-Order Overrides & Preset JSON', items: [
+      { type: 'json', k: 'perOrder', lbl: 'Orders 1, 2, …: [ {order 1}, {order 2}, … ] — each entry sets values for that order and the orders above it, e.g. [{"phyllotaxis": "Distichous", "tropism": {"gravitropism": 0}}]', rows: 6 },
+      { type: 'json', k: null, lbl: 'Preset (the parameter structs, values that differ from the defaults): edit and Apply, or paste one', rows: 10 }
+    ]
+  },
+  {
+    title: 'Engine Inspection & Debug', items: [
+      { type: 'select', k: 'debugMode', lbl: 'Shading Mode', regen: false, num: true, opts: [['0', 'Lit Botanical Shading'], ['1', 'World Normals'], ['2', 'Wind Weight Heatmap'], ['3', 'Canopy Light / Voxel AO'], ['4', 'Branch Hierarchy Order']] },
+      { type: 'check', k: 'showCollider', lbl: 'Show Collider Proxy' }
+    ]
+  }
+];
+
+// When a control applies to the plant (APPLIES[key]: [test, why not]); one that doesn't
+// is greyed out and disabled, its reason on hover. anyOrder(s, key, f): some order's
+// value (the preset's, or a perOrder override from some order on) passes f.
+const anyOrder = (s, key, f) => f(s[key]) || (s.perOrder || []).some(o => o && o[key] !== undefined && f(o[key]));
+const lcIs = (...v) => (s) => anyOrder(s, 'leafComplexity', x => v.includes(x));
+const pos = (key, t = 0) => (s) => anyOrder(s, key, x => x > t);
+const isSet = (key, ...v) => (s) => v.includes(s[key]);
+const both = (a, b) => (s) => a(s) && b(s);
+const flowers = (s) => s.inflorescenceType !== 'none';
+const blades = lcIs('simple', 'pinnate', 'palmate');
+const APPLIES = {};
+const rule = (keys, test, why) => { for (const k of keys.split(' ')) APPLIES[k] = [test, why]; };
+rule('buoyancy fluidCurrent', (s) => s.waterLevel > 0.02, 'No water (Water Surface Y is 0)');
+rule('supportHeight supportOffset supportSpan supportWireSpacing supportWireStart supportRadius', (s) => s.supportMode !== 'none', 'No support');
+rule('supportWireSpacing', isSet('supportMode', 'trellis', 'mesh', 'pergola'), 'Only for a trellis, mesh fence or pergola');
+rule('supportWireStart', isSet('supportMode', 'trellis', 'mesh'), 'Only for a trellis or mesh fence');
+rule('forkCount forkContinuesAxis', (s) => anyOrder(s, 'habit', x => x !== 'monopodial'), 'Monopodial axes do not fork');
+rule('distichousPlane', (s) => anyOrder(s, 'phyllo', x => x === 'distichous'), 'Only for distichous phyllotaxis');
+rule('whorlCount', (s) => anyOrder(s, 'phyllo', x => x === 'whorled'), 'Only for whorled phyllotaxis');
+rule('cladodeWidth cladodeThickness cladodeProfile', (s) => anyOrder(s, 'crossSectionMode', x => x === 'cladode_flat'), 'Only for flat (cladode) stems');
+rule('ribCount ribDepth', (s) => anyOrder(s, 'crossSectionMode', x => x === 'ribbed'), 'Only for ribbed stems');
+rule('caudexPeak', pos('caudexSwelling', 0.01), 'No caudex swelling');
+rule('buttressReach', pos('buttressCount'), 'No buttresses');
+rule('aerialRootSpread', pos('aerialRootDensity', 0.02), 'No aerial roots');
+rule('needlesPerM needleAngleDeg fascicleSize needleSegmentLength', lcIs('needle'), 'Only for needle foliage');
+rule('pinnaePairs', lcIs('pinnate', 'palmate'), 'Only for compound (pinnate or palmate) leaves');
+rule('compoundOrder pinnaTerminal pinnaLengthFrac pinnaAngleDeg pinnaApexSweepDeg pinnaDroopDeg rachisRadiusFrac subPinnaePairs', lcIs('pinnate'), 'Only for pinnate leaves');
+rule('palmateSpreadDeg', lcIs('palmate'), 'Only for palmate leaves');
+rule('spineCount spineSpreadDeg centralSpineCount centralSpineSpreadDeg centralSpineLength spineLengthJitter spineWidth areoleSize', lcIs('spine_cluster'), 'Only for spine clusters');
+rule('laminaAspect laminaPeak laminaThickness laminaClosure petioleRatio petioleThickness petioleInsertion marginSerration laminaHoles marginLobes'
+  + ' bladeArch bladeVFold laminaCamber marginRuffle laminaApexShape laminaBaseShape laminaTears laminaBendDeg', blades, 'No leaf blades (needles or spines)');
+rule('laminaAspect', (s) => blades(s) || lcIs('needle')(s), 'No leaf blades or needles (spines)');   // (a needle's width)
+rule('laminaHolePosition laminaHoleSize', both(blades, pos('laminaHoles')), 'No leaf holes');
+rule('marginLobeDepth', both(blades, pos('marginLobes')), 'No margin lobes');
+rule('marginRuffleCycles', both(blades, pos('marginRuffle')), 'No margin ruffle');
+rule('marginTeeth', both(blades, pos('marginSerration', 0.01)), 'No serration');
+rule('laminaTearDepth laminaTearDroop laminaTearGap', both(blades, pos('laminaTears')), 'No leaf tears');
+rule('tendrilLength tendrilCoils', pos('tendrilProb'), 'No tendrils');
+rule('pitcherHood pitcherWing pitcherLip pitcherMouthSlope', both(blades, pos('laminaClosure', 0.12)), 'Only for closed (pitcher) leaves');
+rule('headElongation headWrapDeg headPeel headBlanch', pos('headLeaves'), 'No head (Head Leaves is 0)');
+rule('complementSpreadDeg', pos('branchComplement'), 'No branch complement');
+rule('shortShootLeaves shortShootLengthFrac shortShootAngleDeg shortShootLeafAngleDeg', pos('shortShootFraction'), 'No short shoots');
+rule('inflHeightBias inflHeightMin floralSymmetry corollaTubeWidth labellumScale petalCount petalLength corollaWhorls petalApexShape petalCurl corollaFusion spatheWrap'
+  + ' terminalOrgan peduncleGrav whorlTiers unitsPerTier phenologySpread bloomTime floweringTime ripeTime fruitFallTime flowersPerApex apexFlowerTiltDeg apexFlowerAngleDeg apexFlowerProb rayCount capitulumRadius rayLengthRatio'
+  + ' subunitCount fruitAggregation fruitScale fruitElongation fruitDensity fruitSet fruitPeak fruitTaper fruitBluntness fruitPolarIndent fruitRibCount fruitRibDepth fruitFlatness fruitLoment fruitGrav fruitCurve reproRoughness reproTranslucency',
+  flowers, 'No flowers (Inflorescence None)');
+rule('rayCount capitulumRadius rayLengthRatio', both(flowers, isSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
+rule('flowersPerApex apexFlowerProb', both(flowers, isSet('inflPos', 'terminal')), 'Only for terminal flowers');
+rule('apexFlowerTiltDeg', both(flowers, (s) => s.inflPos === 'terminal' && Math.round(s.flowersPerApex) <= 1), 'Only for one terminal flower per apex');
+rule('apexFlowerAngleDeg', both(flowers, (s) => s.inflPos === 'terminal' && Math.round(s.flowersPerApex) > 1), 'Only for several flowers per apex');
+rule('labellumScale', both(flowers, isSet('floralSymmetry', 'zygomorphic')), 'Only for zygomorphic flowers');
+rule('fruitRibDepth', both(flowers, pos('fruitRibCount')), 'No fruit ribs');
+// organ variants: templates of instances (welded flowers and fruit have none)
+const reproInst = flowers;
+rule('flowerVariants fruitVariants', reproInst, 'No flowers (Inflorescence None)');
+rule('petalJitter', both(reproInst, (s) => Math.round(s.flowerVariants) > 1), 'Only with more than one flower variant');
+rule('fruitAsymmetry', both(reproInst, (s) => Math.round(s.fruitVariants) > 1), 'Only with more than one fruit variant');
+rule('leafVariants', blades, 'No leaf blades (needles or spines)');
+rule('leafOutlineJitter', both(blades, pos('leafVariants', 1)), 'Only with more than one leaf variant');
+const grav = (s) => s.gravity > 0;
+rule('gravTrop gravTropOnset sag leafDroopDeg', grav, 'No gravity (0 g): phototropism and autotropism steer growth');
+rule('gravSenseHalfG', grav, 'No gravity (0 g)');
+rule('gravimorphFloorG', pos('gravimorphism'), 'Gravimorphism is off');
+rule('peduncleGrav fruitGrav', both(flowers, grav), 'No gravity (0 g), or no flowers');
+const uiApplies = [];
+function refreshApplies() { uiApplies.forEach(fn => fn()); }
+const uiBindings = [];
+function buildDrawer() {
+  const body = document.getElementById('drawer-body');
+
+  // Presets + Seed section
+  const pSec = document.createElement('section'); pSec.className = 'section';
+  pSec.innerHTML = `<div class="section-title">Parameter Presets (Data Only)</div>
+    <div class="grid-3">${PRESET_LIST.map(([id, n]) => `<button class="btn${id === activePreset ? ' active' : ''}" data-preset="${id}" type="button">${n}</button>`).join('')}</div>
+    <div class="ctrl"><div class="ctrl-head"><span>Seed</span><div class="row"><span class="ctrl-val" id="v-seed"></span><button class="btn btn-sm" id="reseed" type="button">Random</button></div></div>
+    <input type="range" id="i-seed" min="1" max="99999" step="1" /></div>`;
+  body.appendChild(pSec);
+
+  pSec.querySelectorAll('[data-preset]').forEach(btn => btn.addEventListener('click', () => {
+    activePreset = btn.dataset.preset;
+    Object.assign(state, DEFAULTS, PRESETS[activePreset]);
+    cam.dist = state.camDist; cam.targetY = state.camTargetY;
+    pSec.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('active', b === btn));
+    timeFromState(); syncUI(); regenerate();
+  }));
+
+  const seedIn = pSec.querySelector('#i-seed'), seedVal = pSec.querySelector('#v-seed');
+  seedIn.addEventListener('input', () => { state.seed = +seedIn.value; seedVal.textContent = state.seed; regenerateLive(); });
+  seedIn.addEventListener('change', regenerateIfPending);
+  pSec.querySelector('#reseed').addEventListener('click', () => { state.seed = Math.floor(Math.random() * 99998) + 1; syncUI(); regenerate(); });
+  uiBindings.push(() => { seedIn.value = state.seed; seedVal.textContent = state.seed; });
+
+  // Declarative sections
+  for (const sec of SECTIONS) {
+    const el = document.createElement('section'); el.className = 'section';
+    el.innerHTML = `<div class="section-title">${sec.title}</div>`;
+    if (sec.gravButtons) {
+      const gRow = document.createElement('div'); gRow.className = 'grid-4';
+      [['9.81', '1g'], ['3.72', 'Mars'], ['1.62', 'Moon'], ['0', '0g']].forEach(([gv, gl]) => {
+        const b = document.createElement('button'); b.className = 'btn btn-sm'; b.type = 'button'; b.textContent = gl; b.dataset.g = gv;
+        b.addEventListener('click', () => { state.gravity = +gv; syncUI(); regenerate(); });
+        gRow.appendChild(b);
+      });
+      el.appendChild(gRow);
+      uiBindings.push(() => gRow.querySelectorAll('button').forEach(b => b.classList.toggle('active', Math.abs(state.gravity - +b.dataset.g) < 0.08)));
+    }
+
+    for (const it of sec.items) {
+      const row = document.createElement('div'); row.className = 'ctrl';
+      if (it.type === 'range') {
+        row.innerHTML = `<div class="ctrl-head"><span>${it.lbl}</span><div class="row"><span class="ctrl-val"></span>${it.playBtn ? '<button class="btn btn-sm" id="play-age" type="button">Play</button>' : ''}</div></div>
+          <input type="range" min="${it.min}" max="${it.max}" step="${it.step}" />`;
+        const inp = row.querySelector('input'), val = row.querySelector('.ctrl-val');
+        inp.addEventListener('input', () => {
+          if (it.set) { it.set(+inp.value); syncUI(); } else state[it.k] = +inp.value;
+          val.textContent = it.fmt(it.get ? it.get() : state[it.k]);
+          if (it.k === 'gravity') updateGravBadge();
+          if (it.k === 'ontogenyAge' || it.k === 'season' || it.k === 'yearsToMaturity') { timeFromState(); syncUI(); }
+          if (typeof it.regen === 'function' ? it.regen() : it.regen !== false) regenerateLive();
+        });
+        inp.addEventListener('change', regenerateIfPending);   // (a live-only drag rebuilds on release)
+        if (it.playBtn) {
+          const pb = row.querySelector('#play-age');
+          pb.addEventListener('click', () => {
+            ontogenyPlaying = !ontogenyPlaying;
+            if (ontogenyPlaying && timeYears >= timeMax() - 0.01) setTime(0);
+            pb.textContent = ontogenyPlaying ? 'Pause' : 'Play';
+          });
+        }
+        uiBindings.push(() => {
+          if (it.maxFn) inp.max = String(it.maxFn());
+          const v = it.get ? it.get() : state[it.k];
+          inp.value = v; val.textContent = it.fmt(v);
+        });
+      } else if (it.type === 'select') {
+        row.innerHTML = `<div class="ctrl-head"><span>${it.lbl}</span></div><select>${it.opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`;
+        const sel = row.querySelector('select');
+        sel.addEventListener('change', () => { state[it.k] = it.num ? +sel.value : sel.value; if (it.regen !== false) regenerate(); });
+        uiBindings.push(() => { sel.value = String(state[it.k]); });
+      } else if (it.type === 'colors') {
+        row.innerHTML = `<div class="ctrl-head"><span>${it.lbl}</span><div class="row"><input type="color" class="c0" /><input type="color" class="c1" /></div></div>`;
+        const c0 = row.querySelector('.c0'), c1 = row.querySelector('.c1');
+        c0.addEventListener('input', () => { state[it.k0] = c0.value; regenerateLive(); });
+        c1.addEventListener('input', () => { state[it.k1] = c1.value; regenerateLive(); });
+        c0.addEventListener('change', regenerateIfPending); c1.addEventListener('change', regenerateIfPending);
+        uiBindings.push(() => { c0.value = state[it.k0]; c1.value = state[it.k1]; });
+      } else if (it.type === 'check') {
+        row.innerHTML = `<label class="check-row"><span>${it.lbl}</span><input type="checkbox" /></label>`;
+        const cb = row.querySelector('input');
+        cb.addEventListener('change', () => { state[it.k] = cb.checked; regenerate(); });
+        uiBindings.push(() => { cb.checked = !!state[it.k]; });
+      } else if (it.type === 'json') {
+        // it.k 'perOrder': orders[1…] of the structs (state.perOrder); null: the whole preset
+        // as parameter structs (the values that differ from the defaults)
+        row.innerHTML = `<div class="ctrl-head"><span style="color:var(--muted)">${it.lbl}</span></div>
+          <textarea class="json-edit" rows="${it.rows || 6}" spellcheck="false"></textarea>
+          <div class="row" style="margin-top:4px"><button class="btn btn-sm" type="button">Apply</button><span class="json-msg" style="font-size:11px;color:var(--muted)"></span></div>`;
+        const ta = row.querySelector('textarea'), msg = row.querySelector('.json-msg');
+        row.querySelector('button').addEventListener('click', () => {
+          try {
+            const v = JSON.parse(ta.value || (it.k ? 'null' : '{}'));
+            if (it.k) {
+              if (v != null && !Array.isArray(v)) throw new Error('expected an array');
+              // order 0's values stay with the controls; these are orders 1, 2, …
+              const po = v == null ? [] : (VerdantCore.paramsToFlat({ orders: [null, ...v] }).perOrder || []);
+              state.perOrder = [(state.perOrder || [])[0] || null, ...po.slice(1)];
+              if (!state.perOrder[0] && state.perOrder.length === 1) state.perOrder = [];
+            } else {
+              if (typeof v !== 'object' || Array.isArray(v) || v == null) throw new Error('expected an object');
+              const flat = VerdantCore.paramsToFlat(v);   // throws on an unknown field or value
+              const keep = { camDist: state.camDist, camTargetY: state.camTargetY, debugMode: state.debugMode, showCollider: state.showCollider };
+              Object.assign(state, DEFAULTS, keep, flat);
+              if (flat.camDist != null) cam.dist = flat.camDist;
+              if (flat.camTargetY != null) cam.targetY = flat.camTargetY;
+            }
+            msg.textContent = 'applied'; msg.style.color = 'var(--green)';
+            timeFromState(); syncUI(); regenerate();
+          } catch (err) { msg.textContent = err.message; msg.style.color = '#f87171'; }
+        });
+        uiBindings.push(() => {
+          if (document.activeElement === ta) return;
+          ta.value = it.k ? JSON.stringify((presetParams().orders || []).slice(1), null, 0) : JSON.stringify(presetParams(), null, 1);
+        });
+      }
+      const ap = APPLIES[it.k];
+      if (ap) uiApplies.push(() => {
+        const why = ap[0](state) ? '' : ap[1];
+        row.classList.toggle('na', !!why); row.title = why;
+        row.querySelectorAll('input, select').forEach(x => { x.disabled = !!why; });
+      });
+      el.appendChild(row);
+    }
+    body.appendChild(el);
+  }
+}
+
+function updateGravBadge() {
+  const g = state.gravity, dot = document.getElementById('grav-dot'), lbl = document.getElementById('grav-label');
+  dot.className = 'dot' + (g < 0.05 ? ' zero-g' : (g < 6 ? ' low-g' : ''));
+  lbl.textContent = g < 0.05 ? 'Microgravity (0.00 m/s² — 0g)' : `Gravity (${g.toFixed(2)} m/s² — ${(g / 9.81).toFixed(2)}g)`;
+}
+
+// The preset as data: the keys that differ from DEFAULTS (viewer keys left out)
+const VIEW_KEYS = new Set(['camDist', 'camTargetY', 'debugMode', 'showCollider']);
+function presetDiff() {
+  const out = {};
+  for (const k of Object.keys(state)) {
+    if (VIEW_KEYS.has(k)) continue;
+    if (JSON.stringify(state[k]) !== JSON.stringify(DEFAULTS[k])) out[k] = state[k];
+  }
+  return out;
+}
+// ... as the parameter structs (what the worker is sent; Copy preset JSON)
+function presetParams() {
+  const p = VerdantCore.flatToParams(presetDiff());
+  delete p.view;
+  return p;
+}
+function syncUI() { uiBindings.forEach(fn => fn()); updateGravBadge(); refreshApplies(); }
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 1800);
+}
+function showError(msg) {
+  const b = document.getElementById('error-banner');
+  b.style.display = 'flex'; b.textContent = msg;
+}
+
+// =========================================================================
+// 7. CAMERA INPUT, ANIMATION LOOP & BOOTSTRAP
+// =========================================================================
+function initCamera(canvas) {
+  let dragging = false, lx = 0, ly = 0, pinchD = 0;
+  canvas.addEventListener('pointerdown', (e) => { dragging = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    cam.yaw -= (e.clientX - lx) * 0.007;
+    cam.pitch = clamp(cam.pitch + (e.clientY - ly) * 0.006, -0.25, 1.45);
+    lx = e.clientX; ly = e.clientY;
+  });
+  canvas.addEventListener('pointerup', () => { dragging = false; });
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); cam.dist = clamp(cam.dist * (1 + e.deltaY * 0.001), 0.7, 26); }, { passive: false });
+  canvas.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) pinchD = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+  }, { passive: true });
+  canvas.addEventListener('touchmove', (e) => {
+    if (e.touches.length === 2) {
+      const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      if (pinchD > 0) cam.dist = clamp(cam.dist * (pinchD / d), 0.7, 26);
+      pinchD = d;
+    }
+  }, { passive: true });
+}
+
+function initApp() {
+  try {
+    const canvas = document.getElementById('glcanvas');
+    gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
+    if (!gl) throw new Error('WebGL2 is not supported in this browser.');
+
+    progMain = makeProg(VS_MAIN, FS_MAIN);
+    progInst = makeProg(VS_INST, FS_MAIN);
+    progLine = makeProg(VS_LINE, FS_LINE);
+    progTube = makeProg(VS_TUBE, FS_MAIN);
+    gl.enable(gl.DEPTH_TEST);
+    // T: the wood as its mesh instead of its tubes (to compare)
+    window.addEventListener('keydown', (e) => {
+      if ((e.key === 't' || e.key === 'T') && !(e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName))) {
+        woodTubes = !woodTubes; showToast(woodTubes ? 'Wood: tubes' : 'Wood: mesh');
+      }
+    });
+
+    const resize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+      canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+      gl.viewport(0, 0, canvas.width, canvas.height);
+    };
+    window.addEventListener('resize', resize);
+    resize();
+
+    // Drawer & JSON copy controls
+    const drawer = document.getElementById('drawer');
+    document.getElementById('open-drawer').addEventListener('click', () => drawer.classList.toggle('open'));
+    document.getElementById('close-drawer').addEventListener('click', () => drawer.classList.remove('open'));
+    document.getElementById('copy-json').addEventListener('click', () => {
+      const ta = document.createElement('textarea');
+      ta.value = JSON.stringify(presetParams(), null, 2);
+      document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); document.body.removeChild(ta);
+      showToast('Copied generalized preset JSON');
+    });
+
+    buildDrawer();
+    timeFromState(); syncUI();
+    initCamera(canvas);
+    regenerate();
+
+    let lastT = performance.now(), ageAcc = 0;
+    let drawnShown = -1;
+    const loop = (now) => {
+      const dt = Math.min(0.05, (now - lastT) * 0.001); lastT = now;
+      let drawnTris = 0;
+      if (ontogenyPlaying) {
+        // a one-year plant in about 8 s, a long-lived one in about 30
+        setTime(timeYears + dt * Math.max(0.125, timeMax() / 30));
+        if (timeYears >= timeMax()) {
+          ontogenyPlaying = false;
+          const pb = document.getElementById('play-age'); if (pb) pb.textContent = 'Play';
+        }
+        ageAcc += dt;
+        const idle = !verdant || !verdant.busy;   // the next age once the last is built
+        if ((idle && ageAcc > 0.045) || !ontogenyPlaying) { ageAcc = 0; syncUI(); regenerateLive(); }
+      }
+
+      gl.clearColor(0.055, 0.075, 0.115, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+      const eye = [
+        Math.cos(cam.pitch) * Math.sin(cam.yaw) * cam.dist,
+        cam.targetY + Math.sin(cam.pitch) * cam.dist,
+        Math.cos(cam.pitch) * Math.cos(cam.yaw) * cam.dist
+      ];
+      const vp = M4.mul(M4.persp(deg2rad(46), canvas.width / canvas.height, 0.05, 80), M4.lookAt(eye, [0, cam.targetY, 0], [0, 1, 0]));
+
+      // Draw debug lines (grid, light vector, obstacle, collider)
+      if (lineVAO && lineCount > 0) {
+        gl.useProgram(progLine);
+        gl.uniformMatrix4fv(gl.getUniformLocation(progLine, 'uVP'), false, vp);
+        gl.bindVertexArray(lineVAO);
+        gl.drawArrays(gl.LINES, 0, lineCount);
+      }
+
+      // Draw generated plant meshes (wood, leaves, reproductive organs)
+      for (const prog of [progMain, progInst, progTube]) {
+        if (prog === progTube && !(woodTubes && tubeGL)) continue;
+        gl.useProgram(prog);
+        gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uVP'), false, vp);
+        gl.uniform1f(gl.getUniformLocation(prog, 'uTime'), now * 0.001);
+        gl.uniform1f(gl.getUniformLocation(prog, 'uWind'), state.wind);
+        gl.uniform3fv(gl.getUniformLocation(prog, 'uLightDir'), curLightDir);
+        gl.uniform1i(gl.getUniformLocation(prog, 'uDebug'), state.debugMode);
+        gl.uniform1f(gl.getUniformLocation(prog, 'uSeason'), state.season);
+        const cropW = curCropLoad ? VerdantCore.cropWeightAt({ cropLoad: curCropLoad }, state.season) : 0;
+        gl.uniform1f(gl.getUniformLocation(prog, 'uCrop'), cropW);
+        gl.uniform4fv(gl.getUniformLocation(prog, 'uSeasonKeys'), curSeasonKeys);
+        const uKeysLoc = gl.getUniformLocation(prog, 'uKeys'), uVTimeLoc = gl.getUniformLocation(prog, 'uVTime');
+        gl.uniform3fv(gl.getUniformLocation(prog, 'uEye'), eye);
+        const uMatLoc = gl.getUniformLocation(prog, 'uMat'), uSSSLoc = gl.getUniformLocation(prog, 'uSSS');
+        const setMat = (name) => {
+          const q = curMaterials && curMaterials[name];
+          gl.uniform4f(uMatLoc, q ? q.roughness01 : 0.7, q ? q.translucency01 : 0, !q || q.twoSided ? 1 : 0, 0);
+          gl.uniform3fv(uSSSLoc, q && q.subsurfaceColor ? q.subsurfaceColor : [0, 0, 0]);
+        };
+        if (prog === progTube) {
+          const ts = tubeGL.set, u = (k) => gl.getUniformLocation(prog, k);
+          setMat('wood');
+          tubeGL.texs.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
+          gl.uniform1i(u('uPts0'), 0); gl.uniform1i(u('uPts1'), 1); gl.uniform1i(u('uTubes'), 2); gl.uniform1i(u('uLoad'), 3);
+          gl.uniform1i(u('uHasLoad'), tubeGL.hasLoad ? 1 : 0);
+          gl.uniform3fv(u('uPosMin'), ts.positionMin); gl.uniform3fv(u('uPosRange'), ts.positionRange);
+          gl.uniform3fv(u('uTint'), ts.tintColors.flat());
+          gl.uniform2fv(u('uPhRange'), ts.phaseRange);
+          gl.uniform1f(u('uTimeMax'), ts.timeMax); gl.uniform1f(u('uAge'), ts.age); gl.uniform1f(u('uRadiusMax'), ts.radiusMax);
+          gl.uniform1f(u('uSwayMax'), ts.swayMax); gl.uniform1f(u('uLoadMax'), ts.loadOffsetMax || 0);
+          gl.uniform1f(u('uGrow'), ts.age);
+          for (const d of tubeGL.draws) {
+            gl.uniform1i(u('uSides'), d.sides); gl.uniform1i(u('uTip'), d.tip);
+            gl.bindVertexArray(d.vao);
+            gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_SHORT, 0, d.instances);
+            drawnTris += d.count / 3 * d.instances;
+          }
+          gl.activeTexture(gl.TEXTURE0);
+        } else if (prog === progMain) {
+          for (const m of meshes) {
+            if (!m || (m.mat === 'wood' && woodTubes && tubeGL)) continue;
+            setMat(m.mat);
+            gl.uniform1f(uKeysLoc, m.keys);
+            gl.uniform1f(uVTimeLoc, m.vtime);
+            gl.uniform1f(gl.getUniformLocation(prog, 'uOrigin'), m.origin);
+            gl.bindVertexArray(m.vao);
+            gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
+            drawnTris += m.count / 3;
+          }
+        } else {
+          const pxPerRad = canvas.height / (2 * Math.tan(deg2rad(46) / 2));
+          const uKindLoc = gl.getUniformLocation(prog, 'uKind');
+          const U = {};
+          for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange', 'uTStream']) U[k] = gl.getUniformLocation(prog, k);
+          let budget = 40000;
+          for (const im of instMeshes) {
+            if (!im) continue;
+            if (im.lod) budget -= bucketLods(im, eye, pxPerRad, 0.12 * cam.dist, budget);
+            setMat(im.mat);
+            const u = im.u;
+            if (!u) continue;
+            gl.uniform3fv(U.uPosMin, u.posMin); gl.uniform3fv(U.uPosRange, u.posRange);
+            gl.uniform2fv(U.uColRange, u.colRange); gl.uniform2fv(U.uPhRange, u.phRange);
+            gl.uniform1f(U.uSwayMax, u.swayMax); gl.uniform1f(U.uNormalUp, u.normalUp);
+            gl.uniform1f(U.uBendMax, u.bendMax); gl.uniform1f(U.uLoadMax, u.loadMax);
+            gl.uniform4fv(U.uTMin, u.tMin); gl.uniform4fv(U.uTRange, u.tRange); gl.uniform1f(U.uTStream, u.tStream);
+            for (const m of im.lod ? im.lods : [im]) {
+              if (!m || !m.instances) continue;
+              gl.uniform1f(uKindLoc, m.kind || 0);
+              gl.uniform1f(uKeysLoc, m.keys);
+              gl.uniform1f(uVTimeLoc, m.vtime);
+              gl.bindVertexArray(m.vao);
+              gl.drawElementsInstanced(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0, m.instances);
+              drawnTris += (m.count / 3) * m.instances;
+            }
+          }
+        }
+      }
+      gl.bindVertexArray(null);
+      if (drawnTris !== drawnShown) { drawnShown = drawnTris; document.getElementById('st-drawn').textContent = Math.round(drawnTris).toLocaleString(); }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  } catch (err) {
+    showError('Initialization Error: ' + err.message);
+  }
+}
+
+window.onload = initApp;

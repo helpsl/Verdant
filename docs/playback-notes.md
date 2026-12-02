@@ -34,7 +34,7 @@ the decisions behind them are in the Verdant repo (`docs/PLAN.md` §5.4.6).
   (it took whatever the last node left, so its season and variant changed with age):
   presets with juvenile foliage hash differently from before. Nothing else changes:
   bush, apple, birch hashed identical before this last change.
-- **The page** draws only what shows at the age (`shownAt`, CPU: the instance shader has
+- **The page** (`page/viewer.js`) draws only what shows at the age (`shownAt`, CPU: the instance shader has
   no attribute slot left, 0..15 are taken). **The Time slider still regenerates.**
 - `tools/instcheck.js` checks the life stream (days); `tools/instplay.js` plays back.
 
@@ -94,7 +94,8 @@ too; `bareFrom` and `spurOff` are not.
 
 ## Checks
 
-`node tools/build_page.js` after src edits, then `--check`; `bash tools/typecheck.sh`;
+`bash tools/typecheck.sh`;
 `tools/tubecheck.js`, `tools/instcheck.js`, `tools/instplay.js`, `tools/pagerun.js
-index.html <preset>`. Mesh hashes against a saved old page:
+index.html <preset>`. Mesh hashes against a saved old page (`node tools/build_page.js
+old.html` before the change; the page is split into files since 2026-12-02):
 `HASH_SEASON=1 bash tools/compare_hashes.sh old.html index.html <dir>` (about an hour).

@@ -1,5 +1,5 @@
 // Verdant's prototype generator: plain JavaScript with no dependencies and no DOM, run
-// by the page (index.html, which tools/build_page.js copies this into), by a worker
+// by the page (index.html loads it; tools/build_page.js inlines it in a standalone copy), by a worker
 // (src/verdant-worker.js) and by the tools (tools/extract.js). generatePlant(params,
 // hooks) is synchronous and deterministic; api/verdant.d.ts describes its output as
 // the worker sends it.

@@ -8,7 +8,7 @@ it, and both make the same geometry:
 
 - `docs/tubes-to-mesh.js`: a CPU conversion to a triangle mesh at a growth time. Use it
   when there is no GPU tube pass, or to keep or bake a mesh. It is not part of the API.
-- `index.html`, `VS_TUBE` and `uploadTubes`: the prototype's WebGL2 renderer, with
+- `page/viewer.js`, `VS_TUBE` and `uploadTubes`: the prototype's WebGL2 renderer, with
   instancing and no compute.
 
 `tools/tubemesh.js` checks the CPU mesh against the generator's own wood mesh, and

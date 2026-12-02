@@ -1,5 +1,5 @@
 // node windchk.js file.html preset : per mesh, sway (wind.x) and phase (wind.z) near the ground and at the top
-const fs=require('fs');const js=fs.readFileSync(process.argv[2],'utf8').split('<script>')[1].split('</script>')[0].split('// 5. PURE WEBGL2 RENDERER')[0];
+const fs=require('fs');const js=require(__dirname+'/pagejs.js').generator(process.argv[2]);
 const r=new Function('performance',js+';const x=generatePlant({...DEFAULTS,...PRESETS["'+process.argv[3]+'"]});x.leaves=expandLeafInstances(x);return x;')({now:()=>0});
 let H=0;for(const m of [r.wood,r.leaves,r.repro])for(let i=1;i<m.pos.length;i+=3)H=Math.max(H,m.pos[i]);
 for(const k of ['wood','leaves','repro']){const m=r[k],n=m.pos.length/3;if(!n){console.log(k,'empty');continue;}

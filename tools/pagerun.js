@@ -1,9 +1,11 @@
 // node pagerun.js page.html preset[:camDist] ... : runs the whole page script, renderer included,
 // against a stand-in WebGL2 and DOM (no browser needed): page errors, triangles drawn per
 // frame and instances per template size. TIMEMOVE=1 [STEP=rad] times frames while orbiting.
-const fs=require('fs');const html=fs.readFileSync(process.argv[2],'utf8');
-// every script the page runs (not type="text/plain" blocks: the worker's source), in order
-const js=[...html.matchAll(/<script(?![^>]*text\/plain)[^>]*>([\s\S]*?)<\/script>/g)].map(m=>m[1]).join('\n;\n');
+const fs=require('fs'),path=require('path');const PS=require(__dirname+'/pagejs.js').scripts(process.argv[2]);
+// every script the page runs (not type="text/plain" blocks: the worker's source), in
+// order, whatever the page's layout (tools/pagejs.js)
+const js=PS.filter(s=>!s.plain).map(s=>s.text).join('\n;\n');
+const pageDir=path.dirname(path.resolve(process.argv[2]));
 const els={};const calls={draw:0,inst:0};let lastInst=[];
 const any=()=>new Proxy(function(){},{get:(t,k)=>k===Symbol.toPrimitive?()=>0:k==='then'?undefined:(k in t?t[k]:(t[k]=any())),apply:()=>any(),construct:()=>any(),set:(t,k,v)=>{t[k]=v;return true;}});
 const gl=new Proxy({},{get:(t,k)=>{
@@ -16,28 +18,34 @@ const el=(id)=>els[id]||(els[id]=new Proxy({id,textContent:'',value:'',style:{},
   getContext:()=>gl,addEventListener:()=>{},appendChild:()=>{},querySelectorAll:()=>[],querySelector:()=>el('q'+Math.random()),getBoundingClientRect:()=>({left:0,top:0,width:1600,height:900}),setAttribute:()=>{},removeAttribute:()=>{},focus:()=>{}},
   {get:(t,k)=>k in t?t[k]:any(),set:(t,k,v)=>{t[k]=v;return true;}}));
 const document={getElementById:el,querySelector:el,querySelectorAll:()=>[],createElement:(n)=>el('new'+Math.random()),addEventListener:()=>{},body:el('body'),documentElement:el('html')};
-let raf=[];const window={addEventListener:()=>{},devicePixelRatio:1,innerWidth:1600,innerHeight:900,location:{hash:''},localStorage:{getItem:()=>null,setItem:()=>{}}};
+let raf=[];const window={addEventListener:()=>{},devicePixelRatio:1,innerWidth:1600,innerHeight:900,location:{hash:'',protocol:'http:'},localStorage:{getItem:()=>null,setItem:()=>{}}};
 const errs=[];const consoleX={...console,error:(...a)=>errs.push(a.join(' '))};
 // the page's script blocks by id (the worker is made from their text)
-for(const m of html.matchAll(/<script id="([\w-]+)"[^>]*>([\s\S]*?)<\/script>/g))el(m[1]).textContent=m[2];
+// (inline blocks only: a script loaded from a file has no text in the page, and no id here)
+for(const s of PS)if(!s.src&&s.name)el(s.name).textContent=s.text;
 // Worker, Blob and URL stand-ins: the worker is a real thread (worker_threads), so it
 // runs beside the page and terminate() stops a build, as in a browser
 const {Worker:NodeWorker}=require('worker_threads');const blobs=new Map();let workers=0;
 class BlobX{constructor(parts){this.text=parts.join('');}}
 const URLX={createObjectURL:(b)=>{const u='blob:'+blobs.size;blobs.set(u,b.text);return u;},revokeObjectURL:()=>{}};
-const PRELUDE="const {parentPort}=require('worker_threads');globalThis.self=globalThis;"+
- "self.postMessage=(m,t)=>parentPort.postMessage(m,t);self.importScripts=()=>{throw new Error('importScripts in the page worker');};"+
+// a worker made from a file (src/verdant-worker.js beside the page) loads its siblings
+// with importScripts, relative to itself, as in a browser
+const PRELUDE=(dir)=>"const {parentPort}=require('worker_threads');globalThis.self=globalThis;"+
+ "self.postMessage=(m,t)=>parentPort.postMessage(m,t);"+
+ "self.importScripts=(...f)=>{for(const x of f)require('vm').runInThisContext(require('fs').readFileSync(require('path').join("+JSON.stringify(dir)+",x),'utf8'),{filename:x});};"+
  "parentPort.on('message',(d)=>{if(self.onmessage)self.onmessage({data:d});});\n";
-class WorkerX{constructor(url){workers++;this.w=new NodeWorker(PRELUDE+blobs.get(url),{eval:true,resourceLimits:{maxOldGenerationSizeMb:8000}});
+class WorkerX{constructor(url){workers++;
+  const file=blobs.has(url)?null:path.resolve(pageDir,String(url)),code=file?PRELUDE(path.dirname(file))+fs.readFileSync(file,'utf8'):PRELUDE(pageDir)+blobs.get(url);
+  this.w=new NodeWorker(code,{eval:true,resourceLimits:{maxOldGenerationSizeMb:8000}});
   this.w.on('message',(d)=>{if(this.onmessage)this.onmessage({data:d});});
   this.w.on('error',(e)=>{if(this.onerror)this.onerror({message:e.message,preventDefault(){}});});}
  postMessage(m){this.w.postMessage(m);}
  terminate(){this.w.terminate();}}
 try{
- new Function('document','window','requestAnimationFrame','console','localStorage','performance','alert','setTimeout','ResizeObserver','Worker','Blob','URL','__expose',
-  js+';initApp();__expose({state, cam, regenerate, syncUI: typeof syncUI==="function"?syncUI:null, PRESETS, DEFAULTS, client: () => typeof verdant==="undefined"?null:verdant, direct: generatePlant});')(document,window,(f)=>raf.push(f),consoleX,window.localStorage,{now:()=>0},(m)=>errs.push('alert '+m),setTimeout,function(){return{observe(){}}},WorkerX,BlobX,URLX,(o)=>{global.P=o;});
+ new Function('location','document','window','requestAnimationFrame','console','localStorage','performance','alert','setTimeout','ResizeObserver','Worker','Blob','URL','__expose',
+  js+';initApp();__expose({state, cam, regenerate, syncUI: typeof syncUI==="function"?syncUI:null, PRESETS, DEFAULTS, client: () => typeof verdant==="undefined"?null:verdant, direct: generatePlant});')(window.location,document,window,(f)=>raf.push(f),consoleX,window.localStorage,{now:()=>0},(m)=>errs.push('alert '+m),setTimeout,function(){return{observe(){}}},WorkerX,BlobX,URLX,(o)=>{global.P=o;});
 }catch(e){console.log('THROWS at load',e.stack.split('\n').slice(0,3).join(' | '));}
-const scriptIds=new Set([...html.matchAll(/<script id="([\w-]+)"/g)].map(m=>m[1]));
+const scriptIds=new Set(PS.map(s=>s.name));
 for(const k in els){if(scriptIds.has(k))continue;const t=String(els[k].textContent||"")+String(els[k].innerHTML||"");if(/rror/.test(t))console.log("PAGE ERROR",k,t.slice(0,300));}
 // until the generator worker is idle (a build's result applied)
 const settle=async()=>{await new Promise(r=>setImmediate(r));const c=P.client&&P.client();while(c&&c.busy)await new Promise(r=>setTimeout(r,5));await new Promise(r=>setImmediate(r));};
