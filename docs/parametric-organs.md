@@ -91,6 +91,10 @@ leaves as before.
   blades within 0.03 mm, underside included. Page: the four drawn at 0.2, 0.6, 1 look as
   before (more cells where the grid keeps its young rows: orchid 1,140 → 1,788 drawn at
   0.6).
+- **Hashes, phase 2** (7b18d6b against it, all 34): 29 identical, cabbage (head leaves
+  as a linear set) among them. Grass, tulip, orchid: the fixed grid (orchid 630 → 990
+  leaf vertices). Aloe, echeveria: the same vertices, uvs, colours and normals;
+  positions differ in the last bit (at most 6e-17 m: the base evaluated as a + b x).
 - **Page:** lettuce, grass, tulip and cabbage drawn at 0.2, 0.6 and 1 look the same as
   before the change. Moving Time moves the foliage at once, with no rebuild.
 
