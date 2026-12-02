@@ -1636,7 +1636,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     const rootOrigins = [];
     if (rootPlan.length > 0 || branches.length > 0) {
       for (const o of rootPlan) {
-        const tb = rootT(o.u, o.nd.t);
+        const tb = rootT(o.u, o.nd.t0 !== undefined ? o.nd.t0 : o.nd.t);   // (the node's history date: the same root at every age)
         if (A <= tb || o.br.death <= A || o.i >= o.br.nodes.length - 1) continue;   // not yet, or its limb not there
         const nd = o.nd;
         rootOrigins.push({ pos: nd.pos, r: Math.max(0.012, nd.rMat * 0.42), wind: nd.wind, ao: clamp(lightAt(nd.pos), 0.15, 1), isEpiphyte: false,
@@ -1708,8 +1708,11 @@ function growPlant(cfg, hooks, clusterCtx) {
         if (anchored) break;
       }
       // Anchored prop roots thicken into load-bearing pillars
+      // (each node's radius before it, for the tubes: rUn)
+      rNodes.forEach((rn) => { rn.rUn = orig.r * (rn.u > 0 ? mix(1.0, 0.55, rn.u) : 1); });
       if (anchored) rNodes.forEach((rn, idx) => { rn.radius = orig.r * mix(0.85, 1.45, idx / Math.max(1, rNodes.length - 1)); });
-      aerialRoots.push({ order: 1, nodes: rNodes, children: [], isAerial: true, isEpiphyte: orig.isEpiphyte, tb: orig.tb, par: orig.par, thickA: mix(0.4, 1, orig.thick) });
+      aerialRoots.push({ order: 1, nodes: rNodes, children: [], isAerial: true, isEpiphyte: orig.isEpiphyte, tb: orig.tb, par: orig.par, thickA: mix(0.4, 1, orig.thick),
+        tAnchor: anchored ? rNodes[rNodes.length - 1].tApp : Infinity });
     }
   }
 
@@ -1873,7 +1876,8 @@ function growPlant(cfg, hooks, clusterCtx) {
 
   // ---- TUBES: THE WOOD AS CURVES (PlantOutput.tubes; docs/PLAN.md §5.4.6) ----
   const tubePointNode = [];   // each tube point's node (the crop's bend moves it, below)
-  const tubes = collectTubes();
+  // (a cluster pool's reference tree is cut into clusters: its tubes would go unused)
+  const tubes = recOn ? { tubes: new Float32Array(0), points: new Float32Array(0), years: Y, age: A, tintColors: [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]] } : collectTubes();
   function collectTubes() {
     // A point shows at age x once its shown date (blended toward the history date as the
     // plant ages, PASS 1A) is past x: solved for x. Likewise an axis's death; a child goes
@@ -1897,7 +1901,9 @@ function growPlant(cfg, hooks, clusterCtx) {
       for (let m = 0; m <= CAP_GRID; m++) v[m] = rAt(br.parentBr, br.parentIdx, x0 + (x1 - x0) * m / CAP_GRID, w) * k;
       capGrid.set(br, { x0, x1, v });
     };
-    const S = TUBE_KEY_SAMPLES, xs = new Float64Array(S + 1), rs = new Float64Array(S + 1);
+    // (samples denser early, plus the times leaf area is known at (PASS 1A, 20 over the
+    // life): the radius bends there, and a key must be able to sit on the bend)
+    const S = TUBE_KEY_SAMPLES, LA_TIMES = 20, xs = [], rs = [];
     const barkCol = hexRgb(cfg.barkColor);
     const tintOf = (br, nd) => {
       if (br.isAerial) return br.isEpiphyte ? 1 : 1 / 3;
@@ -1921,7 +1927,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       let death = isFinite(D) ? shownAt(D, br.tsMap ? br.tsMap(D) : D) : Infinity;
       if (br.parentBr) death = Math.min(death, T[idx.get(br.parentBr) * TUBE_STRIDE + 4]);
       const first = P.length / TUBE_POINT_STRIDE;
-      const aoIn = live.has(br) ? null : br.parentBr ? P[(T[idx.get(br.parentBr) * TUBE_STRIDE] + br.parentIdx) * TUBE_POINT_STRIDE + 14] : 1;
+      const aoIn = live.has(br) ? null : br.parentBr ? P[(T[idx.get(br.parentBr) * TUBE_STRIDE] + br.parentIdx) * TUBE_POINT_STRIDE + 6 + 2 * TUBE_KEYS] : 1;
       // (a shed axis's radius matters only while it stands)
       const xEnd = Math.max(appear(N[0]), Math.min(A, death));
       makeCap(br, appear(N[0]), xEnd);
@@ -1931,13 +1937,20 @@ function growPlant(cfg, hooks, clusterCtx) {
       for (let i = 0; i < N.length; i++) {
         const nd = N[i];
         a = Math.max(a, appear(nd));   // (in order along the axis)
-        const keys = new Array(8);
+        const keys = new Array(2 * TUBE_KEYS);
         const w = woodRule(br, nd);
         if (a > xEnd) {   // the next node to form (or one never formed before the axis died)
           const r = rAt(br, i, xEnd, w);
-          for (let k = 0; k < 4; k++) { keys[k] = a; keys[4 + k] = r; }
+          for (let k = 0; k < TUBE_KEYS; k++) { keys[k] = a; keys[TUBE_KEYS + k] = r; }
         } else {
-          for (let q = 0; q <= S; q++) { const u = q / S; xs[q] = a + (xEnd - a) * u * u; rs[q] = rAt(br, i, xs[q], w); }
+          xs.length = 0;
+          for (let q = 0; q <= S; q++) { const u = q / S; xs.push(a + (xEnd - a) * u * u); }
+          for (let m = 1; m < LA_TIMES; m++) { const x = Y * m / LA_TIMES; if (x > a && x < xEnd) xs.push(x); }
+          // (on the 1/255 steps of the point's life its key times are packed on: TubeSet)
+          if (xEnd > a) for (let q = 0; q < xs.length; q++) xs[q] = a + Math.round((xs[q] - a) / (xEnd - a) * 255) / 255 * (xEnd - a);
+          xs.sort((p, q) => p - q);
+          rs.length = xs.length;
+          for (let q = 0; q < xs.length; q++) rs[q] = rAt(br, i, xs[q], w);
           fitKeys(xs, rs, keys);
         }
         point(br, nd, keys, tintOf(br, nd), aoIn !== null ? aoIn : N[Math.min(i, Math.max(0, nLive - 1))].ao);
@@ -1948,15 +1961,22 @@ function growPlant(cfg, hooks, clusterCtx) {
         death, br.order, TUBE_CAP_NONE, TUBE_CAP_ROUND);
     }
     // aerial roots: a node forms as the root reaches it; the root thickens linearly from
-    // its start to maturity (PASS 1B), so two keys are exact
+    // its start to maturity (PASS 1B), tapering to its tip until it anchors, then as a
+    // pillar (thickest at the ground): the keys, a step where it anchors, are exact
     for (const ar of aerialRoots) {
       const parT = ar.par ? idx.get(ar.par.br) : -1;
       if (ar.par && (parT === undefined || ar.par.i >= T[parT * TUBE_STRIDE + 1])) continue;
       const first = P.length / TUBE_POINT_STRIDE;
       const thick = (x) => mix(0.4, 1, clamp((x - ar.tb) / Math.max(1e-6, Y - ar.tb), 0, 1));
       for (const nd of ar.nodes) {
-        const a = Math.min(A, nd.tApp), base = nd.radius / ar.thickA;
-        point(ar, nd, [a, A, A, A, base * thick(a), nd.radius, nd.radius, nd.radius], tintOf(ar, nd), nd.ao);
+        // (the step where it anchors on the 1/255 steps its key times are packed on: TubeSet)
+        const a = Math.min(A, nd.tApp), k = 1 / ar.thickA, un = nd.rUn * k, pil = nd.radius * k;
+        const tn = A > a ? a + Math.round((Math.max(a, ar.tAnchor) - a) / (A - a) * 255) / 255 * (A - a) : a;
+        const ks = tn < A
+          ? [[a, (tn > a ? un : pil) * thick(a)], [tn, un * thick(tn)], [tn, pil * thick(tn)], [A, nd.radius]]
+          : [[a, un * thick(a)], [A, nd.radius]];
+        while (ks.length < TUBE_KEYS) ks.push(ks[ks.length - 1]);
+        point(ar, nd, [...ks.map(q => q[0]), ...ks.map(q => q[1])], tintOf(ar, nd), nd.ao);
       }
       T.push(first, ar.nodes.length, ar.par ? parT : -1, ar.par ? ar.par.i : 0,
         ar.par ? T[parT * TUBE_STRIDE + 4] : Infinity, ar.order, TUBE_CAP_NONE, TUBE_CAP_ROUND);
@@ -4747,20 +4767,39 @@ function plantMaterials(cfg) {
 const LEAF_INST_STRIDE = 22;
 // Tubes (generatePlant's `tubes`): per tube [first point, point count, parent tube (-1:
 // none), the parent's point it starts at, death (years; Infinity: never), order, start
-// cap, end cap]; per point [x, y, z, frame normal xyz, four (time, radius) keys as four
-// times (years) then four radii (m), AO, tint, sway, flutter, phase]. The first key's
-// time is when the point forms; the radius is linear between keys and held past them.
-const TUBE_STRIDE = 8, TUBE_POINT_STRIDE = 19;
+// cap, end cap]; per point [x, y, z, frame normal xyz, TUBE_KEYS (time, radius) keys as
+// their times (years) then their radii (m), AO, tint, sway, flutter, phase]. The first
+// key's time is when the point forms; the radius is linear between keys and held past them.
+const TUBE_KEYS = 6;
+const TUBE_STRIDE = 8, TUBE_POINT_STRIDE = 6 + 2 * TUBE_KEYS + 5;
 const TUBE_CAP_NONE = 0, TUBE_CAP_FLAT = 1, TUBE_CAP_ROUND = 2;
+const TUBE_KEY_TRY = 0.05;     // a fit missing by more is searched for better middle keys (fitKeys)
 const TUBE_KEY_SAMPLES = 16;   // radius samples a point's keys are fitted to (denser early)
-// Four keys through samples (xs ascending, rs): the ends, then the sample fitting worst
-// (relative to its radius: a thin young stem drawn twice too thick shows) added until
-// four. Linear keys chosen so did best of three fits tried (2026-12-02: chosen by
-// absolute miss, or log-linear: tools/tubecheck.js). out: four times then four radii
+// TUBE_KEYS keys through samples (xs ascending, rs): the ends, then the sample fitting
+// worst (relative to its radius: a thin young stem drawn twice too thick shows) added
+// until all are placed; where the worst miss is still over TUBE_KEY_TRY (greedy misses
+// knees: flat, then rising), each middle key is moved to where the worst miss is least,
+// a few rounds. Linear keys chosen so did best of three fits tried (2026-12-02: chosen by
+// absolute miss, or log-linear: tools/tubecheck.js). out: the times, then the radii
 function fitKeys(xs, rs, out) {
+  const K = TUBE_KEYS;
   // (the radius holds after the last key: where it has stopped growing, the keys can end)
   let n = xs.length;
   while (n > 2 && Math.abs(rs[n - 2] - rs[n - 1]) <= 1e-4 * rs[n - 1]) n--;
+  // the worst relative miss of keys (sample indices, ascending, ending at n - 1), stopping
+  // once it reaches stop
+  const worst = (keep, stop) => {
+    let e = 0, q = 0;
+    for (let j = 1; j < n - 1; j++) {
+      while (q + 2 < keep.length && keep[q + 1] <= j) q++;
+      const a = keep[q], b = keep[q + 1];
+      if (j === a || j === b) continue;
+      const d = xs[b] - xs[a], r = d > 1e-12 ? rs[a] + (rs[b] - rs[a]) * (xs[j] - xs[a]) / d : rs[b];
+      e = Math.max(e, Math.abs(r - rs[j]) / Math.max(rs[j], 1e-6));
+      if (e >= stop) return e;
+    }
+    return e;
+  };
   const keep = [0, n - 1];
   const at = (x) => {
     let q = 0;
@@ -4768,14 +4807,31 @@ function fitKeys(xs, rs, out) {
     const a = keep[q], b = keep[q + 1], d = xs[b] - xs[a];
     return d > 1e-12 ? rs[a] + (rs[b] - rs[a]) * (x - xs[a]) / d : rs[b];
   };
-  while (keep.length < 4) {
+  while (keep.length < K) {
     let we = 0, wj = -1;
     for (let j = 1; j < n - 1; j++) { const e = Math.abs(at(xs[j]) - rs[j]) / Math.max(rs[j], 1e-6); if (e > we) { we = e; wj = j; } }
     if (wj < 0 || we < 1e-4) break;
     keep.push(wj); keep.sort((a, b) => a - b);
   }
-  while (keep.length < 4) keep.push(n - 1);
-  for (let k = 0; k < 4; k++) { out[k] = xs[keep[k]]; out[4 + k] = rs[keep[k]]; }
+  if (keep.length === K) {
+    let best = worst(keep, Infinity);
+    for (let round = 0; round < 3 && best > TUBE_KEY_TRY; round++) {
+      let moved = false;
+      for (let m = 1; m < K - 1; m++) {
+        let bj = keep[m];
+        for (let j = keep[m - 1] + 1; j < keep[m + 1]; j++) {
+          if (j === bj) continue;
+          keep[m] = j;
+          const e = worst(keep, best);
+          if (e < best) { best = e; bj = j; moved = true; }
+        }
+        keep[m] = bj;
+      }
+      if (!moved) break;
+    }
+  }
+  while (keep.length < K) keep.push(n - 1);
+  for (let k = 0; k < K; k++) { out[k] = xs[keep[k]]; out[K + k] = rs[keep[k]]; }
 }
 // The set past crops leave in their wood (of its bend under a full crop): at most this
 // share, approached over this many crops

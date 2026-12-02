@@ -1782,7 +1782,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     const rootOrigins = [];
     if (rootPlan.length > 0 || branches.length > 0) {
       for (const o of rootPlan) {
-        const tb = rootT(o.u, o.nd.t);
+        const tb = rootT(o.u, o.nd.t0 !== undefined ? o.nd.t0 : o.nd.t);   // (the node's history date: the same root at every age)
         if (A <= tb || o.br.death <= A || o.i >= o.br.nodes.length - 1) continue;   // not yet, or its limb not there
         const nd = o.nd;
         rootOrigins.push({ pos: nd.pos, r: Math.max(0.012, nd.rMat * 0.42), wind: nd.wind, ao: clamp(lightAt(nd.pos), 0.15, 1), isEpiphyte: false,
@@ -1854,8 +1854,11 @@ function growPlant(cfg, hooks, clusterCtx) {
         if (anchored) break;
       }
       // Anchored prop roots thicken into load-bearing pillars
+      // (each node's radius before it, for the tubes: rUn)
+      rNodes.forEach((rn) => { rn.rUn = orig.r * (rn.u > 0 ? mix(1.0, 0.55, rn.u) : 1); });
       if (anchored) rNodes.forEach((rn, idx) => { rn.radius = orig.r * mix(0.85, 1.45, idx / Math.max(1, rNodes.length - 1)); });
-      aerialRoots.push({ order: 1, nodes: rNodes, children: [], isAerial: true, isEpiphyte: orig.isEpiphyte, tb: orig.tb, par: orig.par, thickA: mix(0.4, 1, orig.thick) });
+      aerialRoots.push({ order: 1, nodes: rNodes, children: [], isAerial: true, isEpiphyte: orig.isEpiphyte, tb: orig.tb, par: orig.par, thickA: mix(0.4, 1, orig.thick),
+        tAnchor: anchored ? rNodes[rNodes.length - 1].tApp : Infinity });
     }
   }
 
@@ -2019,7 +2022,8 @@ function growPlant(cfg, hooks, clusterCtx) {
 
   // ---- TUBES: THE WOOD AS CURVES (PlantOutput.tubes; docs/PLAN.md §5.4.6) ----
   const tubePointNode = [];   // each tube point's node (the crop's bend moves it, below)
-  const tubes = collectTubes();
+  // (a cluster pool's reference tree is cut into clusters: its tubes would go unused)
+  const tubes = recOn ? { tubes: new Float32Array(0), points: new Float32Array(0), years: Y, age: A, tintColors: [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]] } : collectTubes();
   function collectTubes() {
     // A point shows at age x once its shown date (blended toward the history date as the
     // plant ages, PASS 1A) is past x: solved for x. Likewise an axis's death; a child goes
@@ -2043,7 +2047,9 @@ function growPlant(cfg, hooks, clusterCtx) {
       for (let m = 0; m <= CAP_GRID; m++) v[m] = rAt(br.parentBr, br.parentIdx, x0 + (x1 - x0) * m / CAP_GRID, w) * k;
       capGrid.set(br, { x0, x1, v });
     };
-    const S = TUBE_KEY_SAMPLES, xs = new Float64Array(S + 1), rs = new Float64Array(S + 1);
+    // (samples denser early, plus the times leaf area is known at (PASS 1A, 20 over the
+    // life): the radius bends there, and a key must be able to sit on the bend)
+    const S = TUBE_KEY_SAMPLES, LA_TIMES = 20, xs = [], rs = [];
     const barkCol = hexRgb(cfg.barkColor);
     const tintOf = (br, nd) => {
       if (br.isAerial) return br.isEpiphyte ? 1 : 1 / 3;
@@ -2067,7 +2073,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       let death = isFinite(D) ? shownAt(D, br.tsMap ? br.tsMap(D) : D) : Infinity;
       if (br.parentBr) death = Math.min(death, T[idx.get(br.parentBr) * TUBE_STRIDE + 4]);
       const first = P.length / TUBE_POINT_STRIDE;
-      const aoIn = live.has(br) ? null : br.parentBr ? P[(T[idx.get(br.parentBr) * TUBE_STRIDE] + br.parentIdx) * TUBE_POINT_STRIDE + 14] : 1;
+      const aoIn = live.has(br) ? null : br.parentBr ? P[(T[idx.get(br.parentBr) * TUBE_STRIDE] + br.parentIdx) * TUBE_POINT_STRIDE + 6 + 2 * TUBE_KEYS] : 1;
       // (a shed axis's radius matters only while it stands)
       const xEnd = Math.max(appear(N[0]), Math.min(A, death));
       makeCap(br, appear(N[0]), xEnd);
@@ -2077,13 +2083,20 @@ function growPlant(cfg, hooks, clusterCtx) {
       for (let i = 0; i < N.length; i++) {
         const nd = N[i];
         a = Math.max(a, appear(nd));   // (in order along the axis)
-        const keys = new Array(8);
+        const keys = new Array(2 * TUBE_KEYS);
         const w = woodRule(br, nd);
         if (a > xEnd) {   // the next node to form (or one never formed before the axis died)
           const r = rAt(br, i, xEnd, w);
-          for (let k = 0; k < 4; k++) { keys[k] = a; keys[4 + k] = r; }
+          for (let k = 0; k < TUBE_KEYS; k++) { keys[k] = a; keys[TUBE_KEYS + k] = r; }
         } else {
-          for (let q = 0; q <= S; q++) { const u = q / S; xs[q] = a + (xEnd - a) * u * u; rs[q] = rAt(br, i, xs[q], w); }
+          xs.length = 0;
+          for (let q = 0; q <= S; q++) { const u = q / S; xs.push(a + (xEnd - a) * u * u); }
+          for (let m = 1; m < LA_TIMES; m++) { const x = Y * m / LA_TIMES; if (x > a && x < xEnd) xs.push(x); }
+          // (on the 1/255 steps of the point's life its key times are packed on: TubeSet)
+          if (xEnd > a) for (let q = 0; q < xs.length; q++) xs[q] = a + Math.round((xs[q] - a) / (xEnd - a) * 255) / 255 * (xEnd - a);
+          xs.sort((p, q) => p - q);
+          rs.length = xs.length;
+          for (let q = 0; q < xs.length; q++) rs[q] = rAt(br, i, xs[q], w);
           fitKeys(xs, rs, keys);
         }
         point(br, nd, keys, tintOf(br, nd), aoIn !== null ? aoIn : N[Math.min(i, Math.max(0, nLive - 1))].ao);
@@ -2094,15 +2107,22 @@ function growPlant(cfg, hooks, clusterCtx) {
         death, br.order, TUBE_CAP_NONE, TUBE_CAP_ROUND);
     }
     // aerial roots: a node forms as the root reaches it; the root thickens linearly from
-    // its start to maturity (PASS 1B), so two keys are exact
+    // its start to maturity (PASS 1B), tapering to its tip until it anchors, then as a
+    // pillar (thickest at the ground): the keys, a step where it anchors, are exact
     for (const ar of aerialRoots) {
       const parT = ar.par ? idx.get(ar.par.br) : -1;
       if (ar.par && (parT === undefined || ar.par.i >= T[parT * TUBE_STRIDE + 1])) continue;
       const first = P.length / TUBE_POINT_STRIDE;
       const thick = (x) => mix(0.4, 1, clamp((x - ar.tb) / Math.max(1e-6, Y - ar.tb), 0, 1));
       for (const nd of ar.nodes) {
-        const a = Math.min(A, nd.tApp), base = nd.radius / ar.thickA;
-        point(ar, nd, [a, A, A, A, base * thick(a), nd.radius, nd.radius, nd.radius], tintOf(ar, nd), nd.ao);
+        // (the step where it anchors on the 1/255 steps its key times are packed on: TubeSet)
+        const a = Math.min(A, nd.tApp), k = 1 / ar.thickA, un = nd.rUn * k, pil = nd.radius * k;
+        const tn = A > a ? a + Math.round((Math.max(a, ar.tAnchor) - a) / (A - a) * 255) / 255 * (A - a) : a;
+        const ks = tn < A
+          ? [[a, (tn > a ? un : pil) * thick(a)], [tn, un * thick(tn)], [tn, pil * thick(tn)], [A, nd.radius]]
+          : [[a, un * thick(a)], [A, nd.radius]];
+        while (ks.length < TUBE_KEYS) ks.push(ks[ks.length - 1]);
+        point(ar, nd, [...ks.map(q => q[0]), ...ks.map(q => q[1])], tintOf(ar, nd), nd.ao);
       }
       T.push(first, ar.nodes.length, ar.par ? parT : -1, ar.par ? ar.par.i : 0,
         ar.par ? T[parT * TUBE_STRIDE + 4] : Infinity, ar.order, TUBE_CAP_NONE, TUBE_CAP_ROUND);
@@ -4893,20 +4913,39 @@ function plantMaterials(cfg) {
 const LEAF_INST_STRIDE = 22;
 // Tubes (generatePlant's `tubes`): per tube [first point, point count, parent tube (-1:
 // none), the parent's point it starts at, death (years; Infinity: never), order, start
-// cap, end cap]; per point [x, y, z, frame normal xyz, four (time, radius) keys as four
-// times (years) then four radii (m), AO, tint, sway, flutter, phase]. The first key's
-// time is when the point forms; the radius is linear between keys and held past them.
-const TUBE_STRIDE = 8, TUBE_POINT_STRIDE = 19;
+// cap, end cap]; per point [x, y, z, frame normal xyz, TUBE_KEYS (time, radius) keys as
+// their times (years) then their radii (m), AO, tint, sway, flutter, phase]. The first
+// key's time is when the point forms; the radius is linear between keys and held past them.
+const TUBE_KEYS = 6;
+const TUBE_STRIDE = 8, TUBE_POINT_STRIDE = 6 + 2 * TUBE_KEYS + 5;
 const TUBE_CAP_NONE = 0, TUBE_CAP_FLAT = 1, TUBE_CAP_ROUND = 2;
+const TUBE_KEY_TRY = 0.05;     // a fit missing by more is searched for better middle keys (fitKeys)
 const TUBE_KEY_SAMPLES = 16;   // radius samples a point's keys are fitted to (denser early)
-// Four keys through samples (xs ascending, rs): the ends, then the sample fitting worst
-// (relative to its radius: a thin young stem drawn twice too thick shows) added until
-// four. Linear keys chosen so did best of three fits tried (2026-12-02: chosen by
-// absolute miss, or log-linear: tools/tubecheck.js). out: four times then four radii
+// TUBE_KEYS keys through samples (xs ascending, rs): the ends, then the sample fitting
+// worst (relative to its radius: a thin young stem drawn twice too thick shows) added
+// until all are placed; where the worst miss is still over TUBE_KEY_TRY (greedy misses
+// knees: flat, then rising), each middle key is moved to where the worst miss is least,
+// a few rounds. Linear keys chosen so did best of three fits tried (2026-12-02: chosen by
+// absolute miss, or log-linear: tools/tubecheck.js). out: the times, then the radii
 function fitKeys(xs, rs, out) {
+  const K = TUBE_KEYS;
   // (the radius holds after the last key: where it has stopped growing, the keys can end)
   let n = xs.length;
   while (n > 2 && Math.abs(rs[n - 2] - rs[n - 1]) <= 1e-4 * rs[n - 1]) n--;
+  // the worst relative miss of keys (sample indices, ascending, ending at n - 1), stopping
+  // once it reaches stop
+  const worst = (keep, stop) => {
+    let e = 0, q = 0;
+    for (let j = 1; j < n - 1; j++) {
+      while (q + 2 < keep.length && keep[q + 1] <= j) q++;
+      const a = keep[q], b = keep[q + 1];
+      if (j === a || j === b) continue;
+      const d = xs[b] - xs[a], r = d > 1e-12 ? rs[a] + (rs[b] - rs[a]) * (xs[j] - xs[a]) / d : rs[b];
+      e = Math.max(e, Math.abs(r - rs[j]) / Math.max(rs[j], 1e-6));
+      if (e >= stop) return e;
+    }
+    return e;
+  };
   const keep = [0, n - 1];
   const at = (x) => {
     let q = 0;
@@ -4914,14 +4953,31 @@ function fitKeys(xs, rs, out) {
     const a = keep[q], b = keep[q + 1], d = xs[b] - xs[a];
     return d > 1e-12 ? rs[a] + (rs[b] - rs[a]) * (x - xs[a]) / d : rs[b];
   };
-  while (keep.length < 4) {
+  while (keep.length < K) {
     let we = 0, wj = -1;
     for (let j = 1; j < n - 1; j++) { const e = Math.abs(at(xs[j]) - rs[j]) / Math.max(rs[j], 1e-6); if (e > we) { we = e; wj = j; } }
     if (wj < 0 || we < 1e-4) break;
     keep.push(wj); keep.sort((a, b) => a - b);
   }
-  while (keep.length < 4) keep.push(n - 1);
-  for (let k = 0; k < 4; k++) { out[k] = xs[keep[k]]; out[4 + k] = rs[keep[k]]; }
+  if (keep.length === K) {
+    let best = worst(keep, Infinity);
+    for (let round = 0; round < 3 && best > TUBE_KEY_TRY; round++) {
+      let moved = false;
+      for (let m = 1; m < K - 1; m++) {
+        let bj = keep[m];
+        for (let j = keep[m - 1] + 1; j < keep[m + 1]; j++) {
+          if (j === bj) continue;
+          keep[m] = j;
+          const e = worst(keep, best);
+          if (e < best) { best = e; bj = j; moved = true; }
+        }
+        keep[m] = bj;
+      }
+      if (!moved) break;
+    }
+  }
+  while (keep.length < K) keep.push(n - 1);
+  for (let k = 0; k < K; k++) { out[k] = xs[keep[k]]; out[K + k] = rs[keep[k]]; }
 }
 // The set past crops leave in their wood (of its bend under a full crop): at most this
 // share, approached over this many crops
@@ -6861,7 +6917,10 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
 
   // ---- tubes (TubeSet) ----
 
-  const TUBE_STRIDE = 8, TUBE_POINT_STRIDE = 19;   // the core's (verdant-core.js, collectTubes)
+  // the core's (verdant-core.js, collectTubes): a point's floats, its keys' times at 6..,
+  // radii at 6 + K.., then AO, tint, sway, flutter, phase
+  const TUBE_KEYS = 6, TUBE_STRIDE = 8, TUBE_POINT_STRIDE = 6 + 2 * TUBE_KEYS + 5, TP_R = 6 + TUBE_KEYS, TP_AO = 6 + 2 * TUBE_KEYS;
+  const TUBE_POINT_BYTES = 28, TUBE_RADIUS_AT = [17, 18, 19, 20, 21, 27];   // each key's radius byte
   /** A unit vector, octahedral, as two snorm8 @param {number} x @param {number} y @param {number} z @returns {[number, number]} */
   function octEncode(x, y, z) {
     const l = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1;
@@ -6878,7 +6937,7 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
     return [x / l, y / l, z / l];
   }
 
-  /** The core's tubes as a TubeSet (24 bytes a point, 16 a tube).
+  /** The core's tubes as a TubeSet (28 bytes a point, 16 a tube).
    * @param {CoreTubes} ct @param {Set<ArrayBuffer>} transfer @returns {TubeSet} */
   function packTubes(ct, transfer) {
     const T = ct.tubes, P = ct.points, nt = T.length / TUBE_STRIDE, np = P.length / TUBE_POINT_STRIDE, age = ct.age;
@@ -6887,13 +6946,14 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
     for (let i = 0; i < np; i++) {
       const o = i * TUBE_POINT_STRIDE;
       for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], P[o + k]); hi[k] = Math.max(hi[k], P[o + k]); }
-      timeMax = Math.max(timeMax, P[o + 6]); radiusMax = Math.max(radiusMax, P[o + 13]);
-      swayMax = Math.max(swayMax, P[o + 16]); phLo = Math.min(phLo, P[o + 18]); phHi = Math.max(phHi, P[o + 18]);
+      timeMax = Math.max(timeMax, P[o + 6]);
+      for (let k = 0; k < TUBE_KEYS; k++) radiusMax = Math.max(radiusMax, P[o + TP_R + k]);
+      swayMax = Math.max(swayMax, P[o + TP_AO + 2]); phLo = Math.min(phLo, P[o + TP_AO + 4]); phHi = Math.max(phHi, P[o + TP_AO + 4]);
     }
     if (!np) { lo.fill(0); hi.fill(0); phLo = phHi = 0; }
     const range = [0, 1, 2].map((k) => hi[k] - lo[k]);
     const tb = new Uint8Array(nt * 16), tv = new DataView(tb.buffer);
-    const pb = new Uint8Array(np * 24), pv = new DataView(pb.buffer);
+    const pb = new Uint8Array(np * TUBE_POINT_BYTES), pv = new DataView(pb.buffer);
     for (let i = 0; i < nt; i++) {
       const o = i * TUBE_STRIDE, b = i * 16, death = T[o + 4];
       tv.setUint32(b, T[o], true); tv.setUint16(b + 4, T[o + 1], true);
@@ -6903,19 +6963,22 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
       // the points: keys 1..3 over the time the tube stands from each point's forming
       const end = Math.min(age, death), first = T[o], count = T[o + 1];
       for (let j = first; j < first + count; j++) {
-        const q = j * TUBE_POINT_STRIDE, c = j * 24;
+        const q = j * TUBE_POINT_STRIDE, c = j * TUBE_POINT_BYTES;
         for (let k = 0; k < 3; k++) pv.setUint16(c + k * 2, unorm(P[q + k], lo[k], range[k], 65535), true);
         const [nu, nv] = octEncode(P[q + 3], P[q + 4], P[q + 5]);
         pv.setInt8(c + 6, nu); pv.setInt8(c + 7, nv);
         const f0 = unorm(P[q + 6], 0, timeMax, 65535), t0 = f0 / 65535 * timeMax;
         pv.setUint16(c + 8, f0, true);
-        for (let k = 1; k < 4; k++) pb[c + 9 + k] = unorm(P[q + 6 + k], t0, Math.max(0, end - t0), 255);
-        const r3 = unorm(P[q + 13], 0, radiusMax, 65535), r3v = r3 / 65535 * radiusMax;
-        pv.setUint16(c + 13, r3, true);
-        for (let k = 0; k < 3; k++) pb[c + 15 + k] = r3v > 0 ? Math.round(Math.sqrt(Math.min(1, Math.max(0, P[q + 10 + k] / r3v))) * 255) : 0;
-        pb[c + 18] = unorm(P[q + 14], 0, 1, 255); pb[c + 19] = unorm(P[q + 15], 0, 1, 255);
-        pb[c + 20] = unorm(P[q + 16], 0, swayMax, 255); pb[c + 21] = unorm(P[q + 17], 0, 1, 255);
-        pb[c + 22] = unorm(P[q + 18], phLo, phHi - phLo, 255);
+        // the radii: the largest key's (unorm16, rounded up), each key a share of it
+        let rTop = 0;
+        for (let k = 0; k < TUBE_KEYS; k++) rTop = Math.max(rTop, P[q + TP_R + k]);
+        const rl = radiusMax > 0 ? Math.min(65535, Math.ceil(rTop / radiusMax * 65535)) : 0, rlv = rl / 65535 * radiusMax;
+        pv.setUint16(c + 10, rl, true);
+        for (let k = 1; k < TUBE_KEYS; k++) pb[c + 11 + k] = unorm(P[q + 6 + k], t0, Math.max(0, end - t0), 255);
+        for (let k = 0; k < TUBE_KEYS; k++) pb[c + TUBE_RADIUS_AT[k]] = rlv > 0 ? Math.round(Math.sqrt(Math.min(1, Math.max(0, P[q + TP_R + k] / rlv))) * 255) : 0;
+        pb[c + 22] = unorm(P[q + TP_AO], 0, 1, 255); pb[c + 23] = unorm(P[q + TP_AO + 1], 0, 1, 255);
+        pb[c + 24] = unorm(P[q + TP_AO + 2], 0, swayMax, 255); pb[c + 25] = unorm(P[q + TP_AO + 3], 0, 1, 255);
+        pb[c + 26] = unorm(P[q + TP_AO + 4], phLo, phHi - phLo, 255);
       }
     }
     transfer.add(tb.buffer); transfer.add(pb.buffer);
@@ -6954,24 +7017,24 @@ Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
    * @param {TubeSet} set @param {{ death: number }} tube @param {number} j
    */
   function decodeTubePoint(set, tube, j) {
-    const dv = new DataView(set.points.buffer, set.points.byteOffset), c = j * 24, pb = set.points;
+    const dv = new DataView(set.points.buffer, set.points.byteOffset), c = j * TUBE_POINT_BYTES, pb = set.points;
     const pos = [0, 1, 2].map((k) => set.positionMin[k] + dv.getUint16(c + k * 2, true) / 65535 * set.positionRange[k]);
     const formed = dv.getUint16(c + 8, true) / 65535 * set.timeMax, end = Math.min(set.age, tube.death);
-    const times = [formed, ...[1, 2, 3].map((k) => formed + pb[c + 9 + k] / 255 * Math.max(0, end - formed))];
-    const r3 = dv.getUint16(c + 13, true) / 65535 * set.radiusMax;
-    const radii = [...[0, 1, 2].map((k) => r3 * (pb[c + 15 + k] / 255) ** 2), r3];
+    const times = [formed, ...[1, 2, 3, 4, 5].map((k) => formed + pb[c + 11 + k] / 255 * Math.max(0, end - formed))];
+    const rl = dv.getUint16(c + 10, true) / 65535 * set.radiusMax;
+    const radii = TUBE_RADIUS_AT.map((b) => rl * (pb[c + b] / 255) ** 2);
     return {
       pos, normal: octDecode(dv.getInt8(c + 6), dv.getInt8(c + 7)), times, radii,
       loadOffset: set.loadOffset && set.loadOffsetMax ? [0, 1, 2].map((k) => Math.max(-1, /** @type {Int16Array} */ (set.loadOffset)[j * 3 + k] / 32767) * /** @type {number} */ (set.loadOffsetMax)) : [0, 0, 0],
-      ao: pb[c + 18] / 255, tint: pb[c + 19] / 255, sway: pb[c + 20] / 255 * set.swayMax, flutter: pb[c + 21] / 255,
-      phase: set.phaseRange[0] + pb[c + 22] / 255 * (set.phaseRange[1] - set.phaseRange[0])
+      ao: pb[c + 22] / 255, tint: pb[c + 23] / 255, sway: pb[c + 24] / 255 * set.swayMax, flutter: pb[c + 25] / 255,
+      phase: set.phaseRange[0] + pb[c + 26] / 255 * (set.phaseRange[1] - set.phaseRange[0])
     };
   }
   /** A point's radius at time t from its keys (linear, held outside) @param {number[]} times @param {number[]} radii @param {number} t */
   function tubeRadius(times, radii, t) {
     if (t <= times[0]) return radii[0];
-    for (let k = 0; k < 3; k++) if (t <= times[k + 1]) { const d = times[k + 1] - times[k]; return d > 1e-12 ? radii[k] + (radii[k + 1] - radii[k]) * (t - times[k]) / d : radii[k + 1]; }
-    return radii[3];
+    for (let k = 0; k + 1 < times.length; k++) if (t <= times[k + 1]) { const d = times[k + 1] - times[k]; return d > 1e-12 ? radii[k] + (radii[k + 1] - radii[k]) * (t - times[k]) / d : radii[k + 1]; }
+    return radii[radii.length - 1];
   }
 
   /** Values in a fixed order (object keys sorted), for hashing
@@ -7554,7 +7617,7 @@ class VerdantClient {
       precision highp float; precision highp int;
       precision highp usampler2D; precision highp isampler2D;
       layout(location=0) in uvec2 iSeg;        // a segment: its first point, its tube; a tip: its tube
-      uniform usampler2D uPts0, uPts1, uTubes; // point bytes 0..15, 16..23; tube records
+      uniform usampler2D uPts0, uPts1, uTubes; // point bytes 0..15, 16..27; tube records
       uniform isampler2D uLoad;                // the points' moves under the full crop
       uniform int uHasLoad, uSides, uTip;
       uniform vec3 uPosMin, uPosRange, uTint[4];
@@ -7582,19 +7645,23 @@ class VerdantClient {
         vec3 n = z < 0.0 ? vec3((1.0 - abs(v)) * (u < 0.0 ? -1.0 : 1.0), (1.0 - abs(u)) * (v < 0.0 ? -1.0 : 1.0), z) : vec3(u, v, z);
         return normalize(n);
       }
-      // the radius at t from the point's four keys (linear, held outside)
+      // the radius at t from the point's six keys (linear, held outside)
       float radius(uint i, float end, float t) {
         uvec4 a = P0(i), b = P1(i);
         float f = float(a.z & 0xffffu) / 65535.0 * uTimeMax, span = max(0.0, end - f);
-        float t1 = f + float((a.z >> 16) & 0xffu) / 255.0 * span, t2 = f + float(a.z >> 24) / 255.0 * span, t3 = f + float(a.w & 0xffu) / 255.0 * span;
-        float r3 = float((a.w >> 8) & 0xffffu) / 65535.0 * uRadiusMax;
-        float q0 = float(a.w >> 24) / 255.0, q1 = float(b.x & 0xffu) / 255.0, q2 = float((b.x >> 8) & 0xffu) / 255.0;
-        float r0 = r3 * q0 * q0, r1 = r3 * q1 * q1, r2 = r3 * q2 * q2;
-        if (t <= f) return r0;
-        if (t <= t1) return t1 > f ? mix(r0, r1, (t - f) / (t1 - f)) : r1;
-        if (t <= t2) return t2 > t1 ? mix(r1, r2, (t - t1) / (t2 - t1)) : r2;
-        if (t <= t3) return t3 > t2 ? mix(r2, r3, (t - t2) / (t3 - t2)) : r3;
-        return r3;
+        float rl = float(a.z >> 16) / 65535.0 * uRadiusMax;   // the largest key's
+        uint tb[5] = uint[5](a.w & 0xffu, (a.w >> 8) & 0xffu, (a.w >> 16) & 0xffu, a.w >> 24, b.x & 0xffu);
+        uint qb[6] = uint[6]((b.x >> 8) & 0xffu, (b.x >> 16) & 0xffu, b.x >> 24, b.y & 0xffu, (b.y >> 8) & 0xffu, b.z >> 24);
+        float q = float(qb[0]) / 255.0, t0 = f, r0 = rl * q * q;
+        if (t <= t0) return r0;
+        for (int k = 0; k < 5; k++) {
+          float t1 = f + float(tb[k]) / 255.0 * span;
+          q = float(qb[k + 1]) / 255.0;
+          float r1 = rl * q * q;
+          if (t <= t1) return t1 > t0 ? mix(r0, r1, (t - t0) / (t1 - t0)) : r1;
+          t0 = t1; r0 = r1;
+        }
+        return r0;
       }
       vec3 tintColour(float x) { float s = clamp(x, 0.0, 1.0) * 3.0; int k = min(int(s), 2); return mix(uTint[k], uTint[k + 1], s - float(k)); }
       void hide() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; }
@@ -7636,14 +7703,14 @@ class VerdantClient {
           p = c + radial * r;
         }
         uvec4 b = P1(k);
-        float sway = float(b.y & 0xffu) / 255.0 * uSwayMax, flut = float((b.y >> 8) & 0xffu) / 255.0;
-        float ph = uPhRange.x + float((b.y >> 16) & 0xffu) / 255.0 * (uPhRange.y - uPhRange.x);
+        float sway = float(b.z & 0xffu) / 255.0 * uSwayMax, flut = float((b.z >> 8) & 0xffu) / 255.0;
+        float ph = uPhRange.x + float((b.z >> 16) & 0xffu) / 255.0 * (uPhRange.y - uPhRange.x);
         p.x += sin(uTime * 1.7 + ph + p.y * 0.08) * sway * uWind * 0.22 + sin(uTime * 5.2 + ph * 2.0) * flut * uWind * 0.03;
         p.z += cos(uTime * 1.3 + ph * 1.4) * sway * uWind * 0.16;
         gl_Position = uVP * vec4(p, 1.0);
         vP = p; vN = n;
-        vC = tintColour(float((b.x >> 24) & 0xffu) / 255.0);
-        vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu); vAO = float((b.x >> 16) & 0xffu) / 255.0;
+        vC = tintColour(float(b.y >> 24) / 255.0);
+        vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu); vAO = float((b.y >> 16) & 0xffu) / 255.0;
       }`;
 
     const FS_MAIN = `#version 300 es
@@ -7787,8 +7854,8 @@ class VerdantClient {
       const np = ts.pointCount, pr = rows(np), src = new DataView(ts.points.buffer, ts.points.byteOffset);
       const p0 = new Uint32Array(pr * W * 4), p1 = new Uint32Array(pr * W * 4);
       for (let i = 0; i < np; i++) {
-        for (let k = 0; k < 4; k++) p0[i * 4 + k] = src.getUint32(i * 24 + k * 4, true);
-        p1[i * 4] = src.getUint32(i * 24 + 16, true); p1[i * 4 + 1] = src.getUint32(i * 24 + 20, true);
+        for (let k = 0; k < 4; k++) p0[i * 4 + k] = src.getUint32(i * 28 + k * 4, true);
+        for (let k = 0; k < 3; k++) p1[i * 4 + k] = src.getUint32(i * 28 + 16 + k * 4, true);
       }
       const nt = ts.tubeCount, tr = rows(nt), tv = new DataView(ts.tubes.buffer, ts.tubes.byteOffset);
       const tb = new Uint32Array(tr * W * 4);

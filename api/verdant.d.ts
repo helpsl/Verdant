@@ -29,7 +29,7 @@
  * ranges, bend only on flowers and fruit that droop, load offsets snorm16 and only where
  * something moves.
  * 10: the wood as tubes (PlantOutput.tubes, TubeSet): every axis ever grown, shed ones
- * too, as points with when each forms and four (time, radius) keys, to draw wood and play
+ * too, as points with when each forms and six (time, radius) keys, to draw wood and play
  * growth back without a mesh. */
 export type ApiVersion = 10;
 
@@ -249,25 +249,27 @@ export interface InstanceSet {
  * | 14     | uint8 | branch order (0 trunk) |
  * | 15     | uint8 | caps: bits 0..1 the start's, bits 2..3 the end's: 0 none, 1 flat, 2 round |
  *
- * Point records, 24 bytes each (a tube's points are consecutive, base first):
+ * Point records, 28 bytes each (a tube's points are consecutive, base first; every field
+ * lies within one 32-bit word, for shaders reading words):
  *
  * | bytes | type | meaning |
  * |---|---|---|
  * | 0..5   | unorm16 × 3 | position: positionMin + value × positionRange (plant frame, m) |
  * | 6..7   | snorm8 × 2 | frame normal, octahedral: a unit vector across the tube where u = 0 (orthogonalise against the curve's tangent) |
- * | 8..9   | unorm16 | formed: value / 65535 × timeMax (years); the first key's time |
- * | 10..12 | unorm8 × 3 | keys 1..3's times: formed + value / 255 × (end - formed), end = min(age, the tube's death) |
- * | 13..14 | unorm16 | key 3's radius: value / 65535 × radiusMax (m) |
- * | 15..17 | unorm8 × 3 | keys 0..2's radii: key 3's × (value / 255)² |
- * | 18     | unorm8 | ambient occlusion |
- * | 19     | unorm8 | tint: 0..1 along tintColors (stops evenly spaced) |
- * | 20     | unorm8 | wind sway: value × swayMax |
- * | 21     | unorm8 | wind flutter |
- * | 22     | unorm8 | wind phase: phaseRange[0] + value × (phaseRange[1] - phaseRange[0]) (radians) |
- * | 23     | — | 0 (reserved) |
+ * | 8..9   | unorm16 | formed: value / 65535 × timeMax (years); key 0's time |
+ * | 10..11 | unorm16 | the largest key's radius: value / 65535 × radiusMax (m) |
+ * | 12..16 | unorm8 × 5 | keys 1..5's times: formed + value / 255 × (end - formed), end = min(age, the tube's death) |
+ * | 17..21 | unorm8 × 5 | keys 0..4's radii: the largest's × (value / 255)² |
+ * | 22     | unorm8 | ambient occlusion |
+ * | 23     | unorm8 | tint: 0..1 along tintColors (stops evenly spaced) |
+ * | 24     | unorm8 | wind sway: value × swayMax |
+ * | 25     | unorm8 | wind flutter |
+ * | 26     | unorm8 | wind phase: phaseRange[0] + value × (phaseRange[1] - phaseRange[0]) (radians) |
+ * | 27     | unorm8 | key 5's radius: the largest's × (value / 255)² |
  *
  * The radius at time t is linear between keys and held before the first and after the
- * last; it never shrinks. The last point of an axis still growing at `age` forms after
+ * last. Wood only thickens; a root steps to its pillar's shape where it reaches the
+ * ground (thinner at its base, thicker below). The last point of an axis still growing at `age` forms after
  * it (formed > age): the tip grows toward it.
  */
 export interface TubeSet {
@@ -275,7 +277,7 @@ export interface TubeSet {
   pointCount: number;
   /** tubeCount × 16 bytes. */
   tubes: Uint8Array;
-  /** pointCount × 24 bytes. */
+  /** pointCount × 28 bytes. */
   points: Uint8Array;
   positionMin: [number, number, number];
   positionRange: [number, number, number];

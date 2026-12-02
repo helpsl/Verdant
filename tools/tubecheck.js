@@ -21,9 +21,9 @@ const ages=(process.env.AGES||'0.25,0.5,0.75').split(',').map(Number),top=+(proc
 // Twig clusters are cut at the plant's age (a young plant's clusters are other subtrees),
 // so axes are compared without them unless TUBE_OVER says otherwise (flat parameters, JSON)
 const OVER=process.env.TUBE_OVER?JSON.parse(process.env.TUBE_OVER):{clusterSizeRatio:0};
-const TS=8,PS=19;
+const TS=8,K=6,PS=6+2*K+5;   // the core's layout (verdant-core.js: TUBE_KEYS, TUBE_POINT_STRIDE)
 // radius from a point's keys at x (linear between keys, held outside)
-const rad=(p,o,x)=>{const t=(k)=>p[o+6+k],r=(k)=>p[o+10+k];if(x<=t(0))return r(0);for(let k=0;k<3;k++)if(x<=t(k+1)){const d=t(k+1)-t(k);return d>1e-12?r(k)+(r(k+1)-r(k))*(x-t(k))/d:r(k+1);}return r(3);};
+const rad=(p,o,x)=>{const t=(k)=>p[o+6+k],r=(k)=>p[o+6+K+k];if(x<=t(0))return r(0);for(let k=0;k<K-1;k++)if(x<=t(k+1)){const d=t(k+1)-t(k);return d>1e-12?r(k)+(r(k+1)-r(k))*(x-t(k))/d:r(k+1);}return r(K-1);};
 // a tube's identity by its place in the plant: its parent's, the parent's point it starts
 // at, and its rank among the tubes starting there in the older plant (a younger plant's
 // tubes are a subsequence of an older one's, in the same order). A younger plant's tube
@@ -45,6 +45,9 @@ const standing=(T,x,id)=>{const m=new Map();
   for(let i=0;i<T.tubes.length/TS;i++){const f=T.tubes[i*TS],n=T.tubes[i*TS+1];
     if(T.points[f*PS+6]>x+1e-6||T.tubes[i*TS+4]<=x)continue;
     let k=0;while(k<n&&T.points[(f+k)*PS+6]<=x+1e-6)k++;
+    // (a plant made at x cuts a shoot partway along its internode and dates the stub x: the
+    // growing tip, which tubes of an older plant reach by going partway to the next point)
+    if(k>1&&k===n&&Math.abs(T.points[(f+k-1)*PS+6]-x)<1e-4)k--;
     m.set(id[i],{i,f,k});}
   return m;};
 let bad=0;
@@ -62,7 +65,7 @@ for(const n of names){
       for(let j=0;j<Math.min(e.k,g.k);j++){const a=(e.f+j)*PS,b=(g.f+j)*PS;moved=Math.max(moved,Math.hypot(TE.points[a]-TG.points[b],TE.points[a+1]-TG.points[b+1],TE.points[a+2]-TG.points[b+2]));}
       for(let j=0;j<Math.min(e.k,g.k);j++){const re=rad(TE.points,(e.f+j)*PS,x),rg=rad(TG.points,(g.f+j)*PS,x);
         if((process.env.VERBOSE==='mm'?Math.abs(re-rg)*1000>wmm:Math.abs(re-rg)/Math.max(rg,1e-9)>wrel)&&process.env.VERBOSE){const pe=TE.points.slice((e.f+j)*PS,(e.f+j+1)*PS),pg=TG.points.slice((g.f+j)*PS,(g.f+j+1)*PS);
-          worst=`point ${j}/${g.k} of tube ${g.i} (order ${TG.tubes[g.i*TS+5]}, death ${TE.tubes[e.i*TS+4].toFixed(2)}) at ${x.toFixed(2)}: keys E t ${[...pe.slice(6,10)].map(v=>v.toFixed(2))} r ${[...pe.slice(10,14)].map(v=>(v*1000).toFixed(2))} | G t ${[...pg.slice(6,10)].map(v=>v.toFixed(2))} r ${[...pg.slice(10,14)].map(v=>(v*1000).toFixed(2))}`;}
+          worst=`point ${j}/${g.k} of tube ${g.i} (order ${TG.tubes[g.i*TS+5]}, death ${TE.tubes[e.i*TS+4].toFixed(2)}) at ${x.toFixed(2)}: keys E t ${[...pe.slice(6,6+K)].map(v=>v.toFixed(2))} r ${[...pe.slice(6+K,6+2*K)].map(v=>(v*1000).toFixed(2))} | G t ${[...pg.slice(6,6+K)].map(v=>v.toFixed(2))} r ${[...pg.slice(6+K,6+2*K)].map(v=>(v*1000).toFixed(2))}`;}
         wmm=Math.max(wmm,Math.abs(re-rg)*1000);wrel=Math.max(wrel,Math.abs(re-rg)/Math.max(rg,1e-9));rels.push(Math.abs(re-rg)/Math.max(rg,0.0005));}}
     if(process.env.VERBOSE)console.log('  worst',worst);
     const meshAxes=G.stats.woodAxes,diff=sG.size!==meshAxes;

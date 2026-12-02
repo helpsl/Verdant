@@ -35,31 +35,31 @@
         };
       },
       pos(j, crop) {
-        const c = j * 24, p = [0, 1, 2].map((k) => set.positionMin[k] + pv.getUint16(c + k * 2, true) / 65535 * set.positionRange[k]);
+        const c = j * 28, p = [0, 1, 2].map((k) => set.positionMin[k] + pv.getUint16(c + k * 2, true) / 65535 * set.positionRange[k]);
         if (crop && set.loadOffset && set.loadOffsetMax) for (let k = 0; k < 3; k++) p[k] += Math.max(-1, set.loadOffset[j * 3 + k] / 32767) * set.loadOffsetMax * crop;
         return p;
       },
-      formed(j) { return pv.getUint16(j * 24 + 8, true) / 65535 * set.timeMax; },
+      formed(j) { return pv.getUint16(j * 28 + 8, true) / 65535 * set.timeMax; },
       frameNormal(j) {   // octahedral
-        const u = s8(pv.getInt8(j * 24 + 6)), v = s8(pv.getInt8(j * 24 + 7)), z = 1 - Math.abs(u) - Math.abs(v);
+        const u = s8(pv.getInt8(j * 28 + 6)), v = s8(pv.getInt8(j * 28 + 7)), z = 1 - Math.abs(u) - Math.abs(v);
         const n = z < 0 ? [(1 - Math.abs(v)) * Math.sign(u || 1), (1 - Math.abs(u)) * Math.sign(v || 1), z] : [u, v, z];
         return norm(n);
       },
-      // the radius at t from the point's four keys: linear between them, held outside
+      // the radius at t from the point's six keys: linear between them, held outside
       radius(j, end, t) {
-        const c = j * 24, f = pv.getUint16(c + 8, true) / 65535 * set.timeMax, span = Math.max(0, end - f);
-        const T = [f, f + pb[c + 10] / 255 * span, f + pb[c + 11] / 255 * span, f + pb[c + 12] / 255 * span];
-        const r3 = pv.getUint16(c + 13, true) / 65535 * set.radiusMax;
-        const R = [r3 * (pb[c + 15] / 255) ** 2, r3 * (pb[c + 16] / 255) ** 2, r3 * (pb[c + 17] / 255) ** 2, r3];
+        const c = j * 28, f = pv.getUint16(c + 8, true) / 65535 * set.timeMax, span = Math.max(0, end - f);
+        const rl = pv.getUint16(c + 10, true) / 65535 * set.radiusMax;   // the largest key's
+        const T = [f], R = [17, 18, 19, 20, 21, 27].map((b) => rl * (pb[c + b] / 255) ** 2);
+        for (let k = 1; k < 6; k++) T.push(f + pb[c + 11 + k] / 255 * span);
         if (t <= T[0]) return R[0];
-        for (let k = 0; k < 3; k++) if (t <= T[k + 1]) return T[k + 1] > T[k] ? R[k] + (R[k + 1] - R[k]) * (t - T[k]) / (T[k + 1] - T[k]) : R[k + 1];
-        return R[3];
+        for (let k = 0; k < 5; k++) if (t <= T[k + 1]) return T[k + 1] > T[k] ? R[k] + (R[k + 1] - R[k]) * (t - T[k]) / (T[k + 1] - T[k]) : R[k + 1];
+        return R[5];
       },
       misc(j) {
-        const c = j * 24;
+        const c = j * 28;
         return {
-          ao: pb[c + 18] / 255, tint: pb[c + 19] / 255, sway: pb[c + 20] / 255 * set.swayMax, flutter: pb[c + 21] / 255,
-          phase: set.phaseRange[0] + pb[c + 22] / 255 * (set.phaseRange[1] - set.phaseRange[0])
+          ao: pb[c + 22] / 255, tint: pb[c + 23] / 255, sway: pb[c + 24] / 255 * set.swayMax, flutter: pb[c + 25] / 255,
+          phase: set.phaseRange[0] + pb[c + 26] / 255 * (set.phaseRange[1] - set.phaseRange[0])
         };
       }
     };

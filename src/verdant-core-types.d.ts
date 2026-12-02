@@ -56,8 +56,8 @@ export interface CoreReproSet {
 /** The wood as tubes (docs/PLAN.md §5.4.6), unquantised: every axis ever grown up to the
  * plant's age, shed ones too. Per tube (8): first point, point count, parent tube (-1:
  * none), the parent's point it starts at, death (years; Infinity: never), order, start
- * cap, end cap (0 none, 1 flat, 2 round). Per point (19): x y z, frame normal xyz, four
- * key times (years; the first: when the point forms), four radii (m), AO, tint (along
+ * cap, end cap (0 none, 1 flat, 2 round). Per point (23): x y z, frame normal xyz, six
+ * key times (years; the first: when the point forms), six radii (m), AO, tint (along
  * tintColors), sway, flutter, phase. The last point of a growing axis may form after
  * `age`: the tip grows toward it. */
 export interface CoreTubes {

@@ -19,8 +19,8 @@ it, and both make the same geometry:
 - **Tubes**, 16 bytes each: first point, point count, parent tube, the parent's point it
   starts at, death time, branch order, cap kinds. A parent always comes before its
   children.
-- **Points**, 24 bytes each, consecutive per tube from the base: position (unorm16 × 3 over
-  the set's box), a frame normal (octahedral snorm8 × 2), when the point formed, four
+- **Points**, 28 bytes each, consecutive per tube from the base: position (unorm16 × 3 over
+  the set's box), a frame normal (octahedral snorm8 × 2), when the point formed, six
   (time, radius) keys, AO, tint, and wind sway, flutter and phase.
 - **Per-set values**: the decode ranges (`positionMin`, `positionRange`, `timeMax`,
   `radiusMax`, `swayMax`, `phaseRange`), `age` (the latest time the set shows), the tint's
@@ -40,7 +40,7 @@ At growth time `t`:
    toward it:
    - centre `mix(p[k], p[k+1], g)`, where `g = (t - formed[k]) / (formed[k+1] - formed[k])`;
    - radius and frame are point `k + 1`'s.
-4. **Radius at `t`.** Use the point's four keys: linear between keys, held before the first
+4. **Radius at `t`.** Use the point's six keys: linear between keys, held before the first
    and after the last. `end = min(age, death)` turns the key bytes back into times.
 5. **Rings.** At each point:
    - tangent: `normalize(p[min(j+1, last)] - p[max(j-1, first)])`;
@@ -63,18 +63,18 @@ At growth time `t`:
    skeleton itself instead (a GPU pass walking up the hierarchy) adds the parent's move at
    the child's `parentPoint` to the child's own: children follow their parents.
 
-Decoding, in shading-language pseudo-code (little-endian words: `a` is bytes 0..15, `b` is
-16..23):
+Decoding, in shading-language pseudo-code (little-endian 32-bit words: `a` is bytes
+0..15, `b` is 16..27; every field lies within one word):
 
 ```
 pos      = posMin + vec3(a.x & 0xffff, a.x >> 16, a.y & 0xffff) / 65535 * posRange
 octUV    = snorm8((a.y >> 16) & 0xff), snorm8(a.y >> 24)
-formed   = (a.z & 0xffff) / 65535 * timeMax
-keyTime1..3 = formed + ((a.z >> 16) & 0xff, a.z >> 24, a.w & 0xff) / 255 * max(0, end - formed)
-radius3  = ((a.w >> 8) & 0xffff) / 65535 * radiusMax
-radius0..2 = radius3 * ((a.w >> 24), b.x & 0xff, (b.x >> 8) & 0xff)^2 / 255^2
-ao, tint = (b.x >> 16) & 0xff, b.x >> 24          (/ 255)
-sway, flutter, phase = b.y & 0xff, (b.y >> 8) & 0xff, (b.y >> 16) & 0xff   (/ 255, then ranges)
+formed   = (a.z & 0xffff) / 65535 * timeMax                    (key 0's time)
+radiusTop = (a.z >> 16) / 65535 * radiusMax                   (the largest key's radius)
+keyTime1..5 = formed + (a.w bytes 0..3, b.x & 0xff) / 255 * max(0, end - formed)
+radius0..5  = radiusTop * (b.x bytes 1..3, b.y bytes 0..1, b.z byte 3)^2 / 255^2
+ao, tint = (b.y >> 16) & 0xff, b.y >> 24                       (/ 255)
+sway, flutter, phase = b.z & 0xff, (b.z >> 8) & 0xff, (b.z >> 16) & 0xff   (/ 255, then ranges)
 
 tube: first = T.x; count = T.y & 0xffff; parent = (T.y >> 16) | (T.z & 0xffff) << 16;
       parentPoint = T.z >> 16; death = (T.w & 0xffff) == 0xffff ? never : (T.w & 0xffff) / 65534 * age;
@@ -82,7 +82,8 @@ tube: first = T.x; count = T.y & 0xffff; parent = (T.y >> 16) | (T.z & 0xffff) <
 ```
 
 Put the records on the GPU as they come: storage buffers, or integer textures where there
-are none (the prototype uses RGBA32UI textures, 2048 texels a row). Decoding is a few
+are none (the prototype uses two RGBA32UI textures, 2048 texels a row: words 0..3 and
+4..6 of each point). Decoding is a few
 shifts. Don't expand to floats.
 
 ## Path 1: instancing, no compute

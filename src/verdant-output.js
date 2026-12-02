@@ -287,7 +287,10 @@
 
   // ---- tubes (TubeSet) ----
 
-  const TUBE_STRIDE = 8, TUBE_POINT_STRIDE = 19;   // the core's (verdant-core.js, collectTubes)
+  // the core's (verdant-core.js, collectTubes): a point's floats, its keys' times at 6..,
+  // radii at 6 + K.., then AO, tint, sway, flutter, phase
+  const TUBE_KEYS = 6, TUBE_STRIDE = 8, TUBE_POINT_STRIDE = 6 + 2 * TUBE_KEYS + 5, TP_R = 6 + TUBE_KEYS, TP_AO = 6 + 2 * TUBE_KEYS;
+  const TUBE_POINT_BYTES = 28, TUBE_RADIUS_AT = [17, 18, 19, 20, 21, 27];   // each key's radius byte
   /** A unit vector, octahedral, as two snorm8 @param {number} x @param {number} y @param {number} z @returns {[number, number]} */
   function octEncode(x, y, z) {
     const l = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1;
@@ -304,7 +307,7 @@
     return [x / l, y / l, z / l];
   }
 
-  /** The core's tubes as a TubeSet (24 bytes a point, 16 a tube).
+  /** The core's tubes as a TubeSet (28 bytes a point, 16 a tube).
    * @param {CoreTubes} ct @param {Set<ArrayBuffer>} transfer @returns {TubeSet} */
   function packTubes(ct, transfer) {
     const T = ct.tubes, P = ct.points, nt = T.length / TUBE_STRIDE, np = P.length / TUBE_POINT_STRIDE, age = ct.age;
@@ -313,13 +316,14 @@
     for (let i = 0; i < np; i++) {
       const o = i * TUBE_POINT_STRIDE;
       for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], P[o + k]); hi[k] = Math.max(hi[k], P[o + k]); }
-      timeMax = Math.max(timeMax, P[o + 6]); radiusMax = Math.max(radiusMax, P[o + 13]);
-      swayMax = Math.max(swayMax, P[o + 16]); phLo = Math.min(phLo, P[o + 18]); phHi = Math.max(phHi, P[o + 18]);
+      timeMax = Math.max(timeMax, P[o + 6]);
+      for (let k = 0; k < TUBE_KEYS; k++) radiusMax = Math.max(radiusMax, P[o + TP_R + k]);
+      swayMax = Math.max(swayMax, P[o + TP_AO + 2]); phLo = Math.min(phLo, P[o + TP_AO + 4]); phHi = Math.max(phHi, P[o + TP_AO + 4]);
     }
     if (!np) { lo.fill(0); hi.fill(0); phLo = phHi = 0; }
     const range = [0, 1, 2].map((k) => hi[k] - lo[k]);
     const tb = new Uint8Array(nt * 16), tv = new DataView(tb.buffer);
-    const pb = new Uint8Array(np * 24), pv = new DataView(pb.buffer);
+    const pb = new Uint8Array(np * TUBE_POINT_BYTES), pv = new DataView(pb.buffer);
     for (let i = 0; i < nt; i++) {
       const o = i * TUBE_STRIDE, b = i * 16, death = T[o + 4];
       tv.setUint32(b, T[o], true); tv.setUint16(b + 4, T[o + 1], true);
@@ -329,19 +333,22 @@
       // the points: keys 1..3 over the time the tube stands from each point's forming
       const end = Math.min(age, death), first = T[o], count = T[o + 1];
       for (let j = first; j < first + count; j++) {
-        const q = j * TUBE_POINT_STRIDE, c = j * 24;
+        const q = j * TUBE_POINT_STRIDE, c = j * TUBE_POINT_BYTES;
         for (let k = 0; k < 3; k++) pv.setUint16(c + k * 2, unorm(P[q + k], lo[k], range[k], 65535), true);
         const [nu, nv] = octEncode(P[q + 3], P[q + 4], P[q + 5]);
         pv.setInt8(c + 6, nu); pv.setInt8(c + 7, nv);
         const f0 = unorm(P[q + 6], 0, timeMax, 65535), t0 = f0 / 65535 * timeMax;
         pv.setUint16(c + 8, f0, true);
-        for (let k = 1; k < 4; k++) pb[c + 9 + k] = unorm(P[q + 6 + k], t0, Math.max(0, end - t0), 255);
-        const r3 = unorm(P[q + 13], 0, radiusMax, 65535), r3v = r3 / 65535 * radiusMax;
-        pv.setUint16(c + 13, r3, true);
-        for (let k = 0; k < 3; k++) pb[c + 15 + k] = r3v > 0 ? Math.round(Math.sqrt(Math.min(1, Math.max(0, P[q + 10 + k] / r3v))) * 255) : 0;
-        pb[c + 18] = unorm(P[q + 14], 0, 1, 255); pb[c + 19] = unorm(P[q + 15], 0, 1, 255);
-        pb[c + 20] = unorm(P[q + 16], 0, swayMax, 255); pb[c + 21] = unorm(P[q + 17], 0, 1, 255);
-        pb[c + 22] = unorm(P[q + 18], phLo, phHi - phLo, 255);
+        // the radii: the largest key's (unorm16, rounded up), each key a share of it
+        let rTop = 0;
+        for (let k = 0; k < TUBE_KEYS; k++) rTop = Math.max(rTop, P[q + TP_R + k]);
+        const rl = radiusMax > 0 ? Math.min(65535, Math.ceil(rTop / radiusMax * 65535)) : 0, rlv = rl / 65535 * radiusMax;
+        pv.setUint16(c + 10, rl, true);
+        for (let k = 1; k < TUBE_KEYS; k++) pb[c + 11 + k] = unorm(P[q + 6 + k], t0, Math.max(0, end - t0), 255);
+        for (let k = 0; k < TUBE_KEYS; k++) pb[c + TUBE_RADIUS_AT[k]] = rlv > 0 ? Math.round(Math.sqrt(Math.min(1, Math.max(0, P[q + TP_R + k] / rlv))) * 255) : 0;
+        pb[c + 22] = unorm(P[q + TP_AO], 0, 1, 255); pb[c + 23] = unorm(P[q + TP_AO + 1], 0, 1, 255);
+        pb[c + 24] = unorm(P[q + TP_AO + 2], 0, swayMax, 255); pb[c + 25] = unorm(P[q + TP_AO + 3], 0, 1, 255);
+        pb[c + 26] = unorm(P[q + TP_AO + 4], phLo, phHi - phLo, 255);
       }
     }
     transfer.add(tb.buffer); transfer.add(pb.buffer);
@@ -380,24 +387,24 @@
    * @param {TubeSet} set @param {{ death: number }} tube @param {number} j
    */
   function decodeTubePoint(set, tube, j) {
-    const dv = new DataView(set.points.buffer, set.points.byteOffset), c = j * 24, pb = set.points;
+    const dv = new DataView(set.points.buffer, set.points.byteOffset), c = j * TUBE_POINT_BYTES, pb = set.points;
     const pos = [0, 1, 2].map((k) => set.positionMin[k] + dv.getUint16(c + k * 2, true) / 65535 * set.positionRange[k]);
     const formed = dv.getUint16(c + 8, true) / 65535 * set.timeMax, end = Math.min(set.age, tube.death);
-    const times = [formed, ...[1, 2, 3].map((k) => formed + pb[c + 9 + k] / 255 * Math.max(0, end - formed))];
-    const r3 = dv.getUint16(c + 13, true) / 65535 * set.radiusMax;
-    const radii = [...[0, 1, 2].map((k) => r3 * (pb[c + 15 + k] / 255) ** 2), r3];
+    const times = [formed, ...[1, 2, 3, 4, 5].map((k) => formed + pb[c + 11 + k] / 255 * Math.max(0, end - formed))];
+    const rl = dv.getUint16(c + 10, true) / 65535 * set.radiusMax;
+    const radii = TUBE_RADIUS_AT.map((b) => rl * (pb[c + b] / 255) ** 2);
     return {
       pos, normal: octDecode(dv.getInt8(c + 6), dv.getInt8(c + 7)), times, radii,
       loadOffset: set.loadOffset && set.loadOffsetMax ? [0, 1, 2].map((k) => Math.max(-1, /** @type {Int16Array} */ (set.loadOffset)[j * 3 + k] / 32767) * /** @type {number} */ (set.loadOffsetMax)) : [0, 0, 0],
-      ao: pb[c + 18] / 255, tint: pb[c + 19] / 255, sway: pb[c + 20] / 255 * set.swayMax, flutter: pb[c + 21] / 255,
-      phase: set.phaseRange[0] + pb[c + 22] / 255 * (set.phaseRange[1] - set.phaseRange[0])
+      ao: pb[c + 22] / 255, tint: pb[c + 23] / 255, sway: pb[c + 24] / 255 * set.swayMax, flutter: pb[c + 25] / 255,
+      phase: set.phaseRange[0] + pb[c + 26] / 255 * (set.phaseRange[1] - set.phaseRange[0])
     };
   }
   /** A point's radius at time t from its keys (linear, held outside) @param {number[]} times @param {number[]} radii @param {number} t */
   function tubeRadius(times, radii, t) {
     if (t <= times[0]) return radii[0];
-    for (let k = 0; k < 3; k++) if (t <= times[k + 1]) { const d = times[k + 1] - times[k]; return d > 1e-12 ? radii[k] + (radii[k + 1] - radii[k]) * (t - times[k]) / d : radii[k + 1]; }
-    return radii[3];
+    for (let k = 0; k + 1 < times.length; k++) if (t <= times[k + 1]) { const d = times[k + 1] - times[k]; return d > 1e-12 ? radii[k] + (radii[k + 1] - radii[k]) * (t - times[k]) / d : radii[k + 1]; }
+    return radii[radii.length - 1];
   }
 
   /** Values in a fixed order (object keys sorted), for hashing
