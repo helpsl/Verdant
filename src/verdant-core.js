@@ -2131,6 +2131,12 @@ function growPlant(cfg, hooks, clusterCtx) {
   pass('foliage', 0.77);
   // ---- PASS 4: GENERALIZED FOLIAR ORGANS (SIMPLE, VOLUMETRIC, TUBULAR, PELTATE, BI/PINNATE, PALMATE, SPINES) ----
   let leafCount = 0;
+  // (checks only, hooks.instTags: each instance's origin, kept beside its set as `ids`
+  // and never output: the axis's seed, the node or site, the slot: tools/instplay.js)
+  const instTags = !!(hooks && hooks.instTags);
+  let instTag = '', instSeq = 0;
+  const tagInst = (t) => { instTag = t; instSeq = 0; };
+  const pushTag = (set) => { if (instTags) (set.ids || (set.ids = [])).push(instTag + '#' + instSeq++); };
   // Leaves take the parameters of the order that bears them: L is that order's
   // resolved config, set by useLeafCfg before each axis's leaves are emitted.
   let L, springCol, summerCol, autumnCol, varCol, baseLeafCol, abaxCol, peakPow, vFoldRad, vernCoil;
@@ -2945,6 +2951,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       bx, by, th, L.normalBias, 1, ord, ao, windW[0], windW[1], windW[2]);
     set.timeline.push(...instLife);
     pushCar(set);
+    pushTag(set);
     set.n++;
   }
 
@@ -3147,6 +3154,7 @@ function growPlant(cfg, hooks, clusterCtx) {
           if (!(A < nd.t + span * (0.35 + 0.65 * (hash32(br.seed, m, 0x6a756e) / 4294967296)))) continue;
         }
         needleRNG.s = hash32(br.seed, m, 0x6e6564) || 1;
+        tagInst('N' + br.seed + ':' + m);
         const a = N[j - 1], b = N[j], t = clamp((sAt - cum[j - 1]) / Math.max(1e-9, cum[j] - cum[j - 1]), 0, 1);
         const pos = V3.lerp(a.pos, b.pos, t), d = V3.norm(V3.lerp(a.dir, b.dir, t));
         if (c.dieback > 0.02 && br.order >= effMaxOrd - 1 && sAt / br.L > (1 - c.dieback * 0.85)) continue;
@@ -3166,6 +3174,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         d[0] * seg, d[1] * seg, d[2] * seg, 0, 0, 0, L.normalBias * 0.5, 1 + needleRNG.signed() * 0.08, ord, ao, w[0], w[1], w[2]);
       set.timeline.push(...instLife);
       pushCar(set);
+      pushTag(set);
       set.n++;
       leafCount += set.perInst;
     };
@@ -3350,6 +3359,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         for (let k = k0; k < k1; k++) {
           const h = hash32(br.seed, i * 4096 + k, 0x6a7576) / 4294967296;
           if (!(A < nd.t + span * (0.35 + 0.65 * h))) continue;   // fallen
+          tagInst('J' + br.seed + ':' + i + ':' + k);
           const f = clamp(((k + 0.5) * sp - s0) / Math.max(1e-9, sL), 0, 1), p = V3.lerp(pv.pos, nd.pos, f), dir = V3.norm(seg);
           const a = (i * 7 + k) * gold, rad = V3.rotAxis(nd.normal, dir, a);
           const baseP = V3.addS(p, rad, mix(pv.radius, nd.radius, f) * 0.92);
@@ -3404,6 +3414,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       for (let i = startI; i < br.nodes.length; i++) {
         const nd = br.nodes[i], ls = leafState(br, nd, A);
         if (!nd.isNode || ls === 0) continue;
+        tagInst('L' + br.seed + ':' + i);
         // each node draws from its own streams: it keeps its leaves as the plant ages
         leafRNG.s = hash32(br.seed, i, 0x6c6561) || 1;
         spurRNG.s = hash32(br.seed, i, 0x737072) || 1;
@@ -3568,6 +3579,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     st.inst.push(pos[0], pos[1], pos[2], ...X, ...Y, ...Z, ...bend, 1, sock.order, sock.ao, ...sw);
     st.timeline.push(...t);
     pushCar(st);
+    pushTag(st);
     // a hanging fruit's weight (at full size: the template's mass by its scale cubed);
     // one resting on the ground loads nothing
     if (kind === 'fruit' && name !== 'fruitRest' && st.collider && carNow) {
@@ -4340,6 +4352,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         }
         const m = nOn.get(br) || 0; nOn.set(br, m + 1);
         st.key = hash32(br.seed, bi, m, 0x666b) / 4294967296;
+        st.bi = bi;
         sites[w++] = st;
       }
       sites.length = w;
@@ -4458,6 +4471,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         // every part full size, on its site's times (its own stage; each cycle); the
         // stalks growing from the site
         for (const cyc of cycles) {
+          tagInst('F' + (site.br ? site.br.seed + ':' + site.bi : 'c') + ':' + site.dir.map(v => Math.round(v * 20)).join(',') + ':' + cyc);
           siteShift = PY.spread(dph) + cyc;
           const st = shifted(TL.stalk);
           if (st[3] <= 0 || st[0] >= 1) continue;   // (the whole cycle outside the year)

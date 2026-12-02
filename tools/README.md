@@ -44,6 +44,7 @@ skeleton).
 | `instcheck.js [preset,...]` | src/ | every quantised instance (API 9) decoded against the core's floats; worst errors and sizes per preset, exit 1 past tolerance |
 | `tubecheck.js [preset,...]` | src/ | the tubes (API 10) play growth back: the plant at maturity read at younger ages (`AGES`) against the plant made at each (axes standing, points formed, radius), twig clusters off (`TUBE_OVER`); then the packed TubeSet decoded against the core's floats; exit 1 on a mismatch |
 | `tubemesh.js [preset,...]` | src/ | the tubes made a mesh by `../docs/tubes-to-mesh.js` against the generator's wood mesh: nearest-vertex distances both ways (mm) and triangles (what tubes don't model yet shows as wood far from any tube) |
+| `instplay.js [preset,...]` | src/ | growth playback of the instances: the plant made at 1 against it made at 0.25, 0.5, 0.75, paired by origin (debug tags), per kind: only-young, moved, resized, template or timeline changed; and the meshes beside them (`../docs/playback-notes.md`) |
 | `posture.js page.html preset` | html | per leaf: petiole elevation, mid-blade heading, blade face tilt |
 | `windchk.js page.html preset` | html | sway and phase near the ground and at the top, per mesh |
 | `skel.js gen_br.js preset order` | gen_br.js | per axis of an order: base and tip height, length, reach, direction |
