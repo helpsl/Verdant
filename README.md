@@ -43,16 +43,26 @@ const plant = await client.generate({ params: presets.oak });
 for (const set of plant.instanceSets) {
   const t = client.template(set.template);   // a leaf blade, needle shoot, twig cluster, flower or fruit, sent once
   // draw each of t.parts (one material each; a cluster has wood and leaves) at its level,
-  // set.count times from set.instances (22 floats each); a flower or fruit set also has
-  // set.timeline (4 floats each): size and ripeness at any season, without a rebuild
+  // set.count times from set.instances (24 bytes each: api/verdant.d.ts); set.timeline:
+  // size and ripeness at any season; set.life: the years each shows (growth playback)
 }
+// plant.tubes: the wood as curves (docs/tubes.md), every axis ever grown
 client.forget(idsNoLongerDrawn);   // a later plant that uses one gets it again
 ```
 
 Instanced shapes are templates with a content id: the worker sends each one once, in
 the result of the first plant that uses it, and every plant (any seed) that makes the
-same shape refers to the same id. API version 3 (2026-11-30); version 2 replaced the
-prototype's flat parameter keys with these structs.
+same shape refers to the same id. API version 11 (2026-12-02); api/verdant.d.ts lists
+what each version changed.
+
+**Growth playback.** One plant output holds its whole growth up to its age: the wood as
+tubes (every axis ever grown, each point with when it formed and its radius over time),
+and every leaf, needle shoot, flower and fruit it ever carried with the years it shows
+(`InstanceSet.life`; flowers at a shoot's tip ride it: `anchorTube`). A viewer draws the
+plant at any time from 0 to its age without rebuilding it. The page does so: on a
+branching plant whose foliage is all instances (flat simple or compound leaves, needles)
+the Time and Age sliders, and Play, move only what is drawn; the others rebuild at each
+age. `docs/playback-notes.md` has the details and what is approximate.
 
 This is the reference prototype for a C++ library; the page here is a snapshot of it.
 
