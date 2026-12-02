@@ -315,7 +315,7 @@ function timeFromState() {
 // cluster, flower and fruit only in its own years (InstanceSet.life), leaves at the
 // size they had. For branching plants whose foliage is all instances; mesh foliage
 // (peltate, tubular, thick leaves; rosettes) has no years yet: those rebuild.
-let growYears = 0, lastGrow = -1, lastGrowAt = 0;   // (the growth time drawn, and when it last moved: bucketLods)
+let growYears = 0;   // (the growth time drawn)
 let curPlayback = false, curTop = 0, curYears = 1;   // the plant shown: played back; its age and years to maturity
 // (a plant whose built foliage turned out mostly mesh, leaves near the ground on a
 // sprawling vine, sheaths, tendrils, rebuilds at each age: its mesh has no years)
@@ -461,11 +461,13 @@ function deleteTubes(t) {
 
 // An InstanceSet's streams as instanced attributes (VS_INST): the 24-byte records
 // (7-11), and the optional bend (12), crop move (13) and times (14)
-function bindInstanceStreams(st) {
+// (from instance `first` on: WebGL 2 has no base instance, so a range that doesn't start
+// at 0 is drawn with its streams bound from there)
+function bindInstanceStreams(st, first = 0) {
   const attr = (buf, loc, size, type, norm, stride, off) => {
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, size, type, norm, stride, off);
+    gl.vertexAttribPointer(loc, size, type, norm, stride, off + first * stride);
     gl.vertexAttribDivisor(loc, 1);
   };
   attr(st.rec, 7, 3, gl.UNSIGNED_SHORT, true, 24, 0);
@@ -531,42 +533,61 @@ function uploadLods(set) {
   // each stream: the set's array, its share per instance, and the sorted copy
   const streams = [['rec', withAppearByte(set), 24], ['bend', set.bend, 4], ['load', set.loadOffset, 3], ['time', set.timeline, 4], ['life', lifeStream(set), 2]]
     .filter(([, a]) => a).map(([k, a, per]) => ({ k, src: a, per, out: new a.constructor(a.length) }));
-  // growth playback: each instance's years, to leave out those far from the growth time
-  // drawn (the vertex shader hides the rest exactly)
-  let la = null, lg = null;
+  // growth playback: each instance's years (la appear, lg gone), and every stream put in
+  // the order they appear, so each level's share, filled in this order, is sorted by
+  // appear year too: the instances there at a growth time are then one range of it
+  // (drawRanges), and moving the time sorts nothing
+  let la = null, lg = null, P2 = P, Sc2 = Sc;
   if (set.life && set.lifeMax) {
-    la = new Float32Array(n); lg = new Float32Array(n);
-    for (let j = 0; j < n; j++) { la[j] = set.life[j * 2] / 65534 * set.lifeMax; const g = set.life[j * 2 + 1]; lg[j] = g === 65535 ? Infinity : g / 65534 * set.lifeMax; }
+    const a0 = new Float32Array(n), g0 = new Float32Array(n);
+    for (let j = 0; j < n; j++) { a0[j] = set.life[j * 2] / 65534 * set.lifeMax; const g = set.life[j * 2 + 1]; g0[j] = g === 65535 ? Infinity : g / 65534 * set.lifeMax; }
+    const ord = new Uint32Array(n);
+    for (let j = 0; j < n; j++) ord[j] = j;
+    ord.sort((x, y) => a0[x] - a0[y] || x - y);
+    la = new Float32Array(n); lg = new Float32Array(n); P2 = new Float32Array(n * 3); Sc2 = new Float32Array(n);
+    for (let k = 0; k < n; k++) { const j = ord[k]; la[k] = a0[j]; lg[k] = g0[j]; Sc2[k] = Sc[j]; P2[k * 3] = P[j * 3]; P2[k * 3 + 1] = P[j * 3 + 1]; P2[k * 3 + 2] = P[j * 3 + 2]; }
+    for (const st of streams) {
+      const o = new st.src.constructor(st.src.length);
+      for (let k = 0; k < n; k++) o.set(st.src.subarray(ord[k] * st.per, ord[k] * st.per + st.per), k * st.per);
+      st.src = o;
+    }
   }
-  return { lod: true, set, lods, P, Sc, streams, u: setUniforms(set), lv: new Uint8Array(n), eyeAt: null, la, lg, win: null };
+  // (and each instance's lifespan class: LIFE_CLASS)
+  let lc = null;
+  if (la) { lc = new Uint8Array(n); for (let j = 0; j < n; j++) lc[j] = lifeClass(lg[j] - la[j]); }
+  return { lod: true, set, lods, P: P2, Sc: Sc2, streams, u: setUniforms(set), lv: new Uint8Array(n), eyeAt: null, la, lg, lc, job: null };
 }
 // Each instance drawn at its coarsest level that still reads at this distance
 // (pxPerRad: pixels per radian of view): a needle shoot while its widened needles
 // are about a pixel across, a leaf while its rows are BLADE_LOD_PX apart. Sorted
-// again only when the eye has moved some way, and only while this frame's budget of
-// instances lasts (a large crown catches up over a few frames); returns the cost.
-// Growth playback: while the growth time g moves, the instances alive at some time in a
-// window round it are sorted in (a few years, a few % of the life); once g has settled
-// (settled), exactly those shown at g, so the GPU draws no more than the plant at g has.
-// A sort is a job (sortStart, sortStep): run at once when it must be (the eye moved
-// some way, g left the window or settled), or, while g moves, a frame's share at a time
-// for the next window ahead of g (JOB_PER_FRAME instances a frame over all sets), put in
-// when done: playing doesn't stall each time g crosses a window's edge (oak: a full sort
-// is about 40 to 100 ms).
-const JOB_PER_FRAME = 200000;
-let jobLeft = 0;   // (this frame's share left: reset each frame)
-function sortStart(nm, eye, pxPerRad, lo, hi, exact) {
-  nm.job = { eye: [...eye], pxPerRad, lo, hi, exact, j: 0, phase: 0, cnt: new Array(nm.lods.length).fill(0), lv: new Uint8Array(nm.set.count), fill: null, at: null };
+// again when the eye has moved some way. A sort is a job (sortStart, sortStep): the
+// first one runs at once; later ones (the eye moved) a few ms a frame, the levels as
+// they were drawn meanwhile (oak: a whole sort is 40 to 100 ms; it stalled a frame).
+// Growth playback: each level's share in appear order, with its appear years and the
+// latest gone year so far along it; the instances there at the growth time g lie in one
+// range of it, [first whose running gone year is past g, first appearing after g),
+// found by binary search each frame (drawRanges; per lifespan class, LIFE_CLASS); the vertex shader hides the few in it
+// that are gone. Moving the time sorts nothing.
+// Within a level, instances in classes by how long they last (a season's leaves, a
+// few years' needles, longer, never gone: LIFE_CLASS upper bounds, years), each class a
+// range in appear order: a long-lived instance early in the order would otherwise keep
+// every later short-lived one in the range drawn; a class wastes at most its own span
+const LIFE_CLASS = [0.6, 1.1, 1.6, 2.5, 4, 8, 16, 32, Infinity], NLC = LIFE_CLASS.length + 1;
+const lifeClass = (d) => { let c = 0; while (c < LIFE_CLASS.length && !(d < LIFE_CLASS[c])) c++; return c; };
+const SORT_MS = 4;   // a frame's time for sort jobs, over all sets
+let jobUntil = 0;    // (this frame's deadline for them)
+function sortStart(nm, eye, pxPerRad) {
+  const NC = nm.lc ? NLC : 1;
+  nm.job = { eye: [...eye], pxPerRad, NC, j: 0, phase: 0, cnt: new Array(nm.lods.length * NC).fill(0), lv: new Uint16Array(nm.set.count), fill: null, at: null };
 }
 // runs up to `budget` instances of the job; returns how many it ran
 function sortStep(nm, budget) {
   const J = nm.job, P = nm.P, Sc = nm.Sc, n = nm.set.count, K = nm.lods.length, rows = nm.set.lodKind === 'rows' ? nm.set.lodRows : null;
-  const eye = J.eye, pxPerRad = J.pxPerRad, lv = J.lv, cnt = J.cnt, la = nm.la, lg = nm.lg;
+  const eye = J.eye, pxPerRad = J.pxPerRad, lv = J.lv, cnt = J.cnt, NC = J.NC, lc = nm.lc;
   let done = 0;
   if (J.phase === 0) {
     for (; J.j < n && done < budget; J.j++, done++) {
       const j = J.j;
-      if (la && !(la[j] <= J.hi && lg[j] > J.lo)) { lv[j] = 255; continue; }
       const dist = Math.max(0.05, Math.hypot(P[j * 3] - eye[0], P[j * 3 + 1] - eye[1], P[j * 3 + 2] - eye[2]));
       let L = 0;
       // a cluster's foliage: one leaf (or needle) is lodSize of the instance's scale
@@ -579,55 +600,70 @@ function sortStep(nm, budget) {
         const px = (nm.set.needleWidth * unit / dist) * pxPerRad;
         while (L < K - 1 && px * NEEDLE_LOD_STEPS[L] < 1 && nm.lods[L + 1]) L++;
       }
-      lv[j] = L; cnt[L]++;
+      const key = lc ? L * NC + lc[j] : L;
+      lv[j] = key; cnt[key]++;
     }
     if (J.j < n) return done;
     J.at = [0];
-    for (let L = 1; L < K; L++) J.at.push(J.at[L - 1] + cnt[L - 1]);
+    for (let q = 1; q < K * NC; q++) J.at.push(J.at[q - 1] + cnt[q - 1]);
     J.fill = J.at.slice(); J.phase = 1; J.j = 0;
+    if (nm.la) { J.app = new Float32Array(n); J.gone = new Float32Array(n); }
   }
   for (; J.j < n && done < budget; J.j++, done++) {
-    const j = J.j;
-    if (lv[j] === 255) continue;
-    const to = J.fill[lv[j]]++;
+    const j = J.j, to = J.fill[lv[j]]++;
     for (const s of nm.streams) s.out.set(s.src.subarray(j * s.per, j * s.per + s.per), to * s.per);
+    if (J.app) { J.app[to] = nm.la[j]; J.gone[to] = nm.lg[j]; }
   }
   if (J.j < n) return done;
   nm.lods.forEach((m, L) => {
     if (!m) return;
+    const a0 = J.at[L * NC], nL = J.at[L * NC + NC - 1] + cnt[L * NC + NC - 1] - a0;   // (the level's classes: one run)
     for (const s of nm.streams) {
       gl.bindBuffer(gl.ARRAY_BUFFER, m.ib[s.k]);
-      gl.bufferData(gl.ARRAY_BUFFER, s.out.subarray(J.at[L] * s.per, (J.at[L] + cnt[L]) * s.per), gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, s.out.subarray(a0 * s.per, (a0 + nL) * s.per), gl.DYNAMIC_DRAW);
     }
-    m.instances = cnt[L];
+    m.instances = nL;
+    if (J.app) {
+      // each class: where it starts in the level, its appear years, and the latest gone
+      // year up to each place (both never fall)
+      m.parts = [];
+      for (let c = 0; c < NC; c++) {
+        const q = L * NC + c, from = J.at[q], k = cnt[q];
+        if (!k) continue;
+        const app = J.app.slice(from, from + k), gmax = J.gone.slice(from, from + k);
+        for (let i = 1; i < k; i++) if (gmax[i] < gmax[i - 1]) gmax[i] = gmax[i - 1];
+        m.parts.push({ off: from - a0, app, gmax });
+      }
+    } else m.parts = null;
+    m.first = -1;   // (its streams to bind again: drawRanges)
   });
   nm.lv = lv; nm.eyeAt = J.eye;
-  if (la) { nm.win = [J.lo, J.hi]; nm.exact = J.exact; }
   nm.job = null;
   return done;
 }
-function bucketLods(nm, eye, pxPerRad, moved, budget, g, settled) {
-  const w = Math.max(1, 0.03 * curYears), la = !!nm.la;
-  const outWin = la && (!nm.win || g < nm.win[0] || g > nm.win[1] || (settled && !nm.exact));
-  const eyeMoved = !nm.eyeAt || (budget > 0 && V3.len(V3.sub(eye, nm.eyeAt)) >= moved);
-  if (outWin || eyeMoved) {
-    // at once: the window round g (exact once g has settled), or the current one if
-    // only the eye moved
-    const [lo, hi] = settled || !la ? [g, g] : outWin ? [g - w, g + w] : nm.win;
-    sortStart(nm, eye, pxPerRad, lo, hi, settled);
-    return sortStep(nm, Infinity);
+// A level's instances to draw at growth time g: a [first, end) range of its share per
+// lifespan class (one range of all without years)
+function drawRanges(m, g) {
+  if (!m.parts) return [[0, m.instances]];
+  const out = [];
+  for (const { off, app: a, gmax: gm } of m.parts) {
+    let lo = 0, hi = a.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (a[mid] <= g) lo = mid + 1; else hi = mid; }
+    const end = lo;
+    lo = 0; hi = end;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (gm[mid] > g) hi = mid; else lo = mid + 1; }
+    if (end > lo) out.push([off + lo, off + end]);
   }
-  if (!la || settled) return 0;
-  // g moving inside the window: past its middle third, the next window ahead of it
-  if (!nm.job) {
-    const mid = (nm.win[0] + nm.win[1]) / 2, half = (nm.win[1] - nm.win[0]) / 2;
-    if (Math.abs(g - mid) > half / 3) {
-      const d = g > mid ? 1 : -1;
-      sortStart(nm, nm.eyeAt, pxPerRad, d > 0 ? g - 0.5 * w : g - 1.5 * w, d > 0 ? g + 1.5 * w : g + 0.5 * w, false);
-    }
-  }
-  if (nm.job && jobLeft > 0) { const k = sortStep(nm, jobLeft); jobLeft -= k; return k; }
-  return 0;
+  return out;
+}
+// the eye: sorted again once it has moved `moved` (the first sort at once; later ones as
+// a job, a share each frame); returns the instances sorted this frame
+function bucketLods(nm, eye, pxPerRad, moved) {
+  if (!nm.eyeAt) { sortStart(nm, eye, pxPerRad); return sortStep(nm, Infinity); }
+  if (!nm.job && V3.len(V3.sub(eye, nm.eyeAt)) >= moved) sortStart(nm, eye, pxPerRad);
+  let k = 0;
+  while (nm.job && performance.now() < jobUntil) k += sortStep(nm, 16384);
+  return k;
 }
 // A template drawn at one level with all its instances (InstanceSet's streams)
 function uploadInstanced(set) {
@@ -669,28 +705,57 @@ function uploadInstanced(set) {
   m.instances = set.count;
   return m;
 }
-// A tube's growing tip at time t (TubeSet's rule 3), from its records
-function tubeTip(ts, ti, t) {
+// A tube's growing tip at time t (TubeSet's rule 3), from its records (each tube's
+// points' formed times and places decoded once, kept on the TubeSet)
+function tubePath(ts, ti) {
+  const C = ts._paths || (ts._paths = new Map());
+  let c = C.get(ti);
+  if (c) return c;
   const tv = new DataView(ts.tubes.buffer, ts.tubes.byteOffset), pv = new DataView(ts.points.buffer, ts.points.byteOffset);
   const first = tv.getUint32(ti * 16, true), cnt = tv.getUint16(ti * 16 + 4, true);
-  const f = (i) => pv.getUint16(i * 28 + 8, true) / 65535 * ts.timeMax;
-  const p = (i) => [0, 1, 2].map(k => ts.positionMin[k] + pv.getUint16(i * 28 + k * 2, true) / 65535 * ts.positionRange[k]);
-  let lo = first, hi = first + cnt - 1;
-  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (f(mid) <= t) lo = mid; else hi = mid - 1; }
-  if (lo + 1 >= first + cnt || f(lo) > t) return p(lo);
-  const f0 = f(lo), f1 = f(lo + 1), g = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0, 1) : 1, a = p(lo), b = p(lo + 1);
-  return [0, 1, 2].map(k => a[k] + (b[k] - a[k]) * g);
+  c = { f: new Float64Array(cnt), p: new Float64Array(cnt * 3) };
+  for (let i = 0; i < cnt; i++) {
+    c.f[i] = pv.getUint16((first + i) * 28 + 8, true) / 65535 * ts.timeMax;
+    for (let k = 0; k < 3; k++) c.p[i * 3 + k] = ts.positionMin[k] + pv.getUint16((first + i) * 28 + k * 2, true) / 65535 * ts.positionRange[k];
+  }
+  C.set(ti, c);
+  return c;
+}
+function tubeTip(ts, ti, t, out = [0, 0, 0]) {
+  const { f, p } = tubePath(ts, ti), n = f.length;
+  let lo = 0, hi = n - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (f[mid] <= t) lo = mid; else hi = mid - 1; }
+  if (lo + 1 >= n || f[lo] > t) { out[0] = p[lo * 3]; out[1] = p[lo * 3 + 1]; out[2] = p[lo * 3 + 2]; return out; }
+  const g = f[lo + 1] > f[lo] ? clamp((t - f[lo]) / (f[lo + 1] - f[lo]), 0, 1) : 1;
+  for (let k = 0; k < 3; k++) out[k] = p[lo * 3 + k] + (p[lo * 3 + 3 + k] - p[lo * 3 + k]) * g;
+  return out;
 }
 // The anchored instances of a set moved to growth time g: by tip(g) - tip(age)
+// (each tube's shift once; the tip at the age kept)
 function moveAnchored(m, g) {
   const A = m.anch;
   if (!A || A.at === g) return;
   A.at = g;
-  const top = A.ts.age, cache = new Map();
-  const shift = (ti) => { let d = cache.get(ti); if (!d) { const a = tubeTip(A.ts, ti, g), b = tubeTip(A.ts, ti, top); d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; cache.set(ti, d); } return d; };
-  for (let k = 0; k < A.base.length; k++) {
-    const ti = A.tube[k], d = ti === 0xffffffff ? [0, 0, 0] : shift(ti);
-    for (let a = 0; a < 3; a++) A.dv.setUint16(k * 24 + a * 2, Math.round(clamp((A.base[k][a] + d[a] - A.lo[a]) / A.rng[a], 0, 1) * 65535), true);
+  const top = A.ts.age;
+  if (!A.topTip) A.topTip = new Map();
+  const shifts = new Map(), a = [0, 0, 0], ZERO = [0, 0, 0];
+  const shift = (ti) => {
+    let d = shifts.get(ti);
+    if (d) return d;
+    let b = A.topTip.get(ti);
+    if (!b) { b = tubeTip(A.ts, ti, top, [0, 0, 0]); A.topTip.set(ti, b); }
+    tubeTip(A.ts, ti, g, a);
+    d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    shifts.set(ti, d);
+    return d;
+  };
+  const dv = A.dv, lo = A.lo, rng = A.rng, base = A.base, tube = A.tube;
+  for (let k = 0; k < base.length; k++) {
+    const ti = tube[k], d = ti === 0xffffffff ? ZERO : shift(ti), bk = base[k];
+    for (let q = 0; q < 3; q++) {
+      const v = (bk[q] + d[q] - lo[q]) / rng[q];
+      dv.setUint16(k * 24 + q * 2, Math.round((v < 0 ? 0 : v > 1 ? 1 : v) * 65535), true);
+    }
   }
   gl.bindBuffer(gl.ARRAY_BUFFER, m.ib.rec);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, A.rec);
@@ -1656,14 +1721,12 @@ function initApp() {
           const U = {};
           for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange', 'uTStream', 'uLifeMode', 'uLifeMax', 'uLeafScale', 'uGrowIn']) U[k] = gl.getUniformLocation(prog, k);
           const g = growNow();
-          if (g !== lastGrow) { lastGrow = g; lastGrowAt = now; }
-          const settled = now - lastGrowAt > 250, leafK = leafMul(g) / leafMul(curTop), growIn = Math.max(0.5, 0.1 * curYears);
+          const leafK = leafMul(g) / leafMul(curTop), growIn = Math.max(0.5, 0.1 * curYears);
           gl.uniform1f(gl.getUniformLocation(prog, 'uGrow'), g);
-          let budget = 40000;
-          jobLeft = JOB_PER_FRAME;
+          jobUntil = performance.now() + SORT_MS;
           for (const im of instMeshes) {
             if (!im) continue;
-            if (im.lod) budget -= bucketLods(im, eye, pxPerRad, 0.12 * cam.dist, budget, g, settled);
+            if (im.lod) bucketLods(im, eye, pxPerRad, 0.12 * cam.dist);
             setMat(im.mat);
             const u = im.u;
             if (!u) continue;
@@ -1676,15 +1739,20 @@ function initApp() {
             gl.uniform1f(U.uLeafScale, u.foliage && curPlayback ? leafK : 1); gl.uniform1f(U.uGrowIn, u.cluster && curPlayback ? growIn : 0);
             for (const m of im.lod ? im.lods : [im]) {
               if (!m || !m.instances) continue;
-              let nI = m.instances;
+              let nI = m.instances, first = 0;
               if (m.anch) moveAnchored(m, curPlayback ? g : m.anch.ts.age);
               if (m.appear) { let lo = 0, hi = nI; while (lo < hi) { const mid = (lo + hi) >> 1; if (m.appear[mid] <= g) lo = mid + 1; else hi = mid; } nI = lo; if (!nI) continue; }
+              const ranges = m.parts ? drawRanges(m, g) : [[first, nI]];
+              if (!ranges.length) continue;
               gl.uniform1f(uKindLoc, m.kind || 0);
               gl.uniform1f(uKeysLoc, m.keys);
               gl.uniform1f(uVTimeLoc, m.vtime);
               gl.bindVertexArray(m.vao);
-              gl.drawElementsInstanced(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0, nI);
-              drawnTris += (m.count / 3) * nI;
+              for (const [r0, r1] of ranges) {
+                if (m.parts && m.first !== r0) { bindInstanceStreams(m.ib, r0); m.first = r0; }
+                gl.drawElementsInstanced(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0, r1 - r0);
+                drawnTris += (m.count / 3) * (r1 - r0);
+              }
             }
           }
         }

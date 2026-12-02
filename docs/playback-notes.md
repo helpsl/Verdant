@@ -45,10 +45,15 @@ the decisions behind them are in the Verdant repo (`docs/PLAN.md` §5.4.6).
   the vertex shader (`uLifeMode` 1: life in the bend's slot, sets that don't bend; 2:
   the appear year in the record's spare byte 23, flowers and fruit that bend); leaves
   scale by the leaf size for the age (`uLeafScale`), twig clusters grow in over a tenth
-  of the life (`uGrowIn`). The LOD sort keeps only instances alive within a few years of
-  the growth time (`bucketLods`, re-sorted when Time leaves that window), so the GPU
-  sees about what is shown: a window of a few years while Time moves, exactly the
-  shown once it has settled (250 ms). Tube segments and single-level instance sets
+  of the life (`uGrowIn`). Each LOD level's share of a set is kept in appear order, in classes by
+  lifespan (`LIFE_CLASS`): the instances alive at the growth time are one range per class
+  (binary searches on the appear years and the running latest gone year: `drawRanges`),
+  drawn from an offset (streams bound from the range's first instance; WebGL 2 has no
+  base instance). Moving Time sorts nothing; the LOD sort runs only when the eye moves,
+  a few ms a frame (`SORT_MS`). Play, frame JS time (headless): oak median 0.5 ms, worst
+  9 ms (was 60 ms at the window re-sorts); apple median 1.5, worst 7 ms (tip-anchored
+  flowers and fruit: tube tip paths decoded once, `tubePath`). Leaf triangles drawn
+  against those alive: oak 45.5 y 245k / 243k, 70.5 y 1.87M / 1.65M. Tube segments and single-level instance sets
   (twig clusters' wood, flowers, fruit) are kept in the order they form or appear, and
   only the prefix formed by the growth time is drawn. Oak, triangles drawn, played back
   against rebuilt at the age: 20.5 y 5,948 / 5,942; 45.5 y 392k / 375k; 70.5 y
