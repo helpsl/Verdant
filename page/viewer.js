@@ -315,7 +315,7 @@ function timeFromState() {
 // cluster, flower and fruit only in its own years (InstanceSet.life), leaves at the
 // size they had. For branching plants whose foliage is all instances; mesh foliage
 // (compound, tubular, thick leaves, spines; rosettes) has no years yet: those rebuild.
-let growYears = 0;
+let growYears = 0, lastGrow = -1, lastGrowAt = 0;   // (the growth time drawn, and when it last moved: bucketLods)
 let curPlayback = false, curTop = 0, curYears = 1;   // the plant shown: played back; its age and years to maturity
 function foliageInstanced(s) {
   const n = Math.max(1, Math.round(s.orders));
@@ -430,19 +430,30 @@ function uploadTubes(ts) {
     }
     return new Uint16Array(idx);
   };
-  for (const [S, c] of bySides) for (const [list, tip] of [[c.seg, 0], [c.tip, 1]]) {
+  // each list in the order its pieces form (a segment by its first point, a tip by its
+  // tube's first), so the pieces formed by a growth time are a prefix: drawn alone
+  // (growth playback: the rest would only be hidden by the vertex shader)
+  const formedAt = (i) => src.getUint16(i * 28 + 8, true) / 65535 * ts.timeMax;
+  const tubeFirst = (t) => tv.getUint32(t * 16, true);
+  for (const [S, c] of bySides) for (let [list, tip] of [[c.seg, 0], [c.tip, 1]]) {
     if (!list.length) continue;
+    const n2 = list.length / 2, ord = new Array(n2), f = new Float64Array(n2);
+    for (let q = 0; q < n2; q++) { ord[q] = q; f[q] = formedAt(tip ? tubeFirst(list[q * 2]) : list[q * 2]); }
+    ord.sort((a, b) => f[a] - f[b]);
+    const sorted = new Uint32Array(list.length), formed = new Float32Array(n2);
+    ord.forEach((q, k) => { sorted[k * 2] = list[q * 2]; sorted[k * 2 + 1] = list[q * 2 + 1]; formed[k] = f[q]; });
+    list = sorted;
     const vao = gl.createVertexArray(); gl.bindVertexArray(vao); vaos.push(vao);
     const ib = gl.createBuffer(); bufs.push(ib);
     gl.bindBuffer(gl.ARRAY_BUFFER, ib);
-    gl.bufferData(gl.ARRAY_BUFFER, new Uint32Array(list), gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, list, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribIPointer(0, 2, gl.UNSIGNED_INT, 8, 0);
     gl.vertexAttribDivisor(0, 1);
     const idx = grid(S, tip ? 4 : 2), eb = gl.createBuffer(); bufs.push(eb);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
-    draws.push({ vao, sides: S, tip, count: idx.length, instances: list.length / 2 });
+    draws.push({ vao, sides: S, tip, count: idx.length, instances: list.length / 2, formed });
   }
   gl.bindVertexArray(null);
   return { texs, bufs, vaos, draws, set: ts, hasLoad: !!ts.loadOffset };
@@ -538,14 +549,16 @@ function uploadLods(set) {
 // are about a pixel across, a leaf while its rows are BLADE_LOD_PX apart. Sorted
 // again only when the eye has moved some way, and only while this frame's budget of
 // instances lasts (a large crown catches up over a few frames); returns the cost.
-// Growth playback: only the instances alive at some time in a window round the growth
-// time g are sorted in (a few years, a few % of the life); g leaving it sorts again at once.
-function bucketLods(nm, eye, pxPerRad, moved, budget, g) {
-  const outWin = nm.la && (!nm.win || g < nm.win[0] || g > nm.win[1]);
+// Growth playback: while the growth time g moves, the instances alive at some time in a
+// window round it are sorted in (a few years, a few % of the life), and g leaving it sorts
+// again at once; once g has settled (settled), exactly those shown at g, so the GPU draws
+// no more than the plant at g has.
+function bucketLods(nm, eye, pxPerRad, moved, budget, g, settled) {
+  const outWin = nm.la && (!nm.win || g < nm.win[0] || g > nm.win[1] || (settled && !nm.exact));
   if (nm.eyeAt && !outWin && (budget <= 0 || V3.len(V3.sub(eye, nm.eyeAt)) < moved)) return 0;
   nm.eyeAt = [...eye];
-  const w = Math.max(1, 0.03 * curYears), lo = g - w, hi = g + w;
-  if (nm.la) nm.win = [lo, hi];
+  const w = settled ? 0 : Math.max(1, 0.03 * curYears), lo = g - w, hi = g + w;
+  if (nm.la) { nm.win = [lo, hi]; nm.exact = settled; }
   const live = (j) => !nm.la || (nm.la[j] <= hi && nm.lg[j] > lo);
   const P = nm.P, Sc = nm.Sc, lv = nm.lv, n = nm.set.count, K = nm.lods.length, rows = nm.set.lodKind === 'rows' ? nm.set.lodRows : null;
   const cnt = new Array(K).fill(0);
@@ -589,7 +602,18 @@ function uploadInstanced(set) {
   if (set.lods.length > 1 && set.count > 0) return uploadLods(set);
   const m = uploadMesh(set.lods[0]);
   if (!m || set.count === 0) return m;
-  instanceBuffers(m, { rec: withAppearByte(set), bend: set.bend, load: set.loadOffset, time: set.timeline, life: lifeStream(set) }, gl.STATIC_DRAW);
+  // growth playback: in the order they appear, so those there by the growth time are a
+  // prefix, drawn alone (the vertex shader hides the gone among them)
+  let data = { rec: withAppearByte(set), bend: set.bend, load: set.loadOffset, time: set.timeline, life: set.life };
+  if (lifeMode(set)) {
+    const n = set.count, ord = Array.from({ length: n }, (_, j) => j), a = (j) => set.life[j * 2];
+    ord.sort((x, y) => a(x) - a(y));
+    const perm = (arr, per) => { if (!arr) return arr; const o = new arr.constructor(arr.length); ord.forEach((j, k) => o.set(arr.subarray(j * per, j * per + per), k * per)); return o; };
+    data = { rec: perm(data.rec, 24), bend: perm(data.bend, 4), load: perm(data.load, 3), time: perm(data.time, 4), life: perm(data.life, 2) };
+    m.appear = Float32Array.from(ord, (j) => a(j) / 65534 * set.lifeMax);
+  }
+  if (lifeMode(set) !== 1) data.life = null;
+  instanceBuffers(m, data, gl.STATIC_DRAW);
   // flowers, fruit and leaves: their times (a fruit's ripe colour is its second key, 6)
   if (set.timelineKind) m.kind = set.timelineKind === 'fruit' ? 2 : 1;
   m.u = setUniforms(set);
@@ -1483,11 +1507,16 @@ function initApp() {
           gl.uniform1f(u('uTimeMax'), ts.timeMax); gl.uniform1f(u('uAge'), ts.age); gl.uniform1f(u('uRadiusMax'), ts.radiusMax);
           gl.uniform1f(u('uSwayMax'), ts.swayMax); gl.uniform1f(u('uLoadMax'), ts.loadOffsetMax || 0);
           gl.uniform1f(u('uGrow'), growNow());
+          const gT = growNow();
           for (const d of tubeGL.draws) {
+            // (the pieces formed by the growth time: a prefix of the list, binary search)
+            let lo = 0, hi = d.instances;
+            while (lo < hi) { const mid = (lo + hi) >> 1; if (d.formed[mid] <= gT) lo = mid + 1; else hi = mid; }
+            if (!lo) continue;
             gl.uniform1i(u('uSides'), d.sides); gl.uniform1i(u('uTip'), d.tip);
             gl.bindVertexArray(d.vao);
-            gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_SHORT, 0, d.instances);
-            drawnTris += d.count / 3 * d.instances;
+            gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_SHORT, 0, lo);
+            drawnTris += d.count / 3 * lo;
           }
           gl.activeTexture(gl.TEXTURE0);
         } else if (prog === progMain) {
@@ -1510,12 +1539,14 @@ function initApp() {
           const uKindLoc = gl.getUniformLocation(prog, 'uKind');
           const U = {};
           for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange', 'uTStream', 'uLifeMode', 'uLifeMax', 'uLeafScale', 'uGrowIn']) U[k] = gl.getUniformLocation(prog, k);
-          const g = growNow(), leafK = leafMul(g) / leafMul(curTop), growIn = Math.max(0.5, 0.1 * curYears);
+          const g = growNow();
+          if (g !== lastGrow) { lastGrow = g; lastGrowAt = now; }
+          const settled = now - lastGrowAt > 250, leafK = leafMul(g) / leafMul(curTop), growIn = Math.max(0.5, 0.1 * curYears);
           gl.uniform1f(gl.getUniformLocation(prog, 'uGrow'), g);
           let budget = 40000;
           for (const im of instMeshes) {
             if (!im) continue;
-            if (im.lod) budget -= bucketLods(im, eye, pxPerRad, 0.12 * cam.dist, budget, g);
+            if (im.lod) budget -= bucketLods(im, eye, pxPerRad, 0.12 * cam.dist, budget, g, settled);
             setMat(im.mat);
             const u = im.u;
             if (!u) continue;
@@ -1528,12 +1559,14 @@ function initApp() {
             gl.uniform1f(U.uLeafScale, u.foliage && curPlayback ? leafK : 1); gl.uniform1f(U.uGrowIn, u.cluster && curPlayback ? growIn : 0);
             for (const m of im.lod ? im.lods : [im]) {
               if (!m || !m.instances) continue;
+              let nI = m.instances;
+              if (m.appear) { let lo = 0, hi = nI; while (lo < hi) { const mid = (lo + hi) >> 1; if (m.appear[mid] <= g) lo = mid + 1; else hi = mid; } nI = lo; if (!nI) continue; }
               gl.uniform1f(uKindLoc, m.kind || 0);
               gl.uniform1f(uKeysLoc, m.keys);
               gl.uniform1f(uVTimeLoc, m.vtime);
               gl.bindVertexArray(m.vao);
-              gl.drawElementsInstanced(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0, m.instances);
-              drawnTris += (m.count / 3) * m.instances;
+              gl.drawElementsInstanced(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0, nI);
+              drawnTris += (m.count / 3) * nI;
             }
           }
         }

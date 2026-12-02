@@ -44,7 +44,12 @@ the decisions behind them are in the Verdant repo (`docs/PLAN.md` §5.4.6).
   scale by the leaf size for the age (`uLeafScale`), twig clusters grow in over a tenth
   of the life (`uGrowIn`). The LOD sort keeps only instances alive within a few years of
   the growth time (`bucketLods`, re-sorted when Time leaves that window), so the GPU
-  sees about what is shown. Meshed leaves and stalks (the full-age plant's) show only at
+  sees about what is shown: a window of a few years while Time moves, exactly the
+  shown once it has settled (250 ms). Tube segments and single-level instance sets
+  (twig clusters' wood, flowers, fruit) are kept in the order they form or appear, and
+  only the prefix formed by the growth time is drawn. Oak, triangles drawn, played back
+  against rebuilt at the age: 20.5 y 5,948 / 5,942; 45.5 y 392k / 375k; 70.5 y
+  3.23M / 2.94M (twig clusters); 100 y equal. Meshed leaves and stalks (the full-age plant's) show only at
   the age and after 0.7 of maturity. Engine Inspection's checkbox "Time Plays One Plant
   Back" turns it off (rebuild at each age, exact). Others rebuild as before.
 - Flowers and fruit carry the year their site first flowers (node formed and the onset
