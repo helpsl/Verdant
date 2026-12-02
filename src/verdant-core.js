@@ -3009,7 +3009,7 @@ function growPlant(cfg, hooks, clusterCtx) {
   const leafTmplOf = new Map();
   // (a compound leaf, pinnate or palmate, is one rigid template too: its rachis bends by
   // its own arch, not toward gravity, and its leaflets' sag becomes the instance's one bend)
-  const canInstanceLeaf = (c) => (c.leafComplexity === 'simple' ? c.petioleInsertion <= 0.32 : c.leafComplexity === 'pinnate' || c.leafComplexity === 'palmate')
+  const canInstanceLeaf = (c) => (c.leafComplexity === 'simple' ? c.petioleInsertion <= 0.32 : c.leafComplexity === 'pinnate' || c.leafComplexity === 'palmate' || c.leafComplexity === 'spine_cluster')
     && (c.laminaClosure || 0) <= 0.12 && !((c.laminaThickness || 0) > 0.002);
   // (coil: the young leaf's curl, vernCoil; growth playback: a leaf gone by the age has
   // the curl it formed with, its appear year's, in steps of 0.1: its own templates)
@@ -3034,7 +3034,9 @@ function growPlant(cfg, hooks, clusterCtx) {
           laminaApexShape: clamp((c.laminaApexShape || 0) + oj * 0.5 * h(3), 0, 1) });
         if (coil !== null) vernCoil = coil;
       }
-      leafRNG = { next: () => 1, range: () => phase, signed: () => 0 };
+      // (an areole's spines: each variant its own draws, from the variant alone, so the
+      // spines vary as the meshed areoles' did; a blade: its ruffle phase)
+      leafRNG = c.leafComplexity === 'spine_cluster' ? new PRNG(hash32(0x5917e, v)) : { next: () => 1, range: () => phase, signed: () => 0 };
       // level 0 is the template; the coarser levels (viewer only) are as wide as keeps
       // the blade's area, so a far crown keeps its cover
       const lods = [];
@@ -5519,13 +5521,14 @@ function concatMesh(a, b) {
 // names aren't all properties of the global object (const isn't)
 // The generator's output version: bump it by hand whenever the same parameters give a
 // different plant (it enters every plant key, as kBuildVersion does the C++ engine's)
-const BUILD_VERSION = 8;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
+const BUILD_VERSION = 9;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
 // 3: flowering time, leaf-out, last year's parts on last year's growth, resting stalks
 // 4: past crops' set in fruiting wood (the bend under fruit weight)
 // 5: instance sets quantised (API 9: the same parameters, different output bytes)
 // 6: the wood as tubes too (API 10)
 // 7: every leaf ever grown, with its years (API 11); juvenile leaves draw from their own streams
 // 8: compound leaves (pinnate, palmate) on axes as instances; the baobab retuned
+// 9: spine clusters (areoles) as instances; each flowering site its own draws
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
 globalThis.VerdantCore = { generatePlant, applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };

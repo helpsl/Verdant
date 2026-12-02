@@ -314,14 +314,15 @@ function timeFromState() {
 // the wood shows what had grown by then (its tubes), each leaf, needle shoot, twig
 // cluster, flower and fruit only in its own years (InstanceSet.life), leaves at the
 // size they had. For branching plants whose foliage is all instances; mesh foliage
-// (peltate, tubular, thick leaves, spines; rosettes) has no years yet: those rebuild.
+// (peltate, tubular, thick leaves; rosettes) has no years yet: those rebuild.
 let growYears = 0, lastGrow = -1, lastGrowAt = 0;   // (the growth time drawn, and when it last moved: bucketLods)
 let curPlayback = false, curTop = 0, curYears = 1;   // the plant shown: played back; its age and years to maturity
 // (a plant whose built foliage turned out mostly mesh, leaves near the ground on a
 // sprawling vine, sheaths, tendrils, rebuilds at each age: its mesh has no years)
 const meshHeavy = new Set();
 const playbackKey = () => JSON.stringify({ ...state, season: 0, ontogenyAge: 0 });
-const playbackOn = () => state.playbackGrowth === true && state.meristemLayout === 'branching_axes' && foliageInstanced(state) && !meshHeavy.has(playbackKey());
+let curTubesOk = true;   // the plant shown: its wood drawn as tubes (woodAsTubes when it was asked for)
+const playbackOn = () => state.playbackGrowth === true && state.meristemLayout === 'branching_axes' && foliageInstanced(state) && woodAsTubes(state) && !meshHeavy.has(playbackKey());
 // the growth time drawn (years): the plant's age unless it is played back
 const growNow = () => (curPlayback ? clamp(growYears, 0, curTop) : curTop);
 const leafMul = (t) => 0.38 + 0.62 * clamp(t / Math.max(0.05, curYears), 0.08, 1);
@@ -817,17 +818,17 @@ function regenerate() {
   // growth playback: the plant at full age, played back to the Time (no rebuild as it moves)
   // (and no twig clusters: each twig plays back on its own, leaf by leaf; drawn, clusters
   // saved nothing here: the oak 5.4M triangles without, 5.6M with)
-  const pb = playbackOn();
+  const pb = playbackOn(), tubesOk = woodAsTubes(state);
   if (pb) { params.age01 = 1; params.habit = { ...(params.habit || {}), clusterMaxSizeRatio: 0 }; }
   const client = verdantClient();
   const msEl = document.getElementById('st-ms');
   if (!client) {
-    try { applyPlant(localPlant(params), pb); } catch (err) { showError('Generation Error: ' + err.message); }
+    try { applyPlant(localPlant(params), pb, tubesOk); } catch (err) { showError('Generation Error: ' + err.message); }
     return;
   }
   msEl.textContent = 'building';
   client.generate({ params, onProgress: (pass, f) => { msEl.textContent = pass + ' ' + Math.round(f * 100) + '%'; } })
-    .then((p) => applyPlant(p, pb), (err) => { if (err.name !== 'VerdantCancelled' && !workerBroken) showError('Generation Error: ' + err.message); });
+    .then((p) => applyPlant(p, pb, tubesOk), (err) => { if (err.name !== 'VerdantCancelled' && !workerBroken) showError('Generation Error: ' + err.message); });
 }
 // the page's own build (no worker): packed as the worker packs it, its templates
 // kept here as the client keeps them
@@ -849,8 +850,9 @@ function forgetUnused(plant) {
   if (verdant) verdant.forget([...verdant.templates.keys()].filter(id => !used.has(id)));
   else for (const id of [...localTemplates.keys()]) if (!used.has(id)) { localTemplates.delete(id); localSent.delete(id); }
 }
-function applyPlant(plant, playback = false) {
+function applyPlant(plant, playback = false, tubesOk = true) {
   try {
+    curTubesOk = tubesOk;
     curPlayback = playback && !!(plant.tubes && plant.tubes.tubeCount);
     if (curPlayback) {
       // mesh foliage against instanced (triangles): more of it, and the plant rebuilds instead
@@ -1233,6 +1235,14 @@ const both = (a, b) => (s) => a(s) && b(s);
 const flowers = (s) => s.inflorescenceType !== 'none';
 const blades = lcIs('simple', 'pinnate', 'palmate');
 // (here, among the rules, which use it: tools/applies_check.js runs this part alone)
+// Wood tubes can draw (docs/tubes.md): round cross-sections, without nodal rings or
+// constrictions; ribbed or flat stems (cactus, prickly pear) are drawn as the wood mesh,
+// and so rebuild at each age
+function woodAsTubes(s) {
+  if (s.nodalRingBulge > 0.01 || s.internodeConstriction > 0.01) return false;
+  for (let k = 0; k <= Math.max(1, Math.round(s.orders)); k++) if (VerdantCore.orderSettings(s, k).crossSectionMode !== 'circular') return false;
+  return true;
+}
 function foliageInstanced(s) {
   const n = Math.max(1, Math.round(s.orders));
   for (let k = 0; k <= n; k++) {
@@ -1240,7 +1250,7 @@ function foliageInstanced(s) {
     if (c.bearsLeaves === false || c.leafComplexity === 'needle') continue;
     // (as the core's canInstanceLeaf: simple flat leaves, and compound ones, pinnate or palmate)
     const lc = c.leafComplexity;
-    if (!(lc === 'simple' ? c.petioleInsertion <= 0.32 : lc === 'pinnate' || lc === 'palmate') || (c.laminaClosure || 0) > 0.12 || (c.laminaThickness || 0) > 0.002) return false;
+    if (!(lc === 'simple' ? c.petioleInsertion <= 0.32 : lc === 'pinnate' || lc === 'palmate' || lc === 'spine_cluster') || (c.laminaClosure || 0) > 0.12 || (c.laminaThickness || 0) > 0.002) return false;
   }
   return true;
 }
@@ -1298,7 +1308,7 @@ rule('gravTrop gravTropOnset sag leafDroopDeg', grav, 'No gravity (0 g): phototr
 rule('gravSenseHalfG', grav, 'No gravity (0 g)');
 rule('gravimorphFloorG', pos('gravimorphism'), 'Gravimorphism is off');
 rule('clusterSizeRatio clusterTemplates clusterAgeStep', (s) => !(s.playbackGrowth === true && s.meristemLayout === 'branching_axes' && foliageInstanced(s)), 'Off while Time plays one plant back (the checkbox under Ontogeny Age): every twig plays back on its own');
-rule('playbackGrowth', (s) => s.meristemLayout === 'branching_axes' && foliageInstanced(s), 'Only for branching plants whose foliage is all instances (flat simple or compound leaves, needles): the others rebuild at each age');
+rule('playbackGrowth', (s) => s.meristemLayout === 'branching_axes' && foliageInstanced(s) && woodAsTubes(s), 'Only for branching plants whose foliage is all instances (flat simple or compound leaves, needles, spines): the others rebuild at each age');
 rule('peduncleGrav fruitGrav', both(flowers, grav), 'No gravity (0 g), or no flowers');
 const uiApplies = [];
 function refreshApplies() { uiApplies.forEach(fn => fn()); }
@@ -1581,7 +1591,8 @@ function initApp() {
 
       // Draw generated plant meshes (wood, leaves, reproductive organs)
       for (const prog of [progMain, progInst, progTube]) {
-        if (prog === progTube && !(woodTubes && tubeGL)) continue;
+        const tubesNow = woodTubes && tubeGL && curTubesOk;
+        if (prog === progTube && !tubesNow) continue;
         gl.useProgram(prog);
         gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uVP'), false, vp);
         gl.uniform1f(gl.getUniformLocation(prog, 'uTime'), now * 0.001);
@@ -1626,7 +1637,7 @@ function initApp() {
           gl.activeTexture(gl.TEXTURE0);
         } else if (prog === progMain) {
           for (const m of meshes) {
-            if (!m || (m.mat === 'wood' && woodTubes && tubeGL)) continue;
+            if (!m || (m.mat === 'wood' && tubesNow)) continue;
             // (played back: the meshed leaves and stalks are the full-age plant's, drawn only
             // at its age, and the stalks once every site has flowered)
             if (curPlayback && m.mat === 'leaves' && growNow() < curTop - 1e-3) continue;
