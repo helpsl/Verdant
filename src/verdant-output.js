@@ -138,14 +138,15 @@
   /**
    * One InstanceSet from the core's instances of one template and normal up-bias.
    * @param {TemplateId} template
-   * @param {{ inst: number[], j: number, tl: number[] | null, lo: number[] | null }[]} rows
+   * @param {{ inst: number[], j: number, tl: number[] | null, lo: number[] | null, life: number[] | null }[]} rows
    * @param {boolean} timed  the template has a timeline
    * @param {boolean} bends  flowers and fruit: their droop is kept (leaves are placed rigid)
    * @param {number} normalUp
+   * @param {number} age  the plant's age (years): the life stream's range
    * @param {Set<ArrayBuffer>} transfer
    * @returns {InstanceSet}
    */
-  function quantiseSet(template, rows, timed, bends, normalUp, transfer) {
+  function quantiseSet(template, rows, timed, bends, normalUp, age, transfer) {
     const n = rows.length;
     const lo3 = [Infinity, Infinity, Infinity], hi3 = [-Infinity, -Infinity, -Infinity];
     let cLo = Infinity, cHi = -Infinity, swayMax = 0, pLo = Infinity, pHi = -Infinity, bendMax = 0, loadMax = 0;
@@ -222,6 +223,20 @@
         set.timeline = t8; transfer.add(t8.buffer);
       }
     }
+    // the years each shows (growth playback): appear rounded down, gone up, 65535 never
+    // gone; only where some instance isn't there all the plant's life
+    const lifeOf = (/** @type {number} */ i) => { const r = rows[i]; return r.life ? [r.life[r.j * 2], r.life[r.j * 2 + 1]] : [0, Infinity]; };
+    let anyLife = false;
+    for (let i = 0; i < n && !anyLife; i++) { const l = lifeOf(i); if (l[0] > 0 || isFinite(l[1])) anyLife = true; }
+    if (anyLife && age > 0) {
+      const l16 = new Uint16Array(n * 2);
+      for (let i = 0; i < n; i++) {
+        const l = lifeOf(i);
+        l16[i * 2] = Math.min(65534, unorm(l[0], 0, age, 65534, -1));
+        l16[i * 2 + 1] = isFinite(l[1]) ? Math.min(65534, unorm(l[1], 0, age, 65534, 1)) : 65535;
+      }
+      set.life = l16; set.lifeMax = age; transfer.add(l16.buffer);
+    }
     // a droop (flowers and fruit only)
     if (bendMax > 0) {
       const bb = new Uint8Array(n * 4), bv = new DataView(bb.buffer);
@@ -242,6 +257,13 @@
     return set;
   }
 
+  /** Instance i's years [appear, gone) (InstanceSet.life; gone Infinity: there at the age)
+   * @param {InstanceSet} set @param {number} i @returns {[number, number]} */
+  function lifeYears(set, i) {
+    if (!set.life || !set.lifeMax) return [0, Infinity];
+    const a = set.life[i * 2], g = set.life[i * 2 + 1];
+    return [a / 65534 * set.lifeMax, g === 65535 ? Infinity : g / 65534 * set.lifeMax];
+  }
   /** A half's value @param {number} h */
   const fromHalf = (h) => {
     const e = (h >>> 10) & 0x1f, m = h & 0x3ff, sg = h & 0x8000 ? -1 : 1;
@@ -267,7 +289,7 @@
       pos, scale: s, X, Y, Z, ao: u8(16), color: set.colorRange[0] + u8(17) * (set.colorRange[1] - set.colorRange[0]),
       sway: u8(18) * set.swayMax, flutter: u8(19), phase: set.phaseRange[0] + dv.getUint16(b + 20, true) / 65535 * (set.phaseRange[1] - set.phaseRange[0]),
       order: dv.getUint8(b + 22) / 20, normalUp: set.normalUp,
-      /** @type {number[] | null} */ timeline: null, bend: [0, 0, 0], loadOffset: [0, 0, 0]
+      /** @type {number[] | null} */ timeline: null, bend: [0, 0, 0], loadOffset: [0, 0, 0], life: lifeYears(set, i)
     };
     if (set.timelineMin && set.timelineRange) {
       const tm = set.timelineMin, tr = set.timelineRange, t8 = set.timeline;
@@ -449,17 +471,23 @@
     const woodMesh = res.wood, leavesMesh = res.leaves, reproMesh = res.repro;
     /** @type {Template[]} */
     const templates = [];
-    /** @type {Map<TemplateId, { timed: boolean, bends: boolean, chunks: { inst: number[], n: number, tl: number[] | null, lo: number[] | null }[] }>} */
+    /** @typedef {{ inst: number[], n: number, tl: number[] | null, lo: number[] | null, life: number[] | null }} Chunk */
+    /** @type {Map<TemplateId, { timed: boolean, bends: boolean, chunks: Chunk[] }>} */
     const sets = new Map();
-    /** @param {TemplateId} id @param {boolean} timed @param {boolean} bends @param {{ inst: number[], n: number, timeline?: number[], lo?: number[] | null }} st */
+    /** @typedef {{ inst: number[], n: number, timeline?: number[], lo?: number[] | null, life?: number[] }} CoreRows */
+    /** @param {TemplateId} id @param {boolean} timed @param {boolean} bends @param {CoreRows} st */
     const addTo = (id, timed, bends, st) => {
       let set = sets.get(id);
       if (!set) { set = { timed, bends, chunks: [] }; sets.set(id, set); }
-      set.chunks.push({ inst: st.inst, n: st.n, tl: st.timeline && st.timeline.length ? st.timeline : null, lo: st.lo || null });
+      set.chunks.push({ inst: st.inst, n: st.n, tl: st.timeline && st.timeline.length ? st.timeline : null, lo: st.lo || null, life: st.life && st.life.length ? st.life : null });
       st.inst = []; if (st.timeline) st.timeline = [];
     };
+    // (the leaves gone by the age, growth playback: after every set's own, so those
+    // there at the age keep their order)
+    /** @type {[TemplateId, boolean, CoreRows][]} */
+    const goneRows = [];
     {
-      for (const st of res.leafSets) {
+      for (const st of [...res.leafSets, ...(res.leafSetsGone || [])]) {
         // a level shared by two levels is one stream
         /** @type {Map<CoreMesh, MeshStream>} */
         const seen = new Map();
@@ -481,8 +509,10 @@
           for (const p of full.parts) for (const s of p.lods) if (s) addBuffers(s, transfer);
           templates.push(full);
         }
-        addTo(id, !!st.timeline, false, st);
+        if (st.n) addTo(id, !!st.timeline, false, st);
+        if (st.gone && st.gone.n) goneRows.push([id, !!st.timeline, st.gone]);
       }
+      for (const [id, timed, g] of goneRows) addTo(id, timed, false, g);
       // twig clusters: wood and foliage parts, the foliage at its levels
       for (const st of res.clusterSets || []) {
         const tp = st.tmpl;
@@ -525,15 +555,15 @@
     /** @type {InstanceSet[]} */
     const instanceSets = [];
     for (const [template, s] of sets) {
-      /** @type {Map<number, { inst: number[], j: number, tl: number[] | null, lo: number[] | null }[]>} */
+      /** @type {Map<number, { inst: number[], j: number, tl: number[] | null, lo: number[] | null, life: number[] | null }[]>} */
       const byUp = new Map();
       for (const c of s.chunks) for (let j = 0; j < c.n; j++) {
         const up = c.inst[j * STRIDE + 15];
         let rows = byUp.get(up);
         if (!rows) { rows = []; byUp.set(up, rows); }
-        rows.push({ inst: c.inst, j, tl: c.tl, lo: c.lo });
+        rows.push({ inst: c.inst, j, tl: c.tl, lo: c.lo, life: c.life });
       }
-      for (const [up, rows] of byUp) instanceSets.push(quantiseSet(template, rows, s.timed, s.bends, up, transfer));
+      for (const [up, rows] of byUp) instanceSets.push(quantiseSet(template, rows, s.timed, s.bends, up, res.tubes ? res.tubes.age : 0, transfer));
     }
     /** @param {CoreMesh} m */
     const mesh = (m) => { const s = stream(m); addBuffers(s, transfer); return s; };
@@ -554,5 +584,5 @@
     return { plant, templates, transfer: [...transfer] };
   }
 
-  /** @type {any} */ (globalThis).VerdantOutput = { packPlant, templateId, plantKey, decodeInstance, decodeTube, decodeTubePoint, tubeRadius };
+  /** @type {any} */ (globalThis).VerdantOutput = { packPlant, templateId, plantKey, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
 })();

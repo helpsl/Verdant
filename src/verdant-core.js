@@ -1236,6 +1236,48 @@ function growPlant(cfg, hooks, clusterCtx) {
   const rootPlan = [];   // aerial roots: { br, i, nd, u } (PASS 1A, grown in PASS 1B)
   let freshShootR = Infinity;   // (m) PASS 1A
   let leafAreaMax = null;       // (axis, t) -> the most leaf area it had carried by t (m^2), PASS 1A
+  // Foliage playback (PASS 4, docs/playback-notes.md): every leaf ever grown is output
+  // with the years it shows, solved through the date blend as the tubes are. Kept before
+  // the cut (PASS 1A): each node's history date (nd.th), which child gives a node its
+  // crown time (setCrownT, by position: br.kidsAt, br.crownIdx), each axis's death as
+  // played back (br.deathX), and an early shoot's bare time, which earlyBare finds from
+  // the whole plant's foliage: on a grid of ages (br.bfGrid), interpolated.
+  const shownAtX = (T, s) => { const den = Y - T + s; return Math.max(0, den > 1e-9 ? s * Y / den : T); };
+  const PB_GRID = 24;
+  function playbackPrep(earlyBare) {
+    for (const br of branches) {
+      for (const nd of br.nodes) nd.th = nd.t0 !== undefined ? nd.t0 : nd.t;
+      const n = br.nodes.length, has = new Array(n).fill(false), ci = new Int32Array(n).fill(-1);
+      br.kidsAt = new Map();
+      for (const ch of br.children) {
+        has[ch.nodeIdx] = true;
+        if (!br.kidsAt.has(ch.nodeIdx)) br.kidsAt.set(ch.nodeIdx, []);
+        br.kidsAt.get(ch.nodeIdx).push(ch.branch);
+      }
+      for (let i = n - 1, f = -1; i >= 0; i--) { if (has[i]) f = i; ci[i] = f; }
+      for (let i = 0, b = -1; i < n; i++) { if (has[i]) b = i; if (ci[i] < 0) ci[i] = b; }
+      br.crownIdx = ci;
+      const D = br.death0 !== undefined ? br.death0 : br.death;
+      br.deathX = isFinite(D) ? shownAtX(D, br.tsMap ? br.tsMap(D) : D) : Infinity;
+      if (br.parentBr && br.parentBr.deathX !== undefined) br.deathX = Math.min(br.deathX, br.parentBr.deathX);   // (parents come first)
+    }
+    const early = branches.filter(br => br.early);
+    if (!early.length || !earlyBare) return;
+    // the dates at age x (PASS 1A's blend), earlyBare on them, then everything put back
+    const keepT = branches.map(br => br.nodes.map(nd => nd.t)), keepB = branches.map(br => [br.birth, br.renewFrom, br.bareFrom]);
+    for (const br of early) br.bfGrid = { A, v: new Float64Array(PB_GRID + 1) };
+    for (let g = 0; g <= PB_GRID; g++) {
+      const x = A * g / PB_GRID, keep = 1 - x / Y, blend = (T, m) => isFinite(T) ? T - (T - m) * keep : T;
+      for (const br of branches) {
+        for (const nd of br.nodes) nd.t = nd.ts !== undefined ? blend(nd.th, nd.ts) : nd.th;
+        br.birth = br.nodes[0].t;
+        if (br.early && br.tsMap && br.renewFrom0 !== undefined) br.renewFrom = blend(br.renewFrom0, br.tsMap(br.renewFrom0));
+      }
+      earlyBare();
+      for (const br of early) br.bfGrid.v[g] = br.bareFrom;
+    }
+    branches.forEach((br, k) => { br.nodes.forEach((nd, i) => { nd.t = keepT[k][i]; }); [br.birth, br.renewFrom, br.bareFrom] = keepB[k]; });
+  }
   let tubeAxes = null;          // every axis ever grown, with all its nodes (nodesAll): the tubes, PASS 1A
   const matureList = [];   // the axes at maturity, with their full nodes (nodesM, childrenM)
   pass('shading history', 0.18);
@@ -1320,7 +1362,7 @@ function growPlant(cfg, hooks, clusterCtx) {
           N[i].d = br.parentBr.nodes[br.parentIdx].d + s;
         }
         br.birth = N[0].t;
-        br.renewFrom = N[N.length - 1].t - foliageYrs;
+        br.renewFrom = br.renewFrom0 = N[N.length - 1].t - foliageYrs;   // (renewFrom0: the history's, for playback)
         shownDates(br);   // (parents come first)
       }
       // The crown rises as the plant grows: an early shoot keeps flushing at its tips until
@@ -1598,6 +1640,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     // plant plays its growth back: the cut below shortens the shown axes' own node lists
     for (const br of branches) br.nodesAll = br.nodes.slice();
     tubeAxes = branches.slice();
+    if (!(clusterCtx && clusterCtx.record)) playbackPrep(earlyBare);
 
     // The plant at age A: axes born and not yet dead, each cut back to what had grown,
     // its tip between the last node formed and the next
@@ -2150,6 +2193,88 @@ function growPlant(cfg, hooks, clusterCtx) {
     return [out, out + LEAF_OUT_SPAN, g, g];
   };
   let instLife = ALWAYS;
+  // ---- Foliage playback (docs/playback-notes.md) ----
+  // Every leaf, needle shoot and juvenile leaf the plant ever carried is an instance, with
+  // the years it shows, [appear, gone) (set.life; gone Infinity: still there at the age);
+  // the ones gone by the age are output too (pbNow false) but never counted or meshed.
+  // The years are solved through the date blend (PASS 1A): a node's date at age x is
+  // linear in x, so each condition the age's own leafState sets is a half-line of ages.
+  const PB_ON = !(clusterCtx && clusterCtx.record);   // (a cluster pool's reference tree: as at the age)
+  let instSpan = null, pbNow = true;
+  // the ages [lo, hi) where c0 + c1 x < 0
+  const below = (c0, c1) => Math.abs(c1) < 1e-12 ? (c0 < 0 ? [-Infinity, Infinity] : [Infinity, -Infinity]) : c1 > 0 ? [-Infinity, -c0 / c1] : [-c0 / c1, Infinity];
+  const cutI = (a, b) => [Math.max(a[0], b[0]), Math.min(a[1], b[1])];
+  const NONE = [Infinity, -Infinity];
+  // (two spans as one: their hull where they meet, else the earlier)
+  const joinI = (a, b) => !(a[0] < a[1]) ? b : !(b[0] < b[1]) ? a : (a[0] <= b[1] && b[0] <= a[1]) ? [Math.min(a[0], b[0]), Math.max(a[1], b[1])] : (a[0] < b[0] ? a : b);
+  // a node's date at age x: c0 + c1 x
+  const dateL = (nd) => nd.ts === undefined || nd.th === undefined || !isFinite(nd.th) ? [nd.th !== undefined ? nd.th : nd.t, 0] : [nd.ts, (nd.th - nd.ts) / Y];
+  const formedI = (nd) => { const t = dateL(nd); return below(t[0], t[1] - 1); };   // t(x) < x
+  const axisI = (br) => cutI(formedI((br.nodesAll || br.nodes)[0]), [-Infinity, br.deathX !== undefined ? br.deathX : Infinity]);
+  // x < bareFrom(x): fixed, or an early shoot's on its grid (the first age it is past)
+  const bareCut = (br, I) => {
+    if (!(I[0] < I[1])) return I;
+    const g = br.bfGrid;
+    if (!g) return cutI(I, [-Infinity, br.bareFrom]);
+    const n = g.v.length - 1, h = g.A / n, at = (x) => { const u = clamp(x / h, 0, n), m = Math.min(n - 1, Math.floor(u)); return mix(g.v[m], g.v[m + 1], u - m); };
+    const x0 = Math.max(0, I[0]);
+    if (at(x0) <= x0) return NONE;
+    for (let m = Math.floor(x0 / h); m < n; m++) {
+      const xa = Math.max(x0, m * h), xb = (m + 1) * h, ga = at(xa) - xa, gb = g.v[m + 1] - xb;
+      if (gb <= 0) return [I[0], Math.min(I[1], xa + ga / Math.max(1e-12, ga - gb) * (xb - xa))];
+    }
+    return I;
+  };
+  // a node's leaves (leafState 2), or with spurs (1 or 2)
+  const leafI = (br, nd, spur) => {
+    const t = dateL(nd);
+    let I = cutI(formedI(nd), axisI(br));
+    let J = below(-(foliageYrs + t[0]), 1 - t[1]);   // x - t(x) < foliageYrs
+    if (br.early && br.renewFrom0 !== undefined) {   // t(x) >= renewFrom(x)
+      const R = br.renewFrom0, m = br.tsMap ? br.tsMap(R) : R;
+      J = joinI(J, below(m - t[0], (R - m) / Y - t[1]));
+    }
+    if (spur) J = nd.spurOff === undefined ? [-Infinity, Infinity] : joinI(J, [-Infinity, nd.spurOff]);
+    return bareCut(br, cutI(I, J));
+  };
+  // juvenile foliage at node i (q: the site's share of its span, emitJuvenile)
+  const juvI = (br, i, nd, q) => {
+    const ci = br.crownIdx ? br.crownIdx[i] : -1, kids = ci >= 0 ? br.kidsAt.get(ci) : null;
+    if (!kids || !kids.length) return NONE;
+    const t = dateL(nd);
+    let I = cutI(formedI(nd), axisI(br));
+    I = cutI(I, below(-(t[0] + q * juvYrs), 1 - t[1]));   // x < t + q juvYrs
+    for (const k of kids) {   // x < t + q (crownT - t), crownT the child's birth
+      const b = dateL((k.nodesAll || k.nodes)[0]);
+      I = cutI(I, below(-((1 - q) * t[0] + q * b[0]), 1 - (1 - q) * t[1] - q * b[1]));
+    }
+    return bareCut(br, I);
+  };
+  const dateAt = (nd, x) => { const t = dateL(nd); return t[0] + t[1] * x; };
+  // A site at fraction fs of the segment pv..nd is on the plant from when the growing tip
+  // passes it (PASS 1A's cut: the tip at (x - t(pv)) / (t(nd) - t(pv)) along it) until
+  // nd forms; there it carries what the tip carries (its date is x: young foliage)
+  const tipI = (br, pv, nd, fs) => {
+    const a = dateL(pv), b = dateL(nd), on = formedI(nd)[0];
+    // x - a(x) = fs (b(x) - a(x))
+    const k = 1 - a[1] - fs * (b[1] - a[1]), x = k > 1e-12 ? (a[0] + fs * (b[0] - a[0])) / k : Infinity;
+    return cutI([Math.max(x, formedI(pv)[0]), on], axisI(br));
+  };
+  // (and before its crown time: juvenile foliage, x < every child's birth)
+  const beforeKids = (br, i, I) => {
+    const ci = br.crownIdx ? br.crownIdx[i] : -1, kids = ci >= 0 ? br.kidsAt.get(ci) : null;
+    if (!kids || !kids.length) return NONE;
+    for (const k of kids) { const b = dateL((k.nodesAll || k.nodes)[0]); I = cutI(I, below(-b[0], 1 - b[1])); }
+    return I;
+  };
+  // its years as output: one shown at the age stays (gone: Infinity); null: never shown
+  const pbLife = (I, now) => {
+    if (now) return [clamp(I[0], 0, A), Infinity];
+    const l = [Math.max(0, I[0]), Math.min(I[1], A)];
+    return l[1] > l[0] ? l : null;
+  };
+  // where a gone leaf sat: the wood at the middle of its life
+  const pbR = (br, nd, l) => woodR(br, nd, (l[0] + Math.min(l[1], A)) / 2);
   function useLeafCfg(c) {
     if (L === c) return;
     L = c;
@@ -2950,6 +3075,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       x[0] * len, x[1] * len, x[2] * len, y[0] * len, y[1] * len, y[2] * len, d[0] * len, d[1] * len, d[2] * len,
       bx, by, th, L.normalBias, 1, ord, ao, windW[0], windW[1], windW[2]);
     set.timeline.push(...instLife);
+    (set.life || (set.life = [])).push(...(instSpan || [0, Infinity]));
     pushCar(set);
     pushTag(set);
     set.n++;
@@ -3068,11 +3194,12 @@ function growPlant(cfg, hooks, clusterCtx) {
     }
   } else {
     // Branching axes foliage attachment
-    const inParent = (br, q) => {
+    // (l: a leaf gone by the age, by the parent's wood then: pbR)
+    const inParent = (br, q, l = null) => {
       if (!br.parentBr) return false;
-      const pn = br.parentBr.nodes[br.parentIdx], rel = V3.sub(q, pn.pos);
-      const radial = V3.sub(rel, V3.scale(pn.dir, V3.dot(rel, pn.dir)));
-      return V3.len(radial) < pn.radius * (isRibbed ? 1 + cfg.ribDepth : 1.02) && Math.abs(V3.dot(rel, pn.dir)) < pn.radius * 3;
+      const pn = (br.parentIdx < br.parentBr.nodes.length ? br.parentBr.nodes : br.parentBr.nodesAll)[br.parentIdx], rel = V3.sub(q, pn.pos);
+      const radial = V3.sub(rel, V3.scale(pn.dir, V3.dot(rel, pn.dir))), pr = l ? pbR(br.parentBr, pn, l) : pn.radius;
+      return V3.len(radial) < pr * (isRibbed ? 1 + cfg.ribDepth : 1.02) && Math.abs(V3.dot(rel, pn.dir)) < pr * 3;
     };
     // Needles: a needle is a thin four-sided spike, leafSize long and laminaAspect as
     // wide, leaving the shoot at needleAngleDeg; needlesPerM of them stand in a
@@ -3134,9 +3261,9 @@ function growPlant(cfg, hooks, clusterCtx) {
       key.set(rb, id);
       return id;
     };
-    const emitNeedles = (br, c) => {
+    const emitNeedles = (br, c, N = br.nodes, shed = false) => {
       const seg = Math.max(0.005, c.needleSegmentLength);
-      const N = br.nodes, cum = [0];
+      const cum = [0];
       for (let i = 1; i < N.length; i++) cum.push(cum[i - 1] + V3.len(V3.sub(N[i].pos, N[i - 1].pos)));
       // at fixed arc lengths from the base, so a needle stays put as the axis grows on
       const total = cum[cum.length - 1], s0 = br.L * c.foliageStart, step = seg;
@@ -3145,21 +3272,31 @@ function growPlant(cfg, hooks, clusterCtx) {
       for (let m = 0; m < n; m++) {
         const sAt = s0 + m * step;
         while (j < N.length - 1 && cum[j] < sAt) j++;
-        if (leafState(br, N[j], A) < 2) {
+        const nd = N[j], q = 0.35 + 0.65 * (hash32(br.seed, m, 0x6a756e) / 4294967296), coarse = br.internode >= twigSp * 1.5;
+        let now = !shed && leafState(br, nd, A) >= 2;
+        if (!shed && !now) {
           // juvenile needles (as emitJuvenile's leaves): a young coarse axis carries them
           // where its shoots have yet to form, thinning before they do
-          const nd = N[j], ct = nd.crownT;
-          if (!(br.internode >= twigSp * 1.5) || A >= br.bareFrom || !(nd.t <= A) || !(ct > A) || ct === Infinity) continue;
-          const span = Math.min(ct - nd.t, juvYrs);
-          if (!(A < nd.t + span * (0.35 + 0.65 * (hash32(br.seed, m, 0x6a756e) / 4294967296)))) continue;
+          const ct = nd.crownT;
+          now = coarse && A < br.bareFrom && nd.t <= A && ct > A && ct !== Infinity && A < nd.t + Math.min(ct - nd.t, juvYrs) * q;
         }
+        let life = null;
+        if (PB_ON) {
+          const tip = tipI(br, N[j - 1], nd, clamp((sAt - cum[j - 1]) / Math.max(1e-9, cum[j] - cum[j - 1]), 0, 1));
+          const young = bareCut(br, coarse ? joinI(tip, beforeKids(br, j, tip)) : tip);
+          life = pbLife(joinI(joinI(young, leafI(br, nd, false)), coarse ? juvI(br, j, nd, q) : NONE), now);
+          if (!life) continue;
+        } else if (!now) continue;
         needleRNG.s = hash32(br.seed, m, 0x6e6564) || 1;
         tagInst('N' + br.seed + ':' + m);
         const a = N[j - 1], b = N[j], t = clamp((sAt - cum[j - 1]) / Math.max(1e-9, cum[j] - cum[j - 1]), 0, 1);
         const pos = V3.lerp(a.pos, b.pos, t), d = V3.norm(V3.lerp(a.dir, b.dir, t));
         if (c.dieback > 0.02 && br.order >= effMaxOrd - 1 && sAt / br.L > (1 - c.dieback * 0.85)) continue;
         instLife = leafLife(needleRNG.next()) || ALWAYS;
-        pushNeedles(c, seg, pos, d, a.normal, mix(a.radius, b.radius, t), a.wind, br.order + 0.5);
+        instSpan = life; pbNow = now;
+        const r = now ? mix(a.radius, b.radius, t) : mix(pbR(br, a, life), pbR(br, b, life), t);
+        pushNeedles(c, seg, pos, d, a.normal, r, a.wind, br.order + 0.5);
+        instSpan = null; pbNow = true;
       }
     };
     // one segment's needles round a stem of radius r at pos, heading d (needleRNG seeded)
@@ -3173,22 +3310,25 @@ function growPlant(cfg, hooks, clusterCtx) {
       set.inst.push(pos[0], pos[1], pos[2], x[0] * seg, x[1] * seg, x[2] * seg, y[0] * seg, y[1] * seg, y[2] * seg,
         d[0] * seg, d[1] * seg, d[2] * seg, 0, 0, 0, L.normalBias * 0.5, 1 + needleRNG.signed() * 0.08, ord, ao, w[0], w[1], w[2]);
       set.timeline.push(...instLife);
+      (set.life || (set.life = [])).push(...(instSpan || [0, Infinity]));
       pushCar(set);
       pushTag(set);
       set.n++;
-      leafCount += set.perInst;
+      if (pbNow) leafCount += set.perInst;
     };
     // A leaf on an axis: an instance where its template fits, else a mesh
     const placeLeaf = (c, baseP, outD, side, lSz, wind, ord) => {
-      const clear = heightOf(baseP) > lSz * 1.1 + LEAF_FLOOR && !(waterY > 0.02 && baseP[1] < waterY + lSz * 1.1);
+      // (one gone by the age: by its size then, the plant's leaf size at the middle of its life)
+      const lC = pbNow || !instSpan ? lSz : lSz * mix(0.38, 1, clamp((instSpan[0] + instSpan[1]) / 2 / Y, 0.08, 1)) / leafMulA;
+      const clear = heightOf(baseP) > lC * 1.1 + LEAF_FLOOR && !(waterY > 0.02 && baseP[1] < waterY + lC * 1.1);
       if (canInstanceLeaf(c) && clear) {
         // the same draws as the mesh path: the drop test, then the ruffle phase
         instLife = leafLife(leafRNG.next()) || ALWAYS;
         const ph = leafRNG.range(0, Math.PI * 2);
         const ids = leafTemplates(c), v = Math.min(ids.length - 1, Math.floor((ph / (Math.PI * 2)) * ids.length));
         addLeafInstance(leafSets[ids[v]], baseP, outD, side, lSz, wind, ord);
-        leafCount++;
-      } else {
+        if (pbNow) leafCount++;
+      } else if (pbNow) {   // (a mesh leaf only at the age: docs/playback-notes.md)
         emitFoliarOrgan(baseP, outD, side, lSz, wind, ord);
       }
     };
@@ -3205,7 +3345,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       const len = leafSz * c.shortShootLengthFrac * spurRNG.range(0.7, 1.3);
       const p0 = V3.addS(nd.pos, rad, nd.radius * 0.85), p1 = V3.addS(p0, sd, len);
       const r = Math.max(0.0012, Math.min(nd.radius * 0.45, len * 0.12));
-      emitPolyTube([p0, V3.lerp(p0, p1, 0.5), p1], r, r * 0.8, barkCol, nd.wind, br.order + 1, nd.ao, wood, false);
+      emitPolyTube([p0, V3.lerp(p0, p1, 0.5), p1], r, r * 0.8, barkCol, nd.wind, br.order + 1, nd.ao, pbNow ? wood : new MeshBuf(), false);   // (its peg: at the age only)
       const n = Math.max(1, Math.round(c.shortShootLeaves));
       const B = deg2rad(c.shortShootLeafAngleDeg);
       const ref = initNormal(sd), az0 = spurRNG.range(0, 6.28);
@@ -3313,7 +3453,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       const tip = V3.addS(p0, d, len);
       if (heightOf(tip) < LEAF_FLOOR + r * 2) return;
       const arch = len * 0.08, gold = 2.39996;
-      emitStalk(p0, tip, r, r * 0.5, col, wind, br.order + 1, clamp(lightAt(p0), 0.22, 1.0), 0.08, null, 4, wood);
+      emitStalk(p0, tip, r, r * 0.5, col, wind, br.order + 1, clamp(lightAt(p0), 0.22, 1.0), 0.08, null, 4, pbNow ? wood : new MeshBuf());   // (gone by the age: its leaves only)
       const at = (t) => V3.add(V3.lerp(p0, tip, t), [0, 2 * t * (1 - t) * arch, 0]);
       if (isNeedle) {
         const sg = Math.max(0.005, c.needleSegmentLength), ns = Math.floor(len / sg);
@@ -3335,8 +3475,9 @@ function growPlant(cfg, hooks, clusterCtx) {
         }
       }
     };
-    const emitJuvenile = (br, c, startI) => {
-      if (!(br.internode >= twigSp * 1.5) || A >= br.bareFrom) return;
+    const emitJuvenile = (br, c, startI, N = br.nodes, shed = false) => {
+      if (!(br.internode >= twigSp * 1.5) || (!PB_ON && A >= br.bareFrom)) return;
+      const bareNow = shed || A >= br.bareFrom;
       const leafSz = c.leafSize * leafMulA, gold = 2.39996, isNeedle = c.leafComplexity === 'needle';
       if (isNeedle && !juvTwig) return;   // needles stand in on the axis itself (emitNeedles)
       const jt = juvTwig, twigCol = V3.lerp(barkCol, greenStemCol, OC(SO(br) + 1).stemChlorophyll);
@@ -3346,23 +3487,36 @@ function growPlant(cfg, hooks, clusterCtx) {
       // sites every sp along the axis (by arc length: a twig can be longer than a segment)
       const sp = jt ? jt.L * 0.8 : twigSp;
       let s0 = 0;
-      for (let i = Math.max(1, startI); i < br.nodes.length; i++, s0 = sEnd) {
-        var sEnd = s0 + V3.len(V3.sub(br.nodes[i].pos, br.nodes[i - 1].pos));
-        const nd = br.nodes[i], pv = br.nodes[i - 1];
+      for (let i = Math.max(1, startI); i < N.length; i++, s0 = sEnd) {
+        var sEnd = s0 + V3.len(V3.sub(N[i].pos, N[i - 1].pos));
+        const nd = N[i], pv = N[i - 1];
         if (!(nd.t <= A)) break;
-        const ct = nd.crownT;
-        if (!(ct > A) || ct === Infinity) continue;
-        const span = Math.min(ct - nd.t, juvYrs);
-        if (!(A - nd.t < span)) continue;
+        const ct = nd.crownT, span = Math.min(ct - nd.t, juvYrs);
+        // (at the age: the segment's stand-ins not all fallen)
+        const segNow = !bareNow && ct > A && ct !== Infinity && A - nd.t < span;
+        if (!segNow && !PB_ON) continue;
         const seg = V3.sub(nd.pos, pv.pos), sL = sEnd - s0;
         const k0 = Math.ceil(s0 / sp - 0.5), k1 = Math.ceil(sEnd / sp - 0.5);   // sites (k + 0.5) sp in [s0, sEnd)
         for (let k = k0; k < k1; k++) {
           const h = hash32(br.seed, i * 4096 + k, 0x6a7576) / 4294967296;
-          if (!(A < nd.t + span * (0.35 + 0.65 * h))) continue;   // fallen
+          const now = segNow && A < nd.t + span * (0.35 + 0.65 * h);   // (else fallen)
+          let life = null;
+          if (PB_ON) {
+            const segL = V3.len(V3.sub(nd.pos, pv.pos));
+            const tip = bareCut(br, beforeKids(br, i, tipI(br, pv, nd, clamp(((k + 0.5) * sp - s0) / Math.max(1e-9, segL), 0, 1))));
+            life = pbLife(joinI(tip, juvI(br, i, nd, 0.35 + 0.65 * h)), now);
+            if (!life) continue;
+          }
+          else if (!now) continue;
+          // (one gone by the age: as it was at the middle of its life)
+          const xL = now ? A : (life[0] + life[1]) / 2;
+          instSpan = life; pbNow = now;
           tagInst('J' + br.seed + ':' + i + ':' + k);
+          // (each site its own leaf stream: the same draws at every age)
+          leafRNG.s = hash32(br.seed, i * 4096 + k, 0x6a6c66) || 1;
           const f = clamp(((k + 0.5) * sp - s0) / Math.max(1e-9, sL), 0, 1), p = V3.lerp(pv.pos, nd.pos, f), dir = V3.norm(seg);
           const a = (i * 7 + k) * gold, rad = V3.rotAxis(nd.normal, dir, a);
-          const baseP = V3.addS(p, rad, mix(pv.radius, nd.radius, f) * 0.92);
+          const baseP = V3.addS(p, rad, (now ? mix(pv.radius, nd.radius, f) : mix(pbR(br, pv, life), pbR(br, nd, life), f)) * 0.92);
           const outD = V3.norm(V3.add(V3.scale(rad, 0.78), V3.scale(dir, 0.55)));
           const m = Math.floor(perBud) + (((h * 104729) % 1) < perBud % 1 ? 1 : 0);
           if (jt) {
@@ -3370,9 +3524,9 @@ function growPlant(cfg, hooks, clusterCtx) {
             // grown at the trunk's mean rate since this segment formed (at most half the
             // branch it stands for), with end twigs along it, all carrying the foliage
             const cap = Math.max(jt.L, 0.5 * OC(SO(br) + 1).lengthRatio * br.L);
-            const mainL = clamp(jt.L + juvRate * (A - nd.t) * 0.5, jt.L, cap) * (0.75 + 0.4 * ((h * 7919) % 1));
+            const mainL = clamp(jt.L + juvRate * (xL - (now ? nd.t : dateAt(nd, xL))) * 0.5, jt.L, cap) * (0.75 + 0.4 * ((h * 7919) % 1));
             const nSide = Math.floor(mainL / (jt.L * 0.8)) - 1;
-            const rMain = Math.min(jt.r * Math.sqrt(1 + Math.max(0, nSide)), nd.radius * 0.5);
+            const rMain = Math.min(jt.r * Math.sqrt(1 + Math.max(0, nSide)), (now ? nd.radius : pbR(br, nd, life)) * 0.5);
             const refN = V3.norm(V3.perp(nd.normal, outD));
             // a spray is young long shoots: a bud's own leaves at each node (spurs, with
             // their clusters, come on older wood)
@@ -3394,26 +3548,47 @@ function growPlant(cfg, hooks, clusterCtx) {
           }
         }
       }
+      instSpan = null; pbNow = true;
     };
     recFoliage(null);
-    for (const br of branches) {
-      recFoliage(br);
-      setCar(br);
+    // the axes at the age, then (playback) those shed before it, with all their nodes
+    const liveAxes = new Set(branches);
+    const shedAxes = PB_ON && tubeAxes ? tubeAxes.filter(br => !liveAxes.has(br) && br.deathX !== undefined) : [];
+    for (const br of [...branches, ...shedAxes]) {
+      const shed = !liveAxes.has(br), N = shed ? br.nodesAll : br.nodes;
+      if (!shed) recFoliage(br);
+      setCar(shed ? null : br);
       if (skipCluster(br)) continue;
       const c = OC(SO(br));
       if (!c.leafyWhenYoung) continue;
       useLeafCfg(c);
-      if (c.leafComplexity === 'needle') { emitNeedles(br, c); emitJuvenile(br, c, 0); continue; }
-      if (c.leafComplexity !== 'spine_cluster' && !isRibbed) emitJuvenile(br, c, Math.floor(br.nMature * c.foliageStart));
+      if (c.leafComplexity === 'needle') { emitNeedles(br, c, N, shed); emitJuvenile(br, c, 0, N, shed); continue; }
+      if (c.leafComplexity !== 'spine_cluster' && !isRibbed) emitJuvenile(br, c, Math.floor(br.nMature * c.foliageStart), N, shed);
       const divR = deg2rad(c.divAngle);
       const leafSz = c.leafSize * leafMulA;
       const apicalMul = (b, nd, cc) => cc.leafSizeApical === 1 || cc.leafSizeApical == null ? 1
-        : mix(1, Math.max(0.05, cc.leafSizeApical), clamp(nd.u / Math.max(1e-6, b.nodes[b.nodes.length - 1].u), 0, 1));
+        : mix(1, Math.max(0.05, cc.leafSizeApical), clamp(nd.u / Math.max(1e-6, N[N.length - 1].u), 0, 1));
       const startI = Math.max(1, Math.floor(br.nMature * c.foliageStart));
       const childAt = new Set(br.children.map(ch => ch.nodeIdx));
-      for (let i = startI; i < br.nodes.length; i++) {
-        const nd = br.nodes[i], ls = leafState(br, nd, A);
-        if (!nd.isNode || ls === 0) continue;
+      for (let i = startI; i < N.length; i++) {
+        const nd = N[i];
+        if (!nd.isNode) continue;
+        const ls = shed ? 0 : leafState(br, nd, A);
+        // Playback: its leaves' years, and its spurs' (gone by the age: on the wood they
+        // had then), in pieces: a node grows spurs only while no long shoot stands there,
+        // so its foliage before, while and after its side shoots stand is drawn apart
+        const IL = PB_ON ? leafI(br, nd, false) : null, IS = PB_ON ? leafI(br, nd, true) : null;
+        let kidI = NONE;
+        if (PB_ON && br.kidsAt) for (const kb of br.kidsAt.get(i) || []) kidI = joinI(kidI, axisI(kb));
+        const pieces = !(kidI[0] < kidI[1]) ? [[-Infinity, Infinity, false]] : [[-Infinity, kidI[0], false], [kidI[0], kidI[1], true], [kidI[1], Infinity, false]];
+        const rNow = nd.radius;
+        for (const [p0, p1, kid0] of pieces) {
+        const here = !shed && A >= p0 && A < p1;   // (the plant at the age: as ever)
+        if (!PB_ON && !here) continue;
+        const kid = here ? childAt.has(i) : kid0, nowL = here && ls === 2, nowS = here && ls >= 1;
+        const lifeL = PB_ON ? pbLife(cutI(IL, [p0, p1]), nowL) : null, lifeS = PB_ON ? pbLife(cutI(IS, [p0, p1]), nowS) : null;
+        const showL = PB_ON ? !!lifeL : nowL, showS = PB_ON ? !!lifeS : nowS;
+        if (!showL && !showS) continue;
         tagInst('L' + br.seed + ':' + i);
         // each node draws from its own streams: it keeps its leaves as the plant ages
         leafRNG.s = hash32(br.seed, i, 0x6c6561) || 1;
@@ -3426,12 +3601,14 @@ function growPlant(cfg, hooks, clusterCtx) {
         const cl = c.leafCluster, nb = nd.buds.length;
         // Which buds grow short shoots (not at a node where a long shoot broke)
         const spur = new Array(nb).fill(false);
-        if (c.shortShootFraction > 0 && !childAt.has(i)) {
+        if (c.shortShootFraction > 0 && !kid) {
           for (let b = 0; b < nb; b++) spur[b] = spurRNG.next() < c.shortShootFraction;
         }
+        instSpan = lifeL; pbNow = nowL;
+        if (!pbNow && lifeL) nd.radius = pbR(br, nd, lifeL);
         for (let k = 0; k < nb * cl; k++) {
           const b = Math.floor(k / cl), m = k % cl;
-          if (spur[b] || ls < 2) continue;   // old wood: only its spurs still leaf
+          if (spur[b] || !showL) continue;   // old wood: only its spurs still leaf
           const spread = nb === 1 ? divR : (Math.PI * 2) / (nb * cl);
           let a = nd.buds[b] + m * spread + leafRNG.signed() * 0.2;
           if (isRibbed) {
@@ -3443,7 +3620,7 @@ function growPlant(cfg, hooks, clusterCtx) {
           let baseP = V3.addS(nd.pos, rad, off);
           if (isCladode && !br.isAerial) {
             // on the ellipse of a flat segment, facing out along its surface normal
-            const k = nd.radius * cladodeK(nd.u / Math.max(1e-6, br.nodes[br.nodes.length - 1].u)), bV = V3.cross(nd.dir, nd.normal), ca = Math.cos(a), sa = Math.sin(a);
+            const k = nd.radius * cladodeK(nd.u / Math.max(1e-6, N[N.length - 1].u)), bV = V3.cross(nd.dir, nd.normal), ca = Math.cos(a), sa = Math.sin(a);
             const [px, py] = padAxes(k);
             baseP = V3.add(nd.pos, V3.add(V3.scale(nd.normal, ca * px), V3.scale(bV, sa * py)));
             rad = V3.norm(V3.add(V3.scale(nd.normal, ca / px), V3.scale(bV, sa / py)));
@@ -3486,11 +3663,17 @@ function growPlant(cfg, hooks, clusterCtx) {
           // leafSizeApical: leaves shrink (or grow) along the axis to this factor at its
           // tip (sunflower: big leaves low, small ones under the head)
           const lSz = leafSz * leafRNG.range(0.78, 1.18) * apicalMul(br, nd, c);
-          if (inParent(br, baseP)) continue;   // buried in the parent stem at the junction
+          if (inParent(br, baseP, pbNow ? null : lifeL)) continue;   // buried in the parent stem at the junction
           placeLeaf(c, baseP, outD, side, lSz, nd.wind, br.order + 0.5);
         }
-        for (let b = 0; b < nb; b++) if (spur[b]) emitShortShoot(br, c, nd, nd.buds[b], leafSz * apicalMul(br, nd, c));
-        if (ls === 2 && c.tendrilProb > 0 && nb > 0 && tendrilRNG.next() < c.tendrilProb) emitTendril(br, c, nd, nd.buds[0] + Math.PI, leafSz);
+        // (spur leaves tagged apart: a node's leaves can be gone while its spurs leaf on)
+        tagInst('L' + br.seed + ':' + i + 's');
+        instSpan = lifeS; pbNow = nowS;
+        nd.radius = !pbNow && lifeS ? pbR(br, nd, lifeS) : rNow;
+        if (showS) for (let b = 0; b < nb; b++) if (spur[b]) emitShortShoot(br, c, nd, nd.buds[b], leafSz * apicalMul(br, nd, c));
+        nd.radius = rNow; instSpan = null; pbNow = true;
+        if (nowL && c.tendrilProb > 0 && nb > 0 && tendrilRNG.next() < c.tendrilProb) emitTendril(br, c, nd, nd.buds[0] + Math.PI, leafSz);
+        }
       }
     }
   }
@@ -4679,7 +4862,8 @@ function growPlant(cfg, hooks, clusterCtx) {
           const reach = Math.min(hx * lo3[0], hx * hi3[0]) + Math.min(hy * lo3[1], hy * hi3[1]) + Math.min(hz * lo3[2], hz * hi3[2]);
           floor = clamp(-reach, 0, Math.max(0, heightOf(pj)));
         }
-        const m = st.car ? bendOf(st.car[j], pj, floor) : null;
+        // (one gone by the age isn't bent: nor does it move the carrier search, onBranch)
+        const m = st.car && !(st.life && st.life[2 * j + 1] <= A) ? bendOf(st.car[j], pj, floor) : null;
         if (m) for (let a = 0; a < 3; a++) { st.inst[o + a] = m.s[a]; st.lo[j * 3 + a] = m.lo[a]; }
       }
     }
@@ -4719,7 +4903,33 @@ function growPlant(cfg, hooks, clusterCtx) {
     ? { type: 'capsule', radius: Math.max(0.12, effR * 1.15), height: Math.min(maxY, effH * 0.85) }
     : { type: 'cylinder', radius: Math.max(0.25, maxR * 0.85), height: maxY };
 
+  // Playback: the instances gone by the age move to st.gone (the same arrays and stride:
+  // inst, timeline, life, lo, ids, n), so the set itself is the plant at the age
+  for (const st of leafSets) {
+    const L = st.life;
+    if (!L || !st.n) continue;
+    let goneN = 0;
+    for (let j = 0; j < st.n; j++) if (L[2 * j + 1] <= A) goneN++;
+    if (!goneN) continue;
+    const keep = { inst: [], timeline: [], life: [], lo: st.lo ? [] : null, car: st.car ? [] : null, ids: st.ids ? [] : null, n: 0 };
+    const gone = { inst: [], timeline: [], life: [], lo: st.lo ? [] : null, ids: st.ids ? [] : null, n: 0 };
+    for (let j = 0; j < st.n; j++) {
+      const to = L[2 * j + 1] <= A ? gone : keep;
+      for (let k = 0; k < LEAF_INST_STRIDE; k++) to.inst.push(st.inst[j * LEAF_INST_STRIDE + k]);
+      for (let k = 0; k < 4; k++) to.timeline.push(st.timeline[j * 4 + k]);
+      to.life.push(L[2 * j], L[2 * j + 1]);
+      if (to.lo) for (let k = 0; k < 3; k++) to.lo.push(st.lo[j * 3 + k]);
+      if (to.car) to.car.push(st.car[j]);
+      if (to.ids) to.ids.push(st.ids[j]);
+      to.n++;
+    }
+    Object.assign(st, keep);
+    if (!keep.car) delete st.car;
+    st.gone = gone;
+  }
   const sets = leafSets.filter(st => st.n > 0);
+  // (sets whose every instance is gone by the age: apart, so the plant at the age is unchanged)
+  const goneSets = leafSets.filter(st => !st.n && st.gone && st.gone.n > 0);
   let instTris = 0;
   for (const st of sets) instTris += (st.tmpl.idx.length / 3) * st.n;
   // each plant gets its own copies of the pool's meshes (the output takes them over)
@@ -4746,7 +4956,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     }
   }
   return {
-    wood, tubes, leaves, repro, collider, lightDir, leafSets: sets, clusterSets, reproSets,
+    wood, tubes, leaves, repro, collider, lightDir, leafSets: sets, leafSetsGone: goneSets, clusterSets, reproSets,
     season: cfg.season, // (leaves' colour: spring to summer by 1/2.2 at the default autumn date, scaled with it)
     seasonKeys: [0, cfg.leafAutumnTime * (1 / 2.2) / 0.42, cfg.leafAutumnTime, cfg.leafAutumnTime + 0.36],
     ...(placed ? { clusterDiag: placed.diag } : {}),

@@ -15,15 +15,28 @@ the decisions behind them are in the Verdant repo (`docs/PLAN.md` §5.4.6).
 
 ## Where it stands
 
-- The page draws the wood as tubes (`VS_TUBE`; press T for the wood mesh), always at
-  the plant's age. **The Time slider still regenerates.** It can't drive `uGrow` until
-  foliage, flowers and fruit play back too, or a sapling would carry the mature crown.
-- Not yet seen in a real browser: the shader compiles and links (glslang), and the page
-  runs under `tools/pagerun.js`'s stand-in GL only.
-- `tools/instplay.js` (new) pairs each instance of a plant made at 1 with the plant made
-  at 0.25, 0.5 and 0.75, by origin. Origins come from debug-only tags
-  (`hooks.instTags`, kept beside each set as `ids`, never output). It shows which age
-  reads in the foliage and fruit passes matter.
+- **Wood:** tubes (API 10), drawn by the page (`VS_TUBE`; T for the wood mesh).
+- **Leaves, needles, juvenile foliage: done (API 11, `InstanceSet.life`).** The core emits
+  every one the plant ever carried with its [appear, gone) years, solved through the date
+  blend (`leafI`, `juvI`, `tipI` in PASS 4; `playbackPrep` in PASS 1A keeps the history
+  dates, each node's crown-time child, each axis's death, and an early shoot's bare time
+  on a 24-age grid). Gone ones sit apart in `st.gone` / `res.leafSetsGone`, so the core's
+  sets are the plant at the age and every tool and hash sees what it did. A node's
+  foliage is drawn in pieces: before, while and after its side shoots stand (spurs grow
+  only where none does). A site on a growing tip shows from when the tip passes it.
+  Gone leaves sit on the wood (`pbR`) and are sized by the leaf size at the middle of
+  their life. Mesh foliage stays at the age (the user, 2026-12-02).
+- **instplay** (`old` plant at 1, shown at each age by its life): oak leaves only/extra
+  0/0 at 0.25 and 0.5, 6/2 of 334k at 0.75; apple 0/0, 0/0, 1/1; bush 0/0, 2/0, 17/0.
+  Juvenile: a few per age (the sprays' shape grows with age: templates per age band).
+  Leaf bases still move 16 to 140 mm (bark), sizes match after the set-wide uniform.
+- **Changed at the age (deliberate):** each juvenile site draws from its own leaf stream
+  (it took whatever the last node left, so its season and variant changed with age):
+  presets with juvenile foliage hash differently from before. Nothing else changes:
+  bush, apple, birch hashed identical before this last change.
+- **The page** draws only what shows at the age (`shownAt`, CPU: the instance shader has
+  no attribute slot left, 0..15 are taken). **The Time slider still regenerates.**
+- `tools/instcheck.js` checks the life stream (days); `tools/instplay.js` plays back.
 
 ## What instplay found (twig clusters off)
 
@@ -60,12 +73,7 @@ the decisions behind them are in the Verdant repo (`docs/PLAN.md` §5.4.6).
   point go in the record).
 - **Mesh foliage:** leave it at the age for now.
 
-## Still open (asked, skipped)
-
-1. **Record:** an optional per-set stream of appear and gone years beside `timeline`
-   (count × 2 unorm16, 4 bytes an instance, absent when nothing changes), and the same
-   per vertex for the meshes; API 11.
-   Since mesh foliage stays at the age, only the per-instance half is in question.
+- **Record:** as proposed (the user): `InstanceSet.life`, count × 2 unorm16, API 11.
 
 Also to settle in code (no design choice): solve each leaf's on and off years through
 the date blend, as the tubes do (`nd.t` is blended after PASS 1A; `nd.t0` is the
@@ -76,8 +84,8 @@ too; `bareFrom` and `spurOff` are not.
 
 ## Order of work (advisor's plan, agreed)
 
-1. Leaves, needles and juvenile foliage on woody presets, with clusters off and no
-   crop, until `instplay.js` shows the old plant reproducing every young one.
+1. ~~Leaves, needles and juvenile foliage~~ (done; left: age-band templates for leaf
+   curl, needles by stem radius, juvenile sprays).
 2. Wire the Time slider to `uGrow` for the tubes and those sets: the first thing
    visible.
 3. Flowers and fruit.

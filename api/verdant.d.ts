@@ -30,8 +30,11 @@
  * something moves.
  * 10: the wood as tubes (PlantOutput.tubes, TubeSet): every axis ever grown, shed ones
  * too, as points with when each forms and six (time, radius) keys, to draw wood and play
- * growth back without a mesh. */
-export type ApiVersion = 10;
+ * growth back without a mesh.
+ * 11: growth playback of the foliage (InstanceSet.life): every leaf, needle shoot and
+ * juvenile leaf the plant ever carried, gone ones too, each with the years it shows;
+ * a viewer shows only those there at its growth time. */
+export type ApiVersion = 11;
 
 // ---------------------------------------------------------------------------
 // Parameters
@@ -223,6 +226,21 @@ export interface InstanceSet {
    * season; the shape keeps its turn. Present when some instance in the set moves. */
   loadOffset?: Int16Array;
   loadOffsetMax?: number;
+  /**
+   * Growth playback (as TubeSet): the years each instance shows, [appear, gone), in years
+   * since the plant began. count × 2 unorm16: appear = code / 65534 × lifeMax; gone the
+   * same, or 65535 for "still there at the plant's age". lifeMax is the plant's age (the
+   * tubes' `age`). A set holds every leaf, needle shoot and juvenile leaf the plant ever
+   * carried up to its age, those gone by then too: at growth time t (0 .. lifeMax) a
+   * viewer draws instance i only while appear ≤ t < gone, so at t = lifeMax it draws the
+   * plant as generated. Leaves grow with the plant: at time t scale every leaf and needle
+   * set's instances by (0.38 + 0.62 x) / (0.38 + 0.62 a), x = max(0.08, t / years), a the
+   * same at lifeMax (years: the tubes' `years`, growth.yearsToMaturity).
+   * Appear rounds down and gone up. Absent: every instance is there all the plant's life
+   * (flowers and fruit, twig clusters, rosettes: for now).
+   */
+  life?: Uint16Array;
+  lifeMax?: number;
 }
 
 /**

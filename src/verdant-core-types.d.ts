@@ -31,6 +31,10 @@ export interface CoreLeafSet {
   n: number;
   /** n × 3: each instance's move under the full crop */
   lo?: number[] | null;
+  /** n × 2: the years each shows, [appear, gone) (gone Infinity: there at the age) */
+  life?: number[];
+  /** Growth playback: the instances gone by the age, apart (the same layout) */
+  gone?: { inst: number[]; timeline: number[]; life: number[]; lo: number[] | null; n: number };
 }
 
 /** A twig cluster template (unit size, its own frame) and its instances in a plant. */
@@ -76,6 +80,8 @@ export interface CorePlant {
   wood: CoreMesh; leaves: CoreMesh; repro: CoreMesh; support: CoreMesh;
   tubes: CoreTubes;
   leafSets: CoreLeafSet[];
+  /** Sets whose every instance is gone by the age (only `gone` holds instances) */
+  leafSetsGone?: CoreLeafSet[];
   clusterSets?: CoreClusterSet[];
   reproSets?: CoreReproSet[];
   season: number;

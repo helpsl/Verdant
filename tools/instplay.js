@@ -1,12 +1,16 @@
 // node instplay.js [preset,...] : growth playback of the instances (leaves, needles,
-// juvenile foliage, flowers and fruit). The plant made at AGE_TOP (default 1) against the
-// plant made at each of AGES (default 0.25, 0.5, 0.75), instance by instance, paired by
-// origin (the core's debug tags, hooks.instTags: axis, node or site, slot; never output).
-// Per kind (L leaves, N needles, J juvenile foliage, F flowers and fruit) at each age:
+// juvenile foliage, flowers and fruit). The plant made at AGE_TOP (default 1), played back
+// at each of AGES (default 0.25, 0.5, 0.75): its instances shown then (their life, gone
+// ones included: st.gone, leafSetsGone), against the plant made at that age, instance by
+// instance, paired by origin (the core's debug tags, hooks.instTags: axis, node or site,
+// slot; never output). Instances with no life (flowers and fruit, for now) count as
+// always shown. Per kind (L leaves, N needles, J juvenile foliage, F flowers and fruit):
 //   young   the young plant's instances
-//   only    ...that the old plant has no instance for (playback can't show them)
+//   only    ...that the old plant doesn't show then (missing from playback)
+//   extra   the old plant's shown then that the young plant lacks (shown wrongly)
 //   moved   paired, placed elsewhere (more than 1 mm; worst in mm)
-//   size    paired, another size (more than 1 %; worst ratio)
+//   size    paired, another size after the set-wide size for the age (leafMul, a
+//           uniform: mix(0.38, 1, age)) (more than 1 %; worst ratio)
 //   tmpl    paired, another template (shape baked into it)
 //   time    paired, another season timeline (more than a day)
 // and the meshes beside the instances (leaves, reproductive: vertices), which playback
@@ -23,37 +27,45 @@ const names=process.argv[2]?process.argv[2].split(','):Object.keys(PRE);
 const IS=22;
 // a template's signature: its vertex count and first vertices
 const sig=(st)=>{const t=st.tmpl;if(!t)return '?';const p=t.pos||[];let h=t.count+':';for(let i=0;i<Math.min(12,p.length);i++)h+=(+p[i]).toFixed(4)+',';return h;};
-function collect(res){
-  const m=new Map();let untagged=0;
-  for(const k of ['leafSets','reproSets'])for(const st of res[k]||[]){
-    const s=sig(st);
-    for(let j=0;j<st.n;j++){
+function collect(res,withGone){
+  const m=new Map();let untagged=0,gone=0;
+  for(const k of withGone?['leafSets','leafSetsGone','reproSets']:['leafSets','reproSets'])for(const st0 of res[k]||[]){
+    const s=sig(st0);
+    for(const st of [st0,withGone&&st0.gone])if(st)for(let j=0;j<st.n;j++){
       const id=st.ids&&st.ids[j];if(!id){untagged++;continue;}
       const I=st.inst.slice(j*IS,j*IS+IS);
-      m.set(id,{kind:id[0],pos:[I[0],I[1],I[2]],len:Math.hypot(I[9],I[10],I[11]),sig:s,tl:st.timeline&&st.timeline.length?st.timeline.slice(j*4,j*4+4):null});
+      if(st!==st0)gone++;
+      if(!m.has(id))m.set(id,[]);
+      // (one origin can be drawn in pieces over its years: a node's foliage before, while
+      // and after its side shoots stand)
+      m.get(id).push({kind:id[0],pos:[I[0],I[1],I[2]],len:Math.hypot(I[9],I[10],I[11]),sig:s,tl:st.timeline&&st.timeline.length?st.timeline.slice(j*4,j*4+4):null,
+        life:st.life?[st.life[2*j],st.life[2*j+1]]:[-Infinity,Infinity]});
     }
   }
-  return {m,untagged};
+  return {m,untagged,gone};
 }
 const meshV=(res)=>({leaves:res.leaves?res.leaves.count:0,repro:res.repro?res.repro.count:0});
 for(const n of names){
   const base={...C.DEFAULTS,...PRE[n],...OVER};
-  const E=C.generatePlant({...base,ontogenyAge:top},{instTags:true}),cE=collect(E),mvE=meshV(E);
-  const out=[`${n.padEnd(10)} old: ${cE.m.size} inst${cE.untagged?` (+${cE.untagged} untagged)`:''}, mesh verts leaves ${mvE.leaves} repro ${mvE.repro}`];
+  const E=C.generatePlant({...base,ontogenyAge:top},{instTags:true}),cE=collect(E,true),mvE=meshV(E);
+  const Y=Math.max(0.05,base.yearsToMaturity),ageOf=(a)=>Math.min(1,Math.max(0.08,a)),mul=(a)=>0.38+0.62*ageOf(a);
+  const out=[`${n.padEnd(10)} old: ${cE.m.size} inst (${cE.gone} gone by its age)${cE.untagged?` (+${cE.untagged} untagged)`:''}, mesh verts leaves ${mvE.leaves} repro ${mvE.repro}`];
   for(const a of ages){
     const G=C.generatePlant({...base,ontogenyAge:a},{instTags:true}),cG=collect(G),mvG=meshV(G);
+    const x=ageOf(a)*Y,shows=(e)=>e.life[0]<=x&&x<e.life[1],k=mul(a)/mul(top);
     const by=new Map();
-    const row=(k)=>by.get(k)||by.set(k,{young:0,only:0,moved:0,mm:0,size:0,ratio:1,tmpl:0,time:0}).get(k);
-    for(const [id,g] of cG.m){
-      const r=row(g.kind);r.young++;
-      const e=cE.m.get(id);if(!e){r.only++;continue;}
+    const row=(k)=>by.get(k)||by.set(k,{young:0,only:0,extra:0,moved:0,mm:0,size:0,ratio:1,tmpl:0,time:0}).get(k);
+    for(const [id,es] of cE.m)for(const e of es)if(shows(e)&&!cG.m.has(id))row(e.kind).extra++;
+    for(const [id,gs] of cG.m){
+      const g=gs[0],r=row(g.kind);r.young++;
+      const es=cE.m.get(id),e=es&&es.find(shows);if(!e){r.only++;continue;}
       const d=Math.hypot(e.pos[0]-g.pos[0],e.pos[1]-g.pos[1],e.pos[2]-g.pos[2])*1000;
       if(d>1){r.moved++;r.mm=Math.max(r.mm,d);}
-      const q=g.len/Math.max(1e-9,e.len);if(Math.abs(q-1)>0.01){r.size++;if(Math.abs(Math.log(q))>Math.abs(Math.log(r.ratio)))r.ratio=q;}
+      const q=g.len/Math.max(1e-9,e.len*(e.kind==='F'?1:k));if(Math.abs(q-1)>0.01){r.size++;if(Math.abs(Math.log(q))>Math.abs(Math.log(r.ratio)))r.ratio=q;}
       if(e.sig!==g.sig)r.tmpl++;
       if(e.tl&&g.tl&&e.tl.some((v,i)=>Math.abs(v-g.tl[i])*365>1))r.time++;
     }
-    const parts=[...by].sort().map(([k,r])=>`${k} ${r.young}: only ${r.only} moved ${r.moved}${r.moved?` (${r.mm.toFixed(0)}mm)`:''} size ${r.size}${r.size?` (x${r.ratio.toFixed(2)})`:''} tmpl ${r.tmpl} time ${r.time}`);
+    const parts=[...by].sort().map(([k,r])=>`${k} ${r.young}: only ${r.only} extra ${r.extra} moved ${r.moved}${r.moved?` (${r.mm.toFixed(0)}mm)`:''} size ${r.size}${r.size?` (x${r.ratio.toFixed(2)})`:''} tmpl ${r.tmpl} time ${r.time}`);
     out.push(`  @${a}: ${parts.join(' | ')||'none'}${cG.untagged?` | untagged ${cG.untagged}`:''} | mesh verts leaves ${mvG.leaves} repro ${mvG.repro}`);
   }
   console.log(out.join('\n'));
