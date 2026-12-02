@@ -36,7 +36,7 @@ the decisions behind them are in the Verdant repo (`docs/PLAN.md` §5.4.6).
   bush, apple, birch hashed identical before this last change.
 - **The Time slider plays back (2026-12-02).** On a branching plant whose foliage is all
   instances (`foliageInstanced`: simple flat leaves, needles; not compound, tubular,
-  thick leaves or spines), the page builds the plant at full age once and draws it at
+  thick leaves) and whose wood is round, the page builds the plant at full age once and draws it at
   the growth time (`growYears`, from Time or Age): no rebuild while either moves (oak,
   apple: 0 builds over a scrub). Tubes take `uGrow`; instance sets test their years in
   the vertex shader (`uLifeMode` 1: life in the bend's slot, sets that don't bend; 2:
@@ -124,9 +124,15 @@ too; `bareFrom` and `spurOff` are not.
    Gone leaves and needle shoots keep what they formed with: a needle shoot's template
    by its appear year's size, a compound leaf's by its curl then (0.05 and 0.1 steps).
    Juvenile sprays play back at their longest, each part from when the spray reached it.
+   Spine clusters are instances too (BUILD_VERSION 9). A plant whose wood tubes can't
+   show (ribbed or flat sections, nodal bulges: cactus, prickly pear) draws its wood
+   mesh and rebuilds at each age (`woodAsTubes` in the page). The LOD sort runs as a
+   job over frames (`sortStart` / `sortStep`), so a re-sort no longer stalls a frame
+   (oak, a fast sweep: median 9.8 ms, p95 91 ms a frame in the headless test).
    Left:
-   playback for the remaining mesh foliage (peltate, tubular, thick leaves, spines,
-   rosettes, palms: they still rebuild).
+   playback for the remaining mesh foliage (peltate, tubular, thick leaves, rosettes,
+   palms: they still rebuild); tubes for ribbed and flat stems; leaf bases that move
+   with bark growth (16 to 140 mm).
 3. Flowers and fruit.
 4. ~~Clusters~~: off in playback builds (above).
 
