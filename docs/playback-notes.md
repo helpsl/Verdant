@@ -105,12 +105,15 @@ too; `bareFrom` and `spurOff` are not.
 1. ~~Leaves, needles and juvenile foliage~~ (done; left: age-band templates for leaf
    curl, needles by stem radius, juvenile sprays).
 2. ~~Wire the Time slider to `uGrow`~~ (done, with flowers' and clusters' appear years).
-   Left: flowers on growing tips anchored to the tube's tip (the user's choice); twig
-   clusters grown properly (they pop in at the twig's start and grow in, scaled);
-   playback for mesh foliage (rose, tomato, palms: they still rebuild).
+   Compound leaves (pinnate, palmate) on axes are instances since (baobab, rose, tomato,
+   bean play back). Twig clusters: a playback build turns them off (every twig plays back
+   on its own; drawn, they saved nothing: oak 5.27M triangles without, 5.64M with, the
+   build 5% slower); their own years stay in the output for other viewers.
+   Left: flowers on growing tips anchored to the tube's tip (the user's choice);
+   playback for the remaining mesh foliage (peltate, tubular, thick leaves, spines,
+   rosettes, palms: they still rebuild).
 3. Flowers and fruit.
-4. Clusters last: pools are keyed by `ageQ`, but tubes skip cluster axes, so the default
-   view won't play back fully until this lands.
+4. ~~Clusters~~: off in playback builds (above).
 
 ## Checks
 

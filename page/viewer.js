@@ -317,18 +317,7 @@ function timeFromState() {
 // (peltate, tubular, thick leaves, spines; rosettes) has no years yet: those rebuild.
 let growYears = 0, lastGrow = -1, lastGrowAt = 0;   // (the growth time drawn, and when it last moved: bucketLods)
 let curPlayback = false, curTop = 0, curYears = 1;   // the plant shown: played back; its age and years to maturity
-function foliageInstanced(s) {
-  const n = Math.max(1, Math.round(s.orders));
-  for (let k = 0; k <= n; k++) {
-    const c = VerdantCore.orderSettings(s, k);
-    if (c.bearsLeaves === false || c.leafComplexity === 'needle') continue;
-    // (as the core's canInstanceLeaf: simple flat leaves, and compound ones, pinnate or palmate)
-    const lc = c.leafComplexity;
-    if (!(lc === 'simple' ? c.petioleInsertion <= 0.32 : lc === 'pinnate' || lc === 'palmate') || (c.laminaClosure || 0) > 0.12 || (c.laminaThickness || 0) > 0.002) return false;
-  }
-  return true;
-}
-const playbackOn = () => state.playbackGrowth !== false && state.meristemLayout === 'branching_axes' && foliageInstanced(state);
+const playbackOn = () => state.playbackGrowth === true && state.meristemLayout === 'branching_axes' && foliageInstanced(state);
 // the growth time drawn (years): the plant's age unless it is played back
 const growNow = () => (curPlayback ? clamp(growYears, 0, curTop) : curTop);
 const leafMul = (t) => 0.38 + 0.62 * clamp(t / Math.max(0.05, curYears), 0.08, 1);
@@ -733,7 +722,7 @@ function verdantClient() {
 // fall), so moving only the season (or Time within a year) never rebuilds
 // (season is only what's drawn, unless flowers and fruit are welded: then it sets their stage)
 // (playing growth back: nor the age, which only moves the growth time drawn)
-const buildKey = () => JSON.stringify({ ...state, season: 0, ...(playbackOn() ? { ontogenyAge: 1 } : {}) });
+const buildKey = () => JSON.stringify({ ...state, season: 0, ...(playbackOn() ? { ontogenyAge: 1, clusterSizeRatio: 0 } : {}) });
 function regenerateLive() { if (buildKey() !== lastRequested) regenerate(); }
 // a control let go: build only if its last value wasn't already asked for
 function regenerateIfPending() { if (buildKey() !== lastRequested) regenerate(); }
@@ -743,8 +732,10 @@ function regenerate() {
   // the request: the parameter structs, only what differs from the defaults
   const params = presetParams();
   // growth playback: the plant at full age, played back to the Time (no rebuild as it moves)
+  // (and no twig clusters: each twig plays back on its own, leaf by leaf; drawn, clusters
+  // saved nothing here: the oak 5.4M triangles without, 5.6M with)
   const pb = playbackOn();
-  if (pb) params.age01 = 1;
+  if (pb) { params.age01 = 1; params.habit = { ...(params.habit || {}), clusterMaxSizeRatio: 0 }; }
   const client = verdantClient();
   const msEl = document.getElementById('st-ms');
   if (!client) {
@@ -1142,6 +1133,18 @@ const isSet = (key, ...v) => (s) => v.includes(s[key]);
 const both = (a, b) => (s) => a(s) && b(s);
 const flowers = (s) => s.inflorescenceType !== 'none';
 const blades = lcIs('simple', 'pinnate', 'palmate');
+// (here, among the rules, which use it: tools/applies_check.js runs this part alone)
+function foliageInstanced(s) {
+  const n = Math.max(1, Math.round(s.orders));
+  for (let k = 0; k <= n; k++) {
+    const c = VerdantCore.orderSettings(s, k);
+    if (c.bearsLeaves === false || c.leafComplexity === 'needle') continue;
+    // (as the core's canInstanceLeaf: simple flat leaves, and compound ones, pinnate or palmate)
+    const lc = c.leafComplexity;
+    if (!(lc === 'simple' ? c.petioleInsertion <= 0.32 : lc === 'pinnate' || lc === 'palmate') || (c.laminaClosure || 0) > 0.12 || (c.laminaThickness || 0) > 0.002) return false;
+  }
+  return true;
+}
 const APPLIES = {};
 const rule = (keys, test, why) => { for (const k of keys.split(' ')) APPLIES[k] = [test, why]; };
 rule('buoyancy fluidCurrent', (s) => s.waterLevel > 0.02, 'No water (Water Surface Y is 0)');
@@ -1195,6 +1198,7 @@ const grav = (s) => s.gravity > 0;
 rule('gravTrop gravTropOnset sag leafDroopDeg', grav, 'No gravity (0 g): phototropism and autotropism steer growth');
 rule('gravSenseHalfG', grav, 'No gravity (0 g)');
 rule('gravimorphFloorG', pos('gravimorphism'), 'Gravimorphism is off');
+rule('clusterSizeRatio clusterTemplates clusterAgeStep', (s) => !(s.playbackGrowth === true && s.meristemLayout === 'branching_axes' && foliageInstanced(s)), 'Off while Time plays one plant back (the checkbox under Ontogeny Age): every twig plays back on its own');
 rule('playbackGrowth', (s) => s.meristemLayout === 'branching_axes' && foliageInstanced(s), 'Only for branching plants whose foliage is all instances (flat simple or compound leaves, needles): the others rebuild at each age');
 rule('peduncleGrav fruitGrav', both(flowers, grav), 'No gravity (0 g), or no flowers');
 const uiApplies = [];
