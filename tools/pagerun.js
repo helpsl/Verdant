@@ -37,8 +37,10 @@ const PRELUDE=(dir)=>"const {parentPort}=require('worker_threads');globalThis.se
 class WorkerX{constructor(url){workers++;
   const file=blobs.has(url)?null:path.resolve(pageDir,String(url)),code=file?PRELUDE(path.dirname(file))+fs.readFileSync(file,'utf8'):PRELUDE(pageDir)+blobs.get(url);
   this.w=new NodeWorker(code,{eval:true,resourceLimits:{maxOldGenerationSizeMb:8000}});
-  this.w.on('message',(d)=>{if(this.onmessage)this.onmessage({data:d});});
-  this.w.on('error',(e)=>{if(this.onerror)this.onerror({message:e.message,preventDefault(){}});});}
+  this.ls={message:[],error:[]};
+  this.w.on('message',(d)=>{for(const f of this.ls.message)f({data:d});if(this.onmessage)this.onmessage({data:d});});
+  this.w.on('error',(e)=>{const ev={message:e.message,preventDefault(){}};for(const f of this.ls.error)f(ev);if(this.onerror)this.onerror(ev);});}
+ addEventListener(t,f){(this.ls[t]||(this.ls[t]=[])).push(f);}
  postMessage(m){this.w.postMessage(m);}
  terminate(){this.w.terminate();}}
 try{
