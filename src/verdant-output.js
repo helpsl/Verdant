@@ -601,6 +601,11 @@
    * @param {CorePlant} res @param {Set<ArrayBuffer>} transfer @returns {OrganSet[]} */
   function packOrgans(res, transfer) {
     return (res.organSets || []).map((os) => {
+      if (os.kind === 'linear') {
+        const rate = Float32Array.from(os.rate), mesh = stream(os.mesh);
+        addBuffers(mesh, transfer); transfer.add(/** @type {ArrayBuffer} */ (rate.buffer));
+        return /** @type {OrganSet} */ ({ kind: 'linear', material: 'leaves', years: os.years, mesh, rate });
+      }
       const n = os.organs.length, a = new Float32Array(n * ORGAN_STRIDE), L = os.blade, d = os.derived, sc = os.scene;
       for (let i = 0; i < n; i++) {
         const o = os.organs[i], b = i * ORGAN_STRIDE;
@@ -614,7 +619,7 @@
         for (let k = 0; k < 9; k++) a[b + 32 + k] = o.col[o.col.length >= 9 ? k : k % 3];
       }
       transfer.add(/** @type {ArrayBuffer} */ (a.buffer));
-      return {
+      return /** @type {OrganSet} */ ({
         kind: /** @type {'blade'} */ ('blade'), material: /** @type {'leaves'} */ ('leaves'),
         rows: os.rows, cols: os.cols, years: os.years, organCount: n, organs: a,
         blade: {
@@ -624,9 +629,12 @@
           serration: L.marginSerration, teeth: L.marginTeeth != null ? Math.max(1, L.marginTeeth) : 10,
           bendDeg: L.laminaBendDeg || 0, variegation: L.variegation, variegationColor: [d.varCol[0], d.varCol[1], d.varCol[2]],
           coil: os.coilK, gravity: sc.s_g, gravityDir: [sc.gravDir[0], sc.gravDir[1], sc.gravDir[2]],
-          up: [sc.upAxis[0], sc.upAxis[1], sc.upAxis[2]], floor: sc.floor
+          up: [sc.upAxis[0], sc.upAxis[1], sc.upAxis[2]], floor: sc.floor,
+          // (a thick blade's underside shell: bladeMesh's volumetric blades)
+          thickness: Math.max(0, L.laminaThickness || 0) > 0.002 ? Math.max(0, L.laminaThickness) : 0,
+          abaxialColor: [d.abaxCol[0], d.abaxCol[1], d.abaxCol[2]]
         }
-      };
+      });
     });
   }
 

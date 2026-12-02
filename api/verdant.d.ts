@@ -386,6 +386,14 @@ export interface BladeShape {
   /** Gravity's strength (1 Earth's) and direction; the plant's up; the ground's height
    * (along up) no vertex goes below. */
   gravity: number; gravityDir: [number, number, number]; up: [number, number, number]; floor: number;
+  /** A thick (succulent) lamina, leaf.laminaThicknessM over 0.002: its underside shell's
+   * depth at the midrib (m; 0: none).
+   * With one the grid is two layers: the upper face, then the underside (the same
+   * vertices pushed down by thickness × sin(lu^0.55 pi)(1 - x²) along the row's up, x
+   * across the blade, coloured abaxialColor × tint, AO × 0.85), its cells wound the other
+   * way: (a, b, a + 1), (b, b + 1, a + 1). */
+  thickness: number;
+  abaxialColor: [number, number, number];
 }
 
 /** Parametric organs (API 12): mesh foliage that changes with the plant's age (a
@@ -411,7 +419,21 @@ export interface BladeShape {
  * blade grows from its base over .x..y and goes over .z..w, season units, as
  * MeshStream.timeline with origin the base at x); 27 unused; colour keys 32..40 (three
  * RGB keys, PlantOutput.seasonKeys); 41..43 unused. */
-export interface OrganSet {
+export type OrganSet = BladeOrganSet | LinearOrganSet;
+
+/** Organs whose every vertex moves linearly with the age fraction (a basal rosette's
+ * head-forming leaves, rosette.headLeaves01: each vertex the leaf's base plus its size,
+ * linear in x, times a fixed offset): `mesh` as at x = 1, and each vertex's `rate` (3 floats); at x a vertex is at
+ * position + (x - 1) × rate; the rest of the mesh as it is. */
+export interface LinearOrganSet {
+  kind: 'linear';
+  material: 'leaves';
+  years: number;
+  mesh: MeshStream;
+  rate: Float32Array;
+}
+
+export interface BladeOrganSet {
   kind: 'blade';
   material: 'leaves';
   rows: number;

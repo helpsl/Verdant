@@ -88,7 +88,10 @@ export interface CoreOrgan {
   aspect: number; arch: number; camber: number; ruffle: number; pet: number; wind: number[];
   ord: number; tint: number; col: number[]; light: number; phase: number; tl: number[] | null;
 }
-export interface CoreOrganSet {
+/** Organs whose every vertex is linear in x: the mesh at x = 1, each vertex's rate (3). */
+export interface CoreLinearOrganSet { kind: 'linear'; years: number; x: number; mesh: CoreMesh; rate: number[] }
+export type CoreOrganSet = CoreBladeOrganSet | CoreLinearOrganSet;
+export interface CoreBladeOrganSet {
   kind: 'blade'; rows: number; cols: number; years: number; x: number;
   blade: Record<string, any>;
   derived: { peakPow: number; vFoldRad: number; varCol: number[]; abaxCol: number[] };

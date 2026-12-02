@@ -8,13 +8,21 @@ evaluation is the generator's own code path.
 
 ## What is parametric
 
-- **Phase 1 (done):** a rosette's or tussock's flat blades (`basal_rosette`,
-  `caespitose_tussock`): lettuce, grass, tulip, and cabbage's wrapper leaves.
-  "Flat" is `bladeIsFlat` in the core: a simple blade, not peltate, closure ≤ 0.12,
-  thickness ≤ 0.002, no tears, no holes, no round petiole, above water.
-- **Later phases** (not done; the mesh as before): cabbage's head leaves, thick blades
-  (aloe, echeveria, orchid), pitchers, fern fronds, palm and banana crowns, lotus,
-  meshed leaves on vines, cactus wood.
+Coverage is decided by the plant's parameters (botanical terms), never by species: a
+preset is only a set of values, and the presets named below are the test cases that
+exercise each case.
+
+- **Blades of a basal rosette or tussock** (`habit.meristemLayout` BasalRosette,
+  CaespitoseTussock) whose lamina is open: `leafComplexity` simple, not peltate
+  (`petioleInsertion` ≤ 0.32), not tubular (`laminaClosure` ≤ 0.12), no tears, no round
+  petiole, not over water (`bladeIsFlat` in the core). They are kind `blade`; a thick
+  (succulent) lamina (`laminaThicknessM` > 0.002) adds its underside shell. Tested on
+  lettuce, grass, tulip, cabbage's outer leaves; thick: aloe, echeveria, orchid.
+- **Head-forming leaves of a basal rosette** (`rosette.headLeaves01` > 0): kind
+  `linear` (each vertex linear in the age fraction). Tested on cabbage.
+- **Later** (not done; the mesh as before): pinnate fronds, tubular laminae (pitchers),
+  peltate laminae and laminae over water, apical rosettes (crowns on a trunk), meshed
+  leaves on climbing axes, cladodes and succulent stems.
 - **Not made parametric:** the wood (tubes, API 10), instanced leaves (life, API 11),
   and the posture of the whole plant, which comes from a whole-plant simulation, not a
   closed form per point.
@@ -78,6 +86,11 @@ leaves as before.
   season): 32 identical, lettuce and cabbage among them. Grass and tulip differ only by
   the fixed grid: their blades keep the young blade's 10 rows where a build past
   mid-age had 6. (The `bladeMesh` move to module level alone hashed all 34 identical.)
+- **Phase 2** (thick laminae, head-forming leaves): organcheck on aloe, echeveria,
+  orchid, cabbage (head and outer leaves) at 5 ages: every vertex matched. GLSL: thick
+  blades within 0.03 mm, underside included. Page: the four drawn at 0.2, 0.6, 1 look as
+  before (more cells where the grid keeps its young rows: orchid 1,140 → 1,788 drawn at
+  0.6).
 - **Page:** lettuce, grass, tulip and cabbage drawn at 0.2, 0.6 and 1 look the same as
   before the change. Moving Time moves the foliage at once, with no rebuild.
 

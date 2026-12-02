@@ -30,7 +30,9 @@ const VS_MAIN = `#version 300 es
   layout(location=15) in vec3 aCol3;
   layout(location=7) in vec3 aOrigin;  // growth origin (a stalk's site)
   layout(location=8) in vec3 aLoad;    // its move under the full crop (MeshStream.loadOffset; 0 when absent)
+  layout(location=9) in vec3 aRate;    // a linear organ set's rate (LinearOrganSet; 0 when absent)
   uniform float uOrigin, uCrop;        // uCrop: the crop's weight now (PlantOutput.cropLoad)
+  uniform float uRateX;                // a linear organ set's x - 1 (0 for other meshes)
   uniform mat4 uVP;
   uniform float uTime, uWind;
   ${SEASON_GLSL}
@@ -39,7 +41,8 @@ const VS_MAIN = `#version 300 es
   void main() {
     float size = uVTime > 0.5 ? organSize(aTL, uSeason) : 1.0;
     if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
-    vec3 p = (uOrigin > 0.5 ? aOrigin + (aPos - aOrigin) * size : aPos) + aLoad * uCrop;
+    vec3 p0 = aPos + aRate * uRateX;
+    vec3 p = (uOrigin > 0.5 ? aOrigin + (p0 - aOrigin) * size : p0) + aLoad * uCrop;
     float sway = aWind.x * uWind;
     float flut = aWind.y * uWind;
     p.x += sin(uTime * 1.7 + aWind.z + p.y * 0.08) * sway * 0.22 + sin(uTime * 5.2 + aWind.z * 2.0) * flut * 0.03;
@@ -246,8 +249,8 @@ const VS_ORGAN = `#version 300 es
   uniform highp sampler2D uOrg;
   uniform int uRows, uCols;
   uniform float uX;
-  uniform float uPeakPow, uVFold, uNBias, uSag, uApex, uBase, uLobes, uLobeDepth, uSerr, uTeeth, uBendDeg, uVarieg, uCoil, uGrav, uFloor;
-  uniform vec3 uVarCol, uGravDir, uUp;
+  uniform float uPeakPow, uVFold, uNBias, uSag, uApex, uBase, uLobes, uLobeDepth, uSerr, uTeeth, uBendDeg, uVarieg, uCoil, uGrav, uFloor, uThick;
+  uniform vec3 uVarCol, uGravDir, uUp, uAbax;
   uniform mat4 uVP;
   uniform float uTime, uWind;
   ${SEASON_GLSL}
@@ -265,7 +268,10 @@ const VS_ORGAN = `#version 300 es
     vec3 wind = r5.xyz; float light = r5.w, phase = r6.x, ord = r6.y, timed = r6.z;
     vec4 tl = r7;
     vec3 k1 = r8.xyz, k2 = vec3(r8.w, r9.xy), k3 = vec3(r9.zw, r10.x);
-    int s = gl_VertexID / uCols, c = gl_VertexID - s * uCols;
+    // (a thick blade: the underside shell, a second layer of the grid)
+    int grid = (uRows + 1) * uCols, vid = gl_VertexID, under = vid >= grid ? 1 : 0;
+    if (under == 1) vid -= grid;
+    int s = vid / uCols, c = vid - s * uCols;
     float halfW = len * aspect * 0.5, du = 1.0 / float(uRows), ds = len * du, coil = (1.0 - uX) * uCoil;
     vec3 p = base, d = nrm(sDir);
     vec3 side = -nrm(perp(sHint, d));
@@ -293,10 +299,10 @@ const VS_ORGAN = `#version 300 es
         if (dot(d, uUp) < 0.0) { d = nrm(d - uUp * dot(d, uUp)); side = nrm(perp(side, d)); up = nrm(cross(side, d)); }
       }
     }
-    float u = float(s) * du, hw;
+    float u = float(s) * du, hw, lu = 0.0;
     if (u < pet && pet > 0.01) hw = max(0.0015, halfW * 0.045);
     else {
-      float lu = clamp((u - pet) / max(0.05, 1.0 - pet), 0.0, 1.0), tw = pow(lu, uPeakPow);
+      lu = clamp((u - pet) / max(0.05, 1.0 - pet), 0.0, 1.0); float tw = pow(lu, uPeakPow);
       // (the ends closed: sin(pi) is not 0 in floats)
       float env = (tw <= 0.0 || tw >= 1.0) ? 0.0 : sin(tw * PI);
       float sh = tw > 0.5 ? uApex : uBase;
@@ -313,6 +319,14 @@ const VS_ORGAN = `#version 300 es
     vec3 n = nrm(mix(nrm(up - side * (x * (sin(uVFold) + camber * 0.5))), vec3(0.0, 1.0, 0.0), uNBias));
     float cm = tint * mix(0.88, 1.12, u), vm = uVarieg > 0.01 ? uVarieg * clamp((ax - 0.52) * 2.2, 0.0, 1.0) : 0.0;
     vec3 c1 = clamp(mix(k1 * cm, uVarCol, vm), 0.0, 1.0), c2 = clamp(mix(k2 * cm, uVarCol, vm), 0.0, 1.0), c3 = clamp(mix(k3 * cm, uVarCol, vm), 0.0, 1.0);
+    float ao = clamp(light, 0.22, 1.0);
+    if (under == 1) {
+      pt -= up * (uThick * sin(pow(lu, 0.55) * PI) * (1.0 - x * x));
+      float hb = dot(pt, uUp);
+      if (hb < uFloor) pt += uUp * (uFloor - hb);
+      n = nrm(-up + side * (x * 0.75));
+      c1 = clamp(uAbax * tint, 0.0, 1.0); c2 = c1; c3 = c1; ao *= 0.85;
+    }
     // a timed blade grows from its base and goes on its timeline
     float size = timed > 0.5 ? organSize(tl, uSeason) : 1.0;
     if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
@@ -322,7 +336,7 @@ const VS_ORGAN = `#version 300 es
     pt.x += sin(uTime * 1.7 + w.z + pt.y * 0.08) * sway * 0.22 + sin(uTime * 5.2 + w.z * 2.0) * flut * 0.03;
     pt.z += cos(uTime * 1.3 + w.z * 1.4) * sway * 0.16;
     gl_Position = uVP * vec4(pt, 1.0);
-    vP = pt; vN = n; vC = keyedColour(c1, c2, c3); vW = w; vOrd = ord; vAO = clamp(light, 0.22, 1.0);
+    vP = pt; vN = n; vC = keyedColour(c1, c2, c3); vW = w; vOrd = ord; vAO = ao;
   }`;
 
 const FS_MAIN = `#version 300 es
@@ -379,7 +393,7 @@ const FS_LINE = `#version 300 es
   in vec3 vC; out vec4 oCol;
   void main() { oCol = vec4(vC, 1.0); }`;
 
-let gl, progMain, progInst, progLine, progTube, progOrgan, meshes = [], instMeshes = [], organGL = [], lineVAO, lineCount = 0;
+let gl, progMain, progInst, progLine, progTube, progOrgan, meshes = [], instMeshes = [], organGL = [], linearGL = [], lineVAO, lineCount = 0;
 let tubeGL = null, woodTubes = true;   // the plant's tubes on the GPU; T: the wood mesh instead (to compare)
 const cam = { yaw: 0.65, pitch: 0.34, dist: 10.5, targetY: 3.1 };
 let ontogenyPlaying = false;
@@ -555,11 +569,14 @@ function uploadOrgans(sets) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, W, H, 0, gl.RGBA, gl.FLOAT, data);
-    const R = os.rows, C = os.cols, idx = new Uint16Array(R * (C - 1) * 6);
+    const R = os.rows, C = os.cols, G = (R + 1) * C, under = os.blade.thickness > 0;
+    const idx = new Uint16Array(R * (C - 1) * 6 * (under ? 2 : 1));
     let k = 0;
     for (let si = 0; si < R; si++) for (let c = 0; c < C - 1; c++) {
       const a = si * C + c, b = a + C;
       idx[k++] = a; idx[k++] = a + 1; idx[k++] = b; idx[k++] = a + 1; idx[k++] = b + 1; idx[k++] = b;
+      // (the underside: wound the other way)
+      if (under) { idx[k++] = G + a; idx[k++] = G + b; idx[k++] = G + a + 1; idx[k++] = G + b; idx[k++] = G + b + 1; idx[k++] = G + a + 1; }
     }
     const vao = gl.createVertexArray(), ebo = gl.createBuffer();
     gl.bindVertexArray(vao);
@@ -571,6 +588,22 @@ function uploadOrgans(sets) {
 }
 function deleteOrgans(list) {
   for (const o of list) { gl.deleteTexture(o.tex); gl.deleteBuffer(o.ebo); gl.deleteVertexArray(o.vao); }
+}
+// LinearOrganSets (VS_MAIN): the mesh at x = 1, each vertex's rate at location 9
+function uploadLinearOrgans(sets) {
+  return (sets || []).filter(os => os.kind === 'linear').map(os => {
+    const m = uploadMesh(os.mesh);
+    if (!m) return null;
+    gl.bindVertexArray(m.vao);
+    const b = gl.createBuffer(); m.vbos.push(b);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, os.rate, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(9);
+    gl.vertexAttribPointer(9, 3, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    m.mat = 'leaves'; m.years = os.years;
+    return m;
+  }).filter(Boolean);
 }
 // the growth time the organs are drawn at: played back, the plant's; else the Time
 // slider's (exact at any time: the foliage follows a drag before the rebuild lands)
@@ -1064,6 +1097,8 @@ function applyPlant(plant, playback = false, tubesOk = true) {
     meshes.forEach((m, i) => { if (m) m.mat = MESH_MATERIALS[i]; });
     deleteTubes(tubeGL); tubeGL = uploadTubes(plant.tubes);
     deleteOrgans(organGL); organGL = uploadOrgans(plant.organSets);
+    for (const m of linearGL) { gl.deleteVertexArray(m.vao); m.vbos.forEach(b => gl.deleteBuffer(b)); }
+    linearGL = uploadLinearOrgans(plant.organSets);
     const tagged = (im, mat) => { if (im) im.mat = mat; return im; };
     // each set with its template's levels and settings (the renderer's form)
     // (a twig cluster: its wood at one level, its foliage at the level its leaves or
@@ -1841,6 +1876,7 @@ function initApp() {
             gl.uniform1f(u('uTeeth'), B.teeth); gl.uniform1f(u('uBendDeg'), B.bendDeg); gl.uniform1f(u('uVarieg'), B.variegation);
             gl.uniform1f(u('uCoil'), B.coil); gl.uniform1f(u('uGrav'), B.gravity); gl.uniform1f(u('uFloor'), B.floor);
             gl.uniform3fv(u('uVarCol'), B.variegationColor); gl.uniform3fv(u('uGravDir'), B.gravityDir); gl.uniform3fv(u('uUp'), B.up);
+            gl.uniform1f(u('uThick'), B.thickness); gl.uniform3fv(u('uAbax'), B.abaxialColor);
             gl.bindVertexArray(o.vao);
             gl.drawElementsInstanced(gl.TRIANGLES, o.count, gl.UNSIGNED_SHORT, 0, o.n);
             drawnTris += o.count / 3 * o.n;
@@ -1861,6 +1897,18 @@ function initApp() {
             gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
             drawnTris += m.count / 3;
           }
+          // linear organ sets: at the organs' growth time
+          const uRateXLoc = gl.getUniformLocation(prog, 'uRateX');
+          for (const m of linearGL) {
+            setMat(m.mat);
+            gl.uniform1f(uKeysLoc, m.keys); gl.uniform1f(uVTimeLoc, m.vtime);
+            gl.uniform1f(gl.getUniformLocation(prog, 'uOrigin'), m.origin);
+            gl.uniform1f(uRateXLoc, clamp(organNow() / Math.max(0.05, m.years), 0.08, 1) - 1);
+            gl.bindVertexArray(m.vao);
+            gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
+            drawnTris += m.count / 3;
+          }
+          gl.uniform1f(uRateXLoc, 0);
         } else {
           const pxPerRad = canvas.height / (2 * Math.tan(deg2rad(46) / 2));
           const uKindLoc = gl.getUniformLocation(prog, 'uKind');

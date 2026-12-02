@@ -68,8 +68,9 @@ mostly mesh: pumpkin, grape, bamboo). `docs/playback-notes.md` has the details a
 
 **Parametric organs (API 12).** Mesh foliage that changes with age is output as each
 organ's inputs over the growth time (`PlantOutput.organSets`), not as a mesh: evaluated at
-any time it is exactly the organ a build at that age makes. So far a rosette's flat
-blades (lettuce, grass, tulip, cabbage's outer leaves). The page evaluates them in a
+any time it is exactly the organ a build at that age makes. So far the open (and thick)
+blades and the head-forming leaves of basal rosettes and tussocks; what is covered is
+decided by the leaf and habit parameters, not by species. The page evaluates them in a
 vertex shader, so their foliage follows Time without a rebuild.
 `docs/parametric-organs.md` has the model, the layout and the checks.
 

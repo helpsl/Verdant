@@ -864,9 +864,10 @@ function bladeMesh(X, baseP, startDir, sideHint, len, maxHalfW, archAmt, camberA
 // camber, ruffle, pet, wind, ord, tint, col (keyed colour), light, phase (the ruffle
 // draw), tl (its timeline in the year, or null).
 const BLADE_KEYS = ['buoyancy', 'laminaApexShape', 'laminaBaseShape', 'laminaBendDeg', 'laminaClosure', 'laminaHolePosition', 'laminaHoleSize', 'laminaHoles', 'laminaTearDepth', 'laminaTearDroop', 'laminaTearGap', 'laminaTears', 'laminaThickness', 'leafComplexity', 'marginLobeDepth', 'marginLobes', 'marginRuffleCycles', 'marginSerration', 'marginTeeth', 'normalBias', 'petioleInsertion', 'petioleThickness', 'pitcherHood', 'pitcherLip', 'pitcherMouthSlope', 'pitcherWing', 'sag', 'variegation'];
-// a leaf setting whose blades are flat (bladeMesh's plain path): the organs phase 1 covers
+// a leaf setting whose blades are open (bladeMesh's plain path, thick ones with their
+// underside shell): the organs cover these
 const bladeIsFlat = (L) => L.leafComplexity === 'simple' && !(L.petioleInsertion > 0.32) && !((L.laminaClosure || 0) > 0.12)
-  && !((L.laminaThickness || 0) > 0.002) && !(Math.round(L.laminaTears || 0) > 0) && !(Math.round(L.laminaHoles || 0) > 0) && !(L.petioleThickness > 0 && L.petioleRatio > 0.01);
+  && !(Math.round(L.laminaTears || 0) > 0) && !(Math.round(L.laminaHoles || 0) > 0) && !(L.petioleThickness > 0 && L.petioleRatio > 0.01);
 // one organ at age fraction x into buf (a MeshBuf), as the build at that age emits it
 function evalOrgan(os, o, x, buf) {
   const sc = os.scene, lin = (v) => v[0] + v[1] * x;
@@ -888,12 +889,20 @@ function evalOrgan(os, o, x, buf) {
   try { bladeMesh(X, base, o.dir, o.side, len, len * o.aspect * 0.5, o.arch, o.camber, o.ruffle, o.pet, o.wind, o.ord, o.tint); }
   finally { buf.tlNow = keepT; buf.orgNow = keepO; }
 }
+// an organ set at age fraction x into buf: a blade set organ by organ; a linear set
+// (organs whose every vertex is linear in x) its mesh at x = 1 moved by (x - 1) × rate
+function evalOrganSet(os, x, buf) {
+  if (os.kind === 'blade') { for (const o of os.organs) evalOrgan(os, o, x, buf); return; }
+  const m = os.mesh, b0 = buf.count;
+  for (let v = 0; v < m.count; v++) {
+    buf.vert([0, 1, 2].map(k => m.pos[v * 3 + k] + (x - 1) * os.rate[v * 3 + k]), [0, 1, 2].map(k => m.norm[v * 3 + k]),
+      m.uv[v * 2], m.uv[v * 2 + 1], colAt(m, v), [0, 1, 2].map(k => m.wind[v * 3 + k]), m.order[v], m.ao[v]);
+  }
+  for (const i of m.idx) buf.idx.push(b0 + i);
+}
 // every organ of a plant's output at time t (years) into buf (a new MeshBuf by default)
 function expandOrgans(res, t, buf = new MeshBuf()) {
-  for (const os of res.organSets || []) {
-    const x = Math.min(1, Math.max(0.08, t / Math.max(0.05, os.years)));
-    for (const o of os.organs) evalOrgan(os, o, x, buf);
-  }
+  for (const os of res.organSets || []) evalOrganSet(os, Math.min(1, Math.max(0.08, t / Math.max(0.05, os.years))), buf);
   return buf;
 }
 
@@ -3188,8 +3197,13 @@ function growPlant(cfg, hooks, clusterCtx) {
     // Flat blades are parametric organs (docs/parametric-organs.md): each leaf's inputs as
     // a + b x in the age fraction x, its draws kept; organsAsMesh: also in the mesh (the
     // kept form, and the evaluator's check)
-    const flatOrgans = !(clusterCtx && clusterCtx.record) && bladeIsFlat(L) && !(waterY > 0.02);
-    const organMode = flatOrgans ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
+    const organsOn = !(clusterCtx && clusterCtx.record) && !(waterY > 0.02);
+    const organMode = organsOn && bladeIsFlat(L) ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
+    // head leaves: each vertex the leaf's base plus its size times a fixed offset, the
+    // size linear in x: a mesh at x = 1 and each vertex's rate (an organ set 'linear')
+    const headMode = organsOn ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
+    const headRAt = (x) => cfg.leafSize * mix(0.38, 1.0, x) * 0.27;
+    let headSet = null;
     const coilK = L.leafComplexity === 'pinnate' ? 2.4 : 0.4, organSetsBy = new Map();
     for (let k = 0; k < count; k++) {
       const frac = k / Math.max(1, count - 1); // 0 = inner young, 1 = outer mature
@@ -3200,8 +3214,26 @@ function growPlant(cfg, hooks, clusterCtx) {
         const hb = V3.addS(V3.scale(rad, cfg.crownRadius * 0.2), upAxis, 0.01);
         const col = V3.lerp(baseLeafCol, blanchC, clamp(cfg.headBlanch, 0, 1) * (1 - 0.6 * t));
         // nested in the head: they move with it, as one
-        emitHeadLeaf(hb, rad, t, headR, Math.max(0.3, cfg.headElongation), deg2rad(cfg.headWrapDeg), cfg.headPeel,
-          col, [0, 0, rosetteWindPh + 0 * leafRNG.next()], clamp(lightAt(hb), 0.3, 1) * mix(0.75, 1, t));   // (the draw keeps the stream)
+        const hw = [0, 0, rosetteWindPh + 0 * leafRNG.next()], hao = clamp(lightAt(hb), 0.3, 1) * mix(0.75, 1, t);   // (the draw keeps the stream)
+        const head = (R) => emitHeadLeaf(hb, rad, t, R, Math.max(0.3, cfg.headElongation), deg2rad(cfg.headWrapDeg), cfg.headPeel, col, hw, hao);
+        if (headMode === 'sets') {
+          if (Math.abs(headRAt(age) - headR) > 1e-12) throw new Error('head leaf size not linear in age');
+          const keepBuf = leaves;
+          let m0, m1;
+          try { leaves = m0 = new MeshBuf(); head(headRAt(0)); leaves = m1 = new MeshBuf(); head(headRAt(1)); }
+          finally { leaves = keepBuf; }
+          if (!headSet) { headSet = { kind: 'linear', years: Y, x: age, mesh: new MeshBuf(), rate: [] }; bladeOrgans.push(headSet); }
+          const H = headSet.mesh, b0 = H.count;
+          // (the cells as at x = 1: a cell of no area there has none at any age)
+          for (let v = 0; v < m1.count; v++) {
+            const P = [0, 1, 2].map(k => m1.pos[v * 3 + k]);
+            H.vert(P, [0, 1, 2].map(k => m1.norm[v * 3 + k]), m1.uv[v * 2], m1.uv[v * 2 + 1], colAt(m1, v),
+              [0, 1, 2].map(k => m1.wind[v * 3 + k]), m1.order[v], m1.ao[v]);
+            for (let k = 0; k < 3; k++) headSet.rate.push(m1.pos[v * 3 + k] - m0.pos[v * 3 + k]);
+          }
+          for (const i of m1.idx) H.idx.push(b0 + i);
+          organTris += m1.idx.length / 3;
+        } else head(headR);
         continue;
       }
       const side = V3.norm(V3.cross(upAxis, rad));
@@ -5346,7 +5378,7 @@ function expandLeafInstances(res, s = null) {
   // the parametric organs at the build's age (as built: after the meshed leaves)
   if (res.organSets && res.organSets.length) {
     const om = new MeshBuf();
-    for (const os of res.organSets) for (const o of os.organs) evalOrgan(os, o, os.x, om);
+    for (const os of res.organSets) evalOrganSet(os, os.x, om);
     src = concatMesh(src, at ? flattenSeason(om, s, res.seasonKeys) : om);
   }
   for (const k of ['pos', 'norm', 'uv', 'col', 'wind', 'order', 'ao', 'idx']) out[k] = src[k].slice();

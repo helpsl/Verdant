@@ -12,7 +12,7 @@ for(const n of names){
   const base={...C.DEFAULTS,...PRE[n]}; const Y=base.years||1;
   const full=C.generatePlant({...base,ontogenyAge:1});
   const os=full.organSets||[]; if(!os.length){console.log(n,'no organ sets');continue;}
-  console.log(n,'sets',os.length,'organs',os.reduce((s,o)=>s+o.organs.length,0), 'years', os[0].years);
+  console.log(n,'sets',os.length,'organs',os.map(o=>o.kind+':'+(o.organs?o.organs.length:o.mesh.count+'v')).join(' '), 'years', os[0].years);
   for(const a of [0.15,0.35,0.6,0.85,1]){
     const t=a*os[0].years;
     const mesh=C.generatePlant({...base,ontogenyAge:a,organsAsMesh:true}).leaves;
