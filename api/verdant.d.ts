@@ -236,8 +236,10 @@ export interface InstanceSet {
    * plant as generated. Leaves grow with the plant: at time t scale every leaf and needle
    * set's instances by (0.38 + 0.62 x) / (0.38 + 0.62 a), x = max(0.08, t / years), a the
    * same at lifeMax (years: the tubes' `years`, growth.yearsToMaturity).
-   * Appear rounds down and gone up. Absent: every instance is there all the plant's life
-   * (flowers and fruit, twig clusters, rosettes: for now).
+   * Appear rounds down and gone up. Flowers and fruit carry the year their site first
+   * flowers (gone 65535: from then they follow their timeline every year); twig clusters
+   * the years their root axis stands (a viewer can grow one in from its appear year).
+   * Absent: every instance is there all the plant's life (rosettes' leaves, for now).
    */
   life?: Uint16Array;
   lifeMax?: number;

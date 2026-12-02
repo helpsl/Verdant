@@ -34,8 +34,21 @@ the decisions behind them are in the Verdant repo (`docs/PLAN.md` §5.4.6).
   (it took whatever the last node left, so its season and variant changed with age):
   presets with juvenile foliage hash differently from before. Nothing else changes:
   bush, apple, birch hashed identical before this last change.
-- **The page** (`page/viewer.js`) draws only what shows at the age (`shownAt`, CPU: the instance shader has
-  no attribute slot left, 0..15 are taken). **The Time slider still regenerates.**
+- **The Time slider plays back (2026-12-02).** On a branching plant whose foliage is all
+  instances (`foliageInstanced`: simple flat leaves, needles; not compound, tubular,
+  thick leaves or spines), the page builds the plant at full age once and draws it at
+  the growth time (`growYears`, from Time or Age): no rebuild while either moves (oak,
+  apple: 0 builds over a scrub). Tubes take `uGrow`; instance sets test their years in
+  the vertex shader (`uLifeMode` 1: life in the bend's slot, sets that don't bend; 2:
+  the appear year in the record's spare byte 23, flowers and fruit that bend); leaves
+  scale by the leaf size for the age (`uLeafScale`), twig clusters grow in over a tenth
+  of the life (`uGrowIn`). The LOD sort keeps only instances alive within a few years of
+  the growth time (`bucketLods`, re-sorted when Time leaves that window), so the GPU
+  sees about what is shown. Meshed leaves and stalks (the full-age plant's) show only at
+  the age and after 0.7 of maturity. Engine Inspection's checkbox "Time Plays One Plant
+  Back" turns it off (rebuild at each age, exact). Others rebuild as before.
+- Flowers and fruit carry the year their site first flowers (node formed and the onset
+  key: `site.appear`); twig clusters the years their root axis stands.
 - `tools/instcheck.js` checks the life stream (days); `tools/instplay.js` plays back.
 
 ## What instplay found (twig clusters off)
@@ -86,8 +99,10 @@ too; `bareFrom` and `spurOff` are not.
 
 1. ~~Leaves, needles and juvenile foliage~~ (done; left: age-band templates for leaf
    curl, needles by stem radius, juvenile sprays).
-2. Wire the Time slider to `uGrow` for the tubes and those sets: the first thing
-   visible.
+2. ~~Wire the Time slider to `uGrow`~~ (done, with flowers' and clusters' appear years).
+   Left: flowers on growing tips anchored to the tube's tip (the user's choice); twig
+   clusters grown properly (they pop in at the twig's start and grow in, scaled);
+   playback for mesh foliage (rose, tomato, palms: they still rebuild).
 3. Flowers and fruit.
 4. Clusters last: pools are keyed by `ageQ`, but tubes skip cluster axes, so the default
    view won't play back fully until this lands.

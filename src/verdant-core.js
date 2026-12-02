@@ -3747,6 +3747,9 @@ function growPlant(cfg, hooks, clusterCtx) {
   };
   // One instance of the named template (built by `build` the first time) at pos, its X,
   // Y, Z axes (scaled) and bend; swaying as the welded part would, from the site's anchor
+  // growth playback: the year the site being built first flowers (its node formed and
+  // the plant old enough for its onset key); they stay
+  let reproAppear = 0;
   function organInstance(name, kind, build, pos, X, Y, Z, bend, tl, sock, extra) {
     let st = organSets[name];
     if (!st) {
@@ -3761,6 +3764,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     if (t[3] <= 0 || t[0] >= 1) return;   // (no season shows it: a cycle's part before or after the year)
     st.inst.push(pos[0], pos[1], pos[2], ...X, ...Y, ...Z, ...bend, 1, sock.order, sock.ao, ...sw);
     st.timeline.push(...t);
+    (st.life || (st.life = [])).push(reproAppear, Infinity);
     pushCar(st);
     pushTag(st);
     // a hanging fruit's weight (at full size: the template's mass by its scale cubed);
@@ -4348,6 +4352,13 @@ function growPlant(cfg, hooks, clusterCtx) {
 
   // ---- TWIG CLUSTERS: PLACED (before the flowers: those on a cluster go on its template's sites) ----
   const placed = clusterCtx && clusterCtx.pool ? placeClusters(clusterRoots, clusterCtx.pool) : null;
+  // (growth playback: a cluster shows from its root axis's start until the axis is shed;
+  // a viewer grows it in from there)
+  if (placed) for (const st of placed.clusterSets) {
+    st.life = [];
+    for (const br of st.roots) { const I = axisI(br); st.life.push(clamp(I[0], 0, A), I[1] > A ? Infinity : Math.max(I[1], I[0])); }
+    delete st.roots;
+  }
   // the reference tree: every candidate site on a cluster's twigs (each template keeps
   // its own), whichever the plant then picks
   let siteCands = null;
@@ -4535,6 +4546,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         }
         const m = nOn.get(br) || 0; nOn.set(br, m + 1);
         st.key = hash32(br.seed, bi, m, 0x666b) / 4294967296;
+        st.appear = Math.max(formedI(NM[bi])[0], (0.45 + 0.25 * st.key) * Y);
         st.bi = bi;
         sites[w++] = st;
       }
@@ -4558,11 +4570,12 @@ function growPlant(cfg, hooks, clusterCtx) {
         // (rooted at the crown: no sway at its foot, more toward its top; the flowers it
         // carries take on from its top)
         const ph = reproRNG.range(0, 6.28), w = [Math.min(1, 0.6 * V3.len(V3.sub(p1, p0))), 0.48, ph];
-        if (hash32(cfg.seed, c, 0x636c6d) / 4294967296 >= flowerOn) continue;   // not flowering yet
+        const onKey = hash32(cfg.seed, c, 0x636c6d) / 4294967296;
+        if (onKey >= flowerOn) continue;   // not flowering yet
         repro.anchor = { p: p0, w: [0, 0.48, ph], k: 0.6 };
         emitStalk(p0, p1, 0.012, 0.006, V3.lerp(hexRgb(cfg.stalkColor), [1, 1, 1], 0.08), w, 1.2, 0.92, 0.12);
         repro.anchor = null;
-        sites.push({ pos: p1, dir: V3.norm(V3.sub(p1, p0)), wind: w, order: 1.5, ao: 0.95, hasCulm: true });
+        sites.push({ pos: p1, dir: V3.norm(V3.sub(p1, p0)), wind: w, order: 1.5, ao: 0.95, hasCulm: true, appear: (0.45 + 0.25 * onKey) * Y });
       }
     }
 
@@ -4653,6 +4666,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       {
         // every part full size, on its site's times (its own stage; each cycle); the
         // stalks growing from the site
+        reproAppear = clamp(site.appear || 0, 0, A);
         for (const cyc of cycles) {
           tagInst('F' + (site.br ? site.br.seed + ':' + site.bi : 'c') + ':' + site.dir.map(v => Math.round(v * 20)).join(',') + ':' + cyc);
           siteShift = PY.spread(dph) + cyc;
@@ -5388,7 +5402,8 @@ function placeClusters(roots, pool) {
       local: (p) => { const d = V3.sub(p, p0); return [V3.dot(d, R) / sc, V3.dot(d, U) / sc, V3.dot(d, F) / sc]; },
       world: (q) => V3.add(p0, V3.scale(V3.add(V3.add(V3.scale(R, q[0]), V3.scale(U, q[1])), V3.scale(F, q[2])), sc)),
       dir: (q) => V3.add(V3.add(V3.scale(R, q[0]), V3.scale(U, q[1])), V3.scale(F, q[2])) };
-    const st = sets[best] || (sets[best] = { tmpl: t, inst: [], n: 0 });
+    const st = sets[best] || (sets[best] = { tmpl: t, inst: [], n: 0, roots: [] });
+    st.roots.push(br);
     st.inst.push(c.p0[0], c.p0[1], c.p0[2], ...V3.scale(R, sc), ...V3.scale(U, sc), ...V3.scale(F, sc),
       0, 0, 0, 0, 1, c.order, 1, c.wind0[0], 0, c.wind0[2]);
     st.n++;

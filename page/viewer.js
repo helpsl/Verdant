@@ -1,7 +1,7 @@
 // Verdant's viewer page (index.html): the WebGL2 renderer, the controls and the generator
 // client's use. Loaded after src/ (it uses DEFAULTS, PRESETS, VerdantClient: their globals).
 'use strict';
-const state = { ...DEFAULTS, ...PRESETS.oak };
+const state = { ...DEFAULTS, ...PRESETS.oak, playbackGrowth: true };
 let activePreset = 'oak';
 
 // =========================================================================
@@ -77,6 +77,12 @@ const VS_INST = `#version 300 es
   uniform float uSwayMax, uNormalUp, uBendMax, uLoadMax;
   uniform vec4 uTMin, uTRange;
   uniform float uTStream;              // 1: per-instance times (iTime), 0: the set's (uTMin)
+  // growth playback (InstanceSet.life): at growth time uGrow (years) an instance shows from
+  // it appears until it is gone. uLifeMode 1: both in iBend's slot (a set with no bend:
+  // unorm16 x 2 over uLifeMax, 65535 never gone); 2: appear only, in the record's spare
+  // byte 23 (iPhOrd.w, x uLifeMax / 255: flowers and fruit that bend). uLeafScale: the
+  // leaves' size for the age; uGrowIn (years): a twig cluster grows in over this
+  uniform float uGrow, uLifeMode, uLifeMax, uLeafScale, uGrowIn;
   vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
   ${SEASON_GLSL}
   out vec3 vN, vC, vW, vP;
@@ -86,13 +92,18 @@ const VS_INST = `#version 300 es
     // times: codes 0 always (-2), 255 never (3), 1..254 over the set's ranges
     vec4 tc = floor(iTime * 255.0 + 0.5);
     vec4 tl = uTStream > 0.5 ? mix(mix(uTMin + (tc - 1.0) / 253.0 * uTRange, vec4(-2.0), step(tc, vec4(0.5))), vec4(3.0), step(vec4(254.5), tc)) : uTMin;
-    float size = 1.0, ripe = 0.0;
-    if (uKind > 1.5) { size = uSeason >= tl.w ? 0.0 : ramp(tl.x, tl.y, uSeason); ripe = ramp(tl.x, tl.z, uSeason); }
+    float size = 1.0, ripe = 0.0, appear = 0.0, gone = 1e9;
+    if (uLifeMode > 1.5) appear = iPhOrd.w / 255.0 * uLifeMax;
+    else if (uLifeMode > 0.5) { appear = iBend.x / 65534.0 * uLifeMax; gone = iBend.y > 65534.5 ? 1e9 : iBend.y / 65534.0 * uLifeMax; }
+    if (uLifeMode > 0.5 && (appear > uGrow || gone <= uGrow)) size = 0.0;
+    else if (uKind > 1.5) { size = uSeason >= tl.w ? 0.0 : ramp(tl.x, tl.y, uSeason); ripe = ramp(tl.x, tl.z, uSeason); }
     else if (uKind > 0.5) size = organSize(tl, uSeason);
     if (uVTime > 0.5) size *= organSize(aTL, uSeason) > 0.0 ? 1.0 : 0.0;
+    size *= uLeafScale;
+    if (uGrowIn > 0.0) size *= clamp((uGrow - appear) / uGrowIn, 0.15, 1.0);
     if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
     vec3 q = aPos, n = aNorm;
-    float th = (iBend.z + iBend.w * 256.0) / 65535.0 * uBendMax;
+    float th = uLifeMode > 0.5 && uLifeMode < 1.5 ? 0.0 : (iBend.z + iBend.w * 256.0) / 65535.0 * uBendMax;
     if (th > 1e-6) {
       vec2 b = vec2(iBend.x > 127.5 ? iBend.x - 256.0 : iBend.x, iBend.y > 127.5 ? iBend.y - 256.0 : iBend.y) / 127.0;
       float ph = th * aPos.z, c = cos(ph), s = sin(ph);
@@ -288,6 +299,7 @@ const timeMax = () => Math.max(1, state.yearsToMaturity) + 1;
 function setTime(t) {
   timeYears = clamp(t, 0, timeMax());
   const Y = Math.max(0.05, state.yearsToMaturity);
+  growYears = Math.min(timeYears, Y);
   state.ontogenyAge = clamp(timeYears / Y, 0.08, 1);
   state.season = Math.min(timeYears - Math.floor(timeYears), 0.999);
 }
@@ -295,7 +307,29 @@ function setTime(t) {
 function timeFromState() {
   const Y = Math.max(0.05, state.yearsToMaturity), yr = Math.max(0, Math.ceil(state.ontogenyAge * Y - 1e-6) - 1);
   timeYears = Math.min(timeMax(), yr + state.season);
+  growYears = clamp(state.ontogenyAge, 0, 1) * Y;
 }
+// Growth playback: the plant is built once at full age and drawn at the growth time
+// growYears (the Time slider's, or the Age slider's), so moving either rebuilds nothing:
+// the wood shows what had grown by then (its tubes), each leaf, needle shoot, twig
+// cluster, flower and fruit only in its own years (InstanceSet.life), leaves at the
+// size they had. For branching plants whose foliage is all instances; mesh foliage
+// (compound, tubular, thick leaves, spines; rosettes) has no years yet: those rebuild.
+let growYears = 0;
+let curPlayback = false, curTop = 0, curYears = 1;   // the plant shown: played back; its age and years to maturity
+function foliageInstanced(s) {
+  const n = Math.max(1, Math.round(s.orders));
+  for (let k = 0; k <= n; k++) {
+    const c = VerdantCore.orderSettings(s, k);
+    if (c.bearsLeaves === false || c.leafComplexity === 'needle') continue;
+    if (c.leafComplexity !== 'simple' || c.petioleInsertion > 0.32 || (c.laminaClosure || 0) > 0.12 || (c.laminaThickness || 0) > 0.002) return false;
+  }
+  return true;
+}
+const playbackOn = () => state.playbackGrowth !== false && state.meristemLayout === 'branching_axes' && foliageInstanced(state);
+// the growth time drawn (years): the plant's age unless it is played back
+const growNow = () => (curPlayback ? clamp(growYears, 0, curTop) : curTop);
+const leafMul = (t) => 0.38 + 0.62 * clamp(t / Math.max(0.05, curYears), 0.08, 1);
 
 function compile(type, src) {
   const s = gl.createShader(type);
@@ -433,6 +467,7 @@ function bindInstanceStreams(st) {
   attr(st.rec, 10, 4, gl.UNSIGNED_BYTE, true, 24, 16);
   attr(st.rec, 11, 4, gl.UNSIGNED_BYTE, false, 24, 20);
   if (st.bend) attr(st.bend, 12, 4, gl.UNSIGNED_BYTE, false, 4, 0);
+  else if (st.life) attr(st.life, 12, 2, gl.UNSIGNED_SHORT, false, 4, 0);   // (growth playback: lifeMode 1)
   if (st.load) attr(st.load, 13, 3, gl.SHORT, true, 6, 0);
   if (st.time) attr(st.time, 14, 4, gl.UNSIGNED_BYTE, true, 4, 0);
 }
@@ -440,7 +475,7 @@ function bindInstanceStreams(st) {
 // (the set's arrays, or a level's share of them)
 function instanceBuffers(m, data, usage) {
   const mk = (a) => { if (!a) return null; const b = gl.createBuffer(); m.vbos.push(b); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, a, usage); return b; };
-  m.ib = { rec: mk(data.rec), bend: mk(data.bend), load: mk(data.load), time: mk(data.time) };
+  m.ib = { rec: mk(data.rec), bend: mk(data.bend), load: mk(data.load), time: mk(data.time), life: mk(data.life) };
   gl.bindVertexArray(m.vao);
   bindInstanceStreams(m.ib);
   gl.bindVertexArray(null);
@@ -451,8 +486,20 @@ const halfToFloat = (h) => { const e = (h >>> 10) & 0x1f, f = h & 0x3ff, sg = h 
 function setUniforms(set) {
   const tm = set.timelineMin || [0, 0, 0, 0], tr = set.timelineRange || [0, 0, 0, 0];
   return { posMin: set.positionMin, posRange: set.positionRange, colRange: set.colorRange, phRange: set.phaseRange,
-    swayMax: set.swayMax, normalUp: set.normalUp, bendMax: set.bend ? set.bendMax : 0, loadMax: set.loadOffset ? set.loadOffsetMax : 0, tMin: tm, tRange: tr, tStream: set.timeline ? 1 : 0 };
+    swayMax: set.swayMax, normalUp: set.normalUp, bendMax: set.bend ? set.bendMax : 0, loadMax: set.loadOffset ? set.loadOffsetMax : 0, tMin: tm, tRange: tr, tStream: set.timeline ? 1 : 0,
+    lifeMode: lifeMode(set), lifeMax: set.lifeMax || 0, foliage: set.tkind === 'leaf' || set.tkind === 'needles', cluster: set.tkind === 'cluster' };
 }
+// Growth playback (InstanceSet.life) on the GPU: in the bend's slot (lifeMode 1), or for a
+// set that bends, its appear year in the record's spare byte (2; flowers and fruit,
+// which stay once there)
+const lifeMode = (set) => (!set.life || !set.lifeMax ? 0 : set.bend ? 2 : 1);
+function withAppearByte(set) {
+  if (lifeMode(set) !== 2) return set.instances;
+  const rec = set.instances.slice();
+  for (let j = 0; j < set.count; j++) rec[j * 24 + 23] = Math.floor(set.life[j * 2] / 65534 * 255);
+  return rec;
+}
+const lifeStream = (set) => (lifeMode(set) === 1 ? set.life : null);
 function decodePlaces(set) {
   const n = set.count, P = new Float32Array(n * 3), Sc = new Float32Array(n);
   const dv = new DataView(set.instances.buffer, set.instances.byteOffset, set.instances.byteLength);
@@ -468,28 +515,42 @@ function uploadLods(set) {
     const m = uploadMesh(t);
     if (!m) return null;
     // (empty until the first sort: each level gets its share of every stream)
-    instanceBuffers(m, { rec: new Uint8Array(0), bend: set.bend ? new Uint8Array(0) : null, load: set.loadOffset ? new Int16Array(0) : null, time: set.timeline ? new Uint8Array(0) : null }, gl.DYNAMIC_DRAW);
+    instanceBuffers(m, { rec: new Uint8Array(0), bend: set.bend ? new Uint8Array(0) : null, load: set.loadOffset ? new Int16Array(0) : null, time: set.timeline ? new Uint8Array(0) : null, life: lifeStream(set) ? new Uint16Array(0) : null }, gl.DYNAMIC_DRAW);
     if (set.timelineKind) m.kind = 1;
     m.instances = 0;
     return m;
   });
   const n = set.count, { P, Sc } = decodePlaces(set);
   // each stream: the set's array, its share per instance, and the sorted copy
-  const streams = [['rec', set.instances, 24], ['bend', set.bend, 4], ['load', set.loadOffset, 3], ['time', set.timeline, 4]]
+  const streams = [['rec', withAppearByte(set), 24], ['bend', set.bend, 4], ['load', set.loadOffset, 3], ['time', set.timeline, 4], ['life', lifeStream(set), 2]]
     .filter(([, a]) => a).map(([k, a, per]) => ({ k, src: a, per, out: new a.constructor(a.length) }));
-  return { lod: true, set, lods, P, Sc, streams, u: setUniforms(set), lv: new Uint8Array(n), eyeAt: null };
+  // growth playback: each instance's years, to leave out those far from the growth time
+  // drawn (the vertex shader hides the rest exactly)
+  let la = null, lg = null;
+  if (set.life && set.lifeMax) {
+    la = new Float32Array(n); lg = new Float32Array(n);
+    for (let j = 0; j < n; j++) { la[j] = set.life[j * 2] / 65534 * set.lifeMax; const g = set.life[j * 2 + 1]; lg[j] = g === 65535 ? Infinity : g / 65534 * set.lifeMax; }
+  }
+  return { lod: true, set, lods, P, Sc, streams, u: setUniforms(set), lv: new Uint8Array(n), eyeAt: null, la, lg, win: null };
 }
 // Each instance drawn at its coarsest level that still reads at this distance
 // (pxPerRad: pixels per radian of view): a needle shoot while its widened needles
 // are about a pixel across, a leaf while its rows are BLADE_LOD_PX apart. Sorted
 // again only when the eye has moved some way, and only while this frame's budget of
 // instances lasts (a large crown catches up over a few frames); returns the cost.
-function bucketLods(nm, eye, pxPerRad, moved, budget) {
-  if (nm.eyeAt && (budget <= 0 || V3.len(V3.sub(eye, nm.eyeAt)) < moved)) return 0;
+// Growth playback: only the instances alive at some time in a window round the growth
+// time g are sorted in (a few years, a few % of the life); g leaving it sorts again at once.
+function bucketLods(nm, eye, pxPerRad, moved, budget, g) {
+  const outWin = nm.la && (!nm.win || g < nm.win[0] || g > nm.win[1]);
+  if (nm.eyeAt && !outWin && (budget <= 0 || V3.len(V3.sub(eye, nm.eyeAt)) < moved)) return 0;
   nm.eyeAt = [...eye];
+  const w = Math.max(1, 0.03 * curYears), lo = g - w, hi = g + w;
+  if (nm.la) nm.win = [lo, hi];
+  const live = (j) => !nm.la || (nm.la[j] <= hi && nm.lg[j] > lo);
   const P = nm.P, Sc = nm.Sc, lv = nm.lv, n = nm.set.count, K = nm.lods.length, rows = nm.set.lodKind === 'rows' ? nm.set.lodRows : null;
   const cnt = new Array(K).fill(0);
   for (let j = 0; j < n; j++) {
+    if (!live(j)) { lv[j] = 255; continue; }
     const dist = Math.max(0.05, Math.hypot(P[j * 3] - eye[0], P[j * 3 + 1] - eye[1], P[j * 3 + 2] - eye[2]));
     let L = 0;
     // a cluster's foliage: one leaf (or needle) is lodSize of the instance's scale
@@ -508,6 +569,7 @@ function bucketLods(nm, eye, pxPerRad, moved, budget) {
   for (let L = 1; L < K; L++) at.push(at[L - 1] + cnt[L - 1]);
   const fill = at.slice();
   for (let j = 0; j < n; j++) {
+    if (lv[j] === 255) continue;
     const to = fill[lv[j]]++;
     for (const s of nm.streams) s.out.set(s.src.subarray(j * s.per, j * s.per + s.per), to * s.per);
   }
@@ -527,7 +589,7 @@ function uploadInstanced(set) {
   if (set.lods.length > 1 && set.count > 0) return uploadLods(set);
   const m = uploadMesh(set.lods[0]);
   if (!m || set.count === 0) return m;
-  instanceBuffers(m, { rec: set.instances, bend: set.bend, load: set.loadOffset, time: set.timeline }, gl.STATIC_DRAW);
+  instanceBuffers(m, { rec: withAppearByte(set), bend: set.bend, load: set.loadOffset, time: set.timeline, life: lifeStream(set) }, gl.STATIC_DRAW);
   // flowers, fruit and leaves: their times (a fruit's ripe colour is its second key, 6)
   if (set.timelineKind) m.kind = set.timelineKind === 'fruit' ? 2 : 1;
   m.u = setUniforms(set);
@@ -644,7 +706,8 @@ function verdantClient() {
 // what a build depends on: everything but the season (drawn live: leaves' colour and
 // fall), so moving only the season (or Time within a year) never rebuilds
 // (season is only what's drawn, unless flowers and fruit are welded: then it sets their stage)
-const buildKey = () => JSON.stringify({ ...state, season: 0 });   // (the season is only what's drawn)
+// (playing growth back: nor the age, which only moves the growth time drawn)
+const buildKey = () => JSON.stringify({ ...state, season: 0, ...(playbackOn() ? { ontogenyAge: 1 } : {}) });
 function regenerateLive() { if (buildKey() !== lastRequested) regenerate(); }
 // a control let go: build only if its last value wasn't already asked for
 function regenerateIfPending() { if (buildKey() !== lastRequested) regenerate(); }
@@ -653,15 +716,18 @@ function regenerate() {
   refreshApplies();
   // the request: the parameter structs, only what differs from the defaults
   const params = presetParams();
+  // growth playback: the plant at full age, played back to the Time (no rebuild as it moves)
+  const pb = playbackOn();
+  if (pb) params.age01 = 1;
   const client = verdantClient();
   const msEl = document.getElementById('st-ms');
   if (!client) {
-    try { applyPlant(localPlant(params)); } catch (err) { showError('Generation Error: ' + err.message); }
+    try { applyPlant(localPlant(params), pb); } catch (err) { showError('Generation Error: ' + err.message); }
     return;
   }
   msEl.textContent = 'building';
   client.generate({ params, onProgress: (pass, f) => { msEl.textContent = pass + ' ' + Math.round(f * 100) + '%'; } })
-    .then(applyPlant, (err) => { if (err.name !== 'VerdantCancelled' && !workerBroken) showError('Generation Error: ' + err.message); });
+    .then((p) => applyPlant(p, pb), (err) => { if (err.name !== 'VerdantCancelled' && !workerBroken) showError('Generation Error: ' + err.message); });
 }
 // the page's own build (no worker): packed as the worker packs it, its templates
 // kept here as the client keeps them
@@ -683,23 +749,10 @@ function forgetUnused(plant) {
   if (verdant) verdant.forget([...verdant.templates.keys()].filter(id => !used.has(id)));
   else for (const id of [...localTemplates.keys()]) if (!used.has(id)) { localTemplates.delete(id); localSent.delete(id); }
 }
-// A set's instances there at growth time t (InstanceSet.life: the leaves the plant
-// ever carried, gone ones too), every stream cut to them; the set itself when all are
-// (the vertex shader has no attribute left for the years: until the Time slider
-// plays growth back, the page draws the plant at its age)
-function shownAt(set, t) {
-  if (!set.life || !set.lifeMax) return set;
-  const L = set.life, keep = [];
-  for (let j = 0; j < set.count; j++) {
-    const a = L[j * 2] / 65534 * set.lifeMax, g = L[j * 2 + 1];
-    if (a <= t && (g === 65535 || t < g / 65534 * set.lifeMax)) keep.push(j);
-  }
-  if (keep.length === set.count) return set;
-  const cut = (arr, per) => { if (!arr) return arr; const o = new arr.constructor(keep.length * per); keep.forEach((j, i) => o.set(arr.subarray(j * per, j * per + per), i * per)); return o; };
-  return { ...set, count: keep.length, instances: cut(set.instances, 24), timeline: cut(set.timeline, 4), bend: cut(set.bend, 4), loadOffset: cut(set.loadOffset, 3), life: cut(set.life, 2) };
-}
-function applyPlant(plant) {
+function applyPlant(plant, playback = false) {
   try {
+    curPlayback = playback && !!(plant.tubes && plant.tubes.tubeCount);
+    curTop = plant.tubes ? plant.tubes.age : 0; curYears = plant.tubes ? plant.tubes.years : 1;
     for (const m of [...meshes, ...instMeshes.flatMap(im => im && im.lod ? im.lods : [im])]) { if (!m) continue; gl.deleteVertexArray(m.vao); m.vbos.forEach(b => gl.deleteBuffer(b)); }
     const M = plant.meshes;
     meshes = [uploadMesh(M.wood), uploadMesh(M.leaves), uploadMesh(M.reproductive), uploadMesh(M.support)];
@@ -709,8 +762,9 @@ function applyPlant(plant) {
     // each set with its template's levels and settings (the renderer's form)
     // (a twig cluster: its wood at one level, its foliage at the level its leaves or
     // needles read at, lodSize times the instance's scale)
-    instMeshes = plant.instanceSets.map(set => shownAt(set, plant.tubes.age)).flatMap(set => {
-      const t = templateOf(set.template);
+    instMeshes = plant.instanceSets.flatMap(set0 => {
+      const t = templateOf(set0.template);
+      const set = { ...set0, tkind: t ? t.kind : null };
       if (!t) throw new Error('template ' + set.template + ' missing');
       if (t.kind === 'cluster') return t.parts.map(part => tagged(part.material === 'wood'
         ? uploadInstanced({ ...set, lods: [part.lods[0]] })
@@ -773,6 +827,7 @@ const SECTIONS = [
       { type: 'range', k: 'timeYears', lbl: 'Time (Years: drives Age and Season)', min: 0, max: 2, step: 0.01, playBtn: true,
         get: () => timeYears, set: setTime, maxFn: () => Math.max(1, state.yearsToMaturity) + 1, fmt: v => v.toFixed(2) + ' y' },
       { type: 'range', k: 'ontogenyAge', lbl: 'Ontogeny Age', min: 0.08, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'check', k: 'playbackGrowth', lbl: 'Time Plays One Plant Back (off: rebuild at each age)' },
       { type: 'range', k: 'yearsToMaturity', lbl: 'Years To Maturity', min: 1, max: 200, step: 1, fmt: v => v.toFixed(0) + ' yr' },
       { type: 'range', k: 'foliageSeasons', lbl: 'Foliage Seasons', min: 0.5, max: 12, step: 0.5, fmt: v => v.toFixed(1) + ' yr' }
     ]
@@ -1114,10 +1169,15 @@ const grav = (s) => s.gravity > 0;
 rule('gravTrop gravTropOnset sag leafDroopDeg', grav, 'No gravity (0 g): phototropism and autotropism steer growth');
 rule('gravSenseHalfG', grav, 'No gravity (0 g)');
 rule('gravimorphFloorG', pos('gravimorphism'), 'Gravimorphism is off');
+rule('playbackGrowth', (s) => s.meristemLayout === 'branching_axes' && foliageInstanced(s), 'Only for branching plants whose foliage is all instances (simple leaves, needles): the others rebuild at each age');
 rule('peduncleGrav fruitGrav', both(flowers, grav), 'No gravity (0 g), or no flowers');
 const uiApplies = [];
 function refreshApplies() { uiApplies.forEach(fn => fn()); }
 const uiBindings = [];
+// the controls Time moves (Time, Age, Season): refreshed alone while it plays or is
+// dragged (every control's refresh, the preset JSON's included, would stall the frame)
+const TIME_KEYS = new Set(['timeYears', 'ontogenyAge', 'season']), timeBindings = [];
+function syncTimeUI() { timeBindings.forEach(fn => fn()); }
 function buildDrawer() {
   const body = document.getElementById('drawer-body');
 
@@ -1165,26 +1225,30 @@ function buildDrawer() {
           <input type="range" min="${it.min}" max="${it.max}" step="${it.step}" />`;
         const inp = row.querySelector('input'), val = row.querySelector('.ctrl-val');
         inp.addEventListener('input', () => {
-          if (it.set) { it.set(+inp.value); syncUI(); } else state[it.k] = +inp.value;
+          if (it.set) { it.set(+inp.value); syncTimeUI(); } else state[it.k] = +inp.value;
           val.textContent = it.fmt(it.get ? it.get() : state[it.k]);
           if (it.k === 'gravity') updateGravBadge();
-          if (it.k === 'ontogenyAge' || it.k === 'season' || it.k === 'yearsToMaturity') { timeFromState(); syncUI(); }
+          if (it.k === 'ontogenyAge' || it.k === 'season') { timeFromState(); syncTimeUI(); }
+          if (it.k === 'yearsToMaturity') { timeFromState(); syncUI(); }
           if (typeof it.regen === 'function' ? it.regen() : it.regen !== false) regenerateLive();
         });
-        inp.addEventListener('change', regenerateIfPending);   // (a live-only drag rebuilds on release)
+        inp.addEventListener('change', () => { if (TIME_KEYS.has(it.k)) syncUI(); regenerateIfPending(); });   // (a live-only drag rebuilds on release)
         if (it.playBtn) {
           const pb = row.querySelector('#play-age');
           pb.addEventListener('click', () => {
             ontogenyPlaying = !ontogenyPlaying;
             if (ontogenyPlaying && timeYears >= timeMax() - 0.01) setTime(0);
             pb.textContent = ontogenyPlaying ? 'Pause' : 'Play';
+        if (!ontogenyPlaying) syncUI();
           });
         }
-        uiBindings.push(() => {
+        const bind = () => {
           if (it.maxFn) inp.max = String(it.maxFn());
           const v = it.get ? it.get() : state[it.k];
           inp.value = v; val.textContent = it.fmt(v);
-        });
+        };
+        uiBindings.push(bind);
+        if (TIME_KEYS.has(it.k)) timeBindings.push(bind);
       } else if (it.type === 'select') {
         row.innerHTML = `<div class="ctrl-head"><span>${it.lbl}</span></div><select>${it.opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`;
         const sel = row.querySelector('select');
@@ -1254,7 +1318,7 @@ function updateGravBadge() {
 }
 
 // The preset as data: the keys that differ from DEFAULTS (viewer keys left out)
-const VIEW_KEYS = new Set(['camDist', 'camTargetY', 'debugMode', 'showCollider']);
+const VIEW_KEYS = new Set(['camDist', 'camTargetY', 'debugMode', 'showCollider', 'playbackGrowth']);
 function presetDiff() {
   const out = {};
   for (const k of Object.keys(state)) {
@@ -1365,7 +1429,7 @@ function initApp() {
         }
         ageAcc += dt;
         const idle = !verdant || !verdant.busy;   // the next age once the last is built
-        if ((idle && ageAcc > 0.045) || !ontogenyPlaying) { ageAcc = 0; syncUI(); regenerateLive(); }
+        if ((idle && ageAcc > 0.045) || !ontogenyPlaying) { ageAcc = 0; (ontogenyPlaying ? syncTimeUI : syncUI)(); regenerateLive(); }   // (stopped: every control once)
       }
 
       gl.clearColor(0.055, 0.075, 0.115, 1.0);
@@ -1418,7 +1482,7 @@ function initApp() {
           gl.uniform2fv(u('uPhRange'), ts.phaseRange);
           gl.uniform1f(u('uTimeMax'), ts.timeMax); gl.uniform1f(u('uAge'), ts.age); gl.uniform1f(u('uRadiusMax'), ts.radiusMax);
           gl.uniform1f(u('uSwayMax'), ts.swayMax); gl.uniform1f(u('uLoadMax'), ts.loadOffsetMax || 0);
-          gl.uniform1f(u('uGrow'), ts.age);
+          gl.uniform1f(u('uGrow'), growNow());
           for (const d of tubeGL.draws) {
             gl.uniform1i(u('uSides'), d.sides); gl.uniform1i(u('uTip'), d.tip);
             gl.bindVertexArray(d.vao);
@@ -1429,6 +1493,10 @@ function initApp() {
         } else if (prog === progMain) {
           for (const m of meshes) {
             if (!m || (m.mat === 'wood' && woodTubes && tubeGL)) continue;
+            // (played back: the meshed leaves and stalks are the full-age plant's, drawn only
+            // at its age, and the stalks once every site has flowered)
+            if (curPlayback && m.mat === 'leaves' && growNow() < curTop - 1e-3) continue;
+            if (curPlayback && m.mat === 'reproductive' && growNow() < 0.7 * curYears) continue;
             setMat(m.mat);
             gl.uniform1f(uKeysLoc, m.keys);
             gl.uniform1f(uVTimeLoc, m.vtime);
@@ -1441,11 +1509,13 @@ function initApp() {
           const pxPerRad = canvas.height / (2 * Math.tan(deg2rad(46) / 2));
           const uKindLoc = gl.getUniformLocation(prog, 'uKind');
           const U = {};
-          for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange', 'uTStream']) U[k] = gl.getUniformLocation(prog, k);
+          for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange', 'uTStream', 'uLifeMode', 'uLifeMax', 'uLeafScale', 'uGrowIn']) U[k] = gl.getUniformLocation(prog, k);
+          const g = growNow(), leafK = leafMul(g) / leafMul(curTop), growIn = Math.max(0.5, 0.1 * curYears);
+          gl.uniform1f(gl.getUniformLocation(prog, 'uGrow'), g);
           let budget = 40000;
           for (const im of instMeshes) {
             if (!im) continue;
-            if (im.lod) budget -= bucketLods(im, eye, pxPerRad, 0.12 * cam.dist, budget);
+            if (im.lod) budget -= bucketLods(im, eye, pxPerRad, 0.12 * cam.dist, budget, g);
             setMat(im.mat);
             const u = im.u;
             if (!u) continue;
@@ -1454,6 +1524,8 @@ function initApp() {
             gl.uniform1f(U.uSwayMax, u.swayMax); gl.uniform1f(U.uNormalUp, u.normalUp);
             gl.uniform1f(U.uBendMax, u.bendMax); gl.uniform1f(U.uLoadMax, u.loadMax);
             gl.uniform4fv(U.uTMin, u.tMin); gl.uniform4fv(U.uTRange, u.tRange); gl.uniform1f(U.uTStream, u.tStream);
+            gl.uniform1f(U.uLifeMode, u.lifeMode); gl.uniform1f(U.uLifeMax, u.lifeMax);
+            gl.uniform1f(U.uLeafScale, u.foliage && curPlayback ? leafK : 1); gl.uniform1f(U.uGrowIn, u.cluster && curPlayback ? growIn : 0);
             for (const m of im.lod ? im.lods : [im]) {
               if (!m || !m.instances) continue;
               gl.uniform1f(uKindLoc, m.kind || 0);
