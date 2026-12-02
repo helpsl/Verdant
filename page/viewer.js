@@ -541,53 +541,89 @@ function uploadLods(set) {
 // again only when the eye has moved some way, and only while this frame's budget of
 // instances lasts (a large crown catches up over a few frames); returns the cost.
 // Growth playback: while the growth time g moves, the instances alive at some time in a
-// window round it are sorted in (a few years, a few % of the life), and g leaving it sorts
-// again at once; once g has settled (settled), exactly those shown at g, so the GPU draws
-// no more than the plant at g has.
-function bucketLods(nm, eye, pxPerRad, moved, budget, g, settled) {
-  const outWin = nm.la && (!nm.win || g < nm.win[0] || g > nm.win[1] || (settled && !nm.exact));
-  if (nm.eyeAt && !outWin && (budget <= 0 || V3.len(V3.sub(eye, nm.eyeAt)) < moved)) return 0;
-  nm.eyeAt = [...eye];
-  const w = settled ? 0 : Math.max(1, 0.03 * curYears), lo = g - w, hi = g + w;
-  if (nm.la) { nm.win = [lo, hi]; nm.exact = settled; }
-  const live = (j) => !nm.la || (nm.la[j] <= hi && nm.lg[j] > lo);
-  const P = nm.P, Sc = nm.Sc, lv = nm.lv, n = nm.set.count, K = nm.lods.length, rows = nm.set.lodKind === 'rows' ? nm.set.lodRows : null;
-  const cnt = new Array(K).fill(0);
-  for (let j = 0; j < n; j++) {
-    if (!live(j)) { lv[j] = 255; continue; }
-    const dist = Math.max(0.05, Math.hypot(P[j * 3] - eye[0], P[j * 3 + 1] - eye[1], P[j * 3 + 2] - eye[2]));
-    let L = 0;
-    // a cluster's foliage: one leaf (or needle) is lodSize of the instance's scale
-    const unit = nm.set.perScale ? Sc[j] : 1;
-    if (rows) {
-      const px = (Sc[j] * (nm.set.perScale ? nm.set.lodSize : 1) / dist) * pxPerRad;
-      L = K - 1;
-      while (L > 0 && (!nm.lods[L] || rows[L] * BLADE_LOD_PX < px)) L--;
-    } else {
-      const px = (nm.set.needleWidth * unit / dist) * pxPerRad;
-      while (L < K - 1 && px * NEEDLE_LOD_STEPS[L] < 1 && nm.lods[L + 1]) L++;
+// window round it are sorted in (a few years, a few % of the life); once g has settled
+// (settled), exactly those shown at g, so the GPU draws no more than the plant at g has.
+// A sort is a job (sortStart, sortStep): run at once when it must be (the eye moved
+// some way, g left the window or settled), or, while g moves, a frame's share at a time
+// for the next window ahead of g (JOB_PER_FRAME instances a frame over all sets), put in
+// when done: playing doesn't stall each time g crosses a window's edge (oak: a full sort
+// is about 40 to 100 ms).
+const JOB_PER_FRAME = 200000;
+let jobLeft = 0;   // (this frame's share left: reset each frame)
+function sortStart(nm, eye, pxPerRad, lo, hi, exact) {
+  nm.job = { eye: [...eye], pxPerRad, lo, hi, exact, j: 0, phase: 0, cnt: new Array(nm.lods.length).fill(0), lv: new Uint8Array(nm.set.count), fill: null, at: null };
+}
+// runs up to `budget` instances of the job; returns how many it ran
+function sortStep(nm, budget) {
+  const J = nm.job, P = nm.P, Sc = nm.Sc, n = nm.set.count, K = nm.lods.length, rows = nm.set.lodKind === 'rows' ? nm.set.lodRows : null;
+  const eye = J.eye, pxPerRad = J.pxPerRad, lv = J.lv, cnt = J.cnt, la = nm.la, lg = nm.lg;
+  let done = 0;
+  if (J.phase === 0) {
+    for (; J.j < n && done < budget; J.j++, done++) {
+      const j = J.j;
+      if (la && !(la[j] <= J.hi && lg[j] > J.lo)) { lv[j] = 255; continue; }
+      const dist = Math.max(0.05, Math.hypot(P[j * 3] - eye[0], P[j * 3 + 1] - eye[1], P[j * 3 + 2] - eye[2]));
+      let L = 0;
+      // a cluster's foliage: one leaf (or needle) is lodSize of the instance's scale
+      const unit = nm.set.perScale ? Sc[j] : 1;
+      if (rows) {
+        const px = (Sc[j] * (nm.set.perScale ? nm.set.lodSize : 1) / dist) * pxPerRad;
+        L = K - 1;
+        while (L > 0 && (!nm.lods[L] || rows[L] * BLADE_LOD_PX < px)) L--;
+      } else {
+        const px = (nm.set.needleWidth * unit / dist) * pxPerRad;
+        while (L < K - 1 && px * NEEDLE_LOD_STEPS[L] < 1 && nm.lods[L + 1]) L++;
+      }
+      lv[j] = L; cnt[L]++;
     }
-    lv[j] = L; cnt[L]++;
+    if (J.j < n) return done;
+    J.at = [0];
+    for (let L = 1; L < K; L++) J.at.push(J.at[L - 1] + cnt[L - 1]);
+    J.fill = J.at.slice(); J.phase = 1; J.j = 0;
   }
-  const at = [0];
-  for (let L = 1; L < K; L++) at.push(at[L - 1] + cnt[L - 1]);
-  const fill = at.slice();
-  for (let j = 0; j < n; j++) {
+  for (; J.j < n && done < budget; J.j++, done++) {
+    const j = J.j;
     if (lv[j] === 255) continue;
-    const to = fill[lv[j]]++;
+    const to = J.fill[lv[j]]++;
     for (const s of nm.streams) s.out.set(s.src.subarray(j * s.per, j * s.per + s.per), to * s.per);
   }
+  if (J.j < n) return done;
   nm.lods.forEach((m, L) => {
     if (!m) return;
     for (const s of nm.streams) {
       gl.bindBuffer(gl.ARRAY_BUFFER, m.ib[s.k]);
-      gl.bufferData(gl.ARRAY_BUFFER, s.out.subarray(at[L] * s.per, (at[L] + cnt[L]) * s.per), gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, s.out.subarray(J.at[L] * s.per, (J.at[L] + cnt[L]) * s.per), gl.DYNAMIC_DRAW);
     }
     m.instances = cnt[L];
   });
-  return n;
+  nm.lv = lv; nm.eyeAt = J.eye;
+  if (la) { nm.win = [J.lo, J.hi]; nm.exact = J.exact; }
+  nm.job = null;
+  return done;
 }
-
+function bucketLods(nm, eye, pxPerRad, moved, budget, g, settled) {
+  const w = Math.max(1, 0.03 * curYears), la = !!nm.la;
+  const outWin = la && (!nm.win || g < nm.win[0] || g > nm.win[1] || (settled && !nm.exact));
+  const eyeMoved = !nm.eyeAt || (budget > 0 && V3.len(V3.sub(eye, nm.eyeAt)) >= moved);
+  if (outWin || eyeMoved) {
+    // at once: the window round g (exact once g has settled), or the current one if
+    // only the eye moved
+    const [lo, hi] = settled || !la ? [g, g] : outWin ? [g - w, g + w] : nm.win;
+    sortStart(nm, eye, pxPerRad, lo, hi, settled);
+    return sortStep(nm, Infinity);
+  }
+  if (!la || settled) return 0;
+  // g moving inside the window: past its middle third, the next window ahead of it
+  if (!nm.job) {
+    const mid = (nm.win[0] + nm.win[1]) / 2, half = (nm.win[1] - nm.win[0]) / 2;
+    if (Math.abs(g - mid) > half / 3) {
+      const d = g > mid ? 1 : -1;
+      sortStart(nm, nm.eyeAt, pxPerRad, d > 0 ? g - 0.5 * w : g - 1.5 * w, d > 0 ? g + 1.5 * w : g + 0.5 * w, false);
+    }
+  }
+  if (nm.job && jobLeft > 0) { const k = sortStep(nm, jobLeft); jobLeft -= k; return k; }
+  return 0;
+}
 // A template drawn at one level with all its instances (InstanceSet's streams)
 function uploadInstanced(set) {
   if (set.lods.length > 1 && set.count > 0) return uploadLods(set);
@@ -1593,6 +1629,7 @@ function initApp() {
           const settled = now - lastGrowAt > 250, leafK = leafMul(g) / leafMul(curTop), growIn = Math.max(0.5, 0.1 * curYears);
           gl.uniform1f(gl.getUniformLocation(prog, 'uGrow'), g);
           let budget = 40000;
+          jobLeft = JOB_PER_FRAME;
           for (const im of instMeshes) {
             if (!im) continue;
             if (im.lod) budget -= bucketLods(im, eye, pxPerRad, 0.12 * cam.dist, budget, g, settled);
