@@ -38,12 +38,17 @@ function collect(res,withGone){
       if(!m.has(id))m.set(id,[]);
       // (one origin can be drawn in pieces over its years: a node's foliage before, while
       // and after its side shoots stand)
-      m.get(id).push({kind:id[0],pos:[I[0],I[1],I[2]],len:Math.hypot(I[9],I[10],I[11]),sig:s,tl:st.timeline&&st.timeline.length?st.timeline.slice(j*4,j*4+4):null,
+      m.get(id).push({anchor:st.anchor&&st.anchor[j]>=0?st.anchor[j]:-1,kind:id[0],pos:[I[0],I[1],I[2]],len:Math.hypot(I[9],I[10],I[11]),sig:s,tl:st.timeline&&st.timeline.length?st.timeline.slice(j*4,j*4+4):null,
         life:st.life?[st.life[2*j],st.life[2*j+1]]:[-Infinity,Infinity]});
     }
   }
   return {m,untagged,gone};
 }
+// a tube's growing tip at x (TubeSet's rule 3), from the core's floats; an anchored
+// instance (InstanceSet.anchorTube) moves by tip(x) - tip(age)
+const TS=6+2*6+5;
+function tipAt(tb,ti,x){const T=tb.tubes,P=tb.points,first=T[ti*8],cnt=T[ti*8+1];let k=first;while(k+1<first+cnt&&P[(k+1)*TS+6]<=x)k++;
+  const p=(i)=>[P[i*TS],P[i*TS+1],P[i*TS+2]];if(k+1>=first+cnt||P[k*TS+6]>x)return p(k);const f0=P[k*TS+6],f1=P[(k+1)*TS+6],g=f1>f0?Math.min(1,Math.max(0,(x-f0)/(f1-f0))):1;const a=p(k),b=p(k+1);return a.map((v,i)=>v+(b[i]-v)*g);}
 const meshV=(res)=>({leaves:res.leaves?res.leaves.count:0,repro:res.repro?res.repro.count:0});
 for(const n of names){
   const base={...C.DEFAULTS,...PRE[n],...OVER};
@@ -59,7 +64,9 @@ for(const n of names){
     for(const [id,gs] of cG.m){
       const g=gs[0],r=row(g.kind);r.young++;
       const es=cE.m.get(id),e=es&&es.find(shows);if(!e){r.only++;continue;}
-      const d=Math.hypot(e.pos[0]-g.pos[0],e.pos[1]-g.pos[1],e.pos[2]-g.pos[2])*1000;
+      let ep=e.pos;
+      if(e.anchor>=0){const a=tipAt(E.tubes,e.anchor,x),b=tipAt(E.tubes,e.anchor,E.tubes.age);ep=ep.map((v,i)=>v+a[i]-b[i]);}
+      const d=Math.hypot(ep[0]-g.pos[0],ep[1]-g.pos[1],ep[2]-g.pos[2])*1000;
       if(d>1){r.moved++;r.mm=Math.max(r.mm,d);}
       const q=g.len/Math.max(1e-9,e.len*(e.kind==='F'?1:k));if(Math.abs(q-1)>0.01){r.size++;if(Math.abs(Math.log(q))>Math.abs(Math.log(r.ratio)))r.ratio=q;}
       if(e.sig!==g.sig)r.tmpl++;

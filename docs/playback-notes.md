@@ -109,7 +109,11 @@ too; `bareFrom` and `spurOff` are not.
    bean play back). Twig clusters: a playback build turns them off (every twig plays back
    on its own; drawn, they saved nothing: oak 5.27M triangles without, 5.64M with, the
    build 5% slower); their own years stay in the output for other viewers.
-   Left: flowers on growing tips anchored to the tube's tip (the user's choice);
+   Flowers and fruit at an axis's apex ride its growing tip (InstanceSet.anchorTube: the
+   page moves them on the CPU by tip(t) - tip(age) when t moves), and each site keeps its
+   own draws at every age (onset key per node, phenology, fruit set, variant): instplay
+   apple and bush flowers and fruit 0 only / 0 extra / 0 template at 0.5 and 0.75.
+   Left:
    playback for the remaining mesh foliage (peltate, tubular, thick leaves, spines,
    rosettes, palms: they still rebuild).
 3. Flowers and fruit.

@@ -2000,6 +2000,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         if (a > xEnd) break;
       }
       idx.set(br, T.length / TUBE_STRIDE);
+      br.tubeI = T.length / TUBE_STRIDE;   // (a flower at its apex rides its growing tip: InstanceSet.anchorTube)
       T.push(first, P.length / TUBE_POINT_STRIDE - first, br.parentBr ? idx.get(br.parentBr) : -1, br.parentBr ? br.parentIdx : 0,
         death, br.order, TUBE_CAP_NONE, TUBE_CAP_ROUND);
     }
@@ -3712,12 +3713,14 @@ function growPlant(cfg, hooks, clusterCtx) {
   let siteShift = 0, siteAnchor = null;   // the site being built: its times' shift (own stage, cycle); sway anchor
   const shifted = (t) => [t[0] + siteShift, t[1] + siteShift, t[2] + siteShift, t[3] + siteShift];
   const organSets = {};   // by name: { tmpl, inst, timeline, n, kind, ... }
-  let noFruitGrav = false, unitSerial = 0;
+  // (each site's own draws, siteSeed and a count within it: the same at every age,
+  // whichever other sites an age has; growth playback)
+  let noFruitGrav = false, unitSerial = 0, siteSeed = 0;
   // Organ variants (flowerVariants, fruitVariants): each instance takes one of N
   // templates by its own draw (organSerial); organVar holds the variant's settings while
   // its template is built (petal jitter; a fruit's asymmetry and lean)
   let organVar = null, organSerial = 0;
-  const pickVariant = (n) => { const N = clamp(Math.round(n || 1), 1, 16); return N > 1 ? hash32(cfg.seed >>> 0, 0x7a41, organSerial++) % N : 0; };
+  const pickVariant = (n) => { const N = clamp(Math.round(n || 1), 1, 16); return N > 1 ? hash32(cfg.seed >>> 0, 0x7a41, siteSeed, organSerial++) % N : 0; };
   const withVariant = (o, f) => { const keep = organVar; organVar = o; try { return f(); } finally { organVar = keep; } };
   const unitSock0 = { pos: [0, 0, 0], dir: [0, 0, 1], side: [1, 0, 0], wind: [0, 0, 0], order: 0, ao: 1 };
   const buildInto = (fn) => {
@@ -3751,7 +3754,7 @@ function growPlant(cfg, hooks, clusterCtx) {
   // Y, Z axes (scaled) and bend; swaying as the welded part would, from the site's anchor
   // growth playback: the year the site being built first flowers (its node formed and
   // the plant old enough for its onset key); they stay
-  let reproAppear = 0;
+  let reproAppear = 0, reproAnchor = -1;
   function organInstance(name, kind, build, pos, X, Y, Z, bend, tl, sock, extra) {
     let st = organSets[name];
     if (!st) {
@@ -3767,6 +3770,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     st.inst.push(pos[0], pos[1], pos[2], ...X, ...Y, ...Z, ...bend, 1, sock.order, sock.ao, ...sw);
     st.timeline.push(...t);
     (st.life || (st.life = [])).push(reproAppear, Infinity);
+    (st.anchor || (st.anchor = [])).push(reproAnchor);
     pushCar(st);
     pushTag(st);
     // a hanging fruit's weight (at full size: the template's mass by its scale cubed);
@@ -4088,7 +4092,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     // and bear none. Each flower's draw is its own (the seed and its place in the
     // order), so the plant's other draws are untouched
     if (!asTemplate && cfg.fruitSet < 1) {
-      const sets = hash32(cfg.seed >>> 0, 0x5e7f, unitSerial++) / 4294967296 < Math.max(0, cfg.fruitSet);
+      const sets = hash32(cfg.seed >>> 0, 0x5e7f, siteSeed, unitSerial++) / 4294967296 < Math.max(0, cfg.fruitSet);
       if (!sets) fruit = -1;
     }
     // as instances
@@ -4546,9 +4550,17 @@ function growPlant(cfg, hooks, clusterCtx) {
           st.pos = V3.add(tipN.pos, V3.sub(st.pos, NM[bi].pos));
           st.ao = tipN.ao;
         }
-        const m = nOn.get(br) || 0; nOn.set(br, m + 1);
+        // (counted per node, not per axis: the same key at every age, whichever of the
+        // axis's other sites an age keeps; growth playback)
+        const nk = br.seed + ':' + bi, m = nOn.get(nk) || 0; nOn.set(nk, m + 1);
+        st.ph = hash32(br.seed, bi, m, 0x7068) / 4294967296 * 2 - 1;
+        st.uid = hash32(br.seed, bi, m, 0x756e);
         st.key = hash32(br.seed, bi, m, 0x666b) / 4294967296;
-        st.appear = Math.max(formedI(NM[bi])[0], (0.45 + 0.25 * st.key) * Y);
+        // (one at the axis's apex is there from the axis's start, riding its growing tip
+        // until it forms: anchored to the axis's tube)
+        const apex = bi === NM.length - 1 && !br.inCluster && br.tubeI !== undefined;
+        st.appear = Math.max(apex ? axisI(br)[0] : formedI(NM[bi])[0], (0.45 + 0.25 * st.key) * Y);
+        if (apex) st.anchorTube = br.tubeI;
         st.bi = bi;
         sites[w++] = st;
       }
@@ -4658,10 +4670,11 @@ function growPlant(cfg, hooks, clusterCtx) {
     // phenologySpread: each site's own stage about the plant's (asynchronous flowering:
     // buds, open flowers and fruit at once). Its own stream, so 0 changes nothing.
     const phRNG = new PRNG(hash32(cfg.seed, 0x7068656e));
-    for (const site of sites) {
+    for (const [siteIdx, site] of sites.entries()) {
       // (the site's offset before the clamp: an instance's timeline is the same whatever
       // stage the plant is built at)
-      const dph = cfg.phenologySpread > 0 ? phRNG.signed() * cfg.phenologySpread : 0;
+      // (a site on an axis by its own draw, the same at every age; others in site order)
+      const dph = cfg.phenologySpread > 0 ? (site.ph !== undefined ? site.ph : phRNG.signed()) * cfg.phenologySpread : 0;
       if (site.drop) continue;   // (after its draw: the other sites keep theirs)
       // an inflorescence sways from where it is borne, more the farther out (0.6 a metre)
       repro.anchor = wood.anchor = { p: site.pos, w: site.wind, k: 0.6 };
@@ -4669,6 +4682,8 @@ function growPlant(cfg, hooks, clusterCtx) {
         // every part full size, on its site's times (its own stage; each cycle); the
         // stalks growing from the site
         reproAppear = clamp(site.appear || 0, 0, A);
+        siteSeed = site.uid !== undefined ? site.uid : hash32(cfg.seed, siteIdx, 0x756e); unitSerial = 0; organSerial = 0;
+        const anchorT = site.anchorTube !== undefined && !site.ly ? site.anchorTube : -1;
         for (const cyc of cycles) {
           tagInst('F' + (site.br ? site.br.seed + ':' + site.bi : 'c') + ':' + site.dir.map(v => Math.round(v * 20)).join(',') + ':' + cyc);
           siteShift = PY.spread(dph) + cyc;
@@ -4678,6 +4693,7 @@ function growPlant(cfg, hooks, clusterCtx) {
           // shoot, a palm's older bunch lower on the trunk); this year's and next
           // year's buds on this year's
           const cs = cyc < 0 ? lastYearSite(site) : site;
+          reproAnchor = cyc < 0 ? -1 : anchorT;   // (last year's: on older wood, still)
           repro.anchor = wood.anchor = { p: cs.pos, w: cs.wind, k: 0.6 }; siteAnchor = repro.anchor;
           repro.tlNow = st; repro.orgNow = cs.pos;
           setCar(siteCarrier(cs));

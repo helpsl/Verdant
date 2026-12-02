@@ -138,7 +138,7 @@
   /**
    * One InstanceSet from the core's instances of one template and normal up-bias.
    * @param {TemplateId} template
-   * @param {{ inst: number[], j: number, tl: number[] | null, lo: number[] | null, life: number[] | null }[]} rows
+   * @param {{ inst: number[], j: number, tl: number[] | null, lo: number[] | null, life: number[] | null, anchor: number[] | null }[]} rows
    * @param {boolean} timed  the template has a timeline
    * @param {boolean} bends  flowers and fruit: their droop is kept (leaves are placed rigid)
    * @param {number} normalUp
@@ -237,6 +237,12 @@
       }
       set.life = l16; set.lifeMax = age; transfer.add(l16.buffer);
     }
+    // the tube whose growing tip carries each (flowers and fruit at an axis's apex)
+    if (rows.some((r) => r.anchor && r.anchor[r.j] >= 0)) {
+      const a32 = new Uint32Array(n);
+      rows.forEach((r, i) => { const t = r.anchor ? r.anchor[r.j] : -1; a32[i] = t >= 0 ? t : 0xffffffff; });
+      set.anchorTube = a32; transfer.add(a32.buffer);
+    }
     // a droop (flowers and fruit only)
     if (bendMax > 0) {
       const bb = new Uint8Array(n * 4), bv = new DataView(bb.buffer);
@@ -289,7 +295,8 @@
       pos, scale: s, X, Y, Z, ao: u8(16), color: set.colorRange[0] + u8(17) * (set.colorRange[1] - set.colorRange[0]),
       sway: u8(18) * set.swayMax, flutter: u8(19), phase: set.phaseRange[0] + dv.getUint16(b + 20, true) / 65535 * (set.phaseRange[1] - set.phaseRange[0]),
       order: dv.getUint8(b + 22) / 20, normalUp: set.normalUp,
-      /** @type {number[] | null} */ timeline: null, bend: [0, 0, 0], loadOffset: [0, 0, 0], life: lifeYears(set, i)
+      /** @type {number[] | null} */ timeline: null, bend: [0, 0, 0], loadOffset: [0, 0, 0], life: lifeYears(set, i),
+      anchorTube: set.anchorTube && set.anchorTube[i] !== 0xffffffff ? set.anchorTube[i] : -1
     };
     if (set.timelineMin && set.timelineRange) {
       const tm = set.timelineMin, tr = set.timelineRange, t8 = set.timeline;
@@ -471,15 +478,15 @@
     const woodMesh = res.wood, leavesMesh = res.leaves, reproMesh = res.repro;
     /** @type {Template[]} */
     const templates = [];
-    /** @typedef {{ inst: number[], n: number, tl: number[] | null, lo: number[] | null, life: number[] | null }} Chunk */
+    /** @typedef {{ inst: number[], n: number, tl: number[] | null, lo: number[] | null, life: number[] | null, anchor: number[] | null }} Chunk */
     /** @type {Map<TemplateId, { timed: boolean, bends: boolean, chunks: Chunk[] }>} */
     const sets = new Map();
-    /** @typedef {{ inst: number[], n: number, timeline?: number[], lo?: number[] | null, life?: number[] }} CoreRows */
+    /** @typedef {{ inst: number[], n: number, timeline?: number[], lo?: number[] | null, life?: number[], anchor?: number[] }} CoreRows */
     /** @param {TemplateId} id @param {boolean} timed @param {boolean} bends @param {CoreRows} st */
     const addTo = (id, timed, bends, st) => {
       let set = sets.get(id);
       if (!set) { set = { timed, bends, chunks: [] }; sets.set(id, set); }
-      set.chunks.push({ inst: st.inst, n: st.n, tl: st.timeline && st.timeline.length ? st.timeline : null, lo: st.lo || null, life: st.life && st.life.length ? st.life : null });
+      set.chunks.push({ inst: st.inst, n: st.n, tl: st.timeline && st.timeline.length ? st.timeline : null, lo: st.lo || null, life: st.life && st.life.length ? st.life : null, anchor: st.anchor && st.anchor.some((t) => t >= 0) ? st.anchor : null });
       st.inst = []; if (st.timeline) st.timeline = [];
     };
     // (the leaves gone by the age, growth playback: after every set's own, so those
@@ -555,13 +562,13 @@
     /** @type {InstanceSet[]} */
     const instanceSets = [];
     for (const [template, s] of sets) {
-      /** @type {Map<number, { inst: number[], j: number, tl: number[] | null, lo: number[] | null, life: number[] | null }[]>} */
+      /** @type {Map<number, { inst: number[], j: number, tl: number[] | null, lo: number[] | null, life: number[] | null, anchor: number[] | null }[]>} */
       const byUp = new Map();
       for (const c of s.chunks) for (let j = 0; j < c.n; j++) {
         const up = c.inst[j * STRIDE + 15];
         let rows = byUp.get(up);
         if (!rows) { rows = []; byUp.set(up, rows); }
-        rows.push({ inst: c.inst, j, tl: c.tl, lo: c.lo, life: c.life });
+        rows.push({ inst: c.inst, j, tl: c.tl, lo: c.lo, life: c.life, anchor: c.anchor });
       }
       for (const [up, rows] of byUp) instanceSets.push(quantiseSet(template, rows, s.timed, s.bends, up, res.tubes ? res.tubes.age : 0, transfer));
     }

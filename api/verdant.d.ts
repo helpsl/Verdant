@@ -243,6 +243,14 @@ export interface InstanceSet {
    */
   life?: Uint16Array;
   lifeMax?: number;
+  /**
+   * Growth playback: the tube (PlantOutput.tubes, its index) whose growing tip carries
+   * each instance, 0xffffffff none: flowers and fruit at an axis's apex. The instance's
+   * place is where it is at lifeMax; at growth time t it moves by tip(t) - tip(lifeMax),
+   * tip(x) the tube's growing tip at x (TubeSet's rule 3: the last point formed, or partway
+   * to the next), so it stays on the shoot as the shoot grows. Absent: none moves.
+   */
+  anchorTube?: Uint32Array;
 }
 
 /**

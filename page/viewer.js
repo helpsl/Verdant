@@ -600,16 +600,59 @@ function uploadInstanced(set) {
     const n = set.count, ord = Array.from({ length: n }, (_, j) => j), a = (j) => set.life[j * 2];
     ord.sort((x, y) => a(x) - a(y));
     const perm = (arr, per) => { if (!arr) return arr; const o = new arr.constructor(arr.length); ord.forEach((j, k) => o.set(arr.subarray(j * per, j * per + per), k * per)); return o; };
-    data = { rec: perm(data.rec, 24), bend: perm(data.bend, 4), load: perm(data.load, 3), time: perm(data.time, 4), life: perm(data.life, 2) };
+    data = { rec: perm(data.rec, 24), bend: perm(data.bend, 4), load: perm(data.load, 3), time: perm(data.time, 4), life: perm(data.life, 2), anchor: perm(set.anchorTube, 1) };
     m.appear = Float32Array.from(ord, (j) => a(j) / 65534 * set.lifeMax);
   }
   if (lifeMode(set) !== 1) data.life = null;
+  // flowers and fruit at an axis's apex ride its growing tip (InstanceSet.anchorTube): their
+  // places kept here, over a range that holds the tips' paths too, and moved when the
+  // growth time does (moveAnchored)
+  if (set.anchorTube && set.tubes && set.tubes.tubeCount) {
+    const ts = set.tubes, n = set.count, rec = data.rec === set.instances ? data.rec.slice() : data.rec;
+    const lo = [0, 1, 2].map(k => Math.min(set.positionMin[k], ts.positionMin[k])), hi = [0, 1, 2].map(k => Math.max(set.positionMin[k] + set.positionRange[k], ts.positionMin[k] + ts.positionRange[k]));
+    const rng = [0, 1, 2].map(k => Math.max(1e-9, hi[k] - lo[k])), dv = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
+    const anchors = [];
+    for (let k = 0; k < n; k++) {
+      const p = [0, 1, 2].map(a => set.positionMin[a] + dv.getUint16(k * 24 + a * 2, true) / 65535 * set.positionRange[a]);
+      for (let a = 0; a < 3; a++) dv.setUint16(k * 24 + a * 2, Math.round((p[a] - lo[a]) / rng[a] * 65535), true);
+      anchors.push(p);
+    }
+    data.rec = rec;
+    m.anch = { rec, dv, lo, rng, base: anchors, tube: data.anchor || set.anchorTube, ts, at: null };
+  }
   instanceBuffers(m, data, gl.STATIC_DRAW);
   // flowers, fruit and leaves: their times (a fruit's ripe colour is its second key, 6)
   if (set.timelineKind) m.kind = set.timelineKind === 'fruit' ? 2 : 1;
   m.u = setUniforms(set);
+  if (m.anch) { m.u = { ...m.u, posMin: m.anch.lo, posRange: m.anch.rng }; }
   m.instances = set.count;
   return m;
+}
+// A tube's growing tip at time t (TubeSet's rule 3), from its records
+function tubeTip(ts, ti, t) {
+  const tv = new DataView(ts.tubes.buffer, ts.tubes.byteOffset), pv = new DataView(ts.points.buffer, ts.points.byteOffset);
+  const first = tv.getUint32(ti * 16, true), cnt = tv.getUint16(ti * 16 + 4, true);
+  const f = (i) => pv.getUint16(i * 28 + 8, true) / 65535 * ts.timeMax;
+  const p = (i) => [0, 1, 2].map(k => ts.positionMin[k] + pv.getUint16(i * 28 + k * 2, true) / 65535 * ts.positionRange[k]);
+  let lo = first, hi = first + cnt - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (f(mid) <= t) lo = mid; else hi = mid - 1; }
+  if (lo + 1 >= first + cnt || f(lo) > t) return p(lo);
+  const f0 = f(lo), f1 = f(lo + 1), g = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0, 1) : 1, a = p(lo), b = p(lo + 1);
+  return [0, 1, 2].map(k => a[k] + (b[k] - a[k]) * g);
+}
+// The anchored instances of a set moved to growth time g: by tip(g) - tip(age)
+function moveAnchored(m, g) {
+  const A = m.anch;
+  if (!A || A.at === g) return;
+  A.at = g;
+  const top = A.ts.age, cache = new Map();
+  const shift = (ti) => { let d = cache.get(ti); if (!d) { const a = tubeTip(A.ts, ti, g), b = tubeTip(A.ts, ti, top); d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; cache.set(ti, d); } return d; };
+  for (let k = 0; k < A.base.length; k++) {
+    const ti = A.tube[k], d = ti === 0xffffffff ? [0, 0, 0] : shift(ti);
+    for (let a = 0; a < 3; a++) A.dv.setUint16(k * 24 + a * 2, Math.round(clamp((A.base[k][a] + d[a] - A.lo[a]) / A.rng[a], 0, 1) * 65535), true);
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, m.ib.rec);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, A.rec);
 }
 
 function buildLines(lightDir, collider) {
@@ -781,7 +824,7 @@ function applyPlant(plant, playback = false) {
     // needles read at, lodSize times the instance's scale)
     instMeshes = plant.instanceSets.flatMap(set0 => {
       const t = templateOf(set0.template);
-      const set = { ...set0, tkind: t ? t.kind : null };
+      const set = { ...set0, tkind: t ? t.kind : null, tubes: plant.tubes };
       if (!t) throw new Error('template ' + set.template + ' missing');
       if (t.kind === 'cluster') return t.parts.map(part => tagged(part.material === 'wood'
         ? uploadInstanced({ ...set, lods: [part.lods[0]] })
@@ -1566,6 +1609,7 @@ function initApp() {
             for (const m of im.lod ? im.lods : [im]) {
               if (!m || !m.instances) continue;
               let nI = m.instances;
+              if (m.anch) moveAnchored(m, curPlayback ? g : m.anch.ts.age);
               if (m.appear) { let lo = 0, hi = nI; while (lo < hi) { const mid = (lo + hi) >> 1; if (m.appear[mid] <= g) lo = mid + 1; else hi = mid; } nI = lo; if (!nI) continue; }
               gl.uniform1f(uKindLoc, m.kind || 0);
               gl.uniform1f(uKeysLoc, m.keys);

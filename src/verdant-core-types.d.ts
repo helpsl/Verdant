@@ -44,6 +44,8 @@ export interface CoreClusterSet {
   n: number;
   /** n × 3: each instance's move under the full crop */
   lo?: number[] | null;
+  /** n × 2: the years each shows (growth playback) */
+  life?: number[];
 }
 
 export interface CoreReproSet {
@@ -54,6 +56,10 @@ export interface CoreReproSet {
   n: number;
   /** n × 3: each instance's move under the full crop */
   lo?: number[] | null;
+  /** n × 2: the years each shows (its site's first flowering; never gone) */
+  life?: number[];
+  /** n: the tube whose growing tip carries each (-1: none) */
+  anchor?: number[];
   collider?: { type: 'capsule'; radius: number; height: number; massKg: number };
 }
 
