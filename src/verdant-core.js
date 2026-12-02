@@ -3452,7 +3452,9 @@ function growPlant(cfg, hooks, clusterCtx) {
     // the trunk's mean growth rate (m/yr): how far a stand-in spray has grown
     const juvRate = branches.length ? branches[0].L / Y : 0;
     // one stand-in shoot: an arched stalk from p0 along d, leaves (or needles) along it
-    const standIn = (c, br, p0, d, refN, len, r, wind, seed, a0, m, leafSz, h, isNeedle, col) => {
+    // (spanAt(u), growth playback: the years of what stands at fraction u of the shoot,
+    // from the spray's having grown out to it; null: never)
+    const standIn = (c, br, p0, d, refN, len, r, wind, seed, a0, m, leafSz, h, isNeedle, col, spanAt = null) => {
       const tip = V3.addS(p0, d, len);
       if (heightOf(tip) < LEAF_FLOOR + r * 2) return;
       const arch = len * 0.08, gold = 2.39996;
@@ -3463,7 +3465,9 @@ function growPlant(cfg, hooks, clusterCtx) {
         for (let q = 0; q < ns; q++) {
           needleRNG.s = hash32(br.seed, seed + q, 0x6a746e) || 1;
           instLife = leafLife(needleRNG.next()) || ALWAYS;
-          const t0 = (q + 0.5) / ns, d2 = V3.norm(V3.sub(at(Math.min(1, t0 + 0.05)), at(Math.max(0, t0 - 0.05))));
+          const t0 = (q + 0.5) / ns;
+          if (spanAt) { instSpan = spanAt(t0); if (!instSpan) continue; }
+          const d2 = V3.norm(V3.sub(at(Math.min(1, t0 + 0.05)), at(Math.max(0, t0 - 0.05))));
           pushNeedles(c, sg, at(t0), d2, refN, r * 0.7, wind, br.order + 1.5);
         }
         return;
@@ -3471,6 +3475,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       const nn = Math.max(1, Math.round(len / twigSp));
       for (let q = 0; q < nn; q++) {
         const pq = at((q + 0.6) / nn);
+        if (spanAt) { instSpan = spanAt((q + 0.6) / nn); if (!instSpan) continue; }
         for (let j = 0; j < m; j++) {
           const r2 = V3.rotAxis(refN, d, a0 + q * gold + (j * 2 * Math.PI) / m);
           const o2 = V3.norm(V3.add(V3.scale(r2, 0.78), V3.scale(d, 0.55)));
@@ -3527,20 +3532,37 @@ function growPlant(cfg, hooks, clusterCtx) {
             // grown at the trunk's mean rate since this segment formed (at most half the
             // branch it stands for), with end twigs along it, all carrying the foliage
             const cap = Math.max(jt.L, 0.5 * OC(SO(br) + 1).lengthRatio * br.L);
-            const mainL = clamp(jt.L + juvRate * (xL - (now ? nd.t : dateAt(nd, xL))) * 0.5, jt.L, cap) * (0.75 + 0.4 * ((h * 7919) % 1));
+            // (growth playback: the spray at its last, longest, each part from when the
+            // spray had grown out to it; the one shown at the age is as it is then)
+            const fK = 0.75 + 0.4 * ((h * 7919) % 1), xEnd = now ? A : life[1];
+            const mainAt = (x) => clamp(jt.L + juvRate * (x - (now && x === A ? nd.t : dateAt(nd, x))) * 0.5, jt.L, cap) * fK;
+            const mainL = PB_ON ? mainAt(xEnd) : clamp(jt.L + juvRate * (xL - (now ? nd.t : dateAt(nd, xL))) * 0.5, jt.L, cap) * fK;
+            const reach = (dist) => {   // the first age the main shoot is dist long
+              let lo = life ? life[0] : 0, hi = xEnd;
+              if (mainAt(lo) >= dist) return lo;
+              if (mainAt(hi) < dist - 1e-9) return null;
+              for (let it = 0; it < 24; it++) { const mid = (lo + hi) / 2; if (mainAt(mid) >= dist) hi = mid; else lo = mid; }
+              return hi;
+            };
+            const spanFrom = (dist) => { if (!PB_ON || !life) return null; const a0 = reach(dist); return a0 === null ? null : (a0 < life[1] ? [Math.max(life[0], a0), life[1]] : null); };
+            const keepSpan = instSpan;
             const nSide = Math.floor(mainL / (jt.L * 0.8)) - 1;
             const rMain = Math.min(jt.r * Math.sqrt(1 + Math.max(0, nSide)), (now ? nd.radius : pbR(br, nd, life)) * 0.5);
             const refN = V3.norm(V3.perp(nd.normal, outD));
             // a spray is young long shoots: a bud's own leaves at each node (spurs, with
             // their clusters, come on older wood)
             const mL = Math.max(1, Math.round(c.leafCluster));
-            standIn(c, br, baseP, outD, refN, mainL, rMain, nd.wind, (i * 4096 + k) * 64, a, mL, leafSz, h, isNeedle, twigCol);
+            standIn(c, br, baseP, outD, refN, mainL, rMain, nd.wind, (i * 4096 + k) * 64, a, mL, leafSz, h, isNeedle, twigCol, PB_ON ? (u) => spanFrom(u * mainL) : null);
             for (let q = 0; q < nSide; q++) {
               const t0 = (q + 1) / (nSide + 1), pq = V3.addS(baseP, outD, mainL * t0);
               const sa = a + (q + 1) * gold * 1.3, r2 = V3.rotAxis(refN, outD, sa);
               const sd = V3.norm(V3.add(V3.scale(r2, 0.75), V3.scale(outD, 0.65)));
-              standIn(c, br, pq, sd, V3.norm(V3.perp(refN, sd)), jt.L * (0.7 + 0.4 * ((h * 104729 + q * 0.31) % 1)), jt.r, nd.wind, (i * 4096 + k) * 64 + 8 * (q + 1), sa, mL, leafSz * 0.95, h, isNeedle, twigCol);
+              // (a side shoot from when the main one had grown a side shoot's length past it)
+              const sideSpan = PB_ON ? spanFrom(Math.min(mainL, mainL * t0 + jt.L * 0.8)) : null;
+              if (PB_ON && !sideSpan) continue;
+              standIn(c, br, pq, sd, V3.norm(V3.perp(refN, sd)), jt.L * (0.7 + 0.4 * ((h * 104729 + q * 0.31) % 1)), jt.r, nd.wind, (i * 4096 + k) * 64 + 8 * (q + 1), sa, mL, leafSz * 0.95, h, isNeedle, twigCol, sideSpan ? () => sideSpan : null);
             }
+            instSpan = keepSpan;
             continue;
           }
           for (let j = 0; j < m; j++) {
