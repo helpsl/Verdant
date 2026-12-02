@@ -606,17 +606,33 @@ const MESH_MATERIALS = ['wood', 'leaves', 'reproductive', 'support'];
 // the drag live. Without workers (an old browser, or the page opened from a file, where
 // a worker can't load) the page builds on its own thread.
 let verdant = null, lastRequested = '';
+// A worker that fails before it has said anything can't load where the page is (a
+// sandbox, a host without the file): the page builds on its own thread from then on,
+// and the client is handed inert workers so it stops making new ones
+let workerBroken = false;
 function makeVerdantWorker() {
+  if (workerBroken) return { postMessage() {}, terminate() {}, onmessage: null, onerror: null };
   const inl = document.getElementById('verdant-worker');
+  let w;
   if (inl && inl.textContent) {   // (a standalone copy)
     if (!makeVerdantWorker.url) {
       const src = ['verdant-core', 'verdant-params', 'verdant-presets', 'verdant-output', 'verdant-worker'].map(id => document.getElementById(id).textContent).join('\n;\n');
       makeVerdantWorker.url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     }
-    return new Worker(makeVerdantWorker.url);
+    w = new Worker(makeVerdantWorker.url);
+  } else {
+    if (location.protocol === 'file:') throw new Error('a page opened from a file runs no worker');
+    w = new Worker('src/verdant-worker.js');
   }
-  if (location.protocol === 'file:') throw new Error('a page opened from a file runs no worker');
-  return new Worker('src/verdant-worker.js');
+  let heard = false;
+  w.addEventListener('message', () => { heard = true; });
+  w.addEventListener('error', () => {
+    if (heard || workerBroken) return;
+    workerBroken = true;
+    console.warn('the generator worker did not load; building on the page');
+    setTimeout(() => { verdant = false; lastRequested = ''; regenerate(); }, 0);
+  });
+  return w;
 }
 function verdantClient() {
   if (verdant === null) {
@@ -645,7 +661,7 @@ function regenerate() {
   }
   msEl.textContent = 'building';
   client.generate({ params, onProgress: (pass, f) => { msEl.textContent = pass + ' ' + Math.round(f * 100) + '%'; } })
-    .then(applyPlant, (err) => { if (err.name !== 'VerdantCancelled') showError('Generation Error: ' + err.message); });
+    .then(applyPlant, (err) => { if (err.name !== 'VerdantCancelled' && !workerBroken) showError('Generation Error: ' + err.message); });
 }
 // the page's own build (no worker): packed as the worker packs it, its templates
 // kept here as the client keeps them
