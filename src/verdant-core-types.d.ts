@@ -82,6 +82,21 @@ export interface CoreTubes {
   lo?: Float32Array | null;
 }
 
+/** A blade organ: [a, b] pairs are a + b x; base, dir, side in the plant frame. */
+export interface CoreOrgan {
+  base: [number[], number[]]; len: [number, number]; dir: number[]; side: number[];
+  aspect: number; arch: number; camber: number; ruffle: number; pet: number; wind: number[];
+  ord: number; tint: number; col: number[]; light: number; phase: number; tl: number[] | null;
+}
+export interface CoreOrganSet {
+  kind: 'blade'; rows: number; cols: number; years: number; x: number;
+  blade: Record<string, any>;
+  derived: { peakPow: number; vFoldRad: number; varCol: number[]; abaxCol: number[] };
+  coilK: number; coilRows: number;
+  scene: { s_g: number; gravDir: number[]; upAxis: number[]; waterY: number; floor: number };
+  organs: CoreOrgan[];
+}
+
 export interface CorePlant {
   wood: CoreMesh; leaves: CoreMesh; repro: CoreMesh; support: CoreMesh;
   tubes: CoreTubes;
@@ -90,6 +105,9 @@ export interface CorePlant {
   leafSetsGone?: CoreLeafSet[];
   clusterSets?: CoreClusterSet[];
   reproSets?: CoreReproSet[];
+  /** Parametric organs (docs/parametric-organs.md): mesh foliage as inputs a + b x in the
+   * age fraction x, not in `leaves` (unless built with organsAsMesh) */
+  organSets?: CoreOrganSet[];
   season: number;
   seasonKeys: number[];
   lightDir: number[];
@@ -108,6 +126,8 @@ export interface Core {
   /** Takes back a twig-cluster pool that onClusterPool handed out. */
   adoptClusterPool(key: string, pool: unknown): void;
   expandLeafInstances(plant: CorePlant, season?: number | null): CoreMesh;
+  /** Every organ (organSets) at growth time t (years) into a mesh: the mesh a build at that age makes. */
+  expandOrgans(plant: CorePlant, t: number, buf?: CoreMesh): CoreMesh;
   expandClusterInstances(plant: CorePlant): { wood: CoreMesh; leaves: CoreMesh };
   concatMesh(a: CoreMesh, b: CoreMesh): CoreMesh;
   expandReproInstances(plant: CorePlant, season: number): CoreMesh;

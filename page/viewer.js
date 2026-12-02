@@ -235,6 +235,96 @@ const VS_TUBE = `#version 300 es
     vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu); vAO = float((b.y >> 16) & 0xffu) / 255.0;
   }`;
 
+// Parametric organs (OrganSet, docs/parametric-organs.md): a blade at the age fraction
+// uX, as the generator's bladeMesh makes it (flat blades), one instance an organ, its
+// inputs a texture row (ORGAN_TEXELS texels: OrganSet.organs' 44 floats), the vertex
+// (row s, column c) from gl_VertexID; the walk along the blade's frames from its base
+// to the vertex's row. The rest as VS_MAIN.
+const ORGAN_TEXELS = 11, ORGAN_TEX_ROW = 64;   // texels an organ; organs a texture row
+const VS_ORGAN = `#version 300 es
+  precision highp float; precision highp int;
+  uniform highp sampler2D uOrg;
+  uniform int uRows, uCols;
+  uniform float uX;
+  uniform float uPeakPow, uVFold, uNBias, uSag, uApex, uBase, uLobes, uLobeDepth, uSerr, uTeeth, uBendDeg, uVarieg, uCoil, uGrav, uFloor;
+  uniform vec3 uVarCol, uGravDir, uUp;
+  uniform mat4 uVP;
+  uniform float uTime, uWind;
+  ${SEASON_GLSL}
+  out vec3 vN, vC, vW, vP;
+  out float vOrd, vAO;
+  const float PI = 3.14159265358979;
+  vec4 R(int j) { int i = gl_InstanceID; return texelFetch(uOrg, ivec2((i % ${ORGAN_TEX_ROW}) * ${ORGAN_TEXELS} + j, i / ${ORGAN_TEX_ROW}), 0); }
+  vec3 nrm(vec3 a) { float l = length(a); return l > 1e-7 ? a / l : vec3(0.0, 1.0, 0.0); }
+  vec3 perp(vec3 v, vec3 t) { return v - t * dot(v, t); }
+  void main() {
+    vec4 r0 = R(0), r1 = R(1), r2 = R(2), r3 = R(3), r4 = R(4), r5 = R(5), r6 = R(6), r7 = R(7), r8 = R(8), r9 = R(9), r10 = R(10);
+    vec3 base = vec3(r0.xyz) + vec3(r0.w, r1.xy) * uX;
+    vec3 sDir = vec3(r1.zw, r2.x), sHint = r2.yzw;
+    float len = r3.x + r3.y * uX, aspect = r3.z, arch = r3.w, camber = r4.x, ruffle = r4.y, pet = r4.z, tint = r4.w;
+    vec3 wind = r5.xyz; float light = r5.w, phase = r6.x, ord = r6.y, timed = r6.z;
+    vec4 tl = r7;
+    vec3 k1 = r8.xyz, k2 = vec3(r8.w, r9.xy), k3 = vec3(r9.zw, r10.x);
+    int s = gl_VertexID / uCols, c = gl_VertexID - s * uCols;
+    float halfW = len * aspect * 0.5, du = 1.0 / float(uRows), ds = len * du, coil = (1.0 - uX) * uCoil;
+    vec3 p = base, d = nrm(sDir);
+    vec3 side = -nrm(perp(sHint, d));
+    vec3 up = nrm(cross(side, d));
+    // the walk to row s (bladeMesh's, step for step)
+    for (int k = 0; k < s; k++) {
+      float u = float(k) * du;
+      if (uBendDeg != 0.0 && pet > 0.01 && u < pet && float(k + 1) * du >= pet) {
+        float ba = radians(uBendDeg);
+        d = nrm(d * cos(ba) - up * sin(ba));
+        side = nrm(perp(side, d)); up = nrm(cross(side, d));
+      }
+      float ib = (arch + coil * pow(u, 1.5)) * du, gb = uGrav * uSag * 0.42 * ds;
+      vec3 fB = -up * ib + perp(uGravDir, d) * gb;
+      float fm = length(fB);
+      if (fm > 1e-5) {
+        float ang = min(0.62, fm);
+        vec3 nd = nrm(d * cos(ang) + (fB / fm) * sin(ang));
+        side = nrm(perp(side, nd)); up = nrm(cross(side, nd)); d = nd;
+      }
+      p += d * ds;
+      float h = dot(p, uUp);
+      if (h < uFloor) {
+        p += uUp * (uFloor - h);
+        if (dot(d, uUp) < 0.0) { d = nrm(d - uUp * dot(d, uUp)); side = nrm(perp(side, d)); up = nrm(cross(side, d)); }
+      }
+    }
+    float u = float(s) * du, hw;
+    if (u < pet && pet > 0.01) hw = max(0.0015, halfW * 0.045);
+    else {
+      float lu = clamp((u - pet) / max(0.05, 1.0 - pet), 0.0, 1.0), tw = pow(lu, uPeakPow);
+      // (the ends closed: sin(pi) is not 0 in floats)
+      float env = (tw <= 0.0 || tw >= 1.0) ? 0.0 : sin(tw * PI);
+      float sh = tw > 0.5 ? uApex : uBase;
+      if (sh > 0.001) env = env > 1e-9 ? pow(env, 1.0 - 0.85 * clamp(sh, 0.0, 1.0)) : 0.0;
+      hw = halfW * env;
+      if (uLobes > 0.0) hw *= 1.0 - clamp(uLobeDepth, 0.0, 0.95) * pow(1.0 - abs(sin(PI * uLobes * lu)), 2.2);
+      if (uSerr > 0.01) hw *= 1.0 + uSerr * pow(abs(sin(lu * PI * uTeeth)), 2.6) * sin(lu * PI);
+    }
+    float halfC = float(uCols - 1) * 0.5, x = (float(c) - halfC) / halfC, ax = abs(x);
+    float lift = sin(uVFold) * hw * ax + camber * hw * 0.55 * x * x + ruffle * hw * 0.34 * x * x * pow(u, 0.7) * sin(u * 22.0 + phase + x * 1.6);
+    vec3 pt = p + side * (x * hw * cos(uVFold)) + up * lift;
+    float h = dot(pt, uUp);
+    if (h < uFloor) pt += uUp * (uFloor - h);
+    vec3 n = nrm(mix(nrm(up - side * (x * (sin(uVFold) + camber * 0.5))), vec3(0.0, 1.0, 0.0), uNBias));
+    float cm = tint * mix(0.88, 1.12, u), vm = uVarieg > 0.01 ? uVarieg * clamp((ax - 0.52) * 2.2, 0.0, 1.0) : 0.0;
+    vec3 c1 = clamp(mix(k1 * cm, uVarCol, vm), 0.0, 1.0), c2 = clamp(mix(k2 * cm, uVarCol, vm), 0.0, 1.0), c3 = clamp(mix(k3 * cm, uVarCol, vm), 0.0, 1.0);
+    // a timed blade grows from its base and goes on its timeline
+    float size = timed > 0.5 ? organSize(tl, uSeason) : 1.0;
+    if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
+    pt = base + (pt - base) * size;
+    vec3 w = vec3(wind.x, clamp(wind.y + u * 0.5, 0.0, 1.0), wind.z);
+    float sway = w.x * uWind, flut = w.y * uWind;
+    pt.x += sin(uTime * 1.7 + w.z + pt.y * 0.08) * sway * 0.22 + sin(uTime * 5.2 + w.z * 2.0) * flut * 0.03;
+    pt.z += cos(uTime * 1.3 + w.z * 1.4) * sway * 0.16;
+    gl_Position = uVP * vec4(pt, 1.0);
+    vP = pt; vN = n; vC = keyedColour(c1, c2, c3); vW = w; vOrd = ord; vAO = clamp(light, 0.22, 1.0);
+  }`;
+
 const FS_MAIN = `#version 300 es
   precision highp float;
   in vec3 vN, vC, vW, vP;
@@ -289,7 +379,7 @@ const FS_LINE = `#version 300 es
   in vec3 vC; out vec4 oCol;
   void main() { oCol = vec4(vC, 1.0); }`;
 
-let gl, progMain, progInst, progLine, progTube, meshes = [], instMeshes = [], lineVAO, lineCount = 0;
+let gl, progMain, progInst, progLine, progTube, progOrgan, meshes = [], instMeshes = [], organGL = [], lineVAO, lineCount = 0;
 let tubeGL = null, woodTubes = true;   // the plant's tubes on the GPU; T: the wood mesh instead (to compare)
 const cam = { yaw: 0.65, pitch: 0.34, dist: 10.5, targetY: 3.1 };
 let ontogenyPlaying = false;
@@ -454,6 +544,38 @@ function uploadTubes(ts) {
   gl.bindVertexArray(null);
   return { texs, bufs, vaos, draws, set: ts, hasLoad: !!ts.loadOffset };
 }
+// OrganSets (VS_ORGAN): each set's organs as a float texture, one row of ORGAN_TEXELS
+// texels an organ, and its grid's triangles
+function uploadOrgans(sets) {
+  return (sets || []).filter(os => os.kind === 'blade' && os.organCount).map(os => {
+    const n = os.organCount, W = ORGAN_TEX_ROW * ORGAN_TEXELS, H = Math.ceil(n / ORGAN_TEX_ROW);
+    const data = new Float32Array(W * H * 4); data.set(os.organs);
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, W, H, 0, gl.RGBA, gl.FLOAT, data);
+    const R = os.rows, C = os.cols, idx = new Uint16Array(R * (C - 1) * 6);
+    let k = 0;
+    for (let si = 0; si < R; si++) for (let c = 0; c < C - 1; c++) {
+      const a = si * C + c, b = a + C;
+      idx[k++] = a; idx[k++] = a + 1; idx[k++] = b; idx[k++] = a + 1; idx[k++] = b + 1; idx[k++] = b;
+    }
+    const vao = gl.createVertexArray(), ebo = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    return { set: os, tex, vao, ebo, count: idx.length, n };
+  });
+}
+function deleteOrgans(list) {
+  for (const o of list) { gl.deleteTexture(o.tex); gl.deleteBuffer(o.ebo); gl.deleteVertexArray(o.vao); }
+}
+// the growth time the organs are drawn at: played back, the plant's; else the Time
+// slider's (exact at any time: the foliage follows a drag before the rebuild lands)
+const organNow = () => (curPlayback ? growNow() : growYears);
+
 function deleteTubes(t) {
   if (!t) return;
   t.texs.forEach(x => gl.deleteTexture(x)); t.bufs.forEach(b => gl.deleteBuffer(b)); t.vaos.forEach(v => gl.deleteVertexArray(v));
@@ -941,6 +1063,7 @@ function applyPlant(plant, playback = false, tubesOk = true) {
     meshes = [uploadMesh(M.wood), uploadMesh(M.leaves), uploadMesh(M.reproductive), uploadMesh(M.support)];
     meshes.forEach((m, i) => { if (m) m.mat = MESH_MATERIALS[i]; });
     deleteTubes(tubeGL); tubeGL = uploadTubes(plant.tubes);
+    deleteOrgans(organGL); organGL = uploadOrgans(plant.organSets);
     const tagged = (im, mat) => { if (im) im.mat = mat; return im; };
     // each set with its template's levels and settings (the renderer's form)
     // (a twig cluster: its wood at one level, its foliage at the level its leaves or
@@ -1585,6 +1708,7 @@ function initApp() {
     progInst = makeProg(VS_INST, FS_MAIN);
     progLine = makeProg(VS_LINE, FS_LINE);
     progTube = makeProg(VS_TUBE, FS_MAIN);
+    progOrgan = makeProg(VS_ORGAN, FS_MAIN);
     gl.enable(gl.DEPTH_TEST);
     // T: the wood as its mesh instead of its tubes (to compare)
     window.addEventListener('keydown', (e) => {
@@ -1655,9 +1779,10 @@ function initApp() {
       }
 
       // Draw generated plant meshes (wood, leaves, reproductive organs)
-      for (const prog of [progMain, progInst, progTube]) {
+      for (const prog of [progMain, progInst, progTube, progOrgan]) {
         const tubesNow = woodTubes && tubeGL && curTubesOk;
         if (prog === progTube && !tubesNow) continue;
+        if (prog === progOrgan && !organGL.length) continue;
         gl.useProgram(prog);
         gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uVP'), false, vp);
         gl.uniform1f(gl.getUniformLocation(prog, 'uTime'), now * 0.001);
@@ -1700,6 +1825,27 @@ function initApp() {
             drawnTris += d.count / 3 * lo;
           }
           gl.activeTexture(gl.TEXTURE0);
+        } else if (prog === progOrgan) {
+          const u = (k) => gl.getUniformLocation(prog, k);
+          setMat('leaves');
+          gl.uniform1f(uKeysLoc, 3);
+          gl.activeTexture(gl.TEXTURE0); gl.uniform1i(u('uOrg'), 0);
+          for (const o of organGL) {
+            const os = o.set, B = os.blade;
+            gl.bindTexture(gl.TEXTURE_2D, o.tex);
+            gl.uniform1i(u('uRows'), os.rows); gl.uniform1i(u('uCols'), os.cols);
+            gl.uniform1f(u('uX'), clamp(organNow() / Math.max(0.05, os.years), 0.08, 1));
+            gl.uniform1f(u('uPeakPow'), B.peakPow); gl.uniform1f(u('uVFold'), B.vFoldRad); gl.uniform1f(u('uNBias'), B.normalBias);
+            gl.uniform1f(u('uSag'), B.sag); gl.uniform1f(u('uApex'), B.apexShape); gl.uniform1f(u('uBase'), B.baseShape);
+            gl.uniform1f(u('uLobes'), B.lobes); gl.uniform1f(u('uLobeDepth'), B.lobeDepth); gl.uniform1f(u('uSerr'), B.serration);
+            gl.uniform1f(u('uTeeth'), B.teeth); gl.uniform1f(u('uBendDeg'), B.bendDeg); gl.uniform1f(u('uVarieg'), B.variegation);
+            gl.uniform1f(u('uCoil'), B.coil); gl.uniform1f(u('uGrav'), B.gravity); gl.uniform1f(u('uFloor'), B.floor);
+            gl.uniform3fv(u('uVarCol'), B.variegationColor); gl.uniform3fv(u('uGravDir'), B.gravityDir); gl.uniform3fv(u('uUp'), B.up);
+            gl.bindVertexArray(o.vao);
+            gl.drawElementsInstanced(gl.TRIANGLES, o.count, gl.UNSIGNED_SHORT, 0, o.n);
+            drawnTris += o.count / 3 * o.n;
+          }
+          gl.bindTexture(gl.TEXTURE_2D, null);
         } else if (prog === progMain) {
           for (const m of meshes) {
             if (!m || (m.mat === 'wood' && tubesNow)) continue;

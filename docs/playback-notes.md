@@ -60,6 +60,9 @@ the decisions behind them are in the Verdant repo (`docs/PLAN.md` §5.4.6).
   3.23M / 2.94M (twig clusters); 100 y equal. Meshed leaves and stalks (the full-age plant's) show only at
   the age and after 0.7 of maturity. Engine Inspection's checkbox "Time Plays One Plant
   Back" turns it off (rebuild at each age, exact). Others rebuild as before.
+- **Parametric organs (API 12, docs/parametric-organs.md):** a rosette's flat blades
+  are output as their inputs over the growth time and drawn by `VS_ORGAN` at
+  `organNow()`, exact at every age. Rosettes still rebuild for their flowering parts.
 - Flowers and fruit carry the year their site first flowers (node formed and the onset
   key: `site.appear`); twig clusters the years their root axis stands.
 - `tools/instcheck.js` checks the life stream (days); `tools/instplay.js` plays back.

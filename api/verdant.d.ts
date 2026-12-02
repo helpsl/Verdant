@@ -33,8 +33,10 @@
  * growth back without a mesh.
  * 11: growth playback of the foliage (InstanceSet.life): every leaf, needle shoot and
  * juvenile leaf the plant ever carried, gone ones too, each with the years it shows;
- * a viewer shows only those there at its growth time. */
-export type ApiVersion = 11;
+ * a viewer shows only those there at its growth time.
+ * 12: parametric organs (PlantOutput.organSets, OrganSet): a rosette's flat blades as
+ * their inputs over the growth time, exact at every age, no longer in meshes.leaves. */
+export type ApiVersion = 12;
 
 // ---------------------------------------------------------------------------
 // Parameters
@@ -359,6 +361,68 @@ export interface PlantStats {
 }
 
 /** A generated plant. Meshes are one per material; empty meshes have vertexCount 0. */
+/** A blade's shape, shared by an OrganSet's organs (docs/parametric-organs.md). */
+export interface BladeShape {
+  /** The outline: half-width envelope sin(lu^peakPow pi), lu along the lamina. */
+  peakPow: number;
+  /** The fold about the midrib (rad). */
+  vFoldRad: number;
+  /** Normals bent toward +Y by this much (0..1). */
+  normalBias: number;
+  /** The blade's sag under gravity. */
+  sag: number;
+  /** 0 a pointed apex / base, 1 blunt. */
+  apexShape: number; baseShape: number;
+  /** Lobes a side and how deep their sinuses cut (0..0.95). */
+  lobes: number; lobeDepth: number;
+  /** Teeth: how deep, and how many along the lamina. */
+  serration: number; teeth: number;
+  /** The blade bent down this much where the petiole ends (degrees). */
+  bendDeg: number;
+  /** Pale margins: how much, and their colour. */
+  variegation: number; variegationColor: [number, number, number];
+  /** A young blade's curl: (1 - x) × coil, rising along it. */
+  coil: number;
+  /** Gravity's strength (1 Earth's) and direction; the plant's up; the ground's height
+   * (along up) no vertex goes below. */
+  gravity: number; gravityDir: [number, number, number]; up: [number, number, number]; floor: number;
+}
+
+/** Parametric organs (API 12): mesh foliage that changes with the plant's age (a
+ * rosette's blades), output as each organ's inputs as exact functions of the growth time
+ * instead of as a mesh. At growth time t (years) the age fraction is
+ * x = clamp(t / years, 0.08, 1); each input given as a pair [a, b] is a + b x; evaluated
+ * (docs/parametric-organs.md: the walk along the blade, its rows and columns) an organ is
+ * vertex for vertex the blade a build at that age makes (positions, normals, colours,
+ * uvs). So a viewer plays the foliage's growth back from one build, without rebuilding.
+ * A build's own age is in its tubes (TubeSet.age); these organs are not in
+ * `meshes.leaves`.
+ *
+ * Each organ is a grid of (rows + 1) × cols vertices, row s (0 at the base) and column c
+ * (0..cols-1, side to side): vertex s × cols + c; each cell (s, c) two triangles
+ * (a, a + 1, b), (a + 1, b + 1, b) with a = s × cols + c, b = a + cols (cells of no area,
+ * the blade's ends, may be left out). Material `leaves`, wind and order as MeshStream's.
+ *
+ * `organs`: organCount × 44 floats (VerdantOutput.ORGAN_STRIDE): base [a 0..2, b 3..5];
+ * dir 6..8, side 9..11 (unit: the blade's way out at its base, and its side); length
+ * [a 12, b 13]; aspect 14 (width / length); arch 15; camber 16; ruffle 17; petiole
+ * fraction 18; tint 19; wind 20..22 (sway, flutter, phase); light 23 (AO = clamp(light,
+ * 0.22, 1)); ruffle phase 24; order 25; timed 26 (1: the timeline 28..31 holds: the
+ * blade grows from its base over .x..y and goes over .z..w, season units, as
+ * MeshStream.timeline with origin the base at x); 27 unused; colour keys 32..40 (three
+ * RGB keys, PlantOutput.seasonKeys); 41..43 unused. */
+export interface OrganSet {
+  kind: 'blade';
+  material: 'leaves';
+  rows: number;
+  cols: number;
+  /** Years to maturity: the age fraction is t / years. */
+  years: number;
+  blade: BladeShape;
+  organCount: number;
+  organs: Float32Array;
+}
+
 export interface PlantOutput {
   /** The plant's key (16 hex digits): the same key, the same output. It covers every
    * parameter the build reads (not `view`), the options that change the output and the
@@ -381,6 +445,8 @@ export interface PlantOutput {
    * (and per variant: leaf.variantCount, flower.variantCount, fruit.variantCount). They
    * are never baked into the meshes: the kept form keeps them as instances too. */
   instanceSets: InstanceSet[];
+  /** Parametric organs (API 12): mesh foliage as its inputs over the growth time. */
+  organSets: OrganSet[];
   /** The season the plant was asked for (0 = start of spring .. 1 = end of winter): what
    * a viewer shows unless it moves it. */
   season: number;

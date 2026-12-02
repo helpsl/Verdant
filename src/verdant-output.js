@@ -7,6 +7,7 @@
 /** @typedef {import('../api/verdant').InstanceSet} InstanceSet */
 /** @typedef {import('../api/verdant').PlantOutput} PlantOutput */
 /** @typedef {import('../api/verdant').TubeSet} TubeSet */
+/** @typedef {import('../api/verdant').OrganSet} OrganSet */
 /** @typedef {import('./verdant-core-types').CoreTubes} CoreTubes */
 /** @typedef {import('../api/verdant').Template} Template */
 /** @typedef {import('../api/verdant').TemplateId} TemplateId */
@@ -580,6 +581,7 @@
       meshes: { wood: mesh(woodMesh), leaves: mesh(leavesMesh), reproductive: mesh(reproMesh), support: mesh(res.support) },
       tubes: packTubes(res.tubes, transfer),
       instanceSets,
+      organSets: packOrgans(res, transfer),
       lightDir: [res.lightDir[0], res.lightDir[1], res.lightDir[2]],
       season: res.season,
       seasonKeys: [res.seasonKeys[0], res.seasonKeys[1], res.seasonKeys[2], res.seasonKeys[3]],
@@ -591,5 +593,42 @@
     return { plant, templates, transfer: [...transfer] };
   }
 
-  /** @type {any} */ (globalThis).VerdantOutput = { packPlant, templateId, plantKey, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
+  // ---- parametric organs (OrganSet) ----
+
+  /** Floats an organ (OrganSet.organs; api/verdant.d.ts has the layout). */
+  const ORGAN_STRIDE = 44;
+  /** The core's organ sets as OrganSets.
+   * @param {CorePlant} res @param {Set<ArrayBuffer>} transfer @returns {OrganSet[]} */
+  function packOrgans(res, transfer) {
+    return (res.organSets || []).map((os) => {
+      const n = os.organs.length, a = new Float32Array(n * ORGAN_STRIDE), L = os.blade, d = os.derived, sc = os.scene;
+      for (let i = 0; i < n; i++) {
+        const o = os.organs[i], b = i * ORGAN_STRIDE;
+        a.set(o.base[0], b); a.set(o.base[1], b + 3); a.set(o.dir, b + 6); a.set(o.side, b + 9);
+        a[b + 12] = o.len[0]; a[b + 13] = o.len[1]; a[b + 14] = o.aspect; a[b + 15] = o.arch;
+        a[b + 16] = o.camber; a[b + 17] = o.ruffle; a[b + 18] = o.pet; a[b + 19] = o.tint;
+        a.set(o.wind, b + 20); a[b + 23] = o.light; a[b + 24] = o.phase; a[b + 25] = o.ord;
+        a[b + 26] = o.tl ? 1 : 0;
+        if (o.tl) a.set(o.tl, b + 28);
+        // (its colour's three keys: one key repeated)
+        for (let k = 0; k < 9; k++) a[b + 32 + k] = o.col[o.col.length >= 9 ? k : k % 3];
+      }
+      transfer.add(/** @type {ArrayBuffer} */ (a.buffer));
+      return {
+        kind: /** @type {'blade'} */ ('blade'), material: /** @type {'leaves'} */ ('leaves'),
+        rows: os.rows, cols: os.cols, years: os.years, organCount: n, organs: a,
+        blade: {
+          peakPow: d.peakPow, vFoldRad: d.vFoldRad, normalBias: L.normalBias, sag: L.sag,
+          apexShape: L.laminaApexShape, baseShape: L.laminaBaseShape,
+          lobes: Math.max(0, Math.round(L.marginLobes || 0)), lobeDepth: L.marginLobeDepth,
+          serration: L.marginSerration, teeth: L.marginTeeth != null ? Math.max(1, L.marginTeeth) : 10,
+          bendDeg: L.laminaBendDeg || 0, variegation: L.variegation, variegationColor: [d.varCol[0], d.varCol[1], d.varCol[2]],
+          coil: os.coilK, gravity: sc.s_g, gravityDir: [sc.gravDir[0], sc.gravDir[1], sc.gravDir[2]],
+          up: [sc.upAxis[0], sc.upAxis[1], sc.upAxis[2]], floor: sc.floor
+        }
+      };
+    });
+  }
+
+  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, packPlant, templateId, plantKey, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
 })();

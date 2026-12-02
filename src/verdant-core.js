@@ -482,6 +482,421 @@ function plantYear(cfg) {
   const rate = (0.82 - 0.34) / (ripeT - bloomT);   // (stages a year, bloom to ripe: the spread's scale)
   return { bloomT, ripeT, yr, stageAt, spread: (dph) => dph / rate };
 }
+// A leaf blade (or lamina) as mesh: rows along its midrib, bent step by step (arch,
+// young curl, gravity, buoyancy), columns across; X is its context (generatePlant's
+// leaf settings and buffers, or a parametric-organ evaluator's).
+function bladeMesh(X, baseP, startDir, sideHint, len, maxHalfW, archAmt, camberAmt, ruffleAmt, petRatio, windW, ord, colTint = 1.0) {
+  const { L, LEAF_FLOOR, abaxCol, alongSubstrate, baseLeafCol, bladeLod, emitPeltatePad, emitPolyTube, gravDir, heightOf, leafRNG, leaves, liftTo, lightAt, peakPow, s_g, upAxis, vFoldRad, varCol, vernCoil, waterY } = X;
+  if (L.petioleInsertion > 0.32 && L.leafComplexity === 'simple') {
+    emitPeltatePad(baseP, startDir, len, maxHalfW * 0.58, windW, ord, colTint);
+    return;
+  }
+  const closure = clamp(L.laminaClosure || 0, 0, 1);
+  const thick = Math.max(0, L.laminaThickness || 0);
+  const isTubular = closure > 0.12;
+  const isVolumetric = thick > 0.002 && !isTubular;
+  // Rows along the blade: enough for its bending, and from the margin's own
+  // frequencies (8 samples a ruffle wave, 4 a tooth) so ruffle and teeth don't alias;
+  // tears need rows to fall between. marginRuffleCycles: waves along each margin
+  // (default 22/2pi, about 3.5); marginTeeth: teeth along the lamina (default 10).
+  const rufCyc = L.marginRuffleCycles != null ? Math.max(0, L.marginRuffleCycles) : 22 / (Math.PI * 2);
+  const teeth = L.marginTeeth != null ? Math.max(1, L.marginTeeth) : 10;
+  const nTears = isTubular || isVolumetric || bladeLod > 0 ? 0 : Math.max(0, Math.round(L.laminaTears || 0));
+  // (a parametric organ has the rows of its curliest age, X.coilRows: the same at every age)
+  let segs = (ruffleAmt > 0.08 || Math.abs(archAmt) > 0.7 || Math.max(vernCoil, X.coilRows || 0) > 0.2 || L.marginSerration > 0.05 || isTubular) ? 10 : 6;
+  if (ruffleAmt > 0.05) segs = Math.max(segs, Math.ceil(rufCyc * 8));
+  if (L.marginSerration > 0.01) segs = Math.max(segs, Math.ceil(teeth * 4 / Math.max(0.05, 1 - petRatio)));
+  if (L.laminaApexShape > 0.05 || L.laminaBaseShape > 0.05) segs = Math.max(segs, 12);
+  const lobes = isTubular ? 0 : Math.max(0, Math.round(L.marginLobes || 0));
+  if (lobes > 0) segs = Math.max(segs, Math.ceil(lobes * 6 / Math.max(0.05, 1 - petRatio)));
+  if (nTears > 0) segs = Math.max(segs, Math.ceil((nTears + 1) * 3 / Math.max(0.05, 1 - petRatio)));
+  // Fenestration (laminaHoles a side, in a row between midrib and margin, each
+  // laminaHoleSize of the room it has): holes are grid cells left out, so the grid
+  // needs rows and columns to cut them from
+  const nHoles = isTubular || isVolumetric || bladeLod > 0 ? 0 : Math.max(0, Math.round(L.laminaHoles || 0));
+  if (nHoles > 0) segs = Math.max(segs, Math.ceil(nHoles * 9 / Math.max(0.05, 1 - petRatio)));
+  segs = Math.min(96, bladeLod > 0 ? BLADE_LOD_ROWS[bladeLod] : 96, segs);
+  const cols = isTubular ? 9 : nHoles > 0 ? 25 : nTears > 0 ? 9 : bladeLod >= 2 ? 3 : ((camberAmt !== 0 || ruffleAmt > 0.05 || isVolumetric) ? 5 : 3);
+  const halfC = (cols - 1) / 2;
+  const du = 1 / segs, ds = len * du;
+  let p = [...baseP], d = V3.norm(startDir);
+  // up is the blade's upper (adaxial) face, toward the axis and the sky for leaves on
+  // stems and rosettes; a positive arch bends the tip away from it (it was the other
+  // way: arched leaves curled in and up, and the lettuce's inward curl opened out)
+  let side = V3.scale(V3.norm(V3.perp(sideHint, d)), -1);
+  if (V3.len(side) < 1e-4) side = initNormal(d);
+  let up = V3.norm(V3.cross(side, d));
+
+  const baseV = leaves.count;
+  const ao = clamp(lightAt(baseP), 0.22, 1.0);
+  const col0 = V3.scale(baseLeafCol, colTint * 0.88);
+  const col1 = V3.scale(baseLeafCol, colTint * 1.12);
+  const rufflePhase = leafRNG.range(0, Math.PI * 2);
+  if (X.onBlade) X.onBlade(rufflePhase, segs, cols);   // (recording a parametric organ)
+  const phiMax = mix(0.01, Math.PI, closure);
+  const rows = [];
+  const tearRows = [];
+  const tubeRows = [];
+  // petioleThickness (x leaf length): the petiole drawn as a round stalk this thick
+  // instead of a flat strip in the blade's plane (a thread seen edge-on)
+  const petTube = !isTubular && !isVolumetric && petRatio > 0.01 && L.petioleThickness > 0, petC = [];
+  const inPet = (s) => petTube && (s + 1) * du <= petRatio + 1e-9;
+
+  for (let s = 0; s <= segs; s++) {
+    const u = s * du;
+    let hw, lu = 0;
+    if (u < petRatio && petRatio > 0.01) {
+      hw = Math.max(0.0015, maxHalfW * 0.045);   // the petiole: ~1.5 cm across on a 45 cm leaf
+    } else {
+      lu = clamp((u - petRatio) / Math.max(0.05, 1 - petRatio), 0, 1);
+      let env = isTubular && closure > 0.72
+        ? mix(0.24, 1.0, Math.sin(Math.pow(lu, peakPow) * Math.PI * 0.78))
+        : Math.sin(Math.pow(lu, peakPow) * Math.PI);
+      // Outline: laminaApexShape / laminaBaseShape 0 taper to a point (acute), 1 round
+      // off bluntly (obtuse, truncate: banana, oblong leaves), by flattening the
+      // envelope on that side of its widest point
+      if (!isTubular) {
+        const tw = Math.pow(lu, peakPow), sh = tw > 0.5 ? L.laminaApexShape : L.laminaBaseShape;
+        // (the ends stay closed: sin(pi) ~ 1e-16 raised to a power < 1 would leave a sliver)
+        if (sh > 0.001) env = env > 1e-9 ? Math.pow(env, 1 - 0.85 * clamp(sh, 0, 1)) : 0;
+      }
+      hw = maxHalfW * env;
+      // Lobed margin: marginLobes rounded lobes a side, the sinuses between them cutting
+      // marginLobeDepth of the way to the midrib (oak, maple-like pinnate lobing)
+      if (lobes > 0) {
+        const sn = Math.abs(Math.sin(Math.PI * lobes * lu));
+        hw *= 1 - clamp(L.marginLobeDepth, 0, 0.95) * Math.pow(1 - sn, 2.2);
+      }
+      if (L.marginSerration > 0.01) {
+        hw *= 1 + L.marginSerration * Math.pow(Math.abs(Math.sin(lu * Math.PI * teeth)), 2.6) * Math.sin(lu * Math.PI);
+      }
+    }
+
+    const cRow = V3.lerp(col0, col1, u);
+    if (petTube && u <= petRatio + du) petC.push({ p: [...p], side: [...side], up: [...up], u });
+    const rowPts = [];
+    if (isTubular) tubeRows.push({ p: [...p], d: [...d], side: [...side], up: [...up], r: Math.max(0.003, hw / phiMax), u });
+    for (let ci = 0; ci < cols; ci++) {
+      const x = (ci - halfC) / halfC;
+      const ax = Math.abs(x);
+      let pt, rawN;
+      if (isTubular) {
+        const arcR = Math.max(0.003, hw / phiMax);
+        const phi = x * phiMax;
+        const lipFlare = (closure > 0.7 && s === segs) ? 1.14 : 1.0;
+        const dx = Math.sin(phi) * arcR * lipFlare;
+        const dy = (1 - Math.cos(phi)) * arcR * lipFlare;
+        pt = V3.add(V3.addS(p, side, dx), V3.scale(up, dy));
+        rawN = V3.norm(V3.add(V3.scale(side, Math.sin(phi)), V3.scale(up, -Math.cos(phi))));
+      } else {
+        const vLift = Math.sin(vFoldRad) * hw * ax;
+        const cupLift = camberAmt * hw * 0.55 * (x * x);
+        const ruf = ruffleAmt * hw * 0.34 * (x * x) * Math.pow(u, 0.7) * Math.sin(u * 22 + rufflePhase + x * 1.6);
+        pt = V3.add(V3.addS(p, side, x * hw * Math.cos(vFoldRad)), V3.scale(up, vLift + cupLift + ruf));
+        rawN = V3.norm(V3.add(up, V3.scale(side, -x * (Math.sin(vFoldRad) + camberAmt * 0.5))));
+      }
+      if (heightOf(pt) < LEAF_FLOOR) pt = liftTo(pt, LEAF_FLOOR);
+      const vn = V3.norm(V3.lerp(rawN, [0, 1, 0], isTubular ? L.normalBias * 0.25 : L.normalBias));
+      let cVert = cRow;
+      if (L.variegation > 0.01) {
+        const varMask = isTubular ? clamp((u - 0.65) * 3.0, 0, 1) : clamp((ax - 0.52) * 2.2, 0, 1);
+        cVert = V3.lerp(cVert, isTubular ? abaxCol : varCol, L.variegation * varMask);
+      }
+      if (nTears > 0 || nHoles > 0) tearRows.push({ pt, vn, x, u, hw, up: [...up], col: cVert });
+      else leaves.vert(pt, vn, ci / (cols - 1), u, cVert, [windW[0], clamp(windW[1] + u * 0.5, 0, 1), windW[2]], ord, ao);
+      if (isVolumetric) rowPts.push({ pt, x, u, lu, up: [...up], side: [...side] });
+    }
+    if (isVolumetric) rows.push(rowPts);
+
+    if (s === segs) break;
+    // laminaBendDeg: the blade sets off from the petiole's top bent down (away from its
+    // upper face) by this angle, at the joint (geniculum): a stalk that rises, a blade
+    // that hangs from it, facing out
+    if (L.laminaBendDeg && petRatio > 0.01 && u < petRatio && (s + 1) * du >= petRatio) {
+      const ba = deg2rad(L.laminaBendDeg);
+      d = V3.norm(V3.add(V3.scale(d, Math.cos(ba)), V3.scale(up, -Math.sin(ba))));
+      side = V3.norm(V3.perp(side, d));
+      up = V3.norm(V3.cross(side, d));
+    }
+    const intrinsicBend = (archAmt + vernCoil * Math.pow(u, 1.5)) * du;
+    const gravBend = s_g * L.sag * 0.42 * ds;
+    let fBend = V3.add(V3.scale(up, -intrinsicBend), V3.scale(V3.perp(gravDir, d), gravBend));
+    if (waterY > 0.02 && p[1] < waterY) {
+      fBend = V3.add(fBend, V3.scale(V3.perp([0, 1, 0], d), s_g * L.buoyancy * 1.2 * ds));
+    }
+    const fm = V3.len(fBend);
+    if (fm > 1e-5) {
+      const ang = Math.min(0.62, fm);
+      const nextD = V3.norm(V3.add(V3.scale(d, Math.cos(ang)), V3.scale(V3.scale(fBend, 1 / fm), Math.sin(ang))));
+      side = V3.norm(V3.perp(side, nextD));
+      up = V3.norm(V3.cross(side, nextD));
+      d = nextD;
+    }
+    p = V3.addS(p, d, ds);
+    // A blade that reaches the ground lies along it instead of passing through
+    if (heightOf(p) < LEAF_FLOOR) {
+      p = liftTo(p, LEAF_FLOOR);
+      if (V3.dot(d, upAxis) < 0) {
+        d = alongSubstrate(d, 0);
+        side = V3.norm(V3.perp(side, d));
+        up = V3.norm(V3.cross(side, d));
+      }
+    }
+  }
+
+  // pitcherMouthSlope (x mouth diameter): the mouth cut obliquely, low on the fused
+  // seam side and high under the hood. A point at fraction f of the way round from the
+  // hood line to the seam moves back down the tube by f x the cut, fading out over
+  // twice the cut's length so no rows cross.
+  const slopeCut = isTubular && closure > 0.7 && L.pitcherMouthSlope > 0 && tubeRows.length > 1
+    ? 2 * tubeRows[tubeRows.length - 1].r * 1.14 * clamp(L.pitcherMouthSlope, 0, 1.5) : 0;
+  const slopeFade = Math.min(2 * slopeCut, 0.8 * segs * ds);
+  const mouthBack = (s, f) => slopeCut > 0 ? f * slopeCut * Math.max(0, 1 - (segs - s) * ds / slopeFade) : 0;
+  if (slopeCut > 0 && nTears === 0 && nHoles === 0) {
+    for (let si = 0; si <= segs; si++) for (let ci = 0; ci < cols; ci++) {
+      const phi = ((ci - halfC) / halfC) * phiMax, back = mouthBack(si, (1 - Math.cos(phi)) / 2);
+      if (back <= 0) continue;
+      const k = (baseV + si * cols + ci) * 3, d = tubeRows[si].d;
+      leaves.pos[k] -= d[0] * back; leaves.pos[k + 1] -= d[1] * back; leaves.pos[k + 2] -= d[2] * back;
+    }
+  }
+
+  // Fenestration: grid cells left out, holes centred laminaHolePosition of the way
+  // from midrib to margin, spaced evenly along the blade's middle 12-90%
+  const hSize = clamp(L.laminaHoleSize, 0.05, 0.95);
+  const inHole = (s, ci) => {
+    if (nHoles === 0) return false;
+    const lu = ((s + 0.5) * du - petRatio) / Math.max(0.05, 1 - petRatio);
+    if (lu < 0.12 || lu > 0.9) return false;
+    const x = Math.abs((ci + 0.5 - halfC) / halfC);
+    const f = (lu - 0.12) / 0.78 * nHoles, k = Math.min(nHoles - 1, Math.floor(f));
+    const dl = (f - (k + 0.5)) / (0.5 * hSize), dx = (x - clamp(L.laminaHolePosition, 0.1, 0.9)) / (0.22 * hSize);
+    return dl * dl + dx * dx < 1;
+  };
+  if (nHoles > 0) {
+    // Round the holes: a vertex of the kept blade lying inside a hole's ellipse moves
+    // out onto its edge (its position read bilinearly off the unmoved grid)
+    const hp = clamp(L.laminaHolePosition, 0.1, 0.9), aL = 0.5 * hSize * 0.78 / nHoles, aX = 0.22 * hSize;
+    const pts0 = tearRows.map(r => r.pt);
+    const at = (sf, cf) => {
+      const s0 = clamp(Math.floor(sf), 0, segs - 1), c0 = clamp(Math.floor(cf), 0, cols - 2);
+      const ts = clamp(sf - s0, 0, 1), tc = clamp(cf - c0, 0, 1);
+      const P = (a, b) => pts0[(s0 + a) * cols + c0 + b];
+      return V3.lerp(V3.lerp(P(0, 0), P(0, 1), tc), V3.lerp(P(1, 0), P(1, 1), tc), ts);
+    };
+    for (let sI = 0; sI <= segs; sI++) for (let ci = 0; ci < cols; ci++) {
+      const used = [[-1, -1], [-1, 0], [0, -1], [0, 0]].some(([a, b]) => sI + a >= 0 && sI + a < segs && ci + b >= 0 && ci + b < cols - 1 && !inHole(sI + a, ci + b));
+      if (!used) continue;
+      const lu = (sI * du - petRatio) / Math.max(0.05, 1 - petRatio), x = (ci - halfC) / halfC;
+      const f = (lu - 0.12) / 0.78 * nHoles, k = clamp(Math.floor(f), 0, nHoles - 1);
+      const luC = 0.12 + (k + 0.5) * 0.78 / nHoles, sg = x < 0 ? -1 : 1;
+      const dl = (lu - luC) / aL, dx = (Math.abs(x) - hp) / aX, d = Math.hypot(dl, dx);
+      if (d >= 1 || d < 1e-3) continue;
+      const lu2 = luC + (lu - luC) / d, x2 = sg * (hp + (Math.abs(x) - hp) / d);
+      tearRows[sI * cols + ci].pt = at((lu2 * Math.max(0.05, 1 - petRatio) + petRatio) / du, x2 * halfC + halfC);
+    }
+  }
+  if (nTears > 0) {
+    // Tears along the veins (laminaTears per side, from the margin laminaTearDepth of
+    // the way to the midrib): the lamina between two tears is its own strip, and each
+    // strip's margin droops by its own amount (laminaTearDroop), so the tears open.
+    // A vertex is emitted once per strip that uses it.
+    const s0 = Math.min(segs - 1, Math.ceil(petRatio * segs) + 1);
+    const tearAt = [[], []];
+    for (let sd = 0; sd < 2; sd++) for (let k = 0; k < nTears; k++) {
+      const f = (k + 0.5 + 0.6 * (hash32(sd, k, Math.floor(rufflePhase * 1e4)) / 4294967296 - 0.5)) / nTears;
+      tearAt[sd].push(Math.min(segs - 1, s0 + Math.round(f * (segs - 1 - s0))));
+    }
+    const depth = clamp(L.laminaTearDepth, 0.05, 1), droop = L.laminaTearDroop, gap = clamp(L.laminaTearGap || 0, 0, 0.9);
+    const stripOf = (sd, s) => tearAt[sd].reduce((n, t) => n + (t <= s ? 1 : 0), 0);
+    const cache = new Map();
+    const vtx = (s, ci, sd, k) => {
+      const r = tearRows[s * cols + ci];
+      const m = clamp((Math.abs(r.x) - (1 - depth)) / Math.max(1e-3, depth), 0, 1);
+      const key = m > 0 ? (s * cols + ci) * 64 + sd * 32 + k : (s * cols + ci) * 64 + 63;
+      let id = cache.get(key);
+      if (id !== undefined) return id;
+      const dk = m > 0 ? droop * (0.35 + 0.65 * (hash32(sd, k, 77, Math.floor(rufflePhase * 1e4)) / 4294967296)) : 0;
+      let pt = V3.addS(r.pt, r.up, -dk * r.hw * m * m);
+      // laminaTearGap: each strip narrows toward the margin, drawn in toward its own
+      // middle, so a tear opens in the blade's plane as a wedge, widest at the margin
+      // (an end strip keeps its end: only its side on a tear draws in)
+      if (gap > 0 && m > 0) {
+        const lo = k > 0 ? tearAt[sd][k - 1] : 0, hi = k < nTears ? tearAt[sd][k] : segs, c = (lo + hi) / 2;
+        if ((s < c && k > 0) || (s > c && k < nTears)) {
+          const c0 = Math.floor(c), c1 = Math.min(segs, c0 + 1);
+          const pc = V3.lerp(tearRows[c0 * cols + ci].pt, tearRows[c1 * cols + ci].pt, c - c0);
+          pt = V3.lerp(pt, V3.addS(pc, r.up, -dk * r.hw * m * m), gap * m);
+        }
+      }
+      if (heightOf(pt) < LEAF_FLOOR) pt = liftTo(pt, LEAF_FLOOR);
+      id = leaves.count;
+      leaves.vert(pt, r.vn, ci / (cols - 1), r.u, r.col, [windW[0], clamp(windW[1] + r.u * 0.5, 0, 1), windW[2]], ord, ao);
+      cache.set(key, id);
+      return id;
+    };
+    for (let s = 0; s < segs; s++) {
+      for (let ci = 0; ci < cols - 1; ci++) {
+        if (inHole(s, ci) || inPet(s)) continue;
+        const sd = ci < halfC ? 0 : 1, k = stripOf(sd, s);
+        leaves.quad(vtx(s, ci, sd, k), vtx(s, ci + 1, sd, k), vtx(s + 1, ci, sd, k), vtx(s + 1, ci + 1, sd, k));
+      }
+    }
+  } else {
+    const vb = nHoles > 0 ? leaves.count : baseV;
+    if (nHoles > 0) for (let i = 0; i < tearRows.length; i++) {
+      const r = tearRows[i];
+      leaves.vert(r.pt, r.vn, (i % cols) / (cols - 1), r.u, r.col, [windW[0], clamp(windW[1] + r.u * 0.5, 0, 1), windW[2]], ord, ao);
+    }
+    for (let s = 0; s < segs; s++) {
+      for (let ci = 0; ci < cols - 1; ci++) {
+        if (inHole(s, ci) || inPet(s)) continue;
+        const a = vb + s * cols + ci, b = a + cols;
+        leaves.quad(a, a + 1, b, b + 1);
+      }
+    }
+  }
+
+  if (petTube && petC.length > 1) {
+    const pb = leaves.count, sides = 6, pcol = V3.scale(baseLeafCol, colTint * 0.85);
+    for (const q of petC) {
+      const r = 0.5 * L.petioleThickness * len * mix(1.15, 0.85, clamp(q.u / petRatio, 0, 1));
+      for (let j = 0; j <= sides; j++) {
+        const th = (j / sides) * Math.PI * 2, nr = V3.add(V3.scale(q.side, Math.cos(th)), V3.scale(q.up, Math.sin(th)));
+        let pt = V3.addS(q.p, nr, r);
+        if (heightOf(pt) < LEAF_FLOOR) pt = liftTo(pt, LEAF_FLOOR);
+        leaves.vert(pt, nr, j / sides, q.u, pcol, [windW[0], clamp(windW[1] + q.u * 0.5, 0, 1), windW[2]], ord, ao);
+      }
+    }
+    for (let i = 0; i < petC.length - 1; i++) for (let j = 0; j < sides; j++) {
+      const a = pb + i * (sides + 1) + j, b = a + sides + 1;
+      leaves.quad(a, a + 1, b, b + 1);
+    }
+  }
+
+  // Pitcher parts on a closed tube (laminaClosure > 0.7). The tube is the blade rolled
+  // round its midrib (the abaxial line at phi 0); the margins fuse along the adaxial
+  // line opposite, facing the rosette's axis.
+  if (isTubular && closure > 0.7 && tubeRows.length > 1) {
+    const lipC = V3.lerp(abaxCol, col1, 0.25), hoodC = V3.lerp(col1, abaxCol, L.variegation);
+    const mouth = tubeRows[tubeRows.length - 1], mR = mouth.r * 1.14;
+    const mC = V3.addS(mouth.p, mouth.up, mR);   // the mouth's centre
+    // pitcherWing (x tube radius): a fin (ala) along the fused adaxial line
+    if (L.pitcherWing > 0) {
+      const bw = leaves.count;
+      for (let ti = 0; ti < tubeRows.length; ti++) {
+        const tr = tubeRows[ti];
+        const seam = V3.addS(V3.addS(tr.p, tr.up, 2 * tr.r), tr.d, -mouthBack(ti, 1));
+        let wW = tr.r * L.pitcherWing * Math.sin(Math.min(1, tr.u * 1.15) * Math.PI * 0.95);
+        if (wW < 1e-5) wW = 0;   // closed exactly (a sliver would survive the zero-area drop)
+        const n = tr.side;
+        leaves.vert(seam, n, 0, tr.u, col0, [windW[0], clamp(windW[1] + tr.u * 0.5, 0, 1), windW[2]], ord, ao);
+        leaves.vert(V3.addS(seam, tr.up, wW), n, 1, tr.u, col1, [windW[0], clamp(windW[1] + tr.u * 0.5, 0, 1), windW[2]], ord, ao);
+      }
+      for (let i = 0; i < tubeRows.length - 1; i++) leaves.quad(bw + 2 * i, bw + 2 * i + 1, bw + 2 * i + 2, bw + 2 * i + 3);
+    }
+    // pitcherLip (x mouth radius): the peristome, a rolled rim round the mouth
+    if (L.pitcherLip > 0) {
+      const ring = [];
+      for (let j = 0; j <= 16; j++) {
+        const a = (j / 16) * Math.PI * 2;
+        ring.push(V3.addS(V3.add(mC, V3.add(V3.scale(mouth.side, Math.sin(a) * mR), V3.scale(mouth.up, -Math.cos(a) * mR))), mouth.d, -mouthBack(tubeRows.length - 1, (1 - Math.cos(a)) / 2)));
+      }
+      const lr = mR * L.pitcherLip;
+      emitPolyTube(ring, lr, lr, lipC, [windW[0], clamp(windW[1] + 0.5, 0, 1), windW[2]], ord, ao, leaves, false);
+    }
+    // pitcherHood (x mouth diameter): an erect, rounded lid on the abaxial side of
+    // the mouth, cupped toward it (operculum)
+    if (L.pitcherHood > 0) {
+      const hL = 2 * mR * L.pitcherHood, hW = mR * 1.15;
+      const hd = V3.norm(V3.addS(mouth.d, mouth.up, 0.25)), hs = mouth.side, hu = V3.norm(V3.cross(hs, hd));
+      const base = mouth.p, hRows = 6, hCols = 7, bh = leaves.count;
+      for (let i = 0; i <= hRows; i++) {
+        const t = i / hRows;
+        const sn = Math.sin(Math.PI * (0.32 + 0.68 * t)), w = sn > 1e-6 ? hW * Math.pow(sn, 0.6) : 0;
+        for (let j = 0; j < hCols; j++) {
+          const x = (j / (hCols - 1)) * 2 - 1;
+          // (hu points into the mouth: the edges curl toward it, so the lid is hollow
+          // on the side over the mouth; its tip leans over the mouth)
+          const pt = V3.add(V3.addS(base, hd, hL * t), V3.add(V3.scale(hs, x * w), V3.scale(hu, x * x * w * 0.35 + t * t * hL * 0.15)));
+          leaves.vert(pt, hu, j / (hCols - 1), t, V3.lerp(hoodC, abaxCol, 0.8 * Math.pow(Math.abs(Math.sin(x * 7 + t * 3)), 6)), [windW[0], clamp(windW[1] + 0.5, 0, 1), windW[2]], ord, ao);
+        }
+      }
+      for (let i = 0; i < hRows; i++) for (let j = 0; j < hCols - 1; j++) {
+        const a = bh + i * hCols + j;
+        leaves.quad(a, a + 1, a + hCols, a + hCols + 1);
+      }
+    }
+  }
+
+  // Closed plump abaxial (underside) shell for volumetric succulent blades (Aloe, Agave, Echeveria)
+  if (isVolumetric) {
+    const botV = leaves.count;
+    for (let s = 0; s <= segs; s++) {
+      const rRow = rows[s];
+      for (let ci = 0; ci < cols; ci++) {
+        const rp = rRow[ci];
+        const depth = thick * Math.sin(Math.pow(rp.lu, 0.55) * Math.PI) * (1 - rp.x * rp.x);
+        let bPt = V3.addS(rp.pt, rp.up, -depth);
+        if (heightOf(bPt) < LEAF_FLOOR) bPt = liftTo(bPt, LEAF_FLOOR);
+        const bN = V3.norm(V3.add(V3.scale(rp.up, -1), V3.scale(rp.side, rp.x * 0.75)));
+        leaves.vert(bPt, bN, ci / (cols - 1), rp.u, V3.scale(abaxCol, colTint), [windW[0], clamp(windW[1] + rp.u * 0.5, 0, 1), windW[2]], ord, ao * 0.85);
+      }
+    }
+    for (let s = 0; s < segs; s++) {
+      for (let ci = 0; ci < cols - 1; ci++) {
+        const a = botV + s * cols + ci, b = a + cols;
+        leaves.quad(a, b, a + 1, b + 1);
+      }
+    }
+  }
+  X.counted();
+}
+
+// ---- Parametric organs (docs/parametric-organs.md) ----
+// A mesh organ that changes with the plant's age is output as its inputs, each a + b x
+// in the age fraction x = clamp(t / years, 0.08, 1), with its draws, instead of a mesh:
+// evaluated at any time it is the organ a build at that age makes (bladeMesh, the same
+// code). OrganSet (core form): { kind: 'blade', rows, cols, years, blade (the leaf
+// settings bladeMesh reads), derived (peakPow, vFoldRad, varCol, abaxCol), coilK (young
+// curl: (1 - x) coilK), coilRows, scene (s_g, gravDir, upAxis, waterY, floor), organs }.
+// An organ: base [a3, b3], dir, side, len [a, b], aspect (width / len), arch,
+// camber, ruffle, pet, wind, ord, tint, col (keyed colour), light, phase (the ruffle
+// draw), tl (its timeline in the year, or null).
+const BLADE_KEYS = ['buoyancy', 'laminaApexShape', 'laminaBaseShape', 'laminaBendDeg', 'laminaClosure', 'laminaHolePosition', 'laminaHoleSize', 'laminaHoles', 'laminaTearDepth', 'laminaTearDroop', 'laminaTearGap', 'laminaTears', 'laminaThickness', 'leafComplexity', 'marginLobeDepth', 'marginLobes', 'marginRuffleCycles', 'marginSerration', 'marginTeeth', 'normalBias', 'petioleInsertion', 'petioleThickness', 'pitcherHood', 'pitcherLip', 'pitcherMouthSlope', 'pitcherWing', 'sag', 'variegation'];
+// a leaf setting whose blades are flat (bladeMesh's plain path): the organs phase 1 covers
+const bladeIsFlat = (L) => L.leafComplexity === 'simple' && !(L.petioleInsertion > 0.32) && !((L.laminaClosure || 0) > 0.12)
+  && !((L.laminaThickness || 0) > 0.002) && !(Math.round(L.laminaTears || 0) > 0) && !(Math.round(L.laminaHoles || 0) > 0) && !(L.petioleThickness > 0 && L.petioleRatio > 0.01);
+// one organ at age fraction x into buf (a MeshBuf), as the build at that age emits it
+function evalOrgan(os, o, x, buf) {
+  const sc = os.scene, lin = (v) => v[0] + v[1] * x;
+  const base = [o.base[0][0] + o.base[1][0] * x, o.base[0][1] + o.base[1][1] * x, o.base[0][2] + o.base[1][2] * x];
+  const up = sc.upAxis, heightOf = (p) => V3.dot(p, up);
+  const X = {
+    L: os.blade, LEAF_FLOOR: sc.floor, abaxCol: os.derived.abaxCol, baseLeafCol: o.col, bladeLod: 0,
+    alongSubstrate: (d, lift) => V3.norm(V3.addS(d, up, lift - V3.dot(d, up))),
+    emitPeltatePad: null, emitPolyTube: null, gravDir: sc.gravDir, heightOf,
+    liftTo: (p, floor) => V3.addS(p, up, floor - heightOf(p)),
+    leafRNG: { range: () => o.phase }, leaves: buf, lightAt: () => o.light,
+    peakPow: os.derived.peakPow, s_g: sc.s_g, upAxis: up, vFoldRad: os.derived.vFoldRad, varCol: os.derived.varCol,
+    vernCoil: (1 - x) * os.coilK, waterY: sc.waterY, coilRows: os.coilRows, counted: () => {}
+  };
+  const len = lin(o.len);
+  // (as emitFoliarOrgan: its timeline, unfolding from its base)
+  const keepT = buf.tlNow, keepO = buf.orgNow;
+  buf.tlNow = o.tl; buf.orgNow = o.tl ? base : null;
+  try { bladeMesh(X, base, o.dir, o.side, len, len * o.aspect * 0.5, o.arch, o.camber, o.ruffle, o.pet, o.wind, o.ord, o.tint); }
+  finally { buf.tlNow = keepT; buf.orgNow = keepO; }
+}
+// every organ of a plant's output at time t (years) into buf (a new MeshBuf by default)
+function expandOrgans(res, t, buf = new MeshBuf()) {
+  for (const os of res.organSets || []) {
+    const x = Math.min(1, Math.max(0.08, t / Math.max(0.05, os.years)));
+    for (const o of os.organs) evalOrgan(os, o, x, buf);
+  }
+  return buf;
+}
+
 function generatePlant(cfgIn, hooks) {
   const cfg = { ...cfgIn };
   if (!(cfg.clusterSizeRatio > 0) || cfg.meristemLayout !== 'branching_axes') return growPlant(cfg, hooks, null);
@@ -2478,370 +2893,15 @@ function growPlant(cfg, hooks, clusterCtx) {
   // Viewer level of detail for leaf templates (0 = full): a coarser level keeps at most
   // BLADE_LOD_ROWS[level] rows, three columns from level 2, and no tears or holes
   let bladeLod = 0;
-  function emitBlade(baseP, startDir, sideHint, len, maxHalfW, archAmt, camberAmt, ruffleAmt, petRatio, windW, ord, colTint = 1.0) {
-    if (L.petioleInsertion > 0.32 && L.leafComplexity === 'simple') {
-      emitPeltatePad(baseP, startDir, len, maxHalfW * 0.58, windW, ord, colTint);
-      return;
-    }
-    const closure = clamp(L.laminaClosure || 0, 0, 1);
-    const thick = Math.max(0, L.laminaThickness || 0);
-    const isTubular = closure > 0.12;
-    const isVolumetric = thick > 0.002 && !isTubular;
-    // Rows along the blade: enough for its bending, and from the margin's own
-    // frequencies (8 samples a ruffle wave, 4 a tooth) so ruffle and teeth don't alias;
-    // tears need rows to fall between. marginRuffleCycles: waves along each margin
-    // (default 22/2pi, about 3.5); marginTeeth: teeth along the lamina (default 10).
-    const rufCyc = L.marginRuffleCycles != null ? Math.max(0, L.marginRuffleCycles) : 22 / (Math.PI * 2);
-    const teeth = L.marginTeeth != null ? Math.max(1, L.marginTeeth) : 10;
-    const nTears = isTubular || isVolumetric || bladeLod > 0 ? 0 : Math.max(0, Math.round(L.laminaTears || 0));
-    let segs = (ruffleAmt > 0.08 || Math.abs(archAmt) > 0.7 || vernCoil > 0.2 || L.marginSerration > 0.05 || isTubular) ? 10 : 6;
-    if (ruffleAmt > 0.05) segs = Math.max(segs, Math.ceil(rufCyc * 8));
-    if (L.marginSerration > 0.01) segs = Math.max(segs, Math.ceil(teeth * 4 / Math.max(0.05, 1 - petRatio)));
-    if (L.laminaApexShape > 0.05 || L.laminaBaseShape > 0.05) segs = Math.max(segs, 12);
-    const lobes = isTubular ? 0 : Math.max(0, Math.round(L.marginLobes || 0));
-    if (lobes > 0) segs = Math.max(segs, Math.ceil(lobes * 6 / Math.max(0.05, 1 - petRatio)));
-    if (nTears > 0) segs = Math.max(segs, Math.ceil((nTears + 1) * 3 / Math.max(0.05, 1 - petRatio)));
-    // Fenestration (laminaHoles a side, in a row between midrib and margin, each
-    // laminaHoleSize of the room it has): holes are grid cells left out, so the grid
-    // needs rows and columns to cut them from
-    const nHoles = isTubular || isVolumetric || bladeLod > 0 ? 0 : Math.max(0, Math.round(L.laminaHoles || 0));
-    if (nHoles > 0) segs = Math.max(segs, Math.ceil(nHoles * 9 / Math.max(0.05, 1 - petRatio)));
-    segs = Math.min(96, bladeLod > 0 ? BLADE_LOD_ROWS[bladeLod] : 96, segs);
-    const cols = isTubular ? 9 : nHoles > 0 ? 25 : nTears > 0 ? 9 : bladeLod >= 2 ? 3 : ((camberAmt !== 0 || ruffleAmt > 0.05 || isVolumetric) ? 5 : 3);
-    const halfC = (cols - 1) / 2;
-    const du = 1 / segs, ds = len * du;
-    let p = [...baseP], d = V3.norm(startDir);
-    // up is the blade's upper (adaxial) face, toward the axis and the sky for leaves on
-    // stems and rosettes; a positive arch bends the tip away from it (it was the other
-    // way: arched leaves curled in and up, and the lettuce's inward curl opened out)
-    let side = V3.scale(V3.norm(V3.perp(sideHint, d)), -1);
-    if (V3.len(side) < 1e-4) side = initNormal(d);
-    let up = V3.norm(V3.cross(side, d));
-
-    const baseV = leaves.count;
-    const ao = clamp(lightAt(baseP), 0.22, 1.0);
-    const col0 = V3.scale(baseLeafCol, colTint * 0.88);
-    const col1 = V3.scale(baseLeafCol, colTint * 1.12);
-    const rufflePhase = leafRNG.range(0, Math.PI * 2);
-    const phiMax = mix(0.01, Math.PI, closure);
-    const rows = [];
-    const tearRows = [];
-    const tubeRows = [];
-    // petioleThickness (x leaf length): the petiole drawn as a round stalk this thick
-    // instead of a flat strip in the blade's plane (a thread seen edge-on)
-    const petTube = !isTubular && !isVolumetric && petRatio > 0.01 && L.petioleThickness > 0, petC = [];
-    const inPet = (s) => petTube && (s + 1) * du <= petRatio + 1e-9;
-
-    for (let s = 0; s <= segs; s++) {
-      const u = s * du;
-      let hw, lu = 0;
-      if (u < petRatio && petRatio > 0.01) {
-        hw = Math.max(0.0015, maxHalfW * 0.045);   // the petiole: ~1.5 cm across on a 45 cm leaf
-      } else {
-        lu = clamp((u - petRatio) / Math.max(0.05, 1 - petRatio), 0, 1);
-        let env = isTubular && closure > 0.72
-          ? mix(0.24, 1.0, Math.sin(Math.pow(lu, peakPow) * Math.PI * 0.78))
-          : Math.sin(Math.pow(lu, peakPow) * Math.PI);
-        // Outline: laminaApexShape / laminaBaseShape 0 taper to a point (acute), 1 round
-        // off bluntly (obtuse, truncate: banana, oblong leaves), by flattening the
-        // envelope on that side of its widest point
-        if (!isTubular) {
-          const tw = Math.pow(lu, peakPow), sh = tw > 0.5 ? L.laminaApexShape : L.laminaBaseShape;
-          // (the ends stay closed: sin(pi) ~ 1e-16 raised to a power < 1 would leave a sliver)
-          if (sh > 0.001) env = env > 1e-9 ? Math.pow(env, 1 - 0.85 * clamp(sh, 0, 1)) : 0;
-        }
-        hw = maxHalfW * env;
-        // Lobed margin: marginLobes rounded lobes a side, the sinuses between them cutting
-        // marginLobeDepth of the way to the midrib (oak, maple-like pinnate lobing)
-        if (lobes > 0) {
-          const sn = Math.abs(Math.sin(Math.PI * lobes * lu));
-          hw *= 1 - clamp(L.marginLobeDepth, 0, 0.95) * Math.pow(1 - sn, 2.2);
-        }
-        if (L.marginSerration > 0.01) {
-          hw *= 1 + L.marginSerration * Math.pow(Math.abs(Math.sin(lu * Math.PI * teeth)), 2.6) * Math.sin(lu * Math.PI);
-        }
-      }
-
-      const cRow = V3.lerp(col0, col1, u);
-      if (petTube && u <= petRatio + du) petC.push({ p: [...p], side: [...side], up: [...up], u });
-      const rowPts = [];
-      if (isTubular) tubeRows.push({ p: [...p], d: [...d], side: [...side], up: [...up], r: Math.max(0.003, hw / phiMax), u });
-      for (let ci = 0; ci < cols; ci++) {
-        const x = (ci - halfC) / halfC;
-        const ax = Math.abs(x);
-        let pt, rawN;
-        if (isTubular) {
-          const arcR = Math.max(0.003, hw / phiMax);
-          const phi = x * phiMax;
-          const lipFlare = (closure > 0.7 && s === segs) ? 1.14 : 1.0;
-          const dx = Math.sin(phi) * arcR * lipFlare;
-          const dy = (1 - Math.cos(phi)) * arcR * lipFlare;
-          pt = V3.add(V3.addS(p, side, dx), V3.scale(up, dy));
-          rawN = V3.norm(V3.add(V3.scale(side, Math.sin(phi)), V3.scale(up, -Math.cos(phi))));
-        } else {
-          const vLift = Math.sin(vFoldRad) * hw * ax;
-          const cupLift = camberAmt * hw * 0.55 * (x * x);
-          const ruf = ruffleAmt * hw * 0.34 * (x * x) * Math.pow(u, 0.7) * Math.sin(u * 22 + rufflePhase + x * 1.6);
-          pt = V3.add(V3.addS(p, side, x * hw * Math.cos(vFoldRad)), V3.scale(up, vLift + cupLift + ruf));
-          rawN = V3.norm(V3.add(up, V3.scale(side, -x * (Math.sin(vFoldRad) + camberAmt * 0.5))));
-        }
-        if (heightOf(pt) < LEAF_FLOOR) pt = liftTo(pt, LEAF_FLOOR);
-        const vn = V3.norm(V3.lerp(rawN, [0, 1, 0], isTubular ? L.normalBias * 0.25 : L.normalBias));
-        let cVert = cRow;
-        if (L.variegation > 0.01) {
-          const varMask = isTubular ? clamp((u - 0.65) * 3.0, 0, 1) : clamp((ax - 0.52) * 2.2, 0, 1);
-          cVert = V3.lerp(cVert, isTubular ? abaxCol : varCol, L.variegation * varMask);
-        }
-        if (nTears > 0 || nHoles > 0) tearRows.push({ pt, vn, x, u, hw, up: [...up], col: cVert });
-        else leaves.vert(pt, vn, ci / (cols - 1), u, cVert, [windW[0], clamp(windW[1] + u * 0.5, 0, 1), windW[2]], ord, ao);
-        if (isVolumetric) rowPts.push({ pt, x, u, lu, up: [...up], side: [...side] });
-      }
-      if (isVolumetric) rows.push(rowPts);
-
-      if (s === segs) break;
-      // laminaBendDeg: the blade sets off from the petiole's top bent down (away from its
-      // upper face) by this angle, at the joint (geniculum): a stalk that rises, a blade
-      // that hangs from it, facing out
-      if (L.laminaBendDeg && petRatio > 0.01 && u < petRatio && (s + 1) * du >= petRatio) {
-        const ba = deg2rad(L.laminaBendDeg);
-        d = V3.norm(V3.add(V3.scale(d, Math.cos(ba)), V3.scale(up, -Math.sin(ba))));
-        side = V3.norm(V3.perp(side, d));
-        up = V3.norm(V3.cross(side, d));
-      }
-      const intrinsicBend = (archAmt + vernCoil * Math.pow(u, 1.5)) * du;
-      const gravBend = s_g * L.sag * 0.42 * ds;
-      let fBend = V3.add(V3.scale(up, -intrinsicBend), V3.scale(V3.perp(gravDir, d), gravBend));
-      if (waterY > 0.02 && p[1] < waterY) {
-        fBend = V3.add(fBend, V3.scale(V3.perp([0, 1, 0], d), s_g * L.buoyancy * 1.2 * ds));
-      }
-      const fm = V3.len(fBend);
-      if (fm > 1e-5) {
-        const ang = Math.min(0.62, fm);
-        const nextD = V3.norm(V3.add(V3.scale(d, Math.cos(ang)), V3.scale(V3.scale(fBend, 1 / fm), Math.sin(ang))));
-        side = V3.norm(V3.perp(side, nextD));
-        up = V3.norm(V3.cross(side, nextD));
-        d = nextD;
-      }
-      p = V3.addS(p, d, ds);
-      // A blade that reaches the ground lies along it instead of passing through
-      if (heightOf(p) < LEAF_FLOOR) {
-        p = liftTo(p, LEAF_FLOOR);
-        if (V3.dot(d, upAxis) < 0) {
-          d = alongSubstrate(d, 0);
-          side = V3.norm(V3.perp(side, d));
-          up = V3.norm(V3.cross(side, d));
-        }
-      }
-    }
-
-    // pitcherMouthSlope (x mouth diameter): the mouth cut obliquely, low on the fused
-    // seam side and high under the hood. A point at fraction f of the way round from the
-    // hood line to the seam moves back down the tube by f x the cut, fading out over
-    // twice the cut's length so no rows cross.
-    const slopeCut = isTubular && closure > 0.7 && L.pitcherMouthSlope > 0 && tubeRows.length > 1
-      ? 2 * tubeRows[tubeRows.length - 1].r * 1.14 * clamp(L.pitcherMouthSlope, 0, 1.5) : 0;
-    const slopeFade = Math.min(2 * slopeCut, 0.8 * segs * ds);
-    const mouthBack = (s, f) => slopeCut > 0 ? f * slopeCut * Math.max(0, 1 - (segs - s) * ds / slopeFade) : 0;
-    if (slopeCut > 0 && nTears === 0 && nHoles === 0) {
-      for (let si = 0; si <= segs; si++) for (let ci = 0; ci < cols; ci++) {
-        const phi = ((ci - halfC) / halfC) * phiMax, back = mouthBack(si, (1 - Math.cos(phi)) / 2);
-        if (back <= 0) continue;
-        const k = (baseV + si * cols + ci) * 3, d = tubeRows[si].d;
-        leaves.pos[k] -= d[0] * back; leaves.pos[k + 1] -= d[1] * back; leaves.pos[k + 2] -= d[2] * back;
-      }
-    }
-
-    // Fenestration: grid cells left out, holes centred laminaHolePosition of the way
-    // from midrib to margin, spaced evenly along the blade's middle 12-90%
-    const hSize = clamp(L.laminaHoleSize, 0.05, 0.95);
-    const inHole = (s, ci) => {
-      if (nHoles === 0) return false;
-      const lu = ((s + 0.5) * du - petRatio) / Math.max(0.05, 1 - petRatio);
-      if (lu < 0.12 || lu > 0.9) return false;
-      const x = Math.abs((ci + 0.5 - halfC) / halfC);
-      const f = (lu - 0.12) / 0.78 * nHoles, k = Math.min(nHoles - 1, Math.floor(f));
-      const dl = (f - (k + 0.5)) / (0.5 * hSize), dx = (x - clamp(L.laminaHolePosition, 0.1, 0.9)) / (0.22 * hSize);
-      return dl * dl + dx * dx < 1;
-    };
-    if (nHoles > 0) {
-      // Round the holes: a vertex of the kept blade lying inside a hole's ellipse moves
-      // out onto its edge (its position read bilinearly off the unmoved grid)
-      const hp = clamp(L.laminaHolePosition, 0.1, 0.9), aL = 0.5 * hSize * 0.78 / nHoles, aX = 0.22 * hSize;
-      const pts0 = tearRows.map(r => r.pt);
-      const at = (sf, cf) => {
-        const s0 = clamp(Math.floor(sf), 0, segs - 1), c0 = clamp(Math.floor(cf), 0, cols - 2);
-        const ts = clamp(sf - s0, 0, 1), tc = clamp(cf - c0, 0, 1);
-        const P = (a, b) => pts0[(s0 + a) * cols + c0 + b];
-        return V3.lerp(V3.lerp(P(0, 0), P(0, 1), tc), V3.lerp(P(1, 0), P(1, 1), tc), ts);
-      };
-      for (let sI = 0; sI <= segs; sI++) for (let ci = 0; ci < cols; ci++) {
-        const used = [[-1, -1], [-1, 0], [0, -1], [0, 0]].some(([a, b]) => sI + a >= 0 && sI + a < segs && ci + b >= 0 && ci + b < cols - 1 && !inHole(sI + a, ci + b));
-        if (!used) continue;
-        const lu = (sI * du - petRatio) / Math.max(0.05, 1 - petRatio), x = (ci - halfC) / halfC;
-        const f = (lu - 0.12) / 0.78 * nHoles, k = clamp(Math.floor(f), 0, nHoles - 1);
-        const luC = 0.12 + (k + 0.5) * 0.78 / nHoles, sg = x < 0 ? -1 : 1;
-        const dl = (lu - luC) / aL, dx = (Math.abs(x) - hp) / aX, d = Math.hypot(dl, dx);
-        if (d >= 1 || d < 1e-3) continue;
-        const lu2 = luC + (lu - luC) / d, x2 = sg * (hp + (Math.abs(x) - hp) / d);
-        tearRows[sI * cols + ci].pt = at((lu2 * Math.max(0.05, 1 - petRatio) + petRatio) / du, x2 * halfC + halfC);
-      }
-    }
-    if (nTears > 0) {
-      // Tears along the veins (laminaTears per side, from the margin laminaTearDepth of
-      // the way to the midrib): the lamina between two tears is its own strip, and each
-      // strip's margin droops by its own amount (laminaTearDroop), so the tears open.
-      // A vertex is emitted once per strip that uses it.
-      const s0 = Math.min(segs - 1, Math.ceil(petRatio * segs) + 1);
-      const tearAt = [[], []];
-      for (let sd = 0; sd < 2; sd++) for (let k = 0; k < nTears; k++) {
-        const f = (k + 0.5 + 0.6 * (hash32(sd, k, Math.floor(rufflePhase * 1e4)) / 4294967296 - 0.5)) / nTears;
-        tearAt[sd].push(Math.min(segs - 1, s0 + Math.round(f * (segs - 1 - s0))));
-      }
-      const depth = clamp(L.laminaTearDepth, 0.05, 1), droop = L.laminaTearDroop, gap = clamp(L.laminaTearGap || 0, 0, 0.9);
-      const stripOf = (sd, s) => tearAt[sd].reduce((n, t) => n + (t <= s ? 1 : 0), 0);
-      const cache = new Map();
-      const vtx = (s, ci, sd, k) => {
-        const r = tearRows[s * cols + ci];
-        const m = clamp((Math.abs(r.x) - (1 - depth)) / Math.max(1e-3, depth), 0, 1);
-        const key = m > 0 ? (s * cols + ci) * 64 + sd * 32 + k : (s * cols + ci) * 64 + 63;
-        let id = cache.get(key);
-        if (id !== undefined) return id;
-        const dk = m > 0 ? droop * (0.35 + 0.65 * (hash32(sd, k, 77, Math.floor(rufflePhase * 1e4)) / 4294967296)) : 0;
-        let pt = V3.addS(r.pt, r.up, -dk * r.hw * m * m);
-        // laminaTearGap: each strip narrows toward the margin, drawn in toward its own
-        // middle, so a tear opens in the blade's plane as a wedge, widest at the margin
-        // (an end strip keeps its end: only its side on a tear draws in)
-        if (gap > 0 && m > 0) {
-          const lo = k > 0 ? tearAt[sd][k - 1] : 0, hi = k < nTears ? tearAt[sd][k] : segs, c = (lo + hi) / 2;
-          if ((s < c && k > 0) || (s > c && k < nTears)) {
-            const c0 = Math.floor(c), c1 = Math.min(segs, c0 + 1);
-            const pc = V3.lerp(tearRows[c0 * cols + ci].pt, tearRows[c1 * cols + ci].pt, c - c0);
-            pt = V3.lerp(pt, V3.addS(pc, r.up, -dk * r.hw * m * m), gap * m);
-          }
-        }
-        if (heightOf(pt) < LEAF_FLOOR) pt = liftTo(pt, LEAF_FLOOR);
-        id = leaves.count;
-        leaves.vert(pt, r.vn, ci / (cols - 1), r.u, r.col, [windW[0], clamp(windW[1] + r.u * 0.5, 0, 1), windW[2]], ord, ao);
-        cache.set(key, id);
-        return id;
-      };
-      for (let s = 0; s < segs; s++) {
-        for (let ci = 0; ci < cols - 1; ci++) {
-          if (inHole(s, ci) || inPet(s)) continue;
-          const sd = ci < halfC ? 0 : 1, k = stripOf(sd, s);
-          leaves.quad(vtx(s, ci, sd, k), vtx(s, ci + 1, sd, k), vtx(s + 1, ci, sd, k), vtx(s + 1, ci + 1, sd, k));
-        }
-      }
-    } else {
-      const vb = nHoles > 0 ? leaves.count : baseV;
-      if (nHoles > 0) for (let i = 0; i < tearRows.length; i++) {
-        const r = tearRows[i];
-        leaves.vert(r.pt, r.vn, (i % cols) / (cols - 1), r.u, r.col, [windW[0], clamp(windW[1] + r.u * 0.5, 0, 1), windW[2]], ord, ao);
-      }
-      for (let s = 0; s < segs; s++) {
-        for (let ci = 0; ci < cols - 1; ci++) {
-          if (inHole(s, ci) || inPet(s)) continue;
-          const a = vb + s * cols + ci, b = a + cols;
-          leaves.quad(a, a + 1, b, b + 1);
-        }
-      }
-    }
-
-    if (petTube && petC.length > 1) {
-      const pb = leaves.count, sides = 6, pcol = V3.scale(baseLeafCol, colTint * 0.85);
-      for (const q of petC) {
-        const r = 0.5 * L.petioleThickness * len * mix(1.15, 0.85, clamp(q.u / petRatio, 0, 1));
-        for (let j = 0; j <= sides; j++) {
-          const th = (j / sides) * Math.PI * 2, nr = V3.add(V3.scale(q.side, Math.cos(th)), V3.scale(q.up, Math.sin(th)));
-          let pt = V3.addS(q.p, nr, r);
-          if (heightOf(pt) < LEAF_FLOOR) pt = liftTo(pt, LEAF_FLOOR);
-          leaves.vert(pt, nr, j / sides, q.u, pcol, [windW[0], clamp(windW[1] + q.u * 0.5, 0, 1), windW[2]], ord, ao);
-        }
-      }
-      for (let i = 0; i < petC.length - 1; i++) for (let j = 0; j < sides; j++) {
-        const a = pb + i * (sides + 1) + j, b = a + sides + 1;
-        leaves.quad(a, a + 1, b, b + 1);
-      }
-    }
-
-    // Pitcher parts on a closed tube (laminaClosure > 0.7). The tube is the blade rolled
-    // round its midrib (the abaxial line at phi 0); the margins fuse along the adaxial
-    // line opposite, facing the rosette's axis.
-    if (isTubular && closure > 0.7 && tubeRows.length > 1) {
-      const lipC = V3.lerp(abaxCol, col1, 0.25), hoodC = V3.lerp(col1, abaxCol, L.variegation);
-      const mouth = tubeRows[tubeRows.length - 1], mR = mouth.r * 1.14;
-      const mC = V3.addS(mouth.p, mouth.up, mR);   // the mouth's centre
-      // pitcherWing (x tube radius): a fin (ala) along the fused adaxial line
-      if (L.pitcherWing > 0) {
-        const bw = leaves.count;
-        for (let ti = 0; ti < tubeRows.length; ti++) {
-          const tr = tubeRows[ti];
-          const seam = V3.addS(V3.addS(tr.p, tr.up, 2 * tr.r), tr.d, -mouthBack(ti, 1));
-          let wW = tr.r * L.pitcherWing * Math.sin(Math.min(1, tr.u * 1.15) * Math.PI * 0.95);
-          if (wW < 1e-5) wW = 0;   // closed exactly (a sliver would survive the zero-area drop)
-          const n = tr.side;
-          leaves.vert(seam, n, 0, tr.u, col0, [windW[0], clamp(windW[1] + tr.u * 0.5, 0, 1), windW[2]], ord, ao);
-          leaves.vert(V3.addS(seam, tr.up, wW), n, 1, tr.u, col1, [windW[0], clamp(windW[1] + tr.u * 0.5, 0, 1), windW[2]], ord, ao);
-        }
-        for (let i = 0; i < tubeRows.length - 1; i++) leaves.quad(bw + 2 * i, bw + 2 * i + 1, bw + 2 * i + 2, bw + 2 * i + 3);
-      }
-      // pitcherLip (x mouth radius): the peristome, a rolled rim round the mouth
-      if (L.pitcherLip > 0) {
-        const ring = [];
-        for (let j = 0; j <= 16; j++) {
-          const a = (j / 16) * Math.PI * 2;
-          ring.push(V3.addS(V3.add(mC, V3.add(V3.scale(mouth.side, Math.sin(a) * mR), V3.scale(mouth.up, -Math.cos(a) * mR))), mouth.d, -mouthBack(tubeRows.length - 1, (1 - Math.cos(a)) / 2)));
-        }
-        const lr = mR * L.pitcherLip;
-        emitPolyTube(ring, lr, lr, lipC, [windW[0], clamp(windW[1] + 0.5, 0, 1), windW[2]], ord, ao, leaves, false);
-      }
-      // pitcherHood (x mouth diameter): an erect, rounded lid on the abaxial side of
-      // the mouth, cupped toward it (operculum)
-      if (L.pitcherHood > 0) {
-        const hL = 2 * mR * L.pitcherHood, hW = mR * 1.15;
-        const hd = V3.norm(V3.addS(mouth.d, mouth.up, 0.25)), hs = mouth.side, hu = V3.norm(V3.cross(hs, hd));
-        const base = mouth.p, hRows = 6, hCols = 7, bh = leaves.count;
-        for (let i = 0; i <= hRows; i++) {
-          const t = i / hRows;
-          const sn = Math.sin(Math.PI * (0.32 + 0.68 * t)), w = sn > 1e-6 ? hW * Math.pow(sn, 0.6) : 0;
-          for (let j = 0; j < hCols; j++) {
-            const x = (j / (hCols - 1)) * 2 - 1;
-            // (hu points into the mouth: the edges curl toward it, so the lid is hollow
-            // on the side over the mouth; its tip leans over the mouth)
-            const pt = V3.add(V3.addS(base, hd, hL * t), V3.add(V3.scale(hs, x * w), V3.scale(hu, x * x * w * 0.35 + t * t * hL * 0.15)));
-            leaves.vert(pt, hu, j / (hCols - 1), t, V3.lerp(hoodC, abaxCol, 0.8 * Math.pow(Math.abs(Math.sin(x * 7 + t * 3)), 6)), [windW[0], clamp(windW[1] + 0.5, 0, 1), windW[2]], ord, ao);
-          }
-        }
-        for (let i = 0; i < hRows; i++) for (let j = 0; j < hCols - 1; j++) {
-          const a = bh + i * hCols + j;
-          leaves.quad(a, a + 1, a + hCols, a + hCols + 1);
-        }
-      }
-    }
-
-    // Closed plump abaxial (underside) shell for volumetric succulent blades (Aloe, Agave, Echeveria)
-    if (isVolumetric) {
-      const botV = leaves.count;
-      for (let s = 0; s <= segs; s++) {
-        const rRow = rows[s];
-        for (let ci = 0; ci < cols; ci++) {
-          const rp = rRow[ci];
-          const depth = thick * Math.sin(Math.pow(rp.lu, 0.55) * Math.PI) * (1 - rp.x * rp.x);
-          let bPt = V3.addS(rp.pt, rp.up, -depth);
-          if (heightOf(bPt) < LEAF_FLOOR) bPt = liftTo(bPt, LEAF_FLOOR);
-          const bN = V3.norm(V3.add(V3.scale(rp.up, -1), V3.scale(rp.side, rp.x * 0.75)));
-          leaves.vert(bPt, bN, ci / (cols - 1), rp.u, V3.scale(abaxCol, colTint), [windW[0], clamp(windW[1] + rp.u * 0.5, 0, 1), windW[2]], ord, ao * 0.85);
-        }
-      }
-      for (let s = 0; s < segs; s++) {
-        for (let ci = 0; ci < cols - 1; ci++) {
-          const a = botV + s * cols + ci, b = a + cols;
-          leaves.quad(a, b, a + 1, b + 1);
-        }
-      }
-    }
-    leafCount++;
-  }
+  // (the blade itself: bladeMesh, outside generatePlant, so a viewer-side evaluator
+  // runs the same code: parametric organs)
+  const bladeX = {
+    get L() { return L; }, LEAF_FLOOR, get abaxCol() { return abaxCol; }, alongSubstrate, get baseLeafCol() { return baseLeafCol; },
+    get bladeLod() { return bladeLod; }, emitPeltatePad, emitPolyTube, gravDir, heightOf, get leafRNG() { return leafRNG; }, get leaves() { return leaves; }, liftTo, lightAt,
+    get peakPow() { return peakPow; }, s_g, upAxis, get vFoldRad() { return vFoldRad; }, get varCol() { return varCol; }, get vernCoil() { return vernCoil; }, waterY,
+    counted: () => { leafCount++; }
+  };
+  function emitBlade(...a) { bladeMesh(bladeX, ...a); }
 
   // A meshed leaf: every leaf is built, with its fall season on its vertices
   function emitFoliarOrgan(baseP, outDir, sideHint, sz, windW, ord, archOverride = null, colTint = 1.0) {
@@ -3027,6 +3087,8 @@ function growPlant(cfg, hooks, clusterCtx) {
   // leafVariants templates per leaf kind (orders.leaf.variantCount), each its own
   // ruffle phase and, with leafOutlineJitter, its own lobe depth, tooth size and tip
   const leafSets = [];
+  const bladeOrgans = [];   // parametric organs (output organSets)
+  let organTris = 0;   // (their triangles at the age: in the stats)
   const recFoliage = recorder('recF', () => ({ v: leaves.count, i: leaves.idx.length, s: leafSets.map(st => st.inst.length) }));
   const leafTmplOf = new Map();
   // (a compound leaf, pinnate or palmate, is one rigid template too: its rachis bends by
@@ -3123,6 +3185,12 @@ function growPlant(cfg, hooks, clusterCtx) {
     const headR = effLeafSz * 0.27, blanchC = [0.88, 0.92, 0.66];
 
     const rosetteWindPh = (hash32(cfg.seed, 0x77696e64) / 4294967296) * Math.PI * 2;   // the plant's wind phase
+    // Flat blades are parametric organs (docs/parametric-organs.md): each leaf's inputs as
+    // a + b x in the age fraction x, its draws kept; organsAsMesh: also in the mesh (the
+    // kept form, and the evaluator's check)
+    const flatOrgans = !(clusterCtx && clusterCtx.record) && bladeIsFlat(L) && !(waterY > 0.02);
+    const organMode = flatOrgans ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
+    const coilK = L.leafComplexity === 'pinnate' ? 2.4 : 0.4, organSetsBy = new Map();
     for (let k = 0; k < count; k++) {
       const frac = k / Math.max(1, count - 1); // 0 = inner young, 1 = outer mature
       const a = k * divR + leafRNG.signed() * 0.12;
@@ -3137,10 +3205,15 @@ function growPlant(cfg, hooks, clusterCtx) {
         continue;
       }
       const side = V3.norm(V3.cross(upAxis, rad));
-      const rOff = cfg.crownRadius * Math.sqrt(frac) * (heading > 0.3 ? 0.35 : 1.0) + (headF > 0 ? headR * 0.55 : 0);
-      const baseP = V3.addS(V3.scale(rad, rOff), upAxis, 0.01 + (1 - frac) * heading * effLeafSz * 0.12);
+      // (its base and size at age fraction x: the build's at its age)
+      const baseAt = (x) => {
+        const eS = cfg.leafSize * mix(0.38, 1.0, x), hR = eS * 0.27;
+        const rOff = cfg.crownRadius * Math.sqrt(frac) * (heading > 0.3 ? 0.35 : 1.0) + (headF > 0 ? hR * 0.55 : 0);
+        return V3.addS(V3.scale(rad, rOff), upAxis, 0.01 + (1 - frac) * heading * eS * 0.12);
+      };
+      const baseP = baseAt(age);
 
-      let pitch, archUse, sz, tint = 1.0;
+      let pitch, archUse, szF, tint = 1.0;
       if (heading > 0.05) {
         // Spherical heading kinematics: inner/mid belly out then curl tightly inward into a bulb
         const isWrapper = frac > 0.78;
@@ -3148,7 +3221,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         // (negative arch curls toward the upper face, i.e. inward over the heart; the
         // upper face is the one toward the rosette's axis)
         archUse = (isWrapper ? mix(-0.4, cfg.bladeArch + 0.4, (frac - 0.78) / 0.22) : mix(-2.25, -1.35, frac / 0.78) * heading + cfg.bladeArch * (1 - heading));
-        sz = effLeafSz * mix(0.58, 1.08, Math.pow(frac, 0.55));
+        szF = mix(0.58, 1.08, Math.pow(frac, 0.55));
         tint = mix(1.22, 0.88, frac); // Pale crisp heart -> deeper green outer wrapper
       } else if (headF > 0) {
         // wrapper leaves round a head spread out below it (rosetteInnerDeg /
@@ -3156,7 +3229,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         const t2 = (frac - headF) / (1 - headF);
         pitch = mix(cfg.rosetteInnerDeg != null ? deg2rad(cfg.rosetteInnerDeg) : 1.18, cfg.rosetteOuterDeg != null ? deg2rad(cfg.rosetteOuterDeg) : 1.5, t2);
         archUse = cfg.bladeArch * mix(0.6, 1.2, t2);
-        sz = effLeafSz * mix(0.75, 1.05, t2);
+        szF = mix(0.75, 1.05, t2);
       } else {
         // rosetteInnerDeg / rosetteOuterDeg: the innermost and outermost leaves' angles
         // from the vertical (unset: 18 and 73 degrees; a tussock 7 and 45)
@@ -3164,7 +3237,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         const pOut = cfg.rosetteOuterDeg != null ? deg2rad(cfg.rosetteOuterDeg) : (meristem === 'caespitose_tussock' ? 0.78 : 1.28);
         pitch = mix(pIn, pOut, frac);
         archUse = cfg.bladeArch * mix(0.6, 1.15, frac);
-        sz = effLeafSz * mix(0.55, 1.1, Math.sin(frac * Math.PI * 0.75 + 0.3));
+        szF = mix(0.55, 1.1, Math.sin(frac * Math.PI * 0.75 + 0.3));
       }
       // Leaf ages across the rosette: the innermost rosetteYoungFraction are still
       // emerging (smaller, ferns' croziers), the outermost rosetteDeadFraction senescent
@@ -3172,14 +3245,42 @@ function growPlant(cfg, hooks, clusterCtx) {
       const yF = clamp(cfg.rosetteYoungFraction, 0, 0.9), dF = clamp(cfg.rosetteDeadFraction, 0, 0.9);
       const leafAge = yF > 0 && frac < yF ? frac / yF : 1;
       const isDead = dF > 0 && frac > 1 - dF;
-      if (leafAge < 1) { sz *= mix(0.25, 1, leafAge); pitch *= mix(0.35, 1, leafAge); tint *= 1.1; }
+      const szAt = (x) => { let v = cfg.leafSize * mix(0.38, 1.0, x) * szF; if (leafAge < 1) v *= mix(0.25, 1, leafAge); return v; };
+      const sz = szAt(age);
+      if (leafAge < 1) { pitch *= mix(0.35, 1, leafAge); tint *= 1.1; }
       if (isDead) { pitch = Math.min(1.5, pitch * 1.18); archUse *= 1.6; }
       const dir = V3.norm(V3.add(V3.scale(rad, Math.sin(pitch)), V3.scale(upAxis, Math.cos(pitch))));
       const keepCol = baseLeafCol;
       if (isDead) baseLeafCol = V3.lerp(baseLeafCol, hexRgb(cfg.senescentColor), 0.85);
       leafAgeNow = leafAge;
       // anchored at the base, tips fluttering nearly in step with their neighbours
-      emitFoliarOrgan(baseP, dir, side, sz, [0, 0.05, rosetteWindPh + leafRNG.signed() * 0.35], 1, archUse, tint);
+      const wind = [0, 0.05, rosetteWindPh + leafRNG.signed() * 0.35];
+      if (organMode) {
+        let cap = null;
+        bladeX.coilRows = (1 - 0.08) * coilK;
+        bladeX.onBlade = (phase, segs, cols) => { cap = { phase, segs, cols, tl: leaves.tlNow }; };
+        const keepBuf = leaves;
+        if (organMode === 'sets') leaves = new MeshBuf();   // (drawn as an organ, not meshed)
+        try { emitFoliarOrgan(baseP, dir, side, sz, wind, 1, archUse, tint); if (organMode === 'sets') organTris += leaves.idx.length / 3; }
+        finally { leaves = keepBuf; bladeX.onBlade = null; bladeX.coilRows = 0; }
+        const b0 = baseAt(0), b1 = baseAt(1), s0 = szAt(0), s1 = szAt(1);
+        const o = {
+          base: [b0, V3.sub(b1, b0)], len: [s0, s1 - s0], dir, side, aspect: L.laminaAspect, arch: archUse, camber: L.laminaCamber,
+          ruffle: L.marginRuffle, pet: L.petioleRatio, wind, ord: 1, tint, col: [...baseLeafCol], light: lightAt(baseP), phase: cap.phase, tl: cap.tl
+        };
+        // (linear in x, as it must be: else the organ would differ from a build at x)
+        const err = Math.max(...[0, 1, 2].map(i => Math.abs(o.base[0][i] + o.base[1][i] * age - baseP[i])), Math.abs(s0 + (s1 - s0) * age - sz));
+        if (err > 1e-9) throw new Error('parametric organ not linear in age (' + err + ')');
+        const key = cap.segs + ':' + cap.cols;
+        let os = organSetsBy.get(key);
+        if (!os) {
+          os = { kind: 'blade', rows: cap.segs, cols: cap.cols, years: Y, x: age, blade: Object.fromEntries(BLADE_KEYS.map(k => [k, L[k]])),
+            derived: { peakPow, vFoldRad, varCol, abaxCol }, coilK, coilRows: (1 - 0.08) * coilK,
+            scene: { s_g, gravDir, upAxis, waterY, floor: LEAF_FLOOR }, organs: [] };
+          organSetsBy.set(key, os); bladeOrgans.push(os);
+        }
+        os.organs.push(o);
+      } else emitFoliarOrgan(baseP, dir, side, sz, wind, 1, archUse, tint);
       leafAgeNow = 1; baseLeafCol = keepCol;
     }
   } else if (meristem === 'apical_rosette' && branches.length > 0) {
@@ -5050,7 +5151,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     }
   }
   return {
-    wood, tubes, leaves, repro, collider, lightDir, leafSets: sets, leafSetsGone: goneSets, clusterSets, reproSets,
+    wood, tubes, leaves, repro, collider, lightDir, leafSets: sets, leafSetsGone: goneSets, clusterSets, reproSets, organSets: bladeOrgans,
     season: cfg.season, // (leaves' colour: spring to summer by 1/2.2 at the default autumn date, scaled with it)
     seasonKeys: [0, cfg.leafAutumnTime * (1 / 2.2) / 0.42, cfg.leafAutumnTime, cfg.leafAutumnTime + 0.36],
     ...(placed ? { clusterDiag: placed.diag } : {}),
@@ -5059,7 +5160,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     materials: plantMaterials(cfg),
     ...(cropLoad ? { cropLoad, cropMassKg: loads.reduce((a, L) => a + L.m, 0), cropMaxTurn: loadBend.maxTurn } : {}),
     stats: {
-      tris: (wood.idx.length + leaves.idx.length + repro.idx.length) / 3 + instTris,
+      tris: (wood.idx.length + leaves.idx.length + repro.idx.length) / 3 + instTris + organTris,
       branches: branches.length, leaves: leafCount, ms: performance.now() - t0,
       woodAxes: allStems.filter(br => !skipCluster(br)).length   // (the axes in the wood mesh: tools/tubecheck.js)
     }
@@ -5240,7 +5341,14 @@ function bendLeafVertex(px, py, pz, nx, ny, nz, bx, by, th) {
 // built so, not filtered after, as a conifer's needles run to tens of millions)
 function expandLeafInstances(res, s = null) {
   const at = s == null ? null : { s, keys: res.seasonKeys };
-  const src = at ? flattenSeason(res.leaves, s, res.seasonKeys) : res.leaves, out = new MeshBuf();
+  let src = at ? flattenSeason(res.leaves, s, res.seasonKeys) : res.leaves;
+  const out = new MeshBuf();
+  // the parametric organs at the build's age (as built: after the meshed leaves)
+  if (res.organSets && res.organSets.length) {
+    const om = new MeshBuf();
+    for (const os of res.organSets) for (const o of os.organs) evalOrgan(os, o, os.x, om);
+    src = concatMesh(src, at ? flattenSeason(om, s, res.seasonKeys) : om);
+  }
   for (const k of ['pos', 'norm', 'uv', 'col', 'wind', 'order', 'ao', 'idx']) out[k] = src[k].slice();
   out.colK = src.colK ? src.colK.map(a => a.slice()) : null;
   out.tl = src.tl ? src.tl.slice() : null;
@@ -5543,7 +5651,7 @@ function concatMesh(a, b) {
 // names aren't all properties of the global object (const isn't)
 // The generator's output version: bump it by hand whenever the same parameters give a
 // different plant (it enters every plant key, as kBuildVersion does the C++ engine's)
-const BUILD_VERSION = 10;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
+const BUILD_VERSION = 11;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
 // 3: flowering time, leaf-out, last year's parts on last year's growth, resting stalks
 // 4: past crops' set in fruiting wood (the bend under fruit weight)
 // 5: instance sets quantised (API 9: the same parameters, different output bytes)
@@ -5552,6 +5660,7 @@ const BUILD_VERSION = 10;   // 2: least-squares fruit bend, cycles both ways, co
 // 8: compound leaves (pinnate, palmate) on axes as instances; the baobab retuned
 // 9: spine clusters (areoles) as instances; each flowering site its own draws
 // 10: leaves gone by the age shaded by the foliage at the middle of their life
+// 11: a rosette's flat blades as parametric organs (organSets), not in the leaves mesh
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
-globalThis.VerdantCore = { generatePlant, applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
+globalThis.VerdantCore = { generatePlant, expandOrgans, evalOrgan, applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };

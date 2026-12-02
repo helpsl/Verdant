@@ -52,7 +52,7 @@ client.forget(idsNoLongerDrawn);   // a later plant that uses one gets it again
 
 Instanced shapes are templates with a content id: the worker sends each one once, in
 the result of the first plant that uses it, and every plant (any seed) that makes the
-same shape refers to the same id. API version 11 (2026-12-02); api/verdant.d.ts lists
+same shape refers to the same id. API version 12 (2026-12-02); api/verdant.d.ts lists
 what each version changed.
 
 **Growth playback.** One plant output holds its whole growth up to its age: the wood as
@@ -65,6 +65,13 @@ spines) and whose wood is round, the Time and Age sliders, and Play, move only w
 drawn (oak, birch, spruce, pine, apple, rose, baobab and others); the others rebuild at
 each age (rosettes, palms, cactus and prickly pear, and plants whose foliage turns out
 mostly mesh: pumpkin, grape, bamboo). `docs/playback-notes.md` has the details and what is approximate.
+
+**Parametric organs (API 12).** Mesh foliage that changes with age is output as each
+organ's inputs over the growth time (`PlantOutput.organSets`), not as a mesh: evaluated at
+any time it is exactly the organ a build at that age makes. So far a rosette's flat
+blades (lettuce, grass, tulip, cabbage's outer leaves). The page evaluates them in a
+vertex shader, so their foliage follows Time without a rebuild.
+`docs/parametric-organs.md` has the model, the layout and the checks.
 
 This is the reference prototype for a C++ library; the page here is a snapshot of it.
 
