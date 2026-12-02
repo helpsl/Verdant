@@ -3011,12 +3011,17 @@ function growPlant(cfg, hooks, clusterCtx) {
   // its own arch, not toward gravity, and its leaflets' sag becomes the instance's one bend)
   const canInstanceLeaf = (c) => (c.leafComplexity === 'simple' ? c.petioleInsertion <= 0.32 : c.leafComplexity === 'pinnate' || c.leafComplexity === 'palmate')
     && (c.laminaClosure || 0) <= 0.12 && !((c.laminaThickness || 0) > 0.002);
-  function leafTemplates(c) {
-    let ids = leafTmplOf.get(c);
+  // (coil: the young leaf's curl, vernCoil; growth playback: a leaf gone by the age has
+  // the curl it formed with, its appear year's, in steps of 0.1: its own templates)
+  function leafTemplates(c, coil = null) {
+    const byC = leafTmplOf.get(c) || new Map();
+    leafTmplOf.set(c, byC);
+    let ids = byC.get(coil);
     if (ids) return ids;
     ids = [];
     const keepBuf = leaves, keepRNG = leafRNG, keepCount = leafCount, keepL = L;
     useLeafCfg({ ...c, sag: 0, normalBias: 0 });
+    if (coil !== null) vernCoil = coil;
     const T = V3.scale(upAxis, 1000);   // far above the substrate and any water: no clamps
     const nVar = leafVariantCount(c), oj = clamp(c.leafOutlineJitter || 0, 0, 1);
     for (let v = 0; v < nVar; v++) {
@@ -3027,6 +3032,7 @@ function growPlant(cfg, hooks, clusterCtx) {
           marginLobeDepth: clamp((c.marginLobeDepth || 0) * (1 + oj * 0.6 * h(1)), 0, 0.95),
           marginSerration: Math.max(0, (c.marginSerration || 0) * (1 + oj * 0.6 * h(2))),
           laminaApexShape: clamp((c.laminaApexShape || 0) + oj * 0.5 * h(3), 0, 1) });
+        if (coil !== null) vernCoil = coil;
       }
       leafRNG = { next: () => 1, range: () => phase, signed: () => 0 };
       // level 0 is the template; the coarser levels (viewer only) are as wide as keeps
@@ -3050,7 +3056,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     }
     leaves = keepBuf; leafRNG = keepRNG; leafCount = keepCount;
     L = null; useLeafCfg(keepL);
-    leafTmplOf.set(c, ids);
+    byC.set(coil, ids);
     return ids;
   }
   // One instance (stride LEAF_INST_STRIDE): position; the template's X, Y, Z axes in
@@ -3332,7 +3338,13 @@ function growPlant(cfg, hooks, clusterCtx) {
         // the same draws as the mesh path: the drop test, then the ruffle phase
         instLife = leafLife(leafRNG.next()) || ALWAYS;
         const ph = leafRNG.range(0, Math.PI * 2);
-        const ids = leafTemplates(c), v = Math.min(ids.length - 1, Math.floor((ph / (Math.PI * 2)) * ids.length));
+        // (a leaf gone by the age: curled as it formed, when that differs)
+        let coil = null;
+        if (!pbNow && instSpan) {
+          const k = Math.round((1 - clamp(instSpan[0] / Y, 0.08, 1)) * (c.leafComplexity === 'pinnate' ? 2.4 : 0.4) * 10) / 10;
+          if (Math.abs(k - vernCoil) > 0.05) coil = k;
+        }
+        const ids = leafTemplates(c, coil), v = Math.min(ids.length - 1, Math.floor((ph / (Math.PI * 2)) * ids.length));
         addLeafInstance(leafSets[ids[v]], baseP, outD, side, lSz, wind, ord);
         if (pbNow) leafCount++;
       } else if (pbNow) {   // (a mesh leaf only at the age: docs/playback-notes.md)
