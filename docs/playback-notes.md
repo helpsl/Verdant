@@ -63,6 +63,11 @@ the decisions behind them are in the Verdant repo (`docs/PLAN.md` §5.4.6).
   instances, sorted, hash the same: needle templates are made as needles are emitted,
   and the gone ones now make some first). The later changes (compound leaves as
   instances, each flowering site's own draws, the baobab) change those presets on purpose.
+- **Hashes (2026-12-02 evening, bde3273 against 9575421, all 34 presets):** 30
+  identical; cactus and opuntia differ on purpose (spines as instances); spruce and pine
+  differ only in the needle sets' order (their sets sorted hash the same: 14,640 and
+  2,373 instances). The page smoke test (29 presets built and scrubbed through Time)
+  shows no errors.
 
 ## What instplay found (twig clusters off)
 
