@@ -25,7 +25,10 @@ the decisions behind them are in the Verdant repo (`docs/PLAN.md` §5.4.6).
   foliage is drawn in pieces: before, while and after its side shoots stand (spurs grow
   only where none does). A site on a growing tip shows from when the tip passes it.
   Gone leaves sit on the wood (`pbR`) and are sized by the leaf size at the middle of
-  their life. Mesh foliage stays at the age (the user, 2026-12-02).
+  their life. They are shaded by the foliage then too (`lightInst`: the light field
+  rebuilt at the nearest eighth of the life, `foliageAt` from PASS 1A, made as needed):
+  under the grown crown's shade a played-back young tree was visibly darker than one
+  built at its age (apple at 0.5; the build about 10% slower). Mesh foliage stays at the age (the user, 2026-12-02).
 - **instplay** (`old` plant at 1, shown at each age by its life): oak leaves only/extra
   0/0 at 0.25 and 0.5, 6/2 of 334k at 0.75; apple 0/0, 0/0, 1/1; bush 0/0, 2/0, 17/0.
   Juvenile: a few per age (the sprays' shape grows with age: templates per age band).

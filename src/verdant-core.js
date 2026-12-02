@@ -652,13 +652,17 @@ function growPlant(cfg, hooks, clusterCtx) {
   const lightRes = clamp(Math.round((2 * fieldExtent) / Math.max(1e-3, cfg.leafSize * 0.8)), 12, 64);
   let foliage = new FoliageLight(fieldExtent, lightRes);
   const kExt = Math.max(0, cfg.lightExtinction);
-  const lightAt = (p) => {
-    const sun = Math.exp(-kExt * foliage.depth(p, lightDir));
+  const lightIn = (fl, p) => {
+    const sun = Math.exp(-kExt * fl.depth(p, lightDir));
     if (skyF <= 0) return sun;
     let sky = 0;
-    for (const sd of skyDirs) sky += Math.exp(-kExt * foliage.depth(p, sd));
+    for (const sd of skyDirs) sky += Math.exp(-kExt * fl.depth(p, sd));
     return mix(sun, sky / skyDirs.length, skyF);
   };
+  const lightAt = (p) => lightIn(foliage, p);
+  // The foliage at an earlier time T, for what's output with the years it shows
+  // (playback): set by PASS 1A (null: none, the age's own)
+  let foliageAt = null;
 
   const branches = [];
   let twigSp = Infinity;   // the finest internode grown (m): juvenile leaf spacing
@@ -1664,6 +1668,14 @@ function growPlant(cfg, hooks, clusterCtx) {
     foliage = new FoliageLight(fieldExtent, lightRes);
     deposit(foliage, A, leafMulA);
     for (const br of branches) br.LA = br.LAt;
+    // (the same at T: the plant's foliage then, its axes as dated here; LAt and carried
+    // are left as they were)
+    foliageAt = (T) => {
+      const keep = branches.map((br) => [br.LAt, br.carried]), fl = new FoliageLight(fieldExtent, lightRes);
+      deposit(fl, T, mix(0.38, 1.0, clamp(T / Y, 0, 1)));
+      branches.forEach((br, i) => { br.LAt = keep[i][0]; br.carried = keep[i][1]; });
+      return fl;
+    };
   }
 
   pass('aerial roots', 0.58);
@@ -2276,6 +2288,16 @@ function growPlant(cfg, hooks, clusterCtx) {
   };
   // where a gone leaf sat: the wood at the middle of its life
   const pbR = (br, nd, l) => woodR(br, nd, (l[0] + Math.min(l[1], A)) / 2);
+  // the light an instance gets: a gone one's under the foliage at the middle of its life
+  // (eight fields over the life, made as needed), so a young crown isn't shaded by the
+  // grown one's leaves
+  const pbFields = [];
+  const lightInst = (p) => {
+    if (pbNow || !instSpan || !foliageAt || !(A > 0)) return lightAt(p);
+    const k = clamp(Math.round((instSpan[0] + Math.min(instSpan[1], A)) / 2 / A * 8), 1, 8);
+    if (k === 8) return lightAt(p);
+    return lightIn(pbFields[k] || (pbFields[k] = foliageAt(A * k / 8)), p);
+  };
   function useLeafCfg(c) {
     if (L === c) return;
     L = c;
@@ -3081,7 +3103,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       const b = V3.norm(gp);
       bx = V3.dot(b, x); by = V3.dot(b, y);
     }
-    const ao = clamp(lightAt(baseP), 0.22, 1.0);
+    const ao = clamp(lightInst(baseP), 0.22, 1.0);
     set.inst.push(baseP[0], baseP[1], baseP[2],
       x[0] * len, x[1] * len, x[2] * len, y[0] * len, y[1] * len, y[2] * len, d[0] * len, d[1] * len, d[2] * len,
       bx, by, th, L.normalBias, 1, ord, ao, windW[0], windW[1], windW[2]);
@@ -3321,7 +3343,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       // the segment's own spiral phase, so neighbours don't line up
       const x = V3.norm(V3.rotAxis(V3.perp(refN, d), d, needleRNG.range(0, 6.28)));
       const y = V3.cross(d, x);
-      const ao = clamp(lightAt(pos), 0.22, 1.0);
+      const ao = clamp(lightInst(pos), 0.22, 1.0);
       set.inst.push(pos[0], pos[1], pos[2], x[0] * seg, x[1] * seg, x[2] * seg, y[0] * seg, y[1] * seg, y[2] * seg,
         d[0] * seg, d[1] * seg, d[2] * seg, 0, 0, 0, L.normalBias * 0.5, 1 + needleRNG.signed() * 0.08, ord, ao, w[0], w[1], w[2]);
       set.timeline.push(...instLife);
@@ -5521,7 +5543,7 @@ function concatMesh(a, b) {
 // names aren't all properties of the global object (const isn't)
 // The generator's output version: bump it by hand whenever the same parameters give a
 // different plant (it enters every plant key, as kBuildVersion does the C++ engine's)
-const BUILD_VERSION = 9;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
+const BUILD_VERSION = 10;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
 // 3: flowering time, leaf-out, last year's parts on last year's growth, resting stalks
 // 4: past crops' set in fruiting wood (the bend under fruit weight)
 // 5: instance sets quantised (API 9: the same parameters, different output bytes)
@@ -5529,6 +5551,7 @@ const BUILD_VERSION = 9;   // 2: least-squares fruit bend, cycles both ways, com
 // 7: every leaf ever grown, with its years (API 11); juvenile leaves draw from their own streams
 // 8: compound leaves (pinnate, palmate) on axes as instances; the baobab retuned
 // 9: spine clusters (areoles) as instances; each flowering site its own draws
+// 10: leaves gone by the age shaded by the foliage at the middle of their life
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
 globalThis.VerdantCore = { generatePlant, applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
