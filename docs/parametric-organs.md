@@ -74,6 +74,10 @@ leaves as before.
   vertex at x = 0.08, 0.3, 0.55, 0.8, 1. Largest position error 0.04 mm (cabbage at
   full age, leaf 0.36 m); normals 8e-4 (lettuce), else 3e-5; colours 1.5e-7. The
   difference is float32 against double.
+- **Hashes** (7b18d6b against this change, all 34 presets, leaves expanded at the
+  season): 32 identical, lettuce and cabbage among them. Grass and tulip differ only by
+  the fixed grid: their blades keep the young blade's 10 rows where a build past
+  mid-age had 6. (The `bladeMesh` move to module level alone hashed all 34 identical.)
 - **Page:** lettuce, grass, tulip and cabbage drawn at 0.2, 0.6 and 1 look the same as
   before the change. Moving Time moves the foliage at once, with no rebuild.
 
