@@ -55,6 +55,11 @@ the decisions behind them are in the Verdant repo (`docs/PLAN.md` §5.4.6).
 - Flowers and fruit carry the year their site first flowers (node formed and the onset
   key: `site.appear`); twig clusters the years their root axis stands.
 - `tools/instcheck.js` checks the life stream (days); `tools/instplay.js` plays back.
+- **Hashes (2026-12-02, session start against the 18:37 build, old preset values):** 32
+  presets identical; spruce and pine differ only in their needle sets' order (the
+  instances, sorted, hash the same: needle templates are made as needles are emitted,
+  and the gone ones now make some first). The later changes (compound leaves as
+  instances, each flowering site's own draws, the baobab) change those presets on purpose.
 
 ## What instplay found (twig clusters off)
 

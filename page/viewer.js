@@ -489,7 +489,7 @@ function setUniforms(set) {
   const tm = set.timelineMin || [0, 0, 0, 0], tr = set.timelineRange || [0, 0, 0, 0];
   return { posMin: set.positionMin, posRange: set.positionRange, colRange: set.colorRange, phRange: set.phaseRange,
     swayMax: set.swayMax, normalUp: set.normalUp, bendMax: set.bend ? set.bendMax : 0, loadMax: set.loadOffset ? set.loadOffsetMax : 0, tMin: tm, tRange: tr, tStream: set.timeline ? 1 : 0,
-    lifeMode: lifeMode(set), lifeMax: set.lifeMax || 0, foliage: set.tkind === 'leaf' || set.tkind === 'needles', cluster: set.tkind === 'cluster' };
+    lifeMode: lifeMode(set), lifeMax: set.lifeMax || 0, foliage: set.tkind === 'leaf', cluster: set.tkind === 'cluster' };   // (a needle instance is a shoot's segment: scaled, its shoot would gap; it keeps its size)
 }
 // Growth playback (InstanceSet.life) on the GPU: in the bend's slot (lifeMode 1), or for a
 // set that bends, its appear year in the record's spare byte (2; flowers and fruit,
