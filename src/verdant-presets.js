@@ -369,24 +369,34 @@ const PRESET_PARAMS = {
   baobab: fromPaths({
     'habit.clusterMaxSizeRatio': 0.15,   // twig clusters where they pay (swept 2026-12-01)
     'orders[0].leaf.outlineJitter01': 0.3,
-    // a 60-year baobab: 12 m, trunk 1.5 m
+    // a 60-year baobab (Adansonia digitata): 13 m, a 2.5 m barrel trunk forking at 6.5 m
+    // into a few thick limbs that spread near level, crown 16 m (retuned 2026-12-02: it
+    // read as a broadleaf on a swollen base: a tapering trunk, long thin limbs)
     'material.woodRoughness01': 0.6,   // smooth bark
-    'seed': 48201, 'growth.yearsToMaturity': 60, 'growth.foliageSeasons': 1, 'orders[0].shortShoots.share01': 0.2, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.18, 'orderCount': 5, 'maxAxes': 6000, 'orders[0].acrotony01': 0.88, 'wood.pipeModelExponent': 2.35,
-    'wood.caudexSwelling': 1.3, 'wood.caudexPeakHeight01': 0.32, 'wood.buttressFlangeCount': 6, 'wood.buttressReachRatio': 0.18,   // a barrel, fluted at the foot
-    'orders[0].dieback01': 0.16, 'orders[0].windFlagging01': 0.22, 'orders[0].tropism.gravitropism': -0.25, 'orders[0].tropism.selfWeightSag': 0.18, 'orders[0].tropism.phototropism': 0.42,
-    'orders[0].leaf.complexity': 'Palmate', 'orders[0].leaf.pinnaPairCount': 5, 'orders[0].leaf.laminaAspect': 0.55,
-    'environment.season01': 0.44, 'orders[0].lengthM': 6, 'orders[0].radiusScaleM': 0.68, 'orders[0].insertionAngleDeg': 58, 'orders[0].bifurcationProb01': 0.55,
-    // A massive water-storing trunk (a strong low caudex swelling) under a crown of
-    // thick limbs tapering to fine twigs: the limbs are old wood (60 years of disused
-    // pipes), the twigs young. Limbs branch along their length (spawnStart 0.15, else
-    // they inherit the trunk's 0.72 and branch only at their ends).
-    'wood.disusedPipesPerYear': 0.35, 'orders[0].leaf.leafDensity': 1.2,   // a light wet-season crown
+    'seed': 48201, 'growth.yearsToMaturity': 60, 'growth.foliageSeasons': 1, 'orders[0].shortShoots.share01': 0.2, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.18, 'orderCount': 5, 'maxAxes': 6000, 'orders[0].acrotony01': 0.88,
+    // the barrel: wood for its leaves (woodAreaPerLeafArea, pipe exponent 2) with little
+    // of it disused (the old trunk would outgrow its limbs, ending in a stump), a swelling
+    // low on it, a flared, fluted foot
+    'wood.woodAreaPerLeafArea': 0.0009, 'wood.pipeModelExponent': 2.0, 'wood.disusedPipesPerYear': 0.12, 'wood.junctionRadiusSmoothing': 3,
+    'wood.caudexSwelling': 0.9, 'wood.caudexPeakHeight01': 0.3, 'wood.rootFlareRatio': 1.25, 'wood.buttressFlangeCount': 6, 'wood.buttressReachRatio': 0.18,
+    // the trunk stands straight (no lean to the light or the wind) and forks at its top
+    // into three limbs, wide apart
+    'orders[0].dieback01': 0.16, 'orders[0].tropism.gravitropism': -0.6, 'orders[0].tropism.autotropism01': 0.6, 'orders[0].tropism.selfWeightSag': 0.18, 'orders[0].tropism.phototropism': 0.05,
+    'orders[0].lengthM': 8, 'orders[0].radiusScaleM': 0.68, 'orders[0].insertionAngleDeg': 58,
+    'orders[0].bifurcationProb01': 1.0, 'orders[0].forkShootCount': 3, 'orders[0].forkAngleDeg': 62, 'orders[0].forkLengthRatioMin': 0.6, 'orders[0].forkLengthRatioMax': 0.75,
+    // digitate leaves: seven narrow leaflets, a sparse wet-season crown
+    'orders[0].leaf.complexity': 'Palmate', 'orders[0].leaf.pinnaPairCount': 7, 'orders[0].leaf.laminaAspect': 0.38, 'orders[0].leaf.palmateHalfSpreadDeg': 80,
+    'orders[0].leaf.sizeM': 0.26, 'orders[0].leaf.leafDensity': 1.1,
+    'environment.season01': 0.44,
     'orders[0].branchingStart01': 0.72, 'orders[0].earlyShootStart01': 0.72,
-    'orders[1].branchingStart01': 0.15, 'orders[1].lengthRatio': 0.95, 'orders[1].insertionAngleDeg': 62, 'orders[1].budBreakProb01': 0.35,
-    'orders[2].lengthRatio': 0.5, 'orders[2].internodeLengthM': 0.12, 'orders[2].budBreakProb01': 0.3,
+    // limbs: out near level, sagging a little and crooked, wind-flagged; their shoots rise
+    'orders[1].branchingStart01': 0.1, 'orders[1].lengthRatio': 0.6, 'orders[1].insertionAngleDeg': 85, 'orders[1].budBreakProb01': 0.6, 'orders[1].nodeDeflectionDeg': 16,
+    'orders[1].tropism.gravitropism': 0.12, 'orders[1].tropism.selfWeightSag': 0.3, 'orders[1].tropism.phototropism': 0.25, 'orders[1].tropism.autotropism01': 0.15, 'orders[1].windFlagging01': 0.22,
+    'orders[1].bifurcationProb01': 0.55, 'orders[1].forkShootCount': null, 'orders[1].forkAngleDeg': null,
+    'orders[2].lengthRatio': 0.5, 'orders[2].internodeLengthM': 0.1, 'orders[2].budBreakProb01': 0.35, 'orders[2].insertionAngleDeg': 60, 'orders[2].tropism.gravitropism': -0.1,
     'orders[3].lengthRatio': 0.45, 'orders[3].internodeLengthM': 0.06, 'orders[3].budBreakProb01': 0.5,
     'orders[4].lengthRatio': 0.4, 'orders[4].internodeLengthM': 0.04,
-    'orders[0].leaf.sizeM': 0.36, 'view.distanceM': 17.6, 'view.targetHeightM': 4.8,
+    'view.distanceM': 21, 'view.targetHeightM': 6.2,
   }),
   banyan: fromPaths({
     'habit.clusterMaxSizeRatio': 0.15,   // twig clusters where they pay (swept 2026-12-01)
