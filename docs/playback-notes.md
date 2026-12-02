@@ -134,7 +134,14 @@ too; `bareFrom` and `spurOff` are not.
    (oak, a fast sweep: median 9.8 ms, p95 91 ms a frame in the headless test).
    Left:
    playback for the remaining mesh foliage (peltate, tubular, thick leaves, rosettes,
-   palms: they still rebuild); tubes for ribbed and flat stems; leaf bases that move
+   palms: they still rebuild); (tried 2026-12-02 and dropped: a ground rosette drawn as the grown one
+   scaled by the leaf size factor. Lettuce matched, but the size at young ages runs 4 to
+   25% above that factor (echeveria worst; the crown radius isn't scaled with the
+   leaves), a fern's fronds uncoil with age, an orchid sits on its board, and those
+   rosettes rebuild in 2 to 50 ms anyway: fern (300 ms) and palm (150 ms) are the slow
+   ones, and neither scales);
+   the bark's light in playback is the grown crown's (the tube point has no spare byte
+   for a second AO); tubes for ribbed and flat stems; leaf bases that move
    with bark growth (16 to 140 mm).
 3. Flowers and fruit.
 4. ~~Clusters~~: off in playback builds (above).
