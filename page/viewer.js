@@ -317,7 +317,11 @@ function timeFromState() {
 // (peltate, tubular, thick leaves, spines; rosettes) has no years yet: those rebuild.
 let growYears = 0, lastGrow = -1, lastGrowAt = 0;   // (the growth time drawn, and when it last moved: bucketLods)
 let curPlayback = false, curTop = 0, curYears = 1;   // the plant shown: played back; its age and years to maturity
-const playbackOn = () => state.playbackGrowth === true && state.meristemLayout === 'branching_axes' && foliageInstanced(state);
+// (a plant whose built foliage turned out mostly mesh, leaves near the ground on a
+// sprawling vine, sheaths, tendrils, rebuilds at each age: its mesh has no years)
+const meshHeavy = new Set();
+const playbackKey = () => JSON.stringify({ ...state, season: 0, ontogenyAge: 0 });
+const playbackOn = () => state.playbackGrowth === true && state.meristemLayout === 'branching_axes' && foliageInstanced(state) && !meshHeavy.has(playbackKey());
 // the growth time drawn (years): the plant's age unless it is played back
 const growNow = () => (curPlayback ? clamp(growYears, 0, curTop) : curTop);
 const leafMul = (t) => 0.38 + 0.62 * clamp(t / Math.max(0.05, curYears), 0.08, 1);
@@ -848,6 +852,22 @@ function forgetUnused(plant) {
 function applyPlant(plant, playback = false) {
   try {
     curPlayback = playback && !!(plant.tubes && plant.tubes.tubeCount);
+    if (curPlayback) {
+      // mesh foliage against instanced (triangles): more of it, and the plant rebuilds instead
+      let inst = 0;
+      for (const set of plant.instanceSets) {
+        const t = templateOf(set.template);
+        if (!t || (t.kind !== 'leaf' && t.kind !== 'needles')) continue;
+        const l0 = t.parts[0].lods[0];
+        if (l0) inst += set.count * l0.index.length / 3;
+      }
+      const meshTris = plant.meshes.leaves.index.length / 3;
+      if (meshTris > inst) {
+        meshHeavy.add(playbackKey());
+        showToast('Time rebuilds this plant at each age: its foliage is mostly mesh');
+        setTimeout(() => regenerate(), 0);
+      }
+    }
     curTop = plant.tubes ? plant.tubes.age : 0; curYears = plant.tubes ? plant.tubes.years : 1;
     for (const m of [...meshes, ...instMeshes.flatMap(im => im && im.lod ? im.lods : [im])]) { if (!m) continue; gl.deleteVertexArray(m.vao); m.vbos.forEach(b => gl.deleteBuffer(b)); }
     const M = plant.meshes;

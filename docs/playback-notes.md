@@ -118,6 +118,12 @@ too; `bareFrom` and `spurOff` are not.
    page moves them on the CPU by tip(t) - tip(age) when t moves), and each site keeps its
    own draws at every age (onset key per node, phenology, fruit set, variant): instplay
    apple and bush flowers and fruit 0 only / 0 extra / 0 template at 0.5 and 0.75.
+   A plant whose built foliage is mostly mesh all the same (pumpkin: leaves near the
+   ground; bamboo: culm sheaths; grape: tendrils) rebuilds at each age (the page checks
+   after a playback build: mesh leaf triangles over instanced ones).
+   Gone leaves and needle shoots keep what they formed with: a needle shoot's template
+   by its appear year's size, a compound leaf's by its curl then (0.05 and 0.1 steps).
+   Juvenile sprays play back at their longest, each part from when the spray reached it.
    Left:
    playback for the remaining mesh foliage (peltate, tubular, thick leaves, spines,
    rosettes, palms: they still rebuild).
