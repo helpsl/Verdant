@@ -3006,7 +3006,9 @@ function growPlant(cfg, hooks, clusterCtx) {
   const leafSets = [];
   const recFoliage = recorder('recF', () => ({ v: leaves.count, i: leaves.idx.length, s: leafSets.map(st => st.inst.length) }));
   const leafTmplOf = new Map();
-  const canInstanceLeaf = (c) => c.leafComplexity === 'simple' && c.petioleInsertion <= 0.32
+  // (a compound leaf, pinnate or palmate, is one rigid template too: its rachis bends by
+  // its own arch, not toward gravity, and its leaflets' sag becomes the instance's one bend)
+  const canInstanceLeaf = (c) => (c.leafComplexity === 'simple' ? c.petioleInsertion <= 0.32 : c.leafComplexity === 'pinnate' || c.leafComplexity === 'palmate')
     && (c.laminaClosure || 0) <= 0.12 && !((c.laminaThickness || 0) > 0.002);
   function leafTemplates(c) {
     let ids = leafTmplOf.get(c);
@@ -5463,12 +5465,13 @@ function concatMesh(a, b) {
 // names aren't all properties of the global object (const isn't)
 // The generator's output version: bump it by hand whenever the same parameters give a
 // different plant (it enters every plant key, as kBuildVersion does the C++ engine's)
-const BUILD_VERSION = 7;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
+const BUILD_VERSION = 8;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
 // 3: flowering time, leaf-out, last year's parts on last year's growth, resting stalks
 // 4: past crops' set in fruiting wood (the bend under fruit weight)
 // 5: instance sets quantised (API 9: the same parameters, different output bytes)
 // 6: the wood as tubes too (API 10)
 // 7: every leaf ever grown, with its years (API 11); juvenile leaves draw from their own streams
+// 8: compound leaves (pinnate, palmate) on axes as instances; the baobab retuned
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
 globalThis.VerdantCore = { generatePlant, applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };

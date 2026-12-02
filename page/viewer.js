@@ -314,7 +314,7 @@ function timeFromState() {
 // the wood shows what had grown by then (its tubes), each leaf, needle shoot, twig
 // cluster, flower and fruit only in its own years (InstanceSet.life), leaves at the
 // size they had. For branching plants whose foliage is all instances; mesh foliage
-// (compound, tubular, thick leaves, spines; rosettes) has no years yet: those rebuild.
+// (peltate, tubular, thick leaves, spines; rosettes) has no years yet: those rebuild.
 let growYears = 0, lastGrow = -1, lastGrowAt = 0;   // (the growth time drawn, and when it last moved: bucketLods)
 let curPlayback = false, curTop = 0, curYears = 1;   // the plant shown: played back; its age and years to maturity
 function foliageInstanced(s) {
@@ -322,7 +322,9 @@ function foliageInstanced(s) {
   for (let k = 0; k <= n; k++) {
     const c = VerdantCore.orderSettings(s, k);
     if (c.bearsLeaves === false || c.leafComplexity === 'needle') continue;
-    if (c.leafComplexity !== 'simple' || c.petioleInsertion > 0.32 || (c.laminaClosure || 0) > 0.12 || (c.laminaThickness || 0) > 0.002) return false;
+    // (as the core's canInstanceLeaf: simple flat leaves, and compound ones, pinnate or palmate)
+    const lc = c.leafComplexity;
+    if (!(lc === 'simple' ? c.petioleInsertion <= 0.32 : lc === 'pinnate' || lc === 'palmate') || (c.laminaClosure || 0) > 0.12 || (c.laminaThickness || 0) > 0.002) return false;
   }
   return true;
 }
@@ -1193,7 +1195,7 @@ const grav = (s) => s.gravity > 0;
 rule('gravTrop gravTropOnset sag leafDroopDeg', grav, 'No gravity (0 g): phototropism and autotropism steer growth');
 rule('gravSenseHalfG', grav, 'No gravity (0 g)');
 rule('gravimorphFloorG', pos('gravimorphism'), 'Gravimorphism is off');
-rule('playbackGrowth', (s) => s.meristemLayout === 'branching_axes' && foliageInstanced(s), 'Only for branching plants whose foliage is all instances (simple leaves, needles): the others rebuild at each age');
+rule('playbackGrowth', (s) => s.meristemLayout === 'branching_axes' && foliageInstanced(s), 'Only for branching plants whose foliage is all instances (flat simple or compound leaves, needles): the others rebuild at each age');
 rule('peduncleGrav fruitGrav', both(flowers, grav), 'No gravity (0 g), or no flowers');
 const uiApplies = [];
 function refreshApplies() { uiApplies.forEach(fn => fn()); }
