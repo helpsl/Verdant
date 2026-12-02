@@ -10,7 +10,7 @@
 //   extra   the old plant's shown then that the young plant lacks (shown wrongly)
 //   moved   paired, placed elsewhere (more than 1 mm; worst in mm)
 //   size    paired, another size after the set-wide size for the age (leafMul, a
-//           uniform: mix(0.38, 1, age)) (more than 1 %; worst ratio)
+//           uniform: mix(0.38, 1, age); leaves and juvenile leaves only) (more than 1 %; worst ratio)
 //   tmpl    paired, another template (shape baked into it)
 //   time    paired, another season timeline (more than a day)
 // and the meshes beside the instances (leaves, reproductive: vertices), which playback
@@ -68,7 +68,7 @@ for(const n of names){
       if(e.anchor>=0){const a=tipAt(E.tubes,e.anchor,x),b=tipAt(E.tubes,e.anchor,E.tubes.age);ep=ep.map((v,i)=>v+a[i]-b[i]);}
       const d=Math.hypot(ep[0]-g.pos[0],ep[1]-g.pos[1],ep[2]-g.pos[2])*1000;
       if(d>1){r.moved++;r.mm=Math.max(r.mm,d);}
-      const q=g.len/Math.max(1e-9,e.len*(e.kind==='F'?1:k));if(Math.abs(q-1)>0.01){r.size++;if(Math.abs(Math.log(q))>Math.abs(Math.log(r.ratio)))r.ratio=q;}
+      const q=g.len/Math.max(1e-9,e.len*(e.kind==='F'||e.kind==='N'?1:k));   // (a needle instance is its shoot's segment: never scaled; its needles' length is in the template)if(Math.abs(q-1)>0.01){r.size++;if(Math.abs(Math.log(q))>Math.abs(Math.log(r.ratio)))r.ratio=q;}
       if(e.sig!==g.sig)r.tmpl++;
       if(e.tl&&g.tl&&e.tl.some((v,i)=>Math.abs(v-g.tl[i])*365>1))r.time++;
     }
