@@ -60,9 +60,11 @@ tubes (every axis ever grown, each point with when it formed and its radius over
 and every leaf, needle shoot, flower and fruit it ever carried with the years it shows
 (`InstanceSet.life`; flowers at a shoot's tip ride it: `anchorTube`). A viewer draws the
 plant at any time from 0 to its age without rebuilding it. The page does so: on a
-branching plant whose foliage is all instances (flat simple or compound leaves, needles)
-the Time and Age sliders, and Play, move only what is drawn; the others rebuild at each
-age. `docs/playback-notes.md` has the details and what is approximate.
+branching plant whose foliage is all instances (flat simple or compound leaves, needles,
+spines) and whose wood is round, the Time and Age sliders, and Play, move only what is
+drawn (oak, birch, spruce, pine, apple, rose, baobab and others); the others rebuild at
+each age (rosettes, palms, cactus and prickly pear, and plants whose foliage turns out
+mostly mesh: pumpkin, grape, bamboo). `docs/playback-notes.md` has the details and what is approximate.
 
 This is the reference prototype for a C++ library; the page here is a snapshot of it.
 
