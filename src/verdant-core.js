@@ -3212,13 +3212,16 @@ function growPlant(cfg, hooks, clusterCtx) {
     const needleRNG = new PRNG((cfg.seed ^ 0x2545F491) >>> 0);
     const needleTmplOf = new Map();
     // Templates per order and twig-radius class (needles start on the twig's surface)
-    const needleTemplate = (c, segLen, rb) => {
+    // (mul: the needles' size factor, the plant's age's; growth playback: a shoot gone by
+    // the age has the needles it formed with, its appear year's, in steps of 0.05)
+    const needleTemplate = (c, segLen, rb, mul = leafMulA) => {
       const key = needleTmplOf.get(c) || new Map();
       needleTmplOf.set(c, key);
-      let id = key.get(rb);
+      const kk = mul === leafMulA ? rb : rb + ':' + mul;
+      let id = key.get(kk);
       if (id !== undefined) return id;
       const r0 = 0.0015 * Math.pow(2, rb / 2) / segLen;
-      const nLen = c.leafSize * leafMulA / segLen, hw = nLen * Math.max(0.02, c.laminaAspect) * 0.5;
+      const nLen = c.leafSize * mul / segLen, hw = nLen * Math.max(0.02, c.laminaAspect) * 0.5;
       const sites = Math.max(1, Math.round(c.needlesPerM * segLen / Math.max(1, Math.round(c.fascicleSize))));
       const fas = Math.max(1, Math.round(c.fascicleSize));
       const ang = deg2rad(c.needleAngleDeg);
@@ -3261,7 +3264,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       const lods = NEEDLE_LOD_STEPS.map(spikes);
       id = leafSets.length;
       leafSets.push({ tmpl: lods[0], lods, needleW: 2 * hw * segLen, inst: [], timeline: [], n: 0, perInst: sites * fas });
-      key.set(rb, id);
+      key.set(kk, id);
       return id;
     };
     const emitNeedles = (br, c, N = br.nodes, shed = false) => {
@@ -3305,7 +3308,8 @@ function growPlant(cfg, hooks, clusterCtx) {
     // one segment's needles round a stem of radius r at pos, heading d (needleRNG seeded)
     const pushNeedles = (c, seg, pos, d, refN, r, w, ord) => {
       const rb = clamp(Math.round(2 * Math.log2(Math.max(r, 0.0015) / 0.0015)), 0, 16);
-      const set = leafSets[needleTemplate(c, seg, rb)];
+      const mul = pbNow || !instSpan ? leafMulA : Math.round(mix(0.38, 1, clamp(instSpan[0] / Y, 0.08, 1)) * 20) / 20;
+      const set = leafSets[needleTemplate(c, seg, rb, mul)];
       // the segment's own spiral phase, so neighbours don't line up
       const x = V3.norm(V3.rotAxis(V3.perp(refN, d), d, needleRNG.range(0, 6.28)));
       const y = V3.cross(d, x);
