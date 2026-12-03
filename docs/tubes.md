@@ -151,8 +151,11 @@ the records: both choices need only the points.
 left out. The sphere comes from its points, its base radius, and the crop's and wind's
 moves. The view is widened so nothing visible is missing before the next pick: the apex
 is pulled back by 0.3 of the eye's distance, and the angles are widened by 0.3 rad. The
-instance sets' level sorts cull the same way (`cullFrustum`); a sort the view has
-outrun is finished at once. At the default view the whole plant is in view, so nothing
+instance sets' level sorts cull the same way (`cullFrustum`). Those sorts run over frames,
+so what they cull is kept as a sparse coarse stand-in (an eighth, at the coarsest level),
+not dropped: a view that turns before the next sort lands shows coarse foliage there,
+never a hole, and never waits for the sort. The tubes are picked in one pass (oak about
+8 ms), in a frame that sorts no instances. At the default view the whole plant is in view, so nothing
 is culled. Zoomed in on the oak (3 m away), 2.0 to 2.5 M triangles are drawn, against
 3.7 to 4.3 M.
 

@@ -827,9 +827,9 @@ const lodPxPerRad = (canvas) => (canvas.clientHeight || canvas.height) / (2 * Ma
 // visible until the next pick: its apex pulled back so an eye moved CULL_MOVE of its
 // distance sees nothing new near it, its angles widened by CULL_TURN (radians) for a turn
 // (an orbit's turn moves the eye as much). Picked again from VIEW_REPICK of a move (the
-// eye, the target, the aspect: viewMoved); a pick drawn while the view has moved
-// VIEW_SYNC is finished at once, not over frames, so nothing goes missing
-const CULL_MOVE = 0.3, CULL_TURN = 0.3, VIEW_SYNC = 0.22;
+// eye, the target, the aspect: viewMoved). Tubes are picked at once; the instance sorts
+// run over frames, so what they cull is kept as a sparse coarse stand-in (sortStep)
+const CULL_MOVE = 0.3, CULL_TURN = 0.3;
 let cullOn = true;   // (off: everything drawn, to compare)
 const VIEW_FOV = deg2rad(46);
 // the view: the eye, the target's height, the aspect, the eye's distance
@@ -871,8 +871,12 @@ function tubeLod(tg, view, pxPerRad) {
     if (eye) {
       // (its nearest point: the base, the tip or the middle)
       let d = Infinity;
-      for (const q of [tg.tFirst[i], tg.tFirst[i] + tg.tCount[i] - 1, tg.tFirst[i] + (tg.tCount[i] >> 1)])
-        d = Math.min(d, Math.hypot(P[q * 3] - eye[0], P[q * 3 + 1] - eye[1], P[q * 3 + 2] - eye[2]));
+      for (let e = 0; e < 3; e++) {
+        const q = e === 0 ? tg.tFirst[i] : e === 1 ? tg.tFirst[i] + tg.tCount[i] - 1 : tg.tFirst[i] + (tg.tCount[i] >> 1);
+        const dx = P[q * 3] - eye[0], dy = P[q * 3 + 1] - eye[1], dz = P[q * 3 + 2] - eye[2], d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < d) d = d2;
+      }
+      d = Math.sqrt(d);
       const rPx = tg.tR[i] / Math.max(0.05, d) * pxPerRad;
       let k = 0;
       while (k < TUBE_SIDES.length - 1 && rPx > TUBE_MAX_PX[k]) k++;
@@ -884,18 +888,33 @@ function tubeLod(tg, view, pxPerRad) {
     } else tg.tStep[i] = 1;
     tg.tS[i] = S;
   }
-  for (const d of tg.draws) {
-    const src = tg.all[d.tip], n2 = src.formed.length, list = new Uint32Array(n2 * 2), formed = new Float32Array(n2);
-    let m = 0;
+  // (each piece to its draw in one pass a kind, counted then filled: in forming order)
+  const D = tg.draws, slot = new Map(D.map((d, i) => [d.sides * 100 + d.tip * 50 + d.step, i]));
+  // (each tube's draw, a kind: -1 not drawn)
+  const tk = [new Int16Array(nt), new Int16Array(nt)];
+  for (let i = 0; i < nt; i++) { const S = tg.tS[i]; tk[0][i] = S ? slot.get(S * 100 + tg.tStep[i]) : -1; tk[1][i] = S ? slot.get(S * 100 + 51) : -1; }
+  for (const tip of [0, 1]) {
+    const src = tg.all[tip], L2 = src.list, n2 = src.formed.length, at = new Int16Array(n2), cnt = new Uint32Array(D.length), T = tk[tip], St = tg.tStep, Fi = tg.tFirst;
     for (let q = 0; q < n2; q++) {
-      const tube = d.tip ? src.list[q * 2] : src.list[q * 2 + 1];
-      if (tg.tS[tube] !== d.sides) continue;
-      if (!d.tip && (tg.tStep[tube] !== d.step || (src.list[q * 2] - tg.tFirst[tube]) % d.step)) continue;
-      list[m * 2] = src.list[q * 2]; list[m * 2 + 1] = src.list[q * 2 + 1]; formed[m] = src.formed[q]; m++;
+      const tube = L2[q * 2 + 1 - tip];
+      let k = T[tube];
+      if (k >= 0 && !tip && St[tube] > 1 && (L2[q * 2] - Fi[tube]) % St[tube]) k = -1;
+      at[q] = k;
+      if (k >= 0) cnt[k]++;
     }
-    gl.bindBuffer(gl.ARRAY_BUFFER, d.ib);
-    gl.bufferData(gl.ARRAY_BUFFER, list.subarray(0, m * 2), gl.DYNAMIC_DRAW);
-    d.instances = m; d.formed = formed.subarray(0, m);
+    const lists = D.map((d, i) => (d.tip === tip ? new Uint32Array(cnt[i] * 2) : null)), formed = D.map((d, i) => (d.tip === tip ? new Float32Array(cnt[i]) : null)), m = new Uint32Array(D.length);
+    for (let q = 0; q < n2; q++) {
+      const k = at[q];
+      if (k < 0) continue;
+      const w = m[k]++;
+      lists[k][w * 2] = src.list[q * 2]; lists[k][w * 2 + 1] = src.list[q * 2 + 1]; formed[k][w] = src.formed[q];
+    }
+    D.forEach((d, i) => {
+      if (d.tip !== tip) return;
+      gl.bindBuffer(gl.ARRAY_BUFFER, d.ib);
+      gl.bufferData(gl.ARRAY_BUFFER, lists[i], gl.DYNAMIC_DRAW);
+      d.instances = cnt[i]; d.formed = formed[i];
+    });
   }
   tg.view = view; tg.pxAt = pxPerRad;
 }
@@ -1247,6 +1266,11 @@ function uploadLods(set) {
       st.src = o;
     }
   }
+  // (records a whole number of words: copied as words in the sort)
+  for (const st of streams) {
+    const bytes = st.per * st.src.BYTES_PER_ELEMENT;
+    if (bytes % 4 === 0 && st.src.byteOffset % 4 === 0) { st.w32 = bytes / 4; st.s32 = new Uint32Array(st.src.buffer, st.src.byteOffset, st.src.byteLength / 4); st.o32 = new Uint32Array(st.out.buffer, st.out.byteOffset, st.out.byteLength / 4); }
+  }
   // (and each instance's lifespan class: LIFE_CLASS)
   let lc = null;
   if (la) { lc = new Uint8Array(n); for (let j = 0; j < n; j++) lc[j] = lifeClass(lg[j] - la[j]); }
@@ -1259,6 +1283,8 @@ function uploadLods(set) {
   // pruning (PRUNE_PX): each level again for each share kept, at nReal + L × PRUNE_STEPS +
   // q - 1 (a leaf or a needle shoot; not a twig cluster, whose foliage is one part of it)
   const nReal = lods.length, prunes = set.tkind !== 'cluster' && nReal > 1;
+  let last = nReal - 1;
+  while (last > 0 && !lods[last]) last--;
   if (prunes) for (let L = 0; L < nReal; L++) for (let q = 1; q <= PRUNE_STEPS; q++) {
     const m = lods[L] && uploadMesh(set.lods[L]);
     if (m) {
@@ -1268,7 +1294,7 @@ function uploadLods(set) {
     }
     lods.push(m);
   }
-  return { lod: true, set, lods, nReal, prunes, P: P2, Sc: Sc2, streams, u: setUniforms(set), lv: new Uint8Array(n), view: null, la, lg, lc, job: null, reach, give };
+  return { lod: true, set, lods, nReal, prunes, last, P: P2, Sc: Sc2, streams, u: setUniforms(set), lv: new Uint8Array(n), view: null, la, lg, lc, job: null, reach, give };
 }
 // Each instance drawn at its coarsest level that still reads at this distance
 // (pxPerRad: pixels per radian of view): a needle shoot while its widened needles
@@ -1309,9 +1335,12 @@ function sortStep(nm, budget) {
   if (J.phase === 0) {
     for (; J.j < n && done < budget; J.j++, done++) {
       const j = J.j;
-      const dist = Math.max(0.05, Math.hypot(P[j * 3] - eye[0], P[j * 3 + 1] - eye[1], P[j * 3 + 2] - eye[2]));
+      const dx = P[j * 3] - eye[0], dy = P[j * 3 + 1] - eye[1], dz = P[j * 3 + 2] - eye[2], dist = Math.max(0.05, Math.sqrt(dx * dx + dy * dy + dz * dz));
       let L = 0;
-      if (!inFrustum(F, P[j * 3], P[j * 3 + 1], P[j * 3 + 2], Sc[j] * nm.reach + nm.give)) L = K;   // (out of view)
+      // (out of view: an eighth of them at the coarsest level, scaled to cover, so a view
+      // that turns before the next sort lands sees coarse foliage there, not none; where
+      // a set doesn't prune, all of them at its coarsest level)
+      if (!inFrustum(F, P[j * 3], P[j * 3 + 1], P[j * 3 + 2], Sc[j] * nm.reach + nm.give)) L = !nm.prunes ? nm.last : ((j * PHI) % 1) < 2 ** -PRUNE_STEPS ? KR + nm.last * PRUNE_STEPS + PRUNE_STEPS - 1 : K;
       else {
       // (small: one of a share kept, scaled up, or not drawn)
       let q = 0;
@@ -1344,9 +1373,14 @@ function sortStep(nm, budget) {
     J.fill = J.at.slice(); J.phase = 1; J.j = 0;
     if (nm.la) { J.app = new Float32Array(n); J.gone = new Float32Array(n); }
   }
+  const S = nm.streams;
   for (; J.j < n && done < budget; J.j++, done++) {
     const j = J.j, to = J.fill[lv[j]]++;
-    for (const s of nm.streams) s.out.set(s.src.subarray(j * s.per, j * s.per + s.per), to * s.per);
+    // (whole words where a record is: no subarray an instance)
+    for (let k = 0; k < S.length; k++) {
+      const s = S[k], a = s.w32 ? s.s32 : s.src, b = s.w32 ? s.o32 : s.out, per = s.w32 || s.per, f = j * per, t = to * per;
+      for (let e = 0; e < per; e++) b[t + e] = a[f + e];
+    }
     if (J.app) { J.app[to] = nm.la[j]; J.gone[to] = nm.lg[j]; }
   }
   if (J.j < n) return done;
@@ -1393,17 +1427,12 @@ function drawRanges(m, g) {
 }
 // the view: sorted again once it has moved `moved` (viewMoved; the first sort at once,
 // later ones as a job, a share each frame); returns the instances sorted this frame.
-// Once the view drawn is VIEW_SYNC from it, the job is finished at once (begun again
-// first if it was for a view as far): its culling holds no further
+// (What it culled is drawn sparse and coarse meanwhile: never a stall to catch up)
 function bucketLods(nm, view, pxPerRad, moved) {
   if (!nm.view) { sortStart(nm, view, pxPerRad); return sortStep(nm, Infinity); }
   if (!nm.job && viewMoved(view, nm.view) >= moved) sortStart(nm, view, pxPerRad);
   let k = 0;
-  if (nm.job && viewMoved(view, nm.view) >= VIEW_SYNC) {
-    if (viewMoved(view, nm.job.view) >= moved) sortStart(nm, view, pxPerRad);
-    return sortStep(nm, Infinity);
-  }
-  while (nm.job && performance.now() < jobUntil) k += sortStep(nm, 16384);
+  while (nm.job && performance.now() < jobUntil) k += sortStep(nm, 4096);
   return k;
 }
 // A template drawn at one level with all its instances (InstanceSet's streams)
@@ -2439,6 +2468,14 @@ function initApp() {
       ];
       const vp = M4.mul(M4.persp(deg2rad(46), canvas.width / canvas.height, 0.05, 80), M4.lookAt(eye, [0, cam.targetY, 0], [0, 1, 0]));
       const view = viewOf(eye, cam.targetY, canvas.width / canvas.height, cam.dist);
+      // the tubes' sides by size on screen, and what's in view: again once the view has
+      // moved a tenth of the eye's distance (before any drawing: that frame sorts no
+      // instances, so the two never share one)
+      let tubesPicked = false;
+      if (tubeGL && woodTubes) {
+        const pxPerRad = lodPxPerRad(canvas);
+        if (!tubeGL.view || viewMoved(view, tubeGL.view) > 0.1 || Math.abs(pxPerRad - tubeGL.pxAt) > 0.1 * pxPerRad) { tubeLod(tubeGL, view, pxPerRad); tubesPicked = true; }
+      }
 
       // Draw debug lines (grid, light vector, obstacle, collider)
       if (lineVAO && lineCount > 0) {
@@ -2492,10 +2529,6 @@ function initApp() {
           gl.uniform1f(u('uSwayMax'), ts.swayMax); gl.uniform1f(u('uLoadMax'), ts.loadOffsetMax || 0);
           gl.uniform1f(u('uGrow'), growNow());
           const gT = growNow();
-          // (sides by size on screen, and what's in view: again once the view has moved a
-          // tenth of the eye's distance)
-          const pxPerRad = lodPxPerRad(canvas);
-          if (!tubeGL.view || viewMoved(view, tubeGL.view) > 0.1 || Math.abs(pxPerRad - tubeGL.pxAt) > 0.1 * pxPerRad) tubeLod(tubeGL, view, pxPerRad);
           for (const d of tubeGL.draws) {
             // (the pieces formed by the growth time: a prefix of the list, binary search)
             let lo = 0, hi = d.instances;
@@ -2594,7 +2627,7 @@ function initApp() {
           const g = growNow();
           const leafK = leafMul(g) / leafMul(curTop), growIn = Math.max(0.5, 0.1 * curYears);
           gl.uniform1f(gl.getUniformLocation(prog, 'uGrow'), g);
-          jobUntil = performance.now() + SORT_MS;
+          jobUntil = tubesPicked ? 0 : performance.now() + SORT_MS;
           for (const im of instMeshes) {
             if (!im) continue;
             if (im.lod) bucketLods(im, view, pxPerRad, 0.12);
