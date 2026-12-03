@@ -35,8 +35,12 @@
  * juvenile leaf the plant ever carried, gone ones too, each with the years it shows;
  * a viewer shows only those there at its growth time.
  * 12: parametric organs (PlantOutput.organSets, OrganSet): a rosette's flat blades as
- * their inputs over the growth time, exact at every age, no longer in meshes.leaves. */
-export type ApiVersion = 13;
+ * their inputs over the growth time, exact at every age, no longer in meshes.leaves.
+ * 13: every other organ the shaders don't evaluate as RecordedOrganSets (other laminae,
+ * crowns on a trunk, leaves and tendrils on axes).
+ * 14: the bark's light over time (TubeSet.aoKeys), optional: a viewer without it draws
+ * each point's AO at the age, as before. */
+export type ApiVersion = 14;
 
 // ---------------------------------------------------------------------------
 // Parameters
@@ -327,6 +331,12 @@ export interface TubeSet {
    * when some point moves. */
   loadOffset?: Int16Array;
   loadOffsetMax?: number;
+  /** pointCount × 4 unorm8: each point's ambient occlusion (as its record's byte 22) at
+   * 1, 2, 4 and 6 eighths of `age`; the record's is at `age`. Drawn at time t, a point's
+   * AO is linear between those five times and held before the first, so the bark of a
+   * young plant played back is lit as the young crown lit it, not the grown one. Absent:
+   * the record's at every time. */
+  aoKeys?: Uint8Array;
 }
 
 /** A mesh part's surface (params.material): what a renderer, or an engine baking

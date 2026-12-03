@@ -393,8 +393,15 @@
         load.loadOffset = l16; load.loadOffsetMax = m; transfer.add(l16.buffer);
       }
     }
+    /** @type {{ aoKeys?: Uint8Array }} */
+    const aoKeys = {};
+    if (ct.aoK && ct.aoK.length === np * 4) {
+      const a8 = new Uint8Array(np * 4);
+      for (let i = 0; i < a8.length; i++) a8[i] = unorm(ct.aoK[i], 0, 1, 255);
+      aoKeys.aoKeys = a8; transfer.add(a8.buffer);
+    }
     return {
-      ...load,
+      ...load, ...aoKeys,
       tubeCount: nt, pointCount: np, tubes: tb, points: pb,
       positionMin: [lo[0], lo[1], lo[2]], positionRange: [range[0], range[1], range[2]],
       age, years: ct.years, timeMax, radiusMax, swayMax, phaseRange: [phLo, phHi],
@@ -426,7 +433,7 @@
     return {
       pos, normal: octDecode(dv.getInt8(c + 6), dv.getInt8(c + 7)), times, radii,
       loadOffset: set.loadOffset && set.loadOffsetMax ? [0, 1, 2].map((k) => Math.max(-1, /** @type {Int16Array} */ (set.loadOffset)[j * 3 + k] / 32767) * /** @type {number} */ (set.loadOffsetMax)) : [0, 0, 0],
-      ao: pb[c + 22] / 255, tint: pb[c + 23] / 255, sway: pb[c + 24] / 255 * set.swayMax, flutter: pb[c + 25] / 255,
+      ao: pb[c + 22] / 255, aoKeys: set.aoKeys ? [0, 1, 2, 3].map((k) => /** @type {Uint8Array} */ (set.aoKeys)[j * 4 + k] / 255) : null, tint: pb[c + 23] / 255, sway: pb[c + 24] / 255 * set.swayMax, flutter: pb[c + 25] / 255,
       phase: set.phaseRange[0] + pb[c + 26] / 255 * (set.phaseRange[1] - set.phaseRange[0])
     };
   }

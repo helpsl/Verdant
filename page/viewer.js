@@ -144,7 +144,8 @@ const VS_TUBE = `#version 300 es
   layout(location=0) in uvec2 iSeg;        // a segment: its first point, its tube; a tip: its tube
   uniform usampler2D uPts0, uPts1, uTubes; // point bytes 0..15, 16..27; tube records
   uniform isampler2D uLoad;                // the points' moves under the full crop
-  uniform int uHasLoad, uSides, uTip;
+  uniform usampler2D uAoK;                 // the points' AO at 1, 2, 4, 6 eighths of the age (TubeSet.aoKeys)
+  uniform int uHasLoad, uHasAoK, uSides, uTip;
   uniform vec3 uPosMin, uPosRange, uTint[4];
   uniform vec2 uPhRange;
   uniform float uTimeMax, uAge, uRadiusMax, uSwayMax, uLoadMax, uCrop, uGrow;
@@ -187,6 +188,17 @@ const VS_TUBE = `#version 300 es
       t0 = t1; r0 = r1;
     }
     return r0;
+  }
+  // the AO at t: the keys' (linear between, held before the first), the record's at the age
+  float aoAt(uint i, float rec, float t) {
+    if (uHasAoK == 0) return rec;
+    uint w = texelFetch(uAoK, at(i), 0).x;
+    float a[5] = float[5](float(w & 0xffu) / 255.0, float((w >> 8) & 0xffu) / 255.0, float((w >> 16) & 0xffu) / 255.0, float(w >> 24) / 255.0, rec);
+    float tk[5] = float[5](0.125, 0.25, 0.5, 0.75, 1.0);
+    float x = t / max(uAge, 1e-6);
+    if (x <= tk[0]) return a[0];
+    for (int q = 1; q < 5; q++) if (x <= tk[q]) return mix(a[q - 1], a[q], (x - tk[q - 1]) / (tk[q] - tk[q - 1]));
+    return rec;
   }
   vec3 tintColour(float x) { float s = clamp(x, 0.0, 1.0) * 3.0; int k = min(int(s), 2); return mix(uTint[k], uTint[k + 1], s - float(k)); }
   void hide() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; }
@@ -235,7 +247,7 @@ const VS_TUBE = `#version 300 es
     gl_Position = uVP * vec4(p, 1.0);
     vP = p; vN = n;
     vC = tintColour(float(b.y >> 24) / 255.0);
-    vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu); vAO = float((b.y >> 16) & 0xffu) / 255.0;
+    vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu); vAO = aoAt(k, float((b.y >> 16) & 0xffu) / 255.0, t);
   }`;
 
 // Parametric organs (OrganSet, docs/parametric-organs.md), at the age fraction uX, as the
@@ -632,6 +644,12 @@ function uploadTubes(ts) {
     const lo = new Int16Array(pr * W * 3); lo.set(ts.loadOffset);
     texs.push(tex(gl.RGB16I, gl.RGB_INTEGER, gl.SHORT, lo, 3));
   }
+  let aoUnit = -1;
+  if (ts.aoKeys) {
+    const av = new DataView(ts.aoKeys.buffer, ts.aoKeys.byteOffset), a = new Uint32Array(pr * W);
+    for (let i = 0; i < np; i++) a[i] = av.getUint32(i * 4, true);
+    aoUnit = texs.length; texs.push(tex(gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, a, 1));
+  }
   // segments and tips by side count
   const bySides = new Map();
   for (let i = 0; i < nt; i++) {
@@ -677,7 +695,7 @@ function uploadTubes(ts) {
     draws.push({ vao, sides: S, tip, count: idx.length, instances: list.length / 2, formed });
   }
   gl.bindVertexArray(null);
-  return { texs, bufs, vaos, draws, set: ts, hasLoad: !!ts.loadOffset };
+  return { texs, bufs, vaos, draws, set: ts, hasLoad: !!ts.loadOffset, aoUnit };
 }
 // OrganSets (VS_ORGAN): each set's organs as a float texture, one row of ORGAN_TEXELS
 // texels an organ, and its grid's triangles
@@ -2111,6 +2129,7 @@ function initApp() {
           tubeGL.texs.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
           gl.uniform1i(u('uPts0'), 0); gl.uniform1i(u('uPts1'), 1); gl.uniform1i(u('uTubes'), 2); gl.uniform1i(u('uLoad'), 3);
           gl.uniform1i(u('uHasLoad'), tubeGL.hasLoad ? 1 : 0);
+          gl.uniform1i(u('uAoK'), Math.max(0, tubeGL.aoUnit)); gl.uniform1i(u('uHasAoK'), tubeGL.aoUnit >= 0 ? 1 : 0);
           gl.uniform3fv(u('uPosMin'), ts.positionMin); gl.uniform3fv(u('uPosRange'), ts.positionRange);
           gl.uniform3fv(u('uTint'), ts.tintColors.flat());
           gl.uniform2fv(u('uPhRange'), ts.phaseRange);

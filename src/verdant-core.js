@@ -1541,6 +1541,9 @@ function growPlant(cfg, hooks, clusterCtx) {
   // The foliage at an earlier time T, for what's output with the years it shows
   // (playback): set by PASS 1A (null: none, the age's own)
   let foliageAt = null;
+  // (its fields at A k / 8, k 1..7, made as needed: gone leaves' light, the bark's over time)
+  const pbFields = [];
+  const fieldAtK = (k) => (k >= 8 ? foliage : pbFields[k] || (pbFields[k] = foliageAt(A * k / 8)));
 
   const branches = [];
   const suckerOf = new Map();   // (an apical rosette's suckers, by their stems' seeds: { e, f })
@@ -2946,7 +2949,41 @@ function growPlant(cfg, hooks, clusterCtx) {
       T.push(first, ar.nodes.length, ar.par ? parT : -1, ar.par ? ar.par.i : 0,
         ar.par ? T[parT * TUBE_STRIDE + 4] : Infinity, ar.order, TUBE_CAP_NONE, TUBE_CAP_ROUND);
     }
-    return { tubes: new Float32Array(T), points: new Float32Array(P), years: Y, age: A,
+    // the bark's light over time (TubeSet.aoKeys): each point's under the foliage at
+    // A x TUBE_AO_K[k] / 8 (the record's AO is at A)
+    let aoK = null;
+    if (foliageAt && A > 0) {
+      const np = P.length / TUBE_POINT_STRIDE;
+      aoK = new Float32Array(np * TUBE_AO_K.length);
+      // (the foliage as a build at age x has it: its nodes on that age's dates, PASS 1A's
+      // blend; the history dates put a young crown's twigs years later)
+      const fieldShown = (x) => {
+        // (every axis ever grown, whole: a young crown's limbs shed since shaded it too)
+        const live = branches.slice(), all = tubeAxes || live, keepN = all.map(br => [br.nodes, br.birth]), keepT = [];
+        const kb = 1 - x / Y, blend = (T, m) => isFinite(T) ? T - (T - m) * kb : T;
+        branches.length = 0;
+        for (const br of all) {
+          branches.push(br);
+          br.nodes = br.nodesAll || br.nodes;
+          for (const nd of br.nodes) { keepT.push(nd.t); if (nd.ts !== undefined) nd.t = blend(nd.t0 !== undefined ? nd.t0 : nd.t, nd.ts); }
+          br.birth = br.nodes[0].t;
+        }
+        try { return foliageAt(x); }
+        finally {
+          let q = 0;
+          all.forEach((br, k) => { for (const nd of br.nodes) nd.t = keepT[q++]; [br.nodes, br.birth] = keepN[k]; });
+          branches.length = 0; for (const br of live) branches.push(br);
+        }
+      };
+      TUBE_AO_K.forEach((k, q) => {
+        const fl = fieldShown(A * k / 8);
+        for (let j = 0; j < np; j++) {
+          const o = j * TUBE_POINT_STRIDE;
+          aoK[j * TUBE_AO_K.length + q] = clamp(lightIn(fl, [P[o], P[o + 1], P[o + 2]]), 0.15, 1.0);
+        }
+      });
+    }
+    return { tubes: new Float32Array(T), points: new Float32Array(P), aoK, years: Y, age: A,
       tintColors: [hexRgb(cfg.deadBarkColor), barkCol, hexRgb(cfg.stemGreenColor), hexRgb(cfg.velamenColor)] };
   }
 
@@ -3202,12 +3239,11 @@ function growPlant(cfg, hooks, clusterCtx) {
   // the light an instance gets: a gone one's under the foliage at the middle of its life
   // (eight fields over the life, made as needed), so a young crown isn't shaded by the
   // grown one's leaves
-  const pbFields = [];
   const lightInst = (p) => {
     if (pbNow || !instSpan || !foliageAt || !(A > 0)) return lightAt(p);
     const k = clamp(Math.round((instSpan[0] + Math.min(instSpan[1], A)) / 2 / A * 8), 1, 8);
     if (k === 8) return lightAt(p);
-    return lightIn(pbFields[k] || (pbFields[k] = foliageAt(A * k / 8)), p);
+    return lightIn(fieldAtK(k), p);
   };
   function useLeafCfg(c) {
     if (L === c) return;
@@ -5736,6 +5772,7 @@ const LEAF_INST_STRIDE = 22;
 // key's time is when the point forms; the radius is linear between keys and held past them.
 const TUBE_KEYS = 6;
 const TUBE_STRIDE = 8, TUBE_POINT_STRIDE = 6 + 2 * TUBE_KEYS + 5;
+const TUBE_AO_K = [1, 2, 4, 6];   // the eighths of the age the bark's light is kept at besides A (TubeSet.aoKeys)
 const TUBE_CAP_NONE = 0, TUBE_CAP_FLAT = 1, TUBE_CAP_ROUND = 2;
 const TUBE_KEY_TRY = 0.05;     // a fit missing by more is searched for better middle keys (fitKeys)
 const TUBE_KEY_SAMPLES = 16;   // radius samples a point's keys are fitted to (denser early)
@@ -6196,7 +6233,7 @@ function concatMesh(a, b) {
 // names aren't all properties of the global object (const isn't)
 // The generator's output version: bump it by hand whenever the same parameters give a
 // different plant (it enters every plant key, as kBuildVersion does the C++ engine's)
-const BUILD_VERSION = 14;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
+const BUILD_VERSION = 15;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
 // 3: flowering time, leaf-out, last year's parts on last year's growth, resting stalks
 // 4: past crops' set in fruiting wood (the bend under fruit weight)
 // 5: instance sets quantised (API 9: the same parameters, different output bytes)
@@ -6209,6 +6246,7 @@ const BUILD_VERSION = 14;   // 2: least-squares fruit bend, cycles both ways, co
 // 12: every simple lamina of a rosette and the leaves of a crown as organs (recorded)
 // 13: meshed leaves and tendrils on axes as organs (recorded), with their crop bend
 // 14: suckers (rosette.suckerCount); an apical rosette's flowers dated and riding its trunk's tip
+// 15: the bark's light over time (TubeSet.aoKeys, API 14)
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
 globalThis.VerdantCore = { generatePlant, expandOrgans, evalOrgan, evalOrganSet, organLight, organBase, crownPlace, newMesh: () => new MeshBuf(), applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };

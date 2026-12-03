@@ -80,6 +80,9 @@ export interface CoreTubes {
   tintColors: number[][];
   /** Points × 3: each point's move under the full crop (absent: nothing moves). */
   lo?: Float32Array | null;
+  /** Points × 4: each point's ambient occlusion at 1, 2, 4 and 6 eighths of the age
+   * (null: none known, the AO at the age throughout). */
+  aoK?: Float32Array | null;
 }
 
 /** A blade organ: [a, b] pairs are a + b x; base, dir, side in the plant frame. */
