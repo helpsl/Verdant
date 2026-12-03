@@ -90,6 +90,17 @@ before its end (`light`), and a leaf at x is lit by the field linearly between t
 At those times it is the field a build at that age makes, where the full build can give
 it (`foliageAt`: exactly on palm; on banana within 0.04 of a cell's leaf area density).
 
+A crown leaf may be still rolled (`rosette.furledLeaves`) or a dead leaf collapsing
+(`rosette.deadLeafCollapse01`); the organ keeps which, and `bladeMesh` reads it (X.furl,
+X.wilt). A midrib (`leaf.midribRadiusRatio`) is part of the blade, so a blade with one is
+not for the shaders.
+
+**The trunk's girth must not change with age near the sheaths.** A base flare
+(`wood.rootFlareRatio` ≠ 1) or a caudex follows each node's fraction of the trunk's
+height at the age, so a young trunk's lower nodes are thicker than the full-age trunk's
+there, and a sheath running down them is off (banana with a flare of 1.2: 3 cm at
+a = 0.15). The anchor keeps the full-age radii.
+
 **Not exact: the sway weight** (wind attribute 0, how far a part sways in wind). It comes
 from bending the whole plant under its load at that age, which is not kept. A crown
 leaf's is the full-age trunk's at the node it sits on: on palm up to 0.05 more (shader

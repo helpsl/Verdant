@@ -394,6 +394,8 @@ export interface FlatParams {
   rosetteDeadFraction: number;
   /** Droop (degrees) of an apical rosette's outer leaves (20..170). null: derived (auto). Default null. */
   crownDroopDeg: number | null;
+  furledLeaves: number;
+  deadLeafCollapse: number;
   /** Colour: senescent. Default "#8a6b3d". */
   senescentColor: HexColor;
   /** Colour: stipe. Default "#6b5a3a". */
@@ -490,6 +492,8 @@ export interface FlatParams {
   labellumScale: number | null;
   /** Colour of the lip (zygomorphic flowers); null = the petal colour. null: derived (auto). Default null. */
   labellumColor: HexColor | null;
+  midribRadius: number;
+  midribColor: HexColor | null;
   /** Corolla Tube Width. Range 0.2 .. 2. Default 1. */
   corollaTubeWidth: number;
   /** Fruit End Bluntness. Range 0 .. 1. null: derived (auto). Default null. */

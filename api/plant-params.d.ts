@@ -262,6 +262,10 @@ export interface VerdantRosette {
   outerLeafAngleDeg: number | null;
   /** Droop (degrees) of an apical rosette's outer leaves (20..170). null: derived (auto). NaN = auto. null: derived (auto; C: VERDANT_AUTO). Default null. (Prototype: crownDroopDeg.) */
   crownDroopDeg: number | null;
+  /** Furled leaves: an apical rosette's youngest simple leaves still rolled up into a spike (convolute vernation: a banana's cigar leaf). Range 0 .. 3. Default 0. (Prototype: furledLeaves.) */
+  furledLeaves: number;
+  /** Dead leaf collapse: an apical rosette's dead leaves (deadLeaves01) folded shut along the midrib, shrunk across and hanging straight down the stem. Range 0 .. 1. Default 0. (Prototype: deadLeafCollapse.) */
+  deadLeafCollapse01: number;
   /** Share (0..1) of leaves that float on the water surface. Default 0. (Prototype: floatingLeafFraction.) */
   floatingLeaves01: number;
   /** Head Leaves (Fraction Closing into a Head). Range 0 .. 0.9. Leaves closing into a head. Default 0. (Prototype: headLeaves.) */
@@ -650,6 +654,8 @@ export interface VerdantLeaf {
   tearDroop01: number;
   /** Tear Gap. Range 0 .. 0.9. Default 0. (Prototype: laminaTearGap.) */
   tearGap01: number;
+  /** Midrib (costa) radius as a ridge along the blade, petiole to tip, tapering (x leaf length; 0: none). Range 0 .. 0.03. Default 0. (Prototype: midribRadius.) */
+  midribRadiusRatio: number;
   /** Leaf Droop at 1 g. Range 0 .. 120. At 1 g. Default 0. (Prototype: leafDroopDeg.) */
   droopDeg: number;
   /** Leaf Angle Jitter. Range 0 .. 45. Default 0. (Prototype: leafAngleJitterDeg.) */
@@ -716,6 +722,8 @@ export interface VerdantLeaf {
   sheathColor: VerdantRgb;
   /** Colour: stipe. Default [0.147, 0.1022, 0.04231]. (Prototype: stipeColor.) */
   stipeColor: VerdantRgb;
+  /** Colour: midrib; null = the leaf's, paler. null: derived (auto). Default null. (Prototype: midribColor.) */
+  midribColor: VerdantRgb | null;
 }
 
 /** Needles (leaf.complexity Needle). */

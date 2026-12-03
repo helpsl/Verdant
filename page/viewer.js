@@ -1496,6 +1496,8 @@ const SECTIONS = [
       { type: 'range', k: 'nodeSheathLength', lbl: 'Node Sheath (x Internode)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'nodeSheathExtent', lbl: 'Node Sheaths up to (Fraction of Axis)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'leafSheathLength', lbl: 'Leaf Sheath (Pseudostem, x Leaf Size)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'furledLeaves', lbl: 'Furled Leaves (Crown)', min: 0, max: 3, step: 1, fmt: v => v.toFixed(0) },
+      { type: 'range', k: 'deadLeafCollapse', lbl: 'Dead Leaf Collapse', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'pitcherHood', lbl: 'Pitcher Hood (x Mouth Width)', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'pitcherWing', lbl: 'Pitcher Wing (x Tube Radius)', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'pitcherLip', lbl: 'Pitcher Lip Roll (x Mouth Radius)', min: 0, max: 0.4, step: 0.01, fmt: v => v.toFixed(2) },
@@ -1534,6 +1536,7 @@ const SECTIONS = [
       { type: 'range', k: 'laminaTearDepth', lbl: 'Tear Depth (Fraction to Midrib)', min: 0.05, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'laminaTearDroop', lbl: 'Torn Strip Droop', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'laminaTearGap', lbl: 'Tear Gap', min: 0, max: 0.9, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'midribRadius', lbl: 'Midrib Radius (x Leaf Length)', min: 0, max: 0.03, step: 0.001, fmt: v => v.toFixed(3) },
       { type: 'range', k: 'laminaBendDeg', lbl: 'Blade Bend at Petiole', min: 0, max: 120, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'rosetteHeading', lbl: 'Rosette Heading (Bulb)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'headLeaves', lbl: 'Head Leaves (Fraction Closing into a Head)', min: 0, max: 0.9, step: 0.02, fmt: v => v.toFixed(2) },
@@ -1713,6 +1716,8 @@ rule('marginLobeDepth', both(blades, pos('marginLobes')), 'No margin lobes');
 rule('marginRuffleCycles', both(blades, pos('marginRuffle')), 'No margin ruffle');
 rule('marginTeeth', both(blades, pos('marginSerration', 0.01)), 'No serration');
 rule('laminaTearDepth laminaTearDroop laminaTearGap', both(blades, pos('laminaTears')), 'No leaf tears');
+rule('midribRadius', blades, 'No leaf blades (needles or spines)');
+rule('furledLeaves deadLeafCollapse', (s) => s.meristemLayout === 'apical_rosette', 'Only for an apical rosette (a crown on a trunk)');
 rule('tendrilLength tendrilCoils', pos('tendrilProb'), 'No tendrils');
 rule('pitcherHood pitcherWing pitcherLip pitcherMouthSlope', both(blades, pos('laminaClosure', 0.12)), 'Only for closed (pitcher) leaves');
 rule('headElongation headWrapDeg headPeel headBlanch', pos('headLeaves'), 'No head (Head Leaves is 0)');

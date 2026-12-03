@@ -408,7 +408,7 @@ const DEFAULTS = {
   pinnaLengthFrac: null, pinnaTerminal: false, pinnaAngleDeg: 59.8, pinnaApexSweepDeg: 0, pinnaDroopDeg: 0, circinateCoil: 0, rachisRadiusFrac: 0.008,
   rosetteYoungFraction: 0, rosetteDeadFraction: 0, crownDroopDeg: null, senescentColor: '#8a6b3d', stipeColor: '#6b5a3a',
   branchComplement: 1, complementSpreadDeg: 60, distichousPlane: 'random', lateralLengthTaper: 0.6,
-  marginRuffleCycles: null, marginTeeth: null, laminaApexShape: 0, laminaBaseShape: 0, laminaTears: 0, cladodeWidth: 1.45, cladodeThickness: 0.42, cladodeProfile: 0, laminaHoles: 0, laminaHoleSize: 0.5, laminaHolePosition: 0.5, laminaTearDepth: 0.85, laminaTearDroop: 0.3, laminaTearGap: 0, laminaBendDeg: 0, inflHeightBias: null, skyLightFraction: 0, marginLobes: 0, marginLobeDepth: 0.5, padSinusDeg: null, corollaCup: 0, petalApexShape: 0, floatingLeafFraction: 0, rosetteInnerDeg: null, rosetteOuterDeg: null, unitArcDeg: 360, unitSplay: 0.86, unitAlong: 0.48, tendrilProb: 0, tendrilLength: 0.6, tendrilCoils: 4, nodeSheathLength: 0, nodeSheathExtent: 1, leafSheathLength: 0, sheathColor: '#b8a46a', pitcherHood: 0, pitcherWing: 0, pitcherLip: 0, aerialRootSpread: null, labellumScale: null, labellumColor: null, corollaTubeWidth: 1, fruitBluntness: null, petalCurl: 0, pitcherMouthSlope: 0, leafSizeApical: 1, inflHeightMin: 0,
+  marginRuffleCycles: null, marginTeeth: null, laminaApexShape: 0, laminaBaseShape: 0, laminaTears: 0, cladodeWidth: 1.45, cladodeThickness: 0.42, cladodeProfile: 0, laminaHoles: 0, laminaHoleSize: 0.5, laminaHolePosition: 0.5, laminaTearDepth: 0.85, laminaTearDroop: 0.3, laminaTearGap: 0, laminaBendDeg: 0, inflHeightBias: null, skyLightFraction: 0, marginLobes: 0, marginLobeDepth: 0.5, padSinusDeg: null, corollaCup: 0, petalApexShape: 0, floatingLeafFraction: 0, rosetteInnerDeg: null, rosetteOuterDeg: null, unitArcDeg: 360, unitSplay: 0.86, unitAlong: 0.48, tendrilProb: 0, tendrilLength: 0.6, tendrilCoils: 4, nodeSheathLength: 0, nodeSheathExtent: 1, leafSheathLength: 0, sheathColor: '#b8a46a', midribRadius: 0, midribColor: null, furledLeaves: 0, deadLeafCollapse: 0, pitcherHood: 0, pitcherWing: 0, pitcherLip: 0, aerialRootSpread: null, labellumScale: null, labellumColor: null, corollaTubeWidth: 1, fruitBluntness: null, petalCurl: 0, pitcherMouthSlope: 0, leafSizeApical: 1, inflHeightMin: 0,
   lightExtinction: 0.5, headLeaves: 0, headElongation: 1, headWrapDeg: 160, headPeel: 0.3, headBlanch: 0.6, pipeModel: 'leaf_area', woodAreaPerLeafArea: 0.0002, disusedPipesPerYear: 0.13,
   needlesPerM: 600, needleAngleDeg: 55, fascicleSize: 1, needleSegmentLength: 0.05,
   // Clumping index (Nilson's Omega, 0-1): how much of its foliage's area a shoot's shade
@@ -716,7 +716,13 @@ function bladeMesh(X, baseP, startDir, sideHint, len, maxHalfW, archAmt, camberA
     peltateMesh(X, baseP, startDir, len, maxHalfW * 0.58, windW, ord, colTint);
     return;
   }
-  const closure = clamp(L.laminaClosure || 0, 0, 1);
+  // X.furl (0..1): a leaf still rolled up (convolute vernation, rosette.furledLeaves),
+  // drawn as a tight tube tapering to a point; X.wilt (0..1): a dead leaf collapsing
+  // (rosette.deadLeafCollapse01), folded shut along its midrib and shrunk across
+  const furl = clamp(X.furl || 0, 0, 1), wilt = clamp(X.wilt || 0, 0, 1);
+  if (wilt > 0) { maxHalfW *= 1 - 0.55 * wilt; }
+  const vFoldUse = wilt > 0 ? mix(vFoldRad, 1.35, wilt) : vFoldRad;
+  const closure = furl > 0 ? Math.max(clamp(L.laminaClosure || 0, 0, 1), 0.97) : clamp(L.laminaClosure || 0, 0, 1);
   const thick = Math.max(0, L.laminaThickness || 0);
   const isTubular = closure > 0.12;
   const isVolumetric = thick > 0.002 && !isTubular;
@@ -766,6 +772,8 @@ function bladeMesh(X, baseP, startDir, sideHint, len, maxHalfW, archAmt, camberA
   // instead of a flat strip in the blade's plane (a thread seen edge-on)
   const petTube = !isTubular && !isVolumetric && petRatio > 0.01 && L.petioleThickness > 0, petC = [];
   const inPet = (s) => petTube && (s + 1) * du <= petRatio + 1e-9;
+  const midPts = [];   // the midline, row by row (the midrib runs along it)
+  const midR = !isTubular && L.midribRadius > 0 ? L.midribRadius * len : 0;
 
   for (let s = 0; s <= segs; s++) {
     const u = s * du;
@@ -774,7 +782,7 @@ function bladeMesh(X, baseP, startDir, sideHint, len, maxHalfW, archAmt, camberA
       hw = Math.max(0.0015, maxHalfW * 0.045);   // the petiole: ~1.5 cm across on a 45 cm leaf
     } else {
       lu = clamp((u - petRatio) / Math.max(0.05, 1 - petRatio), 0, 1);
-      let env = isTubular && closure > 0.72
+      let env = isTubular && closure > 0.72 && !furl
         ? mix(0.24, 1.0, Math.sin(Math.pow(lu, peakPow) * Math.PI * 0.78))
         : Math.sin(Math.pow(lu, peakPow) * Math.PI);
       // Outline: laminaApexShape / laminaBaseShape 0 taper to a point (acute), 1 round
@@ -800,25 +808,28 @@ function bladeMesh(X, baseP, startDir, sideHint, len, maxHalfW, archAmt, camberA
     const cRow = V3.lerp(col0, col1, u);
     if (petTube && u <= petRatio + du) petC.push({ p: [...p], side: [...side], up: [...up], u });
     const rowPts = [];
-    if (isTubular) tubeRows.push({ p: [...p], d: [...d], side: [...side], up: [...up], r: Math.max(0.003, hw / phiMax), u });
+    if (midR > 0) midPts.push(V3.addS(p, up, -0.35 * midR));
+    // (a furled leaf is rolled several turns: its tube is narrower than one turn's)
+    const furlR = 1 / (1 + 2.2 * furl);
+    if (isTubular) tubeRows.push({ p: [...p], d: [...d], side: [...side], up: [...up], r: Math.max(0.003, hw / phiMax * furlR), u });
     for (let ci = 0; ci < cols; ci++) {
       const x = (ci - halfC) / halfC;
       const ax = Math.abs(x);
       let pt, rawN;
       if (isTubular) {
-        const arcR = Math.max(0.003, hw / phiMax);
+        const arcR = Math.max(0.003, hw / phiMax * furlR);
         const phi = x * phiMax;
-        const lipFlare = (closure > 0.7 && s === segs) ? 1.14 : 1.0;
+        const lipFlare = (closure > 0.7 && s === segs && !furl) ? 1.14 : 1.0;
         const dx = Math.sin(phi) * arcR * lipFlare;
         const dy = (1 - Math.cos(phi)) * arcR * lipFlare;
         pt = V3.add(V3.addS(p, side, dx), V3.scale(up, dy));
         rawN = V3.norm(V3.add(V3.scale(side, Math.sin(phi)), V3.scale(up, -Math.cos(phi))));
       } else {
-        const vLift = Math.sin(vFoldRad) * hw * ax;
+        const vLift = Math.sin(vFoldUse) * hw * ax;
         const cupLift = camberAmt * hw * 0.55 * (x * x);
         const ruf = ruffleAmt * hw * 0.34 * (x * x) * Math.pow(u, 0.7) * Math.sin(u * 22 + rufflePhase + x * 1.6);
-        pt = V3.add(V3.addS(p, side, x * hw * Math.cos(vFoldRad)), V3.scale(up, vLift + cupLift + ruf));
-        rawN = V3.norm(V3.add(up, V3.scale(side, -x * (Math.sin(vFoldRad) + camberAmt * 0.5))));
+        pt = V3.add(V3.addS(p, side, x * hw * Math.cos(vFoldUse)), V3.scale(up, vLift + cupLift + ruf));
+        rawN = V3.norm(V3.add(up, V3.scale(side, -x * (Math.sin(vFoldUse) + camberAmt * 0.5))));
       }
       if (heightOf(pt) < LEAF_FLOOR) pt = liftTo(pt, LEAF_FLOOR);
       const vn = V3.norm(V3.lerp(rawN, [0, 1, 0], isTubular ? L.normalBias * 0.25 : L.normalBias));
@@ -998,6 +1009,14 @@ function bladeMesh(X, baseP, startDir, sideHint, len, maxHalfW, archAmt, camberA
       leaves.quad(a, a + 1, b, b + 1);
     }
   }
+  // midribRadius (x leaf length): the midrib (costa) as a raised ridge along the
+  // midline, petiole to tip, tapering, in midribColor (unset: the leaf's, paler); it
+  // sits a little under the blade, so it stands out most on the lower face
+  if (midR > 0 && midPts.length > 2) {
+    const pts = midPts.slice(petTube ? Math.max(0, petC.length - 1) : 0), rM = midR;
+    const mc = L.midribColor ? V3.scale(hexRgb(L.midribColor), colTint) : V3.lerp(V3.scale(baseLeafCol, colTint), [0.9, 0.92, 0.62], 0.45);
+    polyTube(leaves, pts, rM, rM * 0.12, mc, [windW[0], clamp(windW[1] + 0.25, 0, 1), windW[2]], ord, ao);
+  }
 
   // Pitcher parts on a closed tube (laminaClosure > 0.7). The tube is the blade rolled
   // round its midrib (the abaxial line at phi 0); the margins fuse along the adaxial
@@ -1088,10 +1107,10 @@ function bladeMesh(X, baseP, startDir, sideHint, len, maxHalfW, archAmt, camberA
 // An organ: base [a3, b3], dir, side, len [a, b], aspect (width / len), arch,
 // camber, ruffle, pet, wind, ord, tint, col (keyed colour), light, phase (the ruffle
 // draw), tl (its timeline in the year, or null).
-const BLADE_KEYS = ['buoyancy', 'floatingLeafFraction', 'laminaCamber', 'marginRuffle', 'padSinusDeg', 'petioleRatio', 'laminaApexShape', 'laminaBaseShape', 'laminaBendDeg', 'laminaClosure', 'laminaHolePosition', 'laminaHoleSize', 'laminaHoles', 'laminaTearDepth', 'laminaTearDroop', 'laminaTearGap', 'laminaTears', 'laminaThickness', 'leafComplexity', 'marginLobeDepth', 'marginLobes', 'marginRuffleCycles', 'marginSerration', 'marginTeeth', 'normalBias', 'petioleInsertion', 'petioleThickness', 'pitcherHood', 'pitcherLip', 'pitcherMouthSlope', 'pitcherWing', 'sag', 'variegation'];
+const BLADE_KEYS = ['buoyancy', 'midribColor', 'midribRadius', 'floatingLeafFraction', 'laminaCamber', 'marginRuffle', 'padSinusDeg', 'petioleRatio', 'laminaApexShape', 'laminaBaseShape', 'laminaBendDeg', 'laminaClosure', 'laminaHolePosition', 'laminaHoleSize', 'laminaHoles', 'laminaTearDepth', 'laminaTearDroop', 'laminaTearGap', 'laminaTears', 'laminaThickness', 'leafComplexity', 'marginLobeDepth', 'marginLobes', 'marginRuffleCycles', 'marginSerration', 'marginTeeth', 'normalBias', 'petioleInsertion', 'petioleThickness', 'pitcherHood', 'pitcherLip', 'pitcherMouthSlope', 'pitcherWing', 'sag', 'variegation'];
 // a leaf setting whose blades are open (bladeMesh's plain path, thick ones with their
 // underside shell): the organs cover these
-const bladeIsFlat = (L) => L.leafComplexity === 'simple' && !(L.petioleInsertion > 0.32) && bladeIsOpen(L) && !(L.petioleThickness > 0 && L.petioleRatio > 0.01);
+const bladeIsFlat = (L) => L.leafComplexity === 'simple' && !(L.petioleInsertion > 0.32) && bladeIsOpen(L) && !(L.petioleThickness > 0 && L.petioleRatio > 0.01) && !(L.midribRadius > 0);
 // a lamina bladeMesh draws on its plain path (open, thick or not): no tube, tears, holes
 const bladeIsOpen = (L) => !((L.laminaClosure || 0) > 0.12) && !(Math.round(L.laminaTears || 0) > 0) && !(Math.round(L.laminaHoles || 0) > 0);
 // the frond settings frondMesh reads (with BLADE_KEYS: a frond organ set's)
@@ -1171,6 +1190,8 @@ function evalOrgan(os, o, x, buf, hooks = null) {
     peakPow: os.derived.peakPow, s_g: sc.s_g, upAxis: up, vFoldRad: os.derived.vFoldRad, varCol: os.derived.varCol,
     vernCoil: (1 - x) * os.coilK, waterY: sc.waterY, coilRows: os.coilRows, counted: () => {}
   };
+  if (o.furl) X.furl = o.furl;
+  if (o.wilt) X.wilt = o.wilt;
   // (a crown's leaves: lit by its light field at x)
   if (os.light) { const fl = crownField(os, x), lf = os.light; X.lightAt = (p) => lightThrough(lf, fl, p); }
   const len = lin(o.len);
@@ -2928,6 +2949,7 @@ function growPlant(cfg, hooks, clusterCtx) {
   // resolved config, set by useLeafCfg before each axis's leaves are emitted.
   let L, springCol, summerCol, autumnCol, varCol, baseLeafCol, abaxCol, peakPow, vFoldRad, vernCoil;
   let leafAgeNow = 1;   // the leaf being built: 0 = just emerging, 1 = mature
+  let leafFurl = 0, leafWilt = 0;   // the leaf being built: still rolled up; dead and collapsing (bladeMesh)
   // a leaf's year from its draw: one that falls (the share abscission says) comes out
   // in spring and falls in autumn, null: it stays all year; instLife, the next instanced
   // leaf's or needle shoot's
@@ -3110,7 +3132,7 @@ function growPlant(cfg, hooks, clusterCtx) {
   const bladeX = {
     get L() { return L; }, LEAF_FLOOR, get abaxCol() { return abaxCol; }, alongSubstrate, get baseLeafCol() { return baseLeafCol; },
     get bladeLod() { return bladeLod; }, gravDir, heightOf, get leafRNG() { return leafRNG; }, get leaves() { return leaves; }, liftTo, lightAt,
-    get leafAgeNow() { return leafAgeNow; }, get peakPow() { return peakPow; }, s_g, upAxis, get vFoldRad() { return vFoldRad; }, get varCol() { return varCol; }, get vernCoil() { return vernCoil; }, waterY,
+    get leafAgeNow() { return leafAgeNow; }, get furl() { return leafFurl; }, get wilt() { return leafWilt; }, get peakPow() { return peakPow; }, s_g, upAxis, get vFoldRad() { return vFoldRad; }, get varCol() { return varCol; }, get vernCoil() { return vernCoil; }, waterY,
     counted: () => { leafCount++; }
   };
   function emitBlade(...a) { bladeMesh(bladeX, ...a); }
@@ -3328,7 +3350,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     const organMode = organsOn && L.leafComplexity === 'simple' ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
     const organGpu = bladeIsFlat(L) && !(waterY > 0.02);
     // fronds (pinnate) whose pinnae are open blades: organ kind 'frond', draws recorded
-    const frondMode = organsOn && L.leafComplexity === 'pinnate' && bladeIsOpen(L) ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
+    const frondMode = organsOn && L.leafComplexity === 'pinnate' && bladeIsOpen(L) && !(L.midribRadius > 0) ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
     // head leaves: each vertex the leaf's base plus its size times a fixed offset, the
     // size linear in x: a mesh at x = 1 and each vertex's rate (an organ set 'linear')
     const headMode = organsOn ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
@@ -3517,7 +3539,14 @@ function growPlant(cfg, hooks, clusterCtx) {
       const a = k * divR;
       const rad = V3.rotAxis(tip.normal, tip.dir, a);
       const side = V3.norm(V3.cross(tip.dir, rad));
-      const pitch = isDead ? mix(droopMax, Math.max(droopMax, 2.75), (frac - (1 - dF)) / dF) : mix(0.28, droopMax, dF > 0 ? frac / (1 - dF) : frac);
+      // rosette.furledLeaves: the youngest leaves still rolled, standing up from the crown
+      // (a banana's cigar leaf, a palm's spear); rosette.deadLeafCollapse01: dead leaves
+      // folded shut and hanging straight down the stem
+      const furled = k < Math.round(cfg.furledLeaves || 0) && L.leafComplexity === 'simple';
+      const collapse = isDead ? clamp(cfg.deadLeafCollapse || 0, 0, 1) : 0;
+      let pitch = isDead ? mix(droopMax, Math.max(droopMax, 2.75), (frac - (1 - dF)) / dF) : mix(0.28, droopMax, dF > 0 ? frac / (1 - dF) : frac);
+      if (furled) pitch = 0.05 + 0.03 * k;
+      if (collapse > 0) pitch = mix(pitch, 2.85, collapse);
       const dir = V3.norm(V3.add(V3.scale(tip.dir, Math.cos(pitch)), V3.scale(rad, Math.sin(pitch))));
       // leafSheathLength (x leaf size): the leaf's base wraps the stem as an open sleeve
       // running down from it, the outer (older) leaves' sleeves outermost: together a
@@ -3533,7 +3562,8 @@ function growPlant(cfg, hooks, clusterCtx) {
       }
       const keepCol = baseLeafCol;
       if (isDead) baseLeafCol = V3.lerp(baseLeafCol, hexRgb(cfg.senescentColor), 0.85);
-      const cBase = V3.addS(tip.pos, rad, tip.radius * 0.5), cSz = effLeafSz * mix(0.72, 1.05, frac), cArch = cfg.bladeArch * mix(0.65, 1.2, frac) * (isDead ? 0.3 : 1);
+      const cBase = V3.addS(tip.pos, rad, tip.radius * 0.5), cSz = effLeafSz * mix(0.72, 1.05, frac), cArch = furled ? 0 : cfg.bladeArch * mix(0.65, 1.2, frac) * (isDead ? 0.3 * (1 - collapse) : 1);
+      leafFurl = furled ? 1 : 0; leafWilt = collapse;
       if (crownMode) {
         const log = [], real = leafRNG, keepBuf = leaves;
         let cap = null;
@@ -3549,6 +3579,8 @@ function growPlant(cfg, hooks, clusterCtx) {
         const sc0 = cSz / mix(0.38, 1.0, age);
         const o = { crown: { az: a, pitch }, len: [sc0 * 0.38, sc0 * 0.62], arch: cArch, tint: 1, ord: 1, ageF: 1, col: [...baseLeafCol], light: lightAt(cBase),
           draws: log.slice(1), tl: leafLife(log[0]) };
+        if (leafFurl) o.furl = leafFurl;
+        if (leafWilt) o.wilt = leafWilt;
         if (sheath) o.sheath = { sl: [sheath.sl / mix(0.38, 1.0, age) * 0.38, sheath.sl / mix(0.38, 1.0, age) * 0.62], f: sheath.f, col: sheath.col };
         const fr = L.leafComplexity === 'pinnate';
         if (!fr) Object.assign(o, { aspect: L.laminaAspect, camber: L.laminaCamber, ruffle: L.marginRuffle, pet: L.petioleRatio, phase: cap ? cap.phase : 0 });
@@ -3563,6 +3595,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         }
         os.organs.push(o);
       } else emitFoliarOrgan(cBase, dir, side, cSz, tip.wind, 1, cArch);   // dead: hanging limp, near straight
+      leafFurl = 0; leafWilt = 0;
       baseLeafCol = keepCol;
     }
   } else {
