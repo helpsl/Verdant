@@ -77,6 +77,16 @@ export interface VerdantMaterial {
   reproductiveTranslucency01: number;
   /** Flower & Fruit Subsurface Tint. The colour of light through petals and fruit skin (diffuseTransmissionColorFactor). Default pale warm. (Prototype: reproSubsurfaceColor.) */
   reproductiveSubsurfaceColor: VerdantRgb;
+  /** Leaf Pubescence. Range 0 .. 1. How densely hairs (trichomes) cover the leaf: a soft silvery sheen at grazing angles (KHR_materials_sheen). Glabrous 0; tomato about 0.45, sunflower (hispid) 0.6, lamb's ear 0.9. Default 0. (Prototype: leafPubescence.) */
+  leafPubescence01: number;
+  /** Leaf Glaucousness. Range 0 .. 1. A bloom of epicuticular wax crystals: a fine bluish-white sheen (KHR_materials_sheen). Cabbage about 0.75, echeveria 0.6, tulip 0.45. Default 0. (Prototype: leafGlaucousness.) */
+  leafGlaucousness01: number;
+  /** Leaf Cuticle Gloss. Range 0 .. 1. A smooth, thick cuticle: a clear glossy coat over the leaf's colour (KHR_materials_clearcoat). Ivy, holly about 0.5; matte leaves 0. Default 0. (Prototype: leafCuticleGloss.) */
+  leafCuticleGloss01: number;
+  /** Fruit Bloom. Range 0 .. 1. The waxy bloom on fruit (grapes, plums, blueberries): a bluish-white sheen (KHR_materials_sheen). Default 0. (Prototype: reproBloom.) */
+  reproductiveBloom01: number;
+  /** Fruit & Petal Cuticle Gloss. Range 0 .. 1. A glossy skin (apples, peppers, tomatoes): a clear coat (KHR_materials_clearcoat). Default 0. (Prototype: reproCuticleGloss.) */
+  reproductiveCuticleGloss01: number;
 }
 
 /** Where the plant grows: gravity, light, wind, water. */

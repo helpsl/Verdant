@@ -365,6 +365,7 @@ const DEFAULTS = {
   // seen from both sides, and the tint of light through a leaf
   woodRoughness: 0.85, leafRoughness: 0.55, leafTranslucency: 0.4, leafTwoSided: true, leafSubsurfaceColor: '#a8c83c',
   reproRoughness: 0.5, reproTranslucency: 0.3, reproSubsurfaceColor: '#f0d8b8',
+  leafPubescence: 0, leafGlaucousness: 0, leafCuticleGloss: 0, reproBloom: 0, reproCuticleGloss: 0,
   supportRadius: 0.025, supportColor: '#8a7356', ontogenyAge: 1.0, yearsToMaturity: 1, foliageSeasons: 3,
   waterLevel: 0.0, buoyancy: 0.0, fluidCurrent: 0.0, substrateTilt: 0,
   meristemLayout: 'branching_axes', habit: 'sympodial', phyllo: 'spiral',
@@ -5762,16 +5763,30 @@ function growPlant(cfg, hooks, clusterCtx) {
 // closed solids; flowers and fruit are seen from both sides (petals are sheets). The
 // lighting is the renderer's: these are only the surface's properties.
 function plantMaterials(cfg) {
-  const m = (name, roughness, doubleSided, transmission, transColor) => {
+  // The surface's coverings, botanical, as glTF's layers: hairs (pubescence: trichomes)
+  // and a waxy bloom (glaucousness: epicuticular wax crystals) scatter light back at
+  // grazing angles, KHR_materials_sheen (hairs silvery and soft, the bloom bluish-white
+  // and finer); a smooth cuticle is a clear glossy coat over the colour,
+  // KHR_materials_clearcoat. 0 leaves the extension out.
+  const m = (name, roughness, doubleSided, transmission, transColor, hairs = 0, bloom = 0, gloss = 0) => {
     const o = { name, pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: clamp(roughness, 0, 1) }, doubleSided, alphaMode: 'OPAQUE' };
-    const t = clamp(transmission || 0, 0, 1);
-    if (t > 0) o.extensions = { KHR_materials_diffuse_transmission: { diffuseTransmissionFactor: t, diffuseTransmissionColorFactor: transColor } };
+    const ext = {}, t = clamp(transmission || 0, 0, 1), h = clamp(hairs || 0, 0, 1), b = clamp(bloom || 0, 0, 1), g = clamp(gloss || 0, 0, 1);
+    if (t > 0) ext.KHR_materials_diffuse_transmission = { diffuseTransmissionFactor: t, diffuseTransmissionColorFactor: transColor };
+    if (h > 0 || b > 0) {
+      const hairC = linRgb(0.86, 0.88, 0.82), bloomC = linRgb(0.72, 0.80, 0.88);
+      ext.KHR_materials_sheen = {
+        sheenColorFactor: [0, 1, 2].map(k => clamp(hairC[k] * h + bloomC[k] * b * (1 - 0.5 * h), 0, 1)),
+        sheenRoughnessFactor: (h * 0.55 + b * 0.35) / (h + b)
+      };
+    }
+    if (g > 0) ext.KHR_materials_clearcoat = { clearcoatFactor: g, clearcoatRoughnessFactor: mix(0.3, 0.06, g) };
+    if (Object.keys(ext).length) o.extensions = ext;
     return o;
   };
   return {
     wood: m('wood', cfg.woodRoughness, false, 0),
-    leaves: m('leaves', cfg.leafRoughness, !!cfg.leafTwoSided, cfg.leafTranslucency, hexRgb(cfg.leafSubsurfaceColor)),
-    reproductive: m('reproductive', cfg.reproRoughness, true, cfg.reproTranslucency, hexRgb(cfg.reproSubsurfaceColor)),
+    leaves: m('leaves', cfg.leafRoughness, !!cfg.leafTwoSided, cfg.leafTranslucency, hexRgb(cfg.leafSubsurfaceColor), cfg.leafPubescence, cfg.leafGlaucousness, cfg.leafCuticleGloss),
+    reproductive: m('reproductive', cfg.reproRoughness, true, cfg.reproTranslucency, hexRgb(cfg.reproSubsurfaceColor), 0, cfg.reproBloom, cfg.reproCuticleGloss),
     support: m('support', 0.7, false, 0)
   };
 }

@@ -477,6 +477,8 @@ const FS_MAIN = `#version 300 es
   uniform int uDebug;
   uniform vec4 uMat;                   // the part's glTF material (PlantOutput.materials): roughness, diffuse transmission, double-sided
   uniform vec3 uSSS;                   // diffuseTransmissionColorFactor (linear)
+  uniform vec4 uSheen;                 // KHR_materials_sheen: colour (linear), roughness
+  uniform vec2 uCoat;                  // KHR_materials_clearcoat: factor, roughness
   out vec4 oCol;
   vec3 V0() { return normalize(uEye - vP); }
   void main() {
@@ -510,6 +512,25 @@ const FS_MAIN = `#version 300 es
     float r2 = max(uMat.x * uMat.x, 0.03), shin = clamp(2.0 / (r2 * r2) - 2.0, 1.0, 2048.0);
     float F = 0.04 + 0.96 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
     lit += sun * F * (shin + 8.0) / 8.0 * pow(max(dot(n, H), 0.0), shin) * ndl * 0.6;
+    float NoV = max(dot(n, V), 1e-3), NoH = max(dot(n, H), 0.0);
+    // sheen (hairs, a wax bloom): the Charlie lobe and Neubelt's visibility, as glTF's
+    // sheen; the layer under it loses what the sheen takes
+    float sMax = max(uSheen.r, max(uSheen.g, uSheen.b));
+    if (sMax > 0.0) {
+      float a = max(uSheen.a * uSheen.a, 0.07), sinH = sqrt(max(1.0 - NoH * NoH, 0.0));
+      float D = (2.0 + 1.0 / a) * pow(sinH, 1.0 / a) / 6.2832;
+      float Vis = 1.0 / (4.0 * (ndl + NoV - ndl * NoV) + 1e-3);
+      float rim = pow(1.0 - NoV, 3.0);
+      lit = lit * (1.0 - 0.25 * sMax) + uSheen.rgb * (sun * D * Vis * ndl * 3.1416 + hemi * (0.45 + 0.55 * vAO) * rim * 0.6);
+    }
+    // clear coat (a smooth cuticle): a second, glossier specular lobe on top; the colour
+    // under it dims by the coat's Fresnel
+    if (uCoat.x > 0.0) {
+      float Fv = 0.04 + 0.96 * pow(1.0 - NoV, 5.0);
+      float c2 = max(uCoat.y * uCoat.y, 0.003), cs = clamp(2.0 / (c2 * c2) - 2.0, 1.0, 4096.0);
+      float Fc = 0.04 + 0.96 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+      lit = lit * (1.0 - uCoat.x * Fv) + uCoat.x * (sun * Fc * (cs + 8.0) / 8.0 * pow(NoH, cs) * ndl * 0.6 + hemi * Fv * 0.5);
+    }
     oCol = vec4(pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
   }`;
 
@@ -1736,6 +1757,11 @@ const SECTIONS = [
       { type: 'check', k: 'leafTwoSided', lbl: 'Leaves Two-Sided (Sheets)' },
       { type: 'range', k: 'reproRoughness', lbl: 'Flower & Fruit Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'reproTranslucency', lbl: 'Flower & Fruit Translucency', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafPubescence', lbl: 'Leaf Pubescence (Hairs)', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafGlaucousness', lbl: 'Leaf Glaucousness (Wax Bloom)', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafCuticleGloss', lbl: 'Leaf Cuticle Gloss', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'reproBloom', lbl: 'Fruit Bloom (Wax)', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'reproCuticleGloss', lbl: 'Fruit & Petal Cuticle Gloss', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
       { type: 'colors', lbl: 'Subsurface Tints: Leaf & Flower/Fruit', k0: 'leafSubsurfaceColor', k1: 'reproSubsurfaceColor' },
       { type: 'colors', lbl: 'Support Color', k0: 'supportColor' }
     ]
@@ -2159,11 +2185,15 @@ function initApp() {
         const uKeysLoc = gl.getUniformLocation(prog, 'uKeys'), uVTimeLoc = gl.getUniformLocation(prog, 'uVTime');
         gl.uniform3fv(gl.getUniformLocation(prog, 'uEye'), eye);
         const uMatLoc = gl.getUniformLocation(prog, 'uMat'), uSSSLoc = gl.getUniformLocation(prog, 'uSSS');
+        const uSheenLoc = gl.getUniformLocation(prog, 'uSheen'), uCoatLoc = gl.getUniformLocation(prog, 'uCoat');
         const setMat = (name) => {
           const q = curMaterials && curMaterials[name];
           const dt = q && q.extensions && q.extensions.KHR_materials_diffuse_transmission;
           gl.uniform4f(uMatLoc, q ? q.pbrMetallicRoughness.roughnessFactor : 0.7, dt ? dt.diffuseTransmissionFactor || 0 : 0, !q || q.doubleSided ? 1 : 0, 0);
           gl.uniform3fv(uSSSLoc, dt && dt.diffuseTransmissionColorFactor ? dt.diffuseTransmissionColorFactor : [1, 1, 1]);
+          const sh = q && q.extensions && q.extensions.KHR_materials_sheen, cc = q && q.extensions && q.extensions.KHR_materials_clearcoat;
+          gl.uniform4f(uSheenLoc, ...(sh ? sh.sheenColorFactor : [0, 0, 0]), sh ? sh.sheenRoughnessFactor : 0);
+          gl.uniform2f(uCoatLoc, cc ? cc.clearcoatFactor : 0, cc ? cc.clearcoatRoughnessFactor : 0);
         };
         if (prog === progTube) {
           const ts = tubeGL.set, u = (k) => gl.getUniformLocation(prog, k);

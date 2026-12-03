@@ -43,7 +43,10 @@
  * 15: materials as glTF 2.0 material objects (Material: pbrMetallicRoughness,
  * doubleSided, KHR_materials_diffuse_transmission); every colour linear RGB, as glTF's
  * (vertex colours, instance and organ colours, tube tints: they were the parameters' sRGB
- * values / 255); material.reproductiveSubsurfaceColor. */
+ * values / 255); material.reproductiveSubsurfaceColor; the surface's coverings
+ * (material.leafPubescence01, leafGlaucousness01, leafCuticleGloss01,
+ * reproductiveBloom01, reproductiveCuticleGloss01) as KHR_materials_sheen and
+ * KHR_materials_clearcoat. */
 export type ApiVersion = 15;
 
 // ---------------------------------------------------------------------------
@@ -372,6 +375,19 @@ export interface Material {
       diffuseTransmissionFactor: number;
       /** The colour of that light, linear RGB (not multiplied by the base colour). */
       diffuseTransmissionColorFactor: [number, number, number];
+    };
+    /** Hairs (material.leafPubescence01) and a waxy bloom (leafGlaucousness01,
+     * reproductiveBloom01): light scattered back at grazing angles (ratified). */
+    KHR_materials_sheen?: {
+      /** Linear RGB: silvery for hairs, bluish-white for a bloom, scaled by how much. */
+      sheenColorFactor: [number, number, number];
+      sheenRoughnessFactor: number;
+    };
+    /** A smooth cuticle (leafCuticleGloss01, reproductiveCuticleGloss01): a clear glossy
+     * coat over the colour (ratified). */
+    KHR_materials_clearcoat?: {
+      clearcoatFactor: number;
+      clearcoatRoughnessFactor: number;
     };
   };
 }
