@@ -1541,9 +1541,32 @@ function growPlant(cfg, hooks, clusterCtx) {
   // The foliage at an earlier time T, for what's output with the years it shows
   // (playback): set by PASS 1A (null: none, the age's own)
   let foliageAt = null;
-  // (its fields at A k / 8, k 1..7, made as needed: gone leaves' light, the bark's over time)
-  const pbFields = [];
-  const fieldAtK = (k) => (k >= 8 ? foliage : pbFields[k] || (pbFields[k] = foliageAt(A * k / 8)));
+  // The foliage a build at age x (< A) has: every axis then standing, shed ones too
+  // (tubeAxes, whole), its nodes on that age's dates (PASS 1A's blend). (foliageAt alone
+  // has the axes standing at A on their history dates: a young crown's limbs shed since
+  // left out, its twigs years late.) Its fields at A k / 8, k 1..7, made as needed: the
+  // bark's light over time (TubeSet.aoKeys). (Gone leaves keep foliageAt's, pbFields: one
+  // light a leaf for its life, they came out no nearer a young plant's leaves on these,
+  // bush 0.19 mean either way, tools/instplay.js)
+  const fieldShown = (x) => {
+    const live = branches.slice(), all = tubeAxes || live, keepN = all.map(br => [br.nodes, br.birth]), keepT = [];
+    const kb = 1 - x / Y, blend = (T, m) => isFinite(T) ? T - (T - m) * kb : T;
+    branches.length = 0;
+    for (const br of all) {
+      branches.push(br);
+      br.nodes = br.nodesAll || br.nodes;
+      for (const nd of br.nodes) { keepT.push(nd.t); if (nd.ts !== undefined) nd.t = blend(nd.t0 !== undefined ? nd.t0 : nd.t, nd.ts); }
+      br.birth = br.nodes[0].t;
+    }
+    try { return foliageAt(x); }
+    finally {
+      let q = 0;
+      all.forEach((br, k) => { for (const nd of br.nodes) nd.t = keepT[q++]; [br.nodes, br.birth] = keepN[k]; });
+      branches.length = 0; for (const br of live) branches.push(br);
+    }
+  };
+  const pbFields = [], shownFields = [];
+  const fieldAtK = (k) => (k >= 8 ? foliage : shownFields[k] || (shownFields[k] = fieldShown(A * k / 8)));
 
   const branches = [];
   const suckerOf = new Map();   // (an apical rosette's suckers, by their stems' seeds: { e, f })
@@ -2955,28 +2978,8 @@ function growPlant(cfg, hooks, clusterCtx) {
     if (foliageAt && A > 0) {
       const np = P.length / TUBE_POINT_STRIDE;
       aoK = new Float32Array(np * TUBE_AO_K.length);
-      // (the foliage as a build at age x has it: its nodes on that age's dates, PASS 1A's
-      // blend; the history dates put a young crown's twigs years later)
-      const fieldShown = (x) => {
-        // (every axis ever grown, whole: a young crown's limbs shed since shaded it too)
-        const live = branches.slice(), all = tubeAxes || live, keepN = all.map(br => [br.nodes, br.birth]), keepT = [];
-        const kb = 1 - x / Y, blend = (T, m) => isFinite(T) ? T - (T - m) * kb : T;
-        branches.length = 0;
-        for (const br of all) {
-          branches.push(br);
-          br.nodes = br.nodesAll || br.nodes;
-          for (const nd of br.nodes) { keepT.push(nd.t); if (nd.ts !== undefined) nd.t = blend(nd.t0 !== undefined ? nd.t0 : nd.t, nd.ts); }
-          br.birth = br.nodes[0].t;
-        }
-        try { return foliageAt(x); }
-        finally {
-          let q = 0;
-          all.forEach((br, k) => { for (const nd of br.nodes) nd.t = keepT[q++]; [br.nodes, br.birth] = keepN[k]; });
-          branches.length = 0; for (const br of live) branches.push(br);
-        }
-      };
       TUBE_AO_K.forEach((k, q) => {
-        const fl = fieldShown(A * k / 8);
+        const fl = fieldAtK(k);
         for (let j = 0; j < np; j++) {
           const o = j * TUBE_POINT_STRIDE;
           aoK[j * TUBE_AO_K.length + q] = clamp(lightIn(fl, [P[o], P[o + 1], P[o + 2]]), 0.15, 1.0);
@@ -3243,7 +3246,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     if (pbNow || !instSpan || !foliageAt || !(A > 0)) return lightAt(p);
     const k = clamp(Math.round((instSpan[0] + Math.min(instSpan[1], A)) / 2 / A * 8), 1, 8);
     if (k === 8) return lightAt(p);
-    return lightIn(fieldAtK(k), p);
+    return lightIn(pbFields[k] || (pbFields[k] = foliageAt(A * k / 8)), p);
   };
   function useLeafCfg(c) {
     if (L === c) return;

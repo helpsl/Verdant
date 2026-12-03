@@ -13,6 +13,7 @@
 //           uniform: mix(0.38, 1, age); leaves and juvenile leaves only) (more than 1 %; worst ratio)
 //   tmpl    paired, another template (shape baked into it)
 //   time    paired, another season timeline (more than a day)
+//   ao      paired, the mean AO difference (the light it is shaded by)
 // and the meshes beside the instances (leaves, reproductive: vertices), which playback
 // of fixed instances can't reach. TAG_OVER: flat parameters over every preset (default
 // {"clusterSizeRatio":0}: clusters are cut at the age).
@@ -38,7 +39,7 @@ function collect(res,withGone){
       if(!m.has(id))m.set(id,[]);
       // (one origin can be drawn in pieces over its years: a node's foliage before, while
       // and after its side shoots stand)
-      m.get(id).push({anchor:st.anchor&&st.anchor[j]>=0?st.anchor[j]:-1,kind:id[0],pos:[I[0],I[1],I[2]],len:Math.hypot(I[9],I[10],I[11]),sig:s,tl:st.timeline&&st.timeline.length?st.timeline.slice(j*4,j*4+4):null,
+      m.get(id).push({anchor:st.anchor&&st.anchor[j]>=0?st.anchor[j]:-1,kind:id[0],pos:[I[0],I[1],I[2]],len:Math.hypot(I[9],I[10],I[11]),ao:I[18],sig:s,tl:st.timeline&&st.timeline.length?st.timeline.slice(j*4,j*4+4):null,
         life:st.life?[st.life[2*j],st.life[2*j+1]]:[-Infinity,Infinity]});
     }
   }
@@ -59,7 +60,7 @@ for(const n of names){
     const G=C.generatePlant({...base,ontogenyAge:a},{instTags:true}),cG=collect(G),mvG=meshV(G);
     const x=ageOf(a)*Y,shows=(e)=>e.life[0]<=x&&x<e.life[1],k=mul(a)/mul(top);
     const by=new Map();
-    const row=(k)=>by.get(k)||by.set(k,{young:0,only:0,extra:0,moved:0,mm:0,size:0,ratio:1,tmpl:0,time:0}).get(k);
+    const row=(k)=>by.get(k)||by.set(k,{young:0,only:0,extra:0,moved:0,mm:0,size:0,ratio:1,tmpl:0,time:0,aoN:0,aoD:0}).get(k);
     for(const [id,es] of cE.m)for(const e of es)if(shows(e)&&!cG.m.has(id))row(e.kind).extra++;
     for(const [id,gs] of cG.m){
       const g=gs[0],r=row(g.kind);r.young++;
@@ -69,10 +70,11 @@ for(const n of names){
       const d=Math.hypot(ep[0]-g.pos[0],ep[1]-g.pos[1],ep[2]-g.pos[2])*1000;
       if(d>1){r.moved++;r.mm=Math.max(r.mm,d);}
       const q=g.len/Math.max(1e-9,e.len*(e.kind==='F'||e.kind==='N'?1:k));   // (a needle instance is its shoot's segment: never scaled; its needles' length is in the template)if(Math.abs(q-1)>0.01){r.size++;if(Math.abs(Math.log(q))>Math.abs(Math.log(r.ratio)))r.ratio=q;}
+      r.aoN++;r.aoD+=Math.abs(e.ao-g.ao);
       if(e.sig!==g.sig)r.tmpl++;
       if(e.tl&&g.tl&&e.tl.some((v,i)=>Math.abs(v-g.tl[i])*365>1))r.time++;
     }
-    const parts=[...by].sort().map(([k,r])=>`${k} ${r.young}: only ${r.only} extra ${r.extra} moved ${r.moved}${r.moved?` (${r.mm.toFixed(0)}mm)`:''} size ${r.size}${r.size?` (x${r.ratio.toFixed(2)})`:''} tmpl ${r.tmpl} time ${r.time}`);
+    const parts=[...by].sort().map(([k,r])=>`${k} ${r.young}: only ${r.only} extra ${r.extra} moved ${r.moved}${r.moved?` (${r.mm.toFixed(0)}mm)`:''} size ${r.size}${r.size?` (x${r.ratio.toFixed(2)})`:''} tmpl ${r.tmpl} time ${r.time} ao ${r.aoN?(r.aoD/r.aoN).toFixed(3):'-'}`);
     out.push(`  @${a}: ${parts.join(' | ')||'none'}${cG.untagged?` | untagged ${cG.untagged}`:''} | mesh verts leaves ${mvG.leaves} repro ${mvG.repro}`);
   }
   console.log(out.join('\n'));
