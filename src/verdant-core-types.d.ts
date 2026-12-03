@@ -157,6 +157,8 @@ export interface Core {
   expandLeafInstances(plant: CorePlant, season?: number | null): CoreMesh;
   /** Every organ (organSets) at growth time t (years) into a mesh: the mesh a build at that age makes. */
   expandOrgans(plant: CorePlant, t: number, buf?: CoreMesh): CoreMesh;
+  /** A box holding an organ set at age fraction x, grown into lo and hi (its organs made at a coarser level, the box padded). */
+  organSetBounds(set: CoreOrganSet | Record<string, any>, x: number, lo: number[], hi: number[]): void;
   /** One organ set at age fraction x (0.08..1) into buf (an OrganSet 'recorded' form too). */
   evalOrganSet(set: CoreOrganSet | Record<string, any>, x: number, buf: CoreMesh): void;
   /** An empty mesh buffer (for evalOrganSet). */

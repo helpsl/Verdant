@@ -1,0 +1,71 @@
+# Cards and impostors (API 16)
+
+Verdant doesn't make billboards, cards or impostors. Those belong to the engine: they
+depend on its renderer, its atlas budget and its view distances. The output gives the
+engine what it needs to build them and to cache them. The reference page draws every
+plant as geometry (levels of detail, culling) and makes none of them.
+
+## What the output gives
+
+| For | Field | Notes |
+|---|---|---|
+| Caching a bake | `PlantOutput.key` | The same key means the same plant. A bake also depends on what is drawn: key it by (key, season, growth time) when those vary |
+| Framing the plant | `PlantOutput.bounds` | Plant frame, metres, at its age. Covers the meshes, tubes, the instances there at the age and the organs, each with and without the full crop's bend. Wind is not included |
+| Framing a template | `Template.bounds` | Its finest level, in template units. An instance's box is this box turned and scaled (below) |
+| Placing it | `InstanceSet` | position + scale · rotate(q, p), as for drawing |
+| What to bake | `Template.parts`, `PlantOutput.meshes`, `tubes`, `organSets` | The same geometry the engine draws up close |
+| Its surface | `PlantOutput.materials` | glTF materials: base colour (white; colour is per vertex, `COLOR_0`), roughness, diffuse transmission, sheen, clearcoat. Bake them into the impostor's G-buffer like any other glTF material |
+| Its light | `MeshStream.ao`, the instance AO byte, `TubeSet` AO | Ambient occlusion: bake it into the albedo or keep it as its own channel |
+| Its sway | `swayMax`, the instance and point wind bytes | An impostor sways as a whole: use the plant's largest sway, or the wind weights at the crown's height |
+
+### An instance's box
+
+For an instance with position `p`, scale `s` and rotation matrix `R` (from the
+quaternion), and a template box with centre `c` and half extent `h`:
+
+```
+centre  = p + s · R c
+half[k] = s · (|R[k][0]| h[0] + |R[k][1]| h[1] + |R[k][2]| h[2])
+```
+
+This is the box the reference page culls by (as a sphere; page/viewer.js, `sortStep`).
+Add the set's `loadOffset` under the crop at the season.
+
+## A ladder an engine can build
+
+From near to far, each step built only from the output:
+
+1. **Geometry at its levels.** Tubes at fewer sides and longer spans (docs/tubes.md),
+   templates at their `lods` (`lodRows`, `needleWidth`, `lodSize`).
+2. **Template cards.** A twig cluster is the natural card: one template placed hundreds
+   of times. Render each cluster template (its wood and leaves parts) from a few views
+   into an atlas. Size the cards from `Template.bounds`. Draw them with the cluster's
+   instance transforms, which already sit along the branches. A single leaf or needle
+   shoot is better left as its coarsest level: its last level is two triangles.
+3. **A whole-plant impostor.** Render the plant from a hemisphere or octahedron of views,
+   framed by `PlantOutput.bounds` (its centre and half diagonal give the sphere, plus a
+   margin for the wind). Store albedo, normal, depth and a transmission mask per view,
+   and blend the nearest views at run time. Key the atlas by `key` (and the season and
+   growth time it shows).
+
+Switch between steps by size on screen, as the reference does for levels of detail: a
+step holds while its error stays under a pixel or so (docs/tubes.md, the page's
+`TUBE_ERR_PX`, `BLADE_LOD_PX`, the needle rule).
+
+## Seasons and growth
+
+A bake shows one moment. Leaves change colour over the year (`seasonKeys`), fall
+(timelines), and fruit ripens and weighs the branches down (`cropLoad`). A played-back
+plant grows (`InstanceSet.life`, `TubeSet`). For an impostor that has to follow these:
+
+- Bake per season bucket (four is usually enough; leaf fall and bare winter wood are
+  the big changes) and cross-fade between them.
+- Bake a growth playback at a few ages, or keep the plant as geometry while it grows.
+  The bounds are at the build's age; a younger plant fits inside them.
+
+## Reference
+
+`tools/gltf.js` writes a plant as glTF 2.0 with its materials as they are, and the
+templates placed by `EXT_mesh_gpu_instancing`. It shows the placement math (quaternions
+from the decoded basis) and how the materials map. Any glTF impostor baker can take it
+from there.

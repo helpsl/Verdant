@@ -1282,7 +1282,7 @@ function bendMesh(buf, b0, bd, up) {
     if (buf.org) { const q = [buf.org[3 * i], buf.org[3 * i + 1], buf.org[3 * i + 2]], gq = seg(q); if (gq) { const qs = held(q, moved(q, gq, 3)); for (let r = 0; r < 3; r++) buf.org[3 * i + r] = qs[r]; } }
   }
 }
-function evalOrgan(os, o, x, buf, hooks = null) {
+function evalOrgan(os, o, x, buf, hooks = null, lod = 0) {
   const sc = os.scene, lin = (v) => v[0] + v[1] * x;
   if (o.rk) o = { ...o, base: [organBase(os, o, x), [0, 0, 0]] };
   if (os.anchor) {
@@ -1298,7 +1298,7 @@ function evalOrgan(os, o, x, buf, hooks = null) {
   const base = [o.base[0][0] + o.base[1][0] * x, o.base[0][1] + o.base[1][1] * x, o.base[0][2] + o.base[1][2] * x];
   const up = sc.upAxis, heightOf = (p) => V3.dot(p, up);
   const X = {
-    L: os.blade, LEAF_FLOOR: sc.floor, abaxCol: os.derived.abaxCol, baseLeafCol: o.col, bladeLod: 0,
+    L: os.blade, LEAF_FLOOR: sc.floor, abaxCol: os.derived.abaxCol, baseLeafCol: o.col, bladeLod: lod,
     alongSubstrate: (d, lift) => V3.norm(V3.addS(d, up, lift - V3.dot(d, up))),
     gravDir: sc.gravDir, heightOf,
     liftTo: (p, floor) => V3.addS(p, up, floor - heightOf(p)),
@@ -1351,17 +1351,40 @@ function evalOrganSet(os, x, buf) {
   evalOrganSetBody(os, x, buf);
   if (buf.lo) while (buf.lo.length < buf.count * 3) buf.lo.push(0);   // (crop moves: none for the rest)
 }
-function evalOrganSetBody(os, x, buf) {
+function evalOrganSetBody(os, x, buf, lod = 0) {
   // (an organ with years, a leaf on an axis: drawn while it lives, appeared and not fallen)
   const t = x * os.years;
   if (os.kind === 'tendril') { for (const o of os.organs) if (o.life[0] <= t && t < o.life[1]) evalTendril(os, o, x, buf); return; }
-  if (os.kind === 'blade' || os.kind === 'frond') { for (const o of os.organs) if (!o.life || (o.life[0] <= t && t < o.life[1])) evalOrgan(os, o, x, buf); return; }
+  if (os.kind === 'blade' || os.kind === 'frond') { for (const o of os.organs) if (!o.life || (o.life[0] <= t && t < o.life[1])) evalOrgan(os, o, x, buf, null, lod); return; }
   const m = os.mesh, b0 = buf.count;
   for (let v = 0; v < m.count; v++) {
     buf.vert([0, 1, 2].map(k => m.pos[v * 3 + k] + (x - 1) * os.rate[v * 3 + k]), [0, 1, 2].map(k => m.norm[v * 3 + k]),
       m.uv[v * 2], m.uv[v * 2 + 1], colAt(m, v), [0, 1, 2].map(k => m.wind[v * 3 + k]), m.order[v], m.ao[v]);
   }
   for (const i of m.idx) buf.idx.push(b0 + i);
+}
+// A box holding an organ set at x (PlantOutput.bounds): its organs made coarser (a
+// blade at BLADE_LOD_ROWS[1] rows, a frond's pinnae at the coarsest level: small beside
+// the frond) and the box round them grown by ORGAN_BOUNDS_PAD of its size (the finer
+// walk bends a little otherwise); a tendril within its length of its base (it coils
+// close to its stem; making one is most of a vine's). lo, hi: grown in place
+const ORGAN_BOUNDS_PAD = 0.03;
+function organSetBounds(os, x, lo, hi) {
+  if (os.kind === 'tendril') {
+    const t = x * os.years;
+    for (const o of os.organs) if (o.life[0] <= t && t < o.life[1]) {
+      const r = (o.len[0] + o.len[1] * x) * 1.05 + 0.01;
+      for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], o.pos[k] - r); hi[k] = Math.max(hi[k], o.pos[k] + r); }
+    }
+    return;
+  }
+  const buf = new MeshBuf();
+  evalOrganSetBody(os, x, buf, os.kind === 'frond' ? BLADE_LOD_ROWS.length - 1 : 1);
+  const P = buf.pos, a = [Infinity, Infinity, Infinity], b = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) { a[k] = Math.min(a[k], P[i + k]); b[k] = Math.max(b[k], P[i + k]); }
+  if (!(a[0] <= b[0])) return;
+  const pad = ORGAN_BOUNDS_PAD * Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) + 0.005;
+  for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], a[k] - pad); hi[k] = Math.max(hi[k], b[k] + pad); }
 }
 // every organ of a plant's output at time t (years) into buf (a new MeshBuf by default)
 function expandOrgans(res, t, buf = new MeshBuf()) {
@@ -6291,4 +6314,4 @@ const BUILD_VERSION = 17;   // 2: least-squares fruit bend, cycles both ways, co
 // 17: a kite level for blades, a 16th-needle level, a compound leaf's level by its leaflet (Template.lodSize)
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
-globalThis.VerdantCore = { generatePlant, expandOrgans, evalOrgan, evalOrganSet, organLight, organBase, crownPlace, newMesh: () => new MeshBuf(), applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
+globalThis.VerdantCore = { generatePlant, expandOrgans, organSetBounds, evalOrgan, evalOrganSet, organLight, organBase, crownPlace, newMesh: () => new MeshBuf(), applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };

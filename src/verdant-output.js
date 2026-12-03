@@ -10,6 +10,7 @@
 /** @typedef {import('../api/verdant').OrganSet} OrganSet */
 /** @typedef {import('./verdant-core-types').CoreTubes} CoreTubes */
 /** @typedef {import('../api/verdant').Template} Template */
+/** @typedef {import('../api/verdant').Bounds} Bounds */
 /** @typedef {import('../api/verdant').TemplateId} TemplateId */
 /** @typedef {import('../api/verdant').GenerateOptions} GenerateOptions */
 /** @typedef {import('./verdant-core-types').CoreMesh} CoreMesh */
@@ -75,7 +76,7 @@
   /** The template's content id: its kind and level-of-detail settings (and a flower's
    * or fruit's timeline kind and collider), then every level's streams, byte for byte.
    * (What only some templates have enters only when present, so the others' ids stay.)
-   * @param {Omit<Template, 'id'>} t @returns {TemplateId} */
+   * (Not its bounds: they follow from the streams.) @param {Omit<Template, 'id' | 'bounds'>} t @returns {TemplateId} */
   function templateId(t) {
     const h = fnvStart();
     fnvString(h, JSON.stringify(/** @type {unknown[]} */ ([t.kind, t.lodKind, t.lodRows || null, t.needleWidth == null ? null : t.needleWidth, t.parts.length])
@@ -470,6 +471,71 @@
     return fnvHex(h);
   }
 
+  /** A box ({ min, max }) round a stream's vertices, and where the full crop moves them;
+   * grown in place (lo, hi) @param {MeshStream | null} s @param {number[]} lo @param {number[]} hi */
+  function streamBounds(s, lo, hi) {
+    if (!s) return;
+    const p = s.position, d = s.loadOffset;
+    for (let i = 0; i < p.length; i += 3) for (let k = 0; k < 3; k++) {
+      const v = p[i + k], w = d ? v + d[i + k] : v;
+      lo[k] = Math.min(lo[k], v, w); hi[k] = Math.max(hi[k], v, w);
+    }
+  }
+  /** @param {number[]} lo @param {number[]} hi @returns {Bounds} */
+  const boundsOf = (lo, hi) => (lo[0] <= hi[0] ? { min: /** @type {[number, number, number]} */ (lo.slice()), max: /** @type {[number, number, number]} */ (hi.slice()) }
+    : { min: [0, 0, 0], max: [0, 0, 0] });
+  /** A template's box: its parts' finest levels @param {Omit<Template, 'id' | 'bounds'>} t @returns {Bounds} */
+  function templateBounds(t) {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const p of t.parts) streamBounds(p.lods[0], lo, hi);
+    return boundsOf(lo, hi);
+  }
+  /** The plant's box (PlantOutput.bounds): its meshes, tubes (each point and its radius),
+   * the instances there at the age (each its template's box turned and scaled) and the
+   * organs (VerdantCore.organSetBounds, taken before packing), each where it is and where the full crop moves it
+   * @param {Omit<PlantOutput, 'bounds'>} plant @param {Map<TemplateId, Bounds>} tb @param {{ min: number[], max: number[] }} organs  the organs' (before packing) @returns {Bounds} */
+  function plantBounds(plant, tb, organs) {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const m of Object.values(plant.meshes)) streamBounds(m, lo, hi);
+    const ts = plant.tubes;
+    if (ts && ts.pointCount) {
+      const dv = new DataView(ts.points.buffer, ts.points.byteOffset), L = ts.loadOffset, lm = ts.loadOffsetMax || 0;
+      for (let j = 0; j < ts.pointCount; j++) {
+        const c = j * TUBE_POINT_BYTES, r = dv.getUint16(c + 10, true) / 65535 * ts.radiusMax;
+        for (let k = 0; k < 3; k++) {
+          const v = ts.positionMin[k] + dv.getUint16(c + k * 2, true) / 65535 * ts.positionRange[k], w = L ? v + Math.max(-1, L[j * 3 + k] / 32767) * lm : v;
+          lo[k] = Math.min(lo[k], v - r, w - r); hi[k] = Math.max(hi[k], v + r, w + r);
+        }
+      }
+    }
+    const age = ts ? ts.age : Infinity;
+    for (const set of plant.instanceSets) {
+      const b = tb.get(set.template);
+      if (!b) continue;
+      const c = [0, 1, 2].map((k) => (b.min[k] + b.max[k]) / 2), h = [0, 1, 2].map((k) => (b.max[k] - b.min[k]) / 2);
+      const dv = new DataView(set.instances.buffer, set.instances.byteOffset), L = set.loadOffset, lm = set.loadOffsetMax || 0;
+      for (let i = 0; i < set.count; i++) {
+        if (set.life && set.lifeMax) {   // (there at the age)
+          const a = set.life[i * 2] / 65534 * set.lifeMax, g = set.life[i * 2 + 1];
+          if (a > age || (g !== 65535 && g / 65534 * set.lifeMax <= age)) continue;
+        }
+        const o = i * 24, s = fromHalf(dv.getUint16(o + 6, true));
+        let x = dv.getInt16(o + 8, true) / 32767, y = dv.getInt16(o + 10, true) / 32767, z = dv.getInt16(o + 12, true) / 32767, w = dv.getInt16(o + 14, true) / 32767;
+        const ql = Math.hypot(x, y, z, w) || 1; x /= ql; y /= ql; z /= ql; w /= ql;
+        // (the rotation's rows, scaled)
+        const R = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]];
+        for (let k = 0; k < 3; k++) {
+          const p = set.positionMin[k] + dv.getUint16(o + k * 2, true) / 65535 * set.positionRange[k];
+          const cw = p + s * (R[k][0] * c[0] + R[k][1] * c[1] + R[k][2] * c[2]), hw = s * (Math.abs(R[k][0]) * h[0] + Math.abs(R[k][1]) * h[1] + Math.abs(R[k][2]) * h[2]);
+          const dl = L ? Math.max(-1, L[i * 3 + k] / 32767) * lm : 0;
+          lo[k] = Math.min(lo[k], cw - hw, cw + dl - hw); hi[k] = Math.max(hi[k], cw + hw, cw + dl + hw);
+        }
+      }
+    }
+    for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], organs.min[k]); hi[k] = Math.max(hi[k], organs.max[k]); }
+    return boundsOf(lo, hi);
+  }
+
   /**
    * The plant, and the templates it uses that `sent` doesn't hold yet (added to `sent`).
    * Instance sets of the same template are merged, in the order they first appear.
@@ -481,11 +547,16 @@
   function packPlant(core, res, _opts, sent, flat) {
     /** @type {Set<ArrayBuffer>} */
     const transfer = new Set();
+    // (the organs' box first: packing lets their inputs go)
+    const organs = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+    for (const os of res.organSets || []) core.organSetBounds(os, os.x != null ? os.x : 1, organs.min, organs.max);   // (at the build's age)
     // (instances are always sent as instances: the kept form too, so a crown of hundreds
     // of thousands of leaves is its templates and their placements, never one mesh)
     const woodMesh = res.wood, leavesMesh = res.leaves, reproMesh = res.repro;
     /** @type {Template[]} */
     const templates = [];
+    /** each template's box, sent now or before (for the plant's) @type {Map<TemplateId, Bounds>} */
+    const tBounds = new Map();
     /** @typedef {{ inst: number[], n: number, tl: number[] | null, lo: number[] | null, life: number[] | null, anchor: number[] | null }} Chunk */
     /** @type {Map<TemplateId, { timed: boolean, bends: boolean, chunks: Chunk[] }>} */
     const sets = new Map();
@@ -508,7 +579,7 @@
         const seen = new Map();
         /** @param {CoreMesh} m */
         const once = (m) => { let s = seen.get(m); if (!s) { s = stream(m); seen.set(m, s); } return s; };
-        /** @type {Omit<Template, 'id'>} */
+        /** @type {Omit<Template, 'id' | 'bounds'>} */
         const t = {
           kind: st.needleW != null ? 'needles' : 'leaf',
           parts: [{ material: 'leaves', lods: st.lods.map((m) => (m.idx.length ? once(m) : null)) }],
@@ -519,9 +590,11 @@
         if (st.needleW != null) t.needleWidth = st.needleW;
         if (st.timeline) t.timeline = 'organ';   // (when each leaf or shoot falls)
         const id = templateId(t);
+        const bounds = templateBounds(t);
+        tBounds.set(id, bounds);
         if (!sent.has(id)) {
           sent.add(id);
-          const full = /** @type {Template} */ ({ id, ...t });
+          const full = /** @type {Template} */ ({ id, ...t, bounds });
           for (const p of full.parts) for (const s of p.lods) if (s) addBuffers(s, transfer);
           templates.push(full);
         }
@@ -532,7 +605,7 @@
       // twig clusters: wood and foliage parts, the foliage at its levels
       for (const st of res.clusterSets || []) {
         const tp = st.tmpl;
-        /** @type {Omit<Template, 'id'>} */
+        /** @type {Omit<Template, 'id' | 'bounds'>} */
         const t = {
           kind: 'cluster',
           parts: [{ material: 'wood', lods: [stream(tp.wood)] }, { material: 'leaves', lods: tp.levels.map((m) => (m.idx.length ? stream(m) : null)) }],
@@ -540,9 +613,11 @@
         };
         if (tp.lodKind === 'rows') t.lodRows = tp.lodRows.slice();
         const id = templateId(t);
+        const bounds = templateBounds(t);
+        tBounds.set(id, bounds);
         if (!sent.has(id)) {
           sent.add(id);
-          const full = /** @type {Template} */ ({ id, ...t });
+          const full = /** @type {Template} */ ({ id, ...t, bounds });
           for (const p of full.parts) for (const s of p.lods) if (s) addBuffers(s, transfer);
           templates.push(full);
         }
@@ -550,7 +625,7 @@
       }
       // flowers and fruit: one level, and a timeline per instance
       for (const st of res.reproSets || []) {
-        /** @type {Omit<Template, 'id'>} */
+        /** @type {Omit<Template, 'id' | 'bounds'>} */
         const t = {
           kind: st.kind,
           parts: [{ material: 'reproductive', lods: [stream(st.tmpl)] }],
@@ -558,9 +633,11 @@
         };
         if (st.collider) t.collider = { type: st.collider.type, radius: st.collider.radius, height: st.collider.height, massKg: st.collider.massKg };
         const id = templateId(t);
+        const bounds = templateBounds(t);
+        tBounds.set(id, bounds);
         if (!sent.has(id)) {
           sent.add(id);
-          const full = /** @type {Template} */ ({ id, ...t });
+          const full = /** @type {Template} */ ({ id, ...t, bounds });
           for (const p of full.parts) for (const s of p.lods) if (s) addBuffers(s, transfer);
           templates.push(full);
         }
@@ -583,8 +660,8 @@
     }
     /** @param {CoreMesh} m */
     const mesh = (m) => { const s = stream(m); addBuffers(s, transfer); return s; };
-    /** @type {PlantOutput} */
-    const plant = {
+    /** @type {Omit<PlantOutput, 'bounds'>} */
+    const plant0 = {
       key: plantKey(core, flat),
       meshes: { wood: mesh(woodMesh), leaves: mesh(leavesMesh), reproductive: mesh(reproMesh), support: mesh(res.support) },
       tubes: packTubes(res.tubes, transfer),
@@ -598,6 +675,8 @@
       ...(res.cropLoad ? { cropLoad: res.cropLoad.slice(), cropMassKg: /** @type {number} */ (res.cropMassKg) } : {}),
       stats: { triangles: res.stats.tris, branches: res.stats.branches, leaves: res.stats.leaves, ms: res.stats.ms }
     };
+    /** @type {PlantOutput} */
+    const plant = { ...plant0, bounds: plantBounds(plant0, tBounds, organs) };
     return { plant, templates, transfer: [...transfer] };
   }
 

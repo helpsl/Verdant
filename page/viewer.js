@@ -138,21 +138,14 @@ const TUBE_TEX_W = 2048;   // texels a row in the tube textures (VS_TUBE, upload
 // tube) is one instance, its vertex id a ring (0, 1) and a side; a tube's tip is one
 // instance of a dome (rings 0..3). A point formed after uGrow is hidden; the growing
 // tip runs toward the next point. Wind and the crop's move as VS_MAIN.
-const VS_TUBE = `#version 300 es
-  precision highp float; precision highp int;
-  precision highp usampler2D; precision highp isampler2D;
-  layout(location=0) in uvec2 iSeg;        // a segment: its first point, its tube; a tip: its tube
-  uniform usampler2D uPts0, uPts1, uTubes; // point bytes 0..15, 16..27; tube records
+// The helpers that read a point (VS_TUBE, and the bake: FS_TUBE_BAKE)
+const TUBE_FUNCS = `
+  uniform usampler2D uPts0, uPts1;         // point bytes 0..15, 16..27
   uniform isampler2D uLoad;                // the points' moves under the full crop
   uniform usampler2D uAoK;                 // the points' AO at 1, 2, 4, 6 eighths of the age (TubeSet.aoKeys)
-  uniform int uHasLoad, uHasAoK, uSides, uTip, uStep;
-  uniform vec3 uPosMin, uPosRange, uTint[4];
-  uniform vec2 uPhRange;
-  uniform float uTimeMax, uAge, uRadiusMax, uSwayMax, uLoadMax, uCrop, uGrow;
-  uniform mat4 uVP;
-  uniform float uTime, uWind;
-  out vec3 vN, vC, vW, vP;
-  out float vOrd, vAO;
+  uniform int uHasLoad, uHasAoK;
+  uniform vec3 uPosMin, uPosRange;
+  uniform float uTimeMax, uAge, uRadiusMax, uLoadMax, uCrop;
   const int TW = ${TUBE_TEX_W};
   ivec2 at(uint i) { return ivec2(int(i % uint(TW)), int(i / uint(TW))); }
   uvec4 P0(uint i) { return texelFetch(uPts0, at(i), 0); }
@@ -200,6 +193,27 @@ const VS_TUBE = `#version 300 es
     for (int q = 1; q < 5; q++) if (x <= tk[q]) return mix(a[q - 1], a[q], (x - tk[q - 1]) / (tk[q] - tk[q - 1]));
     return rec;
   }
+`;
+const VS_TUBE = `#version 300 es
+  precision highp float; precision highp int;
+  precision highp usampler2D; precision highp isampler2D; precision highp sampler2D;
+  layout(location=0) in uvec2 iSeg;        // a segment: its first point, its tube; a tip: its tube
+  uniform usampler2D uTubes;               // tube records
+  uniform sampler2D uBakeA, uBakeB;        // baked at uGrow: position and radius; formed time and AO
+  uniform int uSides, uTip, uStep, uBaked;
+  uniform vec3 uTint[4];
+  uniform vec2 uPhRange;
+  uniform float uSwayMax, uGrow;
+  uniform mat4 uVP;
+  uniform float uTime, uWind;
+  out vec3 vN, vC, vW, vP;
+  out float vOrd, vAO;
+  ${TUBE_FUNCS}
+  // a point's values at uGrow: baked (once a growth time, not at every vertex) or worked out
+  vec3 bPos(uint i) { return uBaked == 1 ? texelFetch(uBakeA, at(i), 0).xyz : pos(i); }
+  float bFormed(uint i) { return uBaked == 1 ? texelFetch(uBakeB, at(i), 0).x : formed(i); }
+  float bRadius(uint i, float end) { return uBaked == 1 ? texelFetch(uBakeA, at(i), 0).w : radius(i, end, uGrow); }
+  float bAO(uint i, float rec) { return uBaked == 1 ? texelFetch(uBakeB, at(i), 0).y : aoAt(i, rec, uGrow); }
   vec3 tintColour(float x) { float s = clamp(x, 0.0, 1.0) * 3.0; int k = min(int(s), 2); return mix(uTint[k], uTint[k + 1], s - float(k)); }
   void hide() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; }
   void main() {
@@ -207,30 +221,30 @@ const VS_TUBE = `#version 300 es
     uvec4 T = texelFetch(uTubes, at(tube), 0);
     uint first = T.x, last = T.x + (T.y & 0xffffu) - 1u, dc = T.w & 0xffffu;
     float death = dc == 0xffffu ? 1e9 : float(dc) / 65534.0 * uAge, end = min(uAge, death), t = uGrow;
-    if (death <= t || formed(first) > t) { hide(); return; }
+    if (death <= t || bFormed(first) > t) { hide(); return; }
     int ring = gl_VertexID / (uSides + 1), side = gl_VertexID - ring * (uSides + 1);
     // the ring's point k (and, growing, how far toward the next): a segment's ring 0 or
     // 1, or the tip (the last point formed by t)
     uint k; float grow = 1.0;
     if (uTip == 1) {
       uint lo = first, hi = last;   // (formed times rise along a tube)
-      while (lo < hi) { uint mid = (lo + hi + 1u) / 2u; if (formed(mid) <= t) lo = mid; else hi = mid - 1u; }
+      while (lo < hi) { uint mid = (lo + hi + 1u) / 2u; if (bFormed(mid) <= t) lo = mid; else hi = mid - 1u; }
       k = lo;
-      if (k < last) { float f0 = formed(k), f1 = formed(k + 1u); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 1.0; k = k + 1u; }
+      if (k < last) { float f0 = bFormed(k), f1 = bFormed(k + 1u); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 1.0; k = k + 1u; }
     } else {
       // (a segment spans uStep points: a small tube far off is drawn over fewer)
       k = ring == 0 ? iSeg.x : min(iSeg.x + uint(uStep), last);
-      if (formed(iSeg.x) > t) { hide(); return; }
-      if (ring == 1 && formed(k) > t) {
+      if (bFormed(iSeg.x) > t) { hide(); return; }
+      if (ring == 1 && bFormed(k) > t) {
         uint q = iSeg.x;   // (the last point formed by t, and toward the next)
-        while (q + 1u < k && formed(q + 1u) <= t) q++;
-        float f0 = formed(q), f1 = formed(q + 1u); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 0.0; k = q + 1u;
+        while (q + 1u < k && bFormed(q + 1u) <= t) q++;
+        float f0 = bFormed(q), f1 = bFormed(q + 1u); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 0.0; k = q + 1u;
       }
     }
-    vec3 pk = pos(k), c = pk;
-    vec3 tan = normalize(pos(min(k + 1u, last)) - pos(k > first ? k - 1u : k) + vec3(0.0, 1e-9, 0.0));
-    if (grow < 1.0) { vec3 pb = pos(k - 1u); c = mix(pb, pk, grow); tan = normalize(pk - pb + vec3(0.0, 1e-9, 0.0)); }
-    float r = radius(k, end, t);
+    vec3 pk = bPos(k), c = pk;
+    vec3 tan = normalize(bPos(min(k + 1u, last)) - bPos(k > first ? k - 1u : k) + vec3(0.0, 1e-9, 0.0));
+    if (grow < 1.0) { vec3 pb = bPos(k - 1u); c = mix(pb, pk, grow); tan = normalize(pk - pb + vec3(0.0, 1e-9, 0.0)); }
+    float r = bRadius(k, end);
     vec3 nf = frameNormal(k);
     nf = nf - tan * dot(nf, tan);
     nf = dot(nf, nf) > 1e-8 ? normalize(nf) : normalize(cross(tan, abs(tan.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
@@ -252,7 +266,28 @@ const VS_TUBE = `#version 300 es
     gl_Position = uVP * vec4(p, 1.0);
     vP = p; vN = n;
     vC = tintColour(float(b.y >> 24) / 255.0);
-    vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu); vAO = aoAt(k, float((b.y >> 16) & 0xffu) / 255.0, t);
+    vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu); vAO = bAO(k, float((b.y >> 16) & 0xffu) / 255.0);
+  }`;
+
+// The bake (bakeTubes): each point's values at the growth time, once, into float
+// textures the tube vertices read (a point is read by some 20 to 50 of them): its
+// position with the crop's move, its radius from its keys, its formed time and AO. A
+// full-screen triangle over a TUBE_TEX_W-wide target, a pixel a point
+const VS_TUBE_BAKE = `#version 300 es
+  void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }`;
+const FS_TUBE_BAKE = `#version 300 es
+  precision highp float; precision highp int;
+  precision highp usampler2D; precision highp isampler2D; precision highp sampler2D;
+  uniform sampler2D uEnd;   // each point's tube's end: the age, or its death if before
+  uniform float uGrow;
+  layout(location=0) out vec4 oA;
+  layout(location=1) out vec4 oB;
+  ${TUBE_FUNCS}
+  void main() {
+    ivec2 c = ivec2(gl_FragCoord.xy);
+    uint i = uint(c.y * TW + c.x);
+    oA = vec4(pos(i), radius(i, texelFetch(uEnd, c, 0).x, uGrow));
+    oB = vec4(formed(i), aoAt(i, float((P1(i).y >> 16) & 0xffu) / 255.0, uGrow), 0.0, 1.0);
   }`;
 
 // Parametric organs (OrganSet, docs/parametric-organs.md), at the age fraction uX, as the
@@ -553,6 +588,7 @@ const FS_LINE = `#version 300 es
 
 let gl, progMain, progInst, progLine, progTube, progOrgan, progFrond, meshes = [], instMeshes = [], organGL = [], frondGL = [], linearGL = [], recGL = [], lineVAO, lineCount = 0;
 let tubeGL = null, woodTubes = true;   // the plant's tubes on the GPU; T: the wood mesh instead (to compare)
+let bakeOn = true;   // the tube points' values baked a growth time (bakeTubes); off: worked out at each vertex (to compare)
 const cam = { yaw: 0.65, pitch: 0.34, dist: 10.5, targetY: 3.1 };
 let ontogenyPlaying = false;
 // The page's time: years since germination (the last year's season when a preset loads)
@@ -739,7 +775,44 @@ function uploadTubes(ts) {
   // each tube's points, for its distance from the eye
   const pts = new Float32Array(np * 3);
   for (let i = 0; i < np; i++) for (let k = 0; k < 3; k++) pts[i * 3 + k] = ts.positionMin[k] + src.getUint16(i * 28 + k * 2, true) / 65535 * ts.positionRange[k];
-  const tg = { texs, bufs, vaos, draws, set: ts, hasLoad: !!ts.loadOffset, loadTex, aoTex, all, tFirst, tCount, tMaxS, tR, tSeg, pts, tS: new Uint8Array(nt), tStep: new Uint8Array(nt), eyeAt: null, pxAt: 0 };
+  // the bake's targets (bakeTubes), and its input: each point's tube's end (the age, or
+  // its death if before). Without float targets (EXT_color_buffer_float) the vertices
+  // work every value out
+  let bake = null;
+  if (gl.getExtension('EXT_color_buffer_float')) {
+    const end = new Float32Array(pr * W);
+    for (let i = 0; i < nt; i++) {
+      const dc = tv.getUint16(i * 16 + 12, true), e = Math.min(ts.age, dc === 0xffff ? 1e9 : dc / 65534 * ts.age);
+      end.fill(e, tFirst[i], tFirst[i] + tCount[i]);
+    }
+    const ft = (internal, format, data) => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texImage2D(gl.TEXTURE_2D, 0, internal, W, pr, 0, format, gl.FLOAT, data);
+      texs.push(t); return t;
+    };
+    const endTex = ft(gl.R32F, gl.RED, end), a = ft(gl.RGBA32F, gl.RGBA, null), b = ft(gl.RG32F, gl.RG, null);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, a, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, b, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) bake = { fbo, endTex, a, b, rows: pr, key: null };
+    else gl.deleteFramebuffer(fbo);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+  // each tube's bounding sphere (centre, radius): its points', its base's radius, and
+  // as far as the crop's move and the wind take it
+  const tBound = new Float32Array(nt * 4), give = (ts.loadOffsetMax || 0) + ts.swayMax * 0.4 + 0.05;
+  for (let i = 0; i < nt; i++) {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let q = tFirst[i]; q < tFirst[i] + tCount[i]; q++) for (let k = 0; k < 3; k++) { const v = pts[q * 3 + k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
+    for (let k = 0; k < 3; k++) tBound[i * 4 + k] = (lo[k] + hi[k]) / 2;
+    tBound[i * 4 + 3] = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + tR[i] + give;
+  }
+  const tg = { texs, bufs, vaos, draws, set: ts, hasLoad: !!ts.loadOffset, loadTex, aoTex, all, bake, tBound, tFirst, tCount, tMaxS, tR, tSeg, pts, tS: new Uint8Array(nt), tStep: new Uint8Array(nt), view: null, pxAt: 0 };
   tubeLod(tg, null, 0);
   return tg;
 }
@@ -747,6 +820,36 @@ function uploadTubes(ts) {
 // screen (devicePixelRatio 2) picks the levels a standard one of the same window size
 // does, not twice the detail (it can't be seen at that density: twice the triangles)
 const lodPxPerRad = (canvas) => (canvas.clientHeight || canvas.height) / (2 * Math.tan(deg2rad(46) / 2));
+// Culling: what can't be on screen is left out when the levels of detail are picked
+// (tubeLod, the instance sorts), for the view then, widened so it still holds everything
+// visible until the next pick: its apex pulled back so an eye moved CULL_MOVE of its
+// distance sees nothing new near it, its angles widened by CULL_TURN (radians) for a turn
+// (an orbit's turn moves the eye as much). Picked again from VIEW_REPICK of a move (the
+// eye, the target, the aspect: viewMoved); a pick drawn while the view has moved
+// VIEW_SYNC is finished at once, not over frames, so nothing goes missing
+const CULL_MOVE = 0.3, CULL_TURN = 0.3, VIEW_SYNC = 0.22;
+let cullOn = true;   // (off: everything drawn, to compare)
+const VIEW_FOV = deg2rad(46);
+// the view: the eye, the target's height, the aspect, the eye's distance
+const viewOf = (eye, targetY, aspect, dist) => ({ eye: [...eye], ty: targetY, aspect, dist });
+// how far one view is from another, in the eye's distances (an aspect's change as its log)
+const viewMoved = (a, b) => (Math.hypot(a.eye[0] - b.eye[0], a.eye[1] - b.eye[1], a.eye[2] - b.eye[2]) + Math.abs(a.ty - b.ty)) / Math.max(0.05, b.dist) + Math.abs(Math.log(a.aspect / b.aspect));
+function cullFrustum(v) {
+  if (!cullOn) return null;
+  const f = V3.norm(V3.sub([0, v.ty, 0], v.eye)), rt = V3.norm(V3.cross(f, Math.abs(f[1]) > 0.999 ? [1, 0, 0] : [0, 1, 0])), up = V3.cross(rt, f);
+  const tv = Math.tan(VIEW_FOV / 2), back = CULL_MOVE * v.dist / Math.min(tv, tv * v.aspect);
+  const aV = Math.min(1.5, VIEW_FOV / 2 + CULL_TURN), aH = Math.min(1.5, Math.atan(tv * v.aspect) + CULL_TURN);
+  return { o: V3.sub(v.eye, V3.scale(f, back)), f, rt, up, cV: Math.cos(aV), sV: Math.sin(aV), cH: Math.cos(aH), sH: Math.sin(aH) };
+}
+// a sphere (x, y, z, radius r) at least partly in the frustum
+function inFrustum(F, x, y, z, r) {
+  if (!F) return true;
+  const dx = x - F.o[0], dy = y - F.o[1], dz = z - F.o[2];
+  const d = dx * F.f[0] + dy * F.f[1] + dz * F.f[2];
+  if (d < -r) return false;
+  const h = dx * F.rt[0] + dy * F.rt[1] + dz * F.rt[2], v = dx * F.up[0] + dy * F.up[1] + dz * F.up[2];
+  return Math.abs(h) * F.cH - d * F.sH <= r && Math.abs(v) * F.cV - d * F.sV <= r;
+}
 // Side counts a tube may be drawn with, and the fewest that keep a ring within
 // TUBE_ERR_PX of the circle on screen: a polygon of S sides falls short of its circle by
 // r (1 - cos(pi / S)), so S sides do for radii up to TUBE_ERR_PX / (1 - cos(pi / S)) px
@@ -758,10 +861,11 @@ const TUBE_MAX_PX = TUBE_SIDES.map(S => TUBE_ERR_PX / (1 - Math.cos(Math.PI / S)
 // Each tube's side count for the eye (null: the most each may have), and each draw's
 // instances: the segments and tips of the tubes at its count, in forming order. Again
 // when the eye has moved some way (oak, 280 000 segments: about 15 ms)
-function tubeLod(tg, eye, pxPerRad) {
-  const nt = tg.tS.length, P = tg.pts;
+function tubeLod(tg, view, pxPerRad) {
+  const nt = tg.tS.length, P = tg.pts, eye = view && view.eye, F = view && cullFrustum(view), B = tg.tBound;
   for (let i = 0; i < nt; i++) {
     let S = tg.tMaxS[i];
+    if (F && !inFrustum(F, B[i * 4], B[i * 4 + 1], B[i * 4 + 2], B[i * 4 + 3])) { tg.tS[i] = 0; continue; }   // (out of view: in no draw)
     if (eye) {
       // (its nearest point: the base, the tip or the middle)
       let d = Infinity;
@@ -791,7 +895,7 @@ function tubeLod(tg, eye, pxPerRad) {
     gl.bufferData(gl.ARRAY_BUFFER, list.subarray(0, m * 2), gl.DYNAMIC_DRAW);
     d.instances = m; d.formed = formed.subarray(0, m);
   }
-  tg.eyeAt = eye ? [...eye] : null; tg.pxAt = pxPerRad;
+  tg.view = view; tg.pxAt = pxPerRad;
 }
 // OrganSets (VS_ORGAN): each set's organs as a float texture, one row of ORGAN_TEXELS
 // texels an organ, and its grid's triangles
@@ -1012,9 +1116,40 @@ function placeCrownFronds(u, x) {
 // slider's (exact at any time: the foliage follows a drag before the rebuild lands)
 const organNow = () => (curPlayback ? growNow() : growYears);
 
+// The tube points' values at growth time t and crop weight cropW (FS_TUBE_BAKE), when
+// either has changed: every frame of growth playback, not while the plant stands still
+let progTubeBake = null;
+function bakeTubes(tg, t, cropW) {
+  const bk = tg.bake;
+  if (!bk) return;
+  const key = t + ',' + cropW;
+  if (bk.key === key) return;
+  bk.key = key;
+  const ts = tg.set, prog = progTubeBake, u = (k) => gl.getUniformLocation(prog, k);
+  gl.useProgram(prog);
+  [tg.texs[0], tg.texs[1], tg.loadTex, tg.aoTex, bk.endTex].forEach((x, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x); });
+  gl.uniform1i(u('uPts0'), 0); gl.uniform1i(u('uPts1'), 1); gl.uniform1i(u('uLoad'), 2); gl.uniform1i(u('uAoK'), 3); gl.uniform1i(u('uEnd'), 4);
+  gl.uniform1i(u('uHasLoad'), tg.hasLoad ? 1 : 0); gl.uniform1i(u('uHasAoK'), tg.aoTex ? 1 : 0);
+  gl.uniform3fv(u('uPosMin'), ts.positionMin); gl.uniform3fv(u('uPosRange'), ts.positionRange);
+  gl.uniform1f(u('uTimeMax'), ts.timeMax); gl.uniform1f(u('uAge'), ts.age); gl.uniform1f(u('uRadiusMax'), ts.radiusMax);
+  gl.uniform1f(u('uLoadMax'), ts.loadOffsetMax || 0); gl.uniform1f(u('uCrop'), cropW); gl.uniform1f(u('uGrow'), t);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, bk.fbo);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+  gl.viewport(0, 0, TUBE_TEX_W, bk.rows);
+  gl.disable(gl.DEPTH_TEST);
+  gl.bindVertexArray(null);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.enable(gl.DEPTH_TEST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+  for (let i = 0; i < 5; i++) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, null); }
+  gl.activeTexture(gl.TEXTURE0);
+}
+
 function deleteTubes(t) {
   if (!t) return;
   t.texs.forEach(x => gl.deleteTexture(x)); t.bufs.forEach(b => gl.deleteBuffer(b)); t.vaos.forEach(v => gl.deleteVertexArray(v));
+  if (t.bake) gl.deleteFramebuffer(t.bake.fbo);
 }
 
 // An InstanceSet's streams as instanced attributes (VS_INST): the 24-byte records
@@ -1113,7 +1248,13 @@ function uploadLods(set) {
   // (and each instance's lifespan class: LIFE_CLASS)
   let lc = null;
   if (la) { lc = new Uint8Array(n); for (let j = 0; j < n; j++) lc[j] = lifeClass(lg[j] - la[j]); }
-  return { lod: true, set, lods, P: P2, Sc: Sc2, streams, u: setUniforms(set), lv: new Uint8Array(n), eyeAt: null, la, lg, lc, job: null };
+  // (for culling: the template's reach from its origin, and as far as the wind, its bend
+  // and the crop's move take an instance)
+  const t0 = set.lods[0], tp = t0 && (t0.position || t0.positions);
+  let reach = 0;
+  if (tp) for (let i = 0; i < tp.length; i += 3) reach = Math.max(reach, Math.hypot(tp[i], tp[i + 1], tp[i + 2]));
+  const give = (set.loadOffset ? set.loadOffsetMax : 0) + set.swayMax * 0.5 + 0.05;
+  return { lod: true, set, lods, P: P2, Sc: Sc2, streams, u: setUniforms(set), lv: new Uint8Array(n), view: null, la, lg, lc, job: null, reach, give };
 }
 // Each instance drawn at its coarsest level that still reads at this distance
 // (pxPerRad: pixels per radian of view): a needle shoot while its widened needles
@@ -1134,20 +1275,23 @@ const LIFE_CLASS = [0.6, 1.1, 1.6, 2.5, 4, 8, 16, 32, Infinity], NLC = LIFE_CLAS
 const lifeClass = (d) => { let c = 0; while (c < LIFE_CLASS.length && !(d < LIFE_CLASS[c])) c++; return c; };
 const SORT_MS = 4;   // a frame's time for sort jobs, over all sets
 let jobUntil = 0;    // (this frame's deadline for them)
-function sortStart(nm, eye, pxPerRad) {
+function sortStart(nm, view, pxPerRad) {
   const NC = nm.lc ? NLC : 1;
-  nm.job = { eye: [...eye], pxPerRad, NC, j: 0, phase: 0, cnt: new Array(nm.lods.length * NC).fill(0), lv: new Uint16Array(nm.set.count), fill: null, at: null };
+  // (one more level after the set's: those out of view, not drawn)
+  nm.job = { view, F: cullFrustum(view), pxPerRad, NC, j: 0, phase: 0, cnt: new Array((nm.lods.length + 1) * NC).fill(0), lv: new Uint16Array(nm.set.count), fill: null, at: null };
 }
 // runs up to `budget` instances of the job; returns how many it ran
 function sortStep(nm, budget) {
   const J = nm.job, P = nm.P, Sc = nm.Sc, n = nm.set.count, K = nm.lods.length, rows = nm.set.lodKind === 'rows' ? nm.set.lodRows : null;
-  const eye = J.eye, pxPerRad = J.pxPerRad, lv = J.lv, cnt = J.cnt, NC = J.NC, lc = nm.lc;
+  const eye = J.view.eye, F = J.F, pxPerRad = J.pxPerRad, lv = J.lv, cnt = J.cnt, NC = J.NC, lc = nm.lc;
   let done = 0;
   if (J.phase === 0) {
     for (; J.j < n && done < budget; J.j++, done++) {
       const j = J.j;
       const dist = Math.max(0.05, Math.hypot(P[j * 3] - eye[0], P[j * 3 + 1] - eye[1], P[j * 3 + 2] - eye[2]));
       let L = 0;
+      if (!inFrustum(F, P[j * 3], P[j * 3 + 1], P[j * 3 + 2], Sc[j] * nm.reach + nm.give)) L = K;   // (out of view)
+      else {
       // a cluster's foliage: one leaf (or needle) is lodSize of the instance's scale
       const unit = nm.set.perScale ? Sc[j] : 1;
       if (rows) {
@@ -1158,12 +1302,13 @@ function sortStep(nm, budget) {
         const px = (nm.set.needleWidth * unit / dist) * pxPerRad;
         while (L < K - 1 && px * NEEDLE_LOD_STEPS[L] < 1 && nm.lods[L + 1]) L++;
       }
+      }
       const key = lc ? L * NC + lc[j] : L;
       lv[j] = key; cnt[key]++;
     }
     if (J.j < n) return done;
     J.at = [0];
-    for (let q = 1; q < K * NC; q++) J.at.push(J.at[q - 1] + cnt[q - 1]);
+    for (let q = 1; q < (K + 1) * NC; q++) J.at.push(J.at[q - 1] + cnt[q - 1]);
     J.fill = J.at.slice(); J.phase = 1; J.j = 0;
     if (nm.la) { J.app = new Float32Array(n); J.gone = new Float32Array(n); }
   }
@@ -1195,7 +1340,7 @@ function sortStep(nm, budget) {
     } else m.parts = null;
     m.first = -1;   // (its streams to bind again: drawRanges)
   });
-  nm.lv = lv; nm.eyeAt = J.eye;
+  nm.lv = lv; nm.view = J.view;
   nm.job = null;
   return done;
 }
@@ -1214,12 +1359,18 @@ function drawRanges(m, g) {
   }
   return out;
 }
-// the eye: sorted again once it has moved `moved` (the first sort at once; later ones as
-// a job, a share each frame); returns the instances sorted this frame
-function bucketLods(nm, eye, pxPerRad, moved) {
-  if (!nm.eyeAt) { sortStart(nm, eye, pxPerRad); return sortStep(nm, Infinity); }
-  if (!nm.job && V3.len(V3.sub(eye, nm.eyeAt)) >= moved) sortStart(nm, eye, pxPerRad);
+// the view: sorted again once it has moved `moved` (viewMoved; the first sort at once,
+// later ones as a job, a share each frame); returns the instances sorted this frame.
+// Once the view drawn is VIEW_SYNC from it, the job is finished at once (begun again
+// first if it was for a view as far): its culling holds no further
+function bucketLods(nm, view, pxPerRad, moved) {
+  if (!nm.view) { sortStart(nm, view, pxPerRad); return sortStep(nm, Infinity); }
+  if (!nm.job && viewMoved(view, nm.view) >= moved) sortStart(nm, view, pxPerRad);
   let k = 0;
+  if (nm.job && viewMoved(view, nm.view) >= VIEW_SYNC) {
+    if (viewMoved(view, nm.job.view) >= moved) sortStart(nm, view, pxPerRad);
+    return sortStep(nm, Infinity);
+  }
   while (nm.job && performance.now() < jobUntil) k += sortStep(nm, 16384);
   return k;
 }
@@ -2166,6 +2317,7 @@ function initApp() {
     progInst = makeProg(VS_INST, FS_MAIN);
     progLine = makeProg(VS_LINE, FS_LINE);
     progTube = makeProg(VS_TUBE, FS_MAIN);
+    progTubeBake = makeProg(VS_TUBE_BAKE, FS_TUBE_BAKE);
     progOrgan = makeProg(VS_ORGAN, FS_MAIN);
     progFrond = makeProg(VS_FROND, FS_MAIN);
     gl.enable(gl.DEPTH_TEST);
@@ -2244,6 +2396,7 @@ function initApp() {
         if ((idle && ageAcc > 0.045) || !ontogenyPlaying) { ageAcc = 0; (ontogenyPlaying ? syncTimeUI : syncUI)(); regenerateLive(); }   // (stopped: every control once)
       }
 
+      if (tubeGL && woodTubes) bakeTubes(tubeGL, growNow(), curCropLoad ? VerdantCore.cropWeightAt({ cropLoad: curCropLoad }, state.season) : 0);
       gl.clearColor(0.055, 0.075, 0.115, 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
@@ -2253,6 +2406,7 @@ function initApp() {
         Math.cos(cam.pitch) * Math.cos(cam.yaw) * cam.dist
       ];
       const vp = M4.mul(M4.persp(deg2rad(46), canvas.width / canvas.height, 0.05, 80), M4.lookAt(eye, [0, cam.targetY, 0], [0, 1, 0]));
+      const view = viewOf(eye, cam.targetY, canvas.width / canvas.height, cam.dist);
 
       // Draw debug lines (grid, light vector, obstacle, collider)
       if (lineVAO && lineCount > 0) {
@@ -2294,7 +2448,9 @@ function initApp() {
         if (prog === progTube) {
           const ts = tubeGL.set, u = (k) => gl.getUniformLocation(prog, k);
           setMat('wood');
-          [tubeGL.texs[0], tubeGL.texs[1], tubeGL.texs[2], tubeGL.loadTex, tubeGL.aoTex].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
+          const bk = tubeGL.bake;
+          [tubeGL.texs[0], tubeGL.texs[1], tubeGL.texs[2], tubeGL.loadTex, tubeGL.aoTex, bk && bk.a, bk && bk.b].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
+          gl.uniform1i(u('uBakeA'), 5); gl.uniform1i(u('uBakeB'), 6); gl.uniform1i(u('uBaked'), bk && bakeOn ? 1 : 0);
           gl.uniform1i(u('uPts0'), 0); gl.uniform1i(u('uPts1'), 1); gl.uniform1i(u('uTubes'), 2); gl.uniform1i(u('uLoad'), 3); gl.uniform1i(u('uAoK'), 4);
           gl.uniform1i(u('uHasLoad'), tubeGL.hasLoad ? 1 : 0); gl.uniform1i(u('uHasAoK'), tubeGL.aoTex ? 1 : 0);
           gl.uniform3fv(u('uPosMin'), ts.positionMin); gl.uniform3fv(u('uPosRange'), ts.positionRange);
@@ -2304,9 +2460,10 @@ function initApp() {
           gl.uniform1f(u('uSwayMax'), ts.swayMax); gl.uniform1f(u('uLoadMax'), ts.loadOffsetMax || 0);
           gl.uniform1f(u('uGrow'), growNow());
           const gT = growNow();
-          // (sides by size on screen: again once the eye has moved a tenth of its distance)
+          // (sides by size on screen, and what's in view: again once the view has moved a
+          // tenth of the eye's distance)
           const pxPerRad = lodPxPerRad(canvas);
-          if (!tubeGL.eyeAt || Math.hypot(eye[0] - tubeGL.eyeAt[0], eye[1] - tubeGL.eyeAt[1], eye[2] - tubeGL.eyeAt[2]) > 0.1 * cam.dist || Math.abs(pxPerRad - tubeGL.pxAt) > 0.1 * pxPerRad) tubeLod(tubeGL, eye, pxPerRad);
+          if (!tubeGL.view || viewMoved(view, tubeGL.view) > 0.1 || Math.abs(pxPerRad - tubeGL.pxAt) > 0.1 * pxPerRad) tubeLod(tubeGL, view, pxPerRad);
           for (const d of tubeGL.draws) {
             // (the pieces formed by the growth time: a prefix of the list, binary search)
             let lo = 0, hi = d.instances;
@@ -2408,7 +2565,7 @@ function initApp() {
           jobUntil = performance.now() + SORT_MS;
           for (const im of instMeshes) {
             if (!im) continue;
-            if (im.lod) bucketLods(im, eye, pxPerRad, 0.12 * cam.dist);
+            if (im.lod) bucketLods(im, view, pxPerRad, 0.12);
             setMat(im.mat);
             const u = im.u;
             if (!u) continue;

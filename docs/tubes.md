@@ -144,6 +144,25 @@ Drawn triangles for the wood at the default view: oak 3.37 M to 0.83 M, birch 6.
 0.97 M, spruce 5.57 M to 1.26 M; the pictures match. Any renderer can do the same from
 the records: both choices need only the points.
 
+**Culling.** At the same pick, a tube whose bounding sphere is outside the view is
+left out. The sphere comes from its points, its base radius, and the crop's and wind's
+moves. The view is widened so nothing visible is missing before the next pick: the apex
+is pulled back by 0.3 of the eye's distance, and the angles are widened by 0.3 rad. The
+instance sets' level sorts cull the same way (`cullFrustum`); a sort the view has
+outrun is finished at once. At the default view the whole plant is in view, so nothing
+is culled. Zoomed in on the oak (3 m away), 2.0 to 2.5 M triangles are drawn, against
+3.7 to 4.3 M.
+
+**Baking the points.** Each point is read by 20 to 50 vertices (its rings, and its
+neighbours' tangents). The page works out each point's position (with the crop's move),
+radius at `t`, formed time and AO once per growth time. These go into two float
+textures (`bakeTubes`, `FS_TUBE_BAKE`; needs `EXT_color_buffer_float`), and the vertex
+shader reads them. They are baked again only when the growth time or the crop's weight
+changes, so every frame during playback and not at all while the plant stands still.
+The pictures are identical. The tubes' share of the frame drops by about a fifth on
+the oak and a third on the spruce (SwiftShader). Without float targets, the vertex
+shader works the values out itself.
+
 ## Shading
 
 - **Colour.** `tint` runs along the set's `tintColors` stops, evenly spaced: dead bark,
@@ -158,6 +177,7 @@ the records: both choices need only the points.
   age against the younger plant's: bush 0.001 to 0.002 mean (the grown plant's AO
   drawn there was 0.18 to 0.71 off), pumpkin 0.001 to 0.003, grape and palm 0.
 - **Material.** `PlantOutput.materials.wood`, a glTF material (`pbrMetallicRoughness.roughnessFactor`; not double-sided: a closed solid).
+- **Far off.** Cards and impostors are the engine's: docs/impostors.md.
 - **Bark textures.** Use `u` around (from the frame normal, so the bark doesn't twist
   along the tube) and `v` the arc length in metres. Divide `v` by the circumference for
   square texels.

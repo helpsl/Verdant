@@ -46,8 +46,15 @@
  * values / 255); material.reproductiveSubsurfaceColor; the surface's coverings
  * (material.leafPubescence01, leafGlaucousness01, leafCuticleGloss01,
  * reproductiveBloom01, reproductiveCuticleGloss01) as KHR_materials_sheen and
- * KHR_materials_clearcoat. */
-export type ApiVersion = 15;
+ * KHR_materials_clearcoat.
+ * 16: boxes for an engine's impostors and culling: Template.bounds, PlantOutput.bounds. */
+export type ApiVersion = 16;
+
+/** An axis-aligned box: its least and greatest corners. */
+export interface Bounds {
+  min: [number, number, number];
+  max: [number, number, number];
+}
 
 // ---------------------------------------------------------------------------
 // Parameters
@@ -157,6 +164,12 @@ export interface Template {
    * at full size (fruit.densityKgPerM3 times the volume the template's mesh encloses,
    * not the capsule's); a fruit at size k (its timeline) weighs massKg × k³. */
   collider?: { type: 'capsule'; radius: number; height: number; massKg: number };
+  /** The box round its finest level (every part's lods[0]; with each vertex where the
+   * full crop moves it), in the template's units. An instance's box is it turned and
+   * scaled: centre position + scale · rotate(q, centre), half extent along world axis k
+   * scale · Σ_j |R[k][j]| · half[j] (R the rotation's matrix). For culling an instance,
+   * or the size of a card that stands in for it. */
+  bounds: Bounds;
 }
 
 /**
@@ -603,6 +616,12 @@ export interface PlantOutput {
   cropMassKg?: number;
   /** Each material's surface, by the names meshes and template parts use. */
   materials: { wood: Material; leaves: Material; reproductive: Material; support: Material };
+  /** The box round the plant at its age (plant frame, m): meshes (supports too), tubes
+   * (each point and its radius), every instance there at the age (its template's box
+   * placed), its organs (loose round them: each within its reach of its base); each
+   * where it stands and where the full crop moves it. Not the wind's sway: an engine adds
+   * its own margin. What an impostor's views are framed to (docs/impostors.md). */
+  bounds: Bounds;
   stats: PlantStats;
 }
 
