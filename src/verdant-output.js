@@ -617,6 +617,14 @@
    * @param {CorePlant} res @param {Set<ArrayBuffer>} transfer @returns {OrganSet[]} */
   function packOrgans(res, transfer) {
     return (res.organSets || []).map((os) => {
+      // organs the shaders do not evaluate (a lamina that is not flat and open, a crown on
+      // a trunk): their inputs as the core keeps them, for the core's evaluator
+      if (/** @type {any} */ (os).gpu === false || /** @type {any} */ (os).anchor) {
+        /** @type {Record<string, any>} */
+        const form = { ...os };
+        delete form._field; delete form._fieldX;   // (the evaluator's cache)
+        return /** @type {OrganSet} */ ({ kind: 'recorded', material: 'leaves', years: os.years, form });
+      }
       if (os.kind === 'frond') {
         const n = os.organs.length, a = new Float32Array(n * FROND_STRIDE), L = os.blade;
         const D = n ? os.organs[0].draws.length : 0, draws = new Float32Array(n * D);
@@ -673,5 +681,5 @@
     });
   }
 
-  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, packPlant, templateId, plantKey, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
+  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, packPlant, stream, templateId, plantKey, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
 })();

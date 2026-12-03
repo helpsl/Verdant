@@ -63,6 +63,8 @@ the decisions behind them are in the Verdant repo (`docs/PLAN.md` §5.4.6).
 - **Parametric organs (API 12, docs/parametric-organs.md):** a rosette's flat blades
   are output as their inputs over the growth time and drawn by `VS_ORGAN` at
   `organNow()`, exact at every age. Rosettes still rebuild for their flowering parts.
+  API 13: other laminae (tubular, peltate, torn) and crown leaves as `recorded` sets,
+  evaluated by the core in the page (re-evaluated as Time moves where under 25 ms).
 - Flowers and fruit carry the year their site first flowers (node formed and the onset
   key: `site.appear`); twig clusters the years their root axis stands.
 - `tools/instcheck.js` checks the life stream (days); `tools/instplay.js` plays back.

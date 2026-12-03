@@ -87,6 +87,8 @@ export interface CoreOrgan {
   base: [number[], number[]]; len: [number, number]; dir: number[]; side: number[];
   aspect: number; arch: number; camber: number; ruffle: number; pet: number; wind: number[];
   ord: number; tint: number; col: number[]; light: number; phase: number; tl: number[] | null;
+  /** a leaf the shaders do not evaluate: its random draws (replayed); a crown leaf: its place round the tip, its sheath */
+  draws?: number[]; crown?: { az: number; pitch: number }; sheath?: { sl: [number, number]; f: number; col: number[] };
 }
 /** Organs whose every vertex is linear in x: the mesh at x = 1, each vertex's rate (3). */
 export interface CoreLinearOrganSet { kind: 'linear'; years: number; x: number; mesh: CoreMesh; rate: number[] }
@@ -99,6 +101,8 @@ export interface CoreFrondOrganSet extends Omit<CoreBladeOrganSet, 'kind' | 'row
 export type CoreOrganSet = CoreBladeOrganSet | CoreLinearOrganSet | CoreFrondOrganSet;
 export interface CoreBladeOrganSet {
   kind: 'blade'; rows: number; cols: number; years: number; x: number;
+  /** false: not for the shaders (OrganSet 'recorded'); anchor: a crown's trunk; light: its light field over time */
+  gpu?: boolean; anchor?: Record<string, any>; light?: Record<string, any>;
   blade: Record<string, any>;
   derived: { peakPow: number; vFoldRad: number; varCol: number[]; abaxCol: number[] };
   coilK: number; coilRows: number;
@@ -137,6 +141,10 @@ export interface Core {
   expandLeafInstances(plant: CorePlant, season?: number | null): CoreMesh;
   /** Every organ (organSets) at growth time t (years) into a mesh: the mesh a build at that age makes. */
   expandOrgans(plant: CorePlant, t: number, buf?: CoreMesh): CoreMesh;
+  /** One organ set at age fraction x (0.08..1) into buf (an OrganSet 'recorded' form too). */
+  evalOrganSet(set: CoreOrganSet | Record<string, any>, x: number, buf: CoreMesh): void;
+  /** An empty mesh buffer (for evalOrganSet). */
+  newMesh(): CoreMesh;
   expandClusterInstances(plant: CorePlant): { wood: CoreMesh; leaves: CoreMesh };
   concatMesh(a: CoreMesh, b: CoreMesh): CoreMesh;
   expandReproInstances(plant: CorePlant, season: number): CoreMesh;

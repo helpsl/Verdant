@@ -66,12 +66,13 @@ drawn (oak, birch, spruce, pine, apple, rose, baobab and others); the others reb
 each age (rosettes, palms, cactus and prickly pear, and plants whose foliage turns out
 mostly mesh: pumpkin, grape, bamboo). `docs/playback-notes.md` has the details and what is approximate.
 
-**Parametric organs (API 12).** Mesh foliage that changes with age is output as each
+**Parametric organs (API 12, 13).** Mesh foliage that changes with age is output as each
 organ's inputs over the growth time (`PlantOutput.organSets`), not as a mesh: evaluated at
-any time it is exactly the organ a build at that age makes. So far the open (and thick)
-blades and the head-forming leaves of basal rosettes and tussocks; what is covered is
-decided by the leaf and habit parameters, not by species. The page evaluates them in a
-vertex shader, so their foliage follows Time without a rebuild.
+any time it is exactly the organ a build at that age makes. So far every simple and every
+pinnate (open pinnae) leaf of basal rosettes and tussocks, head-forming leaves included,
+and the leaves and sheaths of apical rosettes, which ride the trunk tip; what is covered
+is decided by the leaf and habit parameters, not by species. Open laminae are evaluated
+in a vertex shader; the rest (API 13, `kind: 'recorded'`) by the core's evaluator.
 `docs/parametric-organs.md` has the model, the layout and the checks.
 
 This is the reference prototype for a C++ library; the page here is a snapshot of it.

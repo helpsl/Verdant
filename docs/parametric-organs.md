@@ -1,4 +1,4 @@
-# Parametric organs (API 12)
+# Parametric organs (API 12, 13)
 
 Mesh foliage that changes with the plant's age is output as each organ's inputs, as
 exact functions of the growth time, instead of as a mesh. Evaluated at any growth time,
@@ -24,9 +24,21 @@ exercise each case.
   in. The frond's random draws are recorded and replayed. Tested on fern.
 - **Head-forming leaves of a basal rosette** (`rosette.headLeaves01` > 0): kind
   `linear` (each vertex linear in the age fraction). Tested on cabbage.
-- **Later** (not done; the mesh as before): tubular laminae (pitchers),
-  peltate laminae and laminae over water, apical rosettes (crowns on a trunk), meshed
-  leaves on climbing axes, cladodes and succulent stems.
+- **Any other simple lamina of a basal rosette** (API 13): tubular (`laminaClosure` >
+  0.12, with `pitcherHood`, `pitcherLip`, `pitcherWing`, `pitcherMouthSlope`), peltate
+  (`petioleInsertion` > 0.32, its petiole and pad, standing over or floating on water),
+  torn (`laminaTears`), holed (`laminaHoles`), with a round petiole, or over water. Kind
+  `recorded`: the core's own form, each leaf's draws recorded and replayed, for the
+  core's evaluator (the shaders do not port these paths). Tested on pitcher, lotus.
+- **Leaves of an apical rosette** (`habit.meristemLayout` ApicalRosette; simple, or
+  pinnate with open pinnae), with their sheaths (`leafSheathLength`): kind `recorded`,
+  anchored on the trunk tip (below). Tested on palm, banana.
+- **Later** (not done; the mesh as before): meshed leaves on branching axes (climbers
+  among them), cladodes and succulent stems. Measured for them: on pumpkin, cactus and
+  opuntia every axis of a build at age a is, node for node, the full-age build's axis cut
+  at a, so their leaves can be anchored as a crown is. On grape and bamboo axes move as the
+  plant grows (bamboo: up to 0.38 m at a = 0.6), so their leaves cannot be exact from the
+  full-age axes.
 - **Not made parametric:** the wood (tubes, API 10), instanced leaves (life, API 11),
   and the posture of the whole plant, which comes from a whole-plant simulation, not a
   closed form per point.
@@ -59,6 +71,30 @@ pinna's draws all the same. It changes nothing where no pinna is skipped. Fern's
 young fronds have pinnae under 6 mm even at full age, so fern's random details (frond
 angles, tints) differ from before. Its form is the same.
 
+## Crowns on a trunk
+
+The trunk is grown whole and then cut at the age (growPlant, 'The plant at age A'): its
+nodes formed by then, and a tip between the last one and the next, with the next one's
+frame. A crown set keeps the trunk's nodes (`anchor`: every node it will grow, with its
+time, position, frame, radius, wind and ao), and its evaluator cuts it at x the same way.
+Checked on palm and banana: the tip so cut is the build's own tip at every age (position
+exactly, frame exactly; the build asserts it). The tip's radius does not change with age
+on these trunks. Each leaf keeps its place round the tip (azimuth, pitch), its size as
+a + b x and its draws; its sheath runs down the cut trunk.
+
+**Light.** A leaf's parts are shaded by the plant's light field (12³ cells or so), which
+grows with the plant: a palm's young crown is lit, the grown crown shades itself. The
+field is not a closed form of age. A node's leaves join it the moment the node forms, so
+a crown set keeps, for each interval between node times, the field at its start and just
+before its end (`light`), and a leaf at x is lit by the field linearly between the two.
+At those times it is the field a build at that age makes, where the full build can give
+it (`foliageAt`: exactly on palm; on banana within 0.04 of a cell's leaf area density).
+
+**Not exact: the sway weight** (wind attribute 0, how far a part sways in wind). It comes
+from bending the whole plant under its load at that age, which is not kept. A crown
+leaf's is the full-age trunk's at the node it sits on: on palm up to 0.05 more (shader
+units, 0.22 m) than a build at that age.
+
 ## Output (api/verdant.d.ts)
 
 `PlantOutput.organSets: OrganSet[]`. Each set has `kind: 'blade'`, `rows` and `cols`
@@ -71,6 +107,9 @@ against 26,440).
 `VerdantCore.expandLeafInstances(res)` (the kept form, every tool's full foliage) adds
 the organs at the build's age after the meshed leaves, so tools and hashes see the same
 leaves as before.
+
+API 13 adds `kind: 'recorded'` (`RecordedOrganSet`): `form` is the core's organ set as
+it is, for `VerdantCore.evalOrganSet(form, x, buf)` (or a port of the core's leaf code).
 
 ## Evaluators
 
@@ -86,6 +125,11 @@ leaves as before.
   carried by parallel transport. A frond set's layout (each blade grid, then the
   tubes) is a small texture; each frond's inputs and draws are a texture row.
   Linear sets (head leaves) are drawn by `VS_MAIN` with a per-vertex rate.
+  Recorded sets are evaluated by the core on the page's thread into a leaf mesh, and
+  again when the organs' time moves if a set takes under 25 ms (pitcher 15, lotus 30,
+  banana 40 to 80); palm takes 450 ms, so it stays at the time it was evaluated at until
+  the next build lands, as before. A shader path for crowns (the light field as a 3D
+  texture) would take this off the CPU.
 
 ## Checks
 
@@ -120,6 +164,20 @@ leaves as before.
   fix). Palm, rose, tomato and bean, also built by `frondMesh`, are identical.
 - **Page:** lettuce, grass, tulip and cabbage drawn at 0.2, 0.6 and 1 look the same as
   before the change. Moving Time moves the foliage at once, with no rebuild.
+
+- **API 13** (recorded sets): organcheck, now also comparing wind, ao and order, on
+  pitcher and lotus at 5 ages: every vertex exact. Palm and banana (sheaths included):
+  positions, normals, colours, uvs, order exact at every age, and at full age every
+  attribute; with ORGAN_HELD=1 (ao and sway left out) exact at every age. Ao against a
+  build at that age: palm within 5e-5, banana 4e-3; sway weight as above. All the
+  rosettes before (fern, grass, lettuce, cabbage, aloe, orchid, tulip, echeveria):
+  every attribute exact.
+- **Hashes, API 13** (7b18d6b against it, all 34): 25 identical, banana among them.
+  Fern, grass, aloe, orchid, tulip, echeveria as before. Pitcher and lotus: the same
+  vertices, positions differing in the last bit (at most 4.4e-16 m). Palm: the fixed grid
+  (its fronds keep the young frond's rows: 63,672 → 94,584 leaf vertices); with the grid
+  taken out, within 1.8e-15 m. Page: palm, banana, pitcher, lotus at 0.25 and 1 look as
+  before.
 
 ## The page
 

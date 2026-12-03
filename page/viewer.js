@@ -511,7 +511,7 @@ const FS_LINE = `#version 300 es
   in vec3 vC; out vec4 oCol;
   void main() { oCol = vec4(vC, 1.0); }`;
 
-let gl, progMain, progInst, progLine, progTube, progOrgan, progFrond, meshes = [], instMeshes = [], organGL = [], frondGL = [], linearGL = [], lineVAO, lineCount = 0;
+let gl, progMain, progInst, progLine, progTube, progOrgan, progFrond, meshes = [], instMeshes = [], organGL = [], frondGL = [], linearGL = [], recGL = [], lineVAO, lineCount = 0;
 let tubeGL = null, woodTubes = true;   // the plant's tubes on the GPU; T: the wood mesh instead (to compare)
 const cam = { yaw: 0.65, pitch: 0.34, dist: 10.5, targetY: 3.1 };
 let ontogenyPlaying = false;
@@ -796,6 +796,22 @@ function uploadLinearOrgans(sets) {
     return m;
   }).filter(Boolean);
 }
+// RecordedOrganSets (the core's evaluator, on this thread): evaluated into a leaf mesh
+// at the organs' time; again when that time moves, if a set evaluates in under 25 ms
+// (else it stays at the time it was evaluated at until the next build lands)
+function evalRecorded(e, x) {
+  const t0 = performance.now(), b = VerdantCore.newMesh();
+  VerdantCore.evalOrganSet(e.os.form, x, b);
+  if (e.m) { gl.deleteVertexArray(e.m.vao); e.m.vbos.forEach(v => gl.deleteBuffer(v)); }
+  e.m = uploadMesh(VerdantOutput.stream(b));
+  if (e.m) e.m.mat = 'leaves';
+  e.x = x; e.ms = performance.now() - t0;
+}
+const recX = (os) => clamp(organNow() / Math.max(0.05, os.years), 0.08, 1);
+function uploadRecorded(sets) {
+  return (sets || []).filter(os => os.kind === 'recorded').map(os => { const e = { os, m: null, x: -1, ms: 0 }; evalRecorded(e, recX(os)); return e; });
+}
+function deleteRecorded(list) { for (const e of list) if (e.m) { gl.deleteVertexArray(e.m.vao); e.m.vbos.forEach(v => gl.deleteBuffer(v)); } }
 // the growth time the organs are drawn at: played back, the plant's; else the Time
 // slider's (exact at any time: the foliage follows a drag before the rebuild lands)
 const organNow = () => (curPlayback ? growNow() : growYears);
@@ -1291,6 +1307,7 @@ function applyPlant(plant, playback = false, tubesOk = true) {
     deleteFronds(frondGL); frondGL = uploadFronds(plant.organSets);
     for (const m of linearGL) { gl.deleteVertexArray(m.vao); m.vbos.forEach(b => gl.deleteBuffer(b)); }
     linearGL = uploadLinearOrgans(plant.organSets);
+    deleteRecorded(recGL); recGL = uploadRecorded(plant.organSets);
     const tagged = (im, mat) => { if (im) im.mat = mat; return im; };
     // each set with its template's levels and settings (the renderer's form)
     // (a twig cluster: its wood at one level, its foliage at the level its leaves or
@@ -2115,6 +2132,19 @@ function initApp() {
             drawnTris += m.count / 3;
           }
           gl.uniform1f(uRateXLoc, 0);
+          // recorded organ sets: re-evaluated at the organs' time where cheap
+          for (const e of recGL) {
+            const x = recX(e.os);
+            if (Math.abs(x - e.x) > 1e-7 && e.ms < 25) evalRecorded(e, x);
+            const m = e.m;
+            if (!m) continue;
+            setMat(m.mat);
+            gl.uniform1f(uKeysLoc, m.keys); gl.uniform1f(uVTimeLoc, m.vtime);
+            gl.uniform1f(gl.getUniformLocation(prog, 'uOrigin'), m.origin);
+            gl.bindVertexArray(m.vao);
+            gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
+            drawnTris += m.count / 3;
+          }
         } else {
           const pxPerRad = canvas.height / (2 * Math.tan(deg2rad(46) / 2));
           const uKindLoc = gl.getUniformLocation(prog, 'uKind');

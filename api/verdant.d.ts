@@ -36,7 +36,7 @@
  * a viewer shows only those there at its growth time.
  * 12: parametric organs (PlantOutput.organSets, OrganSet): a rosette's flat blades as
  * their inputs over the growth time, exact at every age, no longer in meshes.leaves. */
-export type ApiVersion = 12;
+export type ApiVersion = 13;
 
 // ---------------------------------------------------------------------------
 // Parameters
@@ -419,7 +419,7 @@ export interface BladeShape {
  * blade grows from its base over .x..y and goes over .z..w, season units, as
  * MeshStream.timeline with origin the base at x); 27 unused; colour keys 32..40 (three
  * RGB keys, PlantOutput.seasonKeys); 41..43 unused. */
-export type OrganSet = BladeOrganSet | LinearOrganSet | FrondOrganSet;
+export type OrganSet = BladeOrganSet | LinearOrganSet | FrondOrganSet | RecordedOrganSet;
 
 /** A frond's form, shared by a FrondOrganSet's organs (leaf.pinnae*, compoundOrder,
  * circinateCoil, rachisRadius; docs/parametric-organs.md has the walk). */
@@ -465,6 +465,20 @@ export interface FrondOrganSet {
   organs: Float32Array;
   drawCount: number;
   draws: Float32Array;
+}
+
+/** Organs the shaders do not evaluate (API 13), kept as the core keeps them: a simple
+ * lamina that is not flat and open (tubular, leaf.laminaClosure > 0.12; peltate,
+ * leaf.petioleInsertion > 0.32; torn or holed; a round petiole; over water), and the
+ * leaves of an apical rosette (habit.meristemLayout ApicalRosette), which ride the trunk
+ * tip. `form` is the core's organ set (inputs as a + b x, each leaf's random draws, a
+ * crown's anchor: the trunk's nodes, and its light field between node times), for the
+ * core's evaluator: VerdantCore.evalOrganSet(form, x, buf). docs/parametric-organs.md. */
+export interface RecordedOrganSet {
+  kind: 'recorded';
+  material: 'leaves';
+  years: number;
+  form: Record<string, unknown>;
 }
 
 /** Organs whose every vertex moves linearly with the age fraction (a basal rosette's

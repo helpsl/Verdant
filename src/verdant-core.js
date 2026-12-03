@@ -599,10 +599,121 @@ function frondMesh(X, baseP, outDir, sideHint, sz, windW, ord, arch, colTint) {
   polyTube(leaves, rachis.slice(stipeEnd), rachisR, rachisR * 0.35, green, windW, ord, pinAo);
 }
 
+// (a petiole: a quadratic arc with a little rise, as a 5-sided tube)
+function leafTube(leaves, p0, p1, r0, r1, col, w, ord, ao) {
+  const segs = 5, sides = 5, stride = sides + 1, baseV = leaves.count;
+  const mid = V3.add(V3.lerp(p0, p1, 0.5), [0, V3.len(V3.sub(p1, p0)) * 0.08, 0]);
+  let prevD = V3.norm(V3.sub(mid, p0)), n = initNormal(prevD);
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs, it = 1 - t;
+    const pt = [it * it * p0[0] + 2 * it * t * mid[0] + t * t * p1[0], it * it * p0[1] + 2 * it * t * mid[1] + t * t * p1[1], it * it * p0[2] + 2 * it * t * mid[2] + t * t * p1[2]];
+    const tan = V3.norm([2 * it * (mid[0] - p0[0]) + 2 * t * (p1[0] - mid[0]), 2 * it * (mid[1] - p0[1]) + 2 * t * (p1[1] - mid[1]), 2 * it * (mid[2] - p0[2]) + 2 * t * (p1[2] - mid[2])]);
+    n = transport(prevD, n, tan); prevD = tan;
+    const b = V3.cross(tan, n), r = mix(r0, r1, t);
+    for (let j = 0; j <= sides; j++) {
+      const th = (j / sides) * Math.PI * 2, nr = V3.add(V3.scale(n, Math.cos(th)), V3.scale(b, Math.sin(th)));
+      leaves.vert(V3.addS(pt, nr, r), nr, j / sides, t, col, [w[0], w[1] * t, w[2]], ord, ao);
+    }
+  }
+  for (let i = 0; i < segs; i++) for (let j = 0; j < sides; j++) {
+    const a = baseV + i * stride + j, b = a + stride;
+    leaves.quad(a, a + 1, b, b + 1);
+  }
+}
+// a peltate blade (petioleInsertion > 0.32): its petiole, then the round pad on it
+function peltateMesh(X, baseP, startDir, len, radPad, windW, ord, colTint = 1.0) {
+  const { L, LEAF_FLOOR, baseLeafCol, heightOf, leafRNG, leaves, liftTo, lightAt, upAxis, varCol, waterY } = X;
+  const ao = clamp(lightAt(baseP), 0.28, 1.0);
+  let tip = V3.addS(baseP, startDir, len * Math.max(0.3, L.petioleRatio * 1.4));
+  let isFloat = false;
+  // floatingLeafFraction: of an emergent plant's leaves, this share lie on the water
+  // (lotus: its first leaves float, later ones stand above)
+  const floats = L.buoyancy > 0.2 || (waterY > 0.02 && L.floatingLeafFraction > 0 && leafRNG.next() < L.floatingLeafFraction);
+  if (waterY > 0.02 && floats) {
+    tip = [baseP[0] + startDir[0] * len * 0.65, waterY + 0.008 + leafRNG.range(-0.004, 0.012), baseP[2] + startDir[2] * len * 0.65];
+    isFloat = true;
+  } else if (waterY > 0.02 && L.buoyancy <= 0.2 && heightOf(tip) < waterY + 0.05 * len) {
+    // Emergent (buoyancy low, as lotus): the petiole holds the blade above the water,
+    // each at its own height, 5-55% of the leaf's length over the surface
+    const h = waterY + len * leafRNG.range(0.05, 0.55) - heightOf(tip);
+    tip = V3.addS(tip, upAxis, h);
+  }
+  leafTube(leaves, baseP, tip, 0.011, 0.008, V3.scale(baseLeafCol, 0.85), windW, ord, ao);
+
+  // A peltate blade turns its face up (toward the sky) on the bend at the petiole's top
+  const padUp = isFloat ? [0, 1, 0] : (L.buoyancy <= 0.2 && waterY > 0.02)
+    ? V3.norm(V3.add(V3.scale(startDir, 0.25), upAxis)) : V3.norm(V3.add(startDir, [0, 0.8, 0]));
+  const refX = initNormal(padUp), refZ = V3.cross(padUp, refX);
+  // Tessellation from the ruffle's frequency (8 samples a wave), so the rim's waves
+  // don't alias into spikes; marginRuffleCycles waves round the rim (default 9)
+  const rufCyc = L.marginRuffleCycles != null ? Math.max(0, L.marginRuffleCycles) : 9;
+  const fine = L.marginRuffle > 0.05;
+  const rings = fine ? 6 : 4, segs = fine ? Math.min(160, Math.max(20, Math.ceil(rufCyc * 8))) : 20;
+  const stride = segs + 1, baseV = leaves.count;
+  const cIn = V3.scale(baseLeafCol, colTint * 0.92), cOut = V3.scale(baseLeafCol, colTint * 1.10);
+  const notchAz = leafRNG.range(0, Math.PI * 2);
+
+  for (let r = 0; r <= rings; r++) {
+    const ru = r / rings;
+    for (let j = 0; j <= segs; j++) {
+      const frac = j / segs;
+      // padSinusDeg: the V-notch (sinus) cut to the petiole (water lilies); 0, an
+      // entire round pad (lotus); null, the old fixed 0.16 rad notch
+      const sin2 = L.padSinusDeg != null ? deg2rad(clamp(L.padSinusDeg, 0, 120)) * 0.5 : 0.08;
+      const th = notchAz + mix(sin2, Math.PI * 2 - sin2, frac);
+      const dirR = V3.add(V3.scale(refX, Math.cos(th)), V3.scale(refZ, Math.sin(th)));
+      const ruf = L.marginRuffle * radPad * 0.16 * (ru * ru) * Math.sin(th * rufCyc);
+      const cup = L.laminaCamber * radPad * 0.25 * (ru * ru);
+      let pt = V3.add(V3.addS(tip, dirR, ru * radPad), V3.scale(padUp, cup + ruf));
+      if (heightOf(pt) < LEAF_FLOOR) pt = liftTo(pt, LEAF_FLOOR);
+      const vn = V3.norm(V3.lerp(V3.add(padUp, V3.scale(dirR, -L.laminaCamber * 0.4 * ru)), [0, 1, 0], L.normalBias));
+      let col = V3.lerp(cIn, cOut, ru);
+      if (L.variegation > 0.02 && ru > 0.72) col = V3.lerp(col, varCol, L.variegation * (ru - 0.72) * 3.2);
+      leaves.vert(pt, vn, frac, ru, col, [windW[0] * (isFloat ? 0.15 : 1), windW[1] * (isFloat ? 0.2 : 1), windW[2]], ord, ao);
+    }
+  }
+  for (let r = 0; r < rings; r++) for (let j = 0; j < segs; j++) {
+    const a = baseV + r * stride + j, b = a + stride;
+    leaves.quad(a, a + 1, b, b + 1);
+  }
+  X.counted();
+}
+
+// Sheaths: a sleeve round an axis (emitSleeve)
+function sleeveMesh(leaves, pos, dir, nrm, r0, r1, len, az, arc, col, wind, ord, ao, grad = [0.9, 1.08]) {
+  const rings = 5, segs = Math.max(6, Math.ceil(16 * arc / (Math.PI * 2))), stride = segs + 1, baseV = leaves.count;
+  for (let i = 0; i <= rings; i++) {
+    const t = i / rings, r = mix(r0, r1, t * t), c = V3.scale(col, mix(grad[0], grad[1], t));
+    const ctr = V3.addS(pos, dir, len * t);
+    for (let j = 0; j <= segs; j++) {
+      const a = az + (j / segs - 0.5) * arc, rad = V3.rotAxis(nrm, dir, a);
+      leaves.vert(V3.addS(ctr, rad, r), rad, j / segs, t, c, [wind[0], clamp(wind[1] + t * 0.2, 0, 1), wind[2]], ord, ao);
+    }
+  }
+  for (let i = 0; i < rings; i++) for (let j = 0; j < segs; j++) {
+    const a = baseV + i * stride + j, b = a + stride;
+    leaves.quad(a, b, a + 1, b + 1);
+  }
+}
+// A crown leaf's sheath (leafSheathLength): down the stem from the crown for sl,
+// following the stem's nodes N (its curve and girth), over 1.7 pi round it at az
+function sheathMesh(leaves, N, sl, f, az, col) {
+  let left = sl;
+  for (let j = N.length - 1; j > 0 && left > 1e-4; j--) {
+    const hi = N[j], lo = N[j - 1], seg = V3.len(V3.sub(hi.pos, lo.pos));
+    if (seg < 1e-6) continue;
+    const use = Math.min(seg, left), t0 = 1 - use / seg;   // the part of this internode it covers
+    const base = V3.lerp(lo.pos, hi.pos, t0), d = V3.norm(V3.sub(hi.pos, lo.pos));
+    const r0 = mix(lo.radius, hi.radius, t0) * f, r1 = hi.radius * f * (j === N.length - 1 ? 1.12 : 1);
+    const g0 = mix(1.08, 0.9, (left - use * 0) / sl), g1 = mix(1.08, 0.9, (left - use) / sl);
+    sleeveMesh(leaves, base, d, hi.normal, r0, r1, use, az, Math.PI * 1.7, col, hi.wind, 1, hi.ao, [g1, g0]);
+    left -= use;
+  }
+}
 function bladeMesh(X, baseP, startDir, sideHint, len, maxHalfW, archAmt, camberAmt, ruffleAmt, petRatio, windW, ord, colTint = 1.0) {
-  const { L, LEAF_FLOOR, abaxCol, alongSubstrate, baseLeafCol, bladeLod, emitPeltatePad, emitPolyTube, gravDir, heightOf, leafRNG, leaves, liftTo, lightAt, peakPow, s_g, upAxis, vFoldRad, varCol, vernCoil, waterY } = X;
+  const { L, LEAF_FLOOR, abaxCol, alongSubstrate, baseLeafCol, bladeLod, gravDir, heightOf, leafRNG, leaves, liftTo, lightAt, peakPow, s_g, upAxis, vFoldRad, varCol, vernCoil, waterY } = X;
   if (L.petioleInsertion > 0.32 && L.leafComplexity === 'simple') {
-    emitPeltatePad(baseP, startDir, len, maxHalfW * 0.58, windW, ord, colTint);
+    peltateMesh(X, baseP, startDir, len, maxHalfW * 0.58, windW, ord, colTint);
     return;
   }
   const closure = clamp(L.laminaClosure || 0, 0, 1);
@@ -917,7 +1028,7 @@ function bladeMesh(X, baseP, startDir, sideHint, len, maxHalfW, archAmt, camberA
         ring.push(V3.addS(V3.add(mC, V3.add(V3.scale(mouth.side, Math.sin(a) * mR), V3.scale(mouth.up, -Math.cos(a) * mR))), mouth.d, -mouthBack(tubeRows.length - 1, (1 - Math.cos(a)) / 2)));
       }
       const lr = mR * L.pitcherLip;
-      emitPolyTube(ring, lr, lr, lipC, [windW[0], clamp(windW[1] + 0.5, 0, 1), windW[2]], ord, ao, leaves, false);
+      polyTube(leaves, ring, lr, lr, lipC, [windW[0], clamp(windW[1] + 0.5, 0, 1), windW[2]], ord, ao, false);
     }
     // pitcherHood (x mouth diameter): an erect, rounded lid on the abaxial side of
     // the mouth, cupped toward it (operculum)
@@ -977,7 +1088,7 @@ function bladeMesh(X, baseP, startDir, sideHint, len, maxHalfW, archAmt, camberA
 // An organ: base [a3, b3], dir, side, len [a, b], aspect (width / len), arch,
 // camber, ruffle, pet, wind, ord, tint, col (keyed colour), light, phase (the ruffle
 // draw), tl (its timeline in the year, or null).
-const BLADE_KEYS = ['buoyancy', 'laminaApexShape', 'laminaBaseShape', 'laminaBendDeg', 'laminaClosure', 'laminaHolePosition', 'laminaHoleSize', 'laminaHoles', 'laminaTearDepth', 'laminaTearDroop', 'laminaTearGap', 'laminaTears', 'laminaThickness', 'leafComplexity', 'marginLobeDepth', 'marginLobes', 'marginRuffleCycles', 'marginSerration', 'marginTeeth', 'normalBias', 'petioleInsertion', 'petioleThickness', 'pitcherHood', 'pitcherLip', 'pitcherMouthSlope', 'pitcherWing', 'sag', 'variegation'];
+const BLADE_KEYS = ['buoyancy', 'floatingLeafFraction', 'laminaCamber', 'marginRuffle', 'padSinusDeg', 'petioleRatio', 'laminaApexShape', 'laminaBaseShape', 'laminaBendDeg', 'laminaClosure', 'laminaHolePosition', 'laminaHoleSize', 'laminaHoles', 'laminaTearDepth', 'laminaTearDroop', 'laminaTearGap', 'laminaTears', 'laminaThickness', 'leafComplexity', 'marginLobeDepth', 'marginLobes', 'marginRuffleCycles', 'marginSerration', 'marginTeeth', 'normalBias', 'petioleInsertion', 'petioleThickness', 'pitcherHood', 'pitcherLip', 'pitcherMouthSlope', 'pitcherWing', 'sag', 'variegation'];
 // a leaf setting whose blades are open (bladeMesh's plain path, thick ones with their
 // underside shell): the organs cover these
 const bladeIsFlat = (L) => L.leafComplexity === 'simple' && !(L.petioleInsertion > 0.32) && bladeIsOpen(L) && !(L.petioleThickness > 0 && L.petioleRatio > 0.01);
@@ -987,19 +1098,81 @@ const bladeIsOpen = (L) => !((L.laminaClosure || 0) > 0.12) && !(Math.round(L.la
 const FROND_KEYS = ['circinateCoil', 'compoundOrder', 'laminaAspect', 'petioleRatio', 'pinnaAngleDeg', 'pinnaApexSweepDeg', 'pinnaDroopDeg', 'pinnaLengthFrac', 'pinnaTerminal', 'pinnaePairs', 'rachisRadiusFrac', 'stipeColor', 'subPinnaePairs', 'bladeArch'];
 // one organ at age fraction x into buf (a MeshBuf), as the build at that age emits it
 // (hooks: a frond's onPinna and onBlade, the layout's record)
+// A crown's trunk tip at age fraction x: the trunk (all its nodes, anchor) cut as the
+// build cuts it (growPlant: 'The plant at age A'): between the last node formed and the
+// next, at least 1e-3 along, with the next node's frame
+function crownTip(an, x) {
+  const n = an.t.length;
+  let k = n;
+  while (k > 1 && an.t[k - 1] > x) k--;
+  if (k < n) {
+    const f = clamp((x - an.t[k - 1]) / Math.max(1e-9, an.t[k] - an.t[k - 1]), 0, 1);
+    if (f > 1e-3 || k < 2) return { pos: V3.lerp(an.pos[k - 1], an.pos[k], Math.max(f, 1e-3)), dir: an.dir[k], normal: an.normal[k], wind: an.wind[k] };
+  }
+  return { pos: an.pos[k - 1], dir: an.dir[k - 1], normal: an.normal[k - 1], wind: an.wind[k - 1] };
+}
+// a crown's light field at x: its interval's two snapshots' cells, linearly
+function crownField(os, x) {
+  const lf = os.light;
+  if (os._fieldX === x) return os._field;
+  const fl = new FoliageLight(lf.ext, lf.res);
+  const v = lf.iv.find(q => x >= q.t0 && x < q.t1);
+  if (!v) fl.lad.set(x >= lf.end || !lf.iv.length ? lf.last : lf.iv[0].a);
+  else {
+    const f = (x - v.t0) / (v.t1 - v.t0);
+    for (let i = 0; i < v.a.length; i++) fl.lad[i] = v.a[i] + (v.b[i] - v.a[i]) * f;
+  }
+  os._fieldX = x; os._field = fl;
+  return fl;
+}
+// the light at p through a field (growPlant's lightIn): the sun's, mixed with the sky's
+function lightThrough(lf, fl, p) {
+  const sun = Math.exp(-lf.k * fl.depth(p, lf.dir));
+  if (lf.skyF <= 0) return sun;
+  let sky = 0;
+  for (const sd of lf.sky) sky += Math.exp(-lf.k * fl.depth(p, sd));
+  return mix(sun, sky / lf.sky.length, lf.skyF);
+}
+// the trunk at x, node by node (for a sheath to run down): its nodes formed, then the tip
+function crownTrunk(an, x) {
+  const n = an.t.length, node = (i, pos = an.pos[i]) => ({ pos, dir: an.dir[i], normal: an.normal[i], radius: an.radius[i], wind: an.wind[i], ao: an.ao[i] });
+  let k = n;
+  while (k > 1 && an.t[k - 1] > x) k--;
+  const N = [];
+  for (let i = 0; i < k; i++) N.push(node(i));
+  if (k < n) {
+    const f = clamp((x - an.t[k - 1]) / Math.max(1e-9, an.t[k] - an.t[k - 1]), 0, 1);
+    if (f > 1e-3 || k < 2) N.push(node(k, V3.lerp(an.pos[k - 1], an.pos[k], Math.max(f, 1e-3))));
+  }
+  return N;
+}
+// a crown leaf's base, direction and side at x (as the apical rosette places it)
+function crownPlace(os, o, x) {
+  const tp = crownTip(os.anchor, Math.min(x, os.anchor.upTo));
+  const rad = V3.rotAxis(tp.normal, tp.dir, o.crown.az), side = V3.norm(V3.cross(tp.dir, rad));
+  const dir = V3.norm(V3.add(V3.scale(tp.dir, Math.cos(o.crown.pitch)), V3.scale(rad, Math.sin(o.crown.pitch))));
+  return { base: V3.addS(tp.pos, rad, os.anchor.r * 0.5), dir, side, wind: tp.wind };
+}
 function evalOrgan(os, o, x, buf, hooks = null) {
   const sc = os.scene, lin = (v) => v[0] + v[1] * x;
+  if (os.anchor) {
+    const cp = crownPlace(os, o, x), xa = Math.min(x, os.anchor.upTo);
+    if (o.sheath) sheathMesh(buf, crownTrunk(os.anchor, xa), o.sheath.sl[0] + o.sheath.sl[1] * xa, o.sheath.f, o.crown.az, o.sheath.col);
+    o = { ...o, base: [cp.base, [0, 0, 0]], dir: cp.dir, side: cp.side, wind: cp.wind };
+  }
   const base = [o.base[0][0] + o.base[1][0] * x, o.base[0][1] + o.base[1][1] * x, o.base[0][2] + o.base[1][2] * x];
   const up = sc.upAxis, heightOf = (p) => V3.dot(p, up);
   const X = {
     L: os.blade, LEAF_FLOOR: sc.floor, abaxCol: os.derived.abaxCol, baseLeafCol: o.col, bladeLod: 0,
     alongSubstrate: (d, lift) => V3.norm(V3.addS(d, up, lift - V3.dot(d, up))),
-    emitPeltatePad: null, emitPolyTube: null, gravDir: sc.gravDir, heightOf,
+    gravDir: sc.gravDir, heightOf,
     liftTo: (p, floor) => V3.addS(p, up, floor - heightOf(p)),
     leafRNG: { range: () => o.phase }, leaves: buf, lightAt: () => o.light,
     peakPow: os.derived.peakPow, s_g: sc.s_g, upAxis: up, vFoldRad: os.derived.vFoldRad, varCol: os.derived.varCol,
     vernCoil: (1 - x) * os.coilK, waterY: sc.waterY, coilRows: os.coilRows, counted: () => {}
   };
+  // (a crown's leaves: lit by its light field at x)
+  if (os.light) { const fl = crownField(os, x), lf = os.light; X.lightAt = (p) => lightThrough(lf, fl, p); }
   const len = lin(o.len);
   if (os.kind === 'frond') {
     // its draws replayed (the build's, kept: the same at every age)
@@ -1015,10 +1188,13 @@ function evalOrgan(os, o, x, buf, hooks = null) {
     return;
   }
   // (as emitFoliarOrgan: its timeline, unfolding from its base)
+  let di = 0;
+  if (o.draws) { X.leafRNG = Object.create(PRNG.prototype); X.leafRNG.next = () => o.draws[di++]; }
   const keepT = buf.tlNow, keepO = buf.orgNow;
   buf.tlNow = o.tl; buf.orgNow = o.tl ? base : null;
   try { bladeMesh(X, base, o.dir, o.side, len, len * o.aspect * 0.5, o.arch, o.camber, o.ruffle, o.pet, o.wind, o.ord, o.tint); }
   finally { buf.tlNow = keepT; buf.orgNow = keepO; }
+  if (o.draws && di !== o.draws.length) throw new Error('organ draws: ' + di + ' of ' + o.draws.length);
 }
 // an organ set at age fraction x into buf: a blade set organ by organ; a linear set
 // (organs whose every vertex is linear in x) its mesh at x = 1 moved by (x - 1) × rate
@@ -2873,83 +3049,10 @@ function growPlant(cfg, hooks, clusterCtx) {
   // A tube along a polyline (rachis), with transported frames
   function emitPolyTube(pts, r0, r1, col, w, ord, ao, buf = leaves, windFade = true) { polyTube(buf, pts, r0, r1, col, w, ord, ao, windFade); }
 
-  function emitLeafTube(p0, p1, r0, r1, col, w, ord, ao) {
-    const segs = 5, sides = 5, stride = sides + 1, baseV = leaves.count;
-    const mid = V3.add(V3.lerp(p0, p1, 0.5), [0, V3.len(V3.sub(p1, p0)) * 0.08, 0]);
-    let prevD = V3.norm(V3.sub(mid, p0)), n = initNormal(prevD);
-    for (let i = 0; i <= segs; i++) {
-      const t = i / segs, it = 1 - t;
-      const pt = [it * it * p0[0] + 2 * it * t * mid[0] + t * t * p1[0], it * it * p0[1] + 2 * it * t * mid[1] + t * t * p1[1], it * it * p0[2] + 2 * it * t * mid[2] + t * t * p1[2]];
-      const tan = V3.norm([2 * it * (mid[0] - p0[0]) + 2 * t * (p1[0] - mid[0]), 2 * it * (mid[1] - p0[1]) + 2 * t * (p1[1] - mid[1]), 2 * it * (mid[2] - p0[2]) + 2 * t * (p1[2] - mid[2])]);
-      n = transport(prevD, n, tan); prevD = tan;
-      const b = V3.cross(tan, n), r = mix(r0, r1, t);
-      for (let j = 0; j <= sides; j++) {
-        const th = (j / sides) * Math.PI * 2, nr = V3.add(V3.scale(n, Math.cos(th)), V3.scale(b, Math.sin(th)));
-        leaves.vert(V3.addS(pt, nr, r), nr, j / sides, t, col, [w[0], w[1] * t, w[2]], ord, ao);
-      }
-    }
-    for (let i = 0; i < segs; i++) for (let j = 0; j < sides; j++) {
-      const a = baseV + i * stride + j, b = a + stride;
-      leaves.quad(a, a + 1, b, b + 1);
-    }
-  }
+  function emitLeafTube(p0, p1, r0, r1, col, w, ord, ao) { leafTube(leaves, p0, p1, r0, r1, col, w, ord, ao); }
 
-  function emitPeltatePad(baseP, startDir, len, radPad, windW, ord, colTint = 1.0) {
-    const ao = clamp(lightAt(baseP), 0.28, 1.0);
-    let tip = V3.addS(baseP, startDir, len * Math.max(0.3, L.petioleRatio * 1.4));
-    let isFloat = false;
-    // floatingLeafFraction: of an emergent plant's leaves, this share lie on the water
-    // (lotus: its first leaves float, later ones stand above)
-    const floats = L.buoyancy > 0.2 || (waterY > 0.02 && L.floatingLeafFraction > 0 && leafRNG.next() < L.floatingLeafFraction);
-    if (waterY > 0.02 && floats) {
-      tip = [baseP[0] + startDir[0] * len * 0.65, waterY + 0.008 + leafRNG.range(-0.004, 0.012), baseP[2] + startDir[2] * len * 0.65];
-      isFloat = true;
-    } else if (waterY > 0.02 && L.buoyancy <= 0.2 && heightOf(tip) < waterY + 0.05 * len) {
-      // Emergent (buoyancy low, as lotus): the petiole holds the blade above the water,
-      // each at its own height, 5-55% of the leaf's length over the surface
-      const h = waterY + len * leafRNG.range(0.05, 0.55) - heightOf(tip);
-      tip = V3.addS(tip, upAxis, h);
-    }
-    emitLeafTube(baseP, tip, 0.011, 0.008, V3.scale(baseLeafCol, 0.85), windW, ord, ao);
 
-    // A peltate blade turns its face up (toward the sky) on the bend at the petiole's top
-    const padUp = isFloat ? [0, 1, 0] : (L.buoyancy <= 0.2 && waterY > 0.02)
-      ? V3.norm(V3.add(V3.scale(startDir, 0.25), upAxis)) : V3.norm(V3.add(startDir, [0, 0.8, 0]));
-    const refX = initNormal(padUp), refZ = V3.cross(padUp, refX);
-    // Tessellation from the ruffle's frequency (8 samples a wave), so the rim's waves
-    // don't alias into spikes; marginRuffleCycles waves round the rim (default 9)
-    const rufCyc = L.marginRuffleCycles != null ? Math.max(0, L.marginRuffleCycles) : 9;
-    const fine = L.marginRuffle > 0.05;
-    const rings = fine ? 6 : 4, segs = fine ? Math.min(160, Math.max(20, Math.ceil(rufCyc * 8))) : 20;
-    const stride = segs + 1, baseV = leaves.count;
-    const cIn = V3.scale(baseLeafCol, colTint * 0.92), cOut = V3.scale(baseLeafCol, colTint * 1.10);
-    const notchAz = leafRNG.range(0, Math.PI * 2);
-
-    for (let r = 0; r <= rings; r++) {
-      const ru = r / rings;
-      for (let j = 0; j <= segs; j++) {
-        const frac = j / segs;
-        // padSinusDeg: the V-notch (sinus) cut to the petiole (water lilies); 0, an
-        // entire round pad (lotus); null, the old fixed 0.16 rad notch
-        const sin2 = L.padSinusDeg != null ? deg2rad(clamp(L.padSinusDeg, 0, 120)) * 0.5 : 0.08;
-        const th = notchAz + mix(sin2, Math.PI * 2 - sin2, frac);
-        const dirR = V3.add(V3.scale(refX, Math.cos(th)), V3.scale(refZ, Math.sin(th)));
-        const ruf = L.marginRuffle * radPad * 0.16 * (ru * ru) * Math.sin(th * rufCyc);
-        const cup = L.laminaCamber * radPad * 0.25 * (ru * ru);
-        let pt = V3.add(V3.addS(tip, dirR, ru * radPad), V3.scale(padUp, cup + ruf));
-        if (heightOf(pt) < LEAF_FLOOR) pt = liftTo(pt, LEAF_FLOOR);
-        const vn = V3.norm(V3.lerp(V3.add(padUp, V3.scale(dirR, -L.laminaCamber * 0.4 * ru)), [0, 1, 0], L.normalBias));
-        let col = V3.lerp(cIn, cOut, ru);
-        if (L.variegation > 0.02 && ru > 0.72) col = V3.lerp(col, varCol, L.variegation * (ru - 0.72) * 3.2);
-        leaves.vert(pt, vn, frac, ru, col, [windW[0] * (isFloat ? 0.15 : 1), windW[1] * (isFloat ? 0.2 : 1), windW[2]], ord, ao);
-      }
-    }
-    for (let r = 0; r < rings; r++) for (let j = 0; j < segs; j++) {
-      const a = baseV + r * stride + j, b = a + stride;
-      leaves.quad(a, a + 1, b, b + 1);
-    }
-    leafCount++;
-  }
+  function emitPeltatePad(...a) { peltateMesh(bladeX, ...a); }
 
   // Head leaves (a closed head, as in cabbages and iceberg lettuce): leaf t (0 innermost,
   // 1 outermost) lies on a shell of the head ellipsoid (radius R, height/width elong),
@@ -2996,21 +3099,8 @@ function growPlant(cfg, hooks, clusterCtx) {
   // Sheaths: a sleeve round an axis, from a (r0) along dir for len to b (r1), over an
   // arc of the circumference centred on az (2pi: closed), in the leaf buffer
   // grad [c0, c1]: the shade ramp along it (a sheath drawn in pieces passes its own)
-  function emitSleeve(pos, dir, nrm, r0, r1, len, az, arc, col, wind, ord, ao, grad = [0.9, 1.08]) {
-    const rings = 5, segs = Math.max(6, Math.ceil(16 * arc / (Math.PI * 2))), stride = segs + 1, baseV = leaves.count;
-    for (let i = 0; i <= rings; i++) {
-      const t = i / rings, r = mix(r0, r1, t * t), c = V3.scale(col, mix(grad[0], grad[1], t));
-      const ctr = V3.addS(pos, dir, len * t);
-      for (let j = 0; j <= segs; j++) {
-        const a = az + (j / segs - 0.5) * arc, rad = V3.rotAxis(nrm, dir, a);
-        leaves.vert(V3.addS(ctr, rad, r), rad, j / segs, t, c, [wind[0], clamp(wind[1] + t * 0.2, 0, 1), wind[2]], ord, ao);
-      }
-    }
-    for (let i = 0; i < rings; i++) for (let j = 0; j < segs; j++) {
-      const a = baseV + i * stride + j, b = a + stride;
-      leaves.quad(a, b, a + 1, b + 1);
-    }
-  }
+  function emitSleeve(...a) { sleeveMesh(leaves, ...a); }
+
 
   // Viewer level of detail for leaf templates (0 = full): a coarser level keeps at most
   // BLADE_LOD_ROWS[level] rows, three columns from level 2, and no tears or holes
@@ -3019,7 +3109,7 @@ function growPlant(cfg, hooks, clusterCtx) {
   // runs the same code: parametric organs)
   const bladeX = {
     get L() { return L; }, LEAF_FLOOR, get abaxCol() { return abaxCol; }, alongSubstrate, get baseLeafCol() { return baseLeafCol; },
-    get bladeLod() { return bladeLod; }, emitPeltatePad, emitPolyTube, gravDir, heightOf, get leafRNG() { return leafRNG; }, get leaves() { return leaves; }, liftTo, lightAt,
+    get bladeLod() { return bladeLod; }, gravDir, heightOf, get leafRNG() { return leafRNG; }, get leaves() { return leaves; }, liftTo, lightAt,
     get leafAgeNow() { return leafAgeNow; }, get peakPow() { return peakPow; }, s_g, upAxis, get vFoldRad() { return vFoldRad; }, get varCol() { return varCol; }, get vernCoil() { return vernCoil; }, waterY,
     counted: () => { leafCount++; }
   };
@@ -3231,8 +3321,12 @@ function growPlant(cfg, hooks, clusterCtx) {
     // Flat blades are parametric organs (docs/parametric-organs.md): each leaf's inputs as
     // a + b x in the age fraction x, its draws kept; organsAsMesh: also in the mesh (the
     // kept form, and the evaluator's check)
-    const organsOn = !(clusterCtx && clusterCtx.record) && !(waterY > 0.02);
-    const organMode = organsOn && bladeIsFlat(L) ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
+    // (gpu: a flat open blade, which the page's shader evaluates; any other simple leaf
+    // (tubular, peltate, torn, holed, with a round petiole, over water) is evaluated by
+    // the core's evaluator, its draws recorded and replayed)
+    const organsOn = !(clusterCtx && clusterCtx.record);
+    const organMode = organsOn && L.leafComplexity === 'simple' ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
+    const organGpu = bladeIsFlat(L) && !(waterY > 0.02);
     // fronds (pinnate) whose pinnae are open blades: organ kind 'frond', draws recorded
     const frondMode = organsOn && L.leafComplexity === 'pinnate' && bladeIsOpen(L) ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
     // head leaves: each vertex the leaf's base plus its size times a fixed offset, the
@@ -3348,24 +3442,29 @@ function growPlant(cfg, hooks, clusterCtx) {
         os.organs.push(o);
       } else if (organMode) {
         let cap = null;
+        const log = [], real = leafRNG;
+        leafRNG = Object.create(PRNG.prototype); leafRNG.next = () => { const v = real.next(); log.push(v); return v; };
         bladeX.coilRows = (1 - 0.08) * coilK;
-        bladeX.onBlade = (phase, segs, cols) => { cap = { phase, segs, cols, tl: leaves.tlNow }; };
+        bladeX.onBlade = (phase, segs, cols) => { cap = { phase, segs, cols }; };
         const keepBuf = leaves;
         if (organMode === 'sets') leaves = new MeshBuf();   // (drawn as an organ, not meshed)
         try { emitFoliarOrgan(baseP, dir, side, sz, wind, 1, archUse, tint); if (organMode === 'sets') organTris += leaves.idx.length / 3; }
-        finally { leaves = keepBuf; bladeX.onBlade = null; bladeX.coilRows = 0; }
+        finally { leaves = keepBuf; leafRNG = real; bladeX.onBlade = null; bladeX.coilRows = 0; }
+        if (!cap) cap = { phase: 0, segs: 0, cols: 0 };   // (a peltate pad: no blade grid)
+        cap.tl = leafLife(log[0]);
         const b0 = baseAt(0), b1 = baseAt(1), s0 = szAt(0), s1 = szAt(1);
         const o = {
           base: [b0, V3.sub(b1, b0)], len: [s0, s1 - s0], dir, side, aspect: L.laminaAspect, arch: archUse, camber: L.laminaCamber,
           ruffle: L.marginRuffle, pet: L.petioleRatio, wind, ord: 1, tint, col: [...baseLeafCol], light: lightAt(baseP), phase: cap.phase, tl: cap.tl
         };
+        if (!organGpu) o.draws = log.slice(1);
         // (linear in x, as it must be: else the organ would differ from a build at x)
         const err = Math.max(...[0, 1, 2].map(i => Math.abs(o.base[0][i] + o.base[1][i] * age - baseP[i])), Math.abs(s0 + (s1 - s0) * age - sz));
         if (err > 1e-9) throw new Error('parametric organ not linear in age (' + err + ')');
-        const key = cap.segs + ':' + cap.cols;
+        const key = organGpu ? cap.segs + ':' + cap.cols : 'cpu';
         let os = organSetsBy.get(key);
         if (!os) {
-          os = { kind: 'blade', rows: cap.segs, cols: cap.cols, years: Y, x: age, blade: Object.fromEntries(BLADE_KEYS.map(k => [k, L[k]])),
+          os = { kind: 'blade', gpu: organGpu, rows: organGpu ? cap.segs : 0, cols: organGpu ? cap.cols : 0, years: Y, x: age, blade: Object.fromEntries(BLADE_KEYS.map(k => [k, L[k]])),
             derived: { peakPow, vFoldRad, varCol, abaxCol }, coilK, coilRows: (1 - 0.08) * coilK,
             scene: { s_g, gravDir, upAxis, waterY, floor: LEAF_FLOOR }, organs: [] };
           organSetsBy.set(key, os); bladeOrgans.push(os);
@@ -3383,6 +3482,35 @@ function growPlant(cfg, hooks, clusterCtx) {
     // the outermost rosetteDeadFraction of them senescent, hanging lower still
     const droopMax = cfg.crownDroopDeg != null ? deg2rad(clamp(cfg.crownDroopDeg, 20, 170)) : 1.32;
     const dF = clamp(cfg.rosetteDeadFraction, 0, 0.9);
+    // Crown leaves as parametric organs (docs/parametric-organs.md): each rides the trunk
+    // tip, which at age fraction x is the trunk (every node it will grow, nodesAll) cut at
+    // x as the build cuts it: between the last node formed and the next, with the next
+    // one's frame. The leaf's size is linear in x; its draws are kept.
+    const crownOn = !(clusterCtx && clusterCtx.record) && (L.leafComplexity === 'simple' || (L.leafComplexity === 'pinnate' && bladeIsOpen(L)));
+    const crownMode = crownOn ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
+    const crownNodes = trunk.nodesAll || trunk.nodes;
+    const anchor = crownMode ? { t: crownNodes.map(n => n.t), pos: crownNodes.map(n => [...n.pos]), dir: crownNodes.map(n => [...n.dir]),
+      normal: crownNodes.map(n => [...n.normal]), wind: crownNodes.map(n => [...n.wind]), radius: crownNodes.map(n => n.radius), ao: crownNodes.map(n => n.ao), r: tip.radius, upTo: age } : null;
+    if (anchor) {
+      // (the anchor must give this build's own tip: else the organs would not be its leaves)
+      const at = crownTip(anchor, age), err = Math.max(...[0, 1, 2].map(i => Math.abs(at.pos[i] - tip.pos[i])), V3.len(V3.sub(at.dir, tip.dir)), V3.len(V3.sub(at.normal, tip.normal)));
+      if (err > 1e-12) throw new Error('crown anchor is not the trunk tip (' + err + ')');
+    }
+    // The light field a crown's leaves are shaded by (the whole plant's foliage, 12^3 or
+    // so cells) between trunk nodes: a node's leaves join the field the moment it forms,
+    // so each interval between node times keeps its field at its start and just before
+    // its end, and a leaf at x is lit by the field linearly between the two (at the
+    // snapshots, the field a build at that age makes, as far as foliageAt gives it)
+    let crownLightK = null;
+    const crownLight = () => {
+      if (crownLightK) return crownLightK;
+      const at = (t) => (foliageAt && t < age - 1e-12 ? foliageAt(t * Y) : foliage).lad.slice();
+      const ts = [...new Set([0.08, ...anchor.t.filter(t => t > 0.08 && t < age - 1e-9), age])].sort((p, q) => p - q);
+      const iv = [];
+      for (let i = 0; i + 1 < ts.length; i++) iv.push({ t0: ts[i], t1: ts[i + 1], a: at(ts[i]), b: at(ts[i + 1] - Math.min(1e-7, (ts[i + 1] - ts[i]) * 0.01)) });
+      return (crownLightK = { ext: foliage.ext, res: foliage.res, k: kExt, dir: lightDir, sky: skyDirs, skyF, end: age, last: foliage.lad.slice(), iv });
+    };
+    const crownSetsBy = new Map(), crownCoilK = L.leafComplexity === 'pinnate' ? 2.4 : 0.4;
     for (let k = 0; k < count; k++) {
       const frac = k / Math.max(1, count - 1);
       const isDead = dF > 0 && frac > 1 - dF;
@@ -3394,27 +3522,47 @@ function growPlant(cfg, hooks, clusterCtx) {
       // leafSheathLength (x leaf size): the leaf's base wraps the stem as an open sleeve
       // running down from it, the outer (older) leaves' sleeves outermost: together a
       // pseudostem of overlapping sheaths (bananas), a crownshaft (palms)
+      let sheath = null;
       if (cfg.leafSheathLength > 0) {
         // down the stem from the crown, following its curve and girth (a straight
         // sleeve drifted off a leaning stem, which then showed through at its foot)
         const sl = effLeafSz * cfg.leafSheathLength * mix(0.6, 1, frac), f = mix(1.04, 1.18, frac);
         const col = V3.scale(V3.lerp(hexRgb(cfg.sheathColor), baseLeafCol, 0.35), 0.86 + 0.26 * ((k * 0.618034) % 1));
-        const N = trunk.nodes;
-        let left = sl;
-        for (let j = N.length - 1; j > 0 && left > 1e-4; j--) {
-          const hi = N[j], lo = N[j - 1], seg = V3.len(V3.sub(hi.pos, lo.pos));
-          if (seg < 1e-6) continue;
-          const use = Math.min(seg, left), t0 = 1 - use / seg;   // the part of this internode it covers
-          const base = V3.lerp(lo.pos, hi.pos, t0), d = V3.norm(V3.sub(hi.pos, lo.pos));
-          const r0 = mix(lo.radius, hi.radius, t0) * f, r1 = hi.radius * f * (j === N.length - 1 ? 1.12 : 1);
-          const g0 = mix(1.08, 0.9, (left - use * 0) / sl), g1 = mix(1.08, 0.9, (left - use) / sl);
-          emitSleeve(base, d, hi.normal, r0, r1, use, a, Math.PI * 1.7, col, hi.wind, 1, hi.ao, [g1, g0]);
-          left -= use;
-        }
+        sheath = { sl, f, col };
+        if (!crownMode) sheathMesh(leaves, trunk.nodes, sl, f, a, col);
       }
       const keepCol = baseLeafCol;
       if (isDead) baseLeafCol = V3.lerp(baseLeafCol, hexRgb(cfg.senescentColor), 0.85);
-      emitFoliarOrgan(V3.addS(tip.pos, rad, tip.radius * 0.5), dir, side, effLeafSz * mix(0.72, 1.05, frac), tip.wind, 1, cfg.bladeArch * mix(0.65, 1.2, frac) * (isDead ? 0.3 : 1));   // dead: hanging limp, near straight
+      const cBase = V3.addS(tip.pos, rad, tip.radius * 0.5), cSz = effLeafSz * mix(0.72, 1.05, frac), cArch = cfg.bladeArch * mix(0.65, 1.2, frac) * (isDead ? 0.3 : 1);
+      if (crownMode) {
+        const log = [], real = leafRNG, keepBuf = leaves;
+        let cap = null;
+        leafRNG = Object.create(PRNG.prototype); leafRNG.next = () => { const v = real.next(); log.push(v); return v; };
+        bladeX.coilRows = (1 - 0.08) * crownCoilK;
+        bladeX.onBlade = (phase, segs, cols) => { if (!cap) cap = { phase, segs, cols }; };
+        if (crownMode === 'sets') leaves = new MeshBuf();
+        try {
+          if (sheath) sheathMesh(leaves, trunk.nodes, sheath.sl, sheath.f, a, sheath.col);
+          emitFoliarOrgan(cBase, dir, side, cSz, tip.wind, 1, cArch); if (crownMode === 'sets') organTris += leaves.idx.length / 3;
+        }
+        finally { leaves = keepBuf; leafRNG = real; bladeX.onBlade = null; bladeX.coilRows = 0; }
+        const sc0 = cSz / mix(0.38, 1.0, age);
+        const o = { crown: { az: a, pitch }, len: [sc0 * 0.38, sc0 * 0.62], arch: cArch, tint: 1, ord: 1, ageF: 1, col: [...baseLeafCol], light: lightAt(cBase),
+          draws: log.slice(1), tl: leafLife(log[0]) };
+        if (sheath) o.sheath = { sl: [sheath.sl / mix(0.38, 1.0, age) * 0.38, sheath.sl / mix(0.38, 1.0, age) * 0.62], f: sheath.f, col: sheath.col };
+        const fr = L.leafComplexity === 'pinnate';
+        if (!fr) Object.assign(o, { aspect: L.laminaAspect, camber: L.laminaCamber, ruffle: L.marginRuffle, pet: L.petioleRatio, phase: cap ? cap.phase : 0 });
+        const key = fr ? 'frond' : 'blade';
+        let os = crownSetsBy.get(key);
+        if (!os) {
+          os = { kind: fr ? 'frond' : 'blade', gpu: false, rows: 0, cols: 0, years: Y, x: age, anchor, light: crownLight(),
+            blade: Object.fromEntries((fr ? [...BLADE_KEYS, ...FROND_KEYS] : BLADE_KEYS).map(k => [k, L[k]])),
+            derived: { peakPow, vFoldRad, varCol, abaxCol, stipeCol: hexRgb(L.stipeColor) }, coilK: crownCoilK, coilRows: (1 - 0.08) * crownCoilK,
+            scene: { s_g, gravDir, upAxis, waterY, floor: LEAF_FLOOR }, organs: [] };
+          crownSetsBy.set(key, os); bladeOrgans.push(os);
+        }
+        os.organs.push(o);
+      } else emitFoliarOrgan(cBase, dir, side, cSz, tip.wind, 1, cArch);   // dead: hanging limp, near straight
       baseLeafCol = keepCol;
     }
   } else {
@@ -5742,7 +5890,7 @@ function concatMesh(a, b) {
 // names aren't all properties of the global object (const isn't)
 // The generator's output version: bump it by hand whenever the same parameters give a
 // different plant (it enters every plant key, as kBuildVersion does the C++ engine's)
-const BUILD_VERSION = 11;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
+const BUILD_VERSION = 12;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
 // 3: flowering time, leaf-out, last year's parts on last year's growth, resting stalks
 // 4: past crops' set in fruiting wood (the bend under fruit weight)
 // 5: instance sets quantised (API 9: the same parameters, different output bytes)
@@ -5752,6 +5900,7 @@ const BUILD_VERSION = 11;   // 2: least-squares fruit bend, cycles both ways, co
 // 9: spine clusters (areoles) as instances; each flowering site its own draws
 // 10: leaves gone by the age shaded by the foliage at the middle of their life
 // 11: a rosette's flat blades as parametric organs (organSets), not in the leaves mesh
+// 12: every simple lamina of a rosette and the leaves of a crown as organs (recorded)
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
-globalThis.VerdantCore = { generatePlant, expandOrgans, evalOrgan, applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
+globalThis.VerdantCore = { generatePlant, expandOrgans, evalOrgan, evalOrganSet, newMesh: () => new MeshBuf(), applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
