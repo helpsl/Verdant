@@ -256,6 +256,12 @@ export interface FlatParams {
   leafSubsurfaceColor: string;
   reproRoughness: number;
   reproTranslucency: number;
+  reproSubsurfaceColor: string;
+  leafPubescence: number;
+  leafGlaucousness: number;
+  leafCuticleGloss: number;
+  reproBloom: number;
+  reproCuticleGloss: number;
   /** Fruit Peak Pos. Range 0.18 .. 0.82. Default 0.5. */
   fruitPeak: number;
   /** Fruit Distal Taper. Range 0 .. 0.95. Default 0.1. */
@@ -394,6 +400,18 @@ export interface FlatParams {
   rosetteDeadFraction: number;
   /** Droop (degrees) of an apical rosette's outer leaves (20..170). null: derived (auto). Default null. */
   crownDroopDeg: number | null;
+  furledLeaves: number;
+  deadLeafCollapse: number;
+  /** Suckers round an apical rosette's stem (0..6). Default 0. */
+  suckerCount: number;
+  /** The first sucker's emergence (fraction of the time to maturity). Default 0.4. */
+  suckerEmergence: number;
+  /** Between successive suckers (fraction of the time to maturity). Default 0.2. */
+  suckerInterval: number;
+  /** A sucker's distance from the stem's surface (x its base radius). Default 2.2. */
+  suckerSpacing: number;
+  /** A sucker's lean out from vertical (degrees). Default 12. */
+  suckerLeanDeg: number;
   /** Colour: senescent. Default "#8a6b3d". */
   senescentColor: HexColor;
   /** Colour: stipe. Default "#6b5a3a". */
@@ -490,6 +508,8 @@ export interface FlatParams {
   labellumScale: number | null;
   /** Colour of the lip (zygomorphic flowers); null = the petal colour. null: derived (auto). Default null. */
   labellumColor: HexColor | null;
+  midribRadius: number;
+  midribColor: HexColor | null;
   /** Corolla Tube Width. Range 0.2 .. 2. Default 1. */
   corollaTubeWidth: number;
   /** Fruit End Bluntness. Range 0 .. 1. null: derived (auto). Default null. */

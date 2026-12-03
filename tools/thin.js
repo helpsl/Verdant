@@ -1,4 +1,4 @@
-const fs=require('fs');const js=fs.readFileSync(process.argv[2],'utf8').split('<script>')[1].split('</script>')[0].split('// 5. PURE WEBGL2 RENDERER')[0].replace('        wood, leaves, repro, collider, lightDir, leafSets: sets,','        wood, leaves, repro, collider, lightDir, leafSets: sets, branches,');
+const fs=require('fs');const js=require(__dirname+'/pagejs.js').generator(process.argv[2]).replace('        wood, leaves, repro, collider, lightDir, leafSets: sets,','        wood, leaves, repro, collider, lightDir, leafSets: sets, branches,');
 const M=new Function('performance',js+'; return {generatePlant, DEFAULTS, PRESETS};')({now:()=>0});
 for(const n of process.argv[3].split(',')){const ages=[0.2,0.4,0.6,0.8,1];let prev=null,thin=0,cmp=0,worst=0;const base=[];
 for(const a of ages){const r=M.generatePlant({...M.DEFAULTS,...M.PRESETS[n],ontogenyAge:a});const m=new Map();for(const b of r.branches)m.set(b.seed+'_'+b.order,b.nodes.map(x=>x.radius));base.push((r.branches[0]?r.branches[0].nodes[0].radius*100:0).toFixed(1));

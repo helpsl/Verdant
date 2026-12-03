@@ -7,10 +7,7 @@
 // Much faster than hashing and complete: generatePlant reads nothing else.
 const fs = require('fs'), path = require('path');
 const load = (html) => {
-  const page = fs.readFileSync(html, 'utf8');
-  const block = (id) => page.includes('<script id="' + id + '">') ? page.split('<script id="' + id + '">')[1].split('</script>')[0] : '';
-  const src = page.includes('<script id="verdant-core">') ? block('verdant-core') + '\n;\n' + block('verdant-params') + '\n;\n' + block('verdant-presets')
-    : page.split('<script>')[1].split('</script>')[0].split('// 5. PURE WEBGL2 RENDERER')[0];
+  const src = require(__dirname + '/pagejs.js').generator(html);   // (whatever the page's layout)
   const g = {};
   new Function('globalThis', 'performance', src + '\n;globalThis.DEFAULTS = DEFAULTS; globalThis.PRESETS = PRESETS;')(g, { now: () => 0 });
   return { ...(g.VerdantCore || {}), DEFAULTS: g.DEFAULTS, PRESETS: g.PRESETS, source: src };

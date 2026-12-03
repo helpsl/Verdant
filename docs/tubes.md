@@ -8,7 +8,7 @@ it, and both make the same geometry:
 
 - `docs/tubes-to-mesh.js`: a CPU conversion to a triangle mesh at a growth time. Use it
   when there is no GPU tube pass, or to keep or bake a mesh. It is not part of the API.
-- `index.html`, `VS_TUBE` and `uploadTubes`: the prototype's WebGL2 renderer, with
+- `page/viewer.js`, `VS_TUBE` and `uploadTubes`: the prototype's WebGL2 renderer, with
   instancing and no compute.
 
 `tools/tubemesh.js` checks the CPU mesh against the generator's own wood mesh, and
@@ -126,11 +126,64 @@ Bounds for culling can come from the points alone: a segment lies within its two
 plus their radius at `t`. The wind and crop moves are small and bounded by `swayMax` and
 `loadOffsetMax`, so pad the bounds by them.
 
+## Level of detail
+
+Tubes are most of a big tree's triangles, and most of them belong to twigs a pixel or two
+wide. The reference renderer (page/viewer.js, `tubeLod`) picks, per tube, as the eye
+moves (a tenth of its distance):
+
+- **Sides**: the fewest of 3, 4, 6, 8, 12 whose polygon stays within a pixel of
+  the circle (a polygon of S sides falls short by r (1 - cos(pi / S))), at most the
+  order's (12 trunk, 8 branches, 6 beyond). The tube's base radius and its nearest point
+  (base, middle or tip) decide. One count for the whole tube, so its rings always meet.
+- **Span**: a tube at 3 sides is drawn over every 2nd, 4th or 8th point while a segment
+  stays under 10 px on screen. Growing (playback), a segment's far ring stops at the last
+  point formed by then, as a one-point segment's does.
+- **Tips**: a dome of three rings; at 3 or 4 sides a cone (its base ring and apex),
+  6 triangles at 3 sides, not 18. On a spruce the domes over its twigs' tips were 640 000
+  of its 1.05 M bark triangles.
+
+Drawn triangles for the wood at the default view (960 × 640, before the coarser rules and cones): oak 3.37 M to 0.83 M, birch 6.08 M to
+0.97 M, spruce 5.57 M to 1.26 M; the pictures match. At 1440 × 900 with them, the wood of the oak is 0.55 M (was 1.06 M), the spruce 0.62 M (1.32 M). Any renderer can do the same from
+the records: both choices need only the points.
+
+**Culling.** At the same pick, a tube whose bounding sphere is outside the view is
+left out. The sphere comes from its points, its base radius, and the crop's and wind's
+moves. The view is widened so nothing visible is missing before the next pick: the apex
+is pulled back by 0.3 of the eye's distance, and the angles are widened by 0.3 rad. The
+instance sets' level sorts cull the same way (`cullFrustum`). Those sorts run over frames,
+so what they cull is kept as a sparse coarse stand-in (an eighth, at the coarsest level),
+not dropped: a view that turns before the next sort lands shows coarse foliage there,
+never a hole, and never waits for the sort. The tubes are picked in one pass (oak about
+8 ms), in a frame that sorts no instances. At the default view the whole plant is in view, so nothing
+is culled. Zoomed in on the oak (3 m away), 2.0 to 2.5 M triangles are drawn, against
+3.7 to 4.3 M.
+
+**Baking the points.** Each point is read by 20 to 50 vertices (its rings, and its
+neighbours' tangents). The page works out each point's position (with the crop's move),
+radius at `t`, formed time and AO once per growth time. These go into two float
+textures (`bakeTubes`, `FS_TUBE_BAKE`; needs `EXT_color_buffer_float`), and the vertex
+shader reads them. They are baked again only when the growth time or the crop's weight
+changes, so every frame during playback and not at all while the plant stands still.
+The pictures are identical. The tubes' share of the frame drops by about a fifth on
+the oak and a third on the spruce (SwiftShader). Without float targets, the vertex
+shader works the values out itself.
+
 ## Shading
 
 - **Colour.** `tint` runs along the set's `tintColors` stops, evenly spaced: dead bark,
   bark, green stem, velamen. Multiply by AO.
-- **Material.** `PlantOutput.materials.wood` (roughness; a closed solid).
+- **AO over time** (`aoKeys`, API 14, optional: pointCount × 4 unorm8). A point's AO
+  under the foliage at 1, 2, 4 and 6 eighths of `age`; its record's AO is at `age`. At
+  time t take u = t / age and interpolate linearly between those five (held before
+  1/8), so a young plant played back has the young crown's shade on its bark, not the
+  grown one's. The core lights each from the foliage a build at that age has: every axis
+  then standing, shed ones too, on that age's dates. The page reads them as one R32UI
+  texel a point (`aoAt` in VS_TUBE). `tools/tubecheck.js` prints the keys' AO at each
+  age against the younger plant's: bush 0.001 to 0.002 mean (the grown plant's AO
+  drawn there was 0.18 to 0.71 off), pumpkin 0.001 to 0.003, grape and palm 0.
+- **Material.** `PlantOutput.materials.wood`, a glTF material (`pbrMetallicRoughness.roughnessFactor`; not double-sided: a closed solid).
+- **Far off.** Cards and impostors are the engine's: docs/impostors.md.
 - **Bark textures.** Use `u` around (from the frame normal, so the bark doesn't twist
   along the tube) and `v` the arc length in metres. Divide `v` by the circumference for
   square texels.

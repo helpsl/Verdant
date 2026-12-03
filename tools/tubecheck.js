@@ -4,7 +4,9 @@
 // - which axes stand (a tube stands from its first point forming until its death) against
 //   the axes the younger plant's own wood mesh draws, and against its own tubes;
 // - how many points have formed on each (the growing tip aside);
-// - the radius from the four keys against the younger plant's (mm, and relative).
+// - the radius from the four keys against the younger plant's (mm, and relative);
+// - the bark's AO at the age from the keys (TubeSet.aoKeys) against the younger plant's,
+//   mean, and in brackets the older plant's own AO's (what playback drew without keys).
 // Tubes are matched by their place in the plant (parent, point, rank); `moved` is how far a
 // formed point lies from the younger plant's (the set past crops leave in fruiting wood).
 // Then the packed TubeSet (24 bytes a point) against the core's floats: position (mm),
@@ -24,6 +26,8 @@ const OVER=process.env.TUBE_OVER?JSON.parse(process.env.TUBE_OVER):{clusterSizeR
 const TS=8,K=6,PS=6+2*K+5;   // the core's layout (verdant-core.js: TUBE_KEYS, TUBE_POINT_STRIDE)
 // radius from a point's keys at x (linear between keys, held outside)
 const rad=(p,o,x)=>{const t=(k)=>p[o+6+k],r=(k)=>p[o+6+K+k];if(x<=t(0))return r(0);for(let k=0;k<K-1;k++)if(x<=t(k+1)){const d=t(k+1)-t(k);return d>1e-12?r(k)+(r(k+1)-r(k))*(x-t(k))/d:r(k+1);}return r(K-1);};
+// a point's AO at u (a fraction of the age): its keys at 1, 2, 4, 6 eighths, rec at 1
+const aoAt=(k,j,rec,u)=>{const t=[0.125,0.25,0.5,0.75,1],v=[k[j*4],k[j*4+1],k[j*4+2],k[j*4+3],rec];if(u<=t[0])return v[0];for(let q=1;q<5;q++)if(u<=t[q])return v[q-1]+(v[q]-v[q-1])*(u-t[q-1])/(t[q]-t[q-1]);return rec;};
 // a tube's identity by its place in the plant: its parent's, the parent's point it starts
 // at, and its rank among the tubes starting there in the older plant (a younger plant's
 // tubes are a subsequence of an older one's, in the same order). A younger plant's tube
@@ -58,10 +62,14 @@ for(const n of names){
   for(const a of ages){
     const G=C.generatePlant({...base,ontogenyAge:a}),TG=G.tubes,x=TG.age;
     const idE=ids(TE),sE=standing(TE,x,idE),sG=standing(TG,x,idsLike(TG,TE,idE));
-    let onlyE=0,onlyG=0,ptDiff=0,wmm=0,wrel=0,worst='',moved=0;const rels=[];
+    let onlyE=0,onlyG=0,ptDiff=0,wmm=0,wrel=0,worst='',moved=0,aoN=0,aoK=0,aoF=0;const rels=[];
     for(const k of sE.keys())if(!sG.has(k))onlyE++;
     for(const [k,g] of sG){const e=sE.get(k);if(!e){onlyG++;continue;}
       if(e.k!==g.k)ptDiff++;
+      // the bark's light at x: the older plant's keys (TubeSet.aoKeys) and its AO at its
+      // own age, against the younger plant's
+      for(let j=0;j<Math.min(e.k,g.k);j++){const a=e.f+j,ref=TG.points[(g.f+j)*PS+2*K+6],rec=TE.points[a*PS+2*K+6];
+        aoN++;aoF+=Math.abs(rec-ref);aoK+=Math.abs((TE.aoK?aoAt(TE.aoK,a,rec,x/TE.age):rec)-ref);}
       for(let j=0;j<Math.min(e.k,g.k);j++){const a=(e.f+j)*PS,b=(g.f+j)*PS;moved=Math.max(moved,Math.hypot(TE.points[a]-TG.points[b],TE.points[a+1]-TG.points[b+1],TE.points[a+2]-TG.points[b+2]));}
       for(let j=0;j<Math.min(e.k,g.k);j++){const re=rad(TE.points,(e.f+j)*PS,x),rg=rad(TG.points,(g.f+j)*PS,x);
         if((process.env.VERBOSE==='mm'?Math.abs(re-rg)*1000>wmm:Math.abs(re-rg)/Math.max(rg,1e-9)>wrel)&&process.env.VERBOSE){const pe=TE.points.slice((e.f+j)*PS,(e.f+j+1)*PS),pg=TG.points.slice((g.f+j)*PS,(g.f+j+1)*PS);
@@ -70,7 +78,7 @@ for(const n of names){
     if(process.env.VERBOSE)console.log('  worst',worst);
     const meshAxes=G.stats.woodAxes,diff=sG.size!==meshAxes;
     if(onlyE||onlyG||ptDiff||diff)nbad++;
-    line.push(`@${a}: axes ${sG.size}${diff?` (mesh ${meshAxes})`:''} +${onlyE}/-${onlyG} pts≠${ptDiff} moved ${(moved*1000).toFixed(1)}mm r max ${wmm.toFixed(2)}mm ${(wrel*100).toFixed(1)}% p99 ${(rels.sort((a,b)=>a-b)[Math.floor(0.99*(rels.length-1))]*100||0).toFixed(1)}% p90 ${(rels[Math.floor(0.9*(rels.length-1))]*100||0).toFixed(1)}%`);
+    line.push(`@${a}: axes ${sG.size}${diff?` (mesh ${meshAxes})`:''} +${onlyE}/-${onlyG} pts≠${ptDiff} moved ${(moved*1000).toFixed(1)}mm r max ${wmm.toFixed(2)}mm ${(wrel*100).toFixed(1)}% p99 ${(rels.sort((a,b)=>a-b)[Math.floor(0.99*(rels.length-1))]*100||0).toFixed(1)}% p90 ${(rels[Math.floor(0.9*(rels.length-1))]*100||0).toFixed(1)}% ao ${aoN?(aoK/aoN).toFixed(3):'-'} (full-age ${aoN?(aoF/aoN).toFixed(3):'-'})`);
   }
   // the packed set against the floats
   const {plant}=O.packPlant(C,E,{},new Set(),{...base,ontogenyAge:top});const ts=plant.tubes;

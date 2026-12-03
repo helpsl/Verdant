@@ -1,5 +1,5 @@
 // node posture.js file.html preset : per leaf, petiole elevation, mid-blade heading elevation, blade face tilt from level
-const fs=require('fs');let s=fs.readFileSync(process.argv[2],'utf8').split('<script>')[1].split('</script>')[0].split('// 5. PURE WEBGL2 RENDERER')[0];
+const fs=require('fs');let s=require(__dirname+'/pagejs.js').generator(process.argv[2]);
 const a='          if (s === segs) break;';if(s.split(a).length!==2)throw 'anchor';
 s=s.replace(a,'          if (s === Math.round(segs * (petRatio + 0.5 * (1 - petRatio)))) globalThis.__lp.push({ sd: V3.norm(startDir), d: [...d], up: [...up] });\n'+a);
 globalThis.__lp=[];new Function('performance',s+';return generatePlant({...DEFAULTS,...PRESETS["'+process.argv[3]+'"]});')({now:()=>0});

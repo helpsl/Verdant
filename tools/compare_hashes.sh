@@ -5,6 +5,8 @@
 # A new parameter that is off by default must leave every preset IDENTICAL.
 # HASH_SEASON=1 (passed on to hashrun.js): leaves at each plant's season, so spruce fits
 # in memory (both pages must take the season in expandLeafInstances: 2026-11-30 on).
+# Keep the old page as one file before changing src/ (node tools/build_page.js old.html):
+# the page loads src/ beside it, so a copy of index.html alone would read the new src/.
 T=$(cd "$(dirname "$0")" && pwd); old=$1; new=$2; W=$3; mkdir -p "$W"
 ulimit -v 24000000
 node "$T/extract.js" "$old" "$W/a.js"; node "$T/extract.js" "$new" "$W/b.js"

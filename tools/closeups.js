@@ -2,7 +2,7 @@
 // whole side, whole high, base, densest repro cluster, a crown leaf, age 0.5 (same frame as whole)
 const fs=require('fs'), zlib=require('zlib');
 const [file,preset,out]=process.argv.slice(2);
-const js=fs.readFileSync(file,'utf8').split('<script>')[1].split('</script>')[0].split('// 5. PURE WEBGL2 RENDERER')[0];
+const js=require(__dirname+'/pagejs.js').generator(file);
 const M=new Function('performance',js+'; return {gen:(c)=>{const r=generatePlant(c); r.leaves=expandLeafInstances(r); return r;}, DEFAULTS, PRESETS};')({now:()=>0});
 const cfg={...M.DEFAULTS,...M.PRESETS[preset]};
 const r=M.gen(cfg), rY=M.gen({...cfg,ontogenyAge:0.5});
