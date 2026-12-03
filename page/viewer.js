@@ -200,7 +200,7 @@ const VS_TUBE = `#version 300 es
   layout(location=0) in uvec2 iSeg;        // a segment: its first point, its tube; a tip: its tube
   uniform usampler2D uTubes;               // tube records
   uniform sampler2D uBakeA, uBakeB;        // baked at uGrow: position and radius; formed time and AO
-  uniform int uSides, uTip, uStep, uBaked;
+  uniform int uSides, uTip, uStep, uBaked, uCone;
   uniform vec3 uTint[4];
   uniform vec2 uPhRange;
   uniform float uSwayMax, uGrow;
@@ -223,6 +223,7 @@ const VS_TUBE = `#version 300 es
     float death = dc == 0xffffu ? 1e9 : float(dc) / 65534.0 * uAge, end = min(uAge, death), t = uGrow;
     if (death <= t || bFormed(first) > t) { hide(); return; }
     int ring = gl_VertexID / (uSides + 1), side = gl_VertexID - ring * (uSides + 1);
+    if (uCone == 1 && ring == 1) ring = 3;   // (a small tube's tip: a cone, its rings 0 and 3)
     // the ring's point k (and, growing, how far toward the next): a segment's ring 0 or
     // 1, or the tip (the last point formed by t)
     uint k; float grow = 1.0;
@@ -766,10 +767,11 @@ function uploadTubes(ts) {
     gl.enableVertexAttribArray(0);
     gl.vertexAttribIPointer(0, 2, gl.UNSIGNED_INT, 8, 0);
     gl.vertexAttribDivisor(0, 1);
-    const idx = grid(S, tip ? 4 : 2), eb = gl.createBuffer(); bufs.push(eb);
+    // (a tip a dome of three rings; at 3 or 4 sides, a cone: its first and last)
+    const cone = tip && S <= 4, idx = grid(S, tip ? (cone ? 2 : 4) : 2), eb = gl.createBuffer(); bufs.push(eb);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
-    draws.push({ vao, ib, sides: S, tip, step, count: idx.length, instances: 0, formed: new Float32Array(0) });
+    draws.push({ vao, ib, sides: S, tip, step, cone, count: idx.length, instances: 0, formed: new Float32Array(0) });
   }
   gl.bindVertexArray(null);
   // each tube's points, for its distance from the eye
@@ -853,10 +855,10 @@ function inFrustum(F, x, y, z, r) {
 // Side counts a tube may be drawn with, and the fewest that keep a ring within
 // TUBE_ERR_PX of the circle on screen: a polygon of S sides falls short of its circle by
 // r (1 - cos(pi / S)), so S sides do for radii up to TUBE_ERR_PX / (1 - cos(pi / S)) px
-const TUBE_SIDES = [3, 4, 6, 8, 12], TUBE_ERR_PX = 0.5;
+const TUBE_SIDES = [3, 4, 6, 8, 12], TUBE_ERR_PX = 1;
 // and the points a segment may span: as many as keep it within TUBE_SEG_PX on screen
 // (a bend between points shows at about that length), at three sides only
-const TUBE_STEPS = [1, 2, 4, 8], TUBE_SEG_PX = 6;
+const TUBE_STEPS = [1, 2, 4, 8], TUBE_SEG_PX = 10;
 const TUBE_MAX_PX = TUBE_SIDES.map(S => TUBE_ERR_PX / (1 - Math.cos(Math.PI / S)));
 // Each tube's side count for the eye (null: the most each may have), and each draw's
 // instances: the segments and tips of the tubes at its count, in forming order. Again
@@ -1254,7 +1256,19 @@ function uploadLods(set) {
   let reach = 0;
   if (tp) for (let i = 0; i < tp.length; i += 3) reach = Math.max(reach, Math.hypot(tp[i], tp[i + 1], tp[i + 2]));
   const give = (set.loadOffset ? set.loadOffsetMax : 0) + set.swayMax * 0.5 + 0.05;
-  return { lod: true, set, lods, P: P2, Sc: Sc2, streams, u: setUniforms(set), lv: new Uint8Array(n), view: null, la, lg, lc, job: null, reach, give };
+  // pruning (PRUNE_PX): each level again for each share kept, at nReal + L × PRUNE_STEPS +
+  // q - 1 (a leaf or a needle shoot; not a twig cluster, whose foliage is one part of it)
+  const nReal = lods.length, prunes = set.tkind !== 'cluster' && nReal > 1;
+  if (prunes) for (let L = 0; L < nReal; L++) for (let q = 1; q <= PRUNE_STEPS; q++) {
+    const m = lods[L] && uploadMesh(set.lods[L]);
+    if (m) {
+      instanceBuffers(m, { rec: new Uint8Array(0), bend: set.bend ? new Uint8Array(0) : null, load: set.loadOffset ? new Int16Array(0) : null, time: set.timeline ? new Uint8Array(0) : null, life: lifeStream(set) ? new Uint16Array(0) : null }, gl.DYNAMIC_DRAW);
+      if (set.timelineKind) m.kind = 1;
+      m.instances = 0; m.prune = Math.SQRT2 ** q;   // (its size: a share of 2^-q keeps the area)
+    }
+    lods.push(m);
+  }
+  return { lod: true, set, lods, nReal, prunes, P: P2, Sc: Sc2, streams, u: setUniforms(set), lv: new Uint8Array(n), view: null, la, lg, lc, job: null, reach, give };
 }
 // Each instance drawn at its coarsest level that still reads at this distance
 // (pxPerRad: pixels per radian of view): a needle shoot while its widened needles
@@ -1271,6 +1285,13 @@ function uploadLods(set) {
 // few years' needles, longer, never gone: LIFE_CLASS upper bounds, years), each class a
 // range in appear order: a long-lived instance early in the order would otherwise keep
 // every later short-lived one in the range drawn; a class wastes at most its own span
+// Pruning (stochastic simplification): a leaf or needle shoot smaller than PRUNE_PX on
+// screen (its length, its reach) is one of a share of them drawn, a half, a quarter or an
+// eighth (PRUNE_STEPS), each scaled up by the root of the share's inverse so the crown
+// covers what it did. Which ones: frac(j × golden ratio) < share, so a quarter's are
+// among the half's and spread through the set. Leaves at a few pixels are most of a big
+// crown's instances (oak: 334 000 leaves, spruce: 204 000 shoots at the default view)
+const PRUNE_PX = 6, PRUNE_STEPS = 3, PHI = 0.6180339887498949;
 const LIFE_CLASS = [0.6, 1.1, 1.6, 2.5, 4, 8, 16, 32, Infinity], NLC = LIFE_CLASS.length + 1;
 const lifeClass = (d) => { let c = 0; while (c < LIFE_CLASS.length && !(d < LIFE_CLASS[c])) c++; return c; };
 const SORT_MS = 4;   // a frame's time for sort jobs, over all sets
@@ -1282,7 +1303,7 @@ function sortStart(nm, view, pxPerRad) {
 }
 // runs up to `budget` instances of the job; returns how many it ran
 function sortStep(nm, budget) {
-  const J = nm.job, P = nm.P, Sc = nm.Sc, n = nm.set.count, K = nm.lods.length, rows = nm.set.lodKind === 'rows' ? nm.set.lodRows : null;
+  const J = nm.job, P = nm.P, Sc = nm.Sc, n = nm.set.count, K = nm.lods.length, KR = nm.nReal, rows = nm.set.lodKind === 'rows' ? nm.set.lodRows : null;
   const eye = J.view.eye, F = J.F, pxPerRad = J.pxPerRad, lv = J.lv, cnt = J.cnt, NC = J.NC, lc = nm.lc;
   let done = 0;
   if (J.phase === 0) {
@@ -1292,15 +1313,26 @@ function sortStep(nm, budget) {
       let L = 0;
       if (!inFrustum(F, P[j * 3], P[j * 3 + 1], P[j * 3 + 2], Sc[j] * nm.reach + nm.give)) L = K;   // (out of view)
       else {
+      // (small: one of a share kept, scaled up, or not drawn)
+      let q = 0;
+      if (nm.prunes) {
+        const share = ((Sc[j] * nm.reach / dist) * pxPerRad / PRUNE_PX) ** 2;
+        while (q < PRUNE_STEPS && share < 2 ** -(q + 1)) q++;
+      }
+      const grow = Math.SQRT2 ** q;
+      if (q && ((j * PHI) % 1) >= 2 ** -q) L = K;
+      else {
       // a cluster's foliage: one leaf (or needle) is lodSize of the instance's scale
       const unit = nm.set.perScale ? Sc[j] : 1;
       if (rows) {
-        const px = (Sc[j] * (nm.set.perScale ? nm.set.lodSize : 1) / dist) * pxPerRad;
-        L = K - 1;
+        const px = (Sc[j] * grow * (nm.set.perScale ? nm.set.lodSize : 1) / dist) * pxPerRad;
+        L = KR - 1;
         while (L > 0 && (!nm.lods[L] || rows[L] * BLADE_LOD_PX < px)) L--;
       } else {
-        const px = (nm.set.needleWidth * unit / dist) * pxPerRad;
-        while (L < K - 1 && px * NEEDLE_LOD_STEPS[L] < 1 && nm.lods[L + 1]) L++;
+        const px = (nm.set.needleWidth * grow * unit / dist) * pxPerRad;
+        while (L < KR - 1 && px * NEEDLE_LOD_STEPS[L] < 1 && nm.lods[L + 1]) L++;
+      }
+      if (q) L = KR + L * PRUNE_STEPS + q - 1;
       }
       }
       const key = lc ? L * NC + lc[j] : L;
@@ -2469,7 +2501,7 @@ function initApp() {
             let lo = 0, hi = d.instances;
             while (lo < hi) { const mid = (lo + hi) >> 1; if (d.formed[mid] <= gT) lo = mid + 1; else hi = mid; }
             if (!lo) continue;
-            gl.uniform1i(u('uSides'), d.sides); gl.uniform1i(u('uTip'), d.tip); gl.uniform1i(u('uStep'), d.step);
+            gl.uniform1i(u('uSides'), d.sides); gl.uniform1i(u('uTip'), d.tip); gl.uniform1i(u('uStep'), d.step); gl.uniform1i(u('uCone'), d.cone ? 1 : 0);
             gl.bindVertexArray(d.vao);
             gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_SHORT, 0, lo);
             drawnTris += d.count / 3 * lo;
@@ -2578,6 +2610,7 @@ function initApp() {
             gl.uniform1f(U.uLeafScale, u.foliage && curPlayback ? leafK : 1); gl.uniform1f(U.uGrowIn, u.cluster && curPlayback ? growIn : 0);
             for (const m of im.lod ? im.lods : [im]) {
               if (!m || !m.instances) continue;
+              gl.uniform1f(U.uLeafScale, (u.foliage && curPlayback ? leafK : 1) * (m.prune || 1));
               let nI = m.instances, first = 0;
               if (m.anch) moveAnchored(m, curPlayback ? g : m.anch.ts.age);
               if (m.appear) { let lo = 0, hi = nI; while (lo < hi) { const mid = (lo + hi) >> 1; if (m.appear[mid] <= g) lo = mid + 1; else hi = mid; } nI = lo; if (!nI) continue; }

@@ -132,16 +132,19 @@ Tubes are most of a big tree's triangles, and most of them belong to twigs a pix
 wide. The reference renderer (page/viewer.js, `tubeLod`) picks, per tube, as the eye
 moves (a tenth of its distance):
 
-- **Sides**: the fewest of 3, 4, 6, 8, 12 whose polygon stays within half a pixel of
+- **Sides**: the fewest of 3, 4, 6, 8, 12 whose polygon stays within a pixel of
   the circle (a polygon of S sides falls short by r (1 - cos(pi / S))), at most the
   order's (12 trunk, 8 branches, 6 beyond). The tube's base radius and its nearest point
   (base, middle or tip) decide. One count for the whole tube, so its rings always meet.
 - **Span**: a tube at 3 sides is drawn over every 2nd, 4th or 8th point while a segment
-  stays under 6 px on screen. Growing (playback), a segment's far ring stops at the last
+  stays under 10 px on screen. Growing (playback), a segment's far ring stops at the last
   point formed by then, as a one-point segment's does.
+- **Tips**: a dome of three rings; at 3 or 4 sides a cone (its base ring and apex),
+  6 triangles at 3 sides, not 18. On a spruce the domes over its twigs' tips were 640 000
+  of its 1.05 M bark triangles.
 
-Drawn triangles for the wood at the default view: oak 3.37 M to 0.83 M, birch 6.08 M to
-0.97 M, spruce 5.57 M to 1.26 M; the pictures match. Any renderer can do the same from
+Drawn triangles for the wood at the default view (960 × 640, before the coarser rules and cones): oak 3.37 M to 0.83 M, birch 6.08 M to
+0.97 M, spruce 5.57 M to 1.26 M; the pictures match. At 1440 × 900 with them, the wood of the oak is 0.55 M (was 1.06 M), the spruce 0.62 M (1.32 M). Any renderer can do the same from
 the records: both choices need only the points.
 
 **Culling.** At the same pick, a tube whose bounding sphere is outside the view is
