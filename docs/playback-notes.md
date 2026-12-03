@@ -160,7 +160,13 @@ too; `bareFrom` and `spurOff` are not.
    (done 2026-12-03, API 14: the bark's light in playback, TubeSet.aoKeys, docs/tubes.md;
    it was the grown crown's at every age); tubes for ribbed and flat stems; leaf bases that move
    with bark growth (16 to 140 mm).
-3. Flowers and fruit.
+3. Flowers and fruit. A rosette's flowers and fruit (palm, banana) keep the grown crown's
+   light in playback; instplay shows 0.39 / 0.22 / 0.03 off for palm and 0.11 / 0.25 for
+   banana at 0.5 / 0.6 / 0.75. Left as it is (2026-12-03): the rebuilt plant's own value
+   jumps with age (palm 0.56, 0.39, 0.15, 0.18; banana 0.81, 0.45, 0.70 at 0.5, 0.6,
+   0.75, 1), because a crown-centre site is lit at one point inside the leaf cluster. A
+   smoother light for those sites (several samples round the site) would change the
+   hashes, and would be the thing to do before matching them.
 4. ~~Clusters~~: off in playback builds (above).
 
 ## Checks
