@@ -316,7 +316,12 @@ build at full age, the trunk's tubes drawn to the growth time, the crown riding 
 trunk's tip from its organs. Its flowers and fruit are instances with years: an apical
 rosette's sites (palm's axillary bunches, banana's terminal one) each key the year they
 flower, `(0.45 + 0.25 key) Y`, and ride the trunk's growing tip (`anchorTube`), as the
-flowers at a branching plant's apices do. (Each site's key is its own, by its index: it
+flowers at a branching plant's apices do; last year's bunches too (a node lower, still
+under the crown; on a branching plant last year's stay on older wood).
+`tools/instplay.js` pairs them by site (their debug tag, the site's index): palm's
+flowers and fruit within 56, 41 and 125 mm at 0.5, 0.6 and 0.75 (1.8 m before last
+year's rode the tip), banana's within 51 and 9 mm; their light is the grown crown's
+(palm 0.39 brighter at 0.5, 0.03 at 0.75). (Each site's key is its own, by its index: it
 was the count of sites kept before it, so one not yet flowering held back all after
 it.) Page, played back against rebuilt at 0.25, 0.55, 0.75, 1: palm looks the same at
 each; banana draws the same triangles at 0.25 and 0.55 (17,480; 31,512) and at 0.75 a

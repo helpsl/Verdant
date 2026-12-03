@@ -5124,7 +5124,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       // there from then, riding the trunk's growing tip (anchored to its tube)
       sites.forEach((st, k) => {
         st.key = hash32(cfg.seed, k, 0x666b) / 4294967296;
-        st.appear = (0.45 + 0.25 * st.key) * Y;
+        st.appear = (0.45 + 0.25 * st.key) * Y; st.tagK = k;   // (its debug tag: hooks.instTags)
         if (trunk.tubeI !== undefined) st.anchorTube = trunk.tubeI;
       });
     } else if (branches.length > 0) {
@@ -5419,7 +5419,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         siteSeed = site.uid !== undefined ? site.uid : hash32(cfg.seed, siteIdx, 0x756e); unitSerial = 0; organSerial = 0;
         const anchorT = site.anchorTube !== undefined && !site.ly ? site.anchorTube : -1;
         for (const cyc of cycles) {
-          tagInst('F' + (site.br ? site.br.seed + ':' + site.bi : 'c') + ':' + site.dir.map(v => Math.round(v * 20)).join(',') + ':' + cyc);
+          tagInst('F' + (site.br ? site.br.seed + ':' + site.bi : site.tagK !== undefined ? 'r' + site.tagK : 'c') + ':' + (site.tagK !== undefined ? '' : site.dir.map(v => Math.round(v * 20)).join(',')) + ':' + cyc);
           siteShift = PY.spread(dph) + cyc;
           const st = shifted(TL.stalk);
           if (st[3] <= 0 || st[0] >= 1) continue;   // (the whole cycle outside the year)
@@ -5427,7 +5427,8 @@ function growPlant(cfg, hooks, clusterCtx) {
           // shoot, a palm's older bunch lower on the trunk); this year's and next
           // year's buds on this year's
           const cs = cyc < 0 ? lastYearSite(site) : site;
-          reproAnchor = cyc < 0 ? -1 : anchorT;   // (last year's: on older wood, still)
+          // (last year's: on older wood, still; a rosette's, under its crown, rides the tip too)
+          reproAnchor = cyc < 0 && site.tagK === undefined ? -1 : anchorT;
           repro.anchor = wood.anchor = { p: cs.pos, w: cs.wind, k: 0.6 }; siteAnchor = repro.anchor;
           repro.tlNow = st; repro.orgNow = cs.pos;
           setCar(siteCarrier(cs));
