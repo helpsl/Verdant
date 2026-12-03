@@ -33,8 +33,11 @@ exercise each case.
 - **Leaves of an apical rosette** (`habit.meristemLayout` ApicalRosette; simple, or
   pinnate with open pinnae), with their sheaths (`leafSheathLength`): kind `recorded`,
   anchored on the trunk tip (below). Tested on palm, banana.
-- **Later** (not done; the mesh as before): meshed leaves on branching axes (climbers
-  among them), cladodes and succulent stems. Measured for them: on pumpkin, cactus and
+- **Meshed simple leaves on branching axes**: those an instance can't stand for, a leaf
+  low enough for its blade to reach the ground (it follows the floor), and the others
+  `canInstanceLeaf` refuses. Kind `recorded`, with years (below). Tested on pumpkin.
+- **Later** (not done; the mesh as before): tendrils, culm sheaths, cladodes and
+  succulent stems. Measured for them: on pumpkin, cactus and
   opuntia every axis of a build at age a is, node for node, the full-age build's axis cut
   at a, so their leaves can be anchored as a crown is. On grape and bamboo axes move as the
   plant grows (bamboo: up to 0.38 m at a = 0.6), so their leaves cannot be exact from the
@@ -105,6 +108,70 @@ a = 0.15). The anchor keeps the full-age radii.
 from bending the whole plant under its load at that age, which is not kept. A crown
 leaf's is the full-age trunk's at the node it sits on: on palm up to 0.05 more (shader
 units, 0.22 m) than a build at that age.
+
+## Leaves on axes
+
+The plant's axes are grown whole and cut at the age, as a crown's trunk; a leaf's node
+is where it is at every age on plants whose axes do not move as they grow (pumpkin:
+every node of a build at a is the full-age build's; grape, bamboo: not, see above). A
+leaf on an axis keeps:
+
+- **its years** (`life`): when it appears and falls, the years an instance of it has
+  (API 11). It is drawn while t is in them. Leaves gone by the build's age are kept too
+  (their draws from a fork of the stream, so the plant's own are as before).
+- **its size**, a + b x: a leaf's size follows the plant's age (`leafMulA`).
+- **its frame**: its node's direction and normal, and the turns its parameters give it.
+- **its base**, on its node's surface: the node's centre plus a vector times the node's
+  radius, which grows with age. The radius is keyed at 17 times from 0.08 to the age by
+  the rule the build uses (`woodR`, capped at the junction), linearly between.
+- **its light**, from the plant's light field at those 17 times (`foliageAt`), linearly
+  between. A field finer than 32³ would weigh megabytes: on such a plant (oak, grape)
+  each organ keeps its own light at the 17 times instead (`lightK` on the set, `lk` on
+  the organ), sampled at its base from the same fields. That costs 17 deposits of the
+  foliage (oak: 1.9 s of a 120 s build).
+
+`tools/axischeck.js` matches leaves by key between the full-age organs at a and a build
+at a. Pumpkin at a = 0.3, 0.6, 0.9: every leaf the build meshes is among the organs; the
+organs also draw 1 to 4 leaves the build makes instances (at that age they are smaller,
+clear of the ground; a leaf clear at full age is clear at every age before, so nothing is
+drawn twice). Size, direction, side exact; base within 0.27 mm (9 mm without the radius
+keys); light within 0.05 (0.4 without the field); the sway weight is not kept (up to
+0.7, as instances).
+
+An axis leaf keeps the rows of its curliest age (`coilRows`), as a rosette's blade does,
+so its vertex count is the same at every age: a plant whose full-age leaves had 6 rows
+now draws 10 (bush: 48 leaves, 1,008 → 1,584 leaf vertices).
+
+Under a crop (the build's `loadBend`: fruit weighing its branches down) an axis organ
+keeps the nodes of its branch round its base, each with its transforms under the crop
+at the build's age and under the full crop (`bend`). The evaluator moves each vertex as
+the build moved a meshed leaf's: by its nearest segment's transforms at its place along
+it, stopping at the ground, with `lo` (its further move under the full crop, the page's
+crop weight) beside it. That is the build's bend held at every age, as an instance's
+and the wood's are in playback. Bush at full age: every vertex as the build's (4e-16 m),
+`lo` up to 1.05 cm as the build's. Keeping only the base's segment left 72 of 1,584
+vertices up to 4 mm off (those whose nearest segment is the next one).
+
+### Tendrils
+
+A tendril grows at a node with its leaf (`tendrilProb`, from the node's own draws, so a
+node has the same tendril at every age) and lives the leaf's years. As an organ it keeps
+its node's centre, direction and the side it leaves from; its length, a + b x (it
+scales with the leaves, `tendrilLength` times the leaf size); its coils; the node's
+radius keyed as an axis leaf's base is; its colour and wind; and its light, the stem's
+there, from the field or the organ's own keys. `tendrilMesh` (module level) draws it
+from those: the arc out, the grasp of a support within reach (the support is kept in
+the set's scene) and the coils.
+
+`tools/tendrilcheck.js` matches tendrils by key between the full-age organs at a and a
+build at a, and compares their meshes. Pumpkin at a = 0.3, 0.6, 0.9: the same tendrils
+(17, 69, 108), the same vertex counts, positions within 0.23 mm, light within 0.05.
+Grape: the same tendrils (4, 19, 55), positions within 8.5 mm (its axes move as it
+grows, see above; with the full-age crop bend held, 6 cm at 0.6, as its wood is in
+playback), light within 0.21 with its own keys (0.7 held from full age). At full age
+every tendril vertex is the build's, crop moves included (up to 12 cm).
+Pumpkin and grape now mesh no leaves at all: every leaf and tendril on them is an organ
+or an instance.
 
 ## Output (api/verdant.d.ts)
 
@@ -189,6 +256,13 @@ it is, for `VerdantCore.evalOrganSet(form, x, buf)` (or a port of the core's lea
   (its fronds keep the young frond's rows: 63,672 → 94,584 leaf vertices); with the grid
   taken out, within 1.8e-15 m. Page: palm, banana, pitcher, lotus at 0.25 and 1 look as
   before.
+- **Axis organs** (leaves and tendrils on axes; 0d9517f against it, all 34 presets, leaves
+  expanded at the season): 27 identical. Pumpkin, grape, willow: the same vertices in
+  another order. Oak, banyan, monstera: the fixed grid (axis leaves keep 10 rows); with
+  the grid taken out, the same vertices. Bush: the grid, and with it taken out the same
+  vertices (its crop bend kept, above). axischeck, tendrilcheck as above; organcheck on
+  the rosettes and crowns as before. Page: pumpkin, grape, bush at 0.3 and 1 look as
+  before; pumpkin and grape play their foliage back without a rebuild.
 
 ## The page
 

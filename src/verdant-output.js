@@ -618,8 +618,9 @@
   function packOrgans(res, transfer) {
     return (res.organSets || []).map((os) => {
       // organs the shaders do not evaluate (a lamina that is not flat and open, a crown on
-      // a trunk): their inputs as the core keeps them, for the core's evaluator
-      if (/** @type {any} */ (os).gpu === false || /** @type {any} */ (os).anchor) {
+      // a trunk, a leaf or tendril on an axis): their inputs as the core keeps them, for the
+      // core's evaluator
+      if (os.kind === 'tendril' || /** @type {any} */ (os).gpu === false || /** @type {any} */ (os).anchor || /** @type {any} */ (os).axis) {
         /** @type {Record<string, any>} */
         const form = { ...os };
         delete form._field; delete form._fieldX;   // (the evaluator's cache)

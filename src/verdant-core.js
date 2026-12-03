@@ -1165,6 +1165,32 @@ function crownTrunk(an, x) {
   }
   return N;
 }
+// an organ's own light at x, where its set keys it (lightK: the times; o.lk: the values)
+function keyedLight(os, o, x) {
+  const ts = os.lightK, n = ts.length;
+  if (x <= ts[0]) return o.lk[0];
+  if (x >= ts[n - 1]) return o.lk[n - 1];
+  let j = 0; while (j < n - 2 && x >= ts[j + 1]) j++;
+  return o.lk[j] + (o.lk[j + 1] - o.lk[j]) * (x - ts[j]) / (ts[j + 1] - ts[j]);
+}
+// an axis leaf's base at x: its node's centre plus rv times the node's radius then
+// (keyed at its set's light field's times, linearly between)
+function organBase(os, o, x) {
+  const iv = os.light.iv, K = o.rk;
+  let r;
+  if (x >= os.light.end) r = K[K.length - 1];
+  else if (x <= iv[0].t0) r = K[0];
+  else { let j = 0; while (j < iv.length - 1 && x >= iv[j].t1) j++; const f = (x - iv[j].t0) / (iv[j].t1 - iv[j].t0); r = K[j] + (K[j + 1] - K[j]) * f; }
+  return V3.addS(o.base[0], o.rv, r);
+}
+// the light an organ's blade base gets at x: from its set's light field where it has
+// one, else the light it was built with
+function organLight(os, o, x) {
+  if (o.lk) return keyedLight(os, o, x);
+  if (!os.light) return o.light;
+  const base = os.anchor ? crownPlace(os, o, x).base : o.rk ? organBase(os, o, x) : [0, 1, 2].map(k => o.base[0][k] + o.base[1][k] * x);
+  return lightThrough(os.light, crownField(os, x), base);
+}
 // a crown leaf's base, direction and side at x (as the apical rosette places it)
 function crownPlace(os, o, x) {
   const tp = crownTip(os.anchor, Math.min(x, os.anchor.upTo));
@@ -1172,8 +1198,84 @@ function crownPlace(os, o, x) {
   const dir = V3.norm(V3.add(V3.scale(tp.dir, Math.cos(o.crown.pitch)), V3.scale(rad, Math.sin(o.crown.pitch))));
   return { base: V3.addS(tp.pos, rad, os.anchor.r * 0.5), dir, side, wind: tp.wind };
 }
+// A tendril (docs/parametric-organs.md): from p0 on its node's stem (rad out from it,
+// ndDir along it) L0 long, a short arc then coils; a support (sc.S) within reach is
+// grasped. nodeR, the stem's radius, caps its girth. (Module level: the build and the
+// organs' evaluator both run it.)
+function tendrilMesh(buf, sc, p0, rad, ndDir, L0, coilsP, nodeR, col, wind, ord, ao) {
+  const { S: SUP, s_g, gravDir, upAxis } = sc;
+  let d = V3.norm(V3.add(V3.scale(rad, 0.8), V3.scale(ndDir, 0.6)));
+  let reach = L0 * 0.55, grasp = false;
+  // Near the ground (a creeping vine) a tendril reaches out over it, not into it
+  if (p0[1] < L0 && d[1] < 0.1) d = V3.norm([d[0], 0.1, d[2]]);
+  const surf = querySurface(p0, SUP);
+  if (surf && surf.dist > 0 && surf.dist < L0 * 0.7) {
+    const to = V3.sub(surf.closest, p0);
+    reach = V3.len(to); d = V3.norm(to); grasp = true;
+  }
+  const pts = [p0];
+  const n1 = 6;
+  for (let k = 1; k <= n1; k++) {
+    // a slight arc, sagging toward gravity when free
+    const u = k / n1;
+    const sagV = grasp ? 0 : s_g * 0.12 * reach * u * u;
+    pts.push(V3.addS(V3.addS(p0, d, reach * u), gravDir, sagV));
+  }
+  // Coil: a helix about the reach's end direction (or the support's surface)
+  const end = pts[pts.length - 1];
+  const axis = grasp ? V3.norm(V3.perp(upAxis, surf.normal)) : d;
+  const ax = V3.len(axis) > 0.1 ? axis : initNormal(d);
+  const e1 = initNormal(ax), e2 = V3.cross(ax, e1);
+  const coils = Math.max(0.5, coilsP), rc = grasp ? Math.max(0.004, L0 * 0.025) : L0 * 0.05;
+  const pitch = rc * (grasp ? 0.9 : 0.6);
+  const nc = Math.max(8, Math.ceil(coils * 10));
+  const ctr = V3.addS(end, e1, -rc);
+  for (let k = 1; k <= nc; k++) {
+    const t = k / nc, th = t * coils * Math.PI * 2, rr = rc * (1 - 0.35 * t);
+    pts.push(V3.add(V3.addS(ctr, ax, pitch * coils * t), V3.add(V3.scale(e1, Math.cos(th) * rr), V3.scale(e2, Math.sin(th) * rr))));
+  }
+  const r0 = Math.max(0.0008, Math.min(nodeR * 0.25, L0 * 0.012));
+  for (const q of pts) q[1] = Math.max(q[1], r0 * 1.5);   // lying on the ground at worst
+  polyTube(buf, pts, r0, r0 * 0.4, col, wind, ord, ao, true);
+}
+// An axis organ under the crop (the build's loadBend): the nodes of its branch round its
+// base (bd: each node's place, then its transform under the crop now, ls, and under the
+// full crop, lb; a transform R row by row, then t; 27 numbers a node, NaN: one not
+// bent). Each vertex moves as the build moves a meshed leaf's: by the transforms of its
+// nearest segment at its place along it, stopping at the ground; lo, its further move
+// under the full crop.
+function bendMesh(buf, b0, bd, up) {
+  const n = bd.length / 27, P = (j, k) => bd[j * 27 + k];
+  const hOf = (p) => p[0] * up[0] + p[1] * up[1] + p[2] * up[2];
+  const held = (p, to) => { const hp = hOf(p), ht = hOf(to); return ht < 0 && hp >= 0 ? V3.add(p, V3.scale(V3.sub(to, p), hp / (hp - ht))) : to; };
+  const seg = (p) => {   // (as alongBranch)
+    let best = null, bd2 = Infinity;
+    for (let j = 0; j < n - 1; j++) {
+      const x0 = P(j, 0), x1 = P(j, 1), x2 = P(j, 2), e0 = P(j + 1, 0) - x0, e1 = P(j + 1, 1) - x1, e2 = P(j + 1, 2) - x2;
+      const ee = e0 * e0 + e1 * e1 + e2 * e2, q0 = p[0] - x0, q1 = p[1] - x1, q2 = p[2] - x2;
+      const u = ee > 0 ? clamp((q0 * e0 + q1 * e1 + q2 * e2) / ee, 0, 1) : 0;
+      const r0 = q0 - e0 * u, r1 = q1 - e1 * u, r2 = q2 - e2 * u, dd = r0 * r0 + r1 * r1 + r2 * r2;
+      if (dd < bd2) { bd2 = dd; best = { j, u }; }
+    }
+    return best && !isNaN(P(best.j, 3)) ? best : null;
+  };
+  const moved = (p, g, off) => {
+    const A = g.j * 27 + off, B = A + 27, u = g.u, v = 1 - u;
+    return [0, 1, 2].map(r => p[r] + v * (bd[A + 3 * r] * p[0] + bd[A + 3 * r + 1] * p[1] + bd[A + 3 * r + 2] * p[2] + bd[A + 9 + r]) + u * (bd[B + 3 * r] * p[0] + bd[B + 3 * r + 1] * p[1] + bd[B + 3 * r + 2] * p[2] + bd[B + 9 + r]) - p[r]);
+  };
+  if (!buf.lo) buf.lo = [];
+  while (buf.lo.length < b0 * 3) buf.lo.push(0);
+  for (let i = b0; i < buf.count; i++) {
+    const p = [buf.pos[3 * i], buf.pos[3 * i + 1], buf.pos[3 * i + 2]], g = seg(p);
+    if (!g) { buf.lo.push(0, 0, 0); continue; }
+    const sp = held(p, moved(p, g, 3)), fp = held(p, moved(p, g, 15));
+    for (let r = 0; r < 3; r++) { buf.pos[3 * i + r] = sp[r]; buf.lo[3 * i + r] = fp[r] - sp[r]; }
+    if (buf.org) { const q = [buf.org[3 * i], buf.org[3 * i + 1], buf.org[3 * i + 2]], gq = seg(q); if (gq) { const qs = held(q, moved(q, gq, 3)); for (let r = 0; r < 3; r++) buf.org[3 * i + r] = qs[r]; } }
+  }
+}
 function evalOrgan(os, o, x, buf, hooks = null) {
   const sc = os.scene, lin = (v) => v[0] + v[1] * x;
+  if (o.rk) o = { ...o, base: [organBase(os, o, x), [0, 0, 0]] };
   if (os.anchor) {
     const cp = crownPlace(os, o, x), xa = Math.min(x, os.anchor.upTo);
     if (o.sheath) sheathMesh(buf, crownTrunk(os.anchor, xa), o.sheath.sl[0] + o.sheath.sl[1] * xa, o.sheath.f, o.crown.az, o.sheath.col);
@@ -1194,6 +1296,7 @@ function evalOrgan(os, o, x, buf, hooks = null) {
   if (o.wilt) X.wilt = o.wilt;
   // (a crown's leaves: lit by its light field at x)
   if (os.light) { const fl = crownField(os, x), lf = os.light; X.lightAt = (p) => lightThrough(lf, fl, p); }
+  else if (o.lk) { const l = keyedLight(os, o, x); X.lightAt = () => l; }
   const len = lin(o.len);
   if (os.kind === 'frond') {
     // its draws replayed (the build's, kept: the same at every age)
@@ -1213,14 +1316,32 @@ function evalOrgan(os, o, x, buf, hooks = null) {
   if (o.draws) { X.leafRNG = Object.create(PRNG.prototype); X.leafRNG.next = () => o.draws[di++]; }
   const keepT = buf.tlNow, keepO = buf.orgNow;
   buf.tlNow = o.tl; buf.orgNow = o.tl ? base : null;
+  const b0 = buf.count;
   try { bladeMesh(X, base, o.dir, o.side, len, len * o.aspect * 0.5, o.arch, o.camber, o.ruffle, o.pet, o.wind, o.ord, o.tint); }
   finally { buf.tlNow = keepT; buf.orgNow = keepO; }
+  if (o.bend) bendMesh(buf, b0, o.bend, sc.upAxis);
   if (o.draws && di !== o.draws.length) throw new Error('organ draws: ' + di + ' of ' + o.draws.length);
 }
 // an organ set at age fraction x into buf: a blade set organ by organ; a linear set
 // (organs whose every vertex is linear in x) its mesh at x = 1 moved by (x - 1) × rate
+// a tendril at x: on its node's surface (the radius keyed), its length a + b x, its
+// light through the plant's field at its node's centre (as the stem's there)
+function evalTendril(os, o, x, buf) {
+  const r = o.rk ? organBase(os, { base: [[0, 0, 0]], rv: [1, 0, 0], rk: o.rk }, x)[0] : o.r;
+  const ao = os.light ? clamp(lightThrough(os.light, crownField(os, x), o.pos), 0.15, 1.0) : o.lk ? clamp(keyedLight(os, o, x), 0.15, 1.0) : o.ao;
+  const b0 = buf.count;
+  tendrilMesh(buf, os.scene, V3.addS(o.pos, o.rad, r * 0.9), o.rad, o.dir, o.len[0] + o.len[1] * x, o.coils, r, o.col, o.wind, o.ord, ao);
+  if (o.bend) bendMesh(buf, b0, o.bend, os.scene.upAxis);
+}
 function evalOrganSet(os, x, buf) {
-  if (os.kind === 'blade' || os.kind === 'frond') { for (const o of os.organs) evalOrgan(os, o, x, buf); return; }
+  evalOrganSetBody(os, x, buf);
+  if (buf.lo) while (buf.lo.length < buf.count * 3) buf.lo.push(0);   // (crop moves: none for the rest)
+}
+function evalOrganSetBody(os, x, buf) {
+  // (an organ with years, a leaf on an axis: drawn while it lives, appeared and not fallen)
+  const t = x * os.years;
+  if (os.kind === 'tendril') { for (const o of os.organs) if (o.life[0] <= t && t < o.life[1]) evalTendril(os, o, x, buf); return; }
+  if (os.kind === 'blade' || os.kind === 'frond') { for (const o of os.organs) if (!o.life || (o.life[0] <= t && t < o.life[1])) evalOrgan(os, o, x, buf); return; }
   const m = os.mesh, b0 = buf.count;
   for (let v = 0; v < m.count; v++) {
     buf.vert([0, 1, 2].map(k => m.pos[v * 3 + k] + (x - 1) * os.rate[v * 3 + k]), [0, 1, 2].map(k => m.norm[v * 3 + k]),
@@ -2943,7 +3064,8 @@ function growPlant(cfg, hooks, clusterCtx) {
   // and never output: the axis's seed, the node or site, the slot: tools/instplay.js)
   const instTags = !!(hooks && hooks.instTags);
   let instTag = '', instSeq = 0;
-  const tagInst = (t) => { instTag = t; instSeq = 0; };
+  let placeSeq = 0;   // (meshed leaves under the tag: their organs' keys)
+  const tagInst = (t) => { instTag = t; instSeq = 0; placeSeq = 0; };
   const pushTag = (set) => { if (instTags) (set.ids || (set.ids = [])).push(instTag + '#' + instSeq++); };
   // Leaves take the parameters of the order that bears them: L is that order's
   // resolved config, set by useLeafCfg before each axis's leaves are emitted.
@@ -3243,11 +3365,14 @@ function growPlant(cfg, hooks, clusterCtx) {
   // ruffle phase and, with leafOutlineJitter, its own lobe depth, tooth size and tip
   const leafSets = [];
   const bladeOrgans = [];   // parametric organs (output organSets)
+  const organCar = new WeakMap();   // (an axis organ's carrier: its branch, for the bend under the crop)
   let organTris = 0;   // (their triangles at the age: in the stats)
   const recFoliage = recorder('recF', () => ({ v: leaves.count, i: leaves.idx.length, s: leafSets.map(st => st.inst.length) }));
   const leafTmplOf = new Map();
   // (a compound leaf, pinnate or palmate, is one rigid template too: its rachis bends by
   // its own arch, not toward gravity, and its leaflets' sag becomes the instance's one bend)
+  // meshed leaves on axes as parametric organs (not a cluster pool's reference tree)
+  const axisOrgans = PB_ON;
   const canInstanceLeaf = (c) => (c.leafComplexity === 'simple' ? c.petioleInsertion <= 0.32 : c.leafComplexity === 'pinnate' || c.leafComplexity === 'palmate' || c.leafComplexity === 'spine_cluster')
     && (c.laminaClosure || 0) <= 0.12 && !((c.laminaThickness || 0) > 0.002);
   // (coil: the young leaf's curl, vernCoil; growth playback: a leaf gone by the age has
@@ -3744,9 +3869,84 @@ function growPlant(cfg, hooks, clusterCtx) {
         const ids = leafTemplates(c, coil), v = Math.min(ids.length - 1, Math.floor((ph / (Math.PI * 2)) * ids.length));
         addLeafInstance(leafSets[ids[v]], baseP, outD, side, lSz, wind, ord);
         if (pbNow) leafCount++;
+      } else if (axisOrgans && c.leafComplexity === 'simple') {
+        axisLeafOrgan(c, baseP, outD, side, lSz, wind, ord);
       } else if (pbNow) {   // (a mesh leaf only at the age: docs/playback-notes.md)
         emitFoliarOrgan(baseP, outD, side, lSz, wind, ord);
       }
+    };
+    // A meshed leaf on an axis as a parametric organ (docs/parametric-organs.md): those
+    // shown at the age and those gone by then, each with its years (its appearing and
+    // falling, as an instance's), its size as a + b x (leaves scale with the plant), its
+    // frame on its node, its light as an instance's and its draws (a gone leaf's from a
+    // fork of the stream: the plant's own draws are as before)
+    const axisSetsBy = new Map();
+    let axisNd = null;   // (the node a leaf being placed sits on, where known)
+    // a node's radius at x (as the build at x sets it: woodR, capped at the junction)
+    const nodeRAt = (br, nd, x) => {
+      let r = woodR(br, nd, x * Y);
+      if (br.order !== 0 && br.parentBr) {
+        const pn = (br.parentBr.nodesAll || br.parentBr.nodes)[br.parentIdx];
+        r = Math.min(r, woodR(br.parentBr, pn, x * Y) * OC(SO(br)).junctionCap);
+      }
+      return r;
+    };
+    // the plant's light field over its growth, for its axis leaves: at 17 times from 0.08
+    // to the age, linearly between (foliageAt: the field a build at that age makes, as
+    // far as it gives it); not for a field finer than 32^3 (it would weigh megabytes)
+    let axisLightK;
+    const axisLight = () => {
+      if (axisLightK !== undefined) return axisLightK;
+      if (!foliageAt || foliage.res > 32 || age <= 0.08 + 1e-9) return (axisLightK = null);
+      const ts = [];
+      for (let k = 0; k <= 16; k++) ts.push(0.08 + (age - 0.08) * k / 16);
+      const lad = ts.map((t, k) => (k === 16 ? foliage : foliageAt(t * Y)).lad.slice());
+      const iv = [];
+      for (let i = 0; i < 16; i++) iv.push({ t0: ts[i], t1: ts[i + 1], a: lad[i], b: lad[i + 1] });
+      return (axisLightK = { ext: foliage.ext, res: foliage.res, k: kExt, dir: lightDir, sky: skyDirs, skyF, end: age, last: lad[16], iv });
+    };
+    const axisLeafOrgan = (c, baseP, outD, side, lSz, wind, ord) => {
+      const life = instSpan || [0, Infinity], now = pbNow;
+      const log = [], real = leafRNG, src = now ? real : Object.assign(new PRNG(1), { s: real.s });
+      let cap = null;
+      leafRNG = Object.create(PRNG.prototype); leafRNG.next = () => { const v = src.next(); log.push(v); return v; };
+      bladeX.onBlade = (phase, segs, cols) => { if (!cap) cap = { phase, segs, cols }; };
+      bladeX.coilRows = (1 - 0.08) * 0.4;
+      const keepBuf = leaves;
+      if (!(now && cfg.organsAsMesh)) leaves = new MeshBuf();
+      const keepCount = leafCount;
+      try { emitFoliarOrgan(baseP, outD, side, lSz, wind, ord); if (now && !cfg.organsAsMesh) organTris += leaves.idx.length / 3; }
+      finally { leaves = keepBuf; leafRNG = real; bladeX.onBlade = null; bladeX.coilRows = 0; }
+      if (!now) leafCount = keepCount;
+      if (!cap) return;
+      const s1 = lSz / leafMulA;
+      const o = {
+        key: instTag + '@' + (placeSeq++), base: [baseP, [0, 0, 0]], len: [s1 * 0.38, s1 * 0.62], dir: outD, side, aspect: L.laminaAspect, arch: L.bladeArch,
+        camber: L.laminaCamber, ruffle: L.marginRuffle, pet: L.petioleRatio, wind, ord, tint: 1, col: [...baseLeafCol],
+        light: now ? lightAt(baseP) : lightInst(baseP), phase: cap.phase, tl: leafLife(log[0]), life: [life[0], life[1]]
+      };
+      // its base on its node's surface: the node's centre plus a vector times the node's
+      // radius, which grows with age (keyed at the light field's times)
+      const lt = axisLight();
+      if (axisNd && lt && axisNd.nd.radius > 1e-6) {
+        const { br, nd } = axisNd, rv = V3.scale(V3.sub(baseP, nd.pos), 1 / nd.radius);
+        o.base = [[...nd.pos], [0, 0, 0]]; o.rv = rv;
+        o.rk = [...lt.iv.map(q => nodeRAt(br, nd, q.t0)), nodeRAt(br, nd, lt.end)];
+      }
+      const gpu = bladeIsFlat(L) && !(waterY > 0.02);
+      if (!gpu) o.draws = log.slice(1);
+      let ids = axisSetsBy.get(L);
+      if (!ids) axisSetsBy.set(L, ids = new Map());
+      const k2 = gpu ? cap.segs + ':' + cap.cols : 'cpu';
+      let os = ids.get(k2);
+      if (!os) {
+        os = { kind: 'blade', gpu, axis: true, rows: gpu ? cap.segs : 0, cols: gpu ? cap.cols : 0, years: Y, x: age, light: axisLight(), blade: Object.fromEntries(BLADE_KEYS.map(k => [k, L[k]])),
+          derived: { peakPow, vFoldRad, varCol, abaxCol }, coilK: 0.4, coilRows: (1 - 0.08) * 0.4,
+          scene: { s_g, gravDir, upAxis, waterY, floor: LEAF_FLOOR }, organs: [] };
+        ids.set(k2, os); bladeOrgans.push(os);
+      }
+      os.organs.push(o);
+      if (carNow) organCar.set(o, carNow);
     };
     // Short shoots (spurs): a bud that neither breaks into a long shoot nor stays
     // dormant grows a few compressed internodes, a short woody peg, carrying a cluster
@@ -3806,43 +4006,26 @@ function growPlant(cfg, hooks, clusterCtx) {
     // turns; a support within reach (supportMode) is grasped: the reach ends on it and
     // the coil wraps tight there. Its own stream, so tendrilProb 0 changes nothing.
     const tendrilRNG = new PRNG((cfg.seed ^ 0x7E4D2C11) >>> 0);
-    const emitTendril = (br, c, nd, az, leafSz) => {
+    // A tendril at a node (with its leaf's years): drawn at the age, and as a parametric
+    // organ its length a + b x (leaves scale with the plant), its radius keyed as an axis
+    // leaf's, its light from the plant's field over its growth (docs/parametric-organs.md)
+    let tendrilSet = null;
+    const emitTendril = (br, c, nd, az, leafSz, life, now, key) => {
       const rad = V3.rotAxis(nd.normal, nd.dir, az);
       const p0 = V3.addS(nd.pos, rad, nd.radius * 0.9);
-      const L0 = leafSz * c.tendrilLength * tendrilRNG.range(0.8, 1.2);
-      let d = V3.norm(V3.add(V3.scale(rad, 0.8), V3.scale(nd.dir, 0.6)));
-      let reach = L0 * 0.55, grasp = false;
-      // Near the ground (a creeping vine) a tendril reaches out over it, not into it
-      if (p0[1] < L0 && d[1] < 0.1) d = V3.norm([d[0], 0.1, d[2]]);
-      const surf = querySurface(p0, SUP);
-      if (surf && surf.dist > 0 && surf.dist < L0 * 0.7) {
-        const to = V3.sub(surf.closest, p0);
-        reach = V3.len(to); d = V3.norm(to); grasp = true;
-      }
-      const pts = [p0];
-      const n1 = 6;
-      for (let k = 1; k <= n1; k++) {
-        // a slight arc, sagging toward gravity when free
-        const u = k / n1;
-        const sagV = grasp ? 0 : s_g * 0.12 * reach * u * u;
-        pts.push(V3.addS(V3.addS(p0, d, reach * u), gravDir, sagV));
-      }
-      // Coil: a helix about the reach's end direction (or the support's surface)
-      const end = pts[pts.length - 1];
-      const axis = grasp ? V3.norm(V3.perp(upAxis, surf.normal)) : d;
-      const ax = V3.len(axis) > 0.1 ? axis : initNormal(d);
-      const e1 = initNormal(ax), e2 = V3.cross(ax, e1);
-      const coils = Math.max(0.5, c.tendrilCoils), rc = grasp ? Math.max(0.004, L0 * 0.025) : L0 * 0.05;
-      const pitch = rc * (grasp ? 0.9 : 0.6);
-      const nc = Math.max(8, Math.ceil(coils * 10));
-      const ctr = V3.addS(end, e1, -rc);
-      for (let k = 1; k <= nc; k++) {
-        const t = k / nc, th = t * coils * Math.PI * 2, rr = rc * (1 - 0.35 * t);
-        pts.push(V3.add(V3.addS(ctr, ax, pitch * coils * t), V3.add(V3.scale(e1, Math.cos(th) * rr), V3.scale(e2, Math.sin(th) * rr))));
-      }
-      const r0 = Math.max(0.0008, Math.min(nd.radius * 0.25, L0 * 0.012));
-      for (const q of pts) q[1] = Math.max(q[1], r0 * 1.5);   // lying on the ground at worst
-      emitPolyTube(pts, r0, r0 * 0.4, V3.scale(baseLeafCol, 0.85), nd.wind, br.order + 0.5, nd.ao, leaves, true);
+      const lr = c.tendrilLength * tendrilRNG.range(0.8, 1.2), L0 = leafSz * lr;
+      const col = V3.scale(baseLeafCol, 0.85), sc = { S: SUP, s_g, gravDir, upAxis }, ord = br.order + 0.5;
+      const mesh = (buf) => tendrilMesh(buf, sc, p0, rad, nd.dir, L0, c.tendrilCoils, nd.radius, col, nd.wind, ord, nd.ao);
+      if (!axisOrgans) { if (now) mesh(leaves); return; }
+      if (now && cfg.organsAsMesh) mesh(leaves);
+      else if (now) { const t = new MeshBuf(); mesh(t); organTris += t.idx.length / 3; }
+      const lt = axisLight();
+      const o = { key, pos: [...nd.pos], rad, dir: [...nd.dir], len: [c.leafSize * lr * 0.38, c.leafSize * lr * 0.62],
+        coils: c.tendrilCoils, r: nd.radius, col, wind: [...nd.wind], ord, ao: nd.ao, life: life ? [life[0], life[1]] : [0, Infinity] };
+      if (lt && nd.radius > 1e-6) o.rk = [...lt.iv.map(q => nodeRAt(br, nd, q.t0)), nodeRAt(br, nd, lt.end)];
+      if (!tendrilSet) { tendrilSet = { kind: 'tendril', axis: true, gpu: false, years: Y, x: age, light: lt, scene: sc, organs: [] }; bladeOrgans.push(tendrilSet); }
+      tendrilSet.organs.push(o);
+      if (carNow) organCar.set(o, carNow);
     };
     // Juvenile foliage (see juvYrs): along each young segment of an axis whose own nodes
     // are coarser than twigs, stand-in twigs (as long and thick as the mature plant's end
@@ -4102,7 +4285,9 @@ function growPlant(cfg, hooks, clusterCtx) {
           // tip (sunflower: big leaves low, small ones under the head)
           const lSz = leafSz * leafRNG.range(0.78, 1.18) * apicalMul(br, nd, c);
           if (inParent(br, baseP, pbNow ? null : lifeL)) continue;   // buried in the parent stem at the junction
+          axisNd = { br, nd };
           placeLeaf(c, baseP, outD, side, lSz, nd.wind, br.order + 0.5);
+          axisNd = null;
         }
         // (spur leaves tagged apart: a node's leaves can be gone while its spurs leaf on)
         tagInst('L' + br.seed + ':' + i + 's');
@@ -4110,9 +4295,22 @@ function growPlant(cfg, hooks, clusterCtx) {
         nd.radius = !pbNow && lifeS ? pbR(br, nd, lifeS) : rNow;
         if (showS) for (let b = 0; b < nb; b++) if (spur[b]) emitShortShoot(br, c, nd, nd.buds[b], leafSz * apicalMul(br, nd, c));
         nd.radius = rNow; instSpan = null; pbNow = true;
-        if (nowL && c.tendrilProb > 0 && nb > 0 && tendrilRNG.next() < c.tendrilProb) emitTendril(br, c, nd, nd.buds[0] + Math.PI, leafSz);
+        // (the node's own draws: one gone by the age is drawn as it was)
+        if ((nowL || (axisOrgans && lifeL)) && c.tendrilProb > 0 && nb > 0 && tendrilRNG.next() < c.tendrilProb) emitTendril(br, c, nd, nd.buds[0] + Math.PI, leafSz, lifeL, nowL, 'T' + br.seed + ':' + i);
         }
       }
+    }
+  }
+  // Axis organs on a plant whose light field is too fine to keep (axisLight): each its own
+  // light at the field's 17 times (its base's, or its node's for a tendril), linearly between
+  const keyedSets = bladeOrgans.filter(os => os.axis && !os.light && os.organs.length);
+  if (keyedSets.length && foliageAt && age > 0.08 + 1e-9) {
+    const ts = [];
+    for (let k = 0; k <= 16; k++) ts.push(0.08 + (age - 0.08) * k / 16);
+    for (const os of keyedSets) { os.lightK = ts; for (const o of os.organs) o.lk = []; }
+    for (let k = 0; k <= 16; k++) {
+      const fl = k === 16 ? foliage : foliageAt(ts[k] * Y);
+      for (const os of keyedSets) for (const o of os.organs) o.lk.push(lightIn(fl, os.kind === 'tendril' ? o.pos : o.base[0]));
     }
   }
 
@@ -5334,6 +5532,19 @@ function growPlant(cfg, hooks, clusterCtx) {
         if (m) for (let a = 0; a < 3; a++) { st.inst[o + a] = m.s[a]; st.lo[j * 3 + a] = m.lo[a]; }
       }
     }
+    // axis organs (leaves, tendrils; not one gone by the age, as an instance): their
+    // base's segment and its transforms (bendMesh)
+    // nodes round its base (bendMesh: the window the build looks in first)
+    const nodeBend = (nd) => nd.lb && nd.ls ? [...nd.pos, ...nd.ls.R, ...nd.ls.t, ...nd.lb.R, ...nd.lb.t] : [...nd.pos, ...new Array(24).fill(NaN)];
+    for (const os of bladeOrgans) if (os.axis) for (const o of os.organs) {
+      const car = organCar.get(o);
+      if (!car || !car.nodes || (o.life && o.life[1] <= A)) continue;
+      const seg = onBranch(car, os.kind === 'tendril' ? o.pos : o.rk ? organBase(os, o, age) : o.base[0]);
+      if (!seg || !seg.a.lb) continue;
+      const N = car.nodes, j0 = Math.max(0, seg.j - 2), j1 = Math.min(N.length - 1, seg.j + 3);
+      o.bend = [];
+      for (let j = j0; j <= j1; j++) o.bend.push(...nodeBend(N[j]));
+    }
   }
 
   // Optional Subterranean Storage Organ (Taproot using Universal Pericarp)
@@ -5923,7 +6134,7 @@ function concatMesh(a, b) {
 // names aren't all properties of the global object (const isn't)
 // The generator's output version: bump it by hand whenever the same parameters give a
 // different plant (it enters every plant key, as kBuildVersion does the C++ engine's)
-const BUILD_VERSION = 12;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
+const BUILD_VERSION = 13;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
 // 3: flowering time, leaf-out, last year's parts on last year's growth, resting stalks
 // 4: past crops' set in fruiting wood (the bend under fruit weight)
 // 5: instance sets quantised (API 9: the same parameters, different output bytes)
@@ -5934,6 +6145,7 @@ const BUILD_VERSION = 12;   // 2: least-squares fruit bend, cycles both ways, co
 // 10: leaves gone by the age shaded by the foliage at the middle of their life
 // 11: a rosette's flat blades as parametric organs (organSets), not in the leaves mesh
 // 12: every simple lamina of a rosette and the leaves of a crown as organs (recorded)
+// 13: meshed leaves and tendrils on axes as organs (recorded), with their crop bend
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
-globalThis.VerdantCore = { generatePlant, expandOrgans, evalOrgan, evalOrganSet, newMesh: () => new MeshBuf(), applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
+globalThis.VerdantCore = { generatePlant, expandOrgans, evalOrgan, evalOrganSet, organLight, organBase, newMesh: () => new MeshBuf(), applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };

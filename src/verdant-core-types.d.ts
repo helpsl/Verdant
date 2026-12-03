@@ -89,6 +89,8 @@ export interface CoreOrgan {
   ord: number; tint: number; col: number[]; light: number; phase: number; tl: number[] | null;
   /** a leaf the shaders do not evaluate: its random draws (replayed); a crown leaf: its place round the tip, its sheath */
   draws?: number[]; crown?: { az: number; pitch: number }; sheath?: { sl: [number, number]; f: number; col: number[] };
+  /** a leaf on an axis: its key, years, base as its node's centre + rv times the node's radius keyed (rk), its own light keys (lk) */
+  key?: string; life?: [number, number]; rv?: number[]; rk?: number[]; lk?: number[];
 }
 /** Organs whose every vertex is linear in x: the mesh at x = 1, each vertex's rate (3). */
 export interface CoreLinearOrganSet { kind: 'linear'; years: number; x: number; mesh: CoreMesh; rate: number[] }
@@ -98,11 +100,20 @@ export interface CoreFrondOrganSet extends Omit<CoreBladeOrganSet, 'kind' | 'row
   derived: CoreBladeOrganSet['derived'] & { stipeCol: number[] };
   organs: (Omit<CoreOrgan, 'aspect' | 'camber' | 'ruffle' | 'pet' | 'ord' | 'phase'> & { ageF: number; draws: number[] })[];
 }
-export type CoreOrganSet = CoreBladeOrganSet | CoreLinearOrganSet | CoreFrondOrganSet;
+/** Tendrils on axes: each at its node (pos, dir; rad, the side it leaves from), its length a + b x, its coils, its node's radius keyed (rk; else r). */
+export interface CoreTendrilOrganSet {
+  kind: 'tendril'; axis: true; gpu: false; years: number; x: number; light: Record<string, any> | null; lightK?: number[];
+  scene: { S: Record<string, any> | null; s_g: number; gravDir: number[]; upAxis: number[] };
+  organs: { key: string; pos: number[]; rad: number[]; dir: number[]; len: [number, number]; coils: number; r: number; rk?: number[]; lk?: number[];
+    col: number[]; wind: number[]; ord: number; ao: number; life: [number, number] }[];
+}
+export type CoreOrganSet = CoreBladeOrganSet | CoreLinearOrganSet | CoreFrondOrganSet | CoreTendrilOrganSet;
 export interface CoreBladeOrganSet {
   kind: 'blade'; rows: number; cols: number; years: number; x: number;
   /** false: not for the shaders (OrganSet 'recorded'); anchor: a crown's trunk; light: its light field over time */
   gpu?: boolean; anchor?: Record<string, any>; light?: Record<string, any>;
+  /** leaves on axes: axis; a plant whose field is too fine to keep: each organ's light keyed at these times (CoreOrgan lk) */
+  axis?: boolean; lightK?: number[];
   blade: Record<string, any>;
   derived: { peakPow: number; vFoldRad: number; varCol: number[]; abaxCol: number[] };
   coilK: number; coilRows: number;
