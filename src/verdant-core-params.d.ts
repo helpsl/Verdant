@@ -396,6 +396,16 @@ export interface FlatParams {
   crownDroopDeg: number | null;
   furledLeaves: number;
   deadLeafCollapse: number;
+  /** Suckers round an apical rosette's stem (0..6). Default 0. */
+  suckerCount: number;
+  /** The first sucker's emergence (fraction of the time to maturity). Default 0.4. */
+  suckerEmergence: number;
+  /** Between successive suckers (fraction of the time to maturity). Default 0.2. */
+  suckerInterval: number;
+  /** A sucker's distance from the stem's surface (x its base radius). Default 2.2. */
+  suckerSpacing: number;
+  /** A sucker's lean out from vertical (degrees). Default 12. */
+  suckerLeanDeg: number;
   /** Colour: senescent. Default "#8a6b3d". */
   senescentColor: HexColor;
   /** Colour: stipe. Default "#6b5a3a". */

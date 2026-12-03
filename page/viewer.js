@@ -544,7 +544,10 @@ let curPlayback = false, curTop = 0, curYears = 1;   // the plant shown: played 
 const meshHeavy = new Set();
 const playbackKey = () => JSON.stringify({ ...state, season: 0, ontogenyAge: 0 });
 let curTubesOk = true;   // the plant shown: its wood drawn as tubes (woodAsTubes when it was asked for)
-const playbackOn = () => state.playbackGrowth === true && state.meristemLayout === 'branching_axes' && foliageInstanced(state) && woodAsTubes(state) && !meshHeavy.has(playbackKey());
+// (branching plants whose foliage is instances; rosettes, whose leaves are organs, a
+// crown riding its trunk's tip)
+const playable = (s) => (s.meristemLayout === 'apical_rosette' || (s.meristemLayout === 'branching_axes' && foliageInstanced(s))) && woodAsTubes(s);
+const playbackOn = () => state.playbackGrowth === true && playable(state) && !meshHeavy.has(playbackKey());
 // the growth time drawn (years): the plant's age unless it is played back
 const growNow = () => (curPlayback ? clamp(growYears, 0, curTop) : curTop);
 const leafMul = (t) => 0.38 + 0.62 * clamp(t / Math.max(0.05, curYears), 0.08, 1);
@@ -797,21 +800,66 @@ function uploadLinearOrgans(sets) {
   }).filter(Boolean);
 }
 // RecordedOrganSets (the core's evaluator, on this thread): evaluated into a leaf mesh
-// at the organs' time; again when that time moves, if a set evaluates in under 25 ms
-// (else it stays at the time it was evaluated at until the next build lands)
+// at the organs' time; again when that time moves: each frame if a set evaluates in
+// under 25 ms, else at most once in four times what it last took (a set evaluated at
+// full age costs less at a younger one); a crown's fronds drawn by VS_FROND meanwhile
+// (uploadCrownFronds) only when the next build lands
 function evalRecorded(e, x) {
   const t0 = performance.now(), b = VerdantCore.newMesh();
   VerdantCore.evalOrganSet(e.os.form, x, b);
   if (e.m) { gl.deleteVertexArray(e.m.vao); e.m.vbos.forEach(v => gl.deleteBuffer(v)); }
   e.m = uploadMesh(VerdantOutput.stream(b));
   if (e.m) e.m.mat = 'leaves';
-  e.x = x; e.ms = performance.now() - t0;
+  e.x = x; e.at = performance.now(); e.ms = e.at - t0;
 }
 const recX = (os) => clamp(organNow() / Math.max(0.05, os.years), 0.08, 1);
 function uploadRecorded(sets) {
-  return (sets || []).filter(os => os.kind === 'recorded').map(os => { const e = { os, m: null, x: -1, ms: 0 }; evalRecorded(e, recX(os)); return e; });
+  return (sets || []).filter(os => os.kind === 'recorded').map(os => {
+    const e = { os, m: null, x: -1, ms: 0, at: 0, gpu: null };
+    evalRecorded(e, recX(os));
+    if (e.ms >= 25) try { e.gpu = uploadCrownFronds(os.form); } catch (err) { console.warn(err); }
+    return e;
+  });
 }
-function deleteRecorded(list) { for (const e of list) if (e.m) { gl.deleteVertexArray(e.m.vao); e.m.vbos.forEach(v => gl.deleteBuffer(v)); } }
+function deleteRecorded(list) {
+  for (const e of list) { if (e.m) { gl.deleteVertexArray(e.m.vao); e.m.vbos.forEach(v => gl.deleteBuffer(v)); } if (e.gpu) deleteFronds(e.gpu); }
+}
+// A crown's fronds too slow to evaluate each frame (a palm's): drawn by VS_FROND, as
+// FrondOrganSets whose rows' places (its base, direction, side, sway and light, round the
+// trunk tip at x) are rewritten when x moves. Fronds of one layout share a draw. (Each
+// frond lit at its base, not pinna by pinna: the CPU mesh, exact, is drawn at the time it
+// was evaluated at.) Null for a set this can't draw: not fronds, or ones that wilt, furl,
+// sheathe or fall.
+function uploadCrownFronds(f) {
+  if (f.kind !== 'frond' || !f.anchor || !f.organs.length) return null;
+  if (f.organs.some(o => o.wilt || o.furl || o.sheath || o.life || o.rk || o.lk)) return null;
+  const groups = new Map();
+  for (const o of f.organs) {
+    const k = JSON.stringify(o.layout) + '|' + o.draws.length;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(o);
+  }
+  return [...groups.values()].map(g => {
+    const [u] = uploadFronds([VerdantOutput.packFrond(f, g, g[0].layout, new Set())]);
+    u.form = f; u.organs = g; u.x = -1; u.rows = new Float32Array(g.length * 20);
+    for (let i = 0; i < g.length; i++) u.rows.set(u.set.organs.subarray(i * 40, i * 40 + 20), i * 20);
+    return u;
+  });
+}
+// its fronds' rows at x: texels 0-4 (base0, base1, dir, side, len, arch, tint, wind, light)
+function placeCrownFronds(u, x) {
+  if (Math.abs(x - u.x) < 1e-7) return;
+  const r = u.rows;
+  u.organs.forEach((o, i) => {
+    const cp = VerdantCore.crownPlace(u.form, o, x), b = i * 20;
+    r.set(cp.base, b); r.fill(0, b + 3, b + 6); r.set(cp.dir, b + 6); r.set(cp.side, b + 9);
+    r.set(cp.wind, b + 16); r[b + 19] = VerdantCore.organLight(u.form, o, x);
+  });
+  gl.bindTexture(gl.TEXTURE_2D, u.tex);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 5, u.organs.length, gl.RGBA, gl.FLOAT, r);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  u.x = x;
+}
 // the growth time the organs are drawn at: played back, the plant's; else the Time
 // slider's (exact at any time: the foliage follows a drag before the rebuild lands)
 const organNow = () => (curPlayback ? growNow() : growYears);
@@ -1498,6 +1546,11 @@ const SECTIONS = [
       { type: 'range', k: 'leafSheathLength', lbl: 'Leaf Sheath (Pseudostem, x Leaf Size)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'furledLeaves', lbl: 'Furled Leaves (Crown)', min: 0, max: 3, step: 1, fmt: v => v.toFixed(0) },
       { type: 'range', k: 'deadLeafCollapse', lbl: 'Dead Leaf Collapse', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'suckerCount', lbl: 'Suckers (Shoots from the Corm)', min: 0, max: 6, step: 1, fmt: v => v.toFixed(0) },
+      { type: 'range', k: 'suckerEmergence', lbl: 'First Sucker Emerges (x Time to Maturity)', min: 0, max: 0.92, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'suckerInterval', lbl: 'Between Suckers (x Time to Maturity)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'suckerSpacing', lbl: 'Sucker Spacing (x Stem Radius)', min: 0.5, max: 6, step: 0.1, fmt: v => v.toFixed(1) },
+      { type: 'range', k: 'suckerLeanDeg', lbl: 'Sucker Lean (deg)', min: 0, max: 45, step: 1, fmt: v => v.toFixed(0) },
       { type: 'range', k: 'pitcherHood', lbl: 'Pitcher Hood (x Mouth Width)', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'pitcherWing', lbl: 'Pitcher Wing (x Tube Radius)', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'pitcherLip', lbl: 'Pitcher Lip Roll (x Mouth Radius)', min: 0, max: 0.4, step: 0.01, fmt: v => v.toFixed(2) },
@@ -1717,7 +1770,7 @@ rule('marginRuffleCycles', both(blades, pos('marginRuffle')), 'No margin ruffle'
 rule('marginTeeth', both(blades, pos('marginSerration', 0.01)), 'No serration');
 rule('laminaTearDepth laminaTearDroop laminaTearGap', both(blades, pos('laminaTears')), 'No leaf tears');
 rule('midribRadius', blades, 'No leaf blades (needles or spines)');
-rule('furledLeaves deadLeafCollapse', (s) => s.meristemLayout === 'apical_rosette', 'Only for an apical rosette (a crown on a trunk)');
+rule('furledLeaves deadLeafCollapse suckerCount suckerEmergence suckerInterval suckerSpacing suckerLeanDeg', (s) => s.meristemLayout === 'apical_rosette', 'Only for an apical rosette (a crown on a trunk)');
 rule('tendrilLength tendrilCoils', pos('tendrilProb'), 'No tendrils');
 rule('pitcherHood pitcherWing pitcherLip pitcherMouthSlope', both(blades, pos('laminaClosure', 0.12)), 'Only for closed (pitcher) leaves');
 rule('headElongation headWrapDeg headPeel headBlanch', pos('headLeaves'), 'No head (Head Leaves is 0)');
@@ -1745,7 +1798,7 @@ rule('gravTrop gravTropOnset sag leafDroopDeg', grav, 'No gravity (0 g): phototr
 rule('gravSenseHalfG', grav, 'No gravity (0 g)');
 rule('gravimorphFloorG', pos('gravimorphism'), 'Gravimorphism is off');
 rule('clusterSizeRatio clusterTemplates clusterAgeStep', (s) => !(s.playbackGrowth === true && s.meristemLayout === 'branching_axes' && foliageInstanced(s)), 'Off while Time plays one plant back (the checkbox under Ontogeny Age): every twig plays back on its own');
-rule('playbackGrowth', (s) => s.meristemLayout === 'branching_axes' && foliageInstanced(s) && woodAsTubes(s), 'Only for branching plants whose foliage is all instances (flat simple or compound leaves, needles, spines): the others rebuild at each age');
+rule('playbackGrowth', playable, 'Only for rosettes and for branching plants whose foliage is all instances (flat simple or compound leaves, needles, spines): the others rebuild at each age');
 rule('peduncleGrav fruitGrav', both(flowers, grav), 'No gravity (0 g), or no flowers');
 const uiApplies = [];
 function refreshApplies() { uiApplies.forEach(fn => fn()); }
@@ -2033,7 +2086,7 @@ function initApp() {
         const tubesNow = woodTubes && tubeGL && curTubesOk;
         if (prog === progTube && !tubesNow) continue;
         if (prog === progOrgan && !organGL.length) continue;
-        if (prog === progFrond && !frondGL.length) continue;
+        if (prog === progFrond && !frondGL.length && !recGL.some(e => e.gpu)) continue;
         gl.useProgram(prog);
         gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uVP'), false, vp);
         gl.uniform1f(gl.getUniformLocation(prog, 'uTime'), now * 0.001);
@@ -2097,7 +2150,10 @@ function initApp() {
           setMat('leaves');
           gl.uniform1f(uKeysLoc, 3);
           gl.uniform1i(u('uOrg'), 0); gl.uniform1i(u('uLay'), 1);
-          for (const o of frondGL) {
+          // (with the crowns' fronds the CPU mesh isn't drawn for: their time moved since)
+          const crownNow = recGL.filter(e => e.gpu && Math.abs(recX(e.os) - e.x) > 1e-7);
+          for (const e of crownNow) for (const u of e.gpu) placeCrownFronds(u, recX(e.os));
+          for (const o of [...frondGL, ...crownNow.flatMap(e => e.gpu)]) {
             const os = o.set;
             gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, o.tex);
             gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, o.lay);
@@ -2140,9 +2196,9 @@ function initApp() {
           // recorded organ sets: re-evaluated at the organs' time where cheap
           for (const e of recGL) {
             const x = recX(e.os);
-            if (Math.abs(x - e.x) > 1e-7 && e.ms < 25) evalRecorded(e, x);
+            if (Math.abs(x - e.x) > 1e-7 && !e.gpu && (e.ms < 25 || now - e.at > 4 * e.ms)) evalRecorded(e, x);
             const m = e.m;
-            if (!m) continue;
+            if (!m || (e.gpu && Math.abs(x - e.x) > 1e-7)) continue;
             setMat(m.mat);
             gl.uniform1f(uKeysLoc, m.keys); gl.uniform1f(uVTimeLoc, m.vtime);
             gl.uniform1f(gl.getUniformLocation(prog, 'uOrigin'), m.origin);

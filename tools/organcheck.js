@@ -8,11 +8,13 @@ const C=ctx.VerdantCore,PRE=vm.runInContext('PRESETS',ctx);
 // ORGAN_HELD=1: leave out the attributes from whole-plant fields, which a crown's leaves
 // hold from the build's age (ao, the light field; wind 0, the bending sway)
 const HELD=!!process.env.ORGAN_HELD;
+// ORGAN_SET='{"suckerCount":2}': these (flat) parameters over each preset's
+const OVR=process.env.ORGAN_SET?JSON.parse(process.env.ORGAN_SET):{};
 const names=(process.argv[2]||'lettuce,grass,tulip').split(',');
 const key=(b,i)=>[0,1,2].map(k=>b.pos[3*i+k].toFixed(9)).join(',')+'|'+[0,1,2].map(k=>b.norm[3*i+k].toFixed(6)).join(',')+'|'+[0,1,2].map(k=>b.col[3*i+k].toFixed(6)).join(',')+'|'+b.uv[2*i].toFixed(6)+','+b.uv[2*i+1].toFixed(6)+'|'+[HELD?1:0,1,2].map(k=>b.wind[3*i+k].toFixed(6)).join(',')+'|'+(HELD?'':b.ao[i].toFixed(6))+'|'+b.order[i];
 const ms=(b)=>{const m=new Map();for(let i=0;i<b.count;i++){const k=key(b,i);m.set(k,(m.get(k)||0)+1);}return m;};
 for(const n of names){
-  const base={...C.DEFAULTS,...PRE[n]}; const Y=base.years||1;
+  const base={...C.DEFAULTS,...PRE[n],...OVR}; const Y=base.years||1;
   const full=C.generatePlant({...base,ontogenyAge:1});
   const os=full.organSets||[]; if(!os.length){console.log(n,'no organ sets');continue;}
   console.log(n,'sets',os.length,'organs',os.map(o=>o.kind+':'+(o.organs?o.organs.length:o.mesh.count+'v')).join(' '), 'years', os[0].years);

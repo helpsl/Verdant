@@ -266,6 +266,16 @@ export interface VerdantRosette {
   furledLeaves: number;
   /** Dead leaf collapse: an apical rosette's dead leaves (deadLeaves01) folded shut along the midrib, shrunk across and hanging straight down the stem. Range 0 .. 1. Default 0. (Prototype: deadLeafCollapse.) */
   deadLeafCollapse01: number;
+  /** Suckers: an apical rosette's shoots from the corm round the stem, each a younger stem of the same plant with its own crown (a banana's followers). Range 0 .. 6. Default 0. (Prototype: suckerCount.) */
+  suckerCount: number;
+  /** The first sucker's emergence, as a fraction of the time to maturity: it grows as the plant does from then, so at maturity it is the size the plant had at 1 minus this. Range 0 .. 0.92. Default 0.4. (Prototype: suckerEmergence.) */
+  suckerEmergence01: number;
+  /** Time between successive suckers' emergence, as a fraction of the time to maturity (none after 0.92). Range 0 .. 0.5. Default 0.2. (Prototype: suckerInterval.) */
+  suckerInterval01: number;
+  /** A sucker's distance from the stem's surface, in the stem's base radii (plus its own radius). Range 0.5 .. 6. Default 2.2. (Prototype: suckerSpacing.) */
+  suckerSpacingRatio: number;
+  /** A sucker's lean out from the stem (degrees from vertical) as it emerges. Range 0 .. 45. Default 12. (Prototype: suckerLeanDeg.) */
+  suckerLeanDeg: number;
   /** Share (0..1) of leaves that float on the water surface. Default 0. (Prototype: floatingLeafFraction.) */
   floatingLeaves01: number;
   /** Head Leaves (Fraction Closing into a Head). Range 0 .. 0.9. Leaves closing into a head. Default 0. (Prototype: headLeaves.) */

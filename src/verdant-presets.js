@@ -276,6 +276,8 @@ const PRESET_PARAMS = {
     'rosette.deadLeaves01': 0.2, 'rosette.deadLeafCollapse01': 0.85,   // old leaves collapse, folded, and hang dead against the pseudostem
     'rosette.furledLeaves': 1,   // the newest leaf emerges rolled (the cigar leaf)
     'orders[0].leaf.midribRadiusRatio': 0.008, 'orders[0].leaf.midribColor': rgb('#b9c98a'),   // a stout pale midrib, ~3.5 cm wide at the base
+    // a mat: a maiden follower from the corm halfway through, a sword sucker later
+    'rosette.suckerCount': 2, 'rosette.suckerEmergence01': 0.5, 'rosette.suckerInterval01': 0.25, 'rosette.suckerSpacingRatio': 1.1, 'rosette.suckerLeanDeg': 6,
     'orders[0].lengthM': 3.4, 'orders[0].radiusScaleM': 0.22, 'orders[0].leaf.sizeM': 2.25,
     'inflorescence.layout': 'TieredWhorl', 'inflorescence.terminalOrgan': 'BractBud', 'growth.bloomTimeYears': 0.3, 'growth.floweringTimeYears': 0.15, 'growth.ripeTimeYears': 0.55,
     // hands: half rings of blunt fingers leaving the stalk angled up and out, curving up

@@ -62,7 +62,9 @@ the decisions behind them are in the Verdant repo (`docs/PLAN.md` §5.4.6).
   Back" turns it off (rebuild at each age, exact). Others rebuild as before.
 - **Parametric organs (API 12, docs/parametric-organs.md):** a rosette's flat blades
   are output as their inputs over the growth time and drawn by `VS_ORGAN` at
-  `organNow()`, exact at every age. Rosettes still rebuild for their flowering parts.
+  `organNow()`, exact at every age. Rosettes with a trunk (palm, banana) play back with
+  their crown on its tip and their flowers dated; the others rebuild for their flowering
+  parts.
   API 13: other laminae (tubular, peltate, torn) and crown leaves as `recorded` sets,
   evaluated by the core in the page (re-evaluated as Time moves where under 25 ms).
 - Flowers and fruit carry the year their site first flowers (node formed and the onset
@@ -148,8 +150,8 @@ too; `bareFrom` and `spurOff` are not.
    job over frames (`sortStart` / `sortStep`), so a re-sort no longer stalls a frame
    (oak, a fast sweep: median 9.8 ms, p95 91 ms a frame in the headless test).
    Left:
-   playback for the remaining mesh foliage (peltate, tubular, thick leaves, rosettes,
-   palms: they still rebuild); (tried 2026-12-02 and dropped: a ground rosette drawn as the grown one
+   playback for the remaining mesh foliage (peltate, tubular, thick leaves, ground
+   rosettes: they still rebuild; palm and banana now play back, docs/parametric-organs.md); (tried 2026-12-02 and dropped: a ground rosette drawn as the grown one
    scaled by the leaf size factor. Lettuce matched, but the size at young ages runs 4 to
    25% above that factor (echeveria worst; the crown radius isn't scaled with the
    leaves), a fern's fronds uncoil with age, an orchid sits on its board, and those

@@ -613,6 +613,41 @@
     abaxialColor: /** @type {[number, number, number]} */ ([d.abaxCol[0], d.abaxCol[1], d.abaxCol[2]])
   });
 
+  /** A core frond set's organs (or some of them, with their layout) as a FrondOrganSet.
+   * @param {any} os @param {any[]} organs @param {number[][]} layout @param {Set<ArrayBuffer>} transfer @returns {OrganSet} */
+  function packFrond(os, organs, layout, transfer) {
+    const n = organs.length, a = new Float32Array(n * FROND_STRIDE), L = os.blade;
+    const D = n ? organs[0].draws.length : 0, draws = new Float32Array(n * D);
+    for (let i = 0; i < n; i++) {
+      const o = organs[i], b = i * FROND_STRIDE;
+      // (a crown's frond: its place, round the trunk tip at x, left for the caller)
+      if (o.base) { a.set(o.base[0], b); a.set(o.base[1], b + 3); a.set(o.dir, b + 6); a.set(o.side, b + 9); }
+      a[b + 12] = o.len[0]; a[b + 13] = o.len[1]; a[b + 14] = o.arch; a[b + 15] = o.tint;
+      if (o.wind) a.set(o.wind, b + 16);   // (a crown's: its trunk tip's, at x)
+      a[b + 19] = o.light; a[b + 20] = o.ageF; a[b + 21] = o.tl ? 1 : 0;
+      if (o.tl) a.set(o.tl, b + 24);
+      for (let k = 0; k < 9; k++) a[b + 28 + k] = o.col[o.col.length >= 9 ? k : k % 3];
+      if (o.draws.length !== D) throw new Error('frond draws differ in count');
+      draws.set(o.draws, i * D);
+    }
+    const pairs = Math.min(60, Math.max(1, Math.round(L.pinnaePairs))), stipe = Math.min(0.8, Math.max(0, L.petioleRatio));
+    const nSeg = Math.max(pairs + 2, Math.ceil(pairs / Math.max(0.2, 1 - stipe)));
+    let stipeEnd = 0;
+    for (let si = 0; si < nSeg; si++) if (((si + 0.5) / nSeg - stipe) / Math.max(0.05, 1 - stipe) <= 0) stipeEnd = si + 1;
+    transfer.add(/** @type {ArrayBuffer} */ (a.buffer)); transfer.add(/** @type {ArrayBuffer} */ (draws.buffer));
+    return /** @type {OrganSet} */ ({
+      kind: 'frond', material: 'leaves', years: os.years, organCount: n, organs: a, drawCount: D, draws,
+      blade: bladeShape(L, os.derived, os.scene, os.coilK),
+      frond: {
+        pairs, bipinnate: Math.round(L.compoundOrder || 1) >= 2, subPairs: Math.max(1, Math.round(L.subPinnaePairs)),
+        terminal: !!L.pinnaTerminal, pinnaLength: L.pinnaLengthFrac > 0 ? L.pinnaLengthFrac : (Math.round(L.compoundOrder || 1) >= 2 ? 0.30 : 0.24),
+        angleDeg: L.pinnaAngleDeg, apexSweepDeg: L.pinnaApexSweepDeg, droopDeg: L.pinnaDroopDeg, circinateCoil: L.circinateCoil,
+        rachisRadius: L.rachisRadiusFrac, aspect: L.laminaAspect, stipe, segments: nSeg, stipeEnd, stipeColor: /** @type {[number, number, number]} */ (os.derived.stipeCol.slice(0, 3))
+      },
+      blades: layout.map((/** @type {number[]} */ e) => ({ pinna: e[0], side: e[1], sub: e[2], subSide: e[3], rows: e[4], cols: e[5] }))
+    });
+  }
+
   /** The core's organ sets as OrganSets.
    * @param {CorePlant} res @param {Set<ArrayBuffer>} transfer @returns {OrganSet[]} */
   function packOrgans(res, transfer) {
@@ -626,36 +661,7 @@
         delete form._field; delete form._fieldX;   // (the evaluator's cache)
         return /** @type {OrganSet} */ ({ kind: 'recorded', material: 'leaves', years: os.years, form });
       }
-      if (os.kind === 'frond') {
-        const n = os.organs.length, a = new Float32Array(n * FROND_STRIDE), L = os.blade;
-        const D = n ? os.organs[0].draws.length : 0, draws = new Float32Array(n * D);
-        for (let i = 0; i < n; i++) {
-          const o = os.organs[i], b = i * FROND_STRIDE;
-          a.set(o.base[0], b); a.set(o.base[1], b + 3); a.set(o.dir, b + 6); a.set(o.side, b + 9);
-          a[b + 12] = o.len[0]; a[b + 13] = o.len[1]; a[b + 14] = o.arch; a[b + 15] = o.tint;
-          a.set(o.wind, b + 16); a[b + 19] = o.light; a[b + 20] = o.ageF; a[b + 21] = o.tl ? 1 : 0;
-          if (o.tl) a.set(o.tl, b + 24);
-          for (let k = 0; k < 9; k++) a[b + 28 + k] = o.col[o.col.length >= 9 ? k : k % 3];
-          if (o.draws.length !== D) throw new Error('frond draws differ in count');
-          draws.set(o.draws, i * D);
-        }
-        const pairs = Math.min(60, Math.max(1, Math.round(L.pinnaePairs))), stipe = Math.min(0.8, Math.max(0, L.petioleRatio));
-        const nSeg = Math.max(pairs + 2, Math.ceil(pairs / Math.max(0.2, 1 - stipe)));
-        let stipeEnd = 0;
-        for (let si = 0; si < nSeg; si++) if (((si + 0.5) / nSeg - stipe) / Math.max(0.05, 1 - stipe) <= 0) stipeEnd = si + 1;
-        transfer.add(/** @type {ArrayBuffer} */ (a.buffer)); transfer.add(/** @type {ArrayBuffer} */ (draws.buffer));
-        return /** @type {OrganSet} */ ({
-          kind: 'frond', material: 'leaves', years: os.years, organCount: n, organs: a, drawCount: D, draws,
-          blade: bladeShape(L, os.derived, os.scene, os.coilK),
-          frond: {
-            pairs, bipinnate: Math.round(L.compoundOrder || 1) >= 2, subPairs: Math.max(1, Math.round(L.subPinnaePairs)),
-            terminal: !!L.pinnaTerminal, pinnaLength: L.pinnaLengthFrac > 0 ? L.pinnaLengthFrac : (Math.round(L.compoundOrder || 1) >= 2 ? 0.30 : 0.24),
-            angleDeg: L.pinnaAngleDeg, apexSweepDeg: L.pinnaApexSweepDeg, droopDeg: L.pinnaDroopDeg, circinateCoil: L.circinateCoil,
-            rachisRadius: L.rachisRadiusFrac, aspect: L.laminaAspect, stipe, segments: nSeg, stipeEnd, stipeColor: /** @type {[number, number, number]} */ (os.derived.stipeCol.slice(0, 3))
-          },
-          blades: os.layout.map((/** @type {number[]} */ e) => ({ pinna: e[0], side: e[1], sub: e[2], subSide: e[3], rows: e[4], cols: e[5] }))
-        });
-      }
+      if (os.kind === 'frond') return packFrond(os, os.organs, os.layout, transfer);
       if (os.kind === 'linear') {
         const rate = Float32Array.from(os.rate), mesh = stream(os.mesh);
         addBuffers(mesh, transfer); transfer.add(/** @type {ArrayBuffer} */ (rate.buffer));
@@ -682,5 +688,5 @@
     });
   }
 
-  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, packPlant, stream, templateId, plantKey, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
+  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, packPlant, packFrond, stream, templateId, plantKey, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
 })();

@@ -98,6 +98,33 @@ A crown leaf may be still rolled (`rosette.furledLeaves`) or a dead leaf collaps
 X.wilt). A midrib (`leaf.midribRadiusRatio`) is part of the blade, so a blade with one is
 not for the shaders.
 
+A sheath's trunk nodes are lit as the build lights them, by the crown's field at their
+centres (they kept the full-age trunk's light before: up to 0.83 off at a = 0.15 on
+banana; now 8e-3). The anchor's node times are fractions of the time to maturity, as x
+is (they were years: an apical rosette whose `yearsToMaturity` was not 1 failed the
+build's own anchor check).
+
+**Suckers** (`rosette.suckerCount`): shoots from the corm round the stem, each a younger
+stem of the same plant with its own crown (a banana's followers). The k-th emerges at
+e = `suckerEmergence01` + k `suckerInterval01` of the time to maturity and grows as the
+plant's stem did from then: a node the plant's stem formed at distance d forms on the
+sucker at e Y plus that time, so at maturity the sucker is the plant at 1 − e (its
+length then; its girth the stem's times its length fraction to the 3/4). It stands
+`suckerSpacingRatio` base radii out from the stem's surface, leaning `suckerLeanDeg`
+out, and its crown has fewer leaves (55% to all of the plant's, by its size). Each
+stem's wood starts at its own tip's girth (a rosette's stem forms at its full width;
+the plant's median tip, which a sucker would lower, is for branching plants). The
+bunch stays on the plant's stem.
+
+A sucker's crown is a set of its own: its anchor its stem, its leaves' years from its
+emergence (`life`), their size a + b x from then (the leaf size of its own age, x − e),
+its draws from its own stream (the plant's crown draws as before). All crowns share one
+light record, kept at every stem's node times (a sucker's light changes as the plant's
+crown grows: with its own stem's times only, 0.04 off at 0.85; with all, 2e-3). Banana
+with two suckers (emerging at 0.5 and 0.75): positions, normals, colours, uvs and order
+exact at every age, the suckers' crowns appearing at their emergence; every attribute
+exact at full age; ao within 8.4e-3 at every age (the plant's), 2e-3 (the suckers').
+
 **The trunk's girth must not change with age near the sheaths.** A base flare
 (`wood.rootFlareRatio` ≠ 1) or a caudex follows each node's fraction of the trunk's
 height at the age, so a young trunk's lower nodes are thicker than the full-age trunk's
@@ -204,10 +231,21 @@ it is, for `VerdantCore.evalOrganSet(form, x, buf)` (or a port of the core's lea
   tubes) is a small texture; each frond's inputs and draws are a texture row.
   Linear sets (head leaves) are drawn by `VS_MAIN` with a per-vertex rate.
   Recorded sets are evaluated by the core on the page's thread into a leaf mesh, and
-  again when the organs' time moves if a set takes under 25 ms (pitcher 15, lotus 30,
-  banana 40 to 80); palm takes 450 ms, so it stays at the time it was evaluated at until
-  the next build lands, as before. A shader path for crowns (the light field as a 3D
-  texture) would take this off the CPU.
+  again when the organs' time moves: each frame if a set takes under 25 ms (pitcher 15,
+  lotus 30), else at most once in four times what it last took (banana's mother crown,
+  30 to 45 ms in the page; pumpkin's tendrils, 60 ms at full age and less younger). Until
+  2026-12-03 such a set stayed at the time it was evaluated at until the next build
+  landed: in playback, the full-age plant's (pumpkin's tendrils coiled where its vines
+  had not yet grown). A crown of fronds too slow for that (palm, 150 to 450 ms) is drawn by
+  `VS_FROND` while its time moves (`uploadCrownFronds` in the page): its organs packed
+  by `VerdantOutput.packFrond`, fronds of one layout in one draw, and each frond's row
+  (base, direction, side, sway and light) rewritten from `VerdantCore.crownPlace` and
+  `organLight` when the time moves. Each frond is lit at its base there, not pinna by
+  pinna as the core lights it, so the exact CPU mesh is drawn whenever the time is the
+  one it was evaluated at. (The frond's own inputs, its draws and length over x, are the
+  build's; a crown frond keeps no sway of its own: its trunk tip's, at x.) Headless
+  (SwiftShader, a software GPU) the frond shader is slow, palm 200 ms and fern 440 ms a
+  frame; on a GPU it is the fern's path.
 
 ## Checks
 
@@ -266,7 +304,15 @@ it is, for `VerdantCore.evalOrganSet(form, x, buf)` (or a port of the core's lea
 
 ## The page
 
-Rosettes still rebuild when Time or Age moves. Their flower stalks and flowers are not
-organs yet; they come with the rebuild. The foliage, though, is drawn from the organs at
-the slider's time (`organNow`), so it follows a drag at once, exact, and the rebuild only
-brings the flowering parts.
+A rosette whose wood can be drawn as tubes plays back like a branching plant: one
+build at full age, the trunk's tubes drawn to the growth time, the crown riding the
+trunk's tip from its organs. Its flowers and fruit are instances with years: an apical
+rosette's sites (palm's axillary bunches, banana's terminal one) each key the year they
+flower, `(0.45 + 0.25 key) Y`, and ride the trunk's growing tip (`anchorTube`), as the
+flowers at a branching plant's apices do. (Each site's key is its own, by its index: it
+was the count of sites kept before it, so one not yet flowering held back all after
+it.) Page, played back against rebuilt at 0.25, 0.55, 0.75, 1: palm looks the same at
+each; banana draws the same triangles at 0.25 and 0.55 (17,480; 31,512) and at 0.75 a
+sucker emerging at 0.75 already shows. Other rosettes (no trunk tubes: lettuce, fern)
+rebuild when Time or Age moves, their foliage drawn from the organs at the slider's
+time (`organNow`) meanwhile, exact.
