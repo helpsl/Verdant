@@ -167,6 +167,7 @@ const PARAM_TABLE = [
   ['leafSubsurfaceColor', 'material.leafSubsurfaceColor', 'c'],
   ['reproRoughness', 'material.reproductiveRoughness01', 'n'],
   ['reproTranslucency', 'material.reproductiveTranslucency01', 'n'],
+  ['reproSubsurfaceColor', 'material.reproductiveSubsurfaceColor', 'c'],
   ['fruitPeak', 'fruit.peakPos01', 'n'],
   ['fruitTaper', 'fruit.distalTaper01', 'n'],
   ['fruitBluntness', 'fruit.endBluntness01', 'n'],

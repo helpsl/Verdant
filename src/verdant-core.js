@@ -36,11 +36,15 @@ const deg2rad = (d) => d * Math.PI / 180;
 
 // A 3x3 matrix (rows, 9 numbers) times a vector
 const mulR = (R, v) => [R[0] * v[0] + R[1] * v[1] + R[2] * v[2], R[3] * v[0] + R[4] * v[1] + R[5] * v[2], R[6] * v[0] + R[7] * v[1] + R[8] * v[2]];
+// Colours are linear RGB throughout (glTF's convention: vertex colours and material
+// factors are linear; a renderer encodes to the display). Parameters are sRGB hex.
+const srgbLin = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+const linRgb = (r, g, b) => [srgbLin(r), srgbLin(g), srgbLin(b)];
 function hexRgb(hex) {
   const h = (hex || '#808080').replace('#', '');
   return h.length === 6
-    ? [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255]
-    : [0.5, 0.5, 0.5];
+    ? linRgb(parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255)
+    : linRgb(0.5, 0.5, 0.5);
 }
 
 // Keyed colours: a colour may carry several keys (spring, summer, autumn; unripe, ripe)
@@ -315,7 +319,7 @@ function supportMesh(S, cfg) {
   const buf = new MeshBuf();
   const tilt = deg2rad(cfg.substrateTilt || 0);
   if (!S && !(tilt > 0.01)) return buf;
-  const wood = hexRgb(cfg.supportColor), metal = [0.56, 0.57, 0.59], W = [0, 0, 0];
+  const wood = hexRgb(cfg.supportColor), metal = linRgb(0.56, 0.57, 0.59), W = [0, 0, 0];
   const tube = (a, b, r, col, sides) => {
     const ax = V3.norm(V3.sub(b, a)), n = initNormal(ax), bn = V3.cross(ax, n), base = buf.count;
     for (const [p, v] of [[a, 0], [b, 1]]) for (let j = 0; j <= sides; j++) {
@@ -341,7 +345,7 @@ function supportMesh(S, cfg) {
   if (!S) return buf;
   for (const c of S.caps) tube(c.draw ? c.draw[0] : c.a, c.draw ? c.draw[1] : c.b, c.r, c.kind === 'wire' ? metal : wood, c.kind === 'wire' ? 4 : 8);
   if (S.wall) {
-    const x = S.wall.x, h = S.wall.h, z = S.wall.w / 2, t = 0.12, col = [0.62, 0.58, 0.52];
+    const x = S.wall.x, h = S.wall.h, z = S.wall.w / 2, t = 0.12, col = linRgb(0.62, 0.58, 0.52);
     const face = (ps, nr) => { const b = buf.count; for (const p of ps) buf.vert(p, nr, 0, 0, col, W, 0, 1); buf.quad(b, b + 1, b + 2, b + 3); };
     face([[x, 0, -z], [x, 0, z], [x, h, -z], [x, h, z]], [-1, 0, 0]);
     face([[x + t, 0, z], [x + t, 0, -z], [x + t, h, z], [x + t, h, -z]], [1, 0, 0]);
@@ -360,7 +364,7 @@ const DEFAULTS = {
   // (0 mirror .. 1 matte), how much light gets through (0..1), whether a part is a sheet
   // seen from both sides, and the tint of light through a leaf
   woodRoughness: 0.85, leafRoughness: 0.55, leafTranslucency: 0.4, leafTwoSided: true, leafSubsurfaceColor: '#a8c83c',
-  reproRoughness: 0.5, reproTranslucency: 0.3,
+  reproRoughness: 0.5, reproTranslucency: 0.3, reproSubsurfaceColor: '#f0d8b8',
   supportRadius: 0.025, supportColor: '#8a7356', ontogenyAge: 1.0, yearsToMaturity: 1, foliageSeasons: 3,
   waterLevel: 0.0, buoyancy: 0.0, fluidCurrent: 0.0, substrateTilt: 0,
   meristemLayout: 'branching_axes', habit: 'sympodial', phyllo: 'spiral',
@@ -1014,7 +1018,7 @@ function bladeMesh(X, baseP, startDir, sideHint, len, maxHalfW, archAmt, camberA
   // sits a little under the blade, so it stands out most on the lower face
   if (midR > 0 && midPts.length > 2) {
     const pts = midPts.slice(petTube ? Math.max(0, petC.length - 1) : 0), rM = midR;
-    const mc = L.midribColor ? V3.scale(hexRgb(L.midribColor), colTint) : V3.lerp(V3.scale(baseLeafCol, colTint), [0.9, 0.92, 0.62], 0.45);
+    const mc = L.midribColor ? V3.scale(hexRgb(L.midribColor), colTint) : V3.lerp(V3.scale(baseLeafCol, colTint), linRgb(0.9, 0.92, 0.62), 0.45);
     polyTube(leaves, pts, rM, rM * 0.12, mc, [windW[0], clamp(windW[1] + 0.25, 0, 1), windW[2]], ord, ao);
   }
 
@@ -3285,7 +3289,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     const lam0 = 0.22, lam1 = Math.PI * mix(1.25, 0.9, t),   // (the outer ones stop short of the crown: the leaves under them show)
     wMax = Math.min(wrapRad, Math.PI * 0.98) * 0.5;
     const rows = 24, cols = 20, stride = cols + 1, bv = leaves.count;   // fine enough for veins
-    const ribC = V3.lerp(col, [0.94, 0.95, 0.82], 0.4), rimC = V3.scale(V3.lerp(col, [0.30, 0.52, 0.40], 0.45), 0.92);
+    const ribC = V3.lerp(col, linRgb(0.94, 0.95, 0.82), 0.4), rimC = V3.scale(V3.lerp(col, linRgb(0.30, 0.52, 0.40), 0.45), 0.92);
     for (let i = 0; i <= rows; i++) {
       const u = i / rows, lam = mix(lam0, lam1, u);
       const mid = V3.add(V3.scale(upAxis, -Math.cos(lam)), V3.scale(rad0, Math.sin(lam)));
@@ -3537,7 +3541,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     const heading = clamp(cfg.rosetteHeading, 0, 1);
     // headLeaves: the innermost fraction of the rosette's leaves close into a head
     const headF = meristem === 'basal_rosette' ? clamp(cfg.headLeaves, 0, 0.9) : 0;
-    const headR = effLeafSz * 0.27, blanchC = [0.88, 0.92, 0.66];
+    const headR = effLeafSz * 0.27, blanchC = linRgb(0.88, 0.92, 0.66);
 
     const rosetteWindPh = (hash32(cfg.seed, 0x77696e64) / 4294967296) * Math.PI * 2;   // the plant's wind phase
     // Flat blades are parametric organs (docs/parametric-organs.md): each leaf's inputs as
@@ -5752,15 +5756,23 @@ function growPlant(cfg, hooks, clusterCtx) {
   };
 }
 
-// Each mesh part's surface (PlantOutput.materials): wood and supports are closed solids,
-// flowers and fruit are seen from both sides (petals are sheets)
+// Each mesh part's surface (PlantOutput.materials) as a glTF 2.0 material: dielectric
+// (metallic 0), the colour per vertex (COLOR_0 times a white baseColorFactor), light
+// through thin parts as KHR_materials_diffuse_transmission. Wood and supports are
+// closed solids; flowers and fruit are seen from both sides (petals are sheets). The
+// lighting is the renderer's: these are only the surface's properties.
 function plantMaterials(cfg) {
-  const m = (roughness01, translucency01, twoSided, subsurfaceColor) => ({ roughness01: clamp(roughness01, 0, 1), translucency01: clamp(translucency01, 0, 1), twoSided, subsurfaceColor });
+  const m = (name, roughness, doubleSided, transmission, transColor) => {
+    const o = { name, pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: clamp(roughness, 0, 1) }, doubleSided, alphaMode: 'OPAQUE' };
+    const t = clamp(transmission || 0, 0, 1);
+    if (t > 0) o.extensions = { KHR_materials_diffuse_transmission: { diffuseTransmissionFactor: t, diffuseTransmissionColorFactor: transColor } };
+    return o;
+  };
   return {
-    wood: m(cfg.woodRoughness, 0, false, null),
-    leaves: m(cfg.leafRoughness, cfg.leafTranslucency, !!cfg.leafTwoSided, hexRgb(cfg.leafSubsurfaceColor)),
-    reproductive: m(cfg.reproRoughness, cfg.reproTranslucency, true, null),
-    support: m(0.7, 0, false, null)
+    wood: m('wood', cfg.woodRoughness, false, 0),
+    leaves: m('leaves', cfg.leafRoughness, !!cfg.leafTwoSided, cfg.leafTranslucency, hexRgb(cfg.leafSubsurfaceColor)),
+    reproductive: m('reproductive', cfg.reproRoughness, true, cfg.reproTranslucency, hexRgb(cfg.reproSubsurfaceColor)),
+    support: m('support', 0.7, false, 0)
   };
 }
 
@@ -6237,7 +6249,7 @@ function concatMesh(a, b) {
 // names aren't all properties of the global object (const isn't)
 // The generator's output version: bump it by hand whenever the same parameters give a
 // different plant (it enters every plant key, as kBuildVersion does the C++ engine's)
-const BUILD_VERSION = 15;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
+const BUILD_VERSION = 16;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
 // 3: flowering time, leaf-out, last year's parts on last year's growth, resting stalks
 // 4: past crops' set in fruiting wood (the bend under fruit weight)
 // 5: instance sets quantised (API 9: the same parameters, different output bytes)
@@ -6251,6 +6263,7 @@ const BUILD_VERSION = 15;   // 2: least-squares fruit bend, cycles both ways, co
 // 13: meshed leaves and tendrils on axes as organs (recorded), with their crop bend
 // 14: suckers (rosette.suckerCount); an apical rosette's flowers dated and riding its trunk's tip
 // 15: the bark's light over time (TubeSet.aoKeys, API 14)
+// 16: colours linear (glTF's convention), materials as glTF material objects (API 15)
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
 globalThis.VerdantCore = { generatePlant, expandOrgans, evalOrgan, evalOrganSet, organLight, organBase, crownPlace, newMesh: () => new MeshBuf(), applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };

@@ -139,7 +139,7 @@ plus their radius at `t`. The wind and crop moves are small and bounded by `sway
   texel a point (`aoAt` in VS_TUBE). `tools/tubecheck.js` prints the keys' AO at each
   age against the younger plant's: bush 0.001 to 0.002 mean (the grown plant's AO
   drawn there was 0.18 to 0.71 off), pumpkin 0.001 to 0.003, grape and palm 0.
-- **Material.** `PlantOutput.materials.wood` (roughness; a closed solid).
+- **Material.** `PlantOutput.materials.wood`, a glTF material (`pbrMetallicRoughness.roughnessFactor`; not double-sided: a closed solid).
 - **Bark textures.** Use `u` around (from the frame normal, so the bark doesn't twist
   along the tube) and `v` the arc length in metres. Divide `v` by the circumference for
   square texels.

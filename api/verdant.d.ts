@@ -39,8 +39,12 @@
  * 13: every other organ the shaders don't evaluate as RecordedOrganSets (other laminae,
  * crowns on a trunk, leaves and tendrils on axes).
  * 14: the bark's light over time (TubeSet.aoKeys), optional: a viewer without it draws
- * each point's AO at the age, as before. */
-export type ApiVersion = 14;
+ * each point's AO at the age, as before.
+ * 15: materials as glTF 2.0 material objects (Material: pbrMetallicRoughness,
+ * doubleSided, KHR_materials_diffuse_transmission); every colour linear RGB, as glTF's
+ * (vertex colours, instance and organ colours, tube tints: they were the parameters' sRGB
+ * values / 255); material.reproductiveSubsurfaceColor. */
+export type ApiVersion = 15;
 
 // ---------------------------------------------------------------------------
 // Parameters
@@ -339,19 +343,37 @@ export interface TubeSet {
   aoKeys?: Uint8Array;
 }
 
-/** A mesh part's surface (params.material): what a renderer, or an engine baking
- * impostors, needs besides the shapes and their colours. */
+/** A mesh part's surface (params.material) as a glTF 2.0 material object, the JSON a
+ * .gltf file holds in `materials[]`, so an engine's glTF importer, or its own PBR
+ * shading, reads it as it is. Lighting is the engine's: this is only what the surface
+ * is. The base colour is per vertex (MeshStream.color, glTF's COLOR_0, linear), times a
+ * white baseColorFactor; a dielectric (metallicFactor 0). Light through thin parts
+ * (leaves, petals) is KHR_materials_diffuse_transmission (a Khronos release candidate;
+ * an engine without it draws the part opaque). The baked ambient occlusion
+ * (MeshStream.ao, instance and tube AO) is occlusion, as glTF's occlusionTexture: it
+ * dims indirect light only, and an engine with its own may ignore it. */
 export interface Material {
-  /** 0 mirror .. 1 matte. */
-  roughness01: number;
-  /** Light through the part when lit from behind, 0..1. */
-  translucency01: number;
-  /** A sheet seen from both sides (light it on the side facing the viewer); false: a
-   * closed solid, its normals point outward. */
-  twoSided: boolean;
-  /** RGB of light through it, 0..1 as the colour streams (the preset's hex / 255);
-   * null: its own colour. */
-  subsurfaceColor: [number, number, number] | null;
+  name: 'wood' | 'leaves' | 'reproductive' | 'support';
+  pbrMetallicRoughness: {
+    /** Always white: the colour is per vertex. */
+    baseColorFactor: [number, number, number, number];
+    metallicFactor: number;
+    /** 0 mirror .. 1 matte (glTF's perceptual roughness; the GGX alpha is its square). */
+    roughnessFactor: number;
+  };
+  /** A sheet seen from both sides (glTF flips the normal on back faces); false: a closed
+   * solid, its normals point outward. */
+  doubleSided: boolean;
+  alphaMode: 'OPAQUE';
+  /** Present when the part lets light through. */
+  extensions?: {
+    KHR_materials_diffuse_transmission?: {
+      /** The share of light diffused through the sheet, 0..1. */
+      diffuseTransmissionFactor: number;
+      /** The colour of that light, linear RGB (not multiplied by the base colour). */
+      diffuseTransmissionColorFactor: [number, number, number];
+    };
+  };
 }
 
 /** A simple shape around the plant for physics. */

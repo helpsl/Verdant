@@ -167,6 +167,9 @@ too; `bareFrom` and `spurOff` are not.
    0.75, 1), because a crown-centre site is lit at one point inside the leaf cluster. A
    smoother light for those sites (several samples round the site) would change the
    hashes, and would be the thing to do before matching them.
+   Since API 15 the lighting is the engine's: the plant's materials are glTF material
+   objects and its baked AO is occlusion data (glTF's occlusion: indirect light only), which
+   an engine with its own (SSAO, GI) may ignore; matching it more closely here is low priority.
 4. ~~Clusters~~: off in playback builds (above).
 
 ## Checks

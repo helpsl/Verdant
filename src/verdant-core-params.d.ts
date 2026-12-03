@@ -256,6 +256,7 @@ export interface FlatParams {
   leafSubsurfaceColor: string;
   reproRoughness: number;
   reproTranslucency: number;
+  reproSubsurfaceColor: string;
   /** Fruit Peak Pos. Range 0.18 .. 0.82. Default 0.5. */
   fruitPeak: number;
   /** Fruit Distal Taper. Range 0 .. 0.95. Default 0.1. */

@@ -475,9 +475,10 @@ const FS_MAIN = `#version 300 es
   in float vOrd, vAO;
   uniform vec3 uLightDir, uEye;
   uniform int uDebug;
-  uniform vec4 uMat;                   // the part's material (PlantOutput.materials): roughness, translucency, two-sided
-  uniform vec3 uSSS;                   // the tint of light through it (0: its own colour)
+  uniform vec4 uMat;                   // the part's glTF material (PlantOutput.materials): roughness, diffuse transmission, double-sided
+  uniform vec3 uSSS;                   // diffuseTransmissionColorFactor (linear)
   out vec4 oCol;
+  vec3 V0() { return normalize(uEye - vP); }
   void main() {
     // a sheet is lit on the side facing the viewer; a closed solid by its own normals
     vec3 n = normalize(uMat.z > 0.5 && !gl_FrontFacing ? -vN : vN);
@@ -496,18 +497,19 @@ const FS_MAIN = `#version 300 es
     float wrap = clamp((dot(n, uLightDir) + 0.35) / 1.35, 0.0, 1.0);
     vec3 hemi = mix(vec3(0.18, 0.20, 0.26), vec3(0.42, 0.50, 0.62), n.y * 0.5 + 0.5);
     vec3 sun = vec3(1.05, 0.99, 0.90) * (0.35 + 0.65 * vAO);
+    // diffuse: the vertex colour (COLOR_0, linear) reflected; KHR_materials_diffuse_transmission
+    // mixes in, by its factor, the light through the sheet from behind, of its own colour
     vec3 lit = vC * (hemi * (0.45 + 0.55 * vAO) + sun * (ndl * 0.72 + wrap * 0.22));
+    float back = max(-dot(n, uLightDir), 0.0), into = pow(max(dot(-V0(), uLightDir), 0.0), 4.0);
+    vec3 hemiB = mix(vec3(0.18, 0.20, 0.26), vec3(0.42, 0.50, 0.62), -n.y * 0.5 + 0.5);
+    vec3 thru = uSSS * (hemiB * (0.45 + 0.55 * vAO) * 0.5 + sun * (back * 0.75 + into * 0.25));
+    lit = mix(lit, thru, uMat.y);
     // specular: a normalised Blinn-Phong lobe matched to the roughness, Fresnel
     // (Schlick) from the 4% of a dielectric
     vec3 V = normalize(uEye - vP), H = normalize(uLightDir + V);
     float r2 = max(uMat.x * uMat.x, 0.03), shin = clamp(2.0 / (r2 * r2) - 2.0, 1.0, 2048.0);
     float F = 0.04 + 0.96 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
     lit += sun * F * (shin + 8.0) / 8.0 * pow(max(dot(n, H), 0.0), shin) * ndl * 0.6;
-    // light through it from behind: diffuse through the sheet, and brightest
-    // looking into the light
-    float back = max(-dot(n, uLightDir), 0.0), into = pow(max(dot(-V, uLightDir), 0.0), 4.0);
-    vec3 tint = dot(uSSS, vec3(1.0)) > 0.0 ? mix(vC, uSSS, 0.6) : vC;
-    lit += tint * sun * uMat.y * (back * 0.55 + into * 0.45);
     oCol = vec4(pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
   }`;
 
@@ -1734,7 +1736,8 @@ const SECTIONS = [
       { type: 'check', k: 'leafTwoSided', lbl: 'Leaves Two-Sided (Sheets)' },
       { type: 'range', k: 'reproRoughness', lbl: 'Flower & Fruit Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'reproTranslucency', lbl: 'Flower & Fruit Translucency', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
-      { type: 'colors', lbl: 'Leaf Subsurface Tint & Support', k0: 'leafSubsurfaceColor', k1: 'supportColor' }
+      { type: 'colors', lbl: 'Subsurface Tints: Leaf & Flower/Fruit', k0: 'leafSubsurfaceColor', k1: 'reproSubsurfaceColor' },
+      { type: 'colors', lbl: 'Support Color', k0: 'supportColor' }
     ]
   },
   {
@@ -1938,12 +1941,14 @@ function buildDrawer() {
         sel.addEventListener('change', () => { state[it.k] = it.num ? +sel.value : sel.value; if (it.regen !== false) regenerate(); });
         uiBindings.push(() => { sel.value = String(state[it.k]); });
       } else if (it.type === 'colors') {
-        row.innerHTML = `<div class="ctrl-head"><span>${it.lbl}</span><div class="row"><input type="color" class="c0" /><input type="color" class="c1" /></div></div>`;
-        const c0 = row.querySelector('.c0'), c1 = row.querySelector('.c1');
-        c0.addEventListener('input', () => { state[it.k0] = c0.value; regenerateLive(); });
-        c1.addEventListener('input', () => { state[it.k1] = c1.value; regenerateLive(); });
-        c0.addEventListener('change', regenerateIfPending); c1.addEventListener('change', regenerateIfPending);
-        uiBindings.push(() => { c0.value = state[it.k0]; c1.value = state[it.k1]; });
+        row.innerHTML = `<div class="ctrl-head"><span>${it.lbl}</span><div class="row"><input type="color" class="c0" />${it.k1 ? '<input type="color" class="c1" />' : ''}</div></div>`;
+        // (one colour or a pair)
+        const pairs = [[row.querySelector('.c0'), it.k0], [row.querySelector('.c1'), it.k1]].filter(q => q[1]);
+        for (const [c, k] of pairs) {
+          c.addEventListener('input', () => { state[k] = c.value; regenerateLive(); });
+          c.addEventListener('change', regenerateIfPending);
+        }
+        uiBindings.push(() => { for (const [c, k] of pairs) c.value = state[k]; });
       } else if (it.type === 'check') {
         row.innerHTML = `<label class="check-row"><span>${it.lbl}</span><input type="checkbox" /></label>`;
         const cb = row.querySelector('input');
@@ -2156,8 +2161,9 @@ function initApp() {
         const uMatLoc = gl.getUniformLocation(prog, 'uMat'), uSSSLoc = gl.getUniformLocation(prog, 'uSSS');
         const setMat = (name) => {
           const q = curMaterials && curMaterials[name];
-          gl.uniform4f(uMatLoc, q ? q.roughness01 : 0.7, q ? q.translucency01 : 0, !q || q.twoSided ? 1 : 0, 0);
-          gl.uniform3fv(uSSSLoc, q && q.subsurfaceColor ? q.subsurfaceColor : [0, 0, 0]);
+          const dt = q && q.extensions && q.extensions.KHR_materials_diffuse_transmission;
+          gl.uniform4f(uMatLoc, q ? q.pbrMetallicRoughness.roughnessFactor : 0.7, dt ? dt.diffuseTransmissionFactor || 0 : 0, !q || q.doubleSided ? 1 : 0, 0);
+          gl.uniform3fv(uSSSLoc, dt && dt.diffuseTransmissionColorFactor ? dt.diffuseTransmissionColorFactor : [1, 1, 1]);
         };
         if (prog === progTube) {
           const ts = tubeGL.set, u = (k) => gl.getUniformLocation(prog, k);

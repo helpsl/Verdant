@@ -56,24 +56,27 @@ export interface VerdantPlantParams {
   material: VerdantMaterial;
 }
 
-/** Surface values per mesh part (PlantOutput.materials): for a renderer, and for an
- * engine baking impostors. Wood and supports are closed solids; flowers and fruit are
- * drawn from both sides. */
+/** Surface values per mesh part, output as glTF 2.0 materials (PlantOutput.materials):
+ * roughness is pbrMetallicRoughness.roughnessFactor, translucency and its colour
+ * KHR_materials_diffuse_transmission. Wood and supports are closed solids; flowers and
+ * fruit are drawn from both sides. */
 export interface VerdantMaterial {
   /** Bark Roughness. Range 0 .. 1. 0 mirror .. 1 matte. Default 0.85. (Prototype: woodRoughness.) */
   woodRoughness01: number;
   /** Leaf Roughness. Range 0 .. 1. Waxy leaves about 0.35, hairy 0.8. Default 0.55. (Prototype: leafRoughness.) */
   leafRoughness01: number;
-  /** Leaf Translucency. Range 0 .. 1. Light through a leaf lit from behind: thin leaves about 0.45, leathery or succulent 0.1 .. 0.2. Default 0.4. (Prototype: leafTranslucency.) */
+  /** Leaf Translucency. Range 0 .. 1. The share of light through a leaf, diffused (diffuseTransmissionFactor): thin leaves about 0.45, leathery or succulent 0.1 .. 0.2. Default 0.4. (Prototype: leafTranslucency.) */
   leafTranslucency01: number;
   /** Leaves Two-Sided. A sheet seen from both sides (false: closed solids such as needles). Default true. (Prototype: leafTwoSided.) */
   leafTwoSided: boolean;
-  /** Leaf Subsurface Tint. The colour of light through a leaf. Default yellow-green. (Prototype: leafSubsurfaceColor.) */
+  /** Leaf Subsurface Tint. The colour of light through a leaf (diffuseTransmissionColorFactor, linear in the output). Default yellow-green. (Prototype: leafSubsurfaceColor.) */
   leafSubsurfaceColor: VerdantRgb;
   /** Flower & Fruit Roughness. Range 0 .. 1. Glossy fruit about 0.25, petals 0.6, cones 0.85. Default 0.5. (Prototype: reproRoughness.) */
   reproductiveRoughness01: number;
   /** Flower & Fruit Translucency. Range 0 .. 1. Petals about 0.4, cones 0. Default 0.3. (Prototype: reproTranslucency.) */
   reproductiveTranslucency01: number;
+  /** Flower & Fruit Subsurface Tint. The colour of light through petals and fruit skin (diffuseTransmissionColorFactor). Default pale warm. (Prototype: reproSubsurfaceColor.) */
+  reproductiveSubsurfaceColor: VerdantRgb;
 }
 
 /** Where the plant grows: gravity, light, wind, water. */
