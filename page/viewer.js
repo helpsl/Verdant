@@ -145,7 +145,7 @@ const VS_TUBE = `#version 300 es
   uniform usampler2D uPts0, uPts1, uTubes; // point bytes 0..15, 16..27; tube records
   uniform isampler2D uLoad;                // the points' moves under the full crop
   uniform usampler2D uAoK;                 // the points' AO at 1, 2, 4, 6 eighths of the age (TubeSet.aoKeys)
-  uniform int uHasLoad, uHasAoK, uSides, uTip;
+  uniform int uHasLoad, uHasAoK, uSides, uTip, uStep;
   uniform vec3 uPosMin, uPosRange, uTint[4];
   uniform vec2 uPhRange;
   uniform float uTimeMax, uAge, uRadiusMax, uSwayMax, uLoadMax, uCrop, uGrow;
@@ -218,9 +218,14 @@ const VS_TUBE = `#version 300 es
       k = lo;
       if (k < last) { float f0 = formed(k), f1 = formed(k + 1u); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 1.0; k = k + 1u; }
     } else {
-      k = iSeg.x + uint(min(ring, 1));
+      // (a segment spans uStep points: a small tube far off is drawn over fewer)
+      k = ring == 0 ? iSeg.x : min(iSeg.x + uint(uStep), last);
       if (formed(iSeg.x) > t) { hide(); return; }
-      if (ring == 1 && formed(k) > t) { float f0 = formed(k - 1u), f1 = formed(k); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 0.0; }
+      if (ring == 1 && formed(k) > t) {
+        uint q = iSeg.x;   // (the last point formed by t, and toward the next)
+        while (q + 1u < k && formed(q + 1u) <= t) q++;
+        float f0 = formed(q), f1 = formed(q + 1u); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 0.0; k = q + 1u;
+      }
     }
     vec3 pk = pos(k), c = pk;
     vec3 tan = normalize(pos(min(k + 1u, last)) - pos(k > first ? k - 1u : k) + vec3(0.0, 1e-9, 0.0));
@@ -675,16 +680,39 @@ function uploadTubes(ts) {
     for (let i = 0; i < np; i++) a[i] = av.getUint32(i * 4, true);
     aoTex = tex(gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, a, 1); texs.push(aoTex);
   }
-  // segments and tips by side count
-  const bySides = new Map();
+  // Every segment and tip, in the order its pieces form (a segment by its first point,
+  // a tip by its tube's first), so in any subset the pieces formed by a growth time are
+  // a prefix: drawn alone (growth playback: the rest would only be hidden by the
+  // vertex shader). Each tube's side count at most its order's (the wood mesh's: 12 on
+  // the trunk, 8 on its branches, 6 beyond) and fewer as it gets smaller on screen
+  // (tubeLod): a whole tube at one count, so its rings always meet.
+  const formedAt = (i) => src.getUint16(i * 28 + 8, true) / 65535 * ts.timeMax;
+  const segs = [], tips = [];
+  const tFirst = new Uint32Array(nt), tCount = new Uint16Array(nt), tMaxS = new Uint8Array(nt), tR = new Float32Array(nt), tSeg = new Float32Array(nt);
   for (let i = 0; i < nt; i++) {
     const first = tv.getUint32(i * 16, true), count = tv.getUint16(i * 16 + 4, true), order = ts.tubes[i * 16 + 14];
-    const S = order === 0 ? 12 : order === 1 ? 8 : 6;
-    let c = bySides.get(S);
-    if (!c) { c = { seg: [], tip: [] }; bySides.set(S, c); }
-    for (let j = 0; j + 1 < count; j++) c.seg.push(first + j, i);
-    if (((ts.tubes[i * 16 + 15] >> 2) & 3) === 2) c.tip.push(i, 0);
+    tFirst[i] = first; tCount[i] = count; tMaxS[i] = order === 0 ? 12 : order === 1 ? 8 : 6;
+    tR[i] = src.getUint16(first * 28 + 10, true) / 65535 * ts.radiusMax;   // (its base's largest radius key)
+    // (its points' mean spacing)
+    let L = 0;
+    for (let j = 0; j + 1 < count; j++) {
+      let d2 = 0;
+      for (let k = 0; k < 3; k++) { const a = src.getUint16((first + j) * 28 + k * 2, true), b = src.getUint16((first + j + 1) * 28 + k * 2, true); d2 += ((b - a) / 65535 * ts.positionRange[k]) ** 2; }
+      L += Math.sqrt(d2);
+    }
+    tSeg[i] = count > 1 ? L / (count - 1) : 0;
+    for (let j = 0; j + 1 < count; j++) segs.push(first + j, i);
+    if (((ts.tubes[i * 16 + 15] >> 2) & 3) === 2) tips.push(i, 0);
   }
+  const sortByFormed = (list, tip) => {
+    const n2 = list.length / 2, ord = new Uint32Array(n2), f = new Float64Array(n2);
+    for (let q = 0; q < n2; q++) { ord[q] = q; f[q] = formedAt(tip ? tFirst[list[q * 2]] : list[q * 2]); }
+    ord.sort((a, b) => f[a] - f[b]);
+    const sorted = new Uint32Array(list.length), formed = new Float32Array(n2);
+    ord.forEach((q, k) => { sorted[k * 2] = list[q * 2]; sorted[k * 2 + 1] = list[q * 2 + 1]; formed[k] = f[q]; });
+    return { list: sorted, formed };
+  };
+  const all = [sortByFormed(segs, 0), sortByFormed(tips, 1)];
   const bufs = [], vaos = [], draws = [];
   const grid = (S, rings) => {   // quads between consecutive rings of S + 1 vertices
     const idx = [];
@@ -694,33 +722,72 @@ function uploadTubes(ts) {
     }
     return new Uint16Array(idx);
   };
-  // each list in the order its pieces form (a segment by its first point, a tip by its
-  // tube's first), so the pieces formed by a growth time are a prefix: drawn alone
-  // (growth playback: the rest would only be hidden by the vertex shader)
-  const formedAt = (i) => src.getUint16(i * 28 + 8, true) / 65535 * ts.timeMax;
-  const tubeFirst = (t) => tv.getUint32(t * 16, true);
-  for (const [S, c] of bySides) for (let [list, tip] of [[c.seg, 0], [c.tip, 1]]) {
-    if (!list.length) continue;
-    const n2 = list.length / 2, ord = new Array(n2), f = new Float64Array(n2);
-    for (let q = 0; q < n2; q++) { ord[q] = q; f[q] = formedAt(tip ? tubeFirst(list[q * 2]) : list[q * 2]); }
-    ord.sort((a, b) => f[a] - f[b]);
-    const sorted = new Uint32Array(list.length), formed = new Float32Array(n2);
-    ord.forEach((q, k) => { sorted[k * 2] = list[q * 2]; sorted[k * 2 + 1] = list[q * 2 + 1]; formed[k] = f[q]; });
-    list = sorted;
+  // a draw per side count, kind and step, its instances filled by tubeLod
+  for (const S of TUBE_SIDES) for (const [tip, step] of [[1, 1], ...TUBE_STEPS.map(st => [0, st])]) {
     const vao = gl.createVertexArray(); gl.bindVertexArray(vao); vaos.push(vao);
     const ib = gl.createBuffer(); bufs.push(ib);
     gl.bindBuffer(gl.ARRAY_BUFFER, ib);
-    gl.bufferData(gl.ARRAY_BUFFER, list, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribIPointer(0, 2, gl.UNSIGNED_INT, 8, 0);
     gl.vertexAttribDivisor(0, 1);
     const idx = grid(S, tip ? 4 : 2), eb = gl.createBuffer(); bufs.push(eb);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
-    draws.push({ vao, sides: S, tip, count: idx.length, instances: list.length / 2, formed });
+    draws.push({ vao, ib, sides: S, tip, step, count: idx.length, instances: 0, formed: new Float32Array(0) });
   }
   gl.bindVertexArray(null);
-  return { texs, bufs, vaos, draws, set: ts, hasLoad: !!ts.loadOffset, loadTex, aoTex };
+  // each tube's points, for its distance from the eye
+  const pts = new Float32Array(np * 3);
+  for (let i = 0; i < np; i++) for (let k = 0; k < 3; k++) pts[i * 3 + k] = ts.positionMin[k] + src.getUint16(i * 28 + k * 2, true) / 65535 * ts.positionRange[k];
+  const tg = { texs, bufs, vaos, draws, set: ts, hasLoad: !!ts.loadOffset, loadTex, aoTex, all, tFirst, tCount, tMaxS, tR, tSeg, pts, tS: new Uint8Array(nt), tStep: new Uint8Array(nt), eyeAt: null, pxAt: 0 };
+  tubeLod(tg, null, 0);
+  return tg;
+}
+// Side counts a tube may be drawn with, and the fewest that keep a ring within
+// TUBE_ERR_PX of the circle on screen: a polygon of S sides falls short of its circle by
+// r (1 - cos(pi / S)), so S sides do for radii up to TUBE_ERR_PX / (1 - cos(pi / S)) px
+const TUBE_SIDES = [3, 4, 6, 8, 12], TUBE_ERR_PX = 0.5;
+// and the points a segment may span: as many as keep it within TUBE_SEG_PX on screen
+// (a bend between points shows at about that length), at three sides only
+const TUBE_STEPS = [1, 2, 4, 8], TUBE_SEG_PX = 6;
+const TUBE_MAX_PX = TUBE_SIDES.map(S => TUBE_ERR_PX / (1 - Math.cos(Math.PI / S)));
+// Each tube's side count for the eye (null: the most each may have), and each draw's
+// instances: the segments and tips of the tubes at its count, in forming order. Again
+// when the eye has moved some way (oak, 280 000 segments: about 15 ms)
+function tubeLod(tg, eye, pxPerRad) {
+  const nt = tg.tS.length, P = tg.pts;
+  for (let i = 0; i < nt; i++) {
+    let S = tg.tMaxS[i];
+    if (eye) {
+      // (its nearest point: the base, the tip or the middle)
+      let d = Infinity;
+      for (const q of [tg.tFirst[i], tg.tFirst[i] + tg.tCount[i] - 1, tg.tFirst[i] + (tg.tCount[i] >> 1)])
+        d = Math.min(d, Math.hypot(P[q * 3] - eye[0], P[q * 3 + 1] - eye[1], P[q * 3 + 2] - eye[2]));
+      const rPx = tg.tR[i] / Math.max(0.05, d) * pxPerRad;
+      let k = 0;
+      while (k < TUBE_SIDES.length - 1 && rPx > TUBE_MAX_PX[k]) k++;
+      S = Math.min(S, TUBE_SIDES[k]);
+      const segPx = tg.tSeg[i] / Math.max(0.05, d) * pxPerRad;
+      let st = 0;
+      if (S === 3) while (st < TUBE_STEPS.length - 1 && segPx * TUBE_STEPS[st + 1] <= TUBE_SEG_PX) st++;
+      tg.tStep[i] = TUBE_STEPS[st];
+    } else tg.tStep[i] = 1;
+    tg.tS[i] = S;
+  }
+  for (const d of tg.draws) {
+    const src = tg.all[d.tip], n2 = src.formed.length, list = new Uint32Array(n2 * 2), formed = new Float32Array(n2);
+    let m = 0;
+    for (let q = 0; q < n2; q++) {
+      const tube = d.tip ? src.list[q * 2] : src.list[q * 2 + 1];
+      if (tg.tS[tube] !== d.sides) continue;
+      if (!d.tip && (tg.tStep[tube] !== d.step || (src.list[q * 2] - tg.tFirst[tube]) % d.step)) continue;
+      list[m * 2] = src.list[q * 2]; list[m * 2 + 1] = src.list[q * 2 + 1]; formed[m] = src.formed[q]; m++;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, d.ib);
+    gl.bufferData(gl.ARRAY_BUFFER, list.subarray(0, m * 2), gl.DYNAMIC_DRAW);
+    d.instances = m; d.formed = formed.subarray(0, m);
+  }
+  tg.eyeAt = eye ? [...eye] : null; tg.pxAt = pxPerRad;
 }
 // OrganSets (VS_ORGAN): each set's organs as a float texture, one row of ORGAN_TEXELS
 // texels an organ, and its grid's triangles
@@ -1445,7 +1512,7 @@ function applyPlant(plant, playback = false, tubesOk = true) {
         ? uploadInstanced({ ...set, lods: [part.lods[0]] })
         : uploadInstanced({ ...set, lods: part.lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.lodSize, lodSize: t.lodSize, perScale: true }), part.material));
       if (t.kind === 'flower' || t.kind === 'fruit') return [tagged(uploadInstanced({ ...set, lods: t.parts[0].lods, timelineKind: t.timeline }), t.parts[0].material)];
-      return [tagged(uploadInstanced({ ...set, lods: t.parts[0].lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.needleWidth, timelineKind: t.timeline ? 'leaf' : null }), t.parts[0].material)];
+      return [tagged(uploadInstanced({ ...set, lods: t.parts[0].lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.needleWidth, lodSize: t.lodSize, perScale: t.lodSize != null, timelineKind: t.timeline ? 'leaf' : null }), t.parts[0].material)];
     });
     forgetUnused(plant);
     curLightDir = plant.lightDir;
@@ -2208,12 +2275,15 @@ function initApp() {
           gl.uniform1f(u('uSwayMax'), ts.swayMax); gl.uniform1f(u('uLoadMax'), ts.loadOffsetMax || 0);
           gl.uniform1f(u('uGrow'), growNow());
           const gT = growNow();
+          // (sides by size on screen: again once the eye has moved a tenth of its distance)
+          const pxPerRad = canvas.height / (2 * Math.tan(deg2rad(46) / 2));
+          if (!tubeGL.eyeAt || Math.hypot(eye[0] - tubeGL.eyeAt[0], eye[1] - tubeGL.eyeAt[1], eye[2] - tubeGL.eyeAt[2]) > 0.1 * cam.dist || Math.abs(pxPerRad - tubeGL.pxAt) > 0.1 * pxPerRad) tubeLod(tubeGL, eye, pxPerRad);
           for (const d of tubeGL.draws) {
             // (the pieces formed by the growth time: a prefix of the list, binary search)
             let lo = 0, hi = d.instances;
             while (lo < hi) { const mid = (lo + hi) >> 1; if (d.formed[mid] <= gT) lo = mid + 1; else hi = mid; }
             if (!lo) continue;
-            gl.uniform1i(u('uSides'), d.sides); gl.uniform1i(u('uTip'), d.tip);
+            gl.uniform1i(u('uSides'), d.sides); gl.uniform1i(u('uTip'), d.tip); gl.uniform1i(u('uStep'), d.step);
             gl.bindVertexArray(d.vao);
             gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_SHORT, 0, lo);
             drawnTris += d.count / 3 * lo;

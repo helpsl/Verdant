@@ -22,6 +22,8 @@ export interface CoreLeafSet {
   tmpl: CoreMesh;
   lods: CoreMesh[];
   lodRows?: number[];
+  /** A compound leaf: its longest leaflet's length (Template.lodSize). */
+  lodSize?: number | null;
   needleW?: number;
   perInst?: number;
   /** n × 22 floats (the core's layout: verdant-core.js, addLeafInstance; packPlant quantises it into InstanceSet's). */

@@ -136,15 +136,17 @@ export interface Template {
    * shape; a level may be null where it would not be coarser than the one before. */
   parts: { material: 'wood' | 'leaves' | 'reproductive'; lods: (MeshStream | null)[] }[];
   /** How a viewer picks a level. "rows": a blade, drawn at the coarsest level whose rows
-   * (lodRows[level], 0 = all) are a few pixels apart. "needles": a needle shoot keeping
-   * every 1st, 2nd, 4th, 8th needle while one needle (needleWidth, m) stays a pixel wide.
+   * (lodRows[level], 0 = all; the coarsest a kite of two triangles) are a few pixels apart. "needles": a needle shoot keeping
+   * every 1st, 2nd, 4th, 8th, 16th needle while one needle (needleWidth, m) stays a pixel wide.
    * A cluster's foliage part uses its foliage's kind ("rows" or "needles") with
    * lodSize. "none": one level (flowers, fruit). ("distance": reserved.) */
   lodKind: 'rows' | 'needles' | 'none' | 'distance';
   lodRows?: number[];
   needleWidth?: number;
   /** A cluster: one leaf's length ("rows") or one needle's width ("needles") in the
-   * template's units; a viewer multiplies it by the instance's scale to pick the foliage part's level. The wood part has one level. */
+   * template's units; a viewer multiplies it by the instance's scale to pick the foliage part's level. The wood part has one level.
+   * A compound leaf ("rows"): its longest leaflet's length, the blade whose rows the
+   * levels thin (absent: the leaf's own length, 1). */
   lodSize?: number;
   /** How its sets' timelines read (see InstanceSet.timeline): "organ" (a flower, a
    * leaf, a needle shoot) or "fruit". A flower or fruit is built full size (open, or grown

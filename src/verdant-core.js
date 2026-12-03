@@ -715,7 +715,10 @@ function sheathMesh(leaves, N, sl, f, az, col) {
     left -= use;
   }
 }
+// (while a leaf template is made: its longest blade, a compound leaf's longest leaflet)
+let bladeLenMax = null;
 function bladeMesh(X, baseP, startDir, sideHint, len, maxHalfW, archAmt, camberAmt, ruffleAmt, petRatio, windW, ord, colTint = 1.0) {
+  if (bladeLenMax) bladeLenMax.v = Math.max(bladeLenMax.v, len);
   const { L, LEAF_FLOOR, abaxCol, alongSubstrate, baseLeafCol, bladeLod, gravDir, heightOf, leafRNG, leaves, liftTo, lightAt, peakPow, s_g, upAxis, vFoldRad, varCol, vernCoil, waterY } = X;
   if (L.petioleInsertion > 0.32 && L.leafComplexity === 'simple') {
     peltateMesh(X, baseP, startDir, len, maxHalfW * 0.58, windW, ord, colTint);
@@ -751,8 +754,9 @@ function bladeMesh(X, baseP, startDir, sideHint, len, maxHalfW, archAmt, camberA
   // needs rows and columns to cut them from
   const nHoles = isTubular || isVolumetric || bladeLod > 0 ? 0 : Math.max(0, Math.round(L.laminaHoles || 0));
   if (nHoles > 0) segs = Math.max(segs, Math.ceil(nHoles * 9 / Math.max(0.05, 1 - petRatio)));
-  segs = Math.min(96, bladeLod > 0 ? BLADE_LOD_ROWS[bladeLod] : 96, segs);
-  const cols = isTubular ? 9 : nHoles > 0 ? 25 : nTears > 0 ? 9 : bladeLod >= 2 ? 3 : ((camberAmt !== 0 || ruffleAmt > 0.05 || isVolumetric) ? 5 : 3);
+  segs = Math.min(96, bladeLod > 0 ? Math.max(2, BLADE_LOD_ROWS[bladeLod]) : 96, segs);
+  // (the coarsest level a kite: two rows, the margins only, no midrib: two triangles)
+  const cols = isTubular ? 9 : nHoles > 0 ? 25 : nTears > 0 ? 9 : bladeLod >= 4 ? 2 : bladeLod >= 2 ? 3 : ((camberAmt !== 0 || ruffleAmt > 0.05 || isVolumetric) ? 5 : 3);
   const halfC = (cols - 1) / 2;
   const du = 1 / segs, ds = len * du;
   let p = [...baseP], d = V3.norm(startDir);
@@ -3484,6 +3488,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       // level 0 is the template; the coarser levels (viewer only) are as wide as keeps
       // the blade's area, so a far crown keeps its cover
       const lods = [];
+      bladeLenMax = { v: 0 };
       for (let lv = 0; lv < BLADE_LOD_ROWS.length; lv++) {
         bladeLod = lv;
         const tm = leaves = new MeshBuf();
@@ -3497,8 +3502,12 @@ function growPlant(cfg, hooks, clusterCtx) {
         lods.push(tm);
       }
       bladeLod = 0;
+      // (a compound leaf's level by its longest leaflet, not the whole leaf)
+      const compound = c.leafComplexity === 'pinnate' || c.leafComplexity === 'palmate';
+      const lodSize = compound && bladeLenMax.v > 0 && bladeLenMax.v < 1 ? bladeLenMax.v : null;
+      bladeLenMax = null;
       ids.push(leafSets.length);
-      leafSets.push({ tmpl: lods[0], lods, lodRows: BLADE_LOD_ROWS, inst: [], timeline: [], n: 0 });
+      leafSets.push({ tmpl: lods[0], lods, lodRows: BLADE_LOD_ROWS, lodSize, inst: [], timeline: [], n: 0 });
     }
     leaves = keepBuf; leafRNG = keepRNG; leafCount = keepCount;
     L = null; useLeafCfg(keepL);
@@ -5927,10 +5936,10 @@ function expandReproInstances(res, ph) {
   }
   return out;
 }
-const NEEDLE_LOD_STEPS = [1, 2, 4, 8];   // needles kept: every 1st, 2nd, 4th, 8th
+const NEEDLE_LOD_STEPS = [1, 2, 4, 8, 16];   // needles kept: every 1st, 2nd, 4th, 8th, 16th
 // Leaf template levels: rows kept along the blade (0: all); a leaf is drawn at the
 // coarsest level whose rows are no more than BLADE_LOD_PX pixels apart
-const BLADE_LOD_ROWS = [0, 8, 4, 2], BLADE_LOD_PX = 4;
+const BLADE_LOD_ROWS = [0, 8, 4, 2, 1], BLADE_LOD_PX = 4;
 function meshArea(m) {
   let a = 0;
   for (let i = 0; i < m.idx.length; i += 3) {
@@ -6012,7 +6021,6 @@ function clusterDesc(c) {
   return [Math.log(Math.max(1e-6, c.S)) * 3, (c.r0 / Math.max(1e-6, c.S)) * 20, c.tilt, c.age, c.light, d[0] * 2, d[1] * 2, d[2] * 2];
 }
 function descDist(a, b) { let d = 0; for (let i = 0; i < a.length; i++) d += (a[i] - b[i]) * (a[i] - b[i]); return d; }
-const CLUSTER_LEVELS = 4;   // foliage levels: BLADE_LOD_ROWS / NEEDLE_LOD_STEPS
 const CLUSTER_SCALE_MIN = 0.8, CLUSTER_SCALE_MAX = 1.25;
 const sl3 = (a, v) => [a[v * 3], a[v * 3 + 1], a[v * 3 + 2]];
 // a vertex's colour with all its keys
@@ -6125,11 +6133,12 @@ function bakeCluster(R, root) {
   let nBlade = 0, nNeedle = 0, sizeSum = 0;
   for (const [st, a, z] of runs) {
     if (st.needleW != null) { nNeedle += z - a; sizeSum += st.needleW * (z - a); }
-    else { nBlade += z - a; for (let j = a; j < z; j++) { const o = j * LEAF_INST_STRIDE; sizeSum += Math.hypot(st.inst[o + 9], st.inst[o + 10], st.inst[o + 11]); } }
+    else { nBlade += z - a; for (let j = a; j < z; j++) { const o = j * LEAF_INST_STRIDE; sizeSum += Math.hypot(st.inst[o + 9], st.inst[o + 10], st.inst[o + 11]) * (st.lodSize || 1); } }   // (a compound leaf: its leaflet)
   }
   const lodKind = nNeedle > nBlade ? 'needles' : 'rows';
   const levels = [];
-  for (let L = 0; L < CLUSTER_LEVELS; L++) {
+  // (leaf clusters one level more: the blades' kites)
+  for (let L = 0; L < (lodKind === 'rows' ? BLADE_LOD_ROWS.length : NEEDLE_LOD_STEPS.length); L++) {
     const m = new MeshBuf();
     for (const b of c.sub) copyRanges(m, R.leaves, b.recF);
     for (const [st, a, z] of runs) {
@@ -6264,7 +6273,7 @@ function concatMesh(a, b) {
 // names aren't all properties of the global object (const isn't)
 // The generator's output version: bump it by hand whenever the same parameters give a
 // different plant (it enters every plant key, as kBuildVersion does the C++ engine's)
-const BUILD_VERSION = 16;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
+const BUILD_VERSION = 17;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
 // 3: flowering time, leaf-out, last year's parts on last year's growth, resting stalks
 // 4: past crops' set in fruiting wood (the bend under fruit weight)
 // 5: instance sets quantised (API 9: the same parameters, different output bytes)
@@ -6279,6 +6288,7 @@ const BUILD_VERSION = 16;   // 2: least-squares fruit bend, cycles both ways, co
 // 14: suckers (rosette.suckerCount); an apical rosette's flowers dated and riding its trunk's tip
 // 15: the bark's light over time (TubeSet.aoKeys, API 14)
 // 16: colours linear (glTF's convention), materials as glTF material objects (API 15)
+// 17: a kite level for blades, a 16th-needle level, a compound leaf's level by its leaflet (Template.lodSize)
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
 globalThis.VerdantCore = { generatePlant, expandOrgans, evalOrgan, evalOrganSet, organLight, organBase, crownPlace, newMesh: () => new MeshBuf(), applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };

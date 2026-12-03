@@ -515,6 +515,7 @@
           lodKind: st.lodRows ? 'rows' : 'needles'
         };
         if (st.lodRows) t.lodRows = st.lodRows.slice();
+        if (st.lodSize != null) t.lodSize = st.lodSize;   // (a compound leaf: its longest leaflet)
         if (st.needleW != null) t.needleWidth = st.needleW;
         if (st.timeline) t.timeline = 'organ';   // (when each leaf or shoot falls)
         const id = templateId(t);
