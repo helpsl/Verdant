@@ -2176,11 +2176,34 @@ function initApp() {
       }
     });
 
+    // Render scale (pixels per CSS pixel): the screen's (at most 2), lowered while frames
+    // are slow (adaptScale) and raised again when there is room, never below 1. On a
+    // high-DPI screen the pixels are most of a frame's cost (banana at 2x: 183 ms a
+    // frame headless, 73 at half the pixels); levels of detail don't change with it
+    // (they are picked by CSS pixels)
+    const maxScale = () => Math.min(window.devicePixelRatio || 1, 2);
+    let renderScale = maxScale();
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
-      canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+      renderScale = Math.min(renderScale, maxScale());
+      canvas.width = Math.max(1, Math.floor(window.innerWidth * renderScale));
+      canvas.height = Math.max(1, Math.floor(window.innerHeight * renderScale));
       gl.viewport(0, 0, canvas.width, canvas.height);
+    };
+    // frame times over the last second: under 50 fps, a step down; over 58 for two
+    // seconds, a step up (steps of 1/8, so the canvas isn't resized every frame)
+    const fpsEl = document.getElementById('st-fps');
+    let fT = [], fastFor = 0, fpsShown = '';
+    const adaptScale = (ms) => {
+      fT.push(ms);
+      let sum = 0; for (const x of fT) sum += x;
+      if (sum < 1000) return;
+      const avg = sum / fT.length, fps = 1000 / avg; fT = [];
+      const top = maxScale();
+      if (fps < 50 && renderScale > 1) { renderScale = Math.max(1, renderScale - 0.125); fastFor = 0; resize(); }
+      else if (fps > 58 && renderScale < top) { if (++fastFor >= 2) { renderScale = Math.min(top, renderScale + 0.125); fastFor = 0; resize(); } }
+      else fastFor = 0;
+      const txt = Math.round(fps) + (top > 1 ? ' @' + renderScale.toFixed(2).replace(/0$/, '') + 'x' : '');
+      if (txt !== fpsShown) { fpsShown = txt; fpsEl.textContent = txt; }
     };
     window.addEventListener('resize', resize);
     resize();
@@ -2205,7 +2228,9 @@ function initApp() {
     let lastT = performance.now(), ageAcc = 0;
     let drawnShown = -1;
     const loop = (now) => {
-      const dt = Math.min(0.05, (now - lastT) * 0.001); lastT = now;
+      const dt = Math.min(0.05, (now - lastT) * 0.001);
+      if (now > lastT && now - lastT < 250) adaptScale(now - lastT);   // (not a hidden tab's gap)
+      lastT = now;
       let drawnTris = 0;
       if (ontogenyPlaying) {
         // a one-year plant in about 8 s, a long-lived one in about 30
