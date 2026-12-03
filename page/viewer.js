@@ -640,15 +640,17 @@ function uploadTubes(ts) {
   for (let i = 0; i < nt * 4; i++) tb[i] = tv.getUint32(i * 4, true);
   const texs = [tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, p0, 4), tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, p1, 4),
     tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, tb, 4)];
+  // (on fixed units, 3 and 4, null when absent: samplers of different types on one unit
+  // fail every draw)
+  let loadTex = null, aoTex = null;
   if (ts.loadOffset) {
     const lo = new Int16Array(pr * W * 3); lo.set(ts.loadOffset);
-    texs.push(tex(gl.RGB16I, gl.RGB_INTEGER, gl.SHORT, lo, 3));
+    loadTex = tex(gl.RGB16I, gl.RGB_INTEGER, gl.SHORT, lo, 3); texs.push(loadTex);
   }
-  let aoUnit = -1;
   if (ts.aoKeys) {
     const av = new DataView(ts.aoKeys.buffer, ts.aoKeys.byteOffset), a = new Uint32Array(pr * W);
     for (let i = 0; i < np; i++) a[i] = av.getUint32(i * 4, true);
-    aoUnit = texs.length; texs.push(tex(gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, a, 1));
+    aoTex = tex(gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, a, 1); texs.push(aoTex);
   }
   // segments and tips by side count
   const bySides = new Map();
@@ -695,7 +697,7 @@ function uploadTubes(ts) {
     draws.push({ vao, sides: S, tip, count: idx.length, instances: list.length / 2, formed });
   }
   gl.bindVertexArray(null);
-  return { texs, bufs, vaos, draws, set: ts, hasLoad: !!ts.loadOffset, aoUnit };
+  return { texs, bufs, vaos, draws, set: ts, hasLoad: !!ts.loadOffset, loadTex, aoTex };
 }
 // OrganSets (VS_ORGAN): each set's organs as a float texture, one row of ORGAN_TEXELS
 // texels an organ, and its grid's triangles
@@ -833,14 +835,16 @@ function evalRecorded(e, x) {
 const recX = (os) => clamp(organNow() / Math.max(0.05, os.years), 0.08, 1);
 function uploadRecorded(sets) {
   return (sets || []).filter(os => os.kind === 'recorded').map(os => {
-    const e = { os, m: null, x: -1, ms: 0, at: 0, gpu: null };
+    const e = { os, m: null, x: -1, ms: 0, at: 0, gpu: null, blades: null };
+    try { e.blades = uploadAxisBlades(os.form); } catch (err) { console.warn(err); }
+    if (e.blades) return e;
     evalRecorded(e, recX(os));
     if (e.ms >= 25) try { e.gpu = uploadCrownFronds(os.form); } catch (err) { console.warn(err); }
     return e;
   });
 }
 function deleteRecorded(list) {
-  for (const e of list) { if (e.m) { gl.deleteVertexArray(e.m.vao); e.m.vbos.forEach(v => gl.deleteBuffer(v)); } if (e.gpu) deleteFronds(e.gpu); }
+  for (const e of list) { if (e.m) { gl.deleteVertexArray(e.m.vao); e.m.vbos.forEach(v => gl.deleteBuffer(v)); } if (e.gpu) deleteFronds(e.gpu); if (e.blades) deleteOrgans([e.blades]); }
 }
 // A crown's fronds too slow to evaluate each frame (a palm's): drawn by VS_FROND, as
 // FrondOrganSets whose rows' places (its base, direction, side, sway and light, round the
@@ -863,6 +867,38 @@ function uploadCrownFronds(f) {
     for (let i = 0; i < g.length; i++) u.rows.set(u.set.organs.subarray(i * 40, i * 40 + 20), i * 20);
     return u;
   });
+}
+// Leaves on axes (a recorded blade set whose laminae VS_ORGAN draws): drawn by it at
+// every time, exact. When x moves the organs living then are written to the texture's
+// first rows, each base from its node's radius keys (organBase) and its light keyed
+// (organLight), and that many instances drawn. Null for a set this can't draw: one whose
+// leaves bend under a crop, wilt, furl or replay draws.
+function uploadAxisBlades(f) {
+  if (f.kind !== 'blade' || !f.axis || f.gpu === false || f.anchor || !f.organs.length) return null;
+  if (f.organs.some(o => o.bend || o.draws || o.wilt || o.furl || o.sheath)) return null;
+  const pk = VerdantOutput.packBlade(f, f.organs, new Set());
+  const [u] = uploadOrgans([pk]);
+  u.form = f; u.full = pk.organs; u.x = -1; u.buf = new Float32Array(u.full.length + ORGAN_TEX_ROW * 44); u.n = 0;
+  return u;
+}
+function placeAxisBlades(u, x) {
+  if (Math.abs(x - u.x) < 1e-7) return;
+  const f = u.form, t = x * f.years, B = u.buf, F = u.full;
+  let m = 0;
+  f.organs.forEach((o, i) => {
+    if (o.life && !(o.life[0] <= t && t < o.life[1])) return;
+    const b = m * 44;
+    B.set(F.subarray(i * 44, i * 44 + 44), b);
+    if (o.rk) { B.set(VerdantCore.organBase(f, o, x), b); B.fill(0, b + 3, b + 6); }
+    B[b + 23] = VerdantCore.organLight(f, o, x);
+    m++;
+  });
+  if (m) {
+    const rows = Math.ceil(m / ORGAN_TEX_ROW);
+    gl.bindTexture(gl.TEXTURE_2D, u.tex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ORGAN_TEX_ROW * ORGAN_TEXELS, rows, gl.RGBA, gl.FLOAT, B.subarray(0, rows * ORGAN_TEX_ROW * 44));
+  }
+  u.n = m; u.x = x;
 }
 // its fronds' rows at x: texels 0-4 (base0, base1, dir, side, len, arch, tint, wind, light)
 function placeCrownFronds(u, x) {
@@ -2103,7 +2139,7 @@ function initApp() {
       for (const prog of [progMain, progInst, progTube, progOrgan, progFrond]) {
         const tubesNow = woodTubes && tubeGL && curTubesOk;
         if (prog === progTube && !tubesNow) continue;
-        if (prog === progOrgan && !organGL.length) continue;
+        if (prog === progOrgan && !organGL.length && !recGL.some(e => e.blades)) continue;
         if (prog === progFrond && !frondGL.length && !recGL.some(e => e.gpu)) continue;
         gl.useProgram(prog);
         gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uVP'), false, vp);
@@ -2126,10 +2162,9 @@ function initApp() {
         if (prog === progTube) {
           const ts = tubeGL.set, u = (k) => gl.getUniformLocation(prog, k);
           setMat('wood');
-          tubeGL.texs.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
-          gl.uniform1i(u('uPts0'), 0); gl.uniform1i(u('uPts1'), 1); gl.uniform1i(u('uTubes'), 2); gl.uniform1i(u('uLoad'), 3);
-          gl.uniform1i(u('uHasLoad'), tubeGL.hasLoad ? 1 : 0);
-          gl.uniform1i(u('uAoK'), Math.max(0, tubeGL.aoUnit)); gl.uniform1i(u('uHasAoK'), tubeGL.aoUnit >= 0 ? 1 : 0);
+          [tubeGL.texs[0], tubeGL.texs[1], tubeGL.texs[2], tubeGL.loadTex, tubeGL.aoTex].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
+          gl.uniform1i(u('uPts0'), 0); gl.uniform1i(u('uPts1'), 1); gl.uniform1i(u('uTubes'), 2); gl.uniform1i(u('uLoad'), 3); gl.uniform1i(u('uAoK'), 4);
+          gl.uniform1i(u('uHasLoad'), tubeGL.hasLoad ? 1 : 0); gl.uniform1i(u('uHasAoK'), tubeGL.aoTex ? 1 : 0);
           gl.uniform3fv(u('uPosMin'), ts.positionMin); gl.uniform3fv(u('uPosRange'), ts.positionRange);
           gl.uniform3fv(u('uTint'), ts.tintColors.flat());
           gl.uniform2fv(u('uPhRange'), ts.phaseRange);
@@ -2153,7 +2188,8 @@ function initApp() {
           setMat('leaves');
           gl.uniform1f(uKeysLoc, 3);
           gl.activeTexture(gl.TEXTURE0); gl.uniform1i(u('uOrg'), 0);
-          for (const o of organGL) {
+          for (const e of recGL) if (e.blades) placeAxisBlades(e.blades, recX(e.os));
+          for (const o of [...organGL, ...recGL.filter(e => e.blades && e.blades.n).map(e => e.blades)]) {
             const os = o.set, B = os.blade;
             gl.bindTexture(gl.TEXTURE_2D, o.tex);
             gl.uniform1i(u('uRows'), os.rows); gl.uniform1i(u('uCols'), os.cols);
@@ -2214,6 +2250,7 @@ function initApp() {
           gl.uniform1f(uRateXLoc, 0);
           // recorded organ sets: re-evaluated at the organs' time where cheap
           for (const e of recGL) {
+            if (e.blades) continue;   // (drawn by VS_ORGAN)
             const x = recX(e.os);
             if (Math.abs(x - e.x) > 1e-7 && !e.gpu && (e.ms < 25 || now - e.at > 4 * e.ms)) evalRecorded(e, x);
             const m = e.m;

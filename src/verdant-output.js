@@ -655,6 +655,29 @@
     });
   }
 
+  /** A blade set's organs (some of them: a viewer drawing a recorded set's living ones)
+   * as a BladeOrganSet. @param {any} os @param {any[]} organs @param {Set<ArrayBuffer>} transfer @returns {OrganSet} */
+  function packBlade(os, organs, transfer) {
+    const n = organs.length, a = new Float32Array(n * ORGAN_STRIDE), L = os.blade, d = os.derived, sc = os.scene;
+    for (let i = 0; i < n; i++) {
+      const o = organs[i], b = i * ORGAN_STRIDE;
+      a.set(o.base[0], b); a.set(o.base[1], b + 3); a.set(o.dir, b + 6); a.set(o.side, b + 9);
+      a[b + 12] = o.len[0]; a[b + 13] = o.len[1]; a[b + 14] = o.aspect; a[b + 15] = o.arch;
+      a[b + 16] = o.camber; a[b + 17] = o.ruffle; a[b + 18] = o.pet; a[b + 19] = o.tint;
+      a.set(o.wind, b + 20); a[b + 23] = o.light; a[b + 24] = o.phase; a[b + 25] = o.ord;
+      a[b + 26] = o.tl ? 1 : 0;
+      if (o.tl) a.set(o.tl, b + 28);
+      // (its colour's three keys: one key repeated)
+      for (let k = 0; k < 9; k++) a[b + 32 + k] = o.col[o.col.length >= 9 ? k : k % 3];
+    }
+    transfer.add(/** @type {ArrayBuffer} */ (a.buffer));
+    return /** @type {OrganSet} */ ({
+      kind: /** @type {'blade'} */ ('blade'), material: /** @type {'leaves'} */ ('leaves'),
+      rows: os.rows, cols: os.cols, years: os.years, organCount: n, organs: a,
+      blade: bladeShape(L, d, sc, os.coilK)
+    });
+  }
+
   /** The core's organ sets as OrganSets.
    * @param {CorePlant} res @param {Set<ArrayBuffer>} transfer @returns {OrganSet[]} */
   function packOrgans(res, transfer) {
@@ -674,26 +697,9 @@
         addBuffers(mesh, transfer); transfer.add(/** @type {ArrayBuffer} */ (rate.buffer));
         return /** @type {OrganSet} */ ({ kind: 'linear', material: 'leaves', years: os.years, mesh, rate });
       }
-      const n = os.organs.length, a = new Float32Array(n * ORGAN_STRIDE), L = os.blade, d = os.derived, sc = os.scene;
-      for (let i = 0; i < n; i++) {
-        const o = os.organs[i], b = i * ORGAN_STRIDE;
-        a.set(o.base[0], b); a.set(o.base[1], b + 3); a.set(o.dir, b + 6); a.set(o.side, b + 9);
-        a[b + 12] = o.len[0]; a[b + 13] = o.len[1]; a[b + 14] = o.aspect; a[b + 15] = o.arch;
-        a[b + 16] = o.camber; a[b + 17] = o.ruffle; a[b + 18] = o.pet; a[b + 19] = o.tint;
-        a.set(o.wind, b + 20); a[b + 23] = o.light; a[b + 24] = o.phase; a[b + 25] = o.ord;
-        a[b + 26] = o.tl ? 1 : 0;
-        if (o.tl) a.set(o.tl, b + 28);
-        // (its colour's three keys: one key repeated)
-        for (let k = 0; k < 9; k++) a[b + 32 + k] = o.col[o.col.length >= 9 ? k : k % 3];
-      }
-      transfer.add(/** @type {ArrayBuffer} */ (a.buffer));
-      return /** @type {OrganSet} */ ({
-        kind: /** @type {'blade'} */ ('blade'), material: /** @type {'leaves'} */ ('leaves'),
-        rows: os.rows, cols: os.cols, years: os.years, organCount: n, organs: a,
-        blade: bladeShape(L, d, sc, os.coilK)
-      });
+      return packBlade(os, os.organs, transfer);
     });
   }
 
-  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, packPlant, packFrond, stream, templateId, plantKey, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
+  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, packPlant, packFrond, packBlade, stream, templateId, plantKey, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
 })();

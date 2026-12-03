@@ -245,7 +245,14 @@ it is, for `VerdantCore.evalOrganSet(form, x, buf)` (or a port of the core's lea
   one it was evaluated at. (The frond's own inputs, its draws and length over x, are the
   build's; a crown frond keeps no sway of its own: its trunk tip's, at x.) Headless
   (SwiftShader, a software GPU) the frond shader is slow, palm 200 ms and fern 440 ms a
-  frame; on a GPU it is the fern's path.
+  frame; on a GPU it is the fern's path. Leaves on axes (a recorded blade set, laminae
+  VS_ORGAN draws, none bending under a crop) are drawn by VS_ORGAN at every time
+  (`uploadAxisBlades`): packed by `VerdantOutput.packBlade`, and when the time moves the
+  organs living then written to the first rows, each base from its node's radius keys
+  (`organBase`) and its keyed light (`organLight`), that many instances drawn. Exact:
+  pumpkin at 0.6 and 1 against the CPU mesh, 16 and 35 pixels of 134,400 differ; played
+  back against rebuilt at 0.3 and 0.6, 15,140 / 15,082 and 58,674 / 58,436 triangles.
+  Tendrils (no shader) stay on the CPU.
 
 ## Checks
 
