@@ -743,6 +743,10 @@ function uploadTubes(ts) {
   tubeLod(tg, null, 0);
   return tg;
 }
+// Pixels per radian of view for picking levels of detail: in CSS pixels, so a high-DPI
+// screen (devicePixelRatio 2) picks the levels a standard one of the same window size
+// does, not twice the detail (it can't be seen at that density: twice the triangles)
+const lodPxPerRad = (canvas) => (canvas.clientHeight || canvas.height) / (2 * Math.tan(deg2rad(46) / 2));
 // Side counts a tube may be drawn with, and the fewest that keep a ring within
 // TUBE_ERR_PX of the circle on screen: a polygon of S sides falls short of its circle by
 // r (1 - cos(pi / S)), so S sides do for radii up to TUBE_ERR_PX / (1 - cos(pi / S)) px
@@ -2276,7 +2280,7 @@ function initApp() {
           gl.uniform1f(u('uGrow'), growNow());
           const gT = growNow();
           // (sides by size on screen: again once the eye has moved a tenth of its distance)
-          const pxPerRad = canvas.height / (2 * Math.tan(deg2rad(46) / 2));
+          const pxPerRad = lodPxPerRad(canvas);
           if (!tubeGL.eyeAt || Math.hypot(eye[0] - tubeGL.eyeAt[0], eye[1] - tubeGL.eyeAt[1], eye[2] - tubeGL.eyeAt[2]) > 0.1 * cam.dist || Math.abs(pxPerRad - tubeGL.pxAt) > 0.1 * pxPerRad) tubeLod(tubeGL, eye, pxPerRad);
           for (const d of tubeGL.draws) {
             // (the pieces formed by the growth time: a prefix of the list, binary search)
@@ -2369,7 +2373,7 @@ function initApp() {
             drawnTris += m.count / 3;
           }
         } else {
-          const pxPerRad = canvas.height / (2 * Math.tan(deg2rad(46) / 2));
+          const pxPerRad = lodPxPerRad(canvas);
           const uKindLoc = gl.getUniformLocation(prog, 'uKind');
           const U = {};
           for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange', 'uTStream', 'uLifeMode', 'uLifeMax', 'uLeafScale', 'uGrowIn']) U[k] = gl.getUniformLocation(prog, k);
