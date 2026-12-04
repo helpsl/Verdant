@@ -9,6 +9,7 @@
 #pragma once
 
 #include <map>
+#include <set>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -217,6 +218,34 @@ class Grower {
   void flowersAndFruit();   // PASS 5
   void cropBend();          // PASS 6: the crop's weight
   void finish();            // the taproot, the collider, the instances gone by the age, the crop's year
+  void grow();              // every pass, in order
+  // ---- twig clusters placed (a pool's plant): each cluster an instance of its nearest
+  // template, in its frame (local, world, dir), scaled by sc
+  void placeClusters();
+  struct ClusterInst {
+    const ClusterTemplate* t = nullptr;
+    double sc = 1;
+    Vec3 wind0{}, p0{}, R{}, U{}, F{};
+    std::set<int> used;  // (the template's sites taken)
+    Vec3 local(const Vec3& p) const;
+    Vec3 world(const Vec3& q) const;
+    Vec3 dir(const Vec3& q) const;
+  };
+  std::map<const Branch*, ClusterInst> clusterInst;
+  struct ClusterSet {
+    int tmpl = 0;  // (into the pool)
+    std::vector<double> inst, life, lo;
+    std::vector<int32_t> car;
+    bool hasLo = false;
+    int n = 0;
+    std::vector<Branch*> roots;
+  };
+  bool hasPlaced = false;
+  std::vector<ClusterSet> clusterSets;
+  struct ClusterDiag {
+    double count = 0, sitesMoved = 0, sitesDropped = 0;
+    std::vector<double> scale, radius, tilt, lean, siteMove;
+  } clusterDiag;
   void taproot();
   // the output's parts (PlantOutput)
   struct Collider { bool capsule = false; double radius = 0, height = 0; } collider;
@@ -462,6 +491,7 @@ class Grower {
     double key = kUndef, appear = kUndef, ph = kUndef, hA = kUndef;
     uint32_t uid = 0;
     int anchorTube = -1, bi = -1, tagK = -1;
+    const Site* ly = nullptr;  // (a site moved onto a cluster's template: its last year's place; PASS 5's own store)
   };
   // the reference tree's candidate sites on its clusters (siteCands)
   struct SiteCand { Branch* root; Site site, ly; };
@@ -527,5 +557,47 @@ class Grower {
   void record(Recorder& r, Branch* br);
   TubeSet collectTubes();
 };
+
+// A twig cluster baked into its frame (bakeCluster): origin at its base, X right, Y up, Z
+// its heading, 1 its size. Its wood, its foliage at each level of detail, its flower and
+// fruit sites (each with last year's place), and its description for the match.
+struct ClusterTemplate {
+  MeshBuf wood;
+  std::vector<MeshBuf> levels;
+  bool needles = false;  // lodKind: 'needles' (else 'rows')
+  double bound = 0, lodSize = 0, S = 0, r0 = 0;
+  std::array<double, 8> desc{};
+  Vec3 dir0{};
+  struct SiteL {
+    Vec3 pos{}, dir{}, wind{};
+    double order = 0, ao = 1;
+    std::optional<Grower::Stem> stem;
+  };
+  struct SitePair { SiteL site, ly; };
+  std::vector<SitePair> sites;
+};
+std::array<double, 8> clusterDesc(const ClusterDesc& c);
+// a leaf template's vertex (position, normal) bent along its length (th: the curl)
+std::array<double, 6> bendLeafVertex(double px, double py, double pz, double nx, double ny, double nz, double bx, double by, double th);
+// The pool: count of the reference tree's clusters spread over their descriptions
+std::vector<ClusterTemplate> bakeClusterPool(const Grower& ref, int count);
+// A plant as generatePlant grows it: a tree cut into twig clusters first grows its
+// reference tree (CLUSTER_REF_SEED, its age rounded to clusterAgeStep, season 0) and bakes
+// the pool from it; then the plant itself, its clusters drawn from the pool. (Not movable:
+// the grower keeps the parameters and the pool by address.) g->grow() grows it.
+struct Plant {
+  Plant(const PlantParams& pp, const GrowHooks* hooks);
+  Plant(const Plant&) = delete;
+  Plant& operator=(const Plant&) = delete;
+  PlantParams pp, refPP;
+  ClusterCtx refCtx, ctx;
+  std::vector<ClusterTemplate> pool;
+  std::unique_ptr<Grower> g;
+};
+
+// One leaf instance (I from o) of template t into out; frame (optional) maps the placed
+// positions and normals into a cluster's frame; T from to: its timeline
+void expandLeafInstance(MeshBuf& out, const MeshBuf& t, const std::vector<double>& I, size_t o, const ClusterDesc* frame,
+                        const std::vector<double>* T, size_t to);
 
 }  // namespace verdant

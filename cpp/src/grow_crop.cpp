@@ -298,6 +298,10 @@ void Grower::cropBend() {
     bendSet(&st.tmpl, st.n, st.inst, st.life, st.car, st.lo);
     st.hasLo = true;
   }
+  for (ClusterSet& st : clusterSets) {  // (a cluster template has no pos of its own: no floor)
+    bendSet(nullptr, st.n, st.inst, st.life, st.car, st.lo);
+    st.hasLo = true;
+  }
   // axis organs (leaves, tendrils; not one gone by the age): their base's segment and its
   // nodes' transforms round it (bendMesh)
   auto nodeBend = [](const Node* nd, std::vector<double>& out) {
@@ -348,6 +352,16 @@ void Grower::finish() {
   for (size_t i = 0; i < wood.pos.size(); i += 3) {
     maxY = js::max(maxY, wood.pos[i + 1]);
     maxR = js::max(maxR, js::hypot(wood.pos[i], wood.pos[i + 2]));
+  }
+  for (const ClusterSet& st : clusterSets) {
+    const ClusterTemplate& t = (*clusterCtx->pool)[size_t(st.tmpl)];
+    for (int j = 0; j < st.n; j++) {
+      const size_t o = size_t(j) * LEAF_INST_STRIDE;
+      const std::vector<double>& I = st.inst;
+      const double sc = js::hypot(I[o + 3], I[o + 4], I[o + 5]) * t.bound;
+      maxY = js::max(maxY, I[o + 1] + sc);
+      maxR = js::max(maxR, js::hypot(I[o], I[o + 2]) + sc);
+    }
   }
   if (wood.count == 0)
     for (size_t i = 0; i < leaves->pos.size(); i += 3) {
@@ -400,6 +414,10 @@ void Grower::finish() {
   for (int i : outLeafSets) instTris += (double(leafSets[size_t(i)].lods[0].idx.size()) / 3) * leafSets[size_t(i)].n;
   for (size_t i = 0; i < reproSets.size(); i++)
     if (reproSets[i].n > 0 && reproSets[i].tmpl.count > 0) outReproSets.push_back(int(i));
+  for (const ClusterSet& st : clusterSets) {
+    const ClusterTemplate& t = (*clusterCtx->pool)[size_t(st.tmpl)];
+    instTris += (double(t.wood.idx.size() + t.levels[0].idx.size()) / 3) * st.n;
+  }
   for (int i : outReproSets) instTris += (double(reproSets[size_t(i)].tmpl.idx.size()) / 3) * reproSets[size_t(i)].n;
   // the crop's weight over the year (64 steps, 0 .. 1 of its full mass): each fruit's mass
   // grows as its size cubed and goes when it falls
@@ -411,6 +429,10 @@ void Grower::finish() {
     }
     for (int i : outLeafSets) {
       LeafSet& st = leafSets[size_t(i)];
+      st.lo.resize(std::max(st.lo.size(), size_t(st.n) * 3), 0.0);
+      st.hasLo = true;
+    }
+    for (ClusterSet& st : clusterSets) {
       st.lo.resize(std::max(st.lo.size(), size_t(st.n) * 3), 0.0);
       st.hasLo = true;
     }

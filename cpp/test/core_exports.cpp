@@ -542,12 +542,17 @@ static void dumpMesh(const Grower& g, const MeshBuf& m) {
 }
 
 static ClusterCtx gCtx;
-TEST_EXPORT(t_grow) void t_grow(int stage, int clusterRecord) {
+// clusterMode: 0 none, 1 the reference tree (recording), 2 the plant drawn from its pool
+static std::unique_ptr<Plant> gPlant;
+TEST_EXPORT(t_grow) void t_grow(int stage, int clusterMode) {
   gOut.clear();
+  gGrow.reset();
+  gPlant.reset();
   gCtx = ClusterCtx{};
-  gCtx.record = clusterRecord != 0;
-  gGrow = std::make_unique<Grower>(gPP, nullptr, clusterRecord ? &gCtx : nullptr);
-  Grower& g = *gGrow;
+  gCtx.record = clusterMode == 1;
+  if (clusterMode == 2) gPlant = std::make_unique<Plant>(gPP, nullptr);
+  else gGrow = std::make_unique<Grower>(gPP, nullptr, clusterMode ? &gCtx : nullptr);
+  Grower& g = gPlant ? *gPlant->g : *gGrow;
   g.skeleton();
   if (stage == 1) {
     dumpBranches(g, stage);
@@ -748,6 +753,16 @@ TEST_EXPORT(t_grow) void t_grow(int stage, int clusterRecord) {
     for (int i : g.outReproSets) { const Grower::ReproSet& st = g.reproSets[size_t(i)]; put({double(st.n)}); arr(st.inst); lo(st.hasLo, st.lo); }
     lo(g.hasCropLoad, g.cropLoad);
     put({g.hasCropLoad ? g.cropMassKg : -1, g.hasCropLoad ? g.cropMaxTurn : -1});
+    put({double(g.clusterSets.size())});
+    for (const Grower::ClusterSet& st : g.clusterSets) {
+      const ClusterTemplate& t = (*gPlant->g->clusterCtx->pool)[size_t(st.tmpl)];
+      put({double(st.n), t.bound, t.lodSize, t.needles ? 1.0 : 0.0, double(t.sites.size())});
+      dumpMesh(g, t.wood);
+      for (const MeshBuf& m : t.levels) dumpMesh(g, m);
+      arr(st.inst); arr(st.life); lo(st.hasLo, st.lo);
+      gOut.push_back(double(st.car.size()));
+      for (int32_t c : st.car) gOut.push_back(carCanon(g, c));
+    }
     put({g.stats.tris, g.stats.branches, g.stats.leaves, g.stats.woodAxes});
     for (double k : g.seasonKeys) gOut.push_back(k);
   }

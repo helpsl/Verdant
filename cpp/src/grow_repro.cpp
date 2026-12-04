@@ -2,23 +2,15 @@
 // culms) as mesh with per-vertex timelines; every flower, fruit, cone, ray, spathe and
 // spikelet as an instance of its template, on the plant's year; the sites they are borne
 // at, the same at every age (src/verdant-core.js lines 4451-5481), line for line.
-// (A cluster pool's placed clusters, `placed`, are not ported yet: a pool's plant does
-// not get here.)
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <map>
 #include <set>
 
 #include "grow.hpp"
 
 namespace verdant {
-
-namespace {
-inline double jsMod(double a, double b) { return std::fmod(a, b); }
-inline uint32_t nz(uint32_t h) { return h ? h : 1; }
-double variantDraw(int v, uint32_t salt, int i) { return hash32(0x5eed5eed, salt, v, i) / 4294967296.0 * 2 - 1; }
-constexpr Timeline NO_BEND = {0, 0, 0, 0};
-enum Name { nFlower, nFruit, nFruitRest, nSpathe, nRay, nSpikelet };
 
 std::array<double, 6> bendLeafVertex(double px, double py, double pz, double nx, double ny, double nz_, double bx, double by,
                                      double th) {
@@ -30,6 +22,13 @@ std::array<double, 6> bendLeafVertex(double px, double py, double pz, double nx,
   const double zN = nz_ * c - nh * sn, hN = nz_ * sn + nh * c;
   return {rx + hP * bx, ry + hP * by, zP, nrx + hN * bx, nry + hN * by, zN};
 }
+namespace {
+inline double jsMod(double a, double b) { return std::fmod(a, b); }
+inline uint32_t nz(uint32_t h) { return h ? h : 1; }
+double variantDraw(int v, uint32_t salt, int i) { return hash32(0x5eed5eed, salt, v, i) / 4294967296.0 * 2 - 1; }
+constexpr Timeline NO_BEND = {0, 0, 0, 0};
+enum Name { nFlower, nFruit, nFruitRest, nSpathe, nRay, nSpikelet };
+
 double meshVolume(const MeshBuf& m) {
   const auto& p = m.pos;
   const auto& ix = m.idx;
@@ -849,6 +848,7 @@ struct ReproPass {
     return bi;
   }
   Site lastYearSite(const Site& st) const {
+    if (st.ly) return *st.ly;  // (a site on a cluster: its template's)
     const Node* nd = st.nd;
     const std::vector<Node*>* N = st.axisN;
     if (!nd || !N || N->empty() || st.hasCulm) return st;
@@ -882,9 +882,19 @@ struct ReproPass {
     if (st.stem) o.stem = Grower::Stem{at(st.stem->pos), V3::norm(turn(st.stem->dir)), st.stem->r * k};
     return o;
   }
+  // what a site rides on: the node of its axis nearest it, or for a site on a twig
+  // cluster the node the cluster grows from, moved as the cluster's base is
+  std::map<const Branch*, int32_t> clusterCars;
   int32_t siteCarrier(const Site& st) {
     const Branch* br = st.br;
     if (!br) return -1;
+    if (br->inCluster && g.hasPlaced) {
+      const Branch* root = br->clusterRoot;
+      if (!root->parentBr) return -1;
+      auto it = clusterCars.find(root);
+      if (it == clusterCars.end()) it = clusterCars.emplace(root, g.carAt(root->parentBr->nodes[size_t(root->parentIdx)], root->cluster->p0)).first;
+      return it->second;
+    }
     const Node* best = nullptr;
     double bd = js::Infinity;
     for (const Node* nd : br->nodes) {
@@ -1238,6 +1248,52 @@ void ReproPass::run() {
     sites.resize(w);
   }
   for (Site* c : candPtrs) g.siteCands.push_back({c->br->clusterRoot, *c, lastYearSite(*c)});
+  // A site on a twig that a cluster replaced goes on the nearest of that cluster's
+  // template's sites (not yet taken), in the cluster's frame: so it hangs from wood that
+  // is drawn. A template without one drops it.
+  if (g.hasPlaced)
+    for (Site* sp : sites) {
+      Site& site = *sp;
+      const Branch* root = site.br && site.br->inCluster ? site.br->clusterRoot : nullptr;
+      auto it = root ? g.clusterInst.find(root) : g.clusterInst.end();
+      if (it == g.clusterInst.end()) continue;
+      Grower::ClusterInst& inst = it->second;
+      const auto& cands = inst.t->sites;
+      const Vec3 q = inst.local(site.pos);
+      int best = -1;
+      double bd = js::Infinity;
+      for (size_t i = 0; i < cands.size(); i++)
+        if (!inst.used.count(static_cast<int>(i))) {
+          const double d = V3::len(V3::sub(cands[i].site.pos, q));
+          if (d < bd) {
+            bd = d;
+            best = static_cast<int>(i);
+          }
+        }
+      if (best < 0) {
+        site.drop = true;
+        g.clusterDiag.sitesDropped++;
+        continue;
+      }
+      inst.used.insert(best);
+      g.clusterDiag.sitesMoved++;
+      g.clusterDiag.siteMove.push_back(bd * inst.sc);
+      const Vec3 w = inst.wind0;
+      auto put = [&](Site& o, const ClusterTemplate::SiteL& c) {
+        o.pos = inst.world(c.pos);
+        o.dir = V3::norm(inst.dir(c.dir));
+        o.wind = {w[0], c.wind[1], w[2]};
+        o.order = c.order;
+        o.ao = c.ao;
+        if (c.stem) o.stem = Grower::Stem{inst.world(c.stem->pos), V3::norm(inst.dir(c.stem->dir)), c.stem->r * inst.sc};
+      };
+      put(site, cands[size_t(best)].site);
+      site.nd = nullptr;
+      site.axisN = nullptr;
+      store.push_back(Site{});
+      put(store.back(), cands[size_t(best)].ly);
+      site.ly = &store.back();
+    }
   PRNG phRNG(hash32(cfg.seed, 0x7068656e));
   for (size_t siteIdx = 0; siteIdx < sites.size(); siteIdx++) {
     const Site& site = *sites[siteIdx];
@@ -1249,7 +1305,7 @@ void ReproPass::run() {
     siteSeed = site.hasUid ? site.uid : hash32(cfg.seed, static_cast<double>(siteIdx), 0x756e);
     unitSerial = 0;
     organSerial = 0;
-    const double anchorT = site.anchorTube >= 0 ? site.anchorTube : -1;
+    const double anchorT = site.anchorTube >= 0 && !site.ly ? site.anchorTube : -1;
     for (const double cyc : cycles) {
       siteShift = PY.spread(dph) + cyc;
       const Timeline st = shifted(TLstalk);
@@ -1294,6 +1350,7 @@ void Grower::taproot() {
 
 void Grower::flowersAndFruit() {
   pass("flowers and fruit", 0.91);
+  placeClusters();
   ReproPass(*this).run();
 }
 

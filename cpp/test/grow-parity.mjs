@@ -22,7 +22,7 @@ const PROBES = [
   [6, "  pass('flowers and fruit', 0.91);", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, wood, leaves, leafCount, organTris, leafSets, bladeOrgans, organCar }'],
   [7, "  // ---- THE CROP'S WEIGHT: THE BEND UNDER FULL CROP ----", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, repro, organSets, loads, siteCands }'],
   [8, '  // Optional Subterranean Storage Organ', '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, wood, leaves, repro, tubes, leafSets, organSets, bladeOrgans, loadBend }'],
-  [9, '  return {\n    wood, tubes, leaves, repro, collider, lightDir', '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, wood, leaves, repro, collider, sets, goneSets, reproSets, cropLoad, loads, loadBend, ' +
+  [9, '  return {\n    wood, tubes, leaves, repro, collider, lightDir', '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, wood, leaves, repro, collider, sets, goneSets, reproSets, cropLoad, loads, loadBend, placed, ' +
     'tris: (wood.idx.length + leaves.idx.length + repro.idx.length) / 3 + instTris + organTris, nBranches: branches.length, leafCount, woodAxes: allStems.filter(br => !skipCluster(br)).length, ' +
     'seasonKeys: [0, cfg.leafAutumnTime * (1 / 2.2) / 0.42, cfg.leafAutumnTime, cfg.leafAutumnTime + 0.36] }'],
 ];
@@ -212,6 +212,16 @@ function dump(stage, S) {
     put(S.reproSets.length); for (const st of S.reproSets) { put(st.n); arr(st.inst); lo(st.lo); }
     lo(S.cropLoad);
     put(S.cropLoad ? S.loads.reduce((a, L) => a + L.m, 0) : -1, S.cropLoad ? S.loadBend.maxTurn : -1);
+    const cs = S.placed ? S.placed.clusterSets : [];
+    put(cs.length);
+    for (const st of cs) {
+      const t = st.tmpl;
+      put(st.n, t.bound, t.lodSize, t.lodKind === 'needles' ? 1 : 0, t.sites.length);
+      dumpMesh(S, t.wood, o);
+      for (const m of t.levels) dumpMesh(S, m, o);
+      arr(st.inst); arr(st.life); lo(st.lo);
+      put((st.car || []).length); for (const c of st.car || []) put(carCanon(S, c));
+    }
     put(S.tris, S.nBranches, S.leafCount, S.woodAxes, ...S.seasonKeys);
   }
   if (stage === 3) {
@@ -258,6 +268,8 @@ function dumpMesh(S, m, o) {
 
 const args = process.argv.slice(2);
 const stage = args.length && /^\d+$/.test(args[0]) ? +args.shift() : PROBES.length;
+// 'pool': the plant drawn from its cluster pool, not the pool's reference tree
+const poolMode = args[0] === 'pool' ? (args.shift(), true) : false;
 const names = args.length ? args : Object.keys(VC.PRESET_PARAMS);
 let fails = 0;
 for (const name of names) {
@@ -266,12 +278,16 @@ for (const name of names) {
   const cfg = { ...VC.DEFAULTS, ...VC.paramsToFlat(VC.mergeParams(VC.DEFAULT_PARAMS, VC.PRESET_PARAMS[base])) };
   for (const kv of over) { const [k, v] = kv.split('='); cfg[k] = v !== '' && !isNaN(+v) ? +v : v; }
   let want = null, used = null;
-  ctx.__probe = (s, S) => { if (s === stage) { want = dump(s, S); used = S; return true; } return false; };
+  ctx.__probe = (s, S) => {
+    if (poolMode && S.clusterCtx && S.clusterCtx.record) return false;
+    if (s === stage) { want = dump(s, S); used = S; return true; }
+    return false;
+  };
   try { VC.generatePlant(cfg); } catch (e) { if (e !== ctx.__stop) throw e; }
   if (!want) { console.log(`skip ${name}: stage ${stage} not reached`); continue; }
   decode(used.cfg);
-  W.t_grow(stage, used.clusterCtx && used.clusterCtx.record ? 1 : 0);
-  const tag = used.clusterCtx ? ' (its cluster reference tree)' : '';
+  W.t_grow(stage, used.clusterCtx && used.clusterCtx.record ? 1 : used.clusterCtx && used.clusterCtx.pool ? 2 : 0);
+  const tag = used.clusterCtx ? (used.clusterCtx.pool ? ' (drawn from its cluster pool)' : ' (its cluster reference tree)') : '';
   const got = out();
   let bad = -1;
   if (got.length !== want.length) bad = Math.min(got.length, want.length);
