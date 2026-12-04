@@ -54,6 +54,16 @@ struct ClusterCtx {
   const std::vector<ClusterTemplate>* pool = nullptr;
 };
 
+// What a part rides on, for the crop's bend: a node, an axis (each part its nearest node),
+// or a cluster's base (a node, and the point it stands at). Interned: MeshBuf's runs and
+// instance sets keep ids (-1: none).
+struct Car {
+  const Node* nd = nullptr;
+  const Branch* br = nullptr;
+  bool hasAt = false;
+  Vec3 at{};
+};
+
 // PlantOutput.tubes
 struct TubeSet {
   std::vector<float> tubes, points;
@@ -190,6 +200,7 @@ class Grower {
   void woodAtAge(); // PASS 2
   void windSway();  // PASS 2B
   void clustersAndTubes();  // the cluster cut, the tubes
+  void woodMesh();          // PASS 3
 
   // ---- inputs ----
   const PlantParams& pp;
@@ -281,6 +292,17 @@ class Grower {
   Recorder recWoodR{true}, recFoliageR{false};
   std::vector<Node*> tubePointNode;
   TubeSet tubes;
+  // cars
+  std::vector<Car> cars;
+  std::map<const void*, int32_t> carIds;
+  int32_t carNow = -1;
+  int32_t carOf(const Node* nd);
+  int32_t carOf(const Branch* br);
+  int32_t carAt(const Node* nd, const Vec3& at) {
+    cars.push_back({nd, nullptr, true, at});
+    return static_cast<int32_t>(cars.size() - 1);
+  }
+  void setCar(int32_t car);
 
   // ---- growPlant's closures ----
   double ginv(double u) const { return -js::log(1 - js::pow(u, 1 / pG) * (1 - js::exp(-kG))) / kG; }

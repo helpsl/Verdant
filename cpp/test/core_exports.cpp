@@ -506,6 +506,41 @@ static void dumpBranches(const Grower& g, int stage) {
   }
 }
 
+// a car as a canonical number: each node by its first place in the axes' lists (shown
+// nodes, then all; then the aerial roots'), an axis as -(its index + 2), none -1
+static std::map<const void*, double> gCanon;
+static void canonIds(const Grower& g) {
+  gCanon.clear();
+  const std::vector<Branch*>& list = g.hasTubeAxes ? g.tubeAxes : g.branches;
+  double n = 0;
+  auto add = [&](const Node* nd) { if (!gCanon.count(nd)) gCanon[nd] = n++; };
+  for (const Branch* br : list) { for (const Node* nd : br->nodes) add(nd); for (const Node* nd : br->nodesAll) add(nd); }
+  for (const Branch* ar : g.aerialRoots) for (const Node* nd : ar->nodes) add(nd);
+  for (size_t i = 0; i < list.size(); i++) gCanon[list[i]] = -double(i) - 2;
+}
+static double carCanon(const Grower& g, int32_t car) {
+  if (car < 0) return -1;
+  const Car& c = g.cars[car];
+  if (c.br) return gCanon.count(c.br) ? gCanon[c.br] : -1e9;
+  const double nid = gCanon.count(c.nd) ? gCanon[c.nd] : -1e9;
+  return c.hasAt ? nid + 0.5 : nid;
+}
+static void dumpMesh(const Grower& g, const MeshBuf& m) {
+  auto arr = [](const std::vector<double>& v) { gOut.push_back(double(v.size())); gOut.insert(gOut.end(), v.begin(), v.end()); };
+  gOut.push_back(m.count);
+  arr(m.pos); arr(m.norm); arr(m.uv); arr(m.col); arr(m.wind); arr(m.order); arr(m.ao);
+  gOut.push_back(double(m.idx.size()));
+  for (const uint32_t i : m.idx) gOut.push_back(i);
+  gOut.push_back(m.hasColK ? double(m.colK.size()) : -1);
+  for (const auto& k : m.colK) arr(k);
+  if (m.hasTl) arr(m.tl); else gOut.push_back(-1);
+  if (m.hasOrg) arr(m.org); else gOut.push_back(-1);
+  if (m.hasCarRuns) {
+    gOut.push_back(double(m.carRuns.size()));
+    for (const auto& r : m.carRuns) gOut.insert(gOut.end(), {double(r.v), carCanon(g, r.car)});
+  } else gOut.push_back(-1);
+}
+
 static ClusterCtx gCtx;
 TEST_EXPORT(t_grow) void t_grow(int stage, int clusterRecord) {
   gOut.clear();
@@ -562,6 +597,17 @@ TEST_EXPORT(t_grow) void t_grow(int stage, int clusterRecord) {
     for (const Vec3& c : t.tintColors) gOut.insert(gOut.end(), {c[0], c[1], c[2]});
     gOut.push_back(double(g.tubePointNode.size()));
     gOut.push_back(g.hasClusterRoots ? double(g.clusterRoots.size()) : -1);
+    return;
+  }
+  g.woodMesh();
+  if (stage == 5) {
+    canonIds(g);
+    dumpBranches(g, stage);
+    dumpMesh(g, g.wood);
+    for (const Branch* br : g.hasTubeAxes ? g.tubeAxes : g.branches) {
+      gOut.push_back(double(br->recW.size()));
+      for (const RecRange& r : br->recW) gOut.insert(gOut.end(), {double(r.from.v), double(r.from.i), double(r.to.v), double(r.to.i)});
+    }
     return;
   }
 }

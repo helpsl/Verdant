@@ -18,6 +18,7 @@ const PROBES = [
   [2, "  pass('aerial roots', 0.58);", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, foliage, foliageAt, freshShootR, rootPlan, matureList }'],
   [3, '  // ---- TWIG CLUSTERS: THE CUT ----', '{ cfg, clusterCtx, Y, A, branches, tubeAxes, rootPlan, aerialRoots }'],
   [4, "  pass('wood mesh', 0.66);", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, tubes, tubePointNode, clusterRoots }'],
+  [5, "  pass('foliage', 0.77);", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, wood }'],
 ];
 let src = fs.readFileSync(path.join(root, 'src', 'verdant-core.js'), 'utf8');
 for (const [stage, at, what] of PROBES) {
@@ -99,6 +100,10 @@ function dump(stage, S) {
     put(t.years, t.age); for (const c of t.tintColors) v3(c);
     put(S.tubePointNode.length, S.clusterRoots ? S.clusterRoots.length : -1);
   }
+  if (stage === 5) {
+    dumpMesh(S, S.wood, o);
+    for (const br of S.tubeAxes || S.branches) { put((br.recW || []).length); for (const r of br.recW || []) put(r.from.v, r.from.i, r.to.v, r.to.i); }
+  }
   if (stage === 3) {
     put(S.aerialRoots.length);
     for (const ar of S.aerialRoots) {
@@ -115,6 +120,30 @@ function split(a) {
   for (let b = 0; b < n; b++) { const len = a[i]; out.push(Array.from(a.slice(i + 1, i + 1 + len))); i += len + 1; }
   out.push(Array.from(a.slice(i)));
   return out;
+}
+
+// a car as a canonical number (core_exports.cpp, carCanon)
+function carCanon(S, car) {
+  if (!car) return -1;
+  const list = S.tubeAxes || S.branches;
+  if (!S._ids) {
+    S._ids = new Map();
+    const add = (n) => { if (!S._ids.has(n)) S._ids.set(n, S._ids.size); };
+    for (const br of list) { for (const n of br.nodes) add(n); for (const n of br.nodesAll || []) add(n); }
+    for (const ar of S.aerialRoots || []) for (const n of ar.nodes) add(n);
+  }
+  if (!S._bi) S._bi = new Map(list.map((b, i) => [b, i]));
+  if (car.nodes) { const i = S._bi.get(car); return i !== undefined ? -i - 2 : -1e9; }
+  if (car.at) { const i = S._ids.get(car.nd); return i === undefined ? -1e9 : i + 0.5; }
+  const i = S._ids.get(car); return i === undefined ? -1e9 : i;
+}
+function dumpMesh(S, m, o) {
+  const arr = (v) => { o.push(v.length); for (const x of v) o.push(x); };
+  o.push(m.count); arr(m.pos); arr(m.norm); arr(m.uv); arr(m.col); arr(m.wind); arr(m.order); arr(m.ao); arr(m.idx);
+  o.push(m.colK ? m.colK.length : -1); for (const k of m.colK || []) arr(k);
+  if (m.tl) arr(m.tl); else o.push(-1);
+  if (m.org) arr(m.org); else o.push(-1);
+  if (m.carRuns) { o.push(m.carRuns.length); for (const r of m.carRuns) o.push(r.v, carCanon(S, r.car)); } else o.push(-1);
 }
 
 const args = process.argv.slice(2);
