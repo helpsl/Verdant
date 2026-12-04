@@ -77,5 +77,8 @@ in a vertex shader; the rest (API 13, `kind: 'recorded'`) by the core's evaluato
 `docs/parametric-organs.md` has the model, the layout and the checks.
 
 This is the reference prototype for a C++ library; the page here is a snapshot of it.
+The C++ core is under way in `cpp/`: C++20 built to WebAssembly with plain clang (no
+Emscripten, no imports), matching this core bit for bit. `docs/cpp-port.md` has the
+build, the rules that keep the output identical, and the order of the port.
 
 MIT licence: see `LICENSE`.

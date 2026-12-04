@@ -1,0 +1,149 @@
+# The C++ core (cpp/)
+
+The generator is being ported from JavaScript (`src/verdant-core.js`) to C++20 and built
+to WebAssembly with plain clang: no Emscripten, no JavaScript runtime generated for it.
+The module has no imports, so a few lines of JavaScript load it anywhere: a browser, a
+worker, node. The worker will offer it as engine `"verdant-wasm"` (api/verdant.d.ts) behind
+the same messages, so the page and other hosts don't change.
+
+## Rule: the same plant, bit for bit
+
+For the same parameters, the C++ core must output exactly what the JavaScript core does at
+the same `BUILD_VERSION`. That is how the port is checked: every ported piece is compared
+with its JavaScript, bit for bit, on many inputs (`cpp/test/parity.mjs`). Later, whole
+plants are compared by their output hashes (`tools/compare_hashes.sh`). What makes that
+possible:
+
+- **Math.** `Math.sin`, `cos`, `tan`, `exp`, `log`, `pow`, `atan2` and the rest are V8's
+  fdlibm. The port calls the same code (`cpp/src/fdlibm.cpp`, adapted from V8 12.4's
+  `src/base/ieee754.cc`), never `<cmath>`'s, whose last bit depends on the C library.
+  `cpp/src/jsmath.hpp` adds where JavaScript differs from C: `Math.round` rounds halves up,
+  `max` and `min` take NaN and -0 as JavaScript does, and `hypot` is V8's (scaled, Kahan
+  summed). `sqrt`, `floor` and the like are exact everywhere.
+- **No reordering.** Built with `-ffp-contract=off` and without `-ffast-math`. So `a*b+c`
+  rounds twice, as in JavaScript, and nothing is reassociated. Each expression is ported
+  in the order JavaScript evaluates it.
+- **Integers as JavaScript has them.** `x >>> 0` and `x | 0` are `js::toUint32` and
+  `js::toInt32` on doubles. The PRNG keeps its state as a double, as the JavaScript does.
+
+One caveat about browsers. Chrome may build V8 with glibc's sin and cos instead of fdlibm
+(`V8_USE_LIBM_TRIG_FUNCTIONS`), and Safari uses the system's. The JavaScript core can
+therefore differ in the last bit between browsers. The C++ core doesn't: it carries its
+own math, so it gives the same plant everywhere. Node's V8, which the tools use, runs
+fdlibm: parity is checked against it.
+
+## Building
+
+```
+cpp/build.sh            # build/verdant-core.wasm, build/verdant-test.wasm
+cpp/build.sh native     # also a native build (any compiler), to run the code off wasm
+node cpp/test/parity.mjs
+```
+
+The build needs clang and wasm-ld 16 or later, a wasm32-wasi sysroot and libc++ for it. On
+Debian and Ubuntu: `apt install clang lld wasi-libc libc++-dev-wasm32
+libclang-rt-dev-wasm32`. The wasi-sdk release works too (`WASI_SYSROOT`).
+
+How it gets to no imports:
+
+- It is a reactor with no start files: a library with no `main`.
+- It links libc++'s headers but not its library. `src/rt.cpp` gives `new`/`delete` (over
+  wasi-libc's malloc, which grows memory itself) and libc++'s abort hook. Both trap.
+- It is built with `-fno-exceptions -fno-rtti`. Nothing touches stdio, files or clocks.
+
+The result is a few kilobytes so far. The exports are C functions (`vd_*`). The host
+copies inputs into memory from `vd_alloc` and reads outputs back as typed arrays over
+`memory.buffer`.
+
+## SIMD and threads
+
+**SIMD** (wasm `simd128`) is on by default. Every current browser has it: Chrome and Android
+since 91, Firefox since 89, Safari and iOS since 16.4 (2023). `SIMD=0 cpp/build.sh` makes a
+build without it for older devices, which a loader can pick with a feature test. Clang's
+vectoriser never changes the arithmetic here (no fast-math, no FMA), so both builds give
+the same bits (parity passes on each). Hand-written SIMD must keep that too: lanes do
+independent work, and nothing is reassociated or fused. Relaxed SIMD (with its fused
+multiply-add) stays off.
+
+**Threads** are possible in every current browser, phones included, but have a cost:
+
+- Wasm threads need a `SharedArrayBuffer`. A page only gets one when it is cross-origin
+  isolated: served with `Cross-Origin-Opener-Policy: same-origin` and
+  `Cross-Origin-Embedder-Policy: require-corp`. GitHub Pages can't set headers, so the hosted
+  page would need a service worker that adds them. Pages that embed third-party content
+  can find the headers awkward.
+- Without Emscripten the runtime is ours: the `wasm32-wasi-threads` target, one worker per
+  thread instantiating the same module over the shared memory, stacks and thread-local
+  storage set up per thread, and atomics to wait.
+
+So the plan is:
+
+1. Build single-threaded first.
+2. Keep the core ready for threads: no mutable globals, all state in a context passed down,
+   work split into independent jobs (each axis already has its own seeded stream).
+3. Add a threaded build later, used only when `crossOriginIsolated` is true, and
+   single-threaded otherwise.
+
+Threads can't change the plant either: jobs write to their own slots and are merged in a
+fixed order. Meanwhile, hosts already get parallelism across plants by running several
+workers, each with its own instance.
+
+## Layout
+
+| File | What |
+|---|---|
+| `cpp/src/fdlibm.cpp`, `fdlibm.hpp` | V8's fdlibm, the transcendental functions |
+| `cpp/src/jsmath.hpp` | JavaScript's `Math` (and ToInt32/ToUint32) over it |
+| `cpp/src/base.hpp` | Section 1 of the core: PRNG, hash32, V3, transport frames, colours |
+| `cpp/src/core.cpp` | The module's exports (`vd_*`) |
+| `cpp/src/rt.cpp` | The wasm runtime: new/delete, traps |
+| `cpp/test/*_exports.cpp` | Test exports, built into `verdant-test.wasm` only |
+| `cpp/test/parity.mjs` | Compares them with the JavaScript core |
+| `cpp/test/native_main.cpp` | The native build's entry |
+
+## Order of the port
+
+The JavaScript core is about 6,300 lines. `growPlant` alone is about 4,400 of them: one
+function whose passes share local state. The port goes in this order. At each step the
+new C++ is compared with the JavaScript before the next step starts.
+
+1. **Foundations.** Done: math, PRNG, hash32, V3, frames, sRGB.
+2. **Data.** Port these as types:
+   - Keyed colours: 3k numbers, a plain colour counting in every key.
+   - `MeshBuf`, with its optional streams (keys, timelines, origins, anchors).
+   - The flat configuration: the 321 keys from `src/verdant-params.js`, as a struct with
+     names generated from `DEFAULTS`, so `cfg.leafSize` reads as in JavaScript.
+
+   The parameters' struct-to-flat mapping stays in JavaScript at first and moves to C++
+   later.
+3. **Section 2.** The voxel light field, supports and obstacle queries
+   (`buildSupport`, `querySurface`, `supportMesh`).
+4. **Organ meshes.** `polyTube`, `leafTube`, `frondMesh`, `peltateMesh`, `sleeveMesh`,
+   `sheathMesh`, `bladeMesh`, `tendrilMesh`, `bendMesh`. Each is a pure function of its
+   inputs: compare the meshes.
+5. **Organ evaluation.** `evalOrgan`, `evalOrganSet`, `organSetBounds`, crowns. This is
+   also what the page calls per frame for recorded organs, so it is the first piece worth
+   switching over early.
+6. **growPlant**, split at its passes into functions over a shared `Growth` state:
+   - the axis growth simulation, year by year
+   - shading and shedding
+   - the pipe model
+   - wood tubes and meshes
+   - foliage placement and instances
+   - flowers and fruit
+   - organs recorded over time
+
+   Each pass is checked by comparing the state it leaves (hashed) with the JavaScript's at
+   the same point. The JavaScript gets matching hooks for that; they change no output.
+7. **After growth.** Materials, crop bend, seasons, cluster pools and instance expansion
+   (lines 5797 to the end).
+8. **Output packing.** `src/verdant-output.js` (quantised instances, templates and their
+   content ids, bounds) in C++. The module then hands the worker the API's buffers ready
+   to transfer.
+9. **The worker.** `src/verdant-worker.js` loads the module and answers as
+   `engine: "verdant-wasm"`. The page can switch engines. Plant hashes must equal the
+   JavaScript's on all 34 presets.
+
+Until step 9 the JavaScript core stays the reference and the page's engine. After it, the
+C++ becomes the reference. The JavaScript stays as the readable prototype, kept in step
+or retired.

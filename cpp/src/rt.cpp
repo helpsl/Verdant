@@ -1,0 +1,36 @@
+// The wasm module's runtime: just enough for libc++'s containers, with no imports.
+//
+// The module is built for wasm32-wasi with wasi-libc and libc++, but links none of
+// the parts that talk to a host (stdio, files, clocks). malloc is wasi-libc's
+// dlmalloc, which grows memory with memory.grow. A failed allocation or a libc++
+// assertion traps: the core has no recovery from either, and a trap reaches the
+// JavaScript caller as a RuntimeError.
+//
+// Built only for wasm; a native build uses the platform's runtime.
+#if defined(__wasm__)
+
+#include <cstdlib>
+#include <new>
+
+void* operator new(std::size_t n) {
+  if (void* p = std::malloc(n ? n : 1)) return p;
+  __builtin_trap();
+}
+void* operator new[](std::size_t n) { return ::operator new(n); }
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete[](void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
+
+// libc++ reports a failed hardening check or a length_error here (we build with
+// -fno-exceptions). Its own version prints to stderr, which would import WASI.
+#include <__verbose_abort>
+_LIBCPP_BEGIN_NAMESPACE_STD
+[[noreturn]] void __libcpp_verbose_abort(const char*, ...) { __builtin_trap(); }
+_LIBCPP_END_NAMESPACE_STD
+
+// abort() and friends, should anything reach them: trap instead of wasi-libc's
+// versions, which import proc_exit.
+extern "C" void abort(void) { __builtin_trap(); }
+
+#endif
