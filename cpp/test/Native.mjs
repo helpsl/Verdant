@@ -85,7 +85,7 @@ for (const name of names) {
   fs.writeFileSync(file, new Uint8Array(packed.buffer));
   const t0 = Date.now();
   const runner = (process.env.RUNNER || '').split(' ').filter(Boolean);
-  const native = execFileSync(runner[0] || exe, [...runner.slice(1), ...(runner.length ? [exe] : []), file], { encoding: 'utf8', maxBuffer: 1 << 24 }).trim().split('\n').filter((l) => !l.startsWith('passes'));
+  const native = execFileSync(runner[0] || exe, [...runner.slice(1), ...(runner.length ? [exe] : []), file], { encoding: 'utf8', maxBuffer: 1 << 24 }).trim().split(/\r?\n/).filter((l) => !l.startsWith('passes'));
   const ms = Date.now() - t0;
   const wasm = wasmLines(packed);
   const same = native.length === wasm.length && native.every((l, i) => l === wasm[i]);
