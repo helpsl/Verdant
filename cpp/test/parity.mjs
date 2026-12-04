@@ -399,6 +399,109 @@ check('clamp', 20000, () => { const v = wide(), a = wide(), b = wide(); return [
     kindOk[kind] = kindOk[kind] && good; kindN[kind] += buf.count;
   }
   kindNames.forEach((k, i) => { if (kindOk[i]) console.log(`ok   ${k} (200 organs, ${kindN[i]} vertices)`); });
+
+  // organ sets from real plants (the presets that have them), each at several ages
+  const { setPresets } = await import('./organ-presets.mjs');
+  const kindCode = { blade: 0, frond: 1, linear: 2, tendril: 3 };
+  const packSet = (os) => {
+    const a = [], num = (v) => a.push(v === undefined || v === null ? NaN : +v), v3 = (v) => { for (let k = 0; k < 3; k++) num(v ? v[k] : NaN); };
+    const flag = (c) => { a.push(c ? 1 : 0); return c; }, col = (c) => { if (!c) { a.push(0); return; } a.push(c.length, ...c); };
+    const vec = (v) => a.push(v.length, ...v);
+    num(kindCode[os.kind]); num(os.years); num(os.x); flag(os.gpu); flag(os.axis); num(os.rows || 0); num(os.cols || 0);
+    num(os.coilK || 0); num(os.coilRows || 0);
+    const d = os.derived || {};
+    num(d.peakPow ?? 1); num(d.vFoldRad ?? 0); col(d.varCol); col(d.abaxCol); col(d.stipeCol);
+    const sc = os.scene || {};
+    num(sc.s_g ?? 1); v3(sc.gravDir || [0, -1, 0]); v3(sc.upAxis || [0, 1, 0]); num(sc.waterY ?? 0); num(sc.floor ?? 0);
+    flag(sc.S);
+    if (flag(os.anchor)) {
+      const an = os.anchor; num(an.t.length);
+      for (let i = 0; i < an.t.length; i++) { num(an.t[i]); v3(an.pos[i]); v3(an.dir[i]); v3(an.normal[i]); v3(an.wind[i]); num(an.radius[i]); num(an.ao[i]); }
+      num(an.r); num(an.upTo);
+    }
+    if (flag(os.light)) {
+      const L = os.light; num(L.ext); num(L.res); num(L.k); v3(L.dir); num(L.sky.length); for (const sd of L.sky) v3(sd);
+      num(L.skyF); num(L.end);
+      const snaps = [], idx = (arr) => { let i = snaps.indexOf(arr); if (i < 0) { i = snaps.length; snaps.push(arr); } return i; };
+      const ivs = L.iv.map(q => [q.t0, q.t1, idx(q.a), idx(q.b)]), last = idx(L.last);
+      num(snaps.length); num(L.last.length); for (const sn of snaps) for (const c of sn) a.push(c);
+      num(last); num(ivs.length); for (const q of ivs) a.push(...q);
+    }
+    if (flag(os.lightK)) vec(os.lightK);
+    if (os.kind === 'linear') {
+      const m = os.mesh; num(m.count);
+      for (const k of ['pos', 'norm', 'uv', 'col', 'wind', 'order', 'ao']) for (const v of m[k]) a.push(v);
+      vec(m.idx); num(m.colK ? m.colK.length : 0); for (const c of m.colK || []) for (const v of c) a.push(v);
+      for (const v of os.rate) a.push(v);
+    }
+    const organs = os.organs || [];
+    num(organs.length);
+    for (const o of organs) {
+      const b = o.base || [[0, 0, 0], [0, 0, 0]];
+      v3(b[0]); v3(b[1]); v3(o.dir || [0, 0, 0]); v3(o.side || [0, 0, 0]); num(o.len[0]); num(o.len[1]);
+      num(o.aspect); num(o.arch); num(o.camber); num(o.ruffle); num(o.pet); v3(o.wind); num(o.ord); num(o.tint);
+      col(o.col); num(o.light); num(o.phase);
+      if (flag(o.tl)) for (let k = 0; k < 4; k++) num(o.tl[k]);
+      if (flag(o.draws)) vec(o.draws);
+      if (flag(o.crown)) { num(o.crown.az); num(o.crown.pitch); }
+      if (flag(o.sheath)) { num(o.sheath.sl[0]); num(o.sheath.sl[1]); num(o.sheath.f); col(o.sheath.col); }
+      if (flag(o.life)) { num(o.life[0]); num(o.life[1]); }
+      v3(o.rv || [0, 0, 0]);
+      if (flag(o.rk)) vec(o.rk);
+      if (flag(o.lk)) vec(o.lk);
+      if (flag(o.bend)) vec(o.bend);
+      num(o.furl || 0); num(o.wilt || 0); num(o.ageF || 0);
+      v3(o.pos || [0, 0, 0]); v3(o.rad || [0, 0, 0]); num(o.coils); num(o.r); num(o.ao);
+    }
+    return a;
+  };
+  const evalOrgan = J('evalOrgan'), evalOrganSet = J('evalOrganSet'), organSetBounds = J('organSetBounds'), organLight = J('organLight'),
+    crownTip = J('crownTip'), crownTrunk = J('crownTrunk'), MeshBufJ = J('MeshBuf');
+  let setOk = true, setN = 0, setV = 0;
+  for (const pname of setPresets) {
+    const cfg = { ...VC.DEFAULTS, ...VC.paramsToFlat(VC.mergeParams(VC.DEFAULT_PARAMS, VC.PRESET_PARAMS[pname])) };
+    const res = VC.generatePlant(cfg);
+    for (const [si, os] of (res.organSets || []).entries()) {
+      decode(os.kind === 'tendril' ? cfg : { ...VC.DEFAULTS, ...os.blade });
+      const a = packSet(os), ap = W.vd_alloc(a.length * 8);
+      new Float64Array(W.memory.buffer, ap, a.length).set(a);
+      W.t_set_load(ap); W.vd_free(ap);
+      const xr = new PRNG(hash32(si, pname.length));
+      const xs = [os.x, 0.08, 1, ...Array.from({ length: 5 }, () => xr.range(0.08, 1))];
+      for (const x of xs) {
+        const nm = `${pname} set ${si} (${os.kind}) x=${x.toFixed(4)}`;
+        const m = new MeshBufJ(); evalOrganSet(os, x, m); W.t_set_eval(0, x);
+        let good = cmpMesh(nm, m);
+        if (good && m.lo) {
+          const len = W.t_mesh_lo(pp), ptr = new Uint32Array(W.memory.buffer, pp, 1)[0];
+          good = cmpArr(nm + ' lo', m.lo, new Float64Array(W.memory.buffer, ptr, len));
+        }
+        setV += m.count;
+        if (os.organs && os.kind !== 'tendril') {
+          const m1 = new MeshBufJ(), rec = [];
+          const hooks = { onPinna: (p, s, k, q) => rec.push(2, p, s, k, q), onBlade: (ph, r, c) => rec.push(1, ph, r, c) };
+          for (const o of os.organs) evalOrgan(os, o, x, m1, hooks, 0);
+          W.t_set_eval(1, x);
+          good = good && cmpMesh(nm + ' evalOrgan', m1) && cmpArr(nm + ' hooks', rec, out());
+          W.t_set_eval(3, x);
+          good = good && cmpArr(nm + ' organLight', os.organs.map(o => organLight(os, o, x)), out());
+        }
+        const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+        organSetBounds(os, x, lo, hi); W.t_set_eval(2, x);
+        good = good && cmpArr(nm + ' bounds', [...lo, ...hi], out());
+        if (os.anchor) {
+          const tp = crownTip(os.anchor, x), w = [...tp.pos, ...tp.dir, ...tp.normal, ...tp.wind];
+          for (const n of crownTrunk(os.anchor, x)) w.push(...n.pos, ...n.dir, n.radius, n.ao);
+          W.t_set_eval(4, x);
+          good = good && cmpArr(nm + ' crownTip', w, out());
+        }
+        setOk = setOk && good;
+        if (!good) break;
+      }
+      setN++;
+    }
+  }
+  if (setOk) console.log(`ok   organ sets (${setN} sets of ${setPresets.length} presets, 8 ages each, ${setV} vertices)`);
 }
 
 console.log(fails ? `${fails} mismatches in ${checks} checks` : `all ${checks} checks match bit for bit`);

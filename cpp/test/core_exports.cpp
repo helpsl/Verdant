@@ -306,3 +306,135 @@ TEST_EXPORT(t_mesh_lo) int t_mesh_lo(const double** ptr) {
   *ptr = gMesh.lo.data();
   return static_cast<int>(gMesh.lo.size());
 }
+
+// ---- organ sets: test/parity.mjs packSet() writes a set's fields in this order; the
+// leaf settings come from the last decoded parameters (t_params_decode).
+#include <memory>
+#include "../src/organset.hpp"
+
+static OrganSet gSet;
+static std::unique_ptr<LightKeys> gLight;
+
+TEST_EXPORT(t_set_load) void t_set_load(const double* a) {
+  size_t i = 0;
+  auto nx = [&]() { return a[i++]; };
+  auto flag = [&]() { return nx() != 0; };
+  auto v3 = [&]() { const double x = nx(), y = nx(), z = nx(); return Vec3{x, y, z}; };
+  auto col = [&]() {
+    const int n = static_cast<int>(nx());
+    if (n == 0) return Col();
+    Col c = Col::sized(n);
+    for (int k = 0; k < n; k++) c[k] = nx();
+    return c;
+  };
+  auto vec = [&]() {
+    std::vector<double> v(static_cast<size_t>(nx()));
+    for (double& x : v) x = nx();
+    return v;
+  };
+  OrganSet& s = gSet;
+  s = OrganSet{};
+  s.kind = static_cast<OrganKind>(static_cast<int>(nx()));
+  s.years = nx(); s.x = nx(); s.gpu = flag(); s.axis = flag();
+  s.rows = static_cast<int>(nx()); s.cols = static_cast<int>(nx());
+  s.coilK = nx(); s.coilRows = nx();
+  s.blade = gPP.cfg;
+  s.derived.peakPow = nx(); s.derived.vFoldRad = nx();
+  s.derived.varCol = col(); s.derived.abaxCol = col(); s.derived.stipeCol = col();
+  s.scene.s_g = nx(); s.scene.gravDir = v3(); s.scene.upAxis = v3(); s.scene.waterY = nx(); s.scene.floor = nx();
+  if (flag()) s.scene.S = buildSupport(gPP.cfg);
+  if (flag()) {
+    CrownAnchor an;
+    const int n = static_cast<int>(nx());
+    for (int k = 0; k < n; k++) {
+      an.t.push_back(nx()); an.pos.push_back(v3()); an.dir.push_back(v3()); an.normal.push_back(v3()); an.wind.push_back(v3());
+      an.radius.push_back(nx()); an.ao.push_back(nx());
+    }
+    an.r = nx(); an.upTo = nx();
+    s.anchor = std::move(an);
+  }
+  gLight.reset();
+  if (flag()) {
+    gLight = std::make_unique<LightKeys>();
+    LightKeys& L = *gLight;
+    L.ext = nx(); L.res = static_cast<int>(nx()); L.k = nx(); L.dir = v3();
+    const int ns = static_cast<int>(nx());
+    for (int k = 0; k < ns; k++) L.sky.push_back(v3());
+    L.skyF = nx(); L.end = nx();
+    const int nsn = static_cast<int>(nx()), cells = static_cast<int>(nx());
+    for (int k = 0; k < nsn; k++) {
+      std::vector<float> c(cells);
+      for (float& f : c) f = static_cast<float>(nx());
+      L.snaps.push_back(std::move(c));
+    }
+    L.last = static_cast<int>(nx());
+    const int niv = static_cast<int>(nx());
+    for (int k = 0; k < niv; k++) {
+      const double t0 = nx(), t1 = nx();
+      const int ia = static_cast<int>(nx()), ib = static_cast<int>(nx());
+      L.iv.push_back({t0, t1, ia, ib});
+    }
+    s.light = gLight.get();
+  }
+  if (flag()) { s.hasLightK = true; s.lightK = vec(); }
+  if (s.kind == OrganKind::linear) {
+    MeshBuf& m = s.mesh;
+    m.count = static_cast<uint32_t>(nx());
+    auto arr = [&](std::vector<double>& v, size_t n) { v.resize(n); for (double& x : v) x = nx(); };
+    arr(m.pos, m.count * 3); arr(m.norm, m.count * 3); arr(m.uv, m.count * 2); arr(m.col, m.count * 3);
+    arr(m.wind, m.count * 3); arr(m.order, m.count); arr(m.ao, m.count);
+    m.idx.resize(static_cast<size_t>(nx()));
+    for (uint32_t& x : m.idx) x = static_cast<uint32_t>(nx());
+    const int nk = static_cast<int>(nx());
+    m.hasColK = nk > 0;
+    m.colK.resize(nk);
+    for (auto& c : m.colK) arr(c, m.count * 3);
+    arr(s.rate, m.count * 3);
+  }
+  const int no = static_cast<int>(nx());
+  for (int k = 0; k < no; k++) {
+    Organ o;
+    o.base[0] = v3(); o.base[1] = v3(); o.dir = v3(); o.side = v3(); o.len[0] = nx(); o.len[1] = nx();
+    o.aspect = nx(); o.arch = nx(); o.camber = nx(); o.ruffle = nx(); o.pet = nx(); o.wind = v3(); o.ord = nx(); o.tint = nx();
+    o.col = col(); o.light = nx(); o.phase = nx();
+    if (flag()) { const double t0 = nx(), t1 = nx(), t2 = nx(), t3 = nx(); o.tl = Timeline{t0, t1, t2, t3}; }
+    if (flag()) { o.hasDraws = true; o.draws = vec(); }
+    if (flag()) { const double az = nx(), p = nx(); o.crown = Organ::Crown{az, p}; }
+    if (flag()) { const double s0 = nx(), s1 = nx(), f = nx(); o.sheath = Organ::Sheath{{s0, s1}, f, col()}; }
+    if (flag()) { const double l0 = nx(), l1 = nx(); o.life = Lin{l0, l1}; }
+    o.rv = v3();
+    if (flag()) { o.hasRk = true; o.rk = vec(); }
+    if (flag()) { o.hasLk = true; o.lk = vec(); }
+    if (flag()) { o.hasBend = true; o.bend = vec(); }
+    o.furl = nx(); o.wilt = nx(); o.ageF = nx();
+    o.pos = v3(); o.rad = v3(); o.coils = nx(); o.r = nx(); o.ao = nx();
+    s.organs.push_back(std::move(o));
+  }
+}
+
+// the loaded set at x into the test mesh (mode 0: evalOrganSet; 1: each organ by
+// evalOrgan with hooks, recorded to gOut; 2: organSetBounds, to gOut; 3: organLight
+// of each organ, to gOut; 4: crownTip and crownTrunk, to gOut)
+TEST_EXPORT(t_set_eval) void t_set_eval(int mode, double x) {
+  gMesh = MeshBuf{};
+  gOut.clear();
+  if (mode == 0) evalOrganSet(gSet, x, gMesh);
+  else if (mode == 1) {
+    auto onPinna = [](int p, int s, int k, int t) { gOut.insert(gOut.end(), {2, double(p), double(s), double(k), double(t)}); };
+    auto onBlade = [](double ph, int r, int c) { gOut.insert(gOut.end(), {1, ph, double(r), double(c)}); };
+    OrganHooks h{onPinna, onBlade};
+    for (const Organ& o : gSet.organs) evalOrgan(gSet, o, x, gMesh, &h, 0);
+  } else if (mode == 2) {
+    Vec3 lo{1e9, 1e9, 1e9}, hi{-1e9, -1e9, -1e9};
+    organSetBounds(gSet, x, lo, hi);
+    gOut.insert(gOut.end(), {lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]});
+  } else if (mode == 3) {
+    for (const Organ& o : gSet.organs) gOut.push_back(organLight(gSet, o, x));
+  } else if (mode == 4 && gSet.anchor) {
+    const TipFrame tp = crownTip(*gSet.anchor, x);
+    for (const Vec3* v : {&tp.pos, &tp.dir, &tp.normal, &tp.wind}) gOut.insert(gOut.end(), {(*v)[0], (*v)[1], (*v)[2]});
+    for (const NodeFrame& n : crownTrunk(*gSet.anchor, x)) {
+      gOut.insert(gOut.end(), {n.pos[0], n.pos[1], n.pos[2], n.dir[0], n.dir[1], n.dir[2], n.radius, n.ao});
+    }
+  }
+}
