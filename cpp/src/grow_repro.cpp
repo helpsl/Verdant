@@ -1274,6 +1274,24 @@ void ReproPass::run() {
   }
 }
 
+// Optional subterranean storage organ: a taproot, a pericarp grown down
+void Grower::taproot() {
+  if (cfg.subterranean != Subterranean::taproot) return;
+  ReproPass rp(*this);
+  rp.colMat = hexRgb(cfg.fruitMatureColor.view());
+  ReproPass::PericarpOpt o;
+  o.maxR = js::max(0.055, cfg.fruitScale * 1.4);
+  o.elong = js::max(1.2, cfg.fruitElongation);
+  o.peak = 0.22;
+  o.taper = js::max(0.65, cfg.fruitTaper);
+  o.ribK = js::round(cfg.fruitRibCount);
+  o.ribD = cfg.fruitRibDepth;
+  o.fGrav = 0.65;
+  o.fCurve = 0.12;
+  o.noCalyx = true;
+  rp.emitPericarp({0, 0.01, 0}, s_g > 0.05 ? gravDir : V3::norm({0.25, -0.85, 0.2}), o, rp.colMat, {0, 0, 0}, 0, 0.75);
+}
+
 void Grower::flowersAndFruit() {
   pass("flowers and fruit", 0.91);
   ReproPass(*this).run();

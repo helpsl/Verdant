@@ -3,6 +3,7 @@
 // beam's stiffness and every point beyond turns with it. The set past crops left is
 // built into the shape; the further move under the full crop is kept (lo) for the live
 // bend.
+#include <algorithm>
 #include <map>
 #include <set>
 
@@ -326,6 +327,121 @@ void Grower::cropBend() {
       for (int j = j0; j <= j1; j++) nodeBend(N[size_t(j)], o.bend);
     }
   }
+}
+
+}  // namespace verdant
+
+namespace verdant {
+
+namespace {
+// a fruit's size at phase ph of the year from its timeline (reproStage's 'fruit')
+double fruitSize(const Timeline& T, double ph) {
+  auto ramp = [&](double a, double b) { return b > a ? clamp((ph - a) / (b - a), 0, 1) : (ph >= a ? 1.0 : 0.0); };
+  return ph >= T[3] ? 0 : ramp(T[0], T[1]);
+}
+}  // namespace
+
+void Grower::finish() {
+  taproot();
+  // a simple trunk or bounding collider
+  double maxY = 0.5, maxR = 0.2;
+  for (size_t i = 0; i < wood.pos.size(); i += 3) {
+    maxY = js::max(maxY, wood.pos[i + 1]);
+    maxR = js::max(maxR, js::hypot(wood.pos[i], wood.pos[i + 2]));
+  }
+  if (wood.count == 0)
+    for (size_t i = 0; i < leaves->pos.size(); i += 3) {
+      maxY = js::max(maxY, leaves->pos[i + 1]);
+      maxR = js::max(maxR, js::hypot(leaves->pos[i], leaves->pos[i + 2]));
+    }
+  const bool isTrunkCap = !branches.empty() && cfg.stemCount == 1 && effProst < 0.2;
+  collider = isTrunkCap ? Collider{true, js::max(0.12, effR * 1.15), js::min(maxY, effH * 0.85)}
+                        : Collider{false, js::max(0.25, maxR * 0.85), maxY};
+
+  // Playback: the instances gone by the age move apart (st.gone), so the set itself is
+  // the plant at the age
+  for (LeafSet& st : leafSets) {
+    const std::vector<double>& L = st.life;
+    if (L.empty() || !st.n) continue;
+    int goneN = 0;
+    for (int j = 0; j < st.n; j++)
+      if (L[size_t(2 * j + 1)] <= A) goneN++;
+    if (!goneN) continue;
+    LeafSet::Gone keep, gone;
+    std::vector<int32_t> keepCar;
+    keep.hasLo = gone.hasLo = st.hasLo;
+    for (int j = 0; j < st.n; j++) {
+      const size_t J = size_t(j);
+      LeafSet::Gone& to = L[2 * J + 1] <= A ? gone : keep;
+      to.inst.insert(to.inst.end(), st.inst.begin() + long(J * LEAF_INST_STRIDE), st.inst.begin() + long((J + 1) * LEAF_INST_STRIDE));
+      to.timeline.insert(to.timeline.end(), st.timeline.begin() + long(J * 4), st.timeline.begin() + long(J * 4 + 4));
+      to.life.insert(to.life.end(), {L[2 * J], L[2 * J + 1]});
+      if (to.hasLo) to.lo.insert(to.lo.end(), st.lo.begin() + long(J * 3), st.lo.begin() + long(J * 3 + 3));
+      if (&to == &keep && !st.car.empty()) keepCar.push_back(st.car[J]);
+      to.n++;
+    }
+    st.inst = std::move(keep.inst);
+    st.timeline = std::move(keep.timeline);
+    st.life = std::move(keep.life);
+    if (st.hasLo) st.lo = std::move(keep.lo);
+    st.car = std::move(keepCar);
+    st.n = keep.n;
+    st.gone = std::move(gone);
+  }
+  outLeafSets.clear();
+  goneLeafSets.clear();
+  outReproSets.clear();
+  for (size_t i = 0; i < leafSets.size(); i++) {
+    const LeafSet& st = leafSets[i];
+    if (st.n > 0) outLeafSets.push_back(int(i));
+    else if (st.gone && st.gone->n > 0) goneLeafSets.push_back(int(i));
+  }
+  instTris = 0;
+  for (int i : outLeafSets) instTris += (double(leafSets[size_t(i)].lods[0].idx.size()) / 3) * leafSets[size_t(i)].n;
+  for (size_t i = 0; i < reproSets.size(); i++)
+    if (reproSets[i].n > 0 && reproSets[i].tmpl.count > 0) outReproSets.push_back(int(i));
+  for (int i : outReproSets) instTris += (double(reproSets[size_t(i)].tmpl.idx.size()) / 3) * reproSets[size_t(i)].n;
+  // the crop's weight over the year (64 steps, 0 .. 1 of its full mass): each fruit's mass
+  // grows as its size cubed and goes when it falls
+  if (hasLoadBend) {
+    // (kept from the bend; vertices and instances added since move with nothing)
+    for (MeshBuf* b : {&wood, leaves, repro}) {
+      b->lo.resize(std::max(b->lo.size(), size_t(b->count) * 3), 0.0);
+      b->hasLo = true;
+    }
+    for (int i : outLeafSets) {
+      LeafSet& st = leafSets[size_t(i)];
+      st.lo.resize(std::max(st.lo.size(), size_t(st.n) * 3), 0.0);
+      st.hasLo = true;
+    }
+    for (int i : outReproSets) {
+      ReproSet& st = reproSets[size_t(i)];
+      st.lo.resize(std::max(st.lo.size(), size_t(st.n) * 3), 0.0);
+      st.hasLo = true;
+    }
+    double total = 0;
+    for (const Load& L : loads) total += L.m;
+    cropLoad.clear();
+    for (int k = 0; k < 64; k++) {
+      const double ph = k / 64.0;
+      double w = 0;
+      for (const Load& L : loads) {
+        const double sz = fruitSize(L.tl, ph);
+        w += L.m * sz * sz * sz;
+      }
+      cropLoad.push_back(total > 0 ? w / total : 0);
+    }
+    hasCropLoad = true;
+    cropMassKg = 0;
+    for (const Load& L : loads) cropMassKg += L.m;
+  }
+  seasonKeys = {0, cfg.leafAutumnTime * (1 / 2.2) / 0.42, cfg.leafAutumnTime, cfg.leafAutumnTime + 0.36};
+  double woodAxes = 0;
+  for (const Branch* br : branches)
+    if (!skipCluster(*br)) woodAxes++;
+  for (const Branch* br : aerialRoots)
+    if (!skipCluster(*br)) woodAxes++;
+  stats = {double(wood.idx.size() + leaves->idx.size() + repro->idx.size()) / 3 + instTris + organTris, double(branches.size()), leafCount, woodAxes};
 }
 
 }  // namespace verdant

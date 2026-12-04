@@ -22,6 +22,9 @@ const PROBES = [
   [6, "  pass('flowers and fruit', 0.91);", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, wood, leaves, leafCount, organTris, leafSets, bladeOrgans, organCar }'],
   [7, "  // ---- THE CROP'S WEIGHT: THE BEND UNDER FULL CROP ----", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, repro, organSets, loads, siteCands }'],
   [8, '  // Optional Subterranean Storage Organ', '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, wood, leaves, repro, tubes, leafSets, organSets, bladeOrgans, loadBend }'],
+  [9, '  return {\n    wood, tubes, leaves, repro, collider, lightDir', '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, wood, leaves, repro, collider, sets, goneSets, reproSets, cropLoad, loads, loadBend, ' +
+    'tris: (wood.idx.length + leaves.idx.length + repro.idx.length) / 3 + instTris + organTris, nBranches: branches.length, leafCount, woodAxes: allStems.filter(br => !skipCluster(br)).length, ' +
+    'seasonKeys: [0, cfg.leafAutumnTime * (1 / 2.2) / 0.42, cfg.leafAutumnTime, cfg.leafAutumnTime + 0.36] }'],
 ];
 let src = fs.readFileSync(path.join(root, 'src', 'verdant-core.js'), 'utf8');
 for (const [stage, at, what] of PROBES) {
@@ -193,6 +196,24 @@ function dump(stage, S) {
     for (const st of [...S.leafSets, ...Object.values(S.organSets)]) { arr(st.inst); lo(st.lo); }
     for (const os of S.bladeOrgans) for (const og of os.organs || []) lo(og.bend);
   }
+  if (stage === 9) {
+    const arr = (v) => { o.push(v.length); for (const x of v) o.push(x); };
+    const lo = (v) => { if (v) arr(v); else put(-1); };
+    for (const m of [S.wood, S.leaves, S.repro]) { dumpMesh(S, m, o); lo(m.lo); }
+    put(S.collider.type === 'capsule' ? 1 : 0, S.collider.radius, S.collider.height);
+    const gone = (g) => { if (!g) { put(-1); return; } put(g.n); arr(g.inst); arr(g.timeline); arr(g.life); lo(g.lo); };
+    put(S.sets.length);
+    for (const st of S.sets) {
+      put(st.n); arr(st.inst); arr(st.timeline); arr(st.life || []); lo(st.lo);
+      put((st.car || []).length); for (const c of st.car || []) put(carCanon(S, c));
+      gone(st.gone);
+    }
+    put(S.goneSets.length); for (const st of S.goneSets) { put(st.n); gone(st.gone); }
+    put(S.reproSets.length); for (const st of S.reproSets) { put(st.n); arr(st.inst); lo(st.lo); }
+    lo(S.cropLoad);
+    put(S.cropLoad ? S.loads.reduce((a, L) => a + L.m, 0) : -1, S.cropLoad ? S.loadBend.maxTurn : -1);
+    put(S.tris, S.nBranches, S.leafCount, S.woodAxes, ...S.seasonKeys);
+  }
   if (stage === 3) {
     put(S.aerialRoots.length);
     for (const ar of S.aerialRoots) {
@@ -240,7 +261,10 @@ const stage = args.length && /^\d+$/.test(args[0]) ? +args.shift() : PROBES.leng
 const names = args.length ? args : Object.keys(VC.PRESET_PARAMS);
 let fails = 0;
 for (const name of names) {
-  const cfg = { ...VC.DEFAULTS, ...VC.paramsToFlat(VC.mergeParams(VC.DEFAULT_PARAMS, VC.PRESET_PARAMS[name])) };
+  // (a name may carry flat overrides: preset:key=value:...)
+  const [base, ...over] = name.split(':');
+  const cfg = { ...VC.DEFAULTS, ...VC.paramsToFlat(VC.mergeParams(VC.DEFAULT_PARAMS, VC.PRESET_PARAMS[base])) };
+  for (const kv of over) { const [k, v] = kv.split('='); cfg[k] = v !== '' && !isNaN(+v) ? +v : v; }
   let want = null, used = null;
   ctx.__probe = (s, S) => { if (s === stage) { want = dump(s, S); used = S; return true; } return false; };
   try { VC.generatePlant(cfg); } catch (e) { if (e !== ctx.__stop) throw e; }

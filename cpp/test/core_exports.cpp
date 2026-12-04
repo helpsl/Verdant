@@ -719,5 +719,36 @@ TEST_EXPORT(t_grow) void t_grow(int stage, int clusterRecord) {
     for (const Grower::LeafSet& st : g.leafSets) { arr(st.inst); lo(st.hasLo, st.lo); }
     for (const Grower::ReproSet& st : g.reproSets) { arr(st.inst); lo(st.hasLo, st.lo); }
     for (const auto& os : g.bladeOrgans) for (const Organ& o : os->organs) lo(o.hasBend, o.bend);
+    return;
+  }
+  g.finish();
+  if (stage == 9) {
+    canonIds(g);
+    dumpBranches(g, stage);
+    auto put = [](std::initializer_list<double> v) { gOut.insert(gOut.end(), v); };
+    auto arr = [](const auto& v) { gOut.push_back(double(v.size())); for (const auto x : v) gOut.push_back(double(x)); };
+    auto lo = [&](bool has, const auto& v) { if (has) arr(v); else gOut.push_back(-1); };
+    for (const MeshBuf* m : {&g.wood, g.leaves, g.repro}) { dumpMesh(g, *m); lo(m->hasLo, m->lo); }
+    put({g.collider.capsule ? 1.0 : 0.0, g.collider.radius, g.collider.height});
+    auto gone = [&](const std::optional<Grower::LeafSet::Gone>& gn) {
+      if (!gn) { put({-1}); return; }
+      put({double(gn->n)}); arr(gn->inst); arr(gn->timeline); arr(gn->life); lo(gn->hasLo, gn->lo);
+    };
+    put({double(g.outLeafSets.size())});
+    for (int i : g.outLeafSets) {
+      const Grower::LeafSet& st = g.leafSets[size_t(i)];
+      put({double(st.n)}); arr(st.inst); arr(st.timeline); arr(st.life); lo(st.hasLo, st.lo);
+      gOut.push_back(double(st.car.size()));
+      for (int32_t c : st.car) gOut.push_back(carCanon(g, c));
+      gone(st.gone);
+    }
+    put({double(g.goneLeafSets.size())});
+    for (int i : g.goneLeafSets) { put({double(g.leafSets[size_t(i)].n)}); gone(g.leafSets[size_t(i)].gone); }
+    put({double(g.outReproSets.size())});
+    for (int i : g.outReproSets) { const Grower::ReproSet& st = g.reproSets[size_t(i)]; put({double(st.n)}); arr(st.inst); lo(st.hasLo, st.lo); }
+    lo(g.hasCropLoad, g.cropLoad);
+    put({g.hasCropLoad ? g.cropMassKg : -1, g.hasCropLoad ? g.cropMaxTurn : -1});
+    put({g.stats.tris, g.stats.branches, g.stats.leaves, g.stats.woodAxes});
+    for (double k : g.seasonKeys) gOut.push_back(k);
   }
 }

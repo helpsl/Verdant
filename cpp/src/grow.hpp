@@ -216,6 +216,17 @@ class Grower {
   void foliarOrgans();      // PASS 4
   void flowersAndFruit();   // PASS 5
   void cropBend();          // PASS 6: the crop's weight
+  void finish();            // the taproot, the collider, the instances gone by the age, the crop's year
+  void taproot();
+  // the output's parts (PlantOutput)
+  struct Collider { bool capsule = false; double radius = 0, height = 0; } collider;
+  std::vector<int> outLeafSets, goneLeafSets, outReproSets;  // (indices into leafSets, reproSets)
+  double instTris = 0;
+  bool hasCropLoad = false;
+  std::vector<double> cropLoad;
+  double cropMassKg = 0;
+  std::array<double, 4> seasonKeys{};
+  struct Stats { double tris = 0, branches = 0, leaves = 0, woodAxes = 0; } stats;
   double cropMaxTurn = 0;
   bool hasLoadBend = false;
 
@@ -334,6 +345,13 @@ class Grower {
     int n = 0;
     std::vector<double> lo;
     bool hasLo = false;
+    // the instances gone by the age (playback): the same streams, apart
+    struct Gone {
+      std::vector<double> inst, timeline, life, lo;
+      bool hasLo = false;
+      int n = 0;
+    };
+    std::optional<Gone> gone;
   };
   using Span = std::array<double, 2>;
   static constexpr double LEAF_FLOOR = 0.004;  // leaves rest this far above the substrate plane
