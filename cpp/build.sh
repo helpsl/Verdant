@@ -1,7 +1,7 @@
 #!/bin/sh
-# Builds the C++ core as WebAssembly with plain clang (no Emscripten), and the tests.
+# Builds the C++ core as WebAssembly with plain clang (no Emscripten).
 #
-#   cpp/build.sh            build/verdant-core.wasm and build/verdant-test.wasm
+#   cpp/build.sh            build/verdant-core.wasm
 #   cpp/build.sh native     also build/verdant-native (the core as a native program)
 #   SIMD=0 cpp/build.sh     without wasm SIMD (for browsers before Safari 16.4 / iOS 16.4)
 #
@@ -23,7 +23,7 @@ COMMON="-std=c++20 -O2 -fno-exceptions -fno-rtti -ffp-contract=off -fno-fast-mat
 
 # 128-bit SIMD (on in every current browser: Chrome 91, Firefox 89, Safari 16.4).
 # Vectorising never reorders the arithmetic here (no -ffast-math, no FMA), so the
-# output is the same bits with it or without (test/parity.mjs passes on both).
+# output is the same bits with it or without (test/golden.mjs passes on both).
 SIMDFLAG="-msimd128"
 if [ "${SIMD:-1}" = 0 ]; then SIMDFLAG=""; fi
 
@@ -36,8 +36,6 @@ CORE_SRC="src/fdlibm.cpp src/rt.cpp src/params.cpp src/support.cpp src/organs.cp
 
 # shellcheck disable=SC2086
 $CXX $WASM -o "$OUT/verdant-core.wasm" $CORE_SRC
-# shellcheck disable=SC2086
-$CXX $WASM -o "$OUT/verdant-test.wasm" $CORE_SRC test/math_exports.cpp test/base_exports.cpp test/core_exports.cpp
 
 if [ "${1:-}" = native ]; then
   # shellcheck disable=SC2086

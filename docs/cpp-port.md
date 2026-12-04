@@ -43,7 +43,7 @@ correctly rounded library.
 ## Building
 
 ```
-cpp/build.sh            # build/verdant-core.wasm, build/verdant-test.wasm
+cpp/build.sh            # build/verdant-core.wasm
 cpp/build.sh native     # also a native build (any compiler), to run the code off wasm
 node cpp/test/golden.mjs                     # every preset against its recorded hashes
 node cpp/test/golden.mjs --write [presets]   # record the hashes of a deliberate change
@@ -128,7 +128,6 @@ workers, each with its own instance.
 | `src/verdant-wasm.js` | The glue: packs the flat parameters, calls `vd_generate`, reads the tape into PlantOutput and Templates, adds template ids and the plant key; a recorded set's form held and evaluated (`form`), the materials (`materials`) |
 | `cpp/src/core.cpp` | The module's exports (`vd_*`) |
 | `cpp/src/rt.cpp` | The wasm runtime: new/delete, traps |
-| `cpp/test/*_exports.cpp` | Test exports, built into `verdant-test.wasm` only |
 | `cpp/test/golden.mjs`, `golden.json` | Every preset's output, recorded organ sets (evaluated at 8 ages, placed for the page's shaders) and materials against recorded hashes; an adopted pool grows the same plant |
 | `tools/verdant-node.js` | The module and its scripts in node, for the tests and tools |
 | `cpp/test/native_main.cpp` | The native build's entry |

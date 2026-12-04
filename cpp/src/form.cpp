@@ -9,13 +9,10 @@ namespace verdant {
 namespace {
 
 constexpr uint32_t FORM_MAGIC = 0x6d726f66;  // 'form'
-constexpr uint32_t FORM_FORMAT = 1;
+constexpr uint32_t FORM_FORMAT = 2;
 
-static_assert(std::is_trivially_copyable_v<Params>);
-static_assert(std::is_trivially_copyable_v<Col>);
-static_assert(std::is_trivially_copyable_v<Support::Cap>);
-static_assert(std::is_trivially_copyable_v<Organ::Sheath>);
-static_assert(std::is_trivially_copyable_v<OrganKey>);
+// (Structs with padding are written field by field: a raw copy would carry the padding's
+// bytes, which differ build to build, and the form's bytes must be the plant's alone.)
 
 template <class T>
 void vecs(ByteWriter& w, const std::vector<std::vector<T>>& v) {
@@ -28,13 +25,15 @@ void vecs(ByteReader& r, std::vector<std::vector<T>>& v) {
   for (auto& e : v) r.vec(e);
 }
 
-// ---- the organ: a template over writer and reader (each field once, in one order) ----
+// ---- a template over writer and reader (each field once, in one order) ----
 struct Out {
   ByteWriter& w;
   template <class T> void raw(const T& v) { w.raw(v); }
   template <class T> void vec(const std::vector<T>& v) { w.vec(v); }
   template <class T> void opt(const std::optional<T>& o) { w.opt(o); }
   void flag(const bool& b) { w.flag(b); }
+  // an optional of a padded struct: its flag, then its fields
+  template <class T, class F> void optBy(const std::optional<T>& o, F each) { w.flag(o.has_value()); if (o) each(*o); }
 };
 struct In {
   ByteReader& r;
@@ -42,16 +41,58 @@ struct In {
   template <class T> void vec(std::vector<T>& v) { r.vec(v); }
   template <class T> void opt(std::optional<T>& o) { r.opt(o); }
   void flag(bool& b) { b = r.flag(); }
+  template <class T, class F> void optBy(std::optional<T>& o, F each) { if (r.flag()) { o.emplace(); each(*o); } else o.reset(); }
 };
+
+template <class IO, class C>
+void col(IO& io, C& c) { io.raw(c.v); io.raw(c.n); }
+template <class IO, class S>
+void sheath(IO& io, S& s) { io.raw(s.sl); io.raw(s.f); col(io, s.col); }
+template <class IO, class K>
+void organKey(IO& io, K& k) {
+  io.raw(k.tag.kind); io.raw(k.tag.n); io.flag(k.tag.spur); io.raw(k.tag.v); io.raw(k.seq);
+}
+template <class IO, class C>
+void cap(IO& io, C& c) {
+  io.raw(c.a); io.raw(c.b); io.raw(c.r); io.raw(c.kind); io.raw(c.len); io.raw(c.ax);
+  io.flag(c.hasDraw); io.raw(c.draw0); io.raw(c.draw1);
+}
+
+// The leaf settings: each field's packed value (and a string's Str, which has no padding),
+// as the parameters' own getter and setter read them, then the values derived per order.
+void params(Out& io, const Params& p) {
+  io.w.u32(static_cast<uint32_t>(kParamsFieldCount));
+  for (int i = 0; i < kParamsFieldCount; i++) {
+    const Str* s = nullptr;
+    const double v = getParam(p, i, &s);
+    io.w.f64(v);
+    io.w.flag(s != nullptr);
+    if (s) io.w.raw(*s);
+  }
+  io.w.flag(p.leafyWhenYoung);
+}
+void params(In& io, Params& p) {
+  if (io.r.u32() != static_cast<uint32_t>(kParamsFieldCount)) { io.r.ok = false; return; }
+  for (int i = 0; i < kParamsFieldCount && io.r.ok; i++) {
+    const double v = io.r.f64();
+    Str s;
+    const bool hasStr = io.r.flag();
+    if (hasStr) s = io.r.raw<Str>();
+    if (io.r.ok && !setParam(p, i, v, hasStr ? &s : nullptr)) io.r.ok = false;
+  }
+  p.leafyWhenYoung = io.r.flag();
+}
 
 template <class IO, class O>
 void organ(IO& io, O& o) {
   io.raw(o.base); io.raw(o.dir); io.raw(o.side); io.raw(o.len);
   io.raw(o.aspect); io.raw(o.arch); io.raw(o.camber); io.raw(o.ruffle); io.raw(o.pet);
-  io.raw(o.wind); io.raw(o.ord); io.raw(o.tint); io.raw(o.col); io.raw(o.light); io.raw(o.phase);
+  io.raw(o.wind); io.raw(o.ord); io.raw(o.tint); col(io, o.col); io.raw(o.light); io.raw(o.phase);
   io.opt(o.tl);
   io.flag(o.hasDraws); io.vec(o.draws);
-  io.opt(o.crown); io.opt(o.sheath); io.opt(o.life);
+  io.opt(o.crown);
+  io.optBy(o.sheath, [&](auto& s) { sheath(io, s); });
+  io.opt(o.life);
   io.raw(o.rv);
   io.flag(o.hasRk); io.flag(o.hasLk); io.flag(o.hasBend);
   io.vec(o.rk); io.vec(o.lk); io.vec(o.bend);
@@ -59,7 +100,7 @@ void organ(IO& io, O& o) {
   io.raw(o.pos); io.raw(o.rad); io.raw(o.coils); io.raw(o.r); io.raw(o.ao);
   io.vec(o.layout);
   io.raw(o.car);
-  io.opt(o.key);
+  io.optBy(o.key, [&](auto& k) { organKey(io, k); });
 }
 
 template <class IO, class S>
@@ -84,9 +125,9 @@ template <class IO, class OS>
 void head(IO& io, OS& os) {
   io.raw(os.kind); io.raw(os.years); io.raw(os.x); io.flag(os.gpu); io.flag(os.axis);
   io.raw(os.rows); io.raw(os.cols);
-  io.raw(os.blade);
+  params(io, os.blade);
   io.raw(os.derived.peakPow); io.raw(os.derived.vFoldRad);
-  io.raw(os.derived.varCol); io.raw(os.derived.abaxCol); io.raw(os.derived.stipeCol);
+  col(io, os.derived.varCol); col(io, os.derived.abaxCol); col(io, os.derived.stipeCol);
   io.raw(os.coilK); io.raw(os.coilRows);
   scene(io, os.scene);
   io.flag(os.hasLightK); io.vec(os.lightK);
@@ -104,7 +145,12 @@ void writeOrganSet(const OrganSet& os, std::vector<uint8_t>& out) {
   head(io, os);
   const auto& S = os.scene.S;
   w.flag(S.has_value());
-  if (S) { w.raw(S->mode); w.vec(S->caps); w.opt(S->wall); w.opt(S->pod); }
+  if (S) {
+    w.raw(S->mode);
+    w.u32(static_cast<uint32_t>(S->caps.size()));
+    for (const Support::Cap& c : S->caps) cap(io, c);
+    w.opt(S->wall); w.opt(S->pod);
+  }
   w.flag(os.anchor.has_value());
   if (os.anchor) anchor(io, *os.anchor);
   w.flag(os.light != nullptr);
@@ -123,7 +169,10 @@ bool readOrganSet(const uint8_t* p, size_t n, LoadedForm& f) {
   if (static_cast<uint8_t>(os.kind) > static_cast<uint8_t>(OrganKind::tendril)) return false;
   if (r.flag()) {
     Support S;
-    r.raw(S.mode); r.vec(S.caps); r.opt(S.wall); r.opt(S.pod);
+    r.raw(S.mode);
+    S.caps.resize(r.count(1));
+    for (Support::Cap& c : S.caps) cap(io, c);
+    r.opt(S.wall); r.opt(S.pod);
     os.scene.S = std::move(S);
   }
   if (r.flag()) { os.anchor.emplace(); anchor(io, *os.anchor); }

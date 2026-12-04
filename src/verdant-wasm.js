@@ -108,7 +108,7 @@
     };
 
     /**
-     * The plant from the flat parameters, as VerdantOutput.packPlant gives it: the plant,
+     * The plant from the flat parameters, as api/verdant.d.ts describes it: the plant,
      * the templates `sent` doesn't hold yet (added to it), the buffers to transfer.
      * @param {Record<string, unknown>} flat
      * @param {Set<string>} sent
