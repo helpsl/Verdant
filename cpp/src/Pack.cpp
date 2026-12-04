@@ -131,7 +131,7 @@ void writeStream(Tape& T, const Stream& s) {
   T.key("ao");
   T.f32(s.ao);
   T.key("index");
-  T.buf(VD_BUFFER_TYPE_U32, s.index.data(), s.index.size());
+  T.buf(BufferType::U32, s.index.data(), s.index.size());
   if (s.hasColor2) {
     T.key("color2");
     T.f32(s.color2);
@@ -452,7 +452,7 @@ QSet quantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends
       for (size_t k = 0; k < 4; k++) {
         const double v = at(0, k);
         const int c = timeKind(v);
-        S.tmin[k] = c == 0 ? VD_TIME_ALWAYS : c == 255 ? VD_TIME_NEVER
+        S.tmin[k] = c == 0 ? TIME_ALWAYS : c == 255 ? TIME_NEVER
                                                        : v;
         S.trange[k] = 0;
       }
@@ -656,22 +656,22 @@ void writeTubes(Tape& T, PackedTubes& R, const TubeSet& ct) {
   T.obj(13 + (R.hasLoad ? 2 : 0) + R.hasAoKeys);
   if (R.hasLoad) {
     T.key("loadOffset");
-    T.buf(VD_BUFFER_TYPE_I16, R.load.data(), R.load.size());
+    T.buf(BufferType::I16, R.load.data(), R.load.size());
     T.key("loadOffsetMax");
     T.num(R.loadMax);
   }
   if (R.hasAoKeys) {
     T.key("aoKeys");
-    T.buf(VD_BUFFER_TYPE_U8, R.aoKeys.data(), R.aoKeys.size());
+    T.buf(BufferType::U8, R.aoKeys.data(), R.aoKeys.size());
   }
   T.key("tubeCount");
   T.num(R.nt);
   T.key("pointCount");
   T.num(R.np);
   T.key("tubes");
-  T.buf(VD_BUFFER_TYPE_U8, R.tb.data(), R.tb.size());
+  T.buf(BufferType::U8, R.tb.data(), R.tb.size());
   T.key("points");
-  T.buf(VD_BUFFER_TYPE_U8, R.pb.data(), R.pb.size());
+  T.buf(BufferType::U8, R.pb.data(), R.pb.size());
   T.key("positionMin");
   T.vec3(R.lo);
   T.key("positionRange");
@@ -741,7 +741,7 @@ void writeBladeShape(Tape& T, const OrganSet& os) {
 } // namespace
 
 void bladeRow(const Organ& o, float* a) {
-  std::fill(a, a + VD_ORGAN_STRIDE, 0.0f);
+  std::fill(a, a + ORGAN_STRIDE, 0.0f);
   for (size_t k = 0; k < 3; k++) {
     a[k] = float(o.base[0][k]);
     a[3 + k] = float(o.base[1][k]);
@@ -766,7 +766,7 @@ void bladeRow(const Organ& o, float* a) {
   for (size_t k = 0; k < 9; k++) a[32 + k] = float(o.col[int(o.col.n >= 9 ? k : k % 3)]);
 }
 void frondRow(const Organ& o, float* a) {
-  std::fill(a, a + VD_FROND_STRIDE, 0.0f);
+  std::fill(a, a + FROND_STRIDE, 0.0f);
   for (size_t k = 0; k < 3; k++) {
     a[k] = float(o.base[0][k]);
     a[3 + k] = float(o.base[1][k]);
@@ -787,8 +787,8 @@ void frondRow(const Organ& o, float* a) {
 }
 void packBlade(Tape& T, const OrganSet& os, const std::vector<const Organ*>& organs) {
   const size_t n = organs.size();
-  std::vector<float> a(n * VD_ORGAN_STRIDE, 0.0f);
-  for (size_t i = 0; i < n; i++) bladeRow(*organs[i], a.data() + i * VD_ORGAN_STRIDE);
+  std::vector<float> a(n * ORGAN_STRIDE, 0.0f);
+  for (size_t i = 0; i < n; i++) bladeRow(*organs[i], a.data() + i * ORGAN_STRIDE);
   T.obj(8);
   T.key("kind");
   T.str("blade");
@@ -810,12 +810,12 @@ void packBlade(Tape& T, const OrganSet& os, const std::vector<const Organ*>& org
 void packFrond(Tape& T, const OrganSet& os, const std::vector<const Organ*>& organs, const std::vector<std::array<int, 6>>& layout) {
   const size_t n = organs.size();
   const Params& L = os.blade;
-  std::vector<float> a(n * VD_FROND_STRIDE, 0.0f);
+  std::vector<float> a(n * FROND_STRIDE, 0.0f);
   const size_t D = n ? organs[0]->draws.size() : 0;
   std::vector<float> draws(n * D, 0.0f);
   for (size_t i = 0; i < n; i++) {
     const Organ& o = *organs[i];
-    frondRow(o, a.data() + i * VD_FROND_STRIDE);
+    frondRow(o, a.data() + i * FROND_STRIDE);
     for (size_t k = 0; k < D && k < o.draws.size(); k++) draws[i * D + k] = float(o.draws[k]);
   }
   const double pairs = js::min(60, js::max(1, js::round(L.pinnaePairs))), stipe = js::min(0.8, js::max(0, L.petioleRatio));
@@ -915,7 +915,7 @@ void packOrgans(Tape& T, const Grower& g) {
       T.key("form");
       std::vector<uint8_t> bytes;
       writeOrganSet(os, bytes);
-      T.bufBytes(VD_BUFFER_TYPE_U8, std::move(bytes), 0);
+      T.bufBytes(BufferType::U8, std::move(bytes), 0);
       T.bufs.back().count = static_cast<uint32_t>(T.bufs.back().bytes.size());
     } else if (os.kind == OrganKind::frond)
       packFrond(T, os, all(os), os.layout);
@@ -1225,7 +1225,7 @@ void packPlant(Tape& T, Grower& g) {
     T.key("count");
     T.num(set.count);
     T.key("instances");
-    T.buf(VD_BUFFER_TYPE_U8, set.inst.data(), set.inst.size());
+    T.buf(BufferType::U8, set.inst.data(), set.inst.size());
     T.key("positionMin");
     T.vec3(set.pmin);
     T.key("positionRange");
@@ -1245,28 +1245,28 @@ void packPlant(Tape& T, Grower& g) {
       T.nums(set.trange.begin(), set.trange.end());
       if (set.timelineStream) {
         T.key("timeline");
-        T.buf(VD_BUFFER_TYPE_U8, set.t8.data(), set.t8.size());
+        T.buf(BufferType::U8, set.t8.data(), set.t8.size());
       }
     }
     if (set.hasLife) {
       T.key("life");
-      T.buf(VD_BUFFER_TYPE_U16, set.life.data(), set.life.size());
+      T.buf(BufferType::U16, set.life.data(), set.life.size());
       T.key("lifeMax");
       T.num(set.lifeMax);
     }
     if (set.hasAnchor) {
       T.key("anchorTube");
-      T.buf(VD_BUFFER_TYPE_U32, set.anchor.data(), set.anchor.size());
+      T.buf(BufferType::U32, set.anchor.data(), set.anchor.size());
     }
     if (set.bendMax > 0) {
       T.key("bend");
-      T.buf(VD_BUFFER_TYPE_U8, set.bend.data(), set.bend.size());
+      T.buf(BufferType::U8, set.bend.data(), set.bend.size());
       T.key("bendMax");
       T.num(set.bendMax);
     }
     if (set.loadMax > 0) {
       T.key("loadOffset");
-      T.buf(VD_BUFFER_TYPE_I16, set.load.data(), set.load.size());
+      T.buf(BufferType::I16, set.load.data(), set.load.size());
       T.key("loadOffsetMax");
       T.num(set.loadMax);
     }

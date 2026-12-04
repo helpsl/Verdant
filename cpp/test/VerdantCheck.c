@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
   int passes = 0;
   vd_set_hooks(pass, NULL, &passes);
   const int e = vd_generate(params, n);
-  if (e != VD_DECODE_ERROR_OK) {
+  if (e != VD_DECODE_ERROR_NONE) {
     printf("error %d\n", e);
     return 1;
   }
@@ -112,7 +112,7 @@ int main(int argc, char** argv) {
     vd_form_free(h);
     free(forms[i]);
   }
-  if (vd_materials(params, n) != VD_DECODE_ERROR_OK) {
+  if (vd_materials(params, n) != VD_DECODE_ERROR_NONE) {
     printf("materials error\n");
     return 1;
   }

@@ -9,7 +9,7 @@
 #include <map>
 #include <vector>
 
-#include "../include/VerdantConstants.h"
+#include "../include/VerdantConstants.hpp"
 #include "Params.hpp"
 
 namespace verdant {
@@ -17,7 +17,7 @@ namespace verdant {
 class Tape {
 public:
   struct Buf {
-    vd_buffer_type type;
+    BufferType type;
     std::vector<uint8_t> bytes;
     uint32_t count;
   };
@@ -25,28 +25,41 @@ public:
   std::vector<char> chars;
   std::vector<Buf> bufs;
 
-  void nul() { ops.push_back(VD_TAPE_OP_NULL); }
-  void undef() { ops.push_back(VD_TAPE_OP_UNDEFINED); }
-  void boolean(bool b) { ops.push_back(b ? VD_TAPE_OP_TRUE : VD_TAPE_OP_FALSE); }
-  void num(double v) { ops.insert(ops.end(), {double(VD_TAPE_OP_NUMBER), v}); }
+  void op(TapeOp code) { ops.push_back(static_cast<double>(code)); }
+  void nul() { op(TapeOp::Null); }
+  void undef() { op(TapeOp::Undefined); }
+  void boolean(bool b) { op(b ? TapeOp::True : TapeOp::False); }
+  void num(double v) {
+    op(TapeOp::Number);
+    ops.push_back(v);
+  }
   // a string literal (interned: kept by its address)
   void str(const char* s) {
-    ops.push_back(VD_TAPE_OP_STRING);
+    op(TapeOp::String);
     strRef(s, std::strlen(s), true);
   }
   void str(const char* s, size_t n) {
-    ops.push_back(VD_TAPE_OP_STRING);
+    op(TapeOp::String);
     strRef(s, n, false);
   }
   // a string of the n values that follow (str, num), joined
-  void cat(size_t n) { ops.insert(ops.end(), {double(VD_TAPE_OP_CAT), double(n)}); }
-  void arr(size_t n) { ops.insert(ops.end(), {double(VD_TAPE_OP_ARRAY), double(n)}); }
-  void obj(size_t n) { ops.insert(ops.end(), {double(VD_TAPE_OP_OBJECT), double(n)}); }
+  void cat(size_t n) {
+    op(TapeOp::Concat);
+    ops.push_back(double(n));
+  }
+  void arr(size_t n) {
+    op(TapeOp::Array);
+    ops.push_back(double(n));
+  }
+  void obj(size_t n) {
+    op(TapeOp::Object);
+    ops.push_back(double(n));
+  }
   // a key (in an object)
   void key(const char* s) { strRef(s, std::strlen(s), true); }
   template <class It>
   void nums(It a, It b) {
-    ops.push_back(VD_TAPE_OP_NUMBERS);
+    op(TapeOp::Numbers);
     ops.push_back(double(b - a));
     for (; a != b; ++a) ops.push_back(double(*a));
   }
@@ -54,23 +67,25 @@ public:
   void vec3(const Vec3& v) { nums({v[0], v[1], v[2]}); }
   // a typed array of count elements of type T
   template <class T>
-  void buf(vd_buffer_type t, const T* p, size_t count) {
-    ops.insert(ops.end(), {double(VD_TAPE_OP_BUFFER), double(bufs.size())});
+  void buf(BufferType t, const T* p, size_t count) {
+    op(TapeOp::Buffer);
+    ops.push_back(double(bufs.size()));
     Buf b{t, {}, static_cast<uint32_t>(count)};
     b.bytes.resize(count * sizeof(T));
     if (count) std::memcpy(b.bytes.data(), p, count * sizeof(T));
     bufs.push_back(std::move(b));
   }
   // a typed array taken over (its bytes moved in)
-  void bufBytes(vd_buffer_type t, std::vector<uint8_t>&& bytes, size_t count) {
-    ops.insert(ops.end(), {double(VD_TAPE_OP_BUFFER), double(bufs.size())});
+  void bufBytes(BufferType t, std::vector<uint8_t>&& bytes, size_t count) {
+    op(TapeOp::Buffer);
+    ops.push_back(double(bufs.size()));
     bufs.push_back({t, std::move(bytes), static_cast<uint32_t>(count)});
   }
   void f32(const std::vector<double>& v) {
     std::vector<float> f(v.begin(), v.end());
-    buf(VD_BUFFER_TYPE_F32, f.data(), f.size());
+    buf(BufferType::F32, f.data(), f.size());
   }
-  void f32(const std::vector<float>& v) { buf(VD_BUFFER_TYPE_F32, v.data(), v.size()); }
+  void f32(const std::vector<float>& v) { buf(BufferType::F32, v.data(), v.size()); }
   // parameter field i of p, as the flat form has it (null where unset; an enum its name)
   void param(const Params& p, int i) {
     const Str* s = nullptr;

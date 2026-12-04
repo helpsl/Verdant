@@ -1,6 +1,6 @@
 // @ts-check
 // The C++ core (cpp/, built as cpp/build/verdant-core.wasm) as the worker's generator:
-// the flat parameters packed for it (cpp/js/ParamsPack.js packParams), the plant grown
+// the flat parameters packed for it (cpp/build/generated/js/ParamsPack.js packParams), the plant grown
 // and packed there (cpp/src/Pack.cpp, src/VerdantOutput.js's packPlant in C++), and its
 // output read back off the module's tape into the API's PlantOutput and Templates. What
 // this side adds: each template's content id and the plant's key (VerdantOutput's
@@ -63,7 +63,7 @@
       const buffers = [];
       for (let index = 0, bufferCount = W.vd_tape_bufs(); index < bufferCount; index++) {
         const bytesPointer = W.vd_tape_buf(index, scratch, scratch + 4);
-        const words = u32(), type = /** @type {import('../api/VerdantConstants').BufferType} */ (words[scratch >> 2]), count = words[(scratch >> 2) + 1];
+        const words = u32(), type = /** @type {import('../cpp/build/generated/api/VerdantConstants').BufferType} */ (words[scratch >> 2]), count = words[(scratch >> 2) + 1];
         const TypedArray = TYPED_ARRAY_OF_BUFFER_TYPE[type];
         buffers.push(new TypedArray(W.memory.buffer.slice(bytesPointer, bytesPointer + count * TypedArray.BYTES_PER_ELEMENT)));
       }
@@ -87,14 +87,14 @@
       const readValue = () => {
         const op = nextOperand();
         switch (op) {
-          case TapeOp.NULL: return null;
-          case TapeOp.FALSE: return false;
-          case TapeOp.TRUE: return true;
-          case TapeOp.UNDEFINED: return undefined;
-          case TapeOp.NUMBER: return nextOperand();
-          case TapeOp.STRING: return nextString();
-          case TapeOp.ARRAY: return Array.from({ length: nextOperand() }, readValue);
-          case TapeOp.OBJECT: {
+          case TapeOp.Null: return null;
+          case TapeOp.False: return false;
+          case TapeOp.True: return true;
+          case TapeOp.Undefined: return undefined;
+          case TapeOp.Number: return nextOperand();
+          case TapeOp.String: return nextString();
+          case TapeOp.Array: return Array.from({ length: nextOperand() }, readValue);
+          case TapeOp.Object: {
             const object = /** @type {Record<string, any>} */ ({});
             for (let remaining = nextOperand(); remaining > 0; remaining--) {
               const key = nextString();
@@ -104,9 +104,9 @@
             }
             return object;
           }
-          case TapeOp.NUMBERS: { const count = nextOperand(), numbers = Array.from(ops.subarray(cursor, cursor + count)); cursor += count; return numbers; }
-          case TapeOp.BUFFER: return buffers[nextOperand()];
-          case TapeOp.CAT: { let text = ''; for (let remaining = nextOperand(); remaining > 0; remaining--) text += String(readValue()); return text; }
+          case TapeOp.Numbers: { const count = nextOperand(), numbers = Array.from(ops.subarray(cursor, cursor + count)); cursor += count; return numbers; }
+          case TapeOp.Buffer: return buffers[nextOperand()];
+          case TapeOp.Concat: { let text = ''; for (let remaining = nextOperand(); remaining > 0; remaining--) text += String(readValue()); return text; }
           default: throw new Error('Verdant wasm: bad tape op ' + op + ' at ' + (cursor - 1));
         }
       };
@@ -140,7 +140,7 @@
       im.hooks.current = hooks || null;
       let e;
       try { e = W.vd_generate(p, packed.length); } finally { im.hooks.current = null; W.vd_free(p); }
-      if (e !== DecodeError.OK) throw parametersNotReadError(e);
+      if (e !== DecodeError.None) throw parametersNotReadError(e);
       const out = readTape();
       const ms = Date.now() - t0;
       // each template's id (its content's), then the plant's sets by id
@@ -217,7 +217,7 @@
       const packed = root.packParams(flat), p = put(packed);
       const e = W.vd_materials(p, packed.length);
       W.vd_free(p);
-      if (e !== DecodeError.OK) throw parametersNotReadError(e);
+      if (e !== DecodeError.None) throw parametersNotReadError(e);
       return readTape();
     }
     return { generate, adoptPool, form, materials, exports: W };

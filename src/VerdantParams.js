@@ -1,7 +1,7 @@
 // Verdant's parameters as nested structs (api/PlantParams.d.ts; the C API's names,
 // docs/PLAN.md §4.5) and the core's flat parameters (DEFAULTS' keys, perOrder): one
 // table, both ways. The page, the worker, the presets and every host use the structs;
-// the core sees the flat form (cpp/js/ParamsPack.js packs it for the module).
+// the core sees the flat form (cpp/build/generated/js/ParamsPack.js packs it for the module).
 //
 // Orders: params.orders[k] holds order k's values and is inherited by the orders above
 // (a sparse array: an order may be null or set only some fields). orders[0] is the flat
@@ -19,7 +19,7 @@
 
 (() => {
 // The flat parameters' defaults (each the C++ core's too: cpp/tools/GenerateParams.mjs reads
-// them from here into cpp/src/Params.hpp)
+// them from here into cpp/build/generated/src/Params.hpp)
 const DEFAULTS = {
   seed: 40921, gravity: 9.81, gravSenseHalfG: 0, gravimorphism: 0, gravimorphFloorG: 0.25, lightAz: 45, lightEl: 62, wind: 0.25,
   juvenileFoliageFraction: 0.15, supportMode: 'none', supportHeight: 2.0, supportOffset: 0.12, supportSpan: 2.0, supportWireSpacing: 0.3, supportWireStart: 0.6,

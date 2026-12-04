@@ -5,7 +5,7 @@
  * attributes: which symbols a library exports is the build's business (the module's export
  * list, exports.map, or a .def, each from this file).
  *
- * Inputs are the packed parameters (cpp/js/ParamsPack.js packParams: a flat cfg as
+ * Inputs are the packed parameters (cpp/build/generated/js/ParamsPack.js packParams: a flat cfg as
  * doubles). Outputs are on a tape: a list of ops (doubles), the characters of its strings
  * and typed buffers, which a host reads back into api/Verdant.d.ts's PlantOutput
  * (src/VerdantWasm.js readTape is the reference reader). The tape belongs to the library

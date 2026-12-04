@@ -28,13 +28,13 @@ The generator runs in a Web Worker behind a small message API:
 - `cpp/build/verdant-core.wasm` (`cmake --preset wasm && cmake --build --preset wasm`, in
   `cpp/`): the generator, the C++ core as
   WebAssembly (docs/cpp-port.md); `src/VerdantWasm.js` loads it and reads its output,
-  and `cpp/js/ParamsPack.js` packs the flat parameters for it.
+  and `cpp/build/generated/js/ParamsPack.js` packs the flat parameters for it.
 - `src/VerdantParams.js` maps the structs onto the core's flat keys (and holds their
   defaults), and `src/VerdantPresets.js` holds the example presets.
 - `src/VerdantOutput.js`: readers of the output (template ids, the plant key, the
   reference decoders of instances and tubes).
 - `src/VerdantWorker.js`: the worker; put it next to those, with `ParamsPack.js` in
-  `../cpp/js/` and the module in `../cpp/build/` (or set `self.VERDANT_WASM_URL`), and
+  `../cpp/build/generated/js/` and the module in `../cpp/build/` (or set `self.VERDANT_WASM_URL`), and
   `new Worker('VerdantWorker.js')`.
 - `src/VerdantClient.js`: `VerdantClient`, promises per request; keeps only the newest
   request and abandons a replaced build after 300 ms (so dragging a control stays responsive).

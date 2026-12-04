@@ -1,6 +1,6 @@
 // node tools/BuildPage.js out.html : a standalone copy of the page, one file that runs
 // opened from disk or sent on its own: index.html with its stylesheet and scripts inlined
-// (src/, cpp/js/ and page/), and the generator worker's source as a text/plain block,
+// (src/, cpp/build/generated/js/ and page/), and the generator worker's source as a text/plain block,
 // which the page runs from a Blob of it and the scripts it needs (page/Viewer.js,
 // makeVerdantWorker). Also the way to keep a page
 // to compare against later (CompareHashes.js): the tools read

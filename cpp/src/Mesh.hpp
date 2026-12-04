@@ -8,14 +8,14 @@
 #include <optional>
 #include <vector>
 
-#include "../include/VerdantConstants.h"
+#include "../include/VerdantConstants.hpp"
 #include "Base.hpp"
 #include "JsMath.hpp"
 
 namespace verdant {
 
 using Timeline = std::array<double, 4>;
-inline constexpr Timeline ALWAYS = {-1, -1, VD_YEARS_NEVER, VD_YEARS_NEVER};
+inline constexpr Timeline ALWAYS = {-1, -1, YEARS_NEVER, YEARS_NEVER};
 
 // ---------------------------------------------------------------------------------
 // A colour that may carry several keys (spring, summer, autumn; unripe, ripe) as 3k
@@ -134,7 +134,7 @@ struct MeshBuf {
     if (tlNow || hasTl) {
       if (!hasTl) {
         hasTl = true;
-        for (uint32_t i = 0; i < count; i++) tl.insert(tl.end(), {-1, -1, VD_YEARS_NEVER, VD_YEARS_NEVER});
+        for (uint32_t i = 0; i < count; i++) tl.insert(tl.end(), {-1, -1, YEARS_NEVER, YEARS_NEVER});
       }
       const Timeline& t = tlNow ? *tlNow : ALWAYS;
       tl.insert(tl.end(), {t[0], t[1], t[2], t[3]});

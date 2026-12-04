@@ -1,51 +1,59 @@
-// The constants and enums the core shares with its hosts, from the one place they are
-// written (cpp/include/VerdantConstants.h) to JavaScript and TypeScript:
-//   cpp/js/VerdantConstants.js   the global VerdantConstants
-//   api/VerdantConstants.d.ts     its type, and each enum's values as a union
+// Generates the C, JavaScript and TypeScript versions of cpp/include/VerdantConstants.hpp:
+//   <out>/include/VerdantConstants.h   C: enum vd_tape_op { VD_TAPE_OP_NULL = 0, ... }, #define VD_ORGAN_STRIDE 44
+//   <out>/js/VerdantConstants.js       the global VerdantConstants: { TapeOp: { Null: 0, ... }, ORGAN_STRIDE: 44 }
+//   <out>/api/VerdantConstants.d.ts    its type, and each enum's values as a union
 //
-//   node cpp/tools/GenerateConstants.mjs           write them
-//   node cpp/tools/GenerateConstants.mjs --check   fail if they are not what the header makes
+//   node cpp/tools/GenerateConstants.mjs <out>     (the build runs it: cpp/CMakeLists.txt)
 //
-// The header keeps to what this reads, each with an optional /* comment */ above it:
-//   enum vd_tape_op { VD_TAPE_OP_NULL = 0, ... };   ->  TapeOp: { NULL: 0, ... }
-//   static VD_CONST int VD_ORGAN_STRIDE = 44;        ->  ORGAN_STRIDE: 44
+// The header keeps to what this reads, each with an optional // comment above it:
+//   enum class TapeOp : uint8_t { Null = 0, ... };
+//   inline constexpr int ORGAN_STRIDE = 44;   (int or double)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const SOURCE = 'cpp/include/VerdantConstants.hpp';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const HEADER = 'cpp/include/VerdantConstants.h';
-const OUT_JS = 'cpp/js/VerdantConstants.js';
-const OUT_TS = 'api/VerdantConstants.d.ts';
+const outDir = process.argv[2];
+if (!outDir) throw new Error('usage: node cpp/tools/GenerateConstants.mjs <out>');
 
-const OPTIONAL_COMMENT = String.raw`(?:/\*((?:[^*]|\*(?!/))*)\*/\s*)?`;
-const ENUM_DECLARATION = new RegExp(OPTIONAL_COMMENT + String.raw`enum\s+vd_(\w+)\s*\{([^}]*)\}\s*;`, 'g');
-const ENUM_MEMBER = new RegExp(OPTIONAL_COMMENT + String.raw`(VD_\w+)\s*=\s*(-?[\d.e]+)`, 'g');
-const CONSTANT_DECLARATION = new RegExp(OPTIONAL_COMMENT + String.raw`static\s+VD_CONST\s+(?:int|double)\s+VD_(\w+)\s*=\s*(-?[\d.e]+)\s*;`, 'g');
+const OPTIONAL_COMMENT = String.raw`((?:[ \t]*//[^\n]*\n)*)[ \t]*`;
+const ENUM_DECLARATION = new RegExp(OPTIONAL_COMMENT + String.raw`enum\s+class\s+(\w+)\s*:\s*\w+\s*\{([^}]*)\}\s*;`, 'g');
+const ENUM_MEMBER = new RegExp(OPTIONAL_COMMENT + String.raw`(\w+)\s*=\s*(-?[\d.e]+)`, 'g');
+const CONSTANT_DECLARATION = new RegExp(OPTIONAL_COMMENT + String.raw`inline\s+constexpr\s+(int|double)\s+(\w+)\s*=\s*(-?[\d.e]+)\s*;`, 'g');
 
-const commentAsOneLine = (text = '') => text.replace(/^\s*\*/gm, '').replace(/\s+/g, ' ').trim();
-const snakeToPascalCase = (snake) => snake.replace(/(?:^|_)(\w)/g, (_, c) => c.toUpperCase());
+const commentAsOneLine = (lines) => lines.replace(/^\s*\/\/ ?/gm, '').replace(/\s+/g, ' ').trim();
+const pascalToUpperSnake = (name) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase();
 
 function parseHeader(headerText) {
   const declarations = [];
   for (const match of headerText.matchAll(ENUM_DECLARATION)) {
-    const [, comment, cName, body] = match;
-    const memberPrefix = `VD_${cName.toUpperCase()}_`;
-    const members = [...body.matchAll(ENUM_MEMBER)].map(([, memberComment, fullName, value]) => {
-      if (!fullName.startsWith(memberPrefix)) throw new Error(`${fullName}: a member of vd_${cName} starts ${memberPrefix}`);
-      return { name: fullName.slice(memberPrefix.length), value: Number(value), doc: commentAsOneLine(memberComment) };
-    });
-    declarations.push({ offset: match.index, name: snakeToPascalCase(cName), doc: commentAsOneLine(comment), members });
+    const [, comment, name, body] = match;
+    const members = [...body.matchAll(ENUM_MEMBER)].map(([, memberComment, memberName, value]) => ({ name: memberName, value: Number(value), doc: commentAsOneLine(memberComment) }));
+    if (!members.length) throw new Error(`${SOURCE}: enum ${name} has no members with values`);
+    declarations.push({ offset: match.index, name, doc: commentAsOneLine(comment), members });
   }
-  for (const [text, comment, name, value] of headerText.matchAll(CONSTANT_DECLARATION)) {
-    declarations.push({ offset: headerText.indexOf(text), name, doc: commentAsOneLine(comment), value: Number(value) });
+  for (const match of headerText.matchAll(CONSTANT_DECLARATION)) {
+    const [, comment, type, name, value] = match;
+    declarations.push({ offset: match.index, name, type, doc: commentAsOneLine(comment), value: Number(value) });
   }
-  if (!declarations.length) throw new Error(HEADER + ': nothing read');
+  if (!declarations.length) throw new Error(SOURCE + ': nothing read');
   return declarations.sort((a, b) => a.offset - b.offset);
 }
 
+const BANNER = `// GENERATED from ${SOURCE} by cpp/tools/GenerateConstants.mjs.\n`;
 const docComment = (text, indent) => (text ? `${indent}/** ${text} */\n` : '');
-const BANNER = `// GENERATED by cpp/tools/GenerateConstants.mjs from ${HEADER}: edit that, then run it.\n`;
+const cDouble = (value) => (Number.isInteger(value) && Math.abs(value) < 1e15 ? value.toFixed(1) : String(value));
+
+function renderC(declarations) {
+  const body = declarations.map((decl) => {
+    const name = pascalToUpperSnake(decl.name);
+    if (!decl.members) return docComment(decl.doc, '') + `#define VD_${name} ${decl.type === 'double' ? `(${cDouble(decl.value)})` : decl.value}\n`;
+    const members = decl.members.map((member) => docComment(member.doc, '  ') + `  VD_${name}_${pascalToUpperSnake(member.name)} = ${member.value}`).join(',\n');
+    return docComment(decl.doc, '') + `enum vd_${name.toLowerCase()} {\n${members}\n};\n`;
+  }).join('\n');
+  return `${BANNER}#pragma once\n\n${body}`;
+}
 
 function renderJavaScript(declarations) {
   const body = declarations.map((decl) => docComment(decl.doc, '  ') + (decl.members
@@ -60,21 +68,17 @@ function renderTypeScript(declarations) {
     : `  readonly ${decl.name}: ${decl.value};\n`)).join('');
   const unions = declarations.filter((decl) => decl.members)
     .map((decl) => '\n' + docComment(decl.doc, '') + `export type ${decl.name} = Constants['${decl.name}'][keyof Constants['${decl.name}']];\n`).join('');
-  return `${BANNER}\nexport interface Constants {\n${body}}\n${unions}\ndeclare global {\n  /** cpp/js/VerdantConstants.js */\n  var VerdantConstants: Constants;\n}\n`;
+  return `${BANNER}\nexport interface Constants {\n${body}}\n${unions}\ndeclare global {\n  var VerdantConstants: Constants;\n}\n`;
 }
 
-const declarations = parseHeader(fs.readFileSync(path.join(repoRoot, HEADER), 'utf8').replace(/\r\n/g, '\n'));
-const generated = { [OUT_JS]: renderJavaScript(declarations), [OUT_TS]: renderTypeScript(declarations) };
-
-if (process.argv.includes('--check')) {
-  const staleFiles = Object.keys(generated).filter((file) => {
-    const filePath = path.join(repoRoot, file);
-    return !fs.existsSync(filePath) || fs.readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n') !== generated[file];
-  });
-  for (const file of staleFiles) console.error(`${file}: stale (run node cpp/tools/GenerateConstants.mjs)`);
-  if (staleFiles.length) process.exit(1);
-  console.log(`constants OK (${declarations.length} in ${HEADER})`);
-} else {
-  for (const [file, text] of Object.entries(generated)) fs.writeFileSync(path.join(repoRoot, file), text);
-  console.log(`wrote ${OUT_JS}, ${OUT_TS}`);
+const declarations = parseHeader(fs.readFileSync(path.join(repoRoot, SOURCE), 'utf8').replace(/\r\n/g, '\n'));
+const outputs = {
+  'include/VerdantConstants.h': renderC(declarations),
+  'js/VerdantConstants.js': renderJavaScript(declarations),
+  'api/VerdantConstants.d.ts': renderTypeScript(declarations),
+};
+for (const [file, text] of Object.entries(outputs)) {
+  const filePath = path.join(outDir, file);
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  if (!fs.existsSync(filePath) || fs.readFileSync(filePath, 'utf8') !== text) fs.writeFileSync(filePath, text);
 }

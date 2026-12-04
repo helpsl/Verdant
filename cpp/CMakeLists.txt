@@ -29,6 +29,29 @@ FetchContent_Declare(v8_license
   DOWNLOAD_NO_EXTRACT TRUE)
 FetchContent_MakeAvailable(v8_ieee754 v8_license)
 
+# ---- generated sources: none are in the repository; every build makes them ----
+# GenerateParams.mjs: Params.hpp and ParamsPack.js, from the flat parameters' types and defaults.
+# GenerateConstants.mjs: VerdantConstants.h, .js and .d.ts, from include/VerdantConstants.hpp.
+# They go to cpp/build/generated, where the page and the type checks also read them.
+find_program(VERDANT_NODE node REQUIRED)
+set(VERDANT_GENERATED_DIR ${CMAKE_CURRENT_SOURCE_DIR}/build/generated CACHE PATH "Where the generated sources go")
+set(_root ${CMAKE_CURRENT_SOURCE_DIR}/..)
+add_custom_command(
+  OUTPUT ${VERDANT_GENERATED_DIR}/src/Params.hpp ${VERDANT_GENERATED_DIR}/js/ParamsPack.js
+  COMMAND ${VERDANT_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/GenerateParams.mjs ${VERDANT_GENERATED_DIR}
+  DEPENDS tools/GenerateParams.mjs ${_root}/src/VerdantFlatParams.d.ts ${_root}/src/VerdantParams.js
+  COMMENT "Generating Params.hpp, ParamsPack.js" VERBATIM)
+add_custom_command(
+  OUTPUT ${VERDANT_GENERATED_DIR}/include/VerdantConstants.h ${VERDANT_GENERATED_DIR}/js/VerdantConstants.js
+         ${VERDANT_GENERATED_DIR}/api/VerdantConstants.d.ts
+  COMMAND ${VERDANT_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/GenerateConstants.mjs ${VERDANT_GENERATED_DIR}
+  DEPENDS tools/GenerateConstants.mjs include/VerdantConstants.hpp
+  COMMENT "Generating VerdantConstants.h, .js, .d.ts" VERBATIM)
+add_custom_target(verdant-generated DEPENDS
+  ${VERDANT_GENERATED_DIR}/src/Params.hpp ${VERDANT_GENERATED_DIR}/js/ParamsPack.js
+  ${VERDANT_GENERATED_DIR}/include/VerdantConstants.h ${VERDANT_GENERATED_DIR}/js/VerdantConstants.js
+  ${VERDANT_GENERATED_DIR}/api/VerdantConstants.d.ts)
+
 set(VERDANT_SOURCES
   src/PlantParams.cpp src/Support.cpp src/OrganMesh.cpp src/OrganSet.cpp
   src/Grower.cpp src/GrowerShed.cpp src/GrowerWood.cpp src/GrowerTubes.cpp src/GrowerWoodMesh.cpp
@@ -74,9 +97,11 @@ else()
   set_target_properties(verdant PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
 
+add_dependencies(verdant verdant-generated)
 target_include_directories(verdant
-  PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>
-  PRIVATE src third_party/v8)
+  PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<BUILD_INTERFACE:${VERDANT_GENERATED_DIR}/include>
+         $<INSTALL_INTERFACE:include>
+  PRIVATE src ${VERDANT_GENERATED_DIR}/src third_party/v8)
 target_compile_features(verdant PRIVATE cxx_std_20)
 set_target_properties(verdant PROPERTIES CXX_EXTENSIONS OFF)
 
@@ -121,19 +146,7 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
   endif()
 
   install(TARGETS verdant ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
-  install(FILES include/Verdant.h include/VerdantConstants.h DESTINATION include)
+  install(FILES include/Verdant.h include/VerdantConstants.hpp ${VERDANT_GENERATED_DIR}/include/VerdantConstants.h DESTINATION include)
   install(FILES ${v8_license_SOURCE_DIR}/LICENSE DESTINATION share/doc/verdant RENAME LICENSE.v8)
 endif()
 
-# The constants and enums in include/VerdantConstants.h, as JavaScript and TypeScript
-# (cpp/js/VerdantConstants.js, api/VerdantConstants.d.ts): `--target constants` writes
-# them, `--target constants-check` fails if they are stale (tools/typecheck.sh runs it too).
-find_program(VERDANT_NODE node)
-if(VERDANT_NODE)
-  add_custom_target(constants
-    COMMAND ${VERDANT_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/GenerateConstants.mjs
-    DEPENDS include/VerdantConstants.h tools/GenerateConstants.mjs
-    COMMENT "VerdantConstants.h -> VerdantConstants.js, VerdantConstants.d.ts" VERBATIM)
-  add_custom_target(constants-check
-    COMMAND ${VERDANT_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/GenerateConstants.mjs --check VERBATIM)
-endif()

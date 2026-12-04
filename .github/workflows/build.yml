@@ -1,0 +1,141 @@
+# Builds the core for every platform, checks each against the WebAssembly module, and
+# deploys the page (one self-contained file) to GitHub Pages from main. Nothing built or
+# generated is committed: every job makes what it needs.
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: 22
+
+jobs:
+  web:
+    name: WebAssembly module and page
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: tools/package-lock.json
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Build the module
+        working-directory: cpp
+        run: cmake --preset wasm && cmake --build --preset wasm
+      - name: Golden hashes (every preset)
+        run: node cpp/test/Golden.mjs
+      - name: Type check
+        run: (cd tools && npm ci) && bash tools/typecheck.sh
+      - name: Native build against the module (Linux x64)
+        run: |
+          (cd cpp && cmake --preset native && cmake --build --preset native)
+          node cpp/test/Native.mjs
+      - name: The page, as one file
+        run: |
+          mkdir -p site
+          node tools/BuildPage.js site/index.html
+          node tools/PageRun.js site/index.html palm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verdant-wasm
+          path: |
+            cpp/build/verdant-core.wasm
+            cpp/build/generated/js
+            cpp/build/generated/api
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  native:
+    name: Native (${{ matrix.name }})
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            check: cpp/build/native/Release/verdant-check.exe
+          - name: macOS arm64
+            os: macos-latest
+            check: cpp/build/native/verdant-check
+          - name: Linux arm64
+            os: ubuntu-latest
+            configure: -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64-linux-gnu.cmake
+            apt: g++-aarch64-linux-gnu qemu-user
+            runner: qemu-aarch64 -L /usr/aarch64-linux-gnu
+            check: cpp/build/native/verdant-check
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - if: matrix.apt
+        run: sudo apt-get update && sudo apt-get install -y ${{ matrix.apt }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: verdant-wasm
+          path: cpp/build
+      - name: Build
+        working-directory: cpp
+        run: cmake --preset native ${{ matrix.configure }} && cmake --build --preset native && cmake --install build/native --prefix ../dist
+      - name: Against the module
+        env:
+          RUNNER: ${{ matrix.runner }}
+        run: node cpp/test/Native.mjs ${{ matrix.check }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verdant-${{ matrix.os }}-${{ strategy.job-index }}
+          path: dist
+
+  android:
+    name: Android (${{ matrix.abi }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Build
+        working-directory: cpp
+        run: |
+          cmake -S . -B build/android -DCMAKE_BUILD_TYPE=Release -DVERDANT_CHECK=OFF \
+            -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-24
+          cmake --build build/android
+          cmake --install build/android --prefix ../dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verdant-android-${{ matrix.abi }}
+          path: dist
+
+  deploy:
+    name: Deploy the page
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [web, native]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

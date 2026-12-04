@@ -1,5 +1,5 @@
 // The core's module and the scripts round it in node, for the tools and the tests: from
-// the repository (src/, cpp/js/ParamsPack.js, cpp/build/verdant-core.wasm: run
+// the repository (src/, cpp/build/generated/js/ParamsPack.js, cpp/build/verdant-core.wasm: run
 // build it first, cpp/CMakeLists.txt) or from a page (a standalone copy, tools/BuildPage.js, its blocks
 // and module inlined; or an index.html, its files beside it).
 //
@@ -14,7 +14,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const { scripts } = require('./PageJs.js');
 
 const root = path.join(__dirname, '..');
-const FILES = { 'VerdantConstants': 'cpp/js/VerdantConstants.js', 'VerdantParams': 'src/VerdantParams.js', 'VerdantPresets': 'src/VerdantPresets.js', 'VerdantOutput': 'src/VerdantOutput.js', 'ParamsPack': 'cpp/js/ParamsPack.js', 'VerdantWasm': 'src/VerdantWasm.js' };
+const FILES = { 'VerdantConstants': 'cpp/build/generated/js/VerdantConstants.js', 'VerdantParams': 'src/VerdantParams.js', 'VerdantPresets': 'src/VerdantPresets.js', 'VerdantOutput': 'src/VerdantOutput.js', 'ParamsPack': 'cpp/build/generated/js/ParamsPack.js', 'VerdantWasm': 'src/VerdantWasm.js' };
 
 function load(html) {
   const ctx = vm.createContext({ console, Math, Date, performance, WebAssembly, TextEncoder, atob });

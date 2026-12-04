@@ -8,7 +8,7 @@
 #include <span>
 #include <vector>
 
-#include "../include/VerdantConstants.h"
+#include "../include/VerdantConstants.hpp"
 #include "Mesh.hpp"
 #include "OrganSet.hpp"
 #include "Params.hpp"
@@ -24,7 +24,7 @@ class Tape;   // Tape.hpp
 void packPlant(Tape& T, Grower& g);
 
 // The API's organ sets: a BladeOrganSet or FrondOrganSet of these organs (of os), one
-// organ's row (VD_ORGAN_STRIDE / VD_FROND_STRIDE floats), a mesh as a MeshStream.
+// organ's row (ORGAN_STRIDE / FROND_STRIDE floats), a mesh as a MeshStream.
 void bladeRow(const Organ& o, float* row);
 void frondRow(const Organ& o, float* row);
 void packBlade(Tape& T, const OrganSet& os, const std::vector<const Organ*>& organs);

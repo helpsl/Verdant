@@ -16,12 +16,12 @@
 (() => {
   const scope = /** @type {DedicatedWorkerGlobalScope} */ (/** @type {unknown} */ (self));
   const g = /** @type {any} */ (scope);
-  if (!g.VerdantConstants) scope.importScripts('../cpp/js/VerdantConstants.js');
+  if (!g.VerdantConstants) scope.importScripts('../cpp/build/generated/js/VerdantConstants.js');
   if (!g.VerdantParams) scope.importScripts('VerdantParams.js', 'VerdantPresets.js');
   // (VerdantOutput.js for the template ids and the plant key)
   if (!g.VerdantOutput) scope.importScripts('VerdantOutput.js');
   if (!g.VerdantWasm) scope.importScripts('VerdantWasm.js');
-  if (!g.packParams) scope.importScripts('../cpp/js/ParamsPack.js');
+  if (!g.packParams) scope.importScripts('../cpp/build/generated/js/ParamsPack.js');
   const P = g.VerdantParams;
   const ENGINE = 'VerdantWasm';
   /** the module, once loaded @type {any} */
