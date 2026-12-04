@@ -1,7 +1,7 @@
 // Verdant's generator API: the messages between a page (or game) and the worker that
 // generates plants, and the plant those messages carry. One file for every engine
-// behind the worker: today the JavaScript prototype (src/verdant-core.js), later the
-// C++ core built to WebAssembly. Renderer-neutral: plain typed arrays, no GL.
+// behind the worker: the C++ core built to WebAssembly (cpp/; it replaced the JavaScript
+// prototype at API 17). Renderer-neutral: plain typed arrays, no GL.
 //
 // Units: in the parameter names (plant-params.d.ts); output in metres and radians, the
 // plant's own frame, +Y up.
@@ -47,8 +47,11 @@
  * (material.leafPubescence01, leafGlaucousness01, leafCuticleGloss01,
  * reproductiveBloom01, reproductiveCuticleGloss01) as KHR_materials_sheen and
  * KHR_materials_clearcoat.
- * 16: boxes for an engine's impostors and culling: Template.bounds, PlantOutput.bounds. */
-export type ApiVersion = 16;
+ * 16: boxes for an engine's impostors and culling: Template.bounds, PlantOutput.bounds.
+ * 17: RecordedOrganSet.form is the module's bytes (the C++ core's organ set), evaluated
+ * by the module (src/verdant-wasm.js: form(bytes).evaluate(x)); the JavaScript core is
+ * gone. */
+export type ApiVersion = 17;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {
@@ -534,14 +537,17 @@ export interface FrondOrganSet {
  * lamina that is not flat and open (tubular, leaf.laminaClosure > 0.12; peltate,
  * leaf.petioleInsertion > 0.32; torn or holed; a round petiole; over water), and the
  * leaves of an apical rosette (habit.meristemLayout ApicalRosette), which ride the trunk
- * tip. `form` is the core's organ set (inputs as a + b x, each leaf's random draws, a
- * crown's anchor: the trunk's nodes, and its light field between node times), for the
- * core's evaluator: VerdantCore.evalOrganSet(form, x, buf). docs/parametric-organs.md. */
+ * tip. `form` is the core's organ set as bytes (inputs as a + b x, each leaf's random
+ * draws, a crown's anchor: the trunk's nodes, and its light field between node times),
+ * read only by the same build of the core's module: src/verdant-wasm.js form(bytes) gives
+ * its mesh at any age fraction (evaluate(x), a MeshStream), and for leaves on axes or a
+ * crown's fronds their Blade/FrondOrganSets with each organ's row at x.
+ * docs/parametric-organs.md. */
 export interface RecordedOrganSet {
   kind: 'recorded';
   material: 'leaves';
   years: number;
-  form: Record<string, unknown>;
+  form: Uint8Array;
 }
 
 /** Organs whose every vertex moves linearly with the age fraction (a basal rosette's

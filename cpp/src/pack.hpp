@@ -12,4 +12,24 @@ namespace verdant {
 // plant without its key. The glue adds the ids, the key and the receiver's filtering.
 void packPlant(Tape& T, Grower& g);
 
+// The API's organ sets: a BladeOrganSet or FrondOrganSet of these organs (of os), one
+// organ's row (ORGAN_STRIDE / FROND_STRIDE floats), a mesh as a MeshStream.
+inline constexpr int ORGAN_STRIDE = 44, FROND_STRIDE = 40;
+void bladeRow(const Organ& o, float* row);
+void frondRow(const Organ& o, float* row);
+void packBlade(Tape& T, const OrganSet& os, const std::vector<const Organ*>& organs);
+void packFrond(Tape& T, const OrganSet& os, const std::vector<const Organ*>& organs, const std::vector<std::array<int, 6>>& layout);
+void writeMesh(Tape& T, const MeshBuf& m);
+// The materials (PlantOutput.materials) of these parameters
+void writeMaterials(Tape& T, const Params& cfg);
+
+// ---- a recorded organ set as bytes (src/form.cpp): the RecordedOrganSet's form ----
+void writeOrganSet(const OrganSet& os, std::vector<uint8_t>& out);
+// A form read back, with the light keys it holds (os.light points into it)
+struct LoadedForm {
+  OrganSet os;
+  std::optional<LightKeys> light;
+};
+bool readOrganSet(const uint8_t* p, size_t n, LoadedForm& out);
+
 }  // namespace verdant

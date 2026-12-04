@@ -1,36 +1,23 @@
 // node render.js <html> <preset> <out.png> [jsonOverrides] [yawDeg] [pitchDeg]
 // Software z-buffer render of wood+leaves+repro with vertex colours and a sun term; PNG via zlib.
+// (html: the page whose core's module builds the plant: ../index.html, or a standalone copy)
 const fs=require('fs'), zlib=require('zlib');
 const [file,preset,out,ovr,yawS,pitchS]=process.argv.slice(2);
-const html=fs.readFileSync(file,'utf8');
-// the generator, whatever the page's layout (tools/pagejs.js)
-const js=require(__dirname+'/pagejs.js').generator(file);
-// LOD=n draws every leaf template at level n; LOD=auto picks each leaf's level by its size
-// in this view, as the page does (BLADE_LOD_PX)
-const M=new Function('performance',js+'; return {generatePlant, expand: typeof expandLeafInstances==="function" ? expandLeafInstances : null, DEFAULTS, PRESETS, clusters: typeof expandClusterInstances==="function" ? expandClusterInstances : null, repro: typeof expandReproInstances==="function" ? {expandReproInstances, flattenSeason, concatMesh} : null, PXR: typeof BLADE_LOD_PX==="number" ? BLADE_LOD_PX : 4};')({now:()=>0});
-const cfg={...M.DEFAULTS,...M.PRESETS[preset],...(ovr?JSON.parse(ovr):{})};
-const r=M.generatePlant(cfg); const sets0=r.leafSets, leaves0=r.leaves;
-// as at the plant's season (the kept mesh): leaves' colours then and fallen ones left out,
-// flowers and fruit made as instances baked in, growing stalks at their size
-const atS=r.season!=null;
-const fitLeaves=(r,max=2e7)=>{const S=r.leafSets||[];const t=(k)=>S.reduce((a,s)=>a+s.n*((s.lods&&s.lods[k])||s.tmpl).idx.length/3,0);const nv=(k)=>S.reduce((a,s)=>a+s.n*((s.lods&&s.lods[k])||s.tmpl).count,0);let k=0;while(k<3&&(t(k)>max||nv(k)>max))k++;if(k){for(const s of S)if(s.lods&&s.lods[k])s.tmpl=s.lods[k];if(typeof console!=='undefined')console.error('(leaves baked at level '+k+': '+Math.round(t(0)/1e6)+'M triangles at full detail)');}return k;};
-if(M.expand&&!process.env.LOD) fitLeaves(r);   // (a tree too big to bake whole: its leaves at a coarser level)
-if(M.expand) r.leaves=atS?M.expand(r,r.season):M.expand(r);
-if(atS&&M.repro){r.repro=M.repro.flattenSeason(r.repro,r.season,r.seasonKeys);if(r.reproSets&&r.reproSets.length)r.repro=M.repro.concatMesh(r.repro,M.repro.expandReproInstances(r,r.season));}
-// twig clusters: their wood and foliage baked in (foliage at a coarser level when too big)
-if(M.clusters&&r.clusterSets&&r.clusterSets.length&&M.repro){const C=r.clusterSets;const t=(k)=>C.reduce((a,s)=>a+s.n*(s.tmpl.levels[k]||s.tmpl.levels[0]).count,0);let k=0;while(k<3&&t(k)>2e7)k++;if(k){for(const s of C)s.tmpl={...s.tmpl,levels:[s.tmpl.levels[k],...s.tmpl.levels.slice(1)]};console.error('(cluster foliage baked at level '+k+')');}const cl=M.clusters(r);r.wood=M.repro.concatMesh(r.wood,cl.wood);r.leaves=M.repro.concatMesh(r.leaves,atS?M.repro.flattenSeason(cl.leaves,r.season,r.seasonKeys):cl.leaves);}
+// the page's module (tools/verdant-node.js), the plant flattened (tools/plantmesh.js): its
+// instances at their finest level, or a coarser one past 20M triangles; LOD=n draws them
+// all at level n
+const V=require(__dirname+'/verdant-node.js').load(file);
+const cfg=V.flat(preset,{...(ovr?JSON.parse(ovr):{}),organsAsMesh:true});
+const out0=V.build(cfg);
+const r=require(__dirname+'/plantmesh.js').plantMesh(V.output,out0.plant,out0.templates,process.env.LOD?{lod:+process.env.LOD}:{maxTris:2e7});
+if(r.lod)console.error('(instances drawn at level '+r.lod+')');
+r.stats=out0.plant.stats;
 const W=900,H=900, img=new Float32Array(W*H*3), zb=new Float32Array(W*H).fill(1e9);
 for(let i=0;i<W*H;i++){const t=Math.floor(i/W)/H; img[i*3]=0.55+0.3*t;img[i*3+1]=0.65+0.25*t;img[i*3+2]=0.8+0.1*t;}
 const yaw=(+yawS||35)*Math.PI/180, pit=(+pitchS||12)*Math.PI/180;
 const meshes=[r.wood,r.leaves,r.repro].concat(r.support?[r.support]:[]);
 let mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];
 for(const m of meshes)for(let i=0;i<m.pos.length;i+=3)for(let k=0;k<3;k++){mn[k]=Math.min(mn[k],m.pos[i+k]);mx[k]=Math.max(mx[k],m.pos[i+k]);}
-if(process.env.LOD&&M.expand){const ext0=Math.max(mx[0]-mn[0],mx[1]-mn[1],mx[2]-mn[2])*0.6+0.05;const sets=[];let drawn=0;
- for(const st of sets0){if(!st.lodRows){sets.push(st);drawn+=st.tmpl.idx.length/3*st.n;continue;}const parts=st.lods.map(t=>({tmpl:t,inst:[],n:0}));
-  for(let j=0;j<st.n;j++){const o=j*22;let L;if(process.env.LOD==='auto'){const px=Math.hypot(st.inst[o+9],st.inst[o+10],st.inst[o+11])/ext0*W/2;L=st.lods.length-1;while(L>0&&st.lodRows[L]*M.PXR<px)L--;}else L=Math.min(+process.env.LOD,st.lods.length-1);
-   parts[L].inst.push(...st.inst.slice(o,o+22));parts[L].n++;}
-  for(const q of parts){sets.push(q);drawn+=q.tmpl.idx.length/3*q.n;}}
- r.leaves=atS?M.expand({leaves:leaves0,leafSets:sets,seasonKeys:r.seasonKeys},r.season):M.expand({leaves:leaves0,leafSets:sets});meshes[1]=r.leaves;console.log('leaf triangles drawn',drawn);}
 const ctr=[(mn[0]+mx[0])/2,(mn[1]+mx[1])/2,(mn[2]+mx[2])/2], ext=Math.max(mx[0]-mn[0],mx[1]-mn[1],mx[2]-mn[2])*0.6+0.05;
 const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pit),sp=-Math.sin(pit);
 const view=(p)=>{let x=p[0]-ctr[0],y=p[1]-ctr[1],z=p[2]-ctr[2];const x1=cy*x-sy*z,z1=sy*x+cy*z;const y2=cp*y-sp*z1,z2=sp*y+cp*z1;return [W/2+x1/ext*W/2, H/2-y2/ext*H/2, z2];};

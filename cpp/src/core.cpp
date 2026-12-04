@@ -1,7 +1,6 @@
-// The module's exports: the C ABI the JavaScript glue (and later engines) call.
-//
-// So far the foundations only: memory exchange and the build version. The growth
-// passes join as they are ported (docs/cpp-port.md has the order).
+// The module's exports: the C ABI the JavaScript glue (src/verdant-wasm.js; later
+// engines) calls: memory exchange, the build, cluster pools, recorded organ sets on the
+// page, the materials, and the tape the output is read back from.
 #include <cstdint>
 #include <cstdlib>
 
@@ -14,8 +13,9 @@
 #endif
 
 namespace verdant {
-// The JavaScript core's BUILD_VERSION this port follows (src/verdant-core.js). The
-// port's output must equal that core's at this version.
+// The build version: part of the plant's key (src/verdant-output.js plantKey), so a
+// change to the plant a build makes raises it. 17: the JavaScript core's last, which this
+// port equalled bit for bit.
 inline constexpr int kBuildVersion = 17;
 }  // namespace verdant
 
@@ -110,3 +110,144 @@ VERDANT_EXPORT(vd_tape_buf) const uint8_t* vd_tape_buf(uint32_t i, uint32_t* typ
 }
 // the tape let go (after the glue has copied it out)
 VERDANT_EXPORT(vd_tape_free) void vd_tape_free() { gTape.reset(); }
+
+// ---- recorded organ sets on the page (a RecordedOrganSet's form, src/form.cpp) ----
+namespace {
+struct FormSlot {
+  verdant::LoadedForm f;
+  std::vector<std::vector<const verdant::Organ*>> groups;  // vd_form_crown's
+  std::vector<float> rows;                                // the last place's
+};
+std::vector<std::unique_ptr<FormSlot>>& forms() {
+  static std::vector<std::unique_ptr<FormSlot>> v;
+  return v;
+}
+FormSlot* formAt(uint32_t h) {
+  auto& F = forms();
+  return h && h <= F.size() ? F[h - 1].get() : nullptr;
+}
+}  // namespace
+
+// A form's bytes taken: its handle (0: not read, bytes of another build)
+VERDANT_EXPORT(vd_form_load) uint32_t vd_form_load(const uint8_t* bytes, uint32_t len) {
+  auto slot = std::make_unique<FormSlot>();
+  if (!verdant::readOrganSet(bytes, len, slot->f)) return 0;
+  auto& F = forms();
+  for (size_t i = 0; i < F.size(); i++)
+    if (!F[i]) { F[i] = std::move(slot); return static_cast<uint32_t>(i + 1); }
+  F.push_back(std::move(slot));
+  return static_cast<uint32_t>(F.size());
+}
+VERDANT_EXPORT(vd_form_free) void vd_form_free(uint32_t h) {
+  if (formAt(h)) forms()[h - 1].reset();
+}
+// its mesh at the age fraction x (evalOrganSet), on the tape as a MeshStream; 0: no form
+VERDANT_EXPORT(vd_form_eval) int vd_form_eval(uint32_t h, double x) {
+  gTape.reset();
+  FormSlot* s = formAt(h);
+  if (!s) return 0;
+  verdant::MeshBuf b;
+  verdant::evalOrganSet(s->f.os, x, b);
+  gTape = std::make_unique<verdant::Tape>();
+  verdant::writeMesh(*gTape, b);
+  return 1;
+}
+// Leaves on axes the page's organ shader can draw (a blade set on axes, none bending,
+// replaying draws, wilting, furling or sheathed): their BladeOrganSet on the tape, 1; else
+// 0 (no tape).
+VERDANT_EXPORT(vd_form_axis) int vd_form_axis(uint32_t h) {
+  gTape.reset();
+  FormSlot* s = formAt(h);
+  if (!s) return 0;
+  const verdant::OrganSet& os = s->f.os;
+  if (os.kind != verdant::OrganKind::blade || !os.axis || !os.gpu || os.anchor || os.organs.empty()) return 0;
+  std::vector<const verdant::Organ*> all;
+  for (const verdant::Organ& o : os.organs) {
+    if (o.hasBend || o.hasDraws || o.wilt || o.furl || o.sheath) return 0;
+    all.push_back(&o);
+  }
+  gTape = std::make_unique<verdant::Tape>();
+  verdant::packBlade(*gTape, os, all);
+  return 1;
+}
+// Those living at x (their life), each its row (bladeRow) with its base from its node's
+// radius keys (organBase, the second base zeroed) where it has them and its light at x
+// (organLight): the rows, *n of them.
+VERDANT_EXPORT(vd_form_axis_place) const float* vd_form_axis_place(uint32_t h, double x, uint32_t* n) {
+  *n = 0;
+  FormSlot* s = formAt(h);
+  if (!s) return nullptr;
+  const verdant::OrganSet& os = s->f.os;
+  const double t = x * os.years;
+  constexpr int S = verdant::ORGAN_STRIDE;
+  s->rows.resize(os.organs.size() * S);
+  uint32_t m = 0;
+  for (const verdant::Organ& o : os.organs) {
+    if (o.life && !((*o.life)[0] <= t && t < (*o.life)[1])) continue;
+    float* r = s->rows.data() + size_t(m) * S;
+    verdant::bladeRow(o, r);
+    if (o.hasRk) {
+      const verdant::Vec3 b = verdant::organBase(os, o, x);
+      for (int k = 0; k < 3; k++) { r[k] = float(b[k]); r[3 + k] = 0; }
+    }
+    r[23] = float(verdant::organLight(os, o, x));
+    m++;
+  }
+  *n = m;
+  return s->rows.data();
+}
+// A crown's fronds the page's frond shader can draw (fronds round a trunk tip, none
+// wilting, furling, sheathed, falling or keyed to a node): an array of FrondOrganSets, one
+// per layout (its pinnae's grids and draw count, in first-seen order), 1; else 0.
+VERDANT_EXPORT(vd_form_crown) int vd_form_crown(uint32_t h) {
+  gTape.reset();
+  FormSlot* s = formAt(h);
+  if (!s) return 0;
+  const verdant::OrganSet& os = s->f.os;
+  s->groups.clear();
+  if (os.kind != verdant::OrganKind::frond || !os.anchor || os.organs.empty()) return 0;
+  for (const verdant::Organ& o : os.organs)
+    if (o.wilt || o.furl || o.sheath || o.life || o.hasRk || o.hasLk) return 0;
+  for (const verdant::Organ& o : os.organs) {
+    bool found = false;
+    for (auto& g : s->groups)
+      if (g[0]->layout == o.layout && g[0]->draws.size() == o.draws.size()) { g.push_back(&o); found = true; break; }
+    if (!found) s->groups.push_back({&o});
+  }
+  gTape = std::make_unique<verdant::Tape>();
+  gTape->arr(s->groups.size());
+  for (const auto& g : s->groups) verdant::packFrond(*gTape, os, g, g[0]->layout);
+  return 1;
+}
+// Group g's fronds placed at x: each 20 floats (base, 3 zeros, dir, side, len, arch,
+// tint, wind, light; crownPlace and organLight), in the group's order. Null: no group g.
+VERDANT_EXPORT(vd_form_crown_place) const float* vd_form_crown_place(uint32_t h, uint32_t g, double x) {
+  FormSlot* s = formAt(h);
+  if (!s || g >= s->groups.size()) return nullptr;
+  const verdant::OrganSet& os = s->f.os;
+  const auto& G = s->groups[g];
+  s->rows.assign(G.size() * 20, 0.0f);
+  float row[verdant::FROND_STRIDE];
+  for (size_t i = 0; i < G.size(); i++) {
+    const verdant::Organ& o = *G[i];
+    float* r = s->rows.data() + i * 20;
+    verdant::frondRow(o, row);
+    for (int k = 0; k < 20; k++) r[k] = row[k];
+    const verdant::CrownPlace cp = verdant::crownPlace(os, o, x);
+    for (int k = 0; k < 3; k++) {
+      r[k] = float(cp.base[k]); r[3 + k] = 0; r[6 + k] = float(cp.dir[k]); r[9 + k] = float(cp.side[k]); r[16 + k] = float(cp.wind[k]);
+    }
+    r[19] = float(verdant::organLight(os, o, x));
+  }
+  return s->rows.data();
+}
+// The materials (PlantOutput.materials) of these parameters (vd_generate's), on the tape
+VERDANT_EXPORT(vd_materials) int vd_materials(const double* params, uint32_t n) {
+  gTape.reset();
+  verdant::PlantParams pp;
+  const verdant::DecodeError e = verdant::decodeParams(params, n, pp);
+  if (e != verdant::DecodeError::ok) return static_cast<int>(e);
+  gTape = std::make_unique<verdant::Tape>();
+  verdant::writeMaterials(*gTape, pp.cfg);
+  return 0;
+}

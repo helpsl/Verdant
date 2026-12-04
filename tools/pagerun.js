@@ -20,6 +20,8 @@ const el=(id)=>els[id]||(els[id]=new Proxy({id,textContent:'',value:'',style:{},
 const document={getElementById:el,querySelector:el,querySelectorAll:()=>[],createElement:(n)=>el('new'+Math.random()),addEventListener:()=>{},body:el('body'),documentElement:el('html')};
 let raf=[];const window={addEventListener:()=>{},devicePixelRatio:1,innerWidth:1600,innerHeight:900,location:{hash:'',protocol:'http:'},localStorage:{getItem:()=>null,setItem:()=>{}}};
 const errs=[];const consoleX={...console,error:(...a)=>errs.push(a.join(' '))};
+// the page's own fetch (its core's module, beside it)
+const fetchX=async(u)=>new Response(fs.readFileSync(path.resolve(pageDir,String(u))));
 // the page's script blocks by id (the worker is made from their text)
 // (inline blocks only: a script loaded from a file has no text in the page, and no id here)
 for(const s of PS)if(!s.src&&s.name)el(s.name).textContent=s.text;
@@ -30,12 +32,15 @@ class BlobX{constructor(parts){this.text=parts.join('');}}
 const URLX={createObjectURL:(b)=>{const u='blob:'+blobs.size;blobs.set(u,b.text);return u;},revokeObjectURL:()=>{}};
 // a worker made from a file (src/verdant-worker.js beside the page) loads its siblings
 // with importScripts, relative to itself, as in a browser
-const PRELUDE=(dir)=>"const {parentPort}=require('worker_threads');globalThis.self=globalThis;"+
+// (and fetches the core's module beside itself: fetch and location stand-ins)
+const PRELUDE=(dir,file)=>"const {parentPort}=require('worker_threads');globalThis.self=globalThis;"+
+ (file?"self.location={href:require('url').pathToFileURL("+JSON.stringify(file)+").href};":"")+
+ "globalThis.fetch=async(u)=>new Response(require('fs').readFileSync(new URL(String(u))));"+
  "self.postMessage=(m,t)=>parentPort.postMessage(m,t);"+
  "self.importScripts=(...f)=>{for(const x of f)require('vm').runInThisContext(require('fs').readFileSync(require('path').join("+JSON.stringify(dir)+",x),'utf8'),{filename:x});};"+
  "parentPort.on('message',(d)=>{if(self.onmessage)self.onmessage({data:d});});\n";
 class WorkerX{constructor(url){workers++;
-  const file=blobs.has(url)?null:path.resolve(pageDir,String(url)),code=file?PRELUDE(path.dirname(file))+fs.readFileSync(file,'utf8'):PRELUDE(pageDir)+blobs.get(url);
+  const file=blobs.has(url)?null:path.resolve(pageDir,String(url)),code=file?PRELUDE(path.dirname(file),file)+fs.readFileSync(file,'utf8'):PRELUDE(pageDir)+blobs.get(url);
   this.w=new NodeWorker(code,{eval:true,resourceLimits:{maxOldGenerationSizeMb:8000}});
   this.ls={message:[],error:[]};
   this.w.on('message',(d)=>{for(const f of this.ls.message)f({data:d});if(this.onmessage)this.onmessage({data:d});});
@@ -44,8 +49,8 @@ class WorkerX{constructor(url){workers++;
  postMessage(m){this.w.postMessage(m);}
  terminate(){this.w.terminate();}}
 try{
- new Function('location','document','window','requestAnimationFrame','console','localStorage','performance','alert','setTimeout','ResizeObserver','Worker','Blob','URL','__expose',
-  js+';initApp();__expose({state, cam, regenerate, syncUI: typeof syncUI==="function"?syncUI:null, PRESETS, DEFAULTS, client: () => typeof verdant==="undefined"?null:verdant, direct: generatePlant});')(window.location,document,window,(f)=>raf.push(f),consoleX,window.localStorage,{now:()=>0},(m)=>errs.push('alert '+m),setTimeout,function(){return{observe(){}}},WorkerX,BlobX,URLX,(o)=>{global.P=o;});
+ new Function('location','document','window','requestAnimationFrame','console','localStorage','performance','alert','setTimeout','ResizeObserver','Worker','Blob','URL','fetch','__expose',
+  js+';__expose({state, cam, regenerate, syncUI: typeof syncUI==="function"?syncUI:null, PRESETS, DEFAULTS, client: () => typeof verdant==="undefined"?null:verdant, direct: () => pageCore.generate(flatOf(presetParams()), new Set()).plant});')(window.location,document,window,(f)=>raf.push(f),consoleX,window.localStorage,{now:()=>0},(m)=>errs.push('alert '+m),setTimeout,function(){return{observe(){}}},WorkerX,BlobX,URLX,fetchX,(o)=>{global.P=o;});
 }catch(e){console.log('THROWS at load',e.stack.split('\n').slice(0,3).join(' | '));}
 const scriptIds=new Set(PS.map(s=>s.name));
 for(const k in els){if(scriptIds.has(k))continue;const t=String(els[k].textContent||"")+String(els[k].innerHTML||"");if(/rror/.test(t))console.log("PAGE ERROR",k,t.slice(0,300));}
@@ -60,6 +65,8 @@ const run=async(preset,dist)=>{
  console.log(preset,'dist',P.cam.dist,'drawn',els['st-drawn']&&els['st-drawn'].textContent,'| tris/instance: instances',JSON.stringify(lv),errs.length?'ERRORS '+errs.join(';'):'');
 };
 (async()=>{
+// (the page starts once its core's module has loaded)
+try{await window.onload();}catch(e){console.log('THROWS at start',e.stack.split('\n').slice(0,3).join(' | '));}
 await settle();
 for(const a of process.argv.slice(3)){const [p,d]=a.split(':');await run(p,d);}
 const c=P.client&&P.client();console.log('generator:',c?'worker ('+workers+' started)':'on the page');
@@ -68,7 +75,7 @@ const c=P.client&&P.client();console.log('generator:',c?'worker ('+workers+' sta
 if(process.env.DRAG){const k=process.env.DRAG,v0=P.state[k],w0=workers;
  for(let i=0;i<40;i++){P.state[k]=v0*(1+0.01*i);P.regenerate();await new Promise(r=>setTimeout(r,16));}
  await settle();
- const want=P.direct(JSON.parse(JSON.stringify(P.state)));const got=[els['st-br'].textContent,els['st-lf'].textContent].join('/');
+ const want=P.direct();const got=[els['st-br'].textContent,els['st-lf'].textContent].join('/');
  console.log('drag',k,'shown',got,'last value',want.stats.branches+'/'+want.stats.leaves,String(got)===want.stats.branches+'/'+want.stats.leaves?'OK':'WRONG','workers restarted',workers-w0);}
 if(process.env.TIMEMOVE){const t0=Date.now();const F=20;for(let f=0;f<F;f++){P.cam.yaw+=+(process.env.STEP||0.1);const q=raf;raf=[];for(const cb of q)cb(1000+16*f);}console.log('orbiting: ms per frame (CPU, incl. stub GL)',((Date.now()-t0)/F).toFixed(1));
  const t1=Date.now();for(let f=0;f<F;f++){const q=raf;raf=[];for(const cb of q)cb(5000+16*f);}console.log('still: ms per frame',((Date.now()-t1)/F).toFixed(1));}

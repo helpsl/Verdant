@@ -2,10 +2,11 @@
 // whole side, whole high, base, densest repro cluster, a crown leaf, age 0.5 (same frame as whole)
 const fs=require('fs'), zlib=require('zlib');
 const [file,preset,out]=process.argv.slice(2);
-const js=require(__dirname+'/pagejs.js').generator(file);
-const M=new Function('performance',js+'; return {gen:(c)=>{const r=generatePlant(c); r.leaves=expandLeafInstances(r); return r;}, DEFAULTS, PRESETS};')({now:()=>0});
-const cfg={...M.DEFAULTS,...M.PRESETS[preset]};
-const r=M.gen(cfg), rY=M.gen({...cfg,ontogenyAge:0.5});
+// (the page's module builds the plant, tools/verdant-node.js; flattened, tools/plantmesh.js)
+const V=require(__dirname+'/verdant-node.js').load(file), {plantMesh}=require(__dirname+'/plantmesh.js');
+const cfg=V.flat(preset,{organsAsMesh:true});
+const gen=(c)=>{const o=V.build(c);return plantMesh(V.output,o.plant,o.templates,{maxTris:2e7});};
+const r=gen(cfg), rY=gen({...cfg,ontogenyAge:0.5});
 const S=450;
 function render(res,ctr,ext,yawD,pitD){
  const img=new Float32Array(S*S*3), zb=new Float32Array(S*S).fill(1e9);

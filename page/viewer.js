@@ -1,6 +1,38 @@
 // Verdant's viewer page (index.html): the WebGL2 renderer, the controls and the generator
-// client's use. Loaded after src/ (it uses DEFAULTS, PRESETS, VerdantClient: their globals).
+// client's use. Loaded after src/ (it uses VerdantParams, PRESETS, VerdantOutput,
+// VerdantWasm, VerdantClient: their globals).
 'use strict';
+const { DEFAULTS, DEFAULT_PARAMS, paramsToFlat, flatToParams, mergeParams, orderSettings } = VerdantParams;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const deg2rad = (d) => d * Math.PI / 180;
+const V3 = {
+  sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+  scale: (a, s) => [a[0] * s, a[1] * s, a[2] * s],
+  addS: (a, b, s) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s],
+  dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  norm(a) { const l = Math.hypot(a[0], a[1], a[2]); return l > 1e-7 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 1, 0]; }
+};
+const M4 = {
+  persp(fov, aspect, n, f) {
+    const t = 1 / Math.tan(fov * 0.5), nf = 1 / (n - f);
+    return new Float32Array([t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) * nf, -1, 0, 0, 2 * f * n * nf, 0]);
+  },
+  lookAt(eye, tgt, up) {
+    const z = V3.norm(V3.sub(eye, tgt)), x = V3.norm(V3.cross(up, z)), y = V3.cross(z, x);
+    return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -V3.dot(x, eye), -V3.dot(y, eye), -V3.dot(z, eye), 1]);
+  },
+  mul(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+    return o;
+  }
+};
+// the needles a needle template's levels keep: every 1st, 2nd, 4th, 8th, 16th (the core's,
+// cpp/src/grow_foliage_pass.cpp)
+const NEEDLE_LOD_STEPS = [1, 2, 4, 8, 16];
+// a leaf is drawn at the coarsest level whose rows are no more than this many pixels apart
+const BLADE_LOD_PX = 4;
 const state = { ...DEFAULTS, ...PRESETS.oak, playbackGrowth: true };
 let activePreset = 'oak';
 
@@ -1044,26 +1076,33 @@ function uploadLinearOrgans(sets) {
 // full age costs less at a younger one); a crown's fronds drawn by VS_FROND meanwhile
 // (uploadCrownFronds) only when the next build lands
 function evalRecorded(e, x) {
-  const t0 = performance.now(), b = VerdantCore.newMesh();
-  VerdantCore.evalOrganSet(e.os.form, x, b);
+  const t0 = performance.now(), s = e.h.evaluate(x);
   if (e.m) { gl.deleteVertexArray(e.m.vao); e.m.vbos.forEach(v => gl.deleteBuffer(v)); }
-  e.m = uploadMesh(VerdantOutput.stream(b));
+  e.m = uploadMesh(s);
   if (e.m) e.m.mat = 'leaves';
   e.x = x; e.at = performance.now(); e.ms = e.at - t0;
 }
 const recX = (os) => clamp(organNow() / Math.max(0.05, os.years), 0.08, 1);
+// (each set's form held by the page's module: e.h)
 function uploadRecorded(sets) {
   return (sets || []).filter(os => os.kind === 'recorded').map(os => {
-    const e = { os, m: null, x: -1, ms: 0, at: 0, gpu: null, blades: null };
-    try { e.blades = uploadAxisBlades(os.form); } catch (err) { console.warn(err); }
+    const h = pageCore && pageCore.form(os.form);
+    if (!h) { console.warn('a recorded organ set the page\'s module does not read'); return null; }
+    const e = { os, h, m: null, x: -1, ms: 0, at: 0, gpu: null, blades: null };
+    try { e.blades = uploadAxisBlades(h); } catch (err) { console.warn(err); }
     if (e.blades) return e;
     evalRecorded(e, recX(os));
-    if (e.ms >= 25) try { e.gpu = uploadCrownFronds(os.form); } catch (err) { console.warn(err); }
+    if (e.ms >= 25) try { e.gpu = uploadCrownFronds(h); } catch (err) { console.warn(err); }
     return e;
-  });
+  }).filter(Boolean);
 }
 function deleteRecorded(list) {
-  for (const e of list) { if (e.m) { gl.deleteVertexArray(e.m.vao); e.m.vbos.forEach(v => gl.deleteBuffer(v)); } if (e.gpu) deleteFronds(e.gpu); if (e.blades) deleteOrgans([e.blades]); }
+  for (const e of list) {
+    if (e.m) { gl.deleteVertexArray(e.m.vao); e.m.vbos.forEach(v => gl.deleteBuffer(v)); }
+    if (e.gpu) deleteFronds(e.gpu);
+    if (e.blades) deleteOrgans([e.blades]);
+    e.h.free();
+  }
 }
 // A crown's fronds too slow to evaluate each frame (a palm's): drawn by VS_FROND, as
 // FrondOrganSets whose rows' places (its base, direction, side, sway and light, round the
@@ -1071,19 +1110,12 @@ function deleteRecorded(list) {
 // frond lit at its base, not pinna by pinna: the CPU mesh, exact, is drawn at the time it
 // was evaluated at.) Null for a set this can't draw: not fronds, or ones that wilt, furl,
 // sheathe or fall.
-function uploadCrownFronds(f) {
-  if (f.kind !== 'frond' || !f.anchor || !f.organs.length) return null;
-  if (f.organs.some(o => o.wilt || o.furl || o.sheath || o.life || o.rk || o.lk)) return null;
-  const groups = new Map();
-  for (const o of f.organs) {
-    const k = JSON.stringify(o.layout) + '|' + o.draws.length;
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(o);
-  }
-  return [...groups.values()].map(g => {
-    const [u] = uploadFronds([VerdantOutput.packFrond(f, g, g[0].layout, new Set())]);
-    u.form = f; u.organs = g; u.x = -1; u.rows = new Float32Array(g.length * 20);
-    for (let i = 0; i < g.length; i++) u.rows.set(u.set.organs.subarray(i * 40, i * 40 + 20), i * 20);
+function uploadCrownFronds(h) {
+  const sets = h.crown();
+  if (!sets) return null;
+  return sets.map((set, g) => {
+    const [u] = uploadFronds([set]);
+    u.h = h; u.g = g; u.count = set.organCount; u.x = -1;
     return u;
   });
 }
@@ -1092,44 +1124,30 @@ function uploadCrownFronds(f) {
 // first rows, each base from its node's radius keys (organBase) and its light keyed
 // (organLight), and that many instances drawn. Null for a set this can't draw: one whose
 // leaves bend under a crop, wilt, furl or replay draws.
-function uploadAxisBlades(f) {
-  if (f.kind !== 'blade' || !f.axis || f.gpu === false || f.anchor || !f.organs.length) return null;
-  if (f.organs.some(o => o.bend || o.draws || o.wilt || o.furl || o.sheath)) return null;
-  const pk = VerdantOutput.packBlade(f, f.organs, new Set());
+function uploadAxisBlades(h) {
+  const pk = h.axis();
+  if (!pk) return null;
   const [u] = uploadOrgans([pk]);
-  u.form = f; u.full = pk.organs; u.x = -1; u.buf = new Float32Array(u.full.length + ORGAN_TEX_ROW * 44); u.n = 0;
+  u.h = h; u.x = -1; u.buf = new Float32Array(pk.organs.length + ORGAN_TEX_ROW * 44); u.n = 0;
   return u;
 }
 function placeAxisBlades(u, x) {
   if (Math.abs(x - u.x) < 1e-7) return;
-  const f = u.form, t = x * f.years, B = u.buf, F = u.full;
-  let m = 0;
-  f.organs.forEach((o, i) => {
-    if (o.life && !(o.life[0] <= t && t < o.life[1])) return;
-    const b = m * 44;
-    B.set(F.subarray(i * 44, i * 44 + 44), b);
-    if (o.rk) { B.set(VerdantCore.organBase(f, o, x), b); B.fill(0, b + 3, b + 6); }
-    B[b + 23] = VerdantCore.organLight(f, o, x);
-    m++;
-  });
+  const rows = u.h.axisPlace(x), m = rows.length / 44, B = u.buf;
+  B.set(rows);
   if (m) {
-    const rows = Math.ceil(m / ORGAN_TEX_ROW);
+    const n = Math.ceil(m / ORGAN_TEX_ROW);
     gl.bindTexture(gl.TEXTURE_2D, u.tex);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ORGAN_TEX_ROW * ORGAN_TEXELS, rows, gl.RGBA, gl.FLOAT, B.subarray(0, rows * ORGAN_TEX_ROW * 44));
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ORGAN_TEX_ROW * ORGAN_TEXELS, n, gl.RGBA, gl.FLOAT, B.subarray(0, n * ORGAN_TEX_ROW * 44));
   }
   u.n = m; u.x = x;
 }
 // its fronds' rows at x: texels 0-4 (base0, base1, dir, side, len, arch, tint, wind, light)
 function placeCrownFronds(u, x) {
   if (Math.abs(x - u.x) < 1e-7) return;
-  const r = u.rows;
-  u.organs.forEach((o, i) => {
-    const cp = VerdantCore.crownPlace(u.form, o, x), b = i * 20;
-    r.set(cp.base, b); r.fill(0, b + 3, b + 6); r.set(cp.dir, b + 6); r.set(cp.side, b + 9);
-    r.set(cp.wind, b + 16); r[b + 19] = VerdantCore.organLight(u.form, o, x);
-  });
+  const r = u.h.crownPlace(u.g, x, u.count);
   gl.bindTexture(gl.TEXTURE_2D, u.tex);
-  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 5, u.organs.length, gl.RGBA, gl.FLOAT, r);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 5, u.count, gl.RGBA, gl.FLOAT, r);
   gl.bindTexture(gl.TEXTURE_2D, null);
   u.x = x;
 }
@@ -1614,7 +1632,7 @@ function makeVerdantWorker() {
     if (!makeVerdantWorker.url) {
       const bin = document.getElementById('verdant-wasm-bin');
       const pre = bin ? 'self.VERDANT_WASM_BASE64 = ' + JSON.stringify(bin.textContent.trim()) + ';\n' : '';
-      const ids = ['verdant-core', 'verdant-params', 'verdant-presets', 'verdant-output', 'verdant-wasm', 'params-pack', 'verdant-worker'];
+      const ids = ['verdant-params', 'verdant-presets', 'verdant-output', 'verdant-wasm', 'params-pack', 'verdant-worker'];
       const src = pre + ids.map(id => document.getElementById(id).textContent).join('\n;\n');
       makeVerdantWorker.url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     }
@@ -1671,11 +1689,11 @@ function regenerate() {
 // the page's own build (no worker): packed as the worker packs it, its templates
 // kept here as the client keeps them
 const localTemplates = new Map(), localSent = new Set();
+// parameter structs (a request's) as the core's flat parameters, onto the defaults
+const flatOf = (params) => ({ ...DEFAULTS, ...paramsToFlat(mergeParams(DEFAULT_PARAMS, params)) });
 function localPlant(params) {
-  const { DEFAULTS: D, DEFAULT_PARAMS, paramsToFlat, mergeParams } = VerdantCore;
-  const flat = { ...D, ...paramsToFlat(mergeParams(DEFAULT_PARAMS, params)) };
-  const res = generatePlant(flat);
-  const { plant, templates } = VerdantOutput.packPlant(VerdantCore, res, {}, localSent, flat);
+  if (!pageCore) throw new Error('the core\'s module did not load');
+  const { plant, templates } = pageCore.generate(flatOf(params), localSent);
   for (const t of templates) localTemplates.set(t.id, t);
   return plant;
 }
@@ -1764,7 +1782,7 @@ const PRESET_LIST = [
 ];
 
 // the surface sliders change only how the plant is drawn: no rebuild
-function liveMaterials() { curMaterials = VerdantCore.plantMaterials(state); return false; }
+function liveMaterials() { if (pageCore) curMaterials = pageCore.materials(flatOf(presetParams())); return false; }
 const SECTIONS = [
   {
     title: 'Environment, Aquatic & Ontogeny', gravButtons: true, items: [
@@ -2097,13 +2115,13 @@ const blades = lcIs('simple', 'pinnate', 'palmate');
 // and so rebuild at each age
 function woodAsTubes(s) {
   if (s.nodalRingBulge > 0.01 || s.internodeConstriction > 0.01) return false;
-  for (let k = 0; k <= Math.max(1, Math.round(s.orders)); k++) if (VerdantCore.orderSettings(s, k).crossSectionMode !== 'circular') return false;
+  for (let k = 0; k <= Math.max(1, Math.round(s.orders)); k++) if (orderSettings(s, k).crossSectionMode !== 'circular') return false;
   return true;
 }
 function foliageInstanced(s) {
   const n = Math.max(1, Math.round(s.orders));
   for (let k = 0; k <= n; k++) {
-    const c = VerdantCore.orderSettings(s, k);
+    const c = orderSettings(s, k);
     if (c.bearsLeaves === false || c.leafComplexity === 'needle') continue;
     // (as the core's canInstanceLeaf: simple flat leaves, and compound ones, pinnate or palmate)
     const lc = c.leafComplexity;
@@ -2279,12 +2297,12 @@ function buildDrawer() {
             if (it.k) {
               if (v != null && !Array.isArray(v)) throw new Error('expected an array');
               // order 0's values stay with the controls; these are orders 1, 2, …
-              const po = v == null ? [] : (VerdantCore.paramsToFlat({ orders: [null, ...v] }).perOrder || []);
+              const po = v == null ? [] : (paramsToFlat({ orders: [null, ...v] }).perOrder || []);
               state.perOrder = [(state.perOrder || [])[0] || null, ...po.slice(1)];
               if (!state.perOrder[0] && state.perOrder.length === 1) state.perOrder = [];
             } else {
               if (typeof v !== 'object' || Array.isArray(v) || v == null) throw new Error('expected an object');
-              const flat = VerdantCore.paramsToFlat(v);   // throws on an unknown field or value
+              const flat = paramsToFlat(v);   // throws on an unknown field or value
               const keep = { camDist: state.camDist, camTargetY: state.camTargetY, debugMode: state.debugMode, showCollider: state.showCollider };
               Object.assign(state, DEFAULTS, keep, flat);
               if (flat.camDist != null) cam.dist = flat.camDist;
@@ -2329,7 +2347,7 @@ function presetDiff() {
 }
 // ... as the parameter structs (what the worker is sent; Copy preset JSON)
 function presetParams() {
-  const p = VerdantCore.flatToParams(presetDiff());
+  const p = flatToParams(presetDiff());
   delete p.view;
   return p;
 }
@@ -2460,7 +2478,7 @@ function initApp() {
         if ((idle && ageAcc > 0.045) || !ontogenyPlaying) { ageAcc = 0; (ontogenyPlaying ? syncTimeUI : syncUI)(); regenerateLive(); }   // (stopped: every control once)
       }
 
-      if (tubeGL && woodTubes) bakeTubes(tubeGL, growNow(), curCropLoad ? VerdantCore.cropWeightAt({ cropLoad: curCropLoad }, state.season) : 0);
+      if (tubeGL && woodTubes) bakeTubes(tubeGL, growNow(), curCropLoad ? VerdantOutput.cropWeightAt(curCropLoad, state.season) : 0);
       gl.clearColor(0.055, 0.075, 0.115, 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
@@ -2501,7 +2519,7 @@ function initApp() {
         gl.uniform3fv(gl.getUniformLocation(prog, 'uLightDir'), curLightDir);
         gl.uniform1i(gl.getUniformLocation(prog, 'uDebug'), state.debugMode);
         gl.uniform1f(gl.getUniformLocation(prog, 'uSeason'), state.season);
-        const cropW = curCropLoad ? VerdantCore.cropWeightAt({ cropLoad: curCropLoad }, state.season) : 0;
+        const cropW = curCropLoad ? VerdantOutput.cropWeightAt(curCropLoad, state.season) : 0;
         gl.uniform1f(gl.getUniformLocation(prog, 'uCrop'), cropW);
         gl.uniform4fv(gl.getUniformLocation(prog, 'uSeasonKeys'), curSeasonKeys);
         const uKeysLoc = gl.getUniformLocation(prog, 'uKeys'), uVTimeLoc = gl.getUniformLocation(prog, 'uVTime');
@@ -2675,4 +2693,15 @@ function initApp() {
   }
 }
 
-window.onload = initApp;
+// The core's module on the page's thread too (the worker builds; this one evaluates the
+// recorded organ sets as their time moves, gives the materials as their controls move,
+// and builds when there is no worker): a standalone copy's inlined bytes, else
+// cpp/build/verdant-core.wasm beside the page
+let pageCore = null;
+const pageCoreLoaded = (async () => {
+  try {
+    const bin = document.getElementById('verdant-wasm-bin'), b64 = bin ? bin.textContent.trim() : '';
+    pageCore = await VerdantWasm.load(b64 ? Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) : fetch('cpp/build/verdant-core.wasm'));
+  } catch (err) { console.warn('the core\'s module did not load on the page:', err.message); }
+})();
+window.onload = () => pageCoreLoaded.then(initApp);

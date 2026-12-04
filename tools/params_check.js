@@ -1,28 +1,26 @@
 // node params_check.js: checks the parameters against their types. The structs (what
 // hosts send and the worker describes): DEFAULT_PARAMS complete against
 // api/plant-params.d.ts's VerdantPlantParams, every PRESET_PARAMS entry a VerdantPreset.
-// The generator's flat form: DEFAULTS complete against src/verdant-core-params.d.ts, and
+// The generator's flat form: DEFAULTS complete against src/verdant-flat-params.d.ts, and
 // every preset's flat form. Every key known, every value of its type (enum names,
 // colours, numbers or null where auto is allowed). Writes a throwaway TypeScript file of
 // the values (in the OS temp folder) and runs tsc on it. Run by typecheck.sh.
 const fs = require('fs'), os = require('os'), path = require('path'), { execFileSync } = require('child_process');
 const root = path.join(__dirname, '..');
-for (const f of ['verdant-core.js', 'verdant-params.js', 'verdant-presets.js']) require(path.join(root, 'src', f));
-const { DEFAULTS, PRESETS, DEFAULT_PARAMS, PRESET_PARAMS } = globalThis.VerdantCore;
-// page state, not parameters of the plant
-const VIEW = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
+for (const f of ['verdant-params.js', 'verdant-presets.js']) require(path.join(root, 'src', f));
+const { DEFAULTS, PRESETS, DEFAULT_PARAMS, PRESET_PARAMS, VIEW_ONLY: VIEW } = globalThis.VerdantParams;
 const defaults = { ...DEFAULTS };
 for (const k of VIEW) delete defaults[k];
 // the converter's enum members (src/verdant-params.js) are the d.ts unions
 const dts = fs.readFileSync(path.join(root, 'api/plant-params.d.ts'), 'utf8');
-for (const [name, members] of Object.entries(globalThis.VerdantCore.PARAM_ENUMS)) {
+for (const [name, members] of Object.entries(globalThis.VerdantParams.PARAM_ENUMS)) {
   const m = new RegExp('export type ' + name + ' = ([^;]+);').exec(dts);
   const want = m ? [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]) : [];
   if (want.join() !== members.join()) { console.error('src/verdant-params.js ENUMS.' + name + ' differs from api/plant-params.d.ts: ' + members.join(', ') + ' / ' + want.join(', ')); process.exitCode = 1; }
 }
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'verdant-params-'));
 const api = path.join(root, 'api/plant-params').replace(/\\/g, '/');
-const flat = path.join(root, 'src/verdant-core-params').replace(/\\/g, '/');
+const flat = path.join(root, 'src/verdant-flat-params').replace(/\\/g, '/');
 const J = (v) => JSON.stringify(v, null, 1);
 const src = `import type { VerdantPlantParams, VerdantPreset } from '${api}';
 import type { FlatParams, FlatPreset } from '${flat}';
@@ -37,7 +35,7 @@ try {
   execFileSync(tsc, ['--noEmit', '--strict', '--target', 'es2022', '--module', 'esnext', '--moduleResolution', 'bundler',
     '--types', '', '--lib', 'es2022', path.join(dir, 'values.ts')], { stdio: 'pipe' });
   console.log('parameters OK: the defaults and ' + Object.keys(PRESET_PARAMS).length + ' presets fit api/plant-params.d.ts (and their flat form, '
-    + Object.keys(defaults).length + ' keys, src/verdant-core-params.d.ts)');
+    + Object.keys(defaults).length + ' keys, src/verdant-flat-params.d.ts)');
 } catch (e) {
   // map line numbers back to the key they belong to
   const lines = src.split('\n');

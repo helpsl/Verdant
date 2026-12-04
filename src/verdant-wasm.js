@@ -8,10 +8,8 @@
 // left out, and the build's time (stats.ms).
 //
 //   const gen = await VerdantWasm.load(bytesOrResponse);
-//   const { plant, templates, transfer } = gen.generate(core, flat, sent, { onPass, onClusterPool });
+//   const { plant, templates, transfer } = gen.generate(flat, sent, { onPass, onClusterPool });
 //   gen.adoptPool(key, bytes);   // a pool onClusterPool gave, into this module
-/** @typedef {import('../api/verdant').PlantOutput} PlantOutput */
-/** @typedef {import('../api/verdant').Template} Template */
 'use strict';
 
 ((root) => {
@@ -112,14 +110,13 @@
     /**
      * The plant from the flat parameters, as VerdantOutput.packPlant gives it: the plant,
      * the templates `sent` doesn't hold yet (added to it), the buffers to transfer.
-     * @param {any} core  VerdantCore (plantKey: its VIEW_ONLY, BUILD_VERSION)
      * @param {Record<string, unknown>} flat
      * @param {Set<string>} sent
      * @param {{ onPass?: (pass: string, fraction: number) => void, onClusterPool?: (key: string, pool: ArrayBuffer) => void }} [hooks]
      *   each pass as it starts; each twig-cluster pool baked (adoptPool takes it back)
-     * @returns {{ plant: PlantOutput, templates: Template[], transfer: ArrayBuffer[] }}
+     * @returns {{ plant: import('../api/verdant').PlantOutput, templates: import('../api/verdant').Template[], transfer: ArrayBuffer[] }}
      */
-    function generate(core, flat, sent, hooks) {
+    function generate(flat, sent, hooks) {
       const output = root.VerdantOutput, packParams = root.packParams;
       const t0 = Date.now();
       const packed = packParams(flat);
@@ -133,7 +130,7 @@
       const ms = Date.now() - t0;
       // each template's id (its content's), then the plant's sets by id
       const ids = out.templates.map((/** @type {any} */ t) => output.templateId(t));
-      /** @type {Template[]} */
+      /** @type {import('../api/verdant').Template[]} */
       const templates = [];
       out.templates.forEach((/** @type {any} */ t, /** @type {number} */ k) => {
         const id = ids[k];
@@ -144,8 +141,8 @@
       const plant0 = out.plant;
       for (const s of plant0.instanceSets) s.template = ids[s.template];
       plant0.stats.ms = ms;
-      /** @type {PlantOutput} */
-      const plant = { key: output.plantKey(core, flat), ...plant0 };
+      /** @type {import('../api/verdant').PlantOutput} */
+      const plant = { key: output.plantKey(flat, root.VerdantParams.VIEW_ONLY, W.vd_build_version()), ...plant0 };
       const transfer = new Set();
       buffersOf(plant, transfer);
       buffersOf(templates, transfer);
@@ -163,7 +160,52 @@
       W.vd_free(p);
       return !!ok;
     }
-    return { generate, adoptPool, exports: W };
+    /** bytes into the module's memory: their address (vd_free it) @param {Uint8Array | Float64Array} b */
+    const put = (b) => {
+      const p = W.vd_alloc(b.byteLength);
+      new Uint8Array(W.memory.buffer, p, b.byteLength).set(new Uint8Array(b.buffer, b.byteOffset, b.byteLength));
+      return p;
+    };
+    /**
+     * A RecordedOrganSet's form (its bytes) held by the module, to evaluate at any age
+     * fraction x: its mesh (evalOrganSet) and, for what the page's shaders draw, its leaves
+     * on axes or crown fronds as BladeOrganSets / FrondOrganSets with their rows at x. The
+     * rows a place gives are the module's memory: read them before the next call. Null if
+     * the bytes are another build's.
+     * @param {Uint8Array} bytes
+     */
+    function form(bytes) {
+      const p = put(bytes);
+      const h = W.vd_form_load(p, bytes.byteLength);
+      W.vd_free(p);
+      if (!h) return null;
+      let freed = false;
+      return {
+        /** its mesh at x, as a MeshStream @param {number} x */
+        evaluate: (x) => (W.vd_form_eval(h, x) ? readTape() : null),
+        /** its leaves as one BladeOrganSet, or null when the organ shader can't draw them */
+        axis: () => (W.vd_form_axis(h) ? readTape() : null),
+        /** the rows (44 floats each) of the leaves living at x @param {number} x */
+        axisPlace: (x) => {
+          const p = W.vd_form_axis_place(h, x, scratch), n = u32()[scratch >> 2];
+          return new Float32Array(W.memory.buffer, p, n * 44);
+        },
+        /** its fronds as FrondOrganSets (one per layout), or null when the frond shader can't draw them */
+        crown: () => (W.vd_form_crown(h) ? readTape() : null),
+        /** group g's fronds' rows at x (20 floats each) @param {number} g @param {number} x @param {number} count */
+        crownPlace: (g, x, count) => new Float32Array(W.memory.buffer, W.vd_form_crown_place(h, g, x), count * 20),
+        free: () => { if (!freed) W.vd_form_free(h); freed = true; }
+      };
+    }
+    /** PlantOutput.materials of these flat parameters @param {Record<string, unknown>} flat */
+    function materials(flat) {
+      const packed = root.packParams(flat), p = put(packed);
+      const e = W.vd_materials(p, packed.length);
+      W.vd_free(p);
+      if (e) throw new Error('Verdant wasm: the parameters were not read (' + e + ')');
+      return readTape();
+    }
+    return { generate, adoptPool, form, materials, exports: W };
   }
 
   /** The module from its bytes (or a fetch Response of them).

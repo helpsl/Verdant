@@ -16,7 +16,7 @@ const ctx = vm.createContext({ console, Math, performance: { now: () => 0 }, Web
 for (const f of ['src/verdant-core.js', 'src/verdant-params.js', 'src/verdant-presets.js', 'src/verdant-output.js', 'cpp/js/params-pack.js', 'src/verdant-wasm.js'])
   vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f });
 const J = (e) => vm.runInContext(e, ctx);
-const VC = J('VerdantCore'), VO = J('VerdantOutput');
+const VC = J('VerdantCore'), VO = J('VerdantOutput'), VP = J('VerdantParams');
 const bytes = fs.readFileSync(path.join(here, '..', 'build', 'verdant-core.wasm'));
 const gen = J('VerdantWasm').loadSync(bytes);
 
@@ -50,15 +50,16 @@ function diff(a, b, at, skip) {
   if (ka.join() !== kb.join()) return `${at}: key order js [${ka}] c++ [${kb}]`;
   return null;
 }
-const skip = (at, k) => at === '.plant.stats' && k === 'ms';
+// (a recorded set's form: the JavaScript's object, the module's bytes: test/form-parity.mjs)
+const skip = (at, k) => (at === '.plant.stats' && k === 'ms') || (k === 'form' && at.startsWith('.plant.organSets['));
 
 const args = process.argv.slice(2);
-const names = args.length ? args : Object.keys(VC.PRESET_PARAMS);
+const names = args.length ? args : Object.keys(VP.PRESET_PARAMS);
 let fails = 0;
 for (const name of names) {
   const [base, ...over] = name.split(':');
   const flat = () => {
-    const cfg = { ...VC.DEFAULTS, ...VC.paramsToFlat(VC.mergeParams(VC.DEFAULT_PARAMS, VC.PRESET_PARAMS[base])) };
+    const cfg = { ...VP.DEFAULTS, ...VP.paramsToFlat(VP.mergeParams(VP.DEFAULT_PARAMS, VP.PRESET_PARAMS[base])) };
     for (const kv of over) { const [k, v] = kv.split('='); cfg[k] = v !== '' && !isNaN(+v) ? +v : v; }
     return cfg;
   };
@@ -66,7 +67,7 @@ for (const name of names) {
   const jsPasses = [], wPasses = [], pools = [];
   const want = VO.packPlant(VC, VC.generatePlant(flat(), { onPass: (n, f) => jsPasses.push(n + ' ' + f) }), {}, new Set(), flat());
   const t1 = performance.now();
-  const got = gen.generate(VC, flat(), new Set(), { onPass: (n, f) => wPasses.push(n + ' ' + f), onClusterPool: (k, b) => pools.push([k, b]) });
+  const got = gen.generate(flat(), new Set(), { onPass: (n, f) => wPasses.push(n + ' ' + f), onClusterPool: (k, b) => pools.push([k, b]) });
   const t2 = performance.now();
   const strip = (r) => ({ plant: r.plant, templates: r.templates });
   let d = diff(strip(want), strip(got), '', skip);
@@ -76,7 +77,7 @@ for (const name of names) {
     const fresh = J('VerdantWasm').loadSync(bytes), passes = [];
     if (!fresh.adoptPool(pools[0][0], pools[0][1])) d = ' pool not adopted';
     else {
-      const again = fresh.generate(VC, flat(), new Set(), { onPass: (n) => passes.push(n) });
+      const again = fresh.generate(flat(), new Set(), { onPass: (n) => passes.push(n) });
       d = diff(strip(want), strip(again), '', skip) || (passes.includes('cluster pool') ? ' adopted pool baked again' : null);
       poolNote = `, pool ${(pools[0][1].byteLength / 1048576).toFixed(1)} MB adopted`;
     }

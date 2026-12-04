@@ -174,6 +174,10 @@ too; `bareFrom` and `spurOff` are not.
 
 ## Checks
 
+(The checks named here ran against the JavaScript core, removed at API 17; those tools
+are in the history before it. The C++ core matched it bit for bit, and `cpp/test/golden.mjs`
+now holds every preset to that output.)
+
 `bash tools/typecheck.sh`;
 `tools/tubecheck.js`, `tools/instcheck.js`, `tools/instplay.js`, `tools/pagerun.js
 index.html <preset>`. Mesh hashes against a saved old page (`node tools/build_page.js

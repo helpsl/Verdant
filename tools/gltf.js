@@ -6,7 +6,7 @@
 //   materials   PlantOutput.materials as they are (they are glTF material objects:
 //               pbrMetallicRoughness, doubleSided, KHR_materials_diffuse_transmission)
 //   meshes      the wood (its tubes made a mesh, docs/tubes-to-mesh.js, and any wood
-//               mesh), mesh leaves, the organ sets evaluated at the age, the reproductive
+//               mesh), mesh leaves (the organ sets among them, made at the age), the reproductive
 //               mesh and supports; each template's finest level, placed by its instance
 //               set through EXT_mesh_gpu_instancing (TRANSLATION, ROTATION, SCALE)
 //   attributes  POSITION, NORMAL, TEXCOORD_0, COLOR_0 (linear; keyed colours blended at
@@ -16,23 +16,18 @@
 // Left out: wind weights, timelines and growth playback, the crop's bend, an instance's
 // own tint and AO, flowers' droop. Instances alive at the age only (not gone leaves).
 'use strict';
-const vm = require('vm'), fs = require('fs'), path = require('path');
-const S = path.join(__dirname, '..', 'src') + '/';
-const ctx = { performance: { now: () => 0 }, console, TextEncoder, Float32Array, Uint8Array, Uint16Array, Int16Array, Uint32Array, DataView };
-ctx.globalThis = ctx; ctx.self = ctx; vm.createContext(ctx);
-for (const f of ['verdant-core.js', 'verdant-params.js', 'verdant-presets.js', 'verdant-output.js']) vm.runInContext(fs.readFileSync(S + f, 'utf8'), ctx, { filename: f });
-const C = ctx.VerdantCore, O = ctx.VerdantOutput, PRE = vm.runInContext('PRESETS', ctx);
+const fs = require('fs'), path = require('path');
+const V = require('./verdant-node.js').load(null), O = V.output;
 const { tubesToMesh } = require(path.join(__dirname, '..', 'docs', 'tubes-to-mesh.js'));
 
 const [preset, out, ageS, seasonS] = process.argv.slice(2);
-if (!preset || !out || !PRE[preset]) { console.error('node gltf.js <preset> <out.glb> [age] [season]; presets: ' + Object.keys(PRE).join(' ')); process.exit(1); }
-const flat = { ...C.DEFAULTS, ...PRE[preset] };
+if (!preset || !out || !V.presets.includes(preset)) { console.error('node gltf.js <preset> <out.glb> [age] [season]; presets: ' + V.presets.join(' ')); process.exit(1); }
+// (the organ sets as mesh leaves, at the plant's age: organsAsMesh)
+const flat = V.flat(preset, { organsAsMesh: true });
 if (ageS) flat.ontogenyAge = +ageS;
 if (seasonS) flat.season = +seasonS;
-const res = C.generatePlant(flat);
-// the organ sets at the plant's age (before packing: it lets the core's arrays go)
-const organs = (res.organSets || []).length ? O.stream(C.expandOrgans(res, Infinity)) : null;
-const { plant, templates } = O.packPlant(C, res, {}, new Set(), flat);
+const { plant, templates: tmplById } = V.build(flat);
+const templates = [...tmplById.values()];
 const season = plant.season, sk = plant.seasonKeys;
 const ramp = (a, b, x) => (b > a ? Math.min(1, Math.max(0, (x - a) / (b - a))) : x >= a ? 1 : 0);
 
@@ -98,12 +93,12 @@ function addMesh(name, prims, extra) {
   nodes.push({ name, mesh: meshes.length - 1, ...extra });
 }
 addMesh('wood', [primitive(plant.meshes.wood, 'wood'), plant.tubes ? primitive(tubesToMesh(plant.tubes, { time: plant.tubes.age }), 'wood') : null]);
-addMesh('leaves', [primitive(plant.meshes.leaves, 'leaves'), organs ? primitive(organs, 'leaves') : null]);
+addMesh('leaves', [primitive(plant.meshes.leaves, 'leaves')]);
 addMesh('reproductive', [primitive(plant.meshes.reproductive, 'reproductive')]);
 addMesh('support', [primitive(plant.meshes.support, 'support')]);
 
 // ---- instances: a template's finest level, placed by EXT_mesh_gpu_instancing ----
-const tmpl = new Map(templates.map((t) => [t.id, t]));
+const tmpl = tmplById;
 const age = plant.tubes ? plant.tubes.age : Infinity;
 let instTotal = 0;
 plant.instanceSets.forEach((set, si) => {

@@ -1,7 +1,8 @@
-// The prototype generator's own flat parameters (src/verdant-core.js DEFAULTS), one typed
-// key each: what generatePlant() reads. Internal: hosts use the structs of
-// api/plant-params.d.ts, which src/verdant-params.js maps onto these keys. Edited by hand;
-// tools/params_check.js checks DEFAULTS and the flat presets against it.
+// The core's flat parameters (src/verdant-params.js DEFAULTS), one typed key each: what
+// the core reads (cpp/tools/gen_params.mjs generates its Params struct and the packer
+// from this file). Internal: hosts use the structs of api/plant-params.d.ts, which
+// src/verdant-params.js maps onto these keys. Edited by hand; tools/params_check.js
+// checks DEFAULTS and the flat presets against it.
 
 /** A colour, "#rrggbb" (sRGB). */
 export type HexColor = `#${string}`;

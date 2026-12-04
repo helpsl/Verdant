@@ -16,16 +16,6 @@ namespace {
 
 constexpr int STRIDE = 22;
 
-const char* const BLADE_KEYS[] = {"buoyancy", "midribColor", "midribRadius", "floatingLeafFraction", "laminaCamber", "marginRuffle", "padSinusDeg",
-                                  "petioleRatio", "laminaApexShape", "laminaBaseShape", "laminaBendDeg", "laminaClosure", "laminaHolePosition",
-                                  "laminaHoleSize", "laminaHoles", "laminaTearDepth", "laminaTearDroop", "laminaTearGap", "laminaTears",
-                                  "laminaThickness", "leafComplexity", "marginLobeDepth", "marginLobes", "marginRuffleCycles", "marginSerration",
-                                  "marginTeeth", "normalBias", "petioleInsertion", "petioleThickness", "pitcherHood", "pitcherLip",
-                                  "pitcherMouthSlope", "pitcherWing", "sag", "variegation"};
-const char* const FROND_KEYS[] = {"circinateCoil", "compoundOrder", "laminaAspect", "petioleRatio", "pinnaAngleDeg", "pinnaApexSweepDeg",
-                                  "pinnaDroopDeg", "pinnaLengthFrac", "pinnaTerminal", "pinnaePairs", "rachisRadiusFrac", "stipeColor",
-                                  "subPinnaePairs", "bladeArch"};
-constexpr size_t N_BLADE = sizeof(BLADE_KEYS) / sizeof(BLADE_KEYS[0]), N_FROND = sizeof(FROND_KEYS) / sizeof(FROND_KEYS[0]);
 
 // ---- FNV-1a 64 over bytes (the grouping key of a template's content) ----
 struct Fnv {
@@ -561,284 +551,6 @@ void writeTubes(Tape& T, PackedTubes& R, const TubeSet& ct) {
 }
 
 // ---- organ sets ----
-void writeCol(Tape& T, const Col& c) { T.nums(c.v.begin(), c.v.begin() + c.n); }
-void writeLin(Tape& T, const Lin& l) { T.nums({l[0], l[1]}); }
-void writeScene(Tape& T, const OrganSet& os, bool tendril) {
-  const OrganSet::Scene& sc = os.scene;
-  if (tendril) {
-    T.obj(4);
-    T.key("S");
-    if (!sc.S) T.nul();
-    else {
-      const Support& S = *sc.S;
-      static const char* const MODES[] = {"none", "stake", "trellis", "mesh", "pergola", "pillar", "wall", "pod"};
-      static const char* const KINDS[] = {"post", "wire", "beam"};
-      T.obj(4);
-      T.key("mode"); T.str(MODES[int(S.mode)]);
-      T.key("caps");
-      T.arr(S.caps.size());
-      for (const Support::Cap& c : S.caps) {
-        T.obj(7);
-        T.key("a"); T.vec3(c.a);
-        T.key("b"); T.vec3(c.b);
-        T.key("r"); T.num(c.r);
-        T.key("kind"); T.str(KINDS[int(c.kind)]);
-        T.key("len"); T.num(c.len);
-        T.key("ax"); T.vec3(c.ax);
-        T.key("draw");
-        if (c.hasDraw) { T.arr(2); T.vec3(c.draw0); T.vec3(c.draw1); } else T.nul();
-      }
-      T.key("wall");
-      if (S.wall) { T.obj(3); T.key("x"); T.num(S.wall->x); T.key("h"); T.num(S.wall->h); T.key("w"); T.num(S.wall->w); } else T.nul();
-      T.key("pod");
-      if (S.pod) { T.obj(2); T.key("cy"); T.num(S.pod->cy); T.key("R"); T.num(S.pod->R); } else T.nul();
-    }
-    T.key("s_g"); T.num(sc.s_g);
-    T.key("gravDir"); T.vec3(sc.gravDir);
-    T.key("upAxis"); T.vec3(sc.upAxis);
-    return;
-  }
-  T.obj(5);
-  T.key("s_g"); T.num(sc.s_g);
-  T.key("gravDir"); T.vec3(sc.gravDir);
-  T.key("upAxis"); T.vec3(sc.upAxis);
-  T.key("waterY"); T.num(sc.waterY);
-  T.key("floor"); T.num(sc.floor);
-}
-void writeLight(Tape& T, const LightKeys* K) {
-  if (!K) { T.nul(); return; }
-  T.obj(9);
-  T.key("ext"); T.num(K->ext);
-  T.key("res"); T.num(K->res);
-  T.key("k"); T.num(K->k);
-  T.key("dir"); T.vec3(K->dir);
-  T.key("sky");
-  T.arr(K->sky.size());
-  for (const Vec3& s : K->sky) T.vec3(s);
-  T.key("skyF"); T.num(K->skyF);
-  T.key("end"); T.num(K->end);
-  T.key("last"); T.f32(K->snaps[size_t(K->last)]);
-  T.key("iv");
-  T.arr(K->iv.size());
-  for (const auto& q : K->iv) {
-    T.obj(4);
-    T.key("t0"); T.num(q.t0);
-    T.key("t1"); T.num(q.t1);
-    T.key("a"); T.f32(K->snaps[size_t(q.a)]);
-    T.key("b"); T.f32(K->snaps[size_t(q.b)]);
-  }
-}
-void writeAnchor(Tape& T, const CrownAnchor& a) {
-  T.obj(9);
-  T.key("t"); T.nums(a.t.begin(), a.t.end());
-  auto vs = [&](const char* k, const std::vector<Vec3>& v) {
-    T.key(k);
-    T.arr(v.size());
-    for (const Vec3& x : v) T.vec3(x);
-  };
-  vs("pos", a.pos);
-  vs("dir", a.dir);
-  vs("normal", a.normal);
-  vs("wind", a.wind);
-  T.key("radius"); T.nums(a.radius.begin(), a.radius.end());
-  T.key("ao"); T.nums(a.ao.begin(), a.ao.end());
-  T.key("r"); T.num(a.r);
-  T.key("upTo"); T.num(a.upTo);
-}
-void writeLayout(Tape& T, const std::vector<std::array<int, 6>>& L) {
-  T.arr(L.size());
-  for (const auto& r : L) T.nums(r.begin(), r.end());
-}
-void writeTl(Tape& T, const std::optional<Timeline>& tl) {
-  if (tl) T.nums(tl->begin(), tl->end());
-  else T.nul();
-}
-enum class SetSite { rosetteBlade, rosetteFrond, crown, axis, tendril, linear };
-SetSite siteOf(const OrganSet& os) {
-  if (os.kind == OrganKind::linear) return SetSite::linear;
-  if (os.kind == OrganKind::tendril) return SetSite::tendril;
-  if (os.anchor) return SetSite::crown;
-  if (os.axis) return SetSite::axis;
-  return os.kind == OrganKind::frond ? SetSite::rosetteFrond : SetSite::rosetteBlade;
-}
-// one organ as the JavaScript core keeps it (its fields by where it was made)
-void writeOrgan(Tape& T, const OrganSet& os, SetSite site, const Organ& o) {
-  // (the fields, counted first)
-  struct F { const char* k; int what; };
-  std::vector<F> f;
-  enum { KEY, BASE, LEN, DIR, SIDE, ASPECT, ARCH, CAMBER, RUFFLE, PET, WIND, ORD, TINT, COL, LIGHT, PHASE, TL, DRAWS, LK, AGEF, CROWN, FURL, WILT,
-         SHEATH, LIFE, LAYOUT, RV, RK, BEND, POS, RAD, COILS, R, AO };
-  auto add = [&](const char* k, int w) { f.push_back({k, w}); };
-  const bool frond = os.kind == OrganKind::frond;
-  switch (site) {
-    case SetSite::rosetteBlade:
-      add("base", BASE); add("len", LEN); add("dir", DIR); add("side", SIDE); add("aspect", ASPECT); add("arch", ARCH); add("camber", CAMBER);
-      add("ruffle", RUFFLE); add("pet", PET); add("wind", WIND); add("ord", ORD); add("tint", TINT); add("col", COL); add("light", LIGHT);
-      add("phase", PHASE); add("tl", TL);
-      if (o.hasDraws) add("draws", DRAWS);
-      break;
-    case SetSite::rosetteFrond:
-      add("base", BASE); add("len", LEN); add("dir", DIR); add("side", SIDE); add("arch", ARCH); add("tint", TINT); add("wind", WIND);
-      add("ageF", AGEF); add("col", COL); add("light", LIGHT); add("draws", DRAWS); add("tl", TL);
-      break;
-    case SetSite::crown:
-      add("crown", CROWN); add("len", LEN); add("arch", ARCH); add("tint", TINT); add("ord", ORD); add("ageF", AGEF); add("col", COL);
-      add("light", LIGHT); add("draws", DRAWS); add("tl", TL);
-      if (o.furl) add("furl", FURL);
-      if (o.wilt) add("wilt", WILT);
-      if (o.sheath) add("sheath", SHEATH);
-      if (o.life) add("life", LIFE);
-      if (frond) add("layout", LAYOUT);
-      else { add("aspect", ASPECT); add("camber", CAMBER); add("ruffle", RUFFLE); add("pet", PET); add("phase", PHASE); }
-      break;
-    case SetSite::axis:
-      if (o.key) add("key", KEY);
-      add("base", BASE); add("len", LEN); add("dir", DIR); add("side", SIDE); add("aspect", ASPECT); add("arch", ARCH); add("camber", CAMBER);
-      add("ruffle", RUFFLE); add("pet", PET); add("wind", WIND); add("ord", ORD); add("tint", TINT); add("col", COL); add("light", LIGHT);
-      add("phase", PHASE); add("tl", TL); add("life", LIFE);
-      if (o.hasRk) { add("rv", RV); add("rk", RK); }
-      if (o.hasDraws) add("draws", DRAWS);
-      if (o.hasLk) add("lk", LK);
-      if (o.hasBend) add("bend", BEND);
-      break;
-    case SetSite::tendril:
-      if (o.key) add("key", KEY);
-      add("pos", POS); add("rad", RAD); add("dir", DIR); add("len", LEN); add("coils", COILS); add("r", R); add("col", COL); add("wind", WIND);
-      add("ord", ORD); add("ao", AO); add("life", LIFE);
-      if (o.hasRk) add("rk", RK);
-      if (o.hasLk) add("lk", LK);
-      if (o.hasBend) add("bend", BEND);
-      break;
-    case SetSite::linear: break;
-  }
-  if (o.hasLk && site != SetSite::axis && site != SetSite::tendril) add("lk", LK);
-  T.obj(f.size());
-  for (const F& x : f) {
-    T.key(x.k);
-    switch (x.what) {
-      case KEY: {
-        // (kind, the numbers ':' between, 's' for a spur's, '@', the placement)
-        const InstTag& tg = o.key->tag;
-        const char kind[2] = {tg.kind, 0};
-        const bool at = o.key->seq >= 0;
-        T.cat(size_t(2 * tg.n + tg.spur + (at ? 2 : 0)));
-        T.str(kind, 1);
-        for (int q = 0; q < tg.n; q++) {
-          if (q) T.str(":");
-          T.num(tg.v[size_t(q)]);
-        }
-        if (tg.spur) T.str("s");
-        if (at) {
-          T.str("@");
-          T.num(o.key->seq);
-        }
-        break;
-      }
-      case BASE: T.arr(2); T.vec3(o.base[0]); T.vec3(o.base[1]); break;
-      case LEN: writeLin(T, o.len); break;
-      case DIR: T.vec3(o.dir); break;
-      case SIDE: T.vec3(o.side); break;
-      case ASPECT: T.num(o.aspect); break;
-      case ARCH: T.num(o.arch); break;
-      case CAMBER: T.num(o.camber); break;
-      case RUFFLE: T.num(o.ruffle); break;
-      case PET: T.num(o.pet); break;
-      case WIND: T.vec3(o.wind); break;
-      case ORD: T.num(o.ord); break;
-      case TINT: T.num(o.tint); break;
-      case COL: writeCol(T, o.col); break;
-      case LIGHT: T.num(o.light); break;
-      case PHASE: T.num(o.phase); break;
-      case TL: writeTl(T, o.tl); break;
-      case DRAWS: T.nums(o.draws.begin(), o.draws.end()); break;
-      case LK: T.nums(o.lk.begin(), o.lk.end()); break;
-      case AGEF: T.num(o.ageF); break;
-      case CROWN: T.obj(2); T.key("az"); T.num(o.crown->az); T.key("pitch"); T.num(o.crown->pitch); break;
-      case FURL: T.num(o.furl); break;
-      case WILT: T.num(o.wilt); break;
-      case SHEATH:
-        T.obj(3); T.key("sl"); writeLin(T, o.sheath->sl); T.key("f"); T.num(o.sheath->f); T.key("col"); writeCol(T, o.sheath->col);
-        break;
-      case LIFE: if (o.life) writeLin(T, *o.life); else T.nums({0, js::Infinity}); break;
-      case LAYOUT: writeLayout(T, o.layout); break;
-      case RV: T.vec3(o.rv); break;
-      case RK: T.nums(o.rk.begin(), o.rk.end()); break;
-      case BEND: T.nums(o.bend.begin(), o.bend.end()); break;
-      case POS: T.vec3(o.pos); break;
-      case RAD: T.vec3(o.rad); break;
-      case COILS: T.num(o.coils); break;
-      case R: T.num(o.r); break;
-      case AO: T.num(o.ao); break;
-    }
-  }
-}
-void writeBlade(Tape& T, const OrganSet& os, bool frond) {
-  if (!frond) { T.params(os.blade, BLADE_KEYS, N_BLADE); return; }
-  T.obj(N_BLADE + N_FROND - 1);  // (petioleRatio in both: once)
-  for (size_t k = 0; k < N_BLADE; k++) { T.key(BLADE_KEYS[k]); T.param(os.blade, paramIndex(BLADE_KEYS[k])); }
-  for (size_t k = 0; k < N_FROND; k++) {
-    if (!std::strcmp(FROND_KEYS[k], "petioleRatio")) continue;
-    T.key(FROND_KEYS[k]);
-    T.param(os.blade, paramIndex(FROND_KEYS[k]));
-  }
-}
-void writeDerived(Tape& T, const OrganSet& os, bool stipe) {
-  T.obj(4 + stipe);
-  T.key("peakPow"); T.num(os.derived.peakPow);
-  T.key("vFoldRad"); T.num(os.derived.vFoldRad);
-  T.key("varCol"); writeCol(T, os.derived.varCol);
-  T.key("abaxCol"); writeCol(T, os.derived.abaxCol);
-  if (stipe) { T.key("stipeCol"); writeCol(T, os.derived.stipeCol); }
-}
-// the core's organ set as the JavaScript core keeps it (RecordedOrganSet.form)
-void writeForm(Tape& T, const OrganSet& os) {
-  const SetSite site = siteOf(os);
-  const bool frond = os.kind == OrganKind::frond;
-  static const char* const KIND[] = {"blade", "frond", "linear", "tendril"};
-  size_t n = 0;
-  switch (site) {
-    case SetSite::rosetteBlade: n = 12; break;  // kind gpu rows cols years x blade derived coilK coilRows scene organs
-    case SetSite::rosetteFrond: n = 11; break;  // kind years x blade derived coilK coilRows scene organs layout
-    case SetSite::crown: n = 14; break;         // + anchor light
-    case SetSite::axis: n = 14; break;          // + axis light
-    case SetSite::tendril: n = 8; break;        // kind axis gpu years x light scene organs
-    case SetSite::linear: n = 5; break;
-  }
-  n += os.hasLightK;
-  T.obj(n);
-  T.key("kind"); T.str(KIND[int(os.kind)]);
-  if (site == SetSite::linear) {
-    T.key("years"); T.num(os.years);
-    T.key("x"); T.num(os.x);
-    T.key("mesh"); writeStream(T, stream(os.mesh));
-    T.key("rate"); T.nums(os.rate.begin(), os.rate.end());
-    return;
-  }
-  if (site == SetSite::tendril) { T.key("axis"); T.boolean(true); }
-  if (site != SetSite::rosetteFrond) { T.key("gpu"); T.boolean(os.gpu); }
-  if (site == SetSite::axis) { T.key("axis"); T.boolean(true); }
-  if (site != SetSite::rosetteFrond && site != SetSite::tendril) {
-    T.key("rows"); T.num(os.rows);
-    T.key("cols"); T.num(os.cols);
-  }
-  T.key("years"); T.num(os.years);
-  T.key("x"); T.num(os.x);
-  if (site == SetSite::crown) { T.key("anchor"); writeAnchor(T, *os.anchor); }
-  if (site == SetSite::crown || site == SetSite::axis || site == SetSite::tendril) { T.key("light"); writeLight(T, os.light); }
-  if (site != SetSite::tendril) {
-    T.key("blade"); writeBlade(T, os, frond);
-    T.key("derived"); writeDerived(T, os, frond || site == SetSite::crown);
-    T.key("coilK"); T.num(os.coilK);
-    T.key("coilRows"); T.num(os.coilRows);
-  }
-  T.key("scene"); writeScene(T, os, site == SetSite::tendril);
-  T.key("organs");
-  T.arr(os.organs.size());
-  for (const Organ& o : os.organs) writeOrgan(T, os, site, o);
-  if (site == SetSite::rosetteFrond) { T.key("layout"); writeLayout(T, os.layout); }
-  if (os.hasLightK) { T.key("lightK"); T.nums(os.lightK.begin(), os.lightK.end()); }
-}
-
 void writeBladeShape(Tape& T, const OrganSet& os) {
   const Params& L = os.blade;
   T.obj(20);
@@ -863,25 +575,38 @@ void writeBladeShape(Tape& T, const OrganSet& os) {
   T.key("thickness"); T.num(js::max(0, js::orElse(L.laminaThickness, 0)) > 0.002 ? js::max(0, L.laminaThickness) : 0);
   T.key("abaxialColor"); T.nums({os.derived.abaxCol[0], os.derived.abaxCol[1], os.derived.abaxCol[2]});
 }
-constexpr int ORGAN_STRIDE = 44, FROND_STRIDE = 40;
-void packBlade(Tape& T, const OrganSet& os) {
-  const size_t n = os.organs.size();
-  std::vector<float> a(n * ORGAN_STRIDE, 0.0f);
-  for (size_t i = 0; i < n; i++) {
-    const Organ& o = os.organs[i];
-    const size_t b = i * ORGAN_STRIDE;
-    for (size_t k = 0; k < 3; k++) {
-      a[b + k] = float(o.base[0][k]); a[b + 3 + k] = float(o.base[1][k]); a[b + 6 + k] = float(o.dir[k]); a[b + 9 + k] = float(o.side[k]);
-      a[b + 20 + k] = float(o.wind[k]);
-    }
-    a[b + 12] = float(o.len[0]); a[b + 13] = float(o.len[1]); a[b + 14] = float(o.aspect); a[b + 15] = float(o.arch);
-    a[b + 16] = float(o.camber); a[b + 17] = float(o.ruffle); a[b + 18] = float(o.pet); a[b + 19] = float(o.tint);
-    a[b + 23] = float(o.light); a[b + 24] = float(o.phase); a[b + 25] = float(o.ord);
-    a[b + 26] = o.tl ? 1.0f : 0.0f;
-    if (o.tl)
-      for (size_t k = 0; k < 4; k++) a[b + 28 + k] = float((*o.tl)[k]);
-    for (size_t k = 0; k < 9; k++) a[b + 32 + k] = float(o.col[int(o.col.n >= 9 ? k : k % 3)]);
+}  // namespace
+
+void bladeRow(const Organ& o, float* a) {
+  std::fill(a, a + ORGAN_STRIDE, 0.0f);
+  for (size_t k = 0; k < 3; k++) {
+    a[k] = float(o.base[0][k]); a[3 + k] = float(o.base[1][k]); a[6 + k] = float(o.dir[k]); a[9 + k] = float(o.side[k]);
+    a[20 + k] = float(o.wind[k]);
   }
+  a[12] = float(o.len[0]); a[13] = float(o.len[1]); a[14] = float(o.aspect); a[15] = float(o.arch);
+  a[16] = float(o.camber); a[17] = float(o.ruffle); a[18] = float(o.pet); a[19] = float(o.tint);
+  a[23] = float(o.light); a[24] = float(o.phase); a[25] = float(o.ord);
+  a[26] = o.tl ? 1.0f : 0.0f;
+  if (o.tl)
+    for (size_t k = 0; k < 4; k++) a[28 + k] = float((*o.tl)[k]);
+  for (size_t k = 0; k < 9; k++) a[32 + k] = float(o.col[int(o.col.n >= 9 ? k : k % 3)]);
+}
+void frondRow(const Organ& o, float* a) {
+  std::fill(a, a + FROND_STRIDE, 0.0f);
+  for (size_t k = 0; k < 3; k++) {
+    a[k] = float(o.base[0][k]); a[3 + k] = float(o.base[1][k]); a[6 + k] = float(o.dir[k]); a[9 + k] = float(o.side[k]);
+    a[16 + k] = float(o.wind[k]);
+  }
+  a[12] = float(o.len[0]); a[13] = float(o.len[1]); a[14] = float(o.arch); a[15] = float(o.tint);
+  a[19] = float(o.light); a[20] = float(o.ageF); a[21] = o.tl ? 1.0f : 0.0f;
+  if (o.tl)
+    for (size_t k = 0; k < 4; k++) a[24 + k] = float((*o.tl)[k]);
+  for (size_t k = 0; k < 9; k++) a[28 + k] = float(o.col[int(o.col.n >= 9 ? k : k % 3)]);
+}
+void packBlade(Tape& T, const OrganSet& os, const std::vector<const Organ*>& organs) {
+  const size_t n = organs.size();
+  std::vector<float> a(n * ORGAN_STRIDE, 0.0f);
+  for (size_t i = 0; i < n; i++) bladeRow(*organs[i], a.data() + i * ORGAN_STRIDE);
   T.obj(8);
   T.key("kind"); T.str("blade");
   T.key("material"); T.str("leaves");
@@ -892,24 +617,15 @@ void packBlade(Tape& T, const OrganSet& os) {
   T.key("organs"); T.f32(a);
   T.key("blade"); writeBladeShape(T, os);
 }
-void packFrond(Tape& T, const OrganSet& os) {
-  const size_t n = os.organs.size();
+void packFrond(Tape& T, const OrganSet& os, const std::vector<const Organ*>& organs, const std::vector<std::array<int, 6>>& layout) {
+  const size_t n = organs.size();
   const Params& L = os.blade;
   std::vector<float> a(n * FROND_STRIDE, 0.0f);
-  const size_t D = n ? os.organs[0].draws.size() : 0;
+  const size_t D = n ? organs[0]->draws.size() : 0;
   std::vector<float> draws(n * D, 0.0f);
   for (size_t i = 0; i < n; i++) {
-    const Organ& o = os.organs[i];
-    const size_t b = i * FROND_STRIDE;
-    for (size_t k = 0; k < 3; k++) {
-      a[b + k] = float(o.base[0][k]); a[b + 3 + k] = float(o.base[1][k]); a[b + 6 + k] = float(o.dir[k]); a[b + 9 + k] = float(o.side[k]);
-      a[b + 16 + k] = float(o.wind[k]);
-    }
-    a[b + 12] = float(o.len[0]); a[b + 13] = float(o.len[1]); a[b + 14] = float(o.arch); a[b + 15] = float(o.tint);
-    a[b + 19] = float(o.light); a[b + 20] = float(o.ageF); a[b + 21] = o.tl ? 1.0f : 0.0f;
-    if (o.tl)
-      for (size_t k = 0; k < 4; k++) a[b + 24 + k] = float((*o.tl)[k]);
-    for (size_t k = 0; k < 9; k++) a[b + 28 + k] = float(o.col[int(o.col.n >= 9 ? k : k % 3)]);
+    const Organ& o = *organs[i];
+    frondRow(o, a.data() + i * FROND_STRIDE);
     for (size_t k = 0; k < D && k < o.draws.size(); k++) draws[i * D + k] = float(o.draws[k]);
   }
   const double pairs = js::min(60, js::max(1, js::round(L.pinnaePairs))), stipe = js::min(0.8, js::max(0, L.petioleRatio));
@@ -945,8 +661,8 @@ void packFrond(Tape& T, const OrganSet& os) {
   T.key("stipeEnd"); T.num(stipeEnd);
   T.key("stipeColor"); T.nums({os.derived.stipeCol[0], os.derived.stipeCol[1], os.derived.stipeCol[2]});
   T.key("blades");
-  T.arr(os.layout.size());
-  for (const auto& e : os.layout) {
+  T.arr(layout.size());
+  for (const auto& e : layout) {
     T.obj(6);
     T.key("pinna"); T.num(e[0]);
     T.key("side"); T.num(e[1]);
@@ -955,6 +671,15 @@ void packFrond(Tape& T, const OrganSet& os) {
     T.key("rows"); T.num(e[4]);
     T.key("cols"); T.num(e[5]);
   }
+}
+void writeMesh(Tape& T, const MeshBuf& m) { writeStream(T, stream(m)); }
+
+namespace {
+
+std::vector<const Organ*> all(const OrganSet& os) {
+  std::vector<const Organ*> v;
+  for (const Organ& o : os.organs) v.push_back(&o);
+  return v;
 }
 void packOrgans(Tape& T, const Grower& g) {
   T.arr(g.bladeOrgans.size());
@@ -965,8 +690,12 @@ void packOrgans(Tape& T, const Grower& g) {
       T.key("kind"); T.str("recorded");
       T.key("material"); T.str("leaves");
       T.key("years"); T.num(os.years);
-      T.key("form"); writeForm(T, os);
-    } else if (os.kind == OrganKind::frond) packFrond(T, os);
+      T.key("form");
+      std::vector<uint8_t> bytes;
+      writeOrganSet(os, bytes);
+      T.bufBytes(Tape::U8, std::move(bytes), 0);
+      T.bufs.back().count = static_cast<uint32_t>(T.bufs.back().bytes.size());
+    } else if (os.kind == OrganKind::frond) packFrond(T, os, all(os), os.layout);
     else if (os.kind == OrganKind::linear) {
       T.obj(5);
       T.key("kind"); T.str("linear");
@@ -974,7 +703,7 @@ void packOrgans(Tape& T, const Grower& g) {
       T.key("years"); T.num(os.years);
       T.key("mesh"); writeStream(T, stream(os.mesh));
       T.key("rate"); T.f32(os.rate);
-    } else packBlade(T, os);
+    } else packBlade(T, os, all(os));
   }
 }
 
@@ -1031,6 +760,8 @@ void materials(Tape& T, const Params& cfg) {
 }
 
 }  // namespace
+
+void writeMaterials(Tape& T, const Params& cfg) { materials(T, cfg); }
 
 void packPlant(Tape& T, Grower& g) {
   const Params& cfg = g.cfg;

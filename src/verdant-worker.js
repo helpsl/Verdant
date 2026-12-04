@@ -10,18 +10,18 @@
 // One build at a time; only the newest waiting request is kept.
 /** @typedef {import('../api/verdant').ToWorker} ToWorker */
 /** @typedef {import('../api/verdant').FromWorker} FromWorker */
-// (Core, TemplateId: the typedefs of verdant-output.js, a script loaded beside this one)
+// (TemplateId: a typedef of verdant-output.js, a script loaded beside this one)
 'use strict';
 
 (() => {
-  const scope = /** @type {DedicatedWorkerGlobalScope & { VerdantCore?: Core }} */ (/** @type {unknown} */ (self));
+  const scope = /** @type {DedicatedWorkerGlobalScope} */ (/** @type {unknown} */ (self));
   const g = /** @type {any} */ (scope);
-  // (verdant-core.js for now only for the parameters' defaults and the build version;
-  // verdant-output.js for the template ids and the plant key)
-  if (!scope.VerdantCore) scope.importScripts('verdant-core.js', 'verdant-params.js', 'verdant-presets.js', 'verdant-output.js');
+  // (verdant-output.js for the template ids and the plant key)
+  if (!g.VerdantParams) scope.importScripts('verdant-params.js', 'verdant-presets.js');
+  if (!g.VerdantOutput) scope.importScripts('verdant-output.js');
   if (!g.VerdantWasm) scope.importScripts('verdant-wasm.js');
   if (!g.packParams) scope.importScripts('../cpp/js/params-pack.js');
-  const core = /** @type {Core} */ (scope.VerdantCore);
+  const P = g.VerdantParams;
   const ENGINE = 'verdant-wasm';
   /** the module, once loaded @type {any} */
   let wasm = null;
@@ -56,7 +56,7 @@
     try {
       // the request onto the defaults (field by field), then the generator's flat form;
       // an unknown field or a value of the wrong kind is answered `error`
-      const params = { ...core.DEFAULTS, ...core.paramsToFlat(core.mergeParams(core.DEFAULT_PARAMS, req.params)) };
+      const params = { ...P.DEFAULTS, ...P.paramsToFlat(P.mergeParams(P.DEFAULT_PARAMS, req.params)) };
       if (!wasm) throw new Error('the generator module did not load: ' + failed);
       const hooks = {
         // (sent as it happens: the build runs on, the page hears each pass)
@@ -64,7 +64,7 @@
         // a new cluster pool (its bytes), kept by the client for a worker that replaces this one
         onClusterPool: (/** @type {string} */ key, /** @type {ArrayBuffer} */ pool) => send({ type: 'clusterPool', key, pool }, [pool])
       };
-      const { plant, templates, transfer } = wasm.generate(core, params, sent, hooks);
+      const { plant, templates, transfer } = wasm.generate(params, sent, hooks);
       send({ type: 'result', id, plant, templates }, transfer);
     } catch (err) {
       send({ type: 'error', id, message: err instanceof Error ? err.message : String(err) });
@@ -86,8 +86,8 @@
   /** @param {ToWorker} m */
   const receive = (m) => {
     if (m.type === 'describe') {
-      send({ type: 'described', id: m.id, apiVersion: 16, engine: ENGINE,
-        defaults: JSON.parse(JSON.stringify(core.DEFAULT_PARAMS)), presets: JSON.parse(JSON.stringify(core.PRESET_PARAMS)) });
+      send({ type: 'described', id: m.id, apiVersion: 17, engine: ENGINE,
+        defaults: JSON.parse(JSON.stringify(P.DEFAULT_PARAMS)), presets: JSON.parse(JSON.stringify(P.PRESET_PARAMS)) });
     } else if (m.type === 'generate') {
       if (waiting) send({ type: 'cancelled', id: waiting.id });
       waiting = m;
@@ -100,5 +100,5 @@
       if (wasm) for (const p of m.pools) wasm.adoptPool(p.key, p.pool);
     }
   };
-  send({ type: 'ready', apiVersion: 16, engine: ENGINE });
+  send({ type: 'ready', apiVersion: 17, engine: ENGINE });
 })();

@@ -1,6 +1,6 @@
 // The prototype generator's own output (src/verdant-core.js), as the worker reads it
 // before turning it into api/verdant.d.ts's PlantOutput. Internal: hosts use the API.
-import type { FlatParams, FlatPreset } from './verdant-core-params';
+import type { FlatParams, FlatPreset } from './verdant-flat-params';
 import type { PlantParams, ParamsPatch, Preset, PlantOutput } from '../api/verdant';
 
 /** MeshBuf: plain arrays, aligned per vertex. */

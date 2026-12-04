@@ -1,5 +1,5 @@
 // A native build of the core: checks it compiles and runs off wasm (any platform's
-// compiler) and prints values the wasm build must equal (test/parity.mjs compares).
+// compiler) and prints a few values.
 #include <cstdio>
 
 #include "../src/base.hpp"

@@ -24,12 +24,16 @@ The generator runs in a Web Worker behind a small message API:
   defaults and presets in step with it.
 - `api/verdant.d.ts`: the messages and the plant they carry (meshes as typed arrays, instanced
   leaves, a collider), for TypeScript users and as the contract for every engine behind the
-  worker (this JavaScript one now, the C++ library built to WebAssembly later).
-- `src/verdant-core.js`: the generator (no DOM, no dependencies); `src/verdant-params.js`
-  maps the structs onto its own flat keys, and `src/verdant-presets.js` holds the example
-  presets.
-- `src/verdant-output.js`: packs a plant as the API's output (templates by content id).
-- `src/verdant-worker.js`: the worker; put it next to those four and
+  worker (the C++ core built to WebAssembly, `cpp/`).
+- `cpp/build/verdant-core.wasm` (`cpp/build.sh`): the generator, the C++ core as
+  WebAssembly (docs/cpp-port.md); `src/verdant-wasm.js` loads it and reads its output,
+  and `cpp/js/params-pack.js` packs the flat parameters for it.
+- `src/verdant-params.js` maps the structs onto the core's flat keys (and holds their
+  defaults), and `src/verdant-presets.js` holds the example presets.
+- `src/verdant-output.js`: readers of the output (template ids, the plant key, the
+  reference decoders of instances and tubes).
+- `src/verdant-worker.js`: the worker; put it next to those, with `params-pack.js` in
+  `../cpp/js/` and the module in `../cpp/build/` (or set `self.VERDANT_WASM_URL`), and
   `new Worker('verdant-worker.js')`.
 - `src/verdant-client.js`: `VerdantClient`, promises per request; keeps only the newest
   request and abandons a replaced build after 300 ms (so dragging a control stays responsive).

@@ -459,16 +459,27 @@
    * flat parameters it reads, the options that change the output, the build version),
    * so the same key is the same plant: a variant cache's or an impostor bake's key.
    * The season is left out: it is only what's drawn (every timeline is in the output).
-   * @param {Core} core @param {Record<string, unknown>} flat
+   * @param {Record<string, unknown>} flat
+   * @param {string[]} viewOnly  the page's keys (VerdantParams.VIEW_ONLY): not the plant's
+   * @param {number} build  the module's build version (vd_build_version)
    * @returns {string} */
-  function plantKey(core, flat) {
+  function plantKey(flat, viewOnly, build) {
     /** @type {Record<string, unknown>} */
     const p = { ...flat };
-    for (const k of core.VIEW_ONLY) delete p[k];
+    for (const k of viewOnly) delete p[k];
     p.season = 0;
     const h = fnvStart();
-    fnvString(h, canonical({ build: core.BUILD_VERSION, params: p }));
+    fnvString(h, canonical({ build, params: p }));
     return fnvHex(h);
+  }
+
+  /** The crop's weight at season s: PlantOutput.cropLoad (its steps over the year,
+   * wrapping) read between steps. 0 without one. @param {Float32Array | number[] | null | undefined} cropLoad @param {number} s */
+  function cropWeightAt(cropLoad, s) {
+    const W = cropLoad;
+    if (!W || !W.length) return 0;
+    const x = (((s % 1) + 1) % 1) * W.length, i = Math.floor(x) % W.length, f = x - Math.floor(x);
+    return W[i] + (W[(i + 1) % W.length] - W[i]) * f;
   }
 
   /** A box ({ min, max }) round a stream's vertices, and where the full crop moves them;
@@ -662,7 +673,7 @@
     const mesh = (m) => { const s = stream(m); addBuffers(s, transfer); return s; };
     /** @type {Omit<PlantOutput, 'bounds'>} */
     const plant0 = {
-      key: plantKey(core, flat),
+      key: plantKey(flat, core.VIEW_ONLY, core.BUILD_VERSION),
       meshes: { wood: mesh(woodMesh), leaves: mesh(leavesMesh), reproductive: mesh(reproMesh), support: mesh(res.support) },
       tubes: packTubes(res.tubes, transfer),
       instanceSets,
@@ -781,5 +792,5 @@
     });
   }
 
-  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, packPlant, packFrond, packBlade, stream, templateId, plantKey, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
+  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, packPlant, packFrond, packBlade, stream, templateId, plantKey, cropWeightAt, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
 })();
