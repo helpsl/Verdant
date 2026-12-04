@@ -438,3 +438,48 @@ TEST_EXPORT(t_set_eval) void t_set_eval(int mode, double x) {
     }
   }
 }
+
+// ---- growPlant, pass by pass: t_grow(stage) grows the decoded parameters' plant to the
+// end of a stage (1: skeleton) and dumps its state to gOut (test/grow-parity.mjs, dump()).
+#include "../src/grow.hpp"
+
+static std::unique_ptr<Grower> gGrow;
+
+static void dumpBranches(const Grower& g) {
+  std::map<const Branch*, double> idx;
+  for (size_t i = 0; i < g.branches.size(); i++) idx[g.branches[i]] = static_cast<double>(i);
+  auto ix = [&](const Branch* b) { return b ? (idx.count(b) ? idx[b] : -2.0) : -1.0; };
+  auto put = [](std::initializer_list<double> v) { gOut.insert(gOut.end(), v); };
+  auto v3 = [&](const Vec3& v) { put({v[0], v[1], v[2]}); };
+  put({static_cast<double>(g.branches.size())});
+  for (const Branch* br : g.branches) {
+    put({double(br->order), double(br->cfgOrder), ix(br->parentBr), double(br->parentIdx), br->baseR, br->seed, br->L, br->ds,
+         double(br->nMature), br->internode, br->early ? 1.0 : 0.0, br->birth, br->bareFrom, br->death});
+    if (br->sucker) put({1, br->sucker->e, br->sucker->f}); else put({0});
+    if (br->hasLA) { put({double(br->LA.size())}); gOut.insert(gOut.end(), br->LA.begin(), br->LA.end()); } else put({-1});
+    put({double(br->nodes.size())});
+    for (const Node* nd : br->nodes) {
+      v3(nd->pos); v3(nd->dir); v3(nd->normal); put({nd->radius, nd->u}); v3(nd->wind);
+      put({nd->ao, nd->stemA, nd->isNode ? 1.0 : 0.0, nd->supported ? 1.0 : 0.0});
+      if (nd->supN) v3(*nd->supN); else put({js::NaN, js::NaN, js::NaN});
+      put({nd->supR, nd->t});
+      if (nd->hasBuds) { put({double(nd->buds.size())}); gOut.insert(gOut.end(), nd->buds.begin(), nd->buds.end()); } else put({-1});
+    }
+    put({double(br->children.size())});
+    for (const Child& ch : br->children) put({ix(ch.branch), double(ch.nodeIdx)});
+  }
+}
+
+TEST_EXPORT(t_grow) void t_grow(int stage) {
+  gOut.clear();
+  gGrow = std::make_unique<Grower>(gPP, nullptr);
+  Grower& g = *gGrow;
+  g.skeleton();
+  if (stage == 1) {
+    dumpBranches(g);
+    gOut.insert(gOut.end(), {g.twigSp, double(g.earlyCount)});
+    for (const float f : g.foliage.lad) gOut.push_back(f);
+    for (const float f : g.lightField.grid) gOut.push_back(f);
+    return;
+  }
+}

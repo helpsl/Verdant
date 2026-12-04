@@ -1,0 +1,110 @@
+// growPlant's C++ port against the JavaScript, pass by pass: a copy of the core with
+// probes at the pass boundaries hands each pass's state out, and the module's t_grow
+// grows the same plant to the same point.
+//   cpp/build.sh && node cpp/test/grow-parity.mjs [stage] [preset ...]
+import fs from 'node:fs';
+import vm from 'node:vm';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.join(here, '..', '..');
+const W = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(path.join(here, '..', 'build', 'verdant-test.wasm'))), {}).exports;
+W._initialize();
+
+// the probes: [stage, the line they go before, what they hand out]
+const PROBES = [
+  [1, '  // ---- THE PIPE MODEL (DA VINCI', '{ cfg, clusterCtx, branches, foliage, lightField, twigSp, earlyCount }'],
+];
+let src = fs.readFileSync(path.join(root, 'src', 'verdant-core.js'), 'utf8');
+for (const [stage, at, what] of PROBES) {
+  if (src.split(at).length !== 2) throw new Error('probe marker not unique: ' + at);
+  src = src.replace(at, `  if (globalThis.__probe && __probe(${stage}, ${what})) throw globalThis.__stop;\n${at}`);
+}
+const ctx = vm.createContext({ console, Math, performance: { now: () => 0 } });
+vm.runInContext(src, ctx, { filename: 'verdant-core.js' });
+for (const f of ['verdant-params.js', 'verdant-presets.js']) vm.runInContext(fs.readFileSync(path.join(root, 'src', f), 'utf8'), ctx, { filename: f });
+vm.runInContext(fs.readFileSync(path.join(here, '..', 'js', 'params-pack.js'), 'utf8'), ctx, { filename: 'params-pack.js' });
+const J = (e) => vm.runInContext(e, ctx);
+const VC = J('VerdantCore'), packParams = J('packParams');
+ctx.__stop = new Error('probe stop');
+
+const np = W.vd_alloc(8);
+const out = () => { const p = W.t_out(np), n = new Int32Array(W.memory.buffer, np, 1)[0]; return new Float64Array(W.memory.buffer, p, n); };
+const decode = (cfg) => {
+  const packed = packParams(cfg), p = W.vd_alloc(packed.byteLength);
+  new Float64Array(W.memory.buffer, p, packed.length).set(packed);
+  const e = W.t_params_decode(p, packed.length); W.vd_free(p);
+  if (e) throw new Error('decode ' + e);
+};
+const bits = new Float64Array(1), bitsU = new BigUint64Array(bits.buffer);
+const same = (a, b) => { if (Number.isNaN(a) && Number.isNaN(b)) return true; bits[0] = a; const x = bitsU[0]; bits[0] = b; return x === bitsU[0]; };
+
+// the state at a stage, as t_grow dumps it
+function dump(stage, S) {
+  const o = [], put = (...v) => { for (const x of v) o.push(x === undefined || x === null ? NaN : +x); }, v3 = (v) => put(...(v || [NaN, NaN, NaN]));
+  const idx = new Map(S.branches.map((b, i) => [b, i])), ix = (b) => (b ? (idx.has(b) ? idx.get(b) : -2) : -1);
+  put(S.branches.length);
+  for (const br of S.branches) {
+    put(br.order, br.cfgOrder, ix(br.parentBr), br.parentIdx, br.baseR, br.seed, br.L, br.ds, br.nMature, br.internode, br.early ? 1 : 0, br.birth, br.bareFrom, br.death);
+    if (br.sucker) put(1, br.sucker.e, br.sucker.f); else put(0);
+    if (br.LA) put(br.LA.length, ...br.LA); else put(-1);
+    put(br.nodes.length);
+    for (const nd of br.nodes) {
+      v3(nd.pos); v3(nd.dir); v3(nd.normal); put(nd.radius, nd.u); v3(nd.wind);
+      put(nd.ao, nd.stemA, nd.isNode ? 1 : 0, nd.supported ? 1 : 0); v3(nd.supN); put(nd.supR === undefined ? Infinity : nd.supR, nd.t);
+      if (nd.buds) put(nd.buds.length, ...nd.buds); else put(-1);
+    }
+    put(br.children.length);
+    for (const ch of br.children) put(ix(ch.branch), ch.nodeIdx);
+  }
+  if (stage === 1) { put(S.twigSp, S.earlyCount); for (const f of S.foliage.lad) o.push(f); for (const f of S.lightField.grid) o.push(f); }
+  return o;
+}
+
+// a dump's branches, each its own array
+function split(a) {
+  const n = a[0], out = []; let i = 1;
+  for (let b = 0; b < n; b++) {
+    const s = i; i += 14; i += a[i] ? 3 : 1; i += a[i] >= 0 ? a[i] + 1 : 1;
+    const nn = a[i++];
+    for (let k = 0; k < nn; k++) { i += 23; i += a[i] >= 0 ? a[i] + 1 : 1; }
+    i += 2 * a[i] + 1;
+    out.push(Array.from(a.slice(s, i)));
+  }
+  return out;
+}
+
+const args = process.argv.slice(2);
+const stage = args.length && /^\d+$/.test(args[0]) ? +args.shift() : PROBES.length;
+const names = args.length ? args : Object.keys(VC.PRESET_PARAMS);
+let fails = 0;
+for (const name of names) {
+  const cfg = { ...VC.DEFAULTS, ...VC.paramsToFlat(VC.mergeParams(VC.DEFAULT_PARAMS, VC.PRESET_PARAMS[name])) };
+  let want = null, used = null;
+  ctx.__probe = (s, S) => { if (s === stage) { want = dump(s, S); used = S; return true; } return false; };
+  try { VC.generatePlant(cfg); } catch (e) { if (e !== ctx.__stop) throw e; }
+  if (!want) { console.log(`skip ${name}: stage ${stage} not reached`); continue; }
+  decode(used.cfg);
+  W.t_grow(stage);
+  const tag = used.clusterCtx ? ' (its cluster reference tree)' : '';
+  const got = out();
+  let bad = -1;
+  if (got.length !== want.length) bad = Math.min(got.length, want.length);
+  for (let i = 0; i < Math.min(got.length, want.length); i++) if (!same(want[i], got[i])) { bad = i; break; }
+  if (bad < 0) console.log(`ok   ${name}${tag} stage ${stage} (${want.length} values)`);
+  else {
+    fails++;
+    console.log(`FAIL ${name} stage ${stage}: lengths ${want.length} / ${got.length}, first difference at ${bad}: ${want[bad]} / ${got[bad]}`);
+    const bw = split(want), bg = split(got);
+    if (process.env.EXTRA) for (let b = bg.length; b < Math.min(bw.length, bg.length + 5); b++) console.log("  extra js branch", b, bw[b].slice(0, 14).join(" "));
+    for (let b = 0; b < Math.min(bw.length, bg.length); b++) {
+      const x = bw[b], y = bg[b];
+      const k = x.findIndex((v, i) => !same(v, y[i]));
+      if (k >= 0 || x.length !== y.length) { console.log(`  branch ${b} of ${bw.length}/${bg.length} differs at ${k}: js [${x.slice(0, 14).join(' ')}] c++ [${y.slice(0, 14).join(' ')}]`); console.log('   js ', x.slice(Math.max(0, k - 3), k + 8).join(' ')); console.log('   c++', y.slice(Math.max(0, k - 3), k + 8).join(' ')); break; }
+    }
+    console.log('  js ', Array.from(want.slice(Math.max(0, bad - 4), bad + 6)).join(' '));
+    console.log('  c++', Array.from(got.slice(Math.max(0, bad - 4), bad + 6)).join(' '));
+  }
+}
+process.exit(fails ? 1 : 0);
