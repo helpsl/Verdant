@@ -1,5 +1,5 @@
 // Generates the C, JavaScript and TypeScript versions of cpp/include/VerdantConstants.hpp:
-//   <out>/include/VerdantConstants.h   C: enum vd_tape_op { VD_TAPE_OP_NULL = 0, ... }, #define VD_ORGAN_STRIDE 44
+//   <out>/include/VerdantConstants.h   C: enum VerdantTapeOp { VerdantTapeOpNull = 0, ... }, #define VERDANT_ORGAN_STRIDE 44
 //   <out>/js/VerdantConstants.js       the global VerdantConstants: { TapeOp: { Null: 0, ... }, ORGAN_STRIDE: 44 }
 //   <out>/api/VerdantConstants.d.ts    its type, and each enum's values as a union
 //
@@ -48,9 +48,10 @@ const cDouble = (value) => (Number.isInteger(value) && Math.abs(value) < 1e15 ? 
 function renderC(declarations) {
   const body = declarations.map((decl) => {
     const name = pascalToUpperSnake(decl.name);
-    if (!decl.members) return docComment(decl.doc, '') + `#define VD_${name} ${decl.type === 'double' ? `(${cDouble(decl.value)})` : decl.value}\n`;
-    const members = decl.members.map((member) => docComment(member.doc, '  ') + `  VD_${name}_${pascalToUpperSnake(member.name)} = ${member.value}`).join(',\n');
-    return docComment(decl.doc, '') + `enum vd_${name.toLowerCase()} {\n${members}\n};\n`;
+    if (!decl.members) return docComment(decl.doc, '') + `#define VERDANT_${name} ${decl.type === 'double' ? `(${cDouble(decl.value)})` : decl.value}\n`;
+    const type = `Verdant${decl.name}`;
+    const members = decl.members.map((member) => docComment(member.doc, '  ') + `  ${type}${member.name} = ${member.value}`).join(',\n');
+    return docComment(decl.doc, '') + `typedef enum ${type} {\n${members}\n} ${type};\n`;
   }).join('\n');
   return `${BANNER}#pragma once\n\n${body}`;
 }

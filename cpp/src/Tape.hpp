@@ -1,7 +1,7 @@
 // The output as a tape the JavaScript glue (src/VerdantWasm.js) reads back into the API's
 // objects: values in order (numbers, strings, arrays, objects, parameter values), and
 // typed arrays apart, each a buffer the glue copies out of linear memory once.
-// The ops and their operands: vd_tape_op (include/VerdantConstants.h).
+// The ops and their operands: VerdantTapeOp (include/VerdantConstants.h).
 #pragma once
 
 #include <cstdint>

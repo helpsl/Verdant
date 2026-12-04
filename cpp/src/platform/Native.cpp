@@ -1,16 +1,16 @@
-// A native build's host: the callbacks the embedding program registers with vd_set_hooks.
+// A native build's host: the callbacks the embedding program registers with VerdantSetHooks.
 // Built into the native libraries only (cpp/CMakeLists.txt).
 #include "../../include/Verdant.h"
 #include "../Host.hpp"
 #include <cstdint>
 
 namespace {
-vd_pass_fn gPass = nullptr;
-vd_pool_fn gPool = nullptr;
+VerdantPassCallback gPass = nullptr;
+VerdantPoolCallback gPool = nullptr;
 void* gUser = nullptr;
 } // namespace
 
-extern "C" void vd_set_hooks(vd_pass_fn onPass, vd_pool_fn onPool, void* user) {
+extern "C" void VerdantSetHooks(VerdantPassCallback onPass, VerdantPoolCallback onPool, void* user) {
   gPass = onPass;
   gPool = onPool;
   gUser = user;

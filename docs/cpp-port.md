@@ -80,8 +80,8 @@ How it gets to no imports:
 - The host calls `_initialize()` once after instantiating (the WASI reactor convention):
   it runs the static constructors.
 
-The exports are the C functions of `cpp/include/Verdant.h` (`vd_*`). The host copies
-inputs into memory from `vd_alloc` and reads outputs back as typed arrays over
+The exports are the C functions of `cpp/include/Verdant.h` (`Verdant*`). The host copies
+inputs into memory from `VerdantAlloc` and reads outputs back as typed arrays over
 `memory.buffer`.
 
 ## Platforms
@@ -92,7 +92,7 @@ native libraries (Windows, Linux, Android, macOS, any architecture), all from
 
 - **Nothing platform-specific in the headers or the core.** What differs per platform is in
   `src/platform/`: `Wasm.cpp` (the runtime above, and the host's hooks as the module's
-  imports) and `Native.cpp` (the hooks as callbacks given to `vd_set_hooks`). The core
+  imports) and `Native.cpp` (the hooks as callbacks given to `VerdantSetHooks`). The core
   reaches them through `src/Host.hpp`. A broken invariant is `verdant::trap()`, which is
   `std::abort` (a trap in the module).
 - **Exports are the build's.** The module exports the header's functions by name; a
@@ -162,14 +162,14 @@ workers, each with its own instance.
 | `cpp/src/Form.cpp` | A recorded organ set as bytes (`RecordedOrganSet.form`), and read back |
 | `cpp/src/ByteStream.hpp` | `ByteWriter`, `ByteReader`: the bytes of pools and forms |
 | `cpp/src/Tape.hpp` | `Tape`: the output as ops (values, arrays, objects) and typed arrays, for the glue to read back |
-| `src/VerdantWasm.js` | The glue: packs the flat parameters, calls `vd_generate`, reads the tape into PlantOutput and Templates, adds template ids and the plant key; a recorded set's form held and evaluated (`form`), the materials (`materials`) |
+| `src/VerdantWasm.js` | The glue: packs the flat parameters, calls `VerdantGenerate`, reads the tape into PlantOutput and Templates, adds template ids and the plant key; a recorded set's form held and evaluated (`form`), the materials (`materials`) |
 | `cpp/include/Verdant.h` | The C interface, every platform's |
 | `cpp/include/VerdantConstants.hpp` | The constants and enums the core shares with its hosts (tape ops, buffer types, decode errors, strides, times), written once: `enum class` and `UPPER_SNAKE` constants |
 | `cpp/tools/GenerateConstants.mjs` | Makes its C (`VerdantConstants.h`), JavaScript (the global `VerdantConstants`) and TypeScript versions in `cpp/build/generated/` (CMake runs it) |
-| `cpp/src/Core.cpp` | Its functions (`vd_*`) |
+| `cpp/src/Core.cpp` | Its functions (`Verdant*`) |
 | `cpp/src/Host.hpp` | The host's hooks, as the core calls them |
 | `cpp/src/platform/Wasm.cpp` | The module's runtime (new/delete, traps, `_initialize`) and hooks (imports) |
-| `cpp/src/platform/Native.cpp` | A native library's hooks (`vd_set_hooks`) |
+| `cpp/src/platform/Native.cpp` | A native library's hooks (`VerdantSetHooks`) |
 | `cpp/CMakeLists.txt`, `CMakePresets.json` | Every build: the module and the native libraries, fetching third-party code |
 | `cpp/cmake/wasi-sdk.cmake` | The module's toolchain (wasi-sdk, fetched) |
 | `cpp/exports.map` | A native library's exports on ELF |
@@ -222,10 +222,10 @@ new C++ is compared with the JavaScript before the next step starts.
    cache key, read by no viewer) is not sent.
 9. **The worker.** Done. `src/VerdantWorker.js` runs only the module and answers as
    `engine: "VerdantWasm"`. It reports each pass as `progress`: the module imports
-   `vd_on_pass`, called synchronously mid-build, and the worker posts it there and then.
+   `VerdantOnPass`, called synchronously mid-build, and the worker posts it there and then.
    Twig-cluster pools: the module keeps the last three. Each new one goes to the host as
-   bytes (`vd_on_cluster_pool`, `clusterPool`), and a replacement worker takes them back
-   (`clusterPools`, `vd_adopt_pool`). A standalone page (`tools/BuildPage.js`) carries
+   bytes (`VerdantOnClusterPool`, `clusterPool`), and a replacement worker takes them back
+   (`clusterPools`, `VerdantAdoptPool`). A standalone page (`tools/BuildPage.js`) carries
    the module inlined. `pack-parity.mjs` checked, on all 34 presets, that the output and
    the passes equalled the JavaScript's, and that an adopted pool grows the same plant.
 
@@ -236,16 +236,16 @@ new C++ is compared with the JavaScript before the next step starts.
 1. **Parameters.** `DEFAULTS`, `VIEW_ONLY`, `LATERAL` and `orderSettings` are in
    `src/VerdantParams.js` (the parameter layer, `globalThis.VerdantParams`).
    `cpp/tools/GenerateParams.mjs` reads `DEFAULTS` there. The build version is the module's
-   (`vd_build_version`), which the plant key takes.
+   (`VerdantBuildVersion`), which the plant key takes.
 2. **Recorded organ sets on the page.** A recorded set's `form` is the module's own bytes
    (`cpp/src/Form.cpp`: the `OrganSet` serialized, like a pool; API 17). The page holds
-   an instance of the module and loads each form (`vd_form_load`): its mesh at any age
-   (`vd_form_eval`), and for its shaders the leaves on axes (`vd_form_axis`, their rows
-   at x: `vd_form_axis_place`, with `organBase` and `organLight`) and a crown's fronds
-   (`vd_form_crown`, `vd_form_crown_place`, with `crownPlace`). Before the JavaScript
+   an instance of the module and loads each form (`VerdantFormLoad`): its mesh at any age
+   (`VerdantFormEvaluate`), and for its shaders the leaves on axes (`VerdantFormAxis`, their rows
+   at x: `VerdantFormAxisPlace`, with `organBase` and `organLight`) and a crown's fronds
+   (`VerdantFormCrown`, `VerdantFormCrownPlace`, with `crownPlace`). Before the JavaScript
    went, `form-parity.mjs` checked these against `evalOrganSet` and the page's own
    packing, bit for bit, on every preset at 8 ages.
-3. **Small page helpers.** The materials for live edits are `vd_materials`;
+3. **Small page helpers.** The materials for live edits are `VerdantMaterials`;
    `cropWeightAt` is an output reader in `src/VerdantOutput.js`.
 4. **No worker.** The page builds with its own instance of the module.
 5. **Tests and tools.** The parity tests became golden hashes per preset

@@ -1,6 +1,6 @@
 // A recorded organ set as bytes (a RecordedOrganSet's form): everything evalOrganSet,
 // organBase, organLight and crownPlace read, for the page to hand back to the module
-// (vd_form_load) and evaluate at any age. Read only by this build's module.
+// (VerdantFormLoad) and evaluate at any age. Read only by this build's module.
 #include "OrganSet.hpp"
 #include "Pack.hpp"
 #include "Params.hpp"

@@ -61,10 +61,10 @@ set(VERDANT_SOURCES
 
 # The functions include/Verdant.h declares: what each library exports.
 function(verdant_header_functions out)
-  file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/include/Verdant.h declarations REGEX "vd_[a-z_]+ *\\(")
+  file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/include/Verdant.h declarations REGEX "Verdant[A-Za-z]+ *\\(")
   set(names "")
   foreach(declaration IN LISTS declarations)
-    string(REGEX MATCH "(vd_[a-z_]+) *\\(" _ "${declaration}")
+    string(REGEX MATCH "(Verdant[A-Za-z]+) *\\(" _ "${declaration}")
     list(APPEND names ${CMAKE_MATCH_1})
   endforeach()
   set(${out} ${names} PARENT_SCOPE)
@@ -80,7 +80,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
   set_target_properties(verdant PROPERTIES OUTPUT_NAME verdant-core SUFFIX .wasm RUNTIME_OUTPUT_DIRECTORY ${VERDANT_WASM_OUT})
   target_compile_options(verdant PRIVATE -O2 $<$<BOOL:${VERDANT_WASM_SIMD}>:-msimd128>)
   verdant_header_functions(_functions)
-  list(REMOVE_ITEM _functions vd_set_hooks) # the module imports its hooks instead
+  list(REMOVE_ITEM _functions VerdantSetHooks) # the module imports its hooks instead
   list(TRANSFORM _functions PREPEND "-Wl,--export=" OUTPUT_VARIABLE _exports)
   target_link_options(verdant PRIVATE -nostartfiles -nostdlib++ -mexec-model=reactor
     -Wl,--no-entry -Wl,--strip-all -Wl,--gc-sections -Wl,--export=__heap_base ${_exports})
@@ -131,7 +131,7 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
       file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/verdant.def "EXPORTS\n  ${_def}\n")
       target_sources(verdant PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/verdant.def)
     elseif(APPLE)
-      file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/verdant.exp "_vd_*\n")
+      file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/verdant.exp "_Verdant*\n")
       target_link_options(verdant PRIVATE "LINKER:-exported_symbols_list,${CMAKE_CURRENT_BINARY_DIR}/verdant.exp")
     else()
       target_link_options(verdant PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/exports.map")

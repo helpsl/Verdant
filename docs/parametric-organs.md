@@ -214,7 +214,7 @@ age into the leaf mesh instead.
 
 API 13 adds `kind: 'recorded'` (`RecordedOrganSet`): `form` is the core's organ set as
 it is. Since API 17 it is the module's bytes (cpp/src/Form.cpp), which the module
-evaluates: `VerdantWasm`'s `form(bytes).evaluate(x)` (`vd_form_eval`).
+evaluates: `VerdantWasm`'s `form(bytes).evaluate(x)` (`VerdantFormEvaluate`).
 
 ## Evaluators
 
@@ -239,16 +239,16 @@ evaluates: `VerdantWasm`'s `form(bytes).evaluate(x)` (`vd_form_eval`).
   landed: in playback, the full-age plant's (pumpkin's tendrils coiled where its vines
   had not yet grown). A crown of fronds too slow for that (palm, 150 to 450 ms) is drawn by
   `VS_FROND` while its time moves (`uploadCrownFronds` in the page): its organs packed
-  by the module (`vd_form_crown`), fronds of one layout in one draw, and each frond's row
+  by the module (`VerdantFormCrown`), fronds of one layout in one draw, and each frond's row
   (base, direction, side, sway and light) rewritten from the core's `crownPlace` and
-  `organLight` (`vd_form_crown_place`) when the time moves. Each frond is lit at its base there, not pinna by
+  `organLight` (`VerdantFormCrownPlace`) when the time moves. Each frond is lit at its base there, not pinna by
   pinna as the core lights it, so the exact CPU mesh is drawn whenever the time is the
   one it was evaluated at. (The frond's own inputs, its draws and length over x, are the
   build's; a crown frond keeps no sway of its own: its trunk tip's, at x.) Headless
   (SwiftShader, a software GPU) the frond shader is slow, palm 200 ms and fern 440 ms a
   frame; on a GPU it is the fern's path. Leaves on axes (a recorded blade set, laminae
   VS_ORGAN draws, none bending under a crop) are drawn by VS_ORGAN at every time
-  (`uploadAxisBlades`): packed by the module (`vd_form_axis`), and when the time moves the
+  (`uploadAxisBlades`): packed by the module (`VerdantFormAxis`), and when the time moves the
   organs living then written to the first rows, each base from its node's radius keys
   (`organBase`) and its keyed light (`organLight`), that many instances drawn. Exact:
   pumpkin at 0.6 and 1 against the CPU mesh, 16 and 35 pixels of 134,400 differ; played

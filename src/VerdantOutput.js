@@ -176,7 +176,7 @@
    * The season is left out: it is only what's drawn (every timeline is in the output).
    * @param {Record<string, unknown>} flat
    * @param {string[]} viewOnly  the page's keys (VerdantParams.VIEW_ONLY): not the plant's
-   * @param {number} build  the module's build version (vd_build_version)
+   * @param {number} build  the module's build version (VerdantBuildVersion)
    * @returns {string} */
   function plantKey(flat, viewOnly, build) {
     /** @type {Record<string, unknown>} */

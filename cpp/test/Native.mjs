@@ -30,50 +30,50 @@ const fnv = (h, bytes) => {
 };
 const u32 = (v) => new Uint8Array(new Uint32Array([v]).buffer);
 const mem = () => new Uint8Array(W.memory.buffer);
-const out = () => { const p = W.vd_alloc(4); return [p, () => new Uint32Array(W.memory.buffer, p, 1)[0]]; };
+const out = () => { const p = W.VerdantAlloc(4); return [p, () => new Uint32Array(W.memory.buffer, p, 1)[0]]; };
 function tapeHash() {
   let h = 0xcbf29ce484222325n;
   const [np, n] = out();
-  const ops = W.vd_tape_ops(np);
+  const ops = W.VerdantTapeOps(np);
   h = fnv(h, u32(n())); h = fnv(h, mem().subarray(ops, ops + n() * 8));
-  const chars = W.vd_tape_chars(np);
+  const chars = W.VerdantTapeChars(np);
   h = fnv(h, u32(n())); h = fnv(h, mem().subarray(chars, chars + n()));
   const [tp, type] = out(), [cp, count] = out();
-  const nb = W.vd_tape_bufs();
+  const nb = W.VerdantTapeBufferCount();
   for (let i = 0; i < nb; i++) {
-    const b = W.vd_tape_buf(i, tp, cp);
+    const b = W.VerdantTapeBuffer(i, tp, cp);
     h = fnv(h, u32(type())); h = fnv(h, u32(count()));
     h = fnv(h, mem().subarray(b, b + (type() < 7 ? ELEM[type()] * count() : 0)));
   }
-  for (const p of [np, tp, cp]) W.vd_free(p);
+  for (const p of [np, tp, cp]) W.VerdantFree(p);
   return h.toString(16).padStart(16, '0');
 }
 function wasmLines(packed) {
   const lines = [];
-  const p = W.vd_alloc(packed.byteLength);
+  const p = W.VerdantAlloc(packed.byteLength);
   new Float64Array(W.memory.buffer, p, packed.length).set(packed);
-  const e = W.vd_generate(p, packed.length);
+  const e = W.VerdantGenerate(p, packed.length);
   if (e) return ['error ' + e];
-  lines.push('build ' + W.vd_build_version(), 'plant ' + tapeHash());
+  lines.push('build ' + W.VerdantBuildVersion(), 'plant ' + tapeHash());
   const forms = [], [tp, type] = out(), [cp, count] = out();
-  for (let i = 0, nb = W.vd_tape_bufs(); i < nb; i++) {
-    const b = W.vd_tape_buf(i, tp, cp);
+  for (let i = 0, nb = W.VerdantTapeBufferCount(); i < nb; i++) {
+    const b = W.VerdantTapeBuffer(i, tp, cp);
     if (type() === 1 && count() >= 4 && String.fromCharCode(...mem().subarray(b, b + 4)) === 'form') forms.push(mem().slice(b, b + count()));
   }
-  W.vd_free(tp); W.vd_free(cp);
+  W.VerdantFree(tp); W.VerdantFree(cp);
   forms.forEach((bytes, i) => {
-    const q = W.vd_alloc(bytes.length);
+    const q = W.VerdantAlloc(bytes.length);
     mem().set(bytes, q);
-    const h = W.vd_form_load(q, bytes.length);
-    W.vd_free(q);
+    const h = W.VerdantFormLoad(q, bytes.length);
+    W.VerdantFree(q);
     if (!h) { lines.push(`form ${i} unread`); return; }
-    for (const x of [0.25, 0.5, 1]) { W.vd_form_eval(h, x); lines.push(`form ${i} ${x} ${tapeHash()}`); }
-    W.vd_form_free(h);
+    for (const x of [0.25, 0.5, 1]) { W.VerdantFormEvaluate(h, x); lines.push(`form ${i} ${x} ${tapeHash()}`); }
+    W.VerdantFormFree(h);
   });
-  W.vd_materials(p, packed.length);
+  W.VerdantMaterials(p, packed.length);
   lines.push('materials ' + tapeHash());
-  W.vd_free(p);
-  W.vd_tape_free();
+  W.VerdantFree(p);
+  W.VerdantTapeFree();
   return lines;
 }
 

@@ -53,11 +53,11 @@ enum class DecodeError : uint8_t {
   Field = 5
 };
 
-// Floats per organ row: a BladeOrganSet's organs, and vd_form_axis_place's rows.
+// Floats per organ row: a BladeOrganSet's organs, and VerdantFormAxisPlace's rows.
 inline constexpr int ORGAN_STRIDE = 44;
 // Floats per frond row: a FrondOrganSet's organs.
 inline constexpr int FROND_STRIDE = 40;
-// Floats per placed frond (vd_form_crown_place).
+// Floats per placed frond (VerdantFormCrownPlace).
 inline constexpr int CROWN_PLACE_STRIDE = 20;
 
 // An InstanceSet.timeline code's decoded time for code 0: there from before the year.
