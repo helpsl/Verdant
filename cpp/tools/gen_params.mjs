@@ -133,9 +133,12 @@ H.push('');
 H.push(`// The packed fields, in order (the index is the field's number in the packed form).
 enum class ParamKind : uint8_t { num, numN, bool_, boolN, str, enum_ };
 inline constexpr int kParamsFieldCount = ${all.length};
-struct ParamField { const char* name; ParamKind kind; uint8_t enumCount; };
-inline constexpr ParamField kParamFields[kParamsFieldCount] = {`);
-for (const f of all) H.push(`  {"${f.name}", ParamKind::${{ bool: 'bool_', enum: 'enum_' }[f.kind] || f.kind}, ${f.en ? enums[f.en].length : 0}},`);
+struct ParamField { const char* name; ParamKind kind; uint8_t enumCount; const char* const* enumNames; };`);
+// (each enum's names, by its value)
+for (const en of [...new Set(all.filter((f) => f.en).map((f) => f.en))])
+  H.push(`inline constexpr const char* kEnumNames_${en}[] = {${enums[en].map((v) => JSON.stringify(v)).join(', ')}};`);
+H.push(`inline constexpr ParamField kParamFields[kParamsFieldCount] = {`);
+for (const f of all) H.push(`  {"${f.name}", ParamKind::${{ bool: 'bool_', enum: 'enum_' }[f.kind] || f.kind}, ${f.en ? enums[f.en].length : 0}, ${f.en ? 'kEnumNames_' + f.en : 'nullptr'}},`);
 H.push('};');
 H.push('');
 H.push(`// Sets field i from its packed value (strings already looked up). False if the value

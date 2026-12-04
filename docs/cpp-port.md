@@ -116,10 +116,15 @@ workers, each with its own instance.
 | `cpp/src/params.hpp`, `.cpp` | Decoding the packed parameters; `orderSettings` |
 | `cpp/js/params-pack.js` | Generated: `packParams(cfg)`, a flat cfg as the module's input |
 | `cpp/tools/gen_params.mjs` | Generates both from `src/verdant-core-params.d.ts` and `DEFAULTS` |
+| `cpp/src/pack.cpp`, `pack.hpp` | Output packing (`src/verdant-output.js` packPlant): streams, quantised instance sets, tubes, organ sets, templates, materials, bounds |
+| `cpp/src/tape.hpp` | `Tape`: the output as ops (values, arrays, objects) and typed arrays, for the glue to read back |
+| `src/verdant-wasm.js` | The glue: packs the flat parameters, calls `vd_generate`, reads the tape into PlantOutput and Templates, adds template ids and the plant key |
 | `cpp/src/core.cpp` | The module's exports (`vd_*`) |
 | `cpp/src/rt.cpp` | The wasm runtime: new/delete, traps |
 | `cpp/test/*_exports.cpp` | Test exports, built into `verdant-test.wasm` only |
 | `cpp/test/parity.mjs` | Compares them with the JavaScript core |
+| `cpp/test/grow-parity.mjs` | growPlant pass by pass against the JavaScript (probes 1–9; `pool` mode) |
+| `cpp/test/pack-parity.mjs` | The whole output (plant and templates) against `VerdantOutput.packPlant`, value for value |
 | `cpp/test/native_main.cpp` | The native build's entry |
 
 ## Order of the port
@@ -145,7 +150,7 @@ new C++ is compared with the JavaScript before the next step starts.
 5. **Organ evaluation.** Done. `evalOrgan`, `evalOrganSet`, `organSetBounds`, crowns. This is
    also what the page calls per frame for recorded organs, so it is the first piece worth
    switching over early.
-6. **growPlant**, split at its passes into functions over a shared `Growth` state:
+6. **growPlant** (done), split at its passes into functions over a shared `Growth` state:
    - the axis growth simulation, year by year
    - shading and shedding
    - the pipe model
@@ -156,14 +161,21 @@ new C++ is compared with the JavaScript before the next step starts.
 
    Each pass is checked by comparing the state it leaves (hashed) with the JavaScript's at
    the same point. The JavaScript gets matching hooks for that; they change no output.
-7. **After growth.** Materials, crop bend, seasons, cluster pools and instance expansion
-   (lines 5797 to the end).
-8. **Output packing.** `src/verdant-output.js` (quantised instances, templates and their
-   content ids, bounds) in C++. The module then hands the worker the API's buffers ready
-   to transfer.
-9. **The worker.** `src/verdant-worker.js` loads the module and answers as
-   `engine: "verdant-wasm"`. The page can switch engines. Plant hashes must equal the
-   JavaScript's on all 34 presets.
+7. **After growth.** Done. Materials, crop bend, seasons, cluster pools and instance
+   expansion (lines 5797 to the end).
+8. **Output packing.** Done. `src/verdant-output.js` (quantised instances, templates,
+   bounds) in C++, onto a tape (`cpp/src/tape.hpp`) that `src/verdant-wasm.js` reads back
+   into the API's objects. Without libc++ there is no number formatting, so the C++ groups
+   templates by an FNV of their content and the glue computes the API's ids
+   (`VerdantOutput.templateId`) and the plant key (`plantKey`), and leaves out templates
+   the receiver holds. One difference: a recorded organ's `key` (the JavaScript core's
+   cache key, read by no viewer) is not sent.
+9. **The worker.** Done. `src/verdant-worker.js` loads the module when asked
+   (`?engine=wasm` on its URL, or `self.VERDANT_ENGINE`) and answers as
+   `engine: "verdant-wasm"`; the page switches with `?engine=wasm` or the status bar's
+   Engine. A standalone page carries the module with `tools/build_page.js out.html --wasm`.
+   `node cpp/test/pack-parity.mjs` checks the output equals the JavaScript's on all 34
+   presets.
 
 Until step 9 the JavaScript core stays the reference and the page's engine. After it, the
 C++ becomes the reference. The JavaScript stays as the readable prototype, kept in step
