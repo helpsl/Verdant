@@ -47,24 +47,24 @@ bool readStrings(std::span<const double> buf, size_t at, std::vector<Str>& out) 
   return r.i == buf.size();
 }
 
-bool isStr(int field) { return kParamFields[field].kind == ParamKind::str; }
+bool isStr(int field) { return PARAM_FIELDS[field].kind == ParamKind::String; }
 
 } // namespace
 
 DecodeError decodeParams(std::span<const double> buf, PlantParams& out) {
   Reader r{buf};
   if (buf.size() < 2) return DecodeError::Short;
-  if (static_cast<uint32_t>(r.next()) != kParamsFieldHash) return DecodeError::Hash;
-  if (r.next() != kParamsFieldCount) return DecodeError::Count;
+  if (static_cast<uint32_t>(r.next()) != PARAMS_FIELD_HASH) return DecodeError::Hash;
+  if (r.next() != PARAMS_FIELD_COUNT) return DecodeError::Count;
   // skip ahead to the strings: values, then the perOrder entries
   Reader s = r;
-  for (int i = 0; i < kParamsFieldCount; i++) s.next();
+  for (int i = 0; i < PARAMS_FIELD_COUNT; i++) s.next();
   const double P = s.next();
   if (!s.ok || !(P >= 0) || P > 64) return DecodeError::Short;
   for (int k = 0; k < static_cast<int>(P); k++) {
     const double m = s.next();
     if (m == -1) continue;
-    if (!(m >= 0) || m > kParamsFieldCount) return DecodeError::Short;
+    if (!(m >= 0) || m > PARAMS_FIELD_COUNT) return DecodeError::Short;
     for (int j = 0; j < static_cast<int>(m) * 2; j++) s.next();
   }
   if (!s.ok) return DecodeError::Short;
@@ -77,7 +77,7 @@ DecodeError decodeParams(std::span<const double> buf, PlantParams& out) {
   };
 
   out = PlantParams{};
-  for (int i = 0; i < kParamsFieldCount; i++) {
+  for (int i = 0; i < PARAMS_FIELD_COUNT; i++) {
     const double v = r.next();
     if (!setParam(out.cfg, i, v, isStr(i) ? strAt(v) : nullptr)) return DecodeError::Value;
   }
@@ -89,7 +89,7 @@ DecodeError decodeParams(std::span<const double> buf, PlantParams& out) {
       o.present = true;
       for (int j = 0; j < static_cast<int>(m); j++) {
         const double f = r.next(), v = r.next();
-        if (!(f >= 0 && f < kParamsFieldCount) || f != js::floor(f)) return DecodeError::Field;
+        if (!(f >= 0 && f < PARAMS_FIELD_COUNT) || f != js::floor(f)) return DecodeError::Field;
         ParamOverride::Set set{static_cast<int>(f), v, {}};
         if (isStr(set.field)) {
           if (const Str* st = strAt(v)) set.s = *st;
@@ -123,13 +123,13 @@ Params orderSettings(const PlantParams& pp, int k) {
   }
   // a negative nutation means auto (null). (The old keys noiseAmp and noiseWavelength
   // aren't parameters any more: the packer refuses them.)
-  if (!isNull(c.nutationDegPerM) && c.nutationDegPerM < 0) c.nutationDegPerM = kNull;
+  if (!isNull(c.nutationDegPerM) && c.nutationDegPerM < 0) c.nutationDegPerM = NULL_NUMBER;
   return c;
 }
 
 int paramIndex(const char* name) {
-  for (int i = 0; i < kParamsFieldCount; i++) {
-    if (std::strcmp(kParamFields[i].name, name) == 0) return i;
+  for (int i = 0; i < PARAMS_FIELD_COUNT; i++) {
+    if (std::strcmp(PARAM_FIELDS[i].name, name) == 0) return i;
   }
   return -1;
 }

@@ -88,14 +88,14 @@ void frondMesh(LeafCtx& X, const Vec3& baseP, const Vec3& outDir, const Vec3& si
       // (too small to show yet: its draws taken all the same, so the pinnae after it draw
       // what they do at every age: a parametric frond)
       if (pLen < 0.006) {
-        leafRNG.signed_();
+        leafRNG.nextSigned();
         const double nb = isBipinnate ? 4 * js::max(1, js::round(L.subPinnaePairs)) : 2;
         for (int b = 0; b < nb; b++) leafRNG.range(0, js::PI * 2);
         continue;
       }
       const double angB = deg2rad(L.pinnaAngleDeg) - deg2rad(L.pinnaApexSweepDeg) * clamp((pu - 0.55) / 0.45, 0, 1);
       const double droop = deg2rad(L.pinnaDroopDeg);
-      const double tint = colTint * (1 + 0.06 * leafRNG.signed_());
+      const double tint = colTint * (1 + 0.06 * leafRNG.nextSigned());
       for (const double sign : {-1.0, 1.0}) {
         Vec3 pDir = V3::norm(V3::add(V3::scale(side, sign * js::sin(angB)), V3::scale(d, js::cos(angB))));
         pDir = V3::norm(V3::add(V3::scale(pDir, js::cos(droop)), V3::scale(up, -js::sin(droop))));
@@ -320,7 +320,7 @@ void bladeMesh(LeafCtx& X, const Vec3& baseP, const Vec3& startDir, const Vec3& 
   MeshBuf& leaves = *X.leaves;
   const int bladeLod = X.bladeLod;
   const double vernCoil = X.vernCoil, peakPow = X.peakPow, waterY = X.waterY;
-  if (L.petioleInsertion > 0.32 && L.leafComplexity == LeafComplexity::simple) {
+  if (L.petioleInsertion > 0.32 && L.leafComplexity == LeafComplexity::Simple) {
     peltateMesh(X, baseP, startDir, len, maxHalfW * 0.58, windW, ord, colTint);
     return;
   }

@@ -12,7 +12,7 @@ namespace verdant {
 
 std::optional<Support> buildSupport(const Params& cfg) {
   const SupportMode mode = cfg.supportMode;
-  if (mode == SupportMode::none) return std::nullopt;
+  if (mode == SupportMode::None) return std::nullopt;
   Support S{mode, {}, std::nullopt, std::nullopt};
   const double H = js::max(0.2, cfg.supportHeight), off = cfg.supportOffset, span = js::max(0.2, cfg.supportSpan);
   const double gap = js::max(0.05, cfg.supportWireSpacing), post = js::max(0.004, cfg.supportRadius), wire = 0.003;
@@ -23,24 +23,24 @@ std::optional<Support> buildSupport(const Params& cfg) {
     S.caps.push_back({a, b, r, kind, len, V3::scale(v, 1 / js::max(1e-9, len))});
     return S.caps.back();
   };
-  if (mode == SupportMode::pillar) {
+  if (mode == SupportMode::Pillar) {
     // an unbounded column (drawn to 4.5 m)
     Support::Cap& c = cap({0.35, -100, 0}, {0.35, 100, 0}, 0.22, K::post);
     c.hasDraw = true;
     c.draw0 = {0.35, 0, 0};
     c.draw1 = {0.35, 4.5, 0};
-  } else if (mode == SupportMode::stake) {
+  } else if (mode == SupportMode::Stake) {
     cap({off, 0, 0}, {off, H, 0}, post, K::post);
-  } else if (mode == SupportMode::trellis || mode == SupportMode::mesh) {
+  } else if (mode == SupportMode::Trellis || mode == SupportMode::Mesh) {
     // two posts in the plane x = supportOffset, wires strung between them; a mesh adds
     // vertical wires (a fence or netting)
     const double z0 = -span / 2, z1 = span / 2;
     cap({off, 0, z0}, {off, H, z0}, post, K::post);
     cap({off, 0, z1}, {off, H, z1}, post, K::post);
     for (double y = js::min(H, cfg.supportWireStart); y <= H + 1e-6; y += gap) cap({off, y, z0}, {off, y, z1}, wire, K::wire);
-    if (mode == SupportMode::mesh)
+    if (mode == SupportMode::Mesh)
       for (double z = z0 + gap; z < z1 - 1e-6; z += gap) cap({off, 0, z}, {off, H, z}, wire, K::wire);
-  } else if (mode == SupportMode::pergola) {
+  } else if (mode == SupportMode::Pergola) {
     // four posts round the plant, a frame on top and rafters across it
     const double h = span / 2;
     const double c[4][2] = {{-h, -h}, {h, -h}, {h, h}, {-h, h}};
@@ -51,9 +51,9 @@ std::optional<Support> buildSupport(const Params& cfg) {
       cap({p0[0], H, p0[1]}, {p1[0], H, p1[1]}, post * 0.8, K::beam);
     }
     for (double z = -h + gap; z < h - 1e-6; z += gap) cap({-h, H, z}, {h, H, z}, post * 0.5, K::beam);
-  } else if (mode == SupportMode::wall) {
+  } else if (mode == SupportMode::Wall) {
     S.wall = Support::Wall{off, 4.5, 5}; // its face at x = supportOffset
-  } else if (mode == SupportMode::pod) {
+  } else if (mode == SupportMode::Pod) {
     S.pod = Support::Pod{2.2, 2.2};
   }
   return S;

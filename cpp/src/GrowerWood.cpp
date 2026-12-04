@@ -45,7 +45,7 @@ void Grower::roots() {
     // Epiphytic basal aerial roots (orchids / bromeliads)
     const double rCnt = js::round(10 * cfg.aerialRootDensity);
     for (int k = 0; k < rCnt; k++) {
-      const double a = (k / js::max(1, rCnt)) * js::PI * 2 + rng.signed_() * 0.3;
+      const double a = (k / js::max(1, rCnt)) * js::PI * 2 + rng.nextSigned() * 0.3;
       const Vec3 radSub = V3::add(V3::scale(sideAxisX, js::cos(a)), V3::scale(sideAxisZ, js::sin(a)));
       const double tb = rootT(hash32(cfg.seed, k, 0x657069) / 4294967296.0, 0);
       if (A <= tb) continue;
@@ -62,7 +62,7 @@ void Grower::roots() {
     if (orig.dir)
       d = *orig.dir;
     else {
-      const double x = rng.signed_() * 0.35, z = rng.signed_() * 0.35;
+      const double x = rng.nextSigned() * 0.35, z = rng.nextSigned() * 0.35;
       d = V3::norm(V3::add(V3::scale(gravDir, s_g > 0.05 ? 0.9 : 0.2), {x, -0.35, z}));
     }
     Vec3 n = initNormal(d);
@@ -91,8 +91,8 @@ void Grower::roots() {
       const Vec3 fG = V3::scale(V3::perp(gravDir, d), s_gSense * (orig.isEpiphyte ? 0.9 : 3.2) * ds);
       const Vec3 bV = V3::cross(d, n);
       const double wan = orig.isEpiphyte ? 3.2 : 0.45;
-      const double r1 = rng.signed_() * wan * ds;
-      const double r2 = rng.signed_() * wan * ds;
+      const double r1 = rng.nextSigned() * wan * ds;
+      const double r2 = rng.nextSigned() * wan * ds;
       const Vec3 fN = V3::add(V3::scale(n, r1), V3::scale(bV, r2));
       const Vec3 fAway = V3::scale(V3::perp(V3::scale(lightDir, -1), d), (1 - sg01) * 0.6 * ds);
       const Vec3 fT = V3::add(V3::add(fG, fN), fAway);
@@ -154,7 +154,7 @@ Grower::WoodRule Grower::woodRule(const Branch& br, const Node& nd) const {
   const double end = js::min(Y, !isUndef(br.death0) ? br.death0 : br.death);
   const double t = !isUndef(nd.t0) ? nd.t0 : nd.t;
   const double c0 = leafAreaMax(br, t), c1 = leafAreaMax(br, end);
-  return {&br, end, t, c0, c1, js::min({br.rTipMat, nd.rMat, meristem == MeristemLayout::apical_rosette ? js::Infinity : freshShootR}), nd.rMat,
+  return {&br, end, t, c0, c1, js::min({br.rTipMat, nd.rMat, meristem == MeristemLayout::ApicalRosette ? js::Infinity : freshShootR}), nd.rMat,
           end - t > 1e-9 && c1 - c0 > 1e-12, br.order == 0 && cfg.caudexSwelling > 0.01};
 }
 double Grower::woodRAt(const WoodRule& w, double x) const {

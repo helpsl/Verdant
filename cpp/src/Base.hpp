@@ -35,7 +35,7 @@ public:
     return static_cast<double>(t ^ (t >> 14)) / 4294967296.0;
   }
   double range(double a, double b) { return a + (b - a) * next(); }
-  double signed_() { return next() * 2 - 1; }
+  double nextSigned() { return next() * 2 - 1; }
   double state() const { return s_; }
   void setState(double s) { s_ = s; } // (the JavaScript's rng.s = ...)
 

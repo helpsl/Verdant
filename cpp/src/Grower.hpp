@@ -5,7 +5,7 @@
 // referred to by pointer.
 //
 // Undefined numbers: a node or axis field the JavaScript leaves undefined until a pass sets
-// it is NaN here (kUndef), which compares and computes as undefined does (false, NaN).
+// it is NaN here (UNDEFINED_NUMBER), which compares and computes as undefined does (false, NaN).
 #pragma once
 
 #include <algorithm>
@@ -34,7 +34,7 @@
 
 namespace verdant {
 
-inline constexpr double kUndef = js::NaN;
+inline constexpr double UNDEFINED_NUMBER = js::NaN;
 inline bool isUndef(double v) { return std::isnan(v); }
 
 struct Branch;
@@ -105,7 +105,7 @@ struct Node {
   double radius = 0, u = 0;
   Vec3 wind{};
   double ao = 1;
-  double stemA = kUndef;
+  double stemA = UNDEFINED_NUMBER;
   bool isNode = false;
   bool hasBuds = false; // buds: the bud azimuths at a node (null elsewhere)
   std::vector<double> buds;
@@ -114,14 +114,14 @@ struct Node {
   double supR = js::Infinity;
   // dates (PASS 1A on): formed (t; t0 the history's, th playback's, ts shown), path
   // distance d, crown time, spurs shed; the mature radius
-  double t = kUndef, spurOff = kUndef, d = kUndef, ts = kUndef, th = kUndef, t0 = kUndef, crownT = kUndef, rMat = kUndef;
+  double t = UNDEFINED_NUMBER, spurOff = UNDEFINED_NUMBER, d = UNDEFINED_NUMBER, ts = UNDEFINED_NUMBER, th = UNDEFINED_NUMBER, t0 = UNDEFINED_NUMBER, crownT = UNDEFINED_NUMBER, rMat = UNDEFINED_NUMBER;
   // an aerial root's: when it reached here, its radius before thickening, and the node it
   // hangs from, whose sway it follows by windF (windSrc; windOf: its first node shares
   // that node's wind)
-  double tApp = kUndef, rUn = kUndef, windF = kUndef;
+  double tApp = UNDEFINED_NUMBER, rUn = UNDEFINED_NUMBER, windF = UNDEFINED_NUMBER;
   const Node* windSrc = nullptr;
   const Node* windOf = nullptr;
-  double sway = kUndef; // PASS 2B
+  double sway = UNDEFINED_NUMBER; // PASS 2B
   // the crop's bend (PASS 6): this node's move as a rigid motion under the set past crops
   // left (ls) and under the full crop (lb), and the summed turn (lbOm)
   bool hasLb = false;
@@ -151,19 +151,19 @@ struct Branch {
   bool hasLA = false;
   std::vector<double> LA;
   std::optional<Sucker> sucker;
-  double renewFrom = kUndef;
+  double renewFrom = UNDEFINED_NUMBER;
   bool isAerial = false, inCluster = false;
   // PASS 1A: shown dates (tsMap), leaf areas at a time (LAt) and carried, the most it
   // carried (LAc), the pipe model's, playback's
   bool hasTsMap = false;
   double tsB = 0, tsT0 = 0, tsK = 0, tsLate = 0;
   double tsMap(double T) const { return T >= tsLate || !std::isfinite(T) ? T : js::min(T, tsB + js::max(0, T - tsT0) * tsK); }
-  double renewFrom0 = kUndef, death0 = kUndef, deathX = kUndef;
+  double renewFrom0 = UNDEFINED_NUMBER, death0 = UNDEFINED_NUMBER, deathX = UNDEFINED_NUMBER;
   int8_t canLeaf = -1;
   bool lostShoots = false;
   bool hasLAt = false;
   std::vector<double> LAt;
-  double carried = kUndef, LAnow = kUndef, pipeS0 = kUndef, rTipMat = kUndef;
+  double carried = UNDEFINED_NUMBER, LAnow = UNDEFINED_NUMBER, pipeS0 = UNDEFINED_NUMBER, rTipMat = UNDEFINED_NUMBER;
   std::vector<double> LAc;
   std::map<int, std::vector<Branch*>> kidsAt;
   std::vector<int32_t> crownIdx;
@@ -317,7 +317,7 @@ public:
   double waterY, subTiltRad;
   Vec3 upAxis, sideAxisX, sideAxisZ{0, 0, 1};
   double photoZeroBoost, age, Y, A, leafMulA;
-  static constexpr double kG = 2.5, pG = 1.5;
+  static constexpr double GROWTH_CURVE_RATE = 2.5, GROWTH_CURVE_POWER = 1.5;
   double foliageYrs, juvYrs;
   MeristemLayout meristem;
   int maxOrders, effMaxOrd;
@@ -385,8 +385,8 @@ public:
   struct LeafSet {
     std::vector<MeshBuf> lods;
     bool bladeLods = false;  // lodRows: BLADE_LOD_ROWS (a blade's)
-    double lodSize = kUndef; // (a compound leaf's longest leaflet; undefined: none)
-    double needleW = kUndef; // a needle shoot's
+    double lodSize = UNDEFINED_NUMBER; // (a compound leaf's longest leaflet; undefined: none)
+    double needleW = UNDEFINED_NUMBER; // a needle shoot's
     int perInst = 0;         // a needle shoot's needles
     std::vector<double> inst, timeline, life;
     std::vector<int32_t> car;
@@ -519,7 +519,7 @@ public:
     int n = 0;
     bool hasCollider = false;
     double colR = 0, colH = 0, massKg = 0;
-    double len = kUndef, tipZ = kUndef;
+    double len = UNDEFINED_NUMBER, tipZ = UNDEFINED_NUMBER;
     std::vector<double> lo;
     bool hasLo = false;
   };
@@ -544,7 +544,7 @@ public:
     Branch* br = nullptr;
     bool hasCulm = false, drop = false, hasUid = false;
     std::optional<Stem> stem;
-    double key = kUndef, appear = kUndef, ph = kUndef, hA = kUndef;
+    double key = UNDEFINED_NUMBER, appear = UNDEFINED_NUMBER, ph = UNDEFINED_NUMBER, hA = UNDEFINED_NUMBER;
     uint32_t uid = 0;
     int anchorTube = -1, bi = -1, tagK = -1;
     const Site* ly = nullptr; // (a site moved onto a cluster's template: its last year's place; PASS 5's own store)
@@ -558,7 +558,7 @@ public:
   std::vector<SiteCand> siteCands;
 
   // ---- growPlant's closures ----
-  double ginv(double u) const { return -js::log(1 - js::pow(u, 1 / pG) * (1 - js::exp(-kG))) / kG; }
+  double ginv(double u) const { return -js::log(1 - js::pow(u, 1 / GROWTH_CURVE_POWER) * (1 - js::exp(-GROWTH_CURVE_RATE))) / GROWTH_CURVE_RATE; }
   double cladodeK(double u) const;
   std::array<double, 2> padAxes(double r);
   double heightOf(const Vec3& p) const { return V3::dot(p, upAxis); }

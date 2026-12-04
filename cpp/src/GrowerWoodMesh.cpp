@@ -44,8 +44,8 @@ void Grower::woodMesh() {
   const Vec3 deadBarkCol = hexRgb(cfg.deadBarkColor.view());
   const Vec3 greenStemCol = hexRgb(cfg.stemGreenColor.view());
   const Vec3 velamenCol = hexRgb(cfg.velamenColor.view());
-  const bool isRibbed = cfg.crossSectionMode == CrossSectionMode::ribbed;
-  const bool isCladode = cfg.crossSectionMode == CrossSectionMode::cladode_flat;
+  const bool isRibbed = cfg.crossSectionMode == CrossSectionMode::Ribbed;
+  const bool isCladode = cfg.crossSectionMode == CrossSectionMode::CladodeFlat;
   std::vector<Branch*> allStems = branches;
   allStems.insert(allStems.end(), aerialRoots.begin(), aerialRoots.end());
 

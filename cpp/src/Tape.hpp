@@ -90,33 +90,33 @@ public:
   void param(const Params& p, int i) {
     const Str* s = nullptr;
     const double v = getParam(p, i, &s);
-    switch (kParamFields[i].kind) {
-    case ParamKind::num:
+    switch (PARAM_FIELDS[i].kind) {
+    case ParamKind::Number:
       num(v);
       break;
-    case ParamKind::numN:
+    case ParamKind::NullableNumber:
       if (isNull(v))
         nul();
       else
         num(v);
       break;
-    case ParamKind::bool_:
+    case ParamKind::Boolean:
       boolean(v == 1);
       break;
-    case ParamKind::boolN:
+    case ParamKind::NullableBoolean:
       if (v < 0 || isNull(v))
         nul();
       else
         boolean(v == 1);
       break;
-    case ParamKind::str:
+    case ParamKind::String:
       if (s)
         str(s->s, s->n);
       else
         nul();
       break;
-    case ParamKind::enum_:
-      str(kParamFields[i].enumNames[int(v)]);
+    case ParamKind::Enum:
+      str(PARAM_FIELDS[i].enumNames[int(v)]);
       break;
     }
   }

@@ -75,7 +75,7 @@ uint64_t clusterPoolKey(const PlantParams& ref) {
     } else
       h.num(v);
   };
-  for (int i = 0; i < kParamsFieldCount; i++) {
+  for (int i = 0; i < PARAMS_FIELD_COUNT; i++) {
     const Str* s = nullptr;
     const double v = getParam(ref.cfg, i, &s);
     value(i, v, s);
@@ -83,7 +83,7 @@ uint64_t clusterPoolKey(const PlantParams& ref) {
   h.num(double(ref.perOrder.size()));
   for (const ParamOverride& o : ref.perOrder) {
     h.num(o.present ? double(o.sets.size()) : -1);
-    for (const ParamOverride::Set& st : o.sets) value(st.field, st.v, kParamFields[st.field].kind == ParamKind::str && !st.s.null ? &st.s : nullptr);
+    for (const ParamOverride::Set& st : o.sets) value(st.field, st.v, PARAM_FIELDS[st.field].kind == ParamKind::String && !st.s.null ? &st.s : nullptr);
   }
   return h.h;
 }

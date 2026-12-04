@@ -25,14 +25,14 @@ namespace verdant {
 // The build version: part of the plant's key (src/VerdantOutput.js plantKey), so a
 // change to the plant a build makes raises it. 17: the JavaScript core's last, which this
 // port equalled bit for bit.
-inline constexpr int kBuildVersion = 17;
+inline constexpr int BUILD_VERSION = 17;
 } // namespace verdant
 
 // Memory for the host to write inputs into and read outputs from (in wasm, linear memory).
 extern "C" void* vd_alloc(uint32_t bytes) { return std::malloc(bytes ? bytes : 1); }
 extern "C" void vd_free(void* p) { std::free(p); }
 
-extern "C" int vd_build_version(void) { return verdant::kBuildVersion; }
+extern "C" int vd_build_version(void) { return verdant::BUILD_VERSION; }
 
 // ---- a plant: grown from the packed parameters (cpp/build/generated/js/ParamsPack.js), packed as the
 // API's output on a tape (src/Pack.hpp) the glue reads back (src/VerdantWasm.js) ----

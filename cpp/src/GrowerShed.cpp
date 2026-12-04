@@ -22,15 +22,15 @@ namespace verdant {
 // ---- THE PIPE MODEL (DA VINCI'S VASCULAR RULE), FOR THE MATURE PLANT ----
 void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> LAof) {
   auto pipeEnd = [&](const Branch& br) { return js::min(br.death, Y); };
-  const bool useLeafPipes = cfg.pipeModel == PipeModel::leaf_area;
+  const bool useLeafPipes = cfg.pipeModel == PipeModel::LeafArea;
   const double pipeP = clamp(cfg.pipeExp, 1.8, 3.0);
-  const double tipRBase = cfg.crossSectionMode == CrossSectionMode::ribbed ? R0 * 0.62 : js::max(0.008, R0 * 0.085);
+  const double tipRBase = cfg.crossSectionMode == CrossSectionMode::Ribbed ? R0 * 0.62 : js::max(0.008, R0 * 0.085);
   for (size_t bi = branches.size(); bi-- > 0;) {
     Branch& br = *branches[bi];
     const double tipFrac = OC(SO(br)).tipRadiusFraction;
     const double tipR = !isNull(tipFrac) ? R0 * tipFrac
                                          : (useLeafPipes ? 0.003
-                                                         : (br.order == 0 && meristem == MeristemLayout::apical_rosette ? br.baseR * 0.58
+                                                         : (br.order == 0 && meristem == MeristemLayout::ApicalRosette ? br.baseR * 0.58
                                                                                                                         : tipRBase * js::pow(0.78, br.order)));
     double pipeSum = js::pow(tipR, pipeP);
     std::vector<double> LA;
@@ -50,8 +50,8 @@ void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> LAof) {
       } else {
         r = js::pow(pipeSum, 1 / pipeP);
       }
-      if (br.order == 0 && (meristem == MeristemLayout::branching_axes || meristem == MeristemLayout::apical_rosette) &&
-          cfg.crossSectionMode == CrossSectionMode::circular) {
+      if (br.order == 0 && (meristem == MeristemLayout::BranchingAxes || meristem == MeristemLayout::ApicalRosette) &&
+          cfg.crossSectionMode == CrossSectionMode::Circular) {
         const double flareT = js::pow(js::max(0, 1 - br.nodes[i]->u * 4.5), 2);
         r *= 1 + (cfg.flare - 1) * flareT;
         if (cfg.caudexSwelling > 0.01) {
@@ -59,8 +59,8 @@ void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> LAof) {
           r *= 1 + cfg.caudexSwelling * js::exp(-dp * dp);
         }
       }
-      if (i == br.nodes.size() - 1 && br.children.empty() && cfg.crossSectionMode == CrossSectionMode::circular &&
-          meristem != MeristemLayout::apical_rosette) {
+      if (i == br.nodes.size() - 1 && br.children.empty() && cfg.crossSectionMode == CrossSectionMode::Circular &&
+          meristem != MeristemLayout::ApicalRosette) {
         r *= OC(SO(br)).tipTaper;
       }
       br.nodes[i]->radius = r;
@@ -233,10 +233,10 @@ bool Grower::canLeaf(Branch& br) {
   if (br.canLeaf >= 0) return br.canLeaf != 0;
   const Params& c = OC(SO(br));
   bool v = false;
-  if (c.leafyWhenYoung && c.leafComplexity != LeafComplexity::spine_cluster && !(c.stemChlorophyll > 0.5)) {
+  if (c.leafyWhenYoung && c.leafComplexity != LeafComplexity::SpineCluster && !(c.stemChlorophyll > 0.5)) {
     const double fs = js::max(1, js::floor(br.nMature * c.foliageStart));
     for (size_t i = static_cast<size_t>(fs); i < br.nodes.size() && !v; i++)
-      if (br.nodes[i]->isNode || c.leafComplexity == LeafComplexity::needle) v = true;
+      if (br.nodes[i]->isNode || c.leafComplexity == LeafComplexity::Needle) v = true;
   }
   for (const Child& ch : br.children)
     if (canLeaf(*ch.branch)) v = true;
@@ -382,7 +382,7 @@ void Grower::shed() {
         auto it = H.find(br);
         if (it != H.end()) Hmax = js::max(Hmax, it->second[0]);
       }
-    auto gfwd = [](double x) { return js::pow((1 - js::exp(-kG * x)) / (1 - js::exp(-kG)), pG); };
+    auto gfwd = [](double x) { return js::pow((1 - js::exp(-GROWTH_CURVE_RATE * x)) / (1 - js::exp(-GROWTH_CURVE_RATE)), GROWTH_CURVE_POWER); };
     for (Branch* br : branches) {
       if (!br->early) continue;
       std::vector<Node*>& N = br->nodes;
@@ -540,7 +540,7 @@ void Grower::shed() {
     for (const Branch* br : branches)
       if (!br->isAerial && br->children.empty()) t.push_back(br->rTipMat);
     std::sort(t.begin(), t.end(), [](double a, double b) { return a < b; });
-    freshShootR = cfg.crossSectionMode == CrossSectionMode::ribbed || cfg.crossSectionMode == CrossSectionMode::cladode_flat || t.empty()
+    freshShootR = cfg.crossSectionMode == CrossSectionMode::Ribbed || cfg.crossSectionMode == CrossSectionMode::CladodeFlat || t.empty()
                       ? js::Infinity
                       : t[(t.size() - 1) / 2];
   }

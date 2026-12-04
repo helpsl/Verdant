@@ -24,7 +24,7 @@ inline bool bladeIsOpen(const Params& L) {
          !(js::round(js::orElse(L.laminaHoles, 0)) > 0);
 }
 inline bool bladeIsFlat(const Params& L) {
-  return L.leafComplexity == LeafComplexity::simple && !(L.petioleInsertion > 0.32) && bladeIsOpen(L) &&
+  return L.leafComplexity == LeafComplexity::Simple && !(L.petioleInsertion > 0.32) && bladeIsOpen(L) &&
          !(L.petioleThickness > 0 && L.petioleRatio > 0.01) && !(L.midribRadius > 0);
 }
 
@@ -88,7 +88,7 @@ struct DrawSource {
     if (mode == Mode::fixed || mode == Mode::tmpl) return fixedValue;
     return a + (b - a) * next();
   }
-  double signed_() {
+  double nextSigned() {
     if (mode == Mode::fixed) trap();
     if (mode == Mode::tmpl) return 0;
     return next() * 2 - 1;

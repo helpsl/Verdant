@@ -174,7 +174,7 @@ struct Templ {
   std::vector<Part> parts;
   const char* lodKind;
   bool hasLodRows = false, sizeFirst = false; // (a cluster's: lodSize before lodRows)
-  double lodSize = kUndef, needleWidth = kUndef;
+  double lodSize = UNDEFINED_NUMBER, needleWidth = UNDEFINED_NUMBER;
   const char* timeline = nullptr;
   bool hasCollider = false;
   const char* colType = "capsule";

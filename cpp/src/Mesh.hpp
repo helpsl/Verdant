@@ -21,8 +21,8 @@ inline constexpr Timeline ALWAYS = {-1, -1, YEARS_NEVER, YEARS_NEVER};
 // A colour that may carry several keys (spring, summer, autumn; unripe, ripe) as 3k
 // numbers. A plain colour (3) counts the same in every key.
 struct Col {
-  static constexpr int kMaxKeys = 6;
-  std::array<double, 3 * kMaxKeys> v{};
+  static constexpr int MAX_KEYS = 6;
+  std::array<double, 3 * MAX_KEYS> v{};
   uint8_t n = 3;
 
   Col() = default;
@@ -42,7 +42,7 @@ struct Col {
     v[n++] = x;
   }
   static Col sized(int n) {
-    if (n > 3 * kMaxKeys || n < 3) trap();
+    if (n > 3 * MAX_KEYS || n < 3) trap();
     Col c;
     c.n = static_cast<uint8_t>(n);
     return c;

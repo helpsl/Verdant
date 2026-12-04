@@ -60,7 +60,7 @@ Grower::Grower(const PlantParams& pp_, const GrowHooks* hooks_, const ClusterCtx
   maxOrders = static_cast<int>(js::max(1, js::round(cfg.orders)));
   effMaxOrd = maxOrders;
   effProst = clamp(cfg.prostrate, 0, 1) * clamp(s_g, 0, 1);
-  isGroundRosette = meristem == MeristemLayout::basal_rosette || meristem == MeristemLayout::caespitose_tussock;
+  isGroundRosette = meristem == MeristemLayout::BasalRosette || meristem == MeristemLayout::CaespitoseTussock;
   fieldExtent = isGroundRosette ? js::max(0.4, cfg.leafSize * 1.7 + cfg.crownRadius)
                                 : js::max({0.6, cfg.trunkHeight * 1.7, cfg.leafSize * 2.0});
   lightField = LightField3D(fieldExtent, 24);
@@ -78,8 +78,8 @@ Grower::Grower(const PlantParams& pp_, const GrowHooks* hooks_, const ClusterCtx
     if (isNull(c.segsPerM)) c.segsPerM = k == 0 ? 5.5 : 4.5;
     if (isNull(c.nutationWavelength)) c.nutationWavelength = 0.6;
     if (isNull(c.leafCluster)) {
-      const double buds = c.phyllo == Phyllo::whorled ? js::max(2, js::round(c.whorlCount)) : (c.phyllo == Phyllo::decussate ? 2 : 1);
-      c.leafCluster = js::max(1, js::round((c.crossSectionMode == CrossSectionMode::ribbed ? 3 : 2) * c.leafDensity / buds));
+      const double buds = c.phyllo == Phyllo::Whorled ? js::max(2, js::round(c.whorlCount)) : (c.phyllo == Phyllo::Decussate ? 2 : 1);
+      c.leafCluster = js::max(1, js::round((c.crossSectionMode == CrossSectionMode::Ribbed ? 3 : 2) * c.leafDensity / buds));
     }
     if (isNull(c.flexCompliance)) c.flexCompliance = 0.25 + k * 0.55;
     if (isNull(c.nutationDegPerM)) c.nutationDegPerM = (0.14 + k * 0.06) * (1 - c.apical * 0.45) * 180 / js::PI;
@@ -87,17 +87,17 @@ Grower::Grower(const PlantParams& pp_, const GrowHooks* hooks_, const ClusterCtx
     if (isNull(c.windFlagWeight)) c.windFlagWeight = 0.45 + k * 0.45;
     if (isNull(c.spawnStart)) c.spawnStart = k == 0 ? mix(0.08, 0.40, c.acrotony) : 0.16;
     if (isNull(c.earlyShootStart)) {
-      c.earlyShootStart = (k < js::round(cfg.orders) - 2 && cfg.meristemLayout == MeristemLayout::branching_axes && cfg.yearsToMaturity >= 3 &&
-                           c.crossSectionMode != CrossSectionMode::ribbed && c.crossSectionMode != CrossSectionMode::cladode_flat &&
-                           !(c.stemChlorophyll > 0.5) && c.climbingMode == ClimbingMode::none && cfg.supportMode == SupportMode::none)
+      c.earlyShootStart = (k < js::round(cfg.orders) - 2 && cfg.meristemLayout == MeristemLayout::BranchingAxes && cfg.yearsToMaturity >= 3 &&
+                           c.crossSectionMode != CrossSectionMode::Ribbed && c.crossSectionMode != CrossSectionMode::CladodeFlat &&
+                           !(c.stemChlorophyll > 0.5) && c.climbingMode == ClimbingMode::None && cfg.supportMode == SupportMode::None)
                               ? js::min(c.spawnStart, 0.05)
                               : c.spawnStart;
     }
-    if (isNull(c.budBreakProb)) c.budBreakProb = c.crossSectionMode == CrossSectionMode::ribbed ? 0.24 : (0.36 + (1 - c.apical) * 0.28);
+    if (isNull(c.budBreakProb)) c.budBreakProb = c.crossSectionMode == CrossSectionMode::Ribbed ? 0.24 : (0.36 + (1 - c.apical) * 0.28);
     if (isNull(c.lengthRatio)) c.lengthRatio = mix(0.45, 0.72, 1 - c.apical);
     if (isNull(c.forkAngle)) c.forkAngle = clamp(c.insertionAngle * 0.62, 18, 52);
     if (c.bearsLeaves < 0) c.bearsLeaves = k >= ((c.acrotony < 0.35 || c.stemChlorophyll > 0.5) ? 0 : js::max(0, effMaxOrd - 2)) ? 1 : 0;
-    if (isNull(c.foliageStart)) c.foliageStart = k == 0 && c.crossSectionMode != CrossSectionMode::ribbed ? 0.25 : 0;
+    if (isNull(c.foliageStart)) c.foliageStart = k == 0 && c.crossSectionMode != CrossSectionMode::Ribbed ? 0.25 : 0;
     orderCfgs.push_back(c);
   }
 
@@ -108,7 +108,7 @@ Grower::Grower(const PlantParams& pp_, const GrowHooks* hooks_, const ClusterCtx
 }
 
 double Grower::cladodeK(double u) const {
-  return cfg.crossSectionMode == CrossSectionMode::cladode_flat && cfg.cladodeProfile > 0
+  return cfg.crossSectionMode == CrossSectionMode::CladodeFlat && cfg.cladodeProfile > 0
              ? mix(1, 0.16 + 0.84 * js::pow(js::sin(js::PI * clamp(u, 0, 1)), 0.5), clamp(cfg.cladodeProfile, 0, 1))
              : 1;
 }
@@ -143,15 +143,15 @@ std::vector<double> Grower::nodeLeafAreas(const Branch& br, double T, double mul
   const Params& c = OC(SO(br));
   const size_t nn = br.nodes.size();
   std::vector<double> A(nn, 0.0);
-  if (!(isNull(T) && !young ? c.bearsLeaves == 1 : c.leafyWhenYoung) || c.leafComplexity == LeafComplexity::spine_cluster) return A;
+  if (!(isNull(T) && !young ? c.bearsLeaves == 1 : c.leafyWhenYoung) || c.leafComplexity == LeafComplexity::SpineCluster) return A;
   const double fs = js::floor(br.nMature * c.foliageStart), sz = c.leafSize * mul;
-  const double one = sz * sz * (c.leafComplexity == LeafComplexity::simple ? 0.3 * js::max(0.15, c.laminaAspect) * 2 : 0.35);
+  const double one = sz * sz * (c.leafComplexity == LeafComplexity::Simple ? 0.3 * js::max(0.15, c.laminaAspect) * 2 : 0.35);
   const double ss = clamp(c.shortShootFraction, 0, 1),
                perBud = c.leafCluster * (1 - ss) + ss * js::max(1, js::round(c.shortShootLeaves));
   for (size_t i = static_cast<size_t>(js::max(1, fs)); i < nn; i++) {
     const int ls = isNull(T) ? 2 : leafState(br, *br.nodes[i], T);
     if (ls == 0 || (ls == 1 && !(ss > 0))) continue;
-    if (c.leafComplexity == LeafComplexity::needle) {
+    if (c.leafComplexity == LeafComplexity::Needle) {
       if (ls < 2) continue;
       const double segL = V3::len(V3::sub(br.nodes[i]->pos, br.nodes[i - 1]->pos));
       A[i] = c.needlesPerM * segL * sz * sz * js::max(0.02, c.laminaAspect);
@@ -231,7 +231,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
   std::vector<std::array<double, 2>> lattice;
   auto latAt = [&](size_t k) -> const std::array<double, 2>& {
     while (lattice.size() <= k) {
-      const double x = nrng.signed_(), y = nrng.signed_();
+      const double x = nrng.nextSigned(), y = nrng.nextSigned();
       lattice.push_back({x, y});
     }
     return lattice[k];
@@ -249,19 +249,19 @@ Branch* Grower::growBranch(const AxisArgs& a) {
   // Phyllotaxis: the bud azimuths at node j, about the node's normal
   const double az0 = rng.range(0, js::PI * 2), divRad = deg2rad(c.divAngle);
   auto budsAt = [&](int j) -> std::vector<double> {
-    if (c.phyllo == Phyllo::distichous) {
+    if (c.phyllo == Phyllo::Distichous) {
       double a0 = az0;
-      if (c.distichousPlane == DistichousPlane::horizontal) {
+      if (c.distichousPlane == DistichousPlane::Horizontal) {
         const Vec3 h = V3::cross(upAxis, d);
         if (V3::len(h) > 0.05) a0 = js::atan2(V3::dot(h, V3::cross(d, n)), V3::dot(h, n));
       }
-      return {a0 + j * js::PI + rng.signed_() * deg2rad(c.rankJitter)};
+      return {a0 + j * js::PI + rng.nextSigned() * deg2rad(c.rankJitter)};
     }
-    if (c.phyllo == Phyllo::decussate) {
+    if (c.phyllo == Phyllo::Decussate) {
       const double av = az0 + j * deg2rad(c.pairTwist);
       return {av, av + js::PI};
     }
-    if (c.phyllo == Phyllo::whorled) {
+    if (c.phyllo == Phyllo::Whorled) {
       const double wc = js::max(2, js::round(c.whorlCount)), av = az0 + j * divRad;
       std::vector<double> out;
       for (int w = 0; w < wc; w++) out.push_back(av + (w / wc) * js::PI * 2);
@@ -305,7 +305,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
     // 2. Phototropism
     const Vec3 fPhoto = V3::scale(V3::perp(lightDir, d), c.photo * photoZeroBoost * 0.85 * ds);
     // 3. Autotropism
-    const Vec3 fAuto = V3::scale(V3::perp(a.refDir, d), c.auto_ * 1.15 * ds);
+    const Vec3 fAuto = V3::scale(V3::perp(a.refDir, d), c.autotropism * 1.15 * ds);
     // 4. 3D space competition
     const Vec3 fSpace = growingEarly ? Vec3{0, 0, 0} : V3::scale(V3::perp(lightField.avoidGrad(p), d), c.spaceComp * 0.55 * ds);
     // 5. Nutation's imprint
@@ -333,7 +333,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
     }
     // 6b. A climbing stem past its self-supporting length arches over
     const double SSL = c.selfSupportLength;
-    const double flop = SSL > 0 && c.climbingMode != ClimbingMode::none && s_g > 0.05 ? clamp((sArc - freeFrom - SSL) / SSL, 0, 1) : 0;
+    const double flop = SSL > 0 && c.climbingMode != ClimbingMode::None && s_g > 0.05 ? clamp((sArc - freeFrom - SSL) / SSL, 0, 1) : 0;
     if (flop > 0) {
       Vec3 gp = V3::perp(gravDir, d);
       if (V3::len(gp) < 0.2 && V3::dot(d, gravDir) < 0) gp = V3::addS(gp, n, 0.2);
@@ -344,7 +344,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
     const double CN = c.circumnutationRadius;
     const double reach = CN > 0 ? js::max(baseR + c.climbContactGap, CN * clamp((sArc - freeFrom) / (3 * CN), 0.15, 1)) : 1.8;
     if (surf) {
-      if (c.climbingMode != ClimbingMode::none && c.thigmoWeight > 0.01 && surf->dist < reach) {
+      if (c.climbingMode != ClimbingMode::None && c.thigmoWeight > 0.01 && surf->dist < reach) {
         if (surf->dist > baseR + c.climbContactGap) {
           const Vec3 toSurf = V3::norm(V3::sub(surf->closest, p));
           fTotal = V3::add(fTotal, V3::scale(V3::perp(toSurf, d), c.thigmoWeight * 2.2 * ds));
@@ -358,9 +358,9 @@ Branch* Grower::growBranch(const AxisArgs& a) {
             tangUp = V3::norm(V3::perp(pref, surf->normal));
           const Vec3 tangSide = V3::norm(V3::cross(surf->normal, tangUp));
           Vec3 climbDir;
-          if (c.climbingMode == ClimbingMode::twining)
+          if (c.climbingMode == ClimbingMode::Twining)
             climbDir = V3::norm(V3::add(V3::scale(tangUp, 0.58), V3::scale(tangSide, 0.82)));
-          else if (c.climbingMode == ClimbingMode::tied)
+          else if (c.climbingMode == ClimbingMode::Tied)
             climbDir = surf->axis && js::abs(V3::dot(pref, *surf->axis)) < 0.5 && V3::dot(d, pref) > 0.7 ? d : tangUp;
           else {
             const Vec3 own = V3::perp(d, surf->normal);
@@ -369,7 +369,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
           }
           fTotal = V3::add(fTotal, V3::scale(V3::perp(climbDir, d), c.thigmoWeight * 3.4 * ds));
         }
-      } else if (surf->dist < 0.25 && !(CN > 0 && c.climbingMode != ClimbingMode::none)) {
+      } else if (surf->dist < 0.25 && !(CN > 0 && c.climbingMode != ClimbingMode::None)) {
         fTotal = V3::add(fTotal, V3::scale(V3::perp(surf->normal, d), (0.25 - surf->dist) * 8.0 * ds));
       }
     }
@@ -447,14 +447,14 @@ Branch* Grower::growBranch(const AxisArgs& a) {
     }
 
     // Sympodial / dichotomous early apical termination: the apex of this axis forks at a node
-    if (isNode && order < effMaxOrd - 1 && c.habit != Habit::monopodial && u > 0.55 && rng.next() < c.forkProb * 0.38) {
-      const double forks = c.forkCount > 0 ? js::max(1, js::round(c.forkCount)) : c.habit == Habit::dichotomous ? 2
+    if (isNode && order < effMaxOrd - 1 && c.habit != Habit::Monopodial && u > 0.55 && rng.next() < c.forkProb * 0.38) {
+      const double forks = c.forkCount > 0 ? js::max(1, js::round(c.forkCount)) : c.habit == Habit::Dichotomous ? 2
                                                                                                                 : (rng.next() < 0.65 ? 2 : 3);
       const double forkAng = deg2rad(c.forkAngle);
       const double baseAz = rng.range(0, js::PI * 2);
-      const bool isPad = c.crossSectionMode == CrossSectionMode::cladode_flat;
+      const bool isPad = c.crossSectionMode == CrossSectionMode::CladodeFlat;
       for (int f = 0; f < forks; f++) {
-        const double jit = rng.signed_() * 0.25;
+        const double jit = rng.nextSigned() * 0.25;
         const double azf = isPad ? (f == 2 ? 0 : f * js::PI) + jit * 0.3 : baseAz + (f / forks) * js::PI * 2 + jit;
         const Vec3 rad = V3::rotAxis(n, d, azf);
         const double fa = isPad && f == 2 ? forkAng * 0.15 : forkAng;
@@ -481,7 +481,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
       const double k = js::hypot(bx, by) / static_cast<double>(bs.size());
       if (k > 1e-6) {
         const Vec3 away = V3::rotAxis(n, d, js::atan2(by, bx) + js::PI);
-        const double ang = deg2rad(c.nodeDeflectionDeg) * k * (1 + 0.25 * dnrng.signed_());
+        const double ang = deg2rad(c.nodeDeflectionDeg) * k * (1 + 0.25 * dnrng.nextSigned());
         const Vec3 nextD = V3::norm(V3::add(V3::scale(d, js::cos(ang)), V3::scale(away, js::sin(ang))));
         n = transport(d, n, nextD);
         d = nextD;
@@ -505,9 +505,9 @@ Branch* Grower::growBranch(const AxisArgs& a) {
       if (rng.next() > c.budBreakProb) continue;
       for (size_t w = 0; w < nd.buds.size(); w++) {
         if (pendingAxes() >= static_cast<size_t>(MAX_BRANCHES)) break;
-        const double budAz = c.crossSectionMode == CrossSectionMode::cladode_flat ? (js::cos(nd.buds[w]) >= 0 ? 0 : js::PI) : nd.buds[w];
-        const Vec3 rad = V3::rotAxis(nd.normal, nd.dir, budAz + rng.signed_() * deg2rad(c.azimuthJitter));
-        const double insAng = deg2rad(cc.insertionAngle + rng.signed_() * cc.insertionJitter);
+        const double budAz = c.crossSectionMode == CrossSectionMode::CladodeFlat ? (js::cos(nd.buds[w]) >= 0 ? 0 : js::PI) : nd.buds[w];
+        const Vec3 rad = V3::rotAxis(nd.normal, nd.dir, budAz + rng.nextSigned() * deg2rad(c.azimuthJitter));
+        const double insAng = deg2rad(cc.insertionAngle + rng.nextSigned() * cc.insertionJitter);
         const Vec3 chD = V3::norm(V3::add(V3::scale(nd.dir, js::cos(insAng)), V3::scale(rad, js::sin(insAng))));
         if (c.windFlagging > 0.05 && V3::dot(chD, windDir) < -0.15 && rng.next() < c.windFlagging * 0.85) continue;
         const double lenWeight = mix(js::max(0.03, 1.05 - nd.u * c.lateralLengthTaper), 0.45 + js::sin(nd.u * js::PI) * 0.65, c.acrotony);
@@ -519,7 +519,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
           const Vec3 dj = nComp > 1 ? V3::norm(V3::rotAxis(chD, nd.dir, off * deg2rad(c.complementSpreadDeg) * 0.5)) : chD;
           const double lj = chLen * (1 - 0.35 * js::abs(off));
           std::optional<Vec3> chN;
-          if (c.crossSectionMode == CrossSectionMode::cladode_flat)
+          if (c.crossSectionMode == CrossSectionMode::CladodeFlat)
             chN = V3::rotAxis(transport(nd.dir, nd.normal, dj), dj, (hash32(seed, ki, 300 + static_cast<double>(w)) / 4294967296.0 - 0.5) * 0.7);
           const double s = j == 0 ? hash32(seed, ki, static_cast<double>(w)) : hash32(seed, ki, static_cast<double>(w) * 31 + j);
           queueAxis(br, ki, {order + 1, nd.pos, dj, dj, lj, nd.radius * (nComp > 1 ? 0.5 : 0.65), br, ki, nd.wind[0], s, chN, std::nullopt});
@@ -552,11 +552,11 @@ Branch* Grower::growBranch(const AxisArgs& a) {
 
 void Grower::skeleton() {
   pass("skeleton", 0);
-  if (meristem == MeristemLayout::branching_axes || meristem == MeristemLayout::apical_rosette) {
-    const double stems = meristem == MeristemLayout::apical_rosette ? 1 : js::max(1, js::round(cfg.stemCount));
+  if (meristem == MeristemLayout::BranchingAxes || meristem == MeristemLayout::ApicalRosette) {
+    const double stems = meristem == MeristemLayout::ApicalRosette ? 1 : js::max(1, js::round(cfg.stemCount));
     const double spreadRad = deg2rad(cfg.basalSpread);
     for (int s = 0; s < stems; s++) {
-      const double a = (s / stems) * js::PI * 2 + rng.signed_() * 0.22;
+      const double a = (s / stems) * js::PI * 2 + rng.nextSigned() * 0.22;
       const double ro = stems > 1 ? cfg.crownRadius * js::sqrt(rng.range(0.15, 1.0)) : 0;
       const Vec3 radSub = V3::add(V3::scale(sideAxisX, js::cos(a)), V3::scale(sideAxisZ, js::sin(a)));
       const Vec3 sp = V3::addS(V3::scale(radSub, ro), upAxis, effProst > 0.1 ? R0 * 1.15 : 0);
@@ -565,15 +565,15 @@ void Grower::skeleton() {
       const double len = effH * (stems > 1 ? rng.range(0.75, 1.15) : 1.0);
       queueAxis(nullptr, -1, {0, sp, sd, sd, len, R0, nullptr, -1, 0, static_cast<double>(hash32(cfg.seed, 0x73746d, s)), std::nullopt, std::nullopt});
     }
-    if (meristem == MeristemLayout::apical_rosette) {
-      auto gfwd = [](double x) { return js::pow((1 - js::exp(-kG * x)) / (1 - js::exp(-kG)), pG); };
+    if (meristem == MeristemLayout::ApicalRosette) {
+      auto gfwd = [](double x) { return js::pow((1 - js::exp(-GROWTH_CURVE_RATE * x)) / (1 - js::exp(-GROWTH_CURVE_RATE)), GROWTH_CURVE_POWER); };
       const double nS = clamp(js::round(js::orElse(cfg.suckerCount, 0)), 0, 6);
       PRNG srng(js::orElse(hash32(cfg.seed, 0x73636b), 1));
       const double a0 = srng.range(0, js::PI * 2);
       for (int k = 0; k < nS; k++) {
         const double e = js::max(0, cfg.suckerEmergence + k * js::max(0, cfg.suckerInterval));
         if (e > 0.92) break;
-        const double f = gfwd(1 - e), r = R0 * js::pow(f, 0.75), a = a0 + k * 2.39996 + srng.signed_() * 0.3;
+        const double f = gfwd(1 - e), r = R0 * js::pow(f, 0.75), a = a0 + k * 2.39996 + srng.nextSigned() * 0.3;
         const Vec3 radSub = V3::add(V3::scale(sideAxisX, js::cos(a)), V3::scale(sideAxisZ, js::sin(a)));
         const double lean = deg2rad(clamp(cfg.suckerLeanDeg, 0, 45));
         const Vec3 sd = V3::norm(V3::add(V3::scale(upAxis, js::cos(lean)), V3::scale(radSub, js::sin(lean))));

@@ -131,7 +131,7 @@ void Grower::useLeafCfg(const Params* c, bool force) {
   abaxCol = hexRgb(L->abaxialColor.view());
   peakPow = js::log(0.5) / js::log(clamp(L->laminaPeak, 0.15, 0.85));
   vFoldRad = deg2rad(L->bladeVFold);
-  vernCoil = (1 - age) * (L->leafComplexity == LeafComplexity::pinnate ? 2.4 : 0.4);
+  vernCoil = (1 - age) * (L->leafComplexity == LeafComplexity::Pinnate ? 2.4 : 0.4);
 }
 LeafCtx& Grower::bladeX() {
   LeafCtx& X = bx;
@@ -214,7 +214,7 @@ void Grower::emitFoliarOrgan(const Vec3& baseP, const Vec3& outDir, const Vec3& 
 void Grower::emitFoliarOrganBody(const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double sz, const Vec3& windW,
                                  double ord, std::optional<double> archOverride, double colTint) {
   const double arch = archOverride ? *archOverride : L->bladeArch;
-  if (L->leafComplexity == LeafComplexity::spine_cluster) {
+  if (L->leafComplexity == LeafComplexity::SpineCluster) {
     MeshBuf& lv = *leaves;
     const double ao = clamp(lightAt(baseP), 0.22, 1.0);
     const Vec3 radCol = hexRgb(L->spineColor.view()), cenCol = hexRgb(L->centralSpineColor.view());
@@ -245,27 +245,27 @@ void Grower::emitFoliarOrganBody(const Vec3& baseP, const Vec3& outDir, const Ve
     const double nSp = js::max(0, js::round(L->spineCount)), spread = deg2rad(L->spineSpreadDeg);
     const double halfW = sz * L->spineWidth * 0.5, az0 = leafSrc.range(0, js::PI * 2);
     for (double k = 0; k < nSp; k++) {
-      const double az = az0 + ((k + 0.5 * leafSrc.signed_()) / js::max(1, nSp)) * js::PI * 2;
-      const double tilt = spread * (1 + 0.15 * leafSrc.signed_());
+      const double az = az0 + ((k + 0.5 * leafSrc.nextSigned()) / js::max(1, nSp)) * js::PI * 2;
+      const double tilt = spread * (1 + 0.15 * leafSrc.nextSigned());
       const double len = sz * (1 - jit * leafSrc.next());
-      const Vec3 col = V3::scale(radCol, 1 + 0.12 * leafSrc.signed_());
+      const Vec3 col = V3::scale(radCol, 1 + 0.12 * leafSrc.nextSigned());
       emitSpine(az, tilt, len, halfW, col);
     }
     const double nC = js::max(0, js::round(L->centralSpineCount));
     for (double k = 0; k < nC; k++) {
-      const double az = az0 + (k / js::max(1, nC)) * js::PI * 2 + leafSrc.signed_() * 0.4;
-      const double tilt = nC == 1 ? deg2rad(8) * leafSrc.next() : deg2rad(L->centralSpineSpreadDeg) * (1 + 0.2 * leafSrc.signed_());
+      const double az = az0 + (k / js::max(1, nC)) * js::PI * 2 + leafSrc.nextSigned() * 0.4;
+      const double tilt = nC == 1 ? deg2rad(8) * leafSrc.next() : deg2rad(L->centralSpineSpreadDeg) * (1 + 0.2 * leafSrc.nextSigned());
       const double len = sz * L->centralSpineLength * (1 - jit * 0.5 * leafSrc.next());
       emitSpine(az, tilt, len, halfW * 1.6, cenCol);
     }
     leafCount++;
     return;
   }
-  if (L->leafComplexity == LeafComplexity::pinnate) {
+  if (L->leafComplexity == LeafComplexity::Pinnate) {
     frondMesh(bladeX(), baseP, outDir, sideHint, sz, windW, ord, arch, colTint);
     return;
   }
-  if (L->leafComplexity == LeafComplexity::palmate) {
+  if (L->leafComplexity == LeafComplexity::Palmate) {
     const double lobes = clamp(js::round(L->pinnaePairs), 3, 60);
     const double petL = sz * L->petioleRatio;
     const Vec3 fanP = V3::addS(baseP, outDir, petL);
@@ -364,7 +364,7 @@ std::vector<int> Grower::leafTemplates(const Params* c, std::optional<double> co
       if (coil) vernCoil = *coil;
     }
     PRNG spineRng(hash32(0x5917e, v));
-    leafSrc = c->leafComplexity == LeafComplexity::spine_cluster ? DrawSource::live(spineRng) : DrawSource::tmpl(phase);
+    leafSrc = c->leafComplexity == LeafComplexity::SpineCluster ? DrawSource::live(spineRng) : DrawSource::tmpl(phase);
     std::vector<MeshBuf> lods;
     bladeLenMaxV = 0;
     bx.bladeLenMax = &bladeLenMaxV;
@@ -388,8 +388,8 @@ std::vector<int> Grower::leafTemplates(const Params* c, std::optional<double> co
       lods.push_back(std::move(tm));
     }
     bladeLod = 0;
-    const bool compound = c->leafComplexity == LeafComplexity::pinnate || c->leafComplexity == LeafComplexity::palmate;
-    const double lodSize = compound && bladeLenMaxV > 0 && bladeLenMaxV < 1 ? bladeLenMaxV : kUndef;
+    const bool compound = c->leafComplexity == LeafComplexity::Pinnate || c->leafComplexity == LeafComplexity::Palmate;
+    const double lodSize = compound && bladeLenMaxV > 0 && bladeLenMaxV < 1 ? bladeLenMaxV : UNDEFINED_NUMBER;
     bx.bladeLenMax = nullptr;
     ids.push_back(static_cast<int>(leafSets.size()));
     LeafSet st;

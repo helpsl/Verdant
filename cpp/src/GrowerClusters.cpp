@@ -280,7 +280,7 @@ void Grower::grow() {
 
 Plant::Plant(const PlantParams& pp, const GrowHooks* hooks) : pp(pp) {
   const Params& cfg = pp.cfg;
-  if (!(cfg.clusterSizeRatio > 0) || cfg.meristemLayout != MeristemLayout::branching_axes) {
+  if (!(cfg.clusterSizeRatio > 0) || cfg.meristemLayout != MeristemLayout::BranchingAxes) {
     g = std::make_unique<Grower>(this->pp, hooks, nullptr);
     return;
   }

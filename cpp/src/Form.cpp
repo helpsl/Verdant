@@ -103,8 +103,8 @@ void cap(IO& io, C& c) {
 // The leaf settings: each field's packed value (and a string's Str, which has no padding),
 // as the parameters' own getter and setter read them, then the values derived per order.
 void params(Out& io, const Params& p) {
-  io.w.u32(static_cast<uint32_t>(kParamsFieldCount));
-  for (int i = 0; i < kParamsFieldCount; i++) {
+  io.w.u32(static_cast<uint32_t>(PARAMS_FIELD_COUNT));
+  for (int i = 0; i < PARAMS_FIELD_COUNT; i++) {
     const Str* s = nullptr;
     const double v = getParam(p, i, &s);
     io.w.f64(v);
@@ -114,11 +114,11 @@ void params(Out& io, const Params& p) {
   io.w.flag(p.leafyWhenYoung);
 }
 void params(In& io, Params& p) {
-  if (io.r.u32() != static_cast<uint32_t>(kParamsFieldCount)) {
+  if (io.r.u32() != static_cast<uint32_t>(PARAMS_FIELD_COUNT)) {
     io.r.ok = false;
     return;
   }
-  for (int i = 0; i < kParamsFieldCount && io.r.ok; i++) {
+  for (int i = 0; i < PARAMS_FIELD_COUNT && io.r.ok; i++) {
     const double v = io.r.f64();
     Str s;
     const bool hasStr = io.r.flag();
