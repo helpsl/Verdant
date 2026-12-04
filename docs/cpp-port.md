@@ -26,11 +26,16 @@ possible:
 - **Integers as JavaScript has them.** `x >>> 0` and `x | 0` are `js::toUint32` and
   `js::toInt32` on doubles. The PRNG keeps its state as a double, as the JavaScript does.
 
-One caveat about browsers. Chrome may build V8 with glibc's sin and cos instead of fdlibm
-(`V8_USE_LIBM_TRIG_FUNCTIONS`), and Safari uses the system's. The JavaScript core can
-therefore differ in the last bit between browsers. The C++ core doesn't: it carries its
-own math, so it gives the same plant everywhere. Node's V8, which the tools use, runs
-fdlibm: parity is checked against it.
+**Browsers disagree on Math's last bit.** Node 22 (V8 12.4) and Firefox use fdlibm. Current
+Chrome (checked on Chromium 158) uses correctly rounded functions for nearly all of them:
+sin, cos, tan, exp, log, atan2, acos and the rest match a 200-bit reference on every
+input tried. fdlibm is 1 ulp off on 3–25% of inputs. Safari uses the system's maths. So the
+JavaScript core already builds slightly different plants in different browsers. The C++
+core doesn't: it carries its own maths and gives the same plant everywhere. It follows
+fdlibm because that is what node, and with it the tools and their plant hashes, runs.
+Switching to correctly rounded functions later (for example LLVM libc's, as V8 is doing)
+is a change to `fdlibm.cpp` alone. It would match current Chrome instead, and any other
+correctly rounded library.
 
 ## Building
 
