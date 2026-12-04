@@ -114,6 +114,9 @@ inline double hypot(std::initializer_list<double> xs) {
 inline double hypot(double a, double b) { return hypot({a, b}); }
 inline double hypot(double a, double b, double c) { return hypot({a, b, c}); }
 
+// `x || d` on a number: d when x is falsy (0, -0 or NaN).
+inline double orElse(double x, double d) { return (x == 0 || std::isnan(x)) ? d : x; }
+
 // Math.imul and the >>> 0 / | 0 conversions on values already in int range.
 inline int32_t imul(int32_t a, int32_t b) {
   return static_cast<int32_t>(static_cast<uint32_t>(a) * static_cast<uint32_t>(b));

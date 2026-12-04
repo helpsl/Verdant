@@ -123,3 +123,65 @@ TEST_EXPORT(t_mesh_arr) int t_mesh_arr(int which, const void** ptr) {
   *ptr = v->data();
   return static_cast<int>(v->size());
 }
+
+// ---- section 2: fields, supports, the year
+#include "../src/field.hpp"
+#include "../src/support.hpp"
+
+static std::vector<double> gOut;
+TEST_EXPORT(t_out) const double* t_out(int* n) { *n = static_cast<int>(gOut.size()); return gOut.data(); }
+
+// A random script of adds and queries on a LightField3D and a FoliageLight; the
+// queries' results and then both grids go to gOut.
+TEST_EXPORT(t_fields) void t_fields(double seed, int steps, double ext, int res) {
+  PRNG r(seed);
+  LightField3D lf(ext, 24);
+  FoliageLight fl(ext, res);
+  gOut.clear();
+  for (int s = 0; s < steps; s++) {
+    const double a = r.next();
+    const double px = r.signed_() * ext * 1.2, py = r.range(-0.3, 2.2) * ext, pz = r.signed_() * ext * 1.2;
+    const Vec3 p = {px, py, pz};
+    if (a < 0.4) {
+      lf.add(p, r.next());
+    } else if (a < 0.7) {
+      fl.add(p, r.next() * 0.05);
+    } else if (a < 0.85) {
+      const Vec3 g = lf.avoidGrad(p);
+      gOut.insert(gOut.end(), {g[0], g[1], g[2]});
+    } else {
+      const double dx = r.signed_(), dy = r.signed_(), dz = r.signed_();
+      gOut.push_back(fl.depth(p, V3::norm({dx, dy, dz})));
+    }
+  }
+  for (float g : lf.grid) gOut.push_back(g);
+  for (float g : fl.lad) gOut.push_back(g);
+}
+
+// The decoded parameters' support: n random points queried (11 values each: dist,
+// normal, closest, axis or NaN, r), into gOut; its mesh into the test mesh.
+TEST_EXPORT(t_support) int t_support(double seed, int n) {
+  const std::optional<Support> S = buildSupport(gPP.cfg);
+  gOut.clear();
+  PRNG r(seed);
+  for (int i = 0; i < n; i++) {
+    const double x = r.signed_() * 3, y = r.range(-1, 6), z = r.signed_() * 3;
+    const std::optional<Surface> s = querySurface({x, y, z}, S);
+    if (!s) { gOut.insert(gOut.end(), 11, js::NaN); continue; }
+    const Vec3 ax = s->axis ? *s->axis : Vec3{js::NaN, js::NaN, js::NaN};
+    gOut.insert(gOut.end(), {s->dist, s->normal[0], s->normal[1], s->normal[2], s->closest[0], s->closest[1], s->closest[2], ax[0], ax[1], ax[2], s->r});
+  }
+  gMesh = supportMesh(S, gPP.cfg);
+  return S ? static_cast<int>(S->caps.size()) : -1;
+}
+
+// The decoded parameters' year: yr, stageAt and spread at n points, into gOut.
+TEST_EXPORT(t_year) void t_year(double seed, int n) {
+  const PlantYear Y = plantYear(gPP.cfg);
+  PRNG r(seed);
+  gOut.clear();
+  for (int i = 0; i < n; i++) {
+    const double st = r.range(-0.2, 1.1), t = r.range(-1, 2), d = r.signed_();
+    gOut.insert(gOut.end(), {Y.yr(st), Y.stageAt(t), Y.spread(d)});
+  }
+}

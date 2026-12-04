@@ -226,5 +226,84 @@ check('clamp', 20000, () => { const v = wide(), a = wide(), b = wide(); return [
   console.log(bad ? `FAIL MeshBuf: ${bad}` : `ok   MeshBuf (300 meshes, ${checked} values)`, first || '');
 }
 
+// --- section 2: light fields, supports, the plant's year
+{
+  const VC = J('VerdantCore'), packParams = J('packParams');
+  const LightField3D = J('LightField3D'), FoliageLight = J('FoliageLight'), buildSupport = J('buildSupport'),
+    querySurface = J('querySurface'), supportMesh = J('supportMesh'), plantYear = J('plantYear');
+  const np = W.vd_alloc(4);
+  const out = () => { const p = W.t_out(np), n = new Int32Array(W.memory.buffer, np, 1)[0]; return new Float64Array(W.memory.buffer, p, n); };
+  const cmpArr = (name, want, got) => {
+    if (want.length !== got.length) { fails++; console.log(`FAIL ${name}: length ${want.length} vs ${got.length}`); return false; }
+    for (let i = 0; i < want.length; i++) { checks++; if (!same(want[i], got[i])) { fails++; console.log(`FAIL ${name} at ${i}:`, want[i], got[i]); return false; } }
+    return true;
+  };
+  // fields
+  let ok = true, nv = 0;
+  for (let t = 0; t < 40; t++) {
+    const seed = 500 + t, steps = 200 + t * 50, ext = 0.5 + (t % 5) * 3.1, res = 16 + (t % 3) * 12;
+    const r = new PRNG(seed), lf = new LightField3D(ext, 24), fl = new FoliageLight(ext, res), want = [];
+    for (let s = 0; s < steps; s++) {
+      const a = r.next();
+      const px = r.signed() * ext * 1.2, py = r.range(-0.3, 2.2) * ext, pz = r.signed() * ext * 1.2, p = [px, py, pz];
+      if (a < 0.4) lf.add(p, r.next());
+      else if (a < 0.7) fl.add(p, r.next() * 0.05);
+      else if (a < 0.85) want.push(...lf.avoidGrad(p));
+      else { const dx = r.signed(), dy = r.signed(), dz = r.signed(); want.push(fl.depth(p, V3.norm([dx, dy, dz]))); }
+    }
+    want.push(...lf.grid, ...fl.lad);
+    W.t_fields(seed, steps, ext, res);
+    ok = cmpArr('fields ' + seed, want, out()) && ok; nv += want.length;
+  }
+  if (ok) console.log(`ok   LightField3D, FoliageLight (40 scripts, ${nv} values)`);
+
+  // supports and the year, over random support and date settings
+  const decode = (cfg) => {
+    const packed = packParams(cfg), p = W.vd_alloc(packed.byteLength);
+    new Float64Array(W.memory.buffer, p, packed.length).set(packed);
+    const e = W.t_params_decode(p, packed.length); W.vd_free(p);
+    if (e) throw new Error('decode ' + e);
+  };
+  const pp = W.vd_alloc(4);
+  const meshArrays = (m) => [m.pos, m.norm, m.uv, m.col, m.wind, m.order, m.ao, m.idx, m.tl, m.org, ...(m.colK || [])];
+  const cmpMesh = (name, m) => {
+    const arrays = meshArrays(m);
+    for (let w = 0; w < arrays.length; w++) {
+      const want = arrays[w] || null, len = W.t_mesh_arr(w, pp), ptr = new Uint32Array(W.memory.buffer, pp, 1)[0];
+      if ((want === null) !== (len < 0)) { fails++; console.log(`FAIL ${name} array ${w} presence`); return false; }
+      if (!want) continue;
+      if (!cmpArr(`${name} array ${w}`, want, w === 7 ? new Uint32Array(W.memory.buffer, ptr, len) : new Float64Array(W.memory.buffer, ptr, len))) return false;
+    }
+    return true;
+  };
+  const modes = ['none', 'stake', 'trellis', 'mesh', 'pergola', 'pillar', 'wall', 'pod'];
+  let sOk = true, yOk = true, sv = 0;
+  const r = new PRNG(77);
+  for (let t = 0; t < 160; t++) {
+    const cfg = { ...VC.DEFAULTS, supportMode: modes[t % modes.length], supportHeight: r.range(0, 3), supportOffset: r.signed() * 0.8,
+      supportSpan: r.range(0, 3), supportWireSpacing: r.range(0, 0.5), supportRadius: r.range(0, 0.05), supportWireStart: r.range(0, 1.5),
+      substrateTilt: t % 3 === 0 ? r.range(0, 80) : 0, supportColor: t % 4 === 0 ? '#5a4632' : VC.DEFAULTS.supportColor,
+      bloomTime: r.range(0, 1), ripeTime: r.range(0, 1.5), floweringTime: r.range(0, 0.5) };
+    decode(cfg);
+    const S = buildSupport(cfg), want = [], q = new PRNG(900 + t);
+    for (let i = 0; i < 400; i++) {
+      const x = q.signed() * 3, y = q.range(-1, 6), z = q.signed() * 3, s = querySurface([x, y, z], S);
+      if (!s) { for (let k = 0; k < 11; k++) want.push(NaN); continue; }
+      const ax = s.axis || [NaN, NaN, NaN];
+      want.push(s.dist, ...s.normal, ...s.closest, ...ax, s.r === undefined ? NaN : s.r);
+    }
+    const caps = W.t_support(900 + t, 400);
+    if ((S ? S.caps.length : -1) !== caps) { fails++; sOk = false; console.log('FAIL support caps', t, S && S.caps.length, caps); }
+    sOk = cmpArr('querySurface ' + t, want, out()) && sOk; sv += want.length;
+    sOk = cmpMesh('supportMesh ' + t, supportMesh(S, cfg)) && sOk;
+    const Y = plantYear(cfg), yq = new PRNG(300 + t), yw = [];
+    for (let i = 0; i < 200; i++) { const st = yq.range(-0.2, 1.1), tt = yq.range(-1, 2), d = yq.signed(); yw.push(Y.yr(st), Y.stageAt(tt), Y.spread(d)); }
+    W.t_year(300 + t, 200);
+    yOk = cmpArr('plantYear ' + t, yw, out()) && yOk;
+  }
+  if (sOk) console.log(`ok   buildSupport, querySurface, supportMesh (160 settings, ${sv} query values)`);
+  if (yOk) console.log('ok   plantYear (160 settings)');
+}
+
 console.log(fails ? `${fails} mismatches in ${checks} checks` : `all ${checks} checks match bit for bit`);
 process.exit(fails ? 1 : 0);
