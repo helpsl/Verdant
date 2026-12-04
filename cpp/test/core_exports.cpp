@@ -185,3 +185,124 @@ TEST_EXPORT(t_year) void t_year(double seed, int n) {
     gOut.insert(gOut.end(), {Y.yr(st), Y.stageAt(t), Y.spread(d)});
   }
 }
+
+// ---- organ meshes: t_organ(kind, args) builds into the test mesh; the hooks' calls go
+// to gOut (1 onBlade phase rows cols; 2 onPinna a b c d; 3 counted; 4 bladeLenMax v).
+// The leaf settings are the decoded parameters. Layout: test/parity.mjs, organArgs().
+#include "../src/organs.hpp"
+
+TEST_EXPORT(t_organ) void t_organ(int kind, const double* a) {
+  size_t i = 0;
+  auto nx = [&]() { return a[i++]; };
+  auto v3 = [&]() { const double x = nx(), y = nx(), z = nx(); return Vec3{x, y, z}; };
+  auto col = [&]() {
+    const int n = static_cast<int>(nx());
+    Col c = Col::sized(n);
+    for (int k = 0; k < n; k++) c[k] = nx();
+    return c;
+  };
+  PRNG rng(nx());
+  DrawSource ds = DrawSource::live(rng);
+  gMesh = MeshBuf{};
+  gOut.clear();
+  LeafCtx X;
+  X.L = &gPP.cfg;
+  X.LEAF_FLOOR = nx();
+  X.bladeLod = static_cast<int>(nx());
+  X.gravDir = v3();
+  X.upAxis = v3();
+  X.peakPow = nx(); X.s_g = nx(); X.vFoldRad = nx(); X.vernCoil = nx(); X.waterY = nx(); X.leafAgeNow = nx();
+  X.furl = nx(); X.wilt = nx(); X.coilRows = nx();
+  const double lightA = nx(), lightB = nx();
+  X.baseLeafCol = col(); X.abaxCol = col(); X.varCol = col();
+  X.leafRNG = &ds;
+  X.leaves = &gMesh;
+  const Vec3 up = X.upAxis;
+  auto heightOf = [&](const Vec3& p) { return V3::dot(p, up); };
+  auto liftTo = [&](const Vec3& p, double f) { return V3::addS(p, up, f - V3::dot(p, up)); };
+  auto along = [&](const Vec3& d, double lift) { return V3::norm(V3::addS(d, up, lift - V3::dot(d, up))); };
+  auto lightAt = [&](const Vec3& p) { return lightA + lightB * js::sin(p[0] * 3 + p[2] * 2); };
+  auto onBlade = [&](double ph, int r, int c) { gOut.insert(gOut.end(), {1, ph, static_cast<double>(r), static_cast<double>(c)}); };
+  auto onPinna = [&](int p, int s, int k, int t) { gOut.insert(gOut.end(), {2, static_cast<double>(p), static_cast<double>(s), static_cast<double>(k), static_cast<double>(t)}); };
+  auto counted = [&]() { gOut.push_back(3); };
+  double lenMax = 0;
+  X.heightOf = heightOf; X.liftTo = liftTo; X.alongSubstrate = along; X.lightAt = lightAt;
+  X.onBlade = onBlade; X.onPinna = onPinna; X.counted = counted; X.bladeLenMax = &lenMax;
+
+  if (kind == 0 || kind == 8) {
+    const Vec3 b = v3(), d = v3(), s = v3();
+    const double len = nx(), hw = nx(), arch = nx(), camber = nx(), ruffle = nx(), pet = nx();
+    const Vec3 w = v3();
+    const double ord = nx(), tint = nx();
+    bladeMesh(X, b, d, s, len, hw, arch, camber, ruffle, pet, w, ord, tint);
+    if (kind == 8) {
+      const int n = static_cast<int>(nx());
+      std::vector<double> bd(n);
+      for (int k = 0; k < n; k++) bd[k] = nx();
+      bendMesh(gMesh, static_cast<uint32_t>(nx()), bd, up);
+    }
+  } else if (kind == 1) {
+    const Vec3 b = v3(), d = v3(), s = v3();
+    const double sz = nx();
+    const Vec3 w = v3();
+    const double ord = nx(), arch = nx(), tint = nx();
+    frondMesh(X, b, d, s, sz, w, ord, arch, tint);
+  } else if (kind == 2) {
+    const Vec3 b = v3(), d = v3();
+    const double len = nx(), pad = nx();
+    const Vec3 w = v3();
+    const double ord = nx(), tint = nx();
+    peltateMesh(X, b, d, len, pad, w, ord, tint);
+  } else if (kind == 3) {
+    const int n = static_cast<int>(nx());
+    std::vector<Vec3> pts;
+    for (int k = 0; k < n; k++) pts.push_back(v3());
+    const double r0 = nx(), r1 = nx();
+    const Col c = col();
+    const Vec3 w = v3();
+    const double ord = nx(), ao = nx(), fade = nx();
+    polyTube(gMesh, pts, r0, r1, c, w, ord, ao, fade != 0);
+  } else if (kind == 4) {
+    const Vec3 p0 = v3(), p1 = v3();
+    const double r0 = nx(), r1 = nx();
+    const Col c = col();
+    const Vec3 w = v3();
+    const double ord = nx(), ao = nx();
+    leafTube(gMesh, p0, p1, r0, r1, c, w, ord, ao);
+  } else if (kind == 5) {
+    const Vec3 p = v3(), d = v3(), n = v3();
+    const double r0 = nx(), r1 = nx(), len = nx(), az = nx(), arc = nx();
+    const Col c = col();
+    const Vec3 w = v3();
+    const double ord = nx(), ao = nx(), g0 = nx(), g1 = nx();
+    sleeveMesh(gMesh, p, d, n, r0, r1, len, az, arc, c, w, ord, ao, g0, g1);
+  } else if (kind == 6) {
+    const int n = static_cast<int>(nx());
+    std::vector<NodeFrame> N;
+    for (int k = 0; k < n; k++) {
+      NodeFrame f;
+      f.pos = v3(); f.dir = v3(); f.normal = v3(); f.radius = nx(); f.wind = v3(); f.ao = nx();
+      N.push_back(f);
+    }
+    const double sl = nx(), f = nx(), az = nx();
+    const Col c = col();
+    sheathMesh(gMesh, N, sl, f, az, c);
+  } else if (kind == 7) {
+    const std::optional<Support> S = buildSupport(gPP.cfg);
+    TendrilScene sc{&S, X.s_g, X.gravDir, X.upAxis};
+    const Vec3 p0 = v3(), rad = v3(), nd = v3();
+    const double L0 = nx(), coils = nx(), nodeR = nx();
+    const Col c = col();
+    const Vec3 w = v3();
+    const double ord = nx(), ao = nx();
+    tendrilMesh(gMesh, sc, p0, rad, nd, L0, coils, nodeR, c, w, ord, ao);
+  }
+  gOut.insert(gOut.end(), {4, lenMax});
+}
+
+// the test mesh's lo stream (bendMesh): its length (-1: none) and data
+TEST_EXPORT(t_mesh_lo) int t_mesh_lo(const double** ptr) {
+  if (!gMesh.hasLo) return -1;
+  *ptr = gMesh.lo.data();
+  return static_cast<int>(gMesh.lo.size());
+}

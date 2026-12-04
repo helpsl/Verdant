@@ -101,6 +101,10 @@ struct MeshBuf {
   bool hasOrg = false;
   std::optional<Vec3> orgNow;
 
+  // each vertex's further move under the full crop (bendMesh; 3 a vertex)
+  std::vector<double> lo;
+  bool hasLo = false;
+
   // runs of vertices by what they ride on (setCar in growPlant): from vertex v, carrier car
   struct CarRun { uint32_t v; int32_t car; };
   std::vector<CarRun> carRuns;

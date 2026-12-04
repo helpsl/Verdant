@@ -303,6 +303,102 @@ check('clamp', 20000, () => { const v = wide(), a = wide(), b = wide(); return [
   }
   if (sOk) console.log(`ok   buildSupport, querySurface, supportMesh (160 settings, ${sv} query values)`);
   if (yOk) console.log('ok   plantYear (160 settings)');
+
+  // organ meshes: random leaf settings (preset values, the numbers jittered) and arguments
+  const fns = Object.fromEntries(['bladeMesh', 'frondMesh', 'peltateMesh', 'polyTube', 'leafTube', 'sleeveMesh', 'sheathMesh', 'tendrilMesh', 'bendMesh', 'buildSupport', 'BLADE_KEYS', 'FROND_KEYS'].map(k => [k, J(k)]));
+  const presetCfgs = Object.values(VC.PRESET_PARAMS).map(p => ({ ...VC.DEFAULTS, ...VC.paramsToFlat(VC.mergeParams(VC.DEFAULT_PARAMS, p)) }));
+  const leafKeys = [...fns.BLADE_KEYS, ...fns.FROND_KEYS, 'supportMode', 'supportHeight', 'supportOffset', 'supportSpan', 'supportRadius', 'substrateTilt'];
+  const kindNames = ['blade', 'frond', 'peltate', 'polyTube', 'leafTube', 'sleeve', 'sheath', 'tendril', 'bend'];
+  const orR = new PRNG(4242);
+  const kindOk = kindNames.map(() => true), kindN = kindNames.map(() => 0);
+  for (let t = 0; t < 1800; t++) {
+    const kind = t % 9, r = orR;
+    const L = { ...presetCfgs[t % presetCfgs.length] };
+    for (const k of leafKeys) {
+      const v = presetCfgs[Math.floor(r.next() * presetCfgs.length)][k];
+      L[k] = (typeof v === 'number' && !Number.isInteger(v) && r.next() < 0.5) ? v * r.range(0.6, 1.4) : v;
+    }
+    decode(L);
+    const a = [];
+    const n3 = (s = 1) => { const v = [r.signed() * s, r.signed() * s, r.signed() * s]; a.push(...v); return v; };
+    const u3 = () => { const v = V3.norm([r.signed(), r.signed(), r.signed()]); a.push(...v); return v; };
+    const num = (x) => { a.push(x); return x; };
+    const col = (keyed) => {
+      const K = keyed ? 4 : 1, c = [];
+      for (let i = 0; i < 3 * K; i++) c.push(r.range(-0.1, 1.1));
+      a.push(c.length, ...c); return c;
+    };
+    const seed = num(1000 + t);
+    const up = t % 5 === 0 ? V3.norm([r.signed() * 0.4, 1, r.signed() * 0.4]) : [0, 1, 0];
+    const X = { L, LEAF_FLOOR: num(r.range(-0.1, 0.05)), bladeLod: num(t % 7 < 5 ? t % 5 : 0) };
+    X.gravDir = V3.norm([r.signed() * 0.2, -1, r.signed() * 0.2]); a.push(...X.gravDir);
+    X.upAxis = up; a.push(...up);
+    X.peakPow = num(r.range(0.5, 2)); X.s_g = num(r.range(0, 1.5)); X.vFoldRad = num(r.range(0, 0.5));
+    X.vernCoil = num(r.next() < 0.3 ? r.range(0, 1) : 0); X.waterY = num(r.next() < 0.2 ? r.range(-0.2, 0.3) : -1e9);
+    X.leafAgeNow = num(r.range(0, 1));
+    const furl = num(r.next() < 0.2 ? r.next() : 0), wilt = num(r.next() < 0.2 ? r.next() : 0), coil = num(r.next() < 0.2 ? r.next() : 0);
+    if (furl) X.furl = furl; if (wilt) X.wilt = wilt; if (coil) X.coilRows = coil;
+    const lA = num(r.range(0.2, 0.6)), lB = num(r.range(0, 0.4));
+    X.baseLeafCol = col(r.next() < 0.4); X.abaxCol = col(false); X.varCol = col(r.next() < 0.3);
+    const rec = [];
+    X.leafRNG = new PRNG(seed); X.leaves = new (J('MeshBuf'))();
+    X.heightOf = (p) => V3.dot(p, up);
+    X.liftTo = (p, f) => V3.addS(p, up, f - V3.dot(p, up));
+    X.alongSubstrate = (d, lift) => V3.norm(V3.addS(d, up, lift - V3.dot(d, up)));
+    X.lightAt = (p) => lA + lB * Math.sin(p[0] * 3 + p[2] * 2);
+    X.onBlade = (ph, rr, cc) => rec.push(1, ph, rr, cc);
+    X.onPinna = (p, s, k, q) => rec.push(2, p, s, k, q);
+    X.counted = () => rec.push(3);
+    J('bladeLenMax = { v: 0 }');
+    const buf = X.leaves;
+    if (kind === 0 || kind === 8) {
+      const b = n3(0.5), d = u3(), s = u3(), len = num(r.range(0.01, 0.4)), hw = num(len * r.range(0.05, 0.6));
+      fns.bladeMesh(X, b, d, s, len, hw, num(r.range(-1, 1.2)), num(r.range(-0.5, 0.8)), num(r.next() < 0.5 ? r.range(0, 0.5) : 0),
+        num(r.range(0, 0.6)), n3(), num(1 + (t % 3)), num(r.range(0.6, 1.3)));
+      if (kind === 8) {
+        const n = 3 * 6, bd = []; for (let i = 0; i < n; i++) bd.push(r.signed() * 0.05);
+        a.push(n, ...bd); const b0 = num(Math.floor(r.next() * Math.min(buf.count, 10)));
+        fns.bendMesh(buf, b0, bd, up);
+      }
+    } else if (kind === 1) {
+      fns.frondMesh(X, n3(0.5), u3(), u3(), num(r.range(0.05, 0.8)), n3(), num(1 + (t % 3)), num(r.range(-0.5, 1.2)), num(r.range(0.6, 1.3)));
+    } else if (kind === 2) {
+      fns.peltateMesh(X, n3(0.5), u3(), num(r.range(0.02, 0.4)), num(r.range(0, 0.05)), n3(), num(1 + (t % 3)), num(r.range(0.6, 1.3)));
+    } else if (kind === 3) {
+      const n = num(2 + Math.floor(r.next() * 8)), pts = [];
+      let p = [0, 0, 0]; for (let i = 0; i < n; i++) { p = V3.add(p, [r.signed() * 0.05, r.range(0, 0.1), r.signed() * 0.05]); pts.push(p); a.push(...p); }
+      const fade = r.next() < 0.5;
+      fns.polyTube(buf, pts, num(r.range(0.001, 0.02)), num(r.range(0, 0.02)), col(r.next() < 0.3), n3(), num(t % 4), num(r.range(0, 1)), (num(fade ? 1 : 0), fade));
+    } else if (kind === 4) {
+      fns.leafTube(buf, n3(), n3(), num(r.range(0, 0.02)), num(r.range(0, 0.02)), col(r.next() < 0.3), n3(), num(t % 4), num(r.range(0, 1)));
+    } else if (kind === 5) {
+      const args = [n3(), u3(), u3(), num(r.range(0.001, 0.03)), num(r.range(0.001, 0.03)), num(r.range(0.005, 0.1)), num(r.range(-3, 3)), num(r.range(0.5, 6.3)),
+        col(r.next() < 0.3), n3(), num(t % 4), num(r.range(0, 1))];
+      const g0 = num(r.range(0.8, 1)), g1 = num(r.range(1, 1.2));
+      fns.sleeveMesh(buf, ...args, [g0, g1]);
+    } else if (kind === 6) {
+      const n = num(2 + Math.floor(r.next() * 6)), N = [];
+      for (let i = 0; i < n; i++) N.push({ pos: n3(), dir: u3(), normal: u3(), radius: num(r.range(0.002, 0.03)), wind: n3(), ao: num(r.range(0, 1)) });
+      fns.sheathMesh(buf, N, num(r.range(0.01, 0.2)), num(r.range(0, 1)), num(r.range(-3, 3)), col(r.next() < 0.3));
+    } else {
+      const sc = { S: fns.buildSupport(L), s_g: X.s_g, gravDir: X.gravDir, upAxis: up };
+      const p0 = [r.signed() * 0.5, r.range(-0.05, 1.5), r.signed() * 0.5]; a.push(...p0);
+      fns.tendrilMesh(buf, sc, p0, u3(), u3(), num(r.range(0.02, 0.4)), num(r.range(0, 4)), num(r.range(0.001, 0.01)), col(r.next() < 0.3), n3(), num(t % 4), num(r.range(0, 1)));
+    }
+    rec.push(4, J('bladeLenMax').v); J('bladeLenMax = null');
+    const ap = W.vd_alloc(a.length * 8);
+    new Float64Array(W.memory.buffer, ap, a.length).set(a);
+    W.t_organ(kind, ap); W.vd_free(ap);
+    const nm = `${kindNames[kind]} ${t}`;
+    let good = cmpArr(nm + ' hooks', rec, out()) && cmpMesh(nm, buf);
+    if (good && kind === 8) {
+      const len = W.t_mesh_lo(pp), ptr = new Uint32Array(W.memory.buffer, pp, 1)[0];
+      if (!buf.lo !== (len < 0)) { fails++; good = false; console.log(`FAIL ${nm} lo presence`); }
+      else if (buf.lo) good = cmpArr(nm + ' lo', buf.lo, new Float64Array(W.memory.buffer, ptr, len));
+    }
+    kindOk[kind] = kindOk[kind] && good; kindN[kind] += buf.count;
+  }
+  kindNames.forEach((k, i) => { if (kindOk[i]) console.log(`ok   ${k} (200 organs, ${kindN[i]} vertices)`); });
 }
 
 console.log(fails ? `${fails} mismatches in ${checks} checks` : `all ${checks} checks match bit for bit`);

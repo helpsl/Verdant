@@ -110,6 +110,8 @@ workers, each with its own instance.
 | `cpp/src/params.gen.hpp` | Generated: `Params`, one field per flat key with the same name (`auto` is `auto_`), the enums, defaults |
 | `cpp/src/field.hpp` | Section 2: `LightField3D`, `FoliageLight` (float32 cells, as the JavaScript) |
 | `cpp/src/support.hpp`, `.cpp` | Section 2: supports, `querySurface`, `supportMesh`; `plantYear` |
+| `cpp/src/organs.hpp`, `.cpp` | The organ meshes (blade, frond, peltate, tubes, sleeve, sheath, tendril, bend) and their context `LeafCtx` (the JavaScript's `X`); `DrawSource` for the leaf draws |
+| `cpp/src/fnref.hpp` | `FnRef`, a non-owning closure reference for the context's callbacks |
 | `cpp/src/params.hpp`, `.cpp` | Decoding the packed parameters; `orderSettings` |
 | `cpp/js/params-pack.js` | Generated: `packParams(cfg)`, a flat cfg as the module's input |
 | `cpp/tools/gen_params.mjs` | Generates both from `src/verdant-core-params.d.ts` and `DEFAULTS` |
@@ -136,7 +138,7 @@ new C++ is compared with the JavaScript before the next step starts.
    later.
 3. **Section 2.** Done. The voxel light field, supports and obstacle queries
    (`buildSupport`, `querySurface`, `supportMesh`), and `plantYear`.
-4. **Organ meshes.** `polyTube`, `leafTube`, `frondMesh`, `peltateMesh`, `sleeveMesh`,
+4. **Organ meshes.** Done. `polyTube`, `leafTube`, `frondMesh`, `peltateMesh`, `sleeveMesh`,
    `sheathMesh`, `bladeMesh`, `tendrilMesh`, `bendMesh`. Each is a pure function of its
    inputs: compare the meshes.
 5. **Organ evaluation.** `evalOrgan`, `evalOrganSet`, `organSetBounds`, crowns. This is
