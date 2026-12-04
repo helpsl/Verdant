@@ -2,7 +2,8 @@
 // hashed (the plant, each recorded organ set's form at three ages, the materials), the
 // hashes compared. The same plant bit for bit on every platform is the core's promise
 // (CMakeLists.txt).
-//   cpp/build.sh && cmake -S cpp -B cpp/build/native && cmake --build cpp/build/native
+//   (in cpp/) cmake --preset wasm && cmake --build --preset wasm
+//             cmake --preset native && cmake --build --preset native
 //   node cpp/test/native.mjs [path/to/verdant-check] [preset ...]
 // RUNNER runs it through an emulator, e.g. RUNNER='qemu-aarch64 -L /usr/aarch64-linux-gnu'.
 import fs from 'node:fs';

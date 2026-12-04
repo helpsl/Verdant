@@ -5,7 +5,7 @@
 // makeVerdantWorker). Also the way to keep a page
 // to compare against later (compare_hashes.js): the tools read
 // either layout (tools/pagejs.js).
-// The core's module is inlined too (cpp/build/verdant-core.wasm: run cpp/build.sh
+// The core's module is inlined too (cpp/build/verdant-core.wasm: build it with CMake, cpp/CMakeLists.txt,
 // first), base64: the worker's and the page's.
 const fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..');

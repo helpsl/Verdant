@@ -1,9 +1,9 @@
 /* Verdant: the plant generator's C interface.
  *
- * The same functions on every platform: the WebAssembly module (cpp/build.sh; read by
- * src/verdant-wasm.js) and the native libraries (cpp/CMakeLists.txt). Plain C, no
- * platform attributes: which symbols a library exports is the build's business
- * (cpp/build.sh's export list, cpp/exports.map and the .def CMake writes from this file).
+ * The same functions on every platform, the WebAssembly module (read by src/verdant-wasm.js)
+ * and the native libraries, all built by cpp/CMakeLists.txt. Plain C, no platform
+ * attributes: which symbols a library exports is the build's business (the module's export
+ * list, exports.map, or a .def, each from this file).
  *
  * Inputs are the packed parameters (cpp/js/params-pack.js packParams: a flat cfg as
  * doubles). Outputs are on a tape: a list of ops (doubles), the characters of its strings
@@ -14,8 +14,7 @@
  * Not thread-safe: one caller at a time per library instance (the page runs one module
  * per worker).
  */
-#ifndef VERDANT_H
-#define VERDANT_H
+#pragma once
 
 #include <stdint.h>
 
@@ -78,4 +77,3 @@ void vd_set_hooks(vd_pass_fn onPass, vd_pool_fn onPool, void* user);
 }
 #endif
 
-#endif /* VERDANT_H */

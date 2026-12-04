@@ -1,6 +1,6 @@
 // The core's module and the scripts round it in node, for the tools and the tests: from
 // the repository (src/, cpp/js/params-pack.js, cpp/build/verdant-core.wasm: run
-// cpp/build.sh first) or from a page (a standalone copy, tools/build_page.js, its blocks
+// build it first, cpp/CMakeLists.txt) or from a page (a standalone copy, tools/build_page.js, its blocks
 // and module inlined; or an index.html, its files beside it).
 //
 //   const V = require('./verdant-node.js').load(htmlOrNull);

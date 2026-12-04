@@ -5,7 +5,7 @@
 // without baking it again. The hashes were first recorded when the C++ core matched the
 // JavaScript core it replaced bit for bit (cpp/test/pack-parity.mjs and form-parity.mjs,
 // in the history before src/verdant-core.js was removed).
-//   cpp/build.sh && node cpp/test/golden.mjs [preset ...]
+//   (cpp/: cmake --preset wasm && cmake --build --preset wasm) node cpp/test/golden.mjs [preset ...]
 //   node cpp/test/golden.mjs --write [preset ...]   record the hashes of a deliberate change
 import fs from 'node:fs';
 import path from 'node:path';

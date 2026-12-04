@@ -1,6 +1,6 @@
 // @ts-check
 // Verdant's generator worker: answers the messages in api/verdant.d.ts with the C++ core
-// built as WebAssembly (cpp/build.sh: cpp/build/verdant-core.wasm; src/verdant-wasm.js
+// built as WebAssembly (cpp/CMakeLists.txt: cpp/build/verdant-core.wasm; src/verdant-wasm.js
 // reads its output back), the parameter structs (verdant-params.js) and example presets
 // (verdant-presets.js). The page runs it as new Worker('src/verdant-worker.js') (a
 // standalone copy, tools/build_page.js: from a Blob of its inlined blocks, the module's

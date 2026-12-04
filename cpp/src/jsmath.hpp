@@ -1,6 +1,6 @@
 // JavaScript's Math, for porting src/verdant-core.js line by line.
 //
-// The transcendental functions are V8's fdlibm (fdlibm.cpp). The rest follow the
+// The transcendental functions are V8's fdlibm (fdlibm.hpp). The rest follow the
 // ECMAScript rules where they differ from <cmath>: Math.round rounds halves up,
 // Math.max/min return NaN if any argument is NaN and order -0 below +0, and
 // Math.hypot is V8's (scaled by the largest argument, Kahan-summed).

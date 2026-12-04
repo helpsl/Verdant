@@ -1,6 +1,6 @@
 // The WebAssembly module's platform: its runtime (just enough for libc++'s containers,
 // with no imports but the host's two hooks) and those hooks. Built into the wasm module
-// only (cpp/build.sh); a native build uses the platform's runtime (src/platform/native.cpp).
+// only (cpp/CMakeLists.txt); a native build uses the platform's runtime (src/platform/native.cpp).
 //
 // The module is built for wasm32-wasi with wasi-libc and libc++, but links none of
 // the parts that talk to a host (stdio, files, clocks). malloc is wasi-libc's

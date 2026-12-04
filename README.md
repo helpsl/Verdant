@@ -25,7 +25,8 @@ The generator runs in a Web Worker behind a small message API:
 - `api/verdant.d.ts`: the messages and the plant they carry (meshes as typed arrays, instanced
   leaves, a collider), for TypeScript users and as the contract for every engine behind the
   worker (the C++ core built to WebAssembly, `cpp/`).
-- `cpp/build/verdant-core.wasm` (`cpp/build.sh`): the generator, the C++ core as
+- `cpp/build/verdant-core.wasm` (`cmake --preset wasm && cmake --build --preset wasm`, in
+  `cpp/`): the generator, the C++ core as
   WebAssembly (docs/cpp-port.md); `src/verdant-wasm.js` loads it and reads its output,
   and `cpp/js/params-pack.js` packs the flat parameters for it.
 - `src/verdant-params.js` maps the structs onto the core's flat keys (and holds their

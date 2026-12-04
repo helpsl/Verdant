@@ -1,69 +1,126 @@
-# The core as a native library (Windows, Linux, Android, macOS; any architecture the
-# compiler targets), with the same C interface as the WebAssembly module (include/verdant.h).
-# The WebAssembly module is build.sh's.
+# The core, built with CMake for every platform, all with the same C interface
+# (include/verdant.h):
 #
-#   cmake -S cpp -B build && cmake --build build --config Release
-#   Android: add -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a
+#   the WebAssembly module (the page's):  cmake --preset wasm   && cmake --build --preset wasm
+#   a native library:                     cmake --preset native && cmake --build --preset native
+#   Android: cmake -S cpp -B build -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a
 #
-# Every build makes the same plant bit for bit: the core carries its own maths
-# (src/fdlibm.cpp) and is compiled without contraction (a*b+c rounds twice) or fast maths.
-# test/native.mjs checks a native build's output against the module's.
-cmake_minimum_required(VERSION 3.20)
+# (CMakePresets.json; or cmake -S cpp -B <dir> with any generator and toolchain.) The
+# module's toolchain is wasi-sdk (cmake/wasi-sdk.cmake fetches it). Third-party code is
+# fetched, pinned by hash: V8's fdlibm (third_party/v8).
+#
+# Every build makes the same plant bit for bit: the maths is fdlibm's, and the code is
+# compiled without contraction (a*b+c rounds twice) or fast maths. test/native.mjs checks a
+# native build's output against the module's.
+cmake_minimum_required(VERSION 3.24)
 project(verdant LANGUAGES C CXX)
 
-option(VERDANT_SHARED "Build a shared library (else static)" ON)
-option(VERDANT_CHECK "Build verdant-check (test/native.mjs runs it)" ON)
+include(FetchContent)
 
-file(STRINGS sources.txt VERDANT_SOURCES REGEX "^[^#].+")
-if(VERDANT_SHARED)
-  add_library(verdant SHARED ${VERDANT_SOURCES} src/platform/native.cpp)
+# ---- third-party: V8's fdlibm (src/base/ieee754.cc) and V8's licence, unchanged ----
+set(VERDANT_V8_TAG 12.4.254.21)  # the V8 of node 22, which the tools and hashes run on
+FetchContent_Declare(v8_ieee754
+  URL https://raw.githubusercontent.com/v8/v8/${VERDANT_V8_TAG}/src/base/ieee754.cc
+  URL_HASH SHA256=da01a54955911cfc550117988de91516c6f1aac343af28142dce619b433a67fc
+  DOWNLOAD_NO_EXTRACT TRUE)
+FetchContent_Declare(v8_license
+  URL https://raw.githubusercontent.com/v8/v8/${VERDANT_V8_TAG}/LICENSE
+  URL_HASH SHA256=81680185f0cb339021e3b73714499264de72f33b17cfdb0c14f400de6d95cf0e
+  DOWNLOAD_NO_EXTRACT TRUE)
+FetchContent_MakeAvailable(v8_ieee754 v8_license)
+
+set(VERDANT_SOURCES
+  src/params.cpp src/support.cpp src/organs.cpp src/organset.cpp
+  src/grow.cpp src/grow_shed.cpp src/grow_wood.cpp src/grow_tubes.cpp src/grow_woodmesh.cpp
+  src/grow_foliage.cpp src/grow_foliage_pass.cpp src/grow_repro.cpp src/grow_crop.cpp src/grow_clusters.cpp
+  src/pack.cpp src/pool.cpp src/form.cpp src/core.cpp
+  ${v8_ieee754_SOURCE_DIR}/ieee754.cc)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+  # ---- the WebAssembly module: a reactor (a library with no main), no start files, no
+  # libc++ library (headers only; src/platform/wasm.cpp gives what they need), no imports
+  # but the host's two hooks ----
+  option(VERDANT_WASM_SIMD "128-bit SIMD (every current browser; off for Safari before 16.4)" ON)
+  set(VERDANT_WASM_OUT ${CMAKE_CURRENT_SOURCE_DIR}/build CACHE PATH "Where verdant-core.wasm goes (the page loads cpp/build/)")
+  add_executable(verdant ${VERDANT_SOURCES} src/platform/wasm.cpp)
+  set_target_properties(verdant PROPERTIES OUTPUT_NAME verdant-core SUFFIX .wasm RUNTIME_OUTPUT_DIRECTORY ${VERDANT_WASM_OUT})
+  target_compile_options(verdant PRIVATE -O2 $<$<BOOL:${VERDANT_WASM_SIMD}>:-msimd128>)
+  # the exports: the header's functions, less vd_set_hooks (native only: the module imports its hooks)
+  file(STRINGS include/verdant.h _decls REGEX "vd_[a-z_]+ *\\(")
+  set(_exports "")
+  foreach(line IN LISTS _decls)
+    string(REGEX MATCH "vd_[a-z_]+" fn "${line}")
+    if(NOT fn STREQUAL "vd_set_hooks")
+      list(APPEND _exports "-Wl,--export=${fn}")
+    endif()
+  endforeach()
+  target_link_options(verdant PRIVATE -nostartfiles -nostdlib++ -mexec-model=reactor
+    -Wl,--no-entry -Wl,--strip-all -Wl,--gc-sections -Wl,--export=__heap_base ${_exports})
+  set_target_properties(verdant PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/include/verdant.h)
 else()
-  add_library(verdant STATIC ${VERDANT_SOURCES} src/platform/native.cpp)
+  # ---- a native library (Windows, Linux, Android, macOS; any architecture) ----
+  option(VERDANT_SHARED "Build a shared library (else static)" ON)
+  option(VERDANT_CHECK "Build verdant-check (test/native.mjs runs it)" ON)
+  if(VERDANT_SHARED)
+    add_library(verdant SHARED ${VERDANT_SOURCES} src/platform/native.cpp)
+  else()
+    add_library(verdant STATIC ${VERDANT_SOURCES} src/platform/native.cpp)
+  endif()
+  set_target_properties(verdant PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
-target_include_directories(verdant PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
-target_compile_features(verdant PRIVATE cxx_std_20)
-set_target_properties(verdant PROPERTIES CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
 
-# Floating point as the module has it: no contraction, no fast maths, SSE on 32-bit x86
-# (x87's extended precision would change the plant).
+target_include_directories(verdant
+  PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>
+  PRIVATE src third_party/v8)
+target_compile_features(verdant PRIVATE cxx_std_20)
+set_target_properties(verdant PROPERTIES CXX_EXTENSIONS OFF)
+
+# Floating point as JavaScript has it: no contraction, no fast maths; SSE on 32-bit x86
+# (x87's extended precision would change the plant). No exceptions or RTTI.
 if(MSVC)
   target_compile_options(verdant PRIVATE /fp:precise /GR- /EHs-c- /permissive- /utf-8 /W3)
   target_compile_definitions(verdant PRIVATE _HAS_EXCEPTIONS=0 _CRT_SECURE_NO_WARNINGS)
 else()
-  target_compile_options(verdant PRIVATE -ffp-contract=off -fno-fast-math -fno-exceptions -fno-rtti
-    -Wall -Wextra -Wno-missing-field-initializers)
-  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(i.86|x86)$" OR (CMAKE_SIZEOF_VOID_P EQUAL 4 AND CMAKE_SYSTEM_PROCESSOR MATCHES "86"))
+  target_compile_options(verdant PRIVATE -ffp-contract=off -fno-fast-math -fno-exceptions -fno-rtti)
+  if(CMAKE_SIZEOF_VOID_P EQUAL 4 AND CMAKE_SYSTEM_PROCESSOR MATCHES "86")
     target_compile_options(verdant PRIVATE -msse2 -mfpmath=sse)
   endif()
 endif()
+# warnings for our code; V8's file as V8 builds it
+set_source_files_properties(${VERDANT_SOURCES} PROPERTIES COMPILE_OPTIONS
+  "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall;-Wextra;-Wno-missing-field-initializers>")
+set_source_files_properties(${v8_ieee754_SOURCE_DIR}/ieee754.cc PROPERTIES
+  COMPILE_OPTIONS "" COMPILE_DEFINITIONS "V8_CC_MSVC=$<CXX_COMPILER_ID:MSVC>")
 
-# Exports: the C interface and nothing else.
-if(VERDANT_SHARED)
-  if(WIN32)
-    # a .def from the header's function names
-    file(STRINGS include/verdant.h VERDANT_DECLS REGEX "vd_[a-z_]+ *\\(")
-    set(VERDANT_DEF "EXPORTS\n")
-    foreach(line IN LISTS VERDANT_DECLS)
-      string(REGEX MATCH "vd_[a-z_]+ *\\(" fn "${line}")
-      string(REGEX REPLACE " *\\($" "" fn "${fn}")
-      string(APPEND VERDANT_DEF "  ${fn}\n")
-    endforeach()
-    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/verdant.def "${VERDANT_DEF}")
-    target_sources(verdant PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/verdant.def)
-  elseif(APPLE)
-    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/verdant.exp "_vd_*\n")
-    target_link_options(verdant PRIVATE "LINKER:-exported_symbols_list,${CMAKE_CURRENT_BINARY_DIR}/verdant.exp")
-  else()
-    target_link_options(verdant PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/exports.map")
-    set_target_properties(verdant PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/exports.map)
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+  # Exports: the C interface and nothing else.
+  if(VERDANT_SHARED)
+    if(WIN32)
+      # a .def from the header's function names
+      file(STRINGS include/verdant.h _decls REGEX "vd_[a-z_]+ *\\(")
+      set(_def "EXPORTS\n")
+      foreach(line IN LISTS _decls)
+        string(REGEX MATCH "vd_[a-z_]+" fn "${line}")
+        string(APPEND _def "  ${fn}\n")
+      endforeach()
+      file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/verdant.def "${_def}")
+      target_sources(verdant PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/verdant.def)
+    elseif(APPLE)
+      file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/verdant.exp "_vd_*\n")
+      target_link_options(verdant PRIVATE "LINKER:-exported_symbols_list,${CMAKE_CURRENT_BINARY_DIR}/verdant.exp")
+    else()
+      target_link_options(verdant PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/exports.map")
+      set_target_properties(verdant PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/exports.map)
+    endif()
   endif()
-endif()
 
-if(VERDANT_CHECK)
-  add_executable(verdant-check test/verdant_check.c)
-  set_target_properties(verdant-check PROPERTIES LINKER_LANGUAGE CXX)
-  target_link_libraries(verdant-check PRIVATE verdant)
-endif()
+  if(VERDANT_CHECK)
+    add_executable(verdant-check test/verdant_check.c)
+    set_target_properties(verdant-check PROPERTIES LINKER_LANGUAGE CXX)
+    target_link_libraries(verdant-check PRIVATE verdant)
+  endif()
 
-install(TARGETS verdant ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
-install(FILES include/verdant.h DESTINATION include)
+  install(TARGETS verdant ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
+  install(FILES include/verdant.h DESTINATION include)
+  install(FILES ${v8_license_SOURCE_DIR}/LICENSE DESTINATION share/doc/verdant RENAME LICENSE.v8)
+endif()

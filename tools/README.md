@@ -1,7 +1,8 @@
 # Development tools
 
 Node scripts that build plants with the core's module (the C++ core as WebAssembly:
-`../cpp/build.sh` makes `../cpp/build/verdant-core.wasm`) headless, to review presets by
+`cmake --preset wasm && cmake --build --preset wasm` in `../cpp` makes
+`../cpp/build/verdant-core.wasm`) headless, to review presets by
 numbers and pictures and to check that a change leaves the presets as they were. They load
 it through `verdant-node.js`: from the repository, or from a page (**html**: `../index.html`,
 which loads `src/` and the module beside it, or a standalone copy made by `build_page.js`,

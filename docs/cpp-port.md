@@ -18,8 +18,9 @@ reference (`cpp/test/golden.mjs`), and pages are compared by their output hashes
 plant the same everywhere:
 
 - **Math.** `Math.sin`, `cos`, `tan`, `exp`, `log`, `pow`, `atan2` and the rest are V8's
-  fdlibm. The port calls the same code (`cpp/src/fdlibm.cpp`, adapted from V8 12.4's
-  `src/base/ieee754.cc`), never `<cmath>`'s, whose last bit depends on the C library.
+  fdlibm. The core runs the same code: V8 12.4's `src/base/ieee754.cc`, fetched unchanged
+  by the build (`cpp/third_party/v8`), never `<cmath>`'s, whose last bit depends on the C
+  library.
   `cpp/src/jsmath.hpp` adds where JavaScript differs from C: `Math.round` rounds halves up,
   `max` and `min` take NaN and -0 as JavaScript does, and `hypot` is V8's (scaled, Kahan
   summed). `sqrt`, `floor` and the like are exact everywhere.
@@ -37,22 +38,27 @@ JavaScript core built slightly different plants in different browsers. The C++
 core doesn't: it carries its own maths and gives the same plant everywhere. It follows
 fdlibm because that is what node, and with it the tools and their plant hashes, runs.
 Switching to correctly rounded functions later (for example LLVM libc's, as V8 is doing)
-is a change to `fdlibm.cpp` alone. It would match current Chrome instead, and any other
+is a change to `fdlibm.hpp` and what the build fetches. It would match current Chrome instead, and any other
 correctly rounded library.
 
 ## Building
 
+Everything is built with CMake (3.24 or later), from `cpp/` (`CMakePresets.json`):
+
 ```
-cpp/build.sh            # build/verdant-core.wasm
-cpp/build.sh native     # also the native library and verdant-check in build/native
+cmake --preset wasm   && cmake --build --preset wasm     # build/verdant-core.wasm (Ninja)
+cmake --preset native && cmake --build --preset native   # the native library and verdant-check
 node cpp/test/golden.mjs                     # every preset against its recorded hashes
 node cpp/test/golden.mjs --write [presets]   # record the hashes of a deliberate change
 node cpp/test/native.mjs [verdant-check]     # a native build against the module, every preset
 ```
 
-The build needs clang and wasm-ld 16 or later, a wasm32-wasi sysroot and libc++ for it. On
-Debian and Ubuntu: `apt install clang lld wasi-libc libc++-dev-wasm32
-libclang-rt-dev-wasm32`. The wasi-sdk release works too (`WASI_SYSROOT`).
+Third-party code is fetched with FetchContent, pinned by SHA-256, at configure time: V8's
+`ieee754.cc` and LICENSE (`cpp/third_party/v8` has the stand-ins for the V8 headers it
+includes), and for the module the wasi-sdk 25 release for the host (clang, wasm-ld,
+wasi-libc and libc++'s headers; `cmake/wasi-sdk.cmake`, or an installed one through
+`WASI_SDK_PREFIX`). `FETCHCONTENT_FULLY_DISCONNECTED=ON` builds offline from what an earlier
+configure fetched.
 
 How it gets to no imports:
 
@@ -73,19 +79,18 @@ inputs into memory from `vd_alloc` and reads outputs back as typed arrays over
 
 ## Platforms
 
-One C interface, `cpp/include/verdant.h`, on every platform: the WebAssembly module
-(`build.sh`) and native libraries (`cpp/CMakeLists.txt`: Windows, Linux, Android, macOS, any
-architecture). Plain C, no platform attributes.
+One C interface, `cpp/include/verdant.h`, on every platform: the WebAssembly module and
+native libraries (Windows, Linux, Android, macOS, any architecture), all from
+`cpp/CMakeLists.txt`. Plain C, no platform attributes.
 
 - **Nothing platform-specific in the headers or the core.** What differs per platform is in
   `src/platform/`: `wasm.cpp` (the runtime above, and the host's hooks as the module's
   imports) and `native.cpp` (the hooks as callbacks given to `vd_set_hooks`). The core
   reaches them through `src/host.hpp`. A broken invariant is `verdant::trap()`, which is
   `std::abort` (a trap in the module).
-- **Exports are the build's.** `build.sh` exports the header's functions by name; CMake
-  limits a shared library to them with `exports.map` (ELF), an exported-symbols list (Apple)
+- **Exports are the build's.** The module exports the header's functions by name; a
+  shared library is limited to them with `exports.map` (ELF), an exported-symbols list (Apple)
   or a `.def` written from the header (Windows).
-- **One source list**, `cpp/sources.txt`, read by both builds.
 - **The same plant everywhere.** Native builds compile as the module does: no contraction
   (`-ffp-contract=off`; MSVC's `/fp:precise` doesn't contract), no fast maths, SSE maths on
   32-bit x86. `test/native.mjs` grows every preset with a native build (`verdant-check`,
@@ -97,7 +102,7 @@ architecture). Plain C, no platform attributes.
 ## SIMD and threads
 
 **SIMD** (wasm `simd128`) is on by default. Every current browser has it: Chrome and Android
-since 91, Firefox since 89, Safari and iOS since 16.4 (2023). `SIMD=0 cpp/build.sh` makes a
+since 91, Firefox since 89, Safari and iOS since 16.4 (2023). `-DVERDANT_WASM_SIMD=OFF` makes a
 build without it for older devices, which a loader can pick with a feature test. Clang's
 vectoriser never changes the arithmetic here (no fast-math, no FMA), so both builds give
 the same bits (the golden hashes pass on each). Hand-written SIMD must keep that too: lanes do
@@ -131,7 +136,8 @@ workers, each with its own instance.
 
 | File | What |
 |---|---|
-| `cpp/src/fdlibm.cpp`, `fdlibm.hpp` | V8's fdlibm, the transcendental functions |
+| `cpp/src/fdlibm.hpp` | V8's fdlibm, the transcendental functions (`ieee754.cc`, fetched) |
+| `cpp/third_party/v8/` | Stand-ins for the V8 headers `ieee754.cc` includes |
 | `cpp/src/jsmath.hpp` | JavaScript's `Math` (and ToInt32/ToUint32) over it |
 | `cpp/src/base.hpp` | Section 1 of the core: PRNG, hash32, V3, transport frames, colours |
 | `cpp/src/mesh.hpp` | Keyed colours (`Col`, up to 6 keys) and `MeshBuf` |
@@ -155,8 +161,9 @@ workers, each with its own instance.
 | `cpp/src/host.hpp` | The host's hooks, as the core calls them |
 | `cpp/src/platform/wasm.cpp` | The module's runtime (new/delete, traps, `_initialize`) and hooks (imports) |
 | `cpp/src/platform/native.cpp` | A native library's hooks (`vd_set_hooks`) |
-| `cpp/sources.txt` | The core's sources, for both builds |
-| `cpp/CMakeLists.txt`, `exports.map` | The native libraries |
+| `cpp/CMakeLists.txt`, `CMakePresets.json` | Every build: the module and the native libraries, fetching third-party code |
+| `cpp/cmake/wasi-sdk.cmake` | The module's toolchain (wasi-sdk, fetched) |
+| `cpp/exports.map` | A native library's exports on ELF |
 | `cpp/test/golden.mjs`, `golden.json` | Every preset's output, recorded organ sets (evaluated at 8 ages, placed for the page's shaders) and materials against recorded hashes; an adopted pool grows the same plant |
 | `tools/verdant-node.js` | The module and its scripts in node, for the tests and tools |
 | `cpp/test/native.mjs`, `verdant_check.c` | A native build against the module, every preset |
