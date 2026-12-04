@@ -666,7 +666,7 @@ void writeOrgan(Tape& T, const OrganSet& os, SetSite site, const Organ& o) {
   // (the fields, counted first)
   struct F { const char* k; int what; };
   std::vector<F> f;
-  enum { BASE, LEN, DIR, SIDE, ASPECT, ARCH, CAMBER, RUFFLE, PET, WIND, ORD, TINT, COL, LIGHT, PHASE, TL, DRAWS, LK, AGEF, CROWN, FURL, WILT,
+  enum { KEY, BASE, LEN, DIR, SIDE, ASPECT, ARCH, CAMBER, RUFFLE, PET, WIND, ORD, TINT, COL, LIGHT, PHASE, TL, DRAWS, LK, AGEF, CROWN, FURL, WILT,
          SHEATH, LIFE, LAYOUT, RV, RK, BEND, POS, RAD, COILS, R, AO };
   auto add = [&](const char* k, int w) { f.push_back({k, w}); };
   const bool frond = os.kind == OrganKind::frond;
@@ -692,6 +692,7 @@ void writeOrgan(Tape& T, const OrganSet& os, SetSite site, const Organ& o) {
       else { add("aspect", ASPECT); add("camber", CAMBER); add("ruffle", RUFFLE); add("pet", PET); add("phase", PHASE); }
       break;
     case SetSite::axis:
+      if (o.key) add("key", KEY);
       add("base", BASE); add("len", LEN); add("dir", DIR); add("side", SIDE); add("aspect", ASPECT); add("arch", ARCH); add("camber", CAMBER);
       add("ruffle", RUFFLE); add("pet", PET); add("wind", WIND); add("ord", ORD); add("tint", TINT); add("col", COL); add("light", LIGHT);
       add("phase", PHASE); add("tl", TL); add("life", LIFE);
@@ -701,6 +702,7 @@ void writeOrgan(Tape& T, const OrganSet& os, SetSite site, const Organ& o) {
       if (o.hasBend) add("bend", BEND);
       break;
     case SetSite::tendril:
+      if (o.key) add("key", KEY);
       add("pos", POS); add("rad", RAD); add("dir", DIR); add("len", LEN); add("coils", COILS); add("r", R); add("col", COL); add("wind", WIND);
       add("ord", ORD); add("ao", AO); add("life", LIFE);
       if (o.hasRk) add("rk", RK);
@@ -714,6 +716,24 @@ void writeOrgan(Tape& T, const OrganSet& os, SetSite site, const Organ& o) {
   for (const F& x : f) {
     T.key(x.k);
     switch (x.what) {
+      case KEY: {
+        // (kind, the numbers ':' between, 's' for a spur's, '@', the placement)
+        const InstTag& tg = o.key->tag;
+        const char kind[2] = {tg.kind, 0};
+        const bool at = o.key->seq >= 0;
+        T.cat(size_t(2 * tg.n + tg.spur + (at ? 2 : 0)));
+        T.str(kind, 1);
+        for (int q = 0; q < tg.n; q++) {
+          if (q) T.str(":");
+          T.num(tg.v[size_t(q)]);
+        }
+        if (tg.spur) T.str("s");
+        if (at) {
+          T.str("@");
+          T.num(o.key->seq);
+        }
+        break;
+      }
       case BASE: T.arr(2); T.vec3(o.base[0]); T.vec3(o.base[1]); break;
       case LEN: writeLin(T, o.len); break;
       case DIR: T.vec3(o.dir); break;

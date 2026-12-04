@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
-const wasm = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(path.join(here, '..', 'build', 'verdant-test.wasm'))), {});
+const wasm = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(path.join(here, '..', 'build', 'verdant-test.wasm'))), { env: { vd_on_pass() {}, vd_on_cluster_pool() {} } });
 const W = wasm.exports;
 W._initialize();
 

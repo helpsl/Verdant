@@ -1,7 +1,9 @@
 // The C++ core's output (src/verdant-wasm.js over cpp/build/verdant-core.wasm) against the
 // JavaScript's (VerdantOutput.packPlant over VerdantCore.generatePlant), value for value:
 // typed arrays byte for byte, numbers bit for bit, objects' keys and their order. Left
-// out: stats.ms (the build's time) and a recorded organ's `key` (not sent: verdant-wasm.js).
+// out: stats.ms (the build's time). Also: the passes it reports (onPass) as the
+// JavaScript's, and a twig-cluster pool it hands out (onClusterPool) taken by a fresh
+// module (adoptPool) grows the same plant there without baking it again.
 //   cpp/build.sh && node cpp/test/pack-parity.mjs [preset[:key=value...] ...]
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -15,7 +17,8 @@ for (const f of ['src/verdant-core.js', 'src/verdant-params.js', 'src/verdant-pr
   vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f });
 const J = (e) => vm.runInContext(e, ctx);
 const VC = J('VerdantCore'), VO = J('VerdantOutput');
-const gen = J('VerdantWasm').loadSync(fs.readFileSync(path.join(here, '..', 'build', 'verdant-core.wasm')));
+const bytes = fs.readFileSync(path.join(here, '..', 'build', 'verdant-core.wasm'));
+const gen = J('VerdantWasm').loadSync(bytes);
 
 const bits = new Float64Array(1), bitsU = new BigUint64Array(bits.buffer);
 const sameNum = (a, b) => { if (Number.isNaN(a) && Number.isNaN(b)) return true; bits[0] = a; const x = bitsU[0]; bits[0] = b; return x === bitsU[0]; };
@@ -47,7 +50,7 @@ function diff(a, b, at, skip) {
   if (ka.join() !== kb.join()) return `${at}: key order js [${ka}] c++ [${kb}]`;
   return null;
 }
-const skip = (at, k) => (at === '.plant.stats' && k === 'ms') || (k === 'key' && /\.organs\[\d+\]$/.test(at));
+const skip = (at, k) => at === '.plant.stats' && k === 'ms';
 
 const args = process.argv.slice(2);
 const names = args.length ? args : Object.keys(VC.PRESET_PARAMS);
@@ -60,13 +63,26 @@ for (const name of names) {
     return cfg;
   };
   const t0 = performance.now();
-  const want = VO.packPlant(VC, VC.generatePlant(flat()), {}, new Set(), flat());
+  const jsPasses = [], wPasses = [], pools = [];
+  const want = VO.packPlant(VC, VC.generatePlant(flat(), { onPass: (n, f) => jsPasses.push(n + ' ' + f) }), {}, new Set(), flat());
   const t1 = performance.now();
-  const got = gen.generate(VC, flat(), new Set());
+  const got = gen.generate(VC, flat(), new Set(), { onPass: (n, f) => wPasses.push(n + ' ' + f), onClusterPool: (k, b) => pools.push([k, b]) });
   const t2 = performance.now();
-  const d = diff({ plant: want.plant, templates: want.templates }, { plant: got.plant, templates: got.templates }, '', skip);
+  const strip = (r) => ({ plant: r.plant, templates: r.templates });
+  let d = diff(strip(want), strip(got), '', skip);
+  if (!d && jsPasses.join() !== wPasses.join()) d = ` passes: js [${jsPasses}] wasm [${wPasses}]`;
+  let poolNote = '';
+  if (!d && pools.length) {
+    const fresh = J('VerdantWasm').loadSync(bytes), passes = [];
+    if (!fresh.adoptPool(pools[0][0], pools[0][1])) d = ' pool not adopted';
+    else {
+      const again = fresh.generate(VC, flat(), new Set(), { onPass: (n) => passes.push(n) });
+      d = diff(strip(want), strip(again), '', skip) || (passes.includes('cluster pool') ? ' adopted pool baked again' : null);
+      poolNote = `, pool ${(pools[0][1].byteLength / 1048576).toFixed(1)} MB adopted`;
+    }
+  }
   const time = `js ${(t1 - t0).toFixed(0)} ms, wasm ${(t2 - t1).toFixed(0)} ms`;
-  if (!d) console.log(`ok   ${name} (${got.templates.length} templates, ${got.plant.instanceSets.length} instance sets, ${got.plant.organSets.length} organ sets; ${time})`);
+  if (!d) console.log(`ok   ${name} (${got.templates.length} templates, ${got.plant.instanceSets.length} instance sets, ${got.plant.organSets.length} organ sets, ${wPasses.length} passes${poolNote}; ${time})`);
   else { fails++; console.log(`FAIL ${name}${d}`); }
 }
 process.exit(fails ? 1 : 0);

@@ -3,7 +3,7 @@
 // (src/verdant-worker.js; messages in api/verdant.d.ts). Promises per request; at most
 // one build in the worker and one waiting here, the newest. A build that a newer request
 // has replaced is abandoned once it has run abandonAfterMs (the worker is restarted:
-// neither engine can stop mid-build), so dragging a slider over a slow plant builds the
+// the engine can't stop mid-build), so dragging a slider over a slow plant builds the
 // value it is let go at, while a quick plant keeps up live.
 //
 // Templates (the shapes instance sets place) arrive once, in the result of the first

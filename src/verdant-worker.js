@@ -1,52 +1,42 @@
 // @ts-check
-// Verdant's generator worker: answers the messages in api/verdant.d.ts with the
-// prototype generator (src/verdant-core.js), its parameter structs (verdant-params.js)
-// and example presets (verdant-presets.js), packed by verdant-output.js. The page runs it as new Worker('src/verdant-worker.js')
-// (a standalone copy, tools/build_page.js: from a Blob of its inlined blocks); elsewhere,
-// new Worker('verdant-worker.js') next to them.
+// Verdant's generator worker: answers the messages in api/verdant.d.ts with the C++ core
+// built as WebAssembly (cpp/build.sh: cpp/build/verdant-core.wasm; src/verdant-wasm.js
+// reads its output back), the parameter structs (verdant-params.js) and example presets
+// (verdant-presets.js). The page runs it as new Worker('src/verdant-worker.js') (a
+// standalone copy, tools/build_page.js: from a Blob of its inlined blocks, the module's
+// bytes in self.VERDANT_WASM_BASE64); elsewhere, new Worker('verdant-worker.js') next to
+// them, the module fetched from self.VERDANT_WASM_URL (default
+// ../cpp/build/verdant-core.wasm). A module that doesn't load answers every build `error`.
 // One build at a time; only the newest waiting request is kept.
-//
-// Engines: the JavaScript core (engine "verdant-prototype-js", the default) or the C++ core
-// built as WebAssembly (engine "verdant-wasm": cpp/build.sh, then src/verdant-wasm.js reads
-// its output). The wasm engine is asked for with ?engine=wasm on the worker's URL, or by
-// self.VERDANT_ENGINE = 'wasm' before this script (a worker made from a Blob), the module's
-// bytes then from self.VERDANT_WASM_BASE64 or else fetched from self.VERDANT_WASM_URL
-// (default ../cpp/build/verdant-core.wasm). A module that doesn't load leaves the
-// JavaScript engine answering (and says so on the console). The JavaScript core is loaded
-// either way: the parameters' defaults, presets and flat form are its.
 /** @typedef {import('../api/verdant').ToWorker} ToWorker */
 /** @typedef {import('../api/verdant').FromWorker} FromWorker */
-// (Core, TemplateId, GenerateOptions: the typedefs of verdant-output.js, a script loaded
-// beside this one)
-/** @typedef {import('./verdant-core-types').VerdantOutputModule} VerdantOutputModule */
+// (Core, TemplateId: the typedefs of verdant-output.js, a script loaded beside this one)
 'use strict';
 
 (() => {
-  const scope = /** @type {DedicatedWorkerGlobalScope & { VerdantCore?: Core, VerdantOutput?: VerdantOutputModule }} */ (/** @type {unknown} */ (self));
+  const scope = /** @type {DedicatedWorkerGlobalScope & { VerdantCore?: Core }} */ (/** @type {unknown} */ (self));
+  const g = /** @type {any} */ (scope);
+  // (verdant-core.js for now only for the parameters' defaults and the build version;
+  // verdant-output.js for the template ids and the plant key)
   if (!scope.VerdantCore) scope.importScripts('verdant-core.js', 'verdant-params.js', 'verdant-presets.js', 'verdant-output.js');
+  if (!g.VerdantWasm) scope.importScripts('verdant-wasm.js');
+  if (!g.packParams) scope.importScripts('../cpp/js/params-pack.js');
   const core = /** @type {Core} */ (scope.VerdantCore);
-  const output = /** @type {VerdantOutputModule} */ (scope.VerdantOutput);
-  const want = /** @type {any} */ (scope).VERDANT_ENGINE || new URL(scope.location.href).searchParams.get('engine') || 'js';
-  /** the wasm engine, once loaded @type {{ generate: (core: Core, flat: Record<string, unknown>, sent: Set<TemplateId>) => { plant: any, templates: any[], transfer: ArrayBuffer[] } } | null} */
+  const ENGINE = 'verdant-wasm';
+  /** the module, once loaded @type {any} */
   let wasm = null;
-  let ENGINE = 'verdant-prototype-js';
-  /** @type {Promise<void>} */
-  let loaded = Promise.resolve();
-  if (want === 'wasm') {
-    const g = /** @type {any} */ (scope);
-    loaded = (async () => {
-      try {
-        if (!g.VerdantWasm) scope.importScripts('verdant-wasm.js');
-        if (!g.packParams) scope.importScripts('../cpp/js/params-pack.js');
-        const b64 = g.VERDANT_WASM_BASE64;
-        const src = b64 ? Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) : fetch(g.VERDANT_WASM_URL || new URL('../cpp/build/verdant-core.wasm', scope.location.href).href);
-        wasm = await g.VerdantWasm.load(src);
-        ENGINE = 'verdant-wasm';
-      } catch (err) {
-        console.warn('Verdant: the wasm engine did not load (' + (err instanceof Error ? err.message : String(err)) + '); the JavaScript engine answers');
-      }
-    })();
-  }
+  /** why it didn't load @type {string | null} */
+  let failed = null;
+  const loaded = (async () => {
+    try {
+      const b64 = g.VERDANT_WASM_BASE64;
+      const src = b64 ? Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) : fetch(g.VERDANT_WASM_URL || new URL('../cpp/build/verdant-core.wasm', scope.location.href).href);
+      wasm = await g.VerdantWasm.load(src);
+    } catch (err) {
+      failed = err instanceof Error ? err.message : String(err);
+      console.warn('Verdant: the generator module did not load (' + failed + ')');
+    }
+  })();
 
   /** @param {FromWorker} msg @param {Transferable[]} [transfer] */
   const send = (msg, transfer) => scope.postMessage(msg, transfer || []);
@@ -67,18 +57,14 @@
       // the request onto the defaults (field by field), then the generator's flat form;
       // an unknown field or a value of the wrong kind is answered `error`
       const params = { ...core.DEFAULTS, ...core.paramsToFlat(core.mergeParams(core.DEFAULT_PARAMS, req.params)) };
+      if (!wasm) throw new Error('the generator module did not load: ' + failed);
       const hooks = {
+        // (sent as it happens: the build runs on, the page hears each pass)
         onPass: (/** @type {string} */ pass, /** @type {number} */ fraction) => { if (opts.progress !== false) send({ type: 'progress', id, pass, fraction }); },
-        // a new cluster pool, kept by the client for a worker that replaces this one
-        onClusterPool: (/** @type {string} */ key, /** @type {unknown} */ pool) => send({ type: 'clusterPool', key, pool })
+        // a new cluster pool (its bytes), kept by the client for a worker that replaces this one
+        onClusterPool: (/** @type {string} */ key, /** @type {ArrayBuffer} */ pool) => send({ type: 'clusterPool', key, pool }, [pool])
       };
-      if (wasm) {
-        const { plant, templates, transfer } = wasm.generate(core, params, sent);
-        send({ type: 'result', id, plant, templates }, transfer);
-        return;
-      }
-      const res = core.generatePlant(params, hooks);
-      const { plant, templates, transfer } = output.packPlant(core, res, opts, sent, params);
+      const { plant, templates, transfer } = wasm.generate(core, params, sent, hooks);
       send({ type: 'result', id, plant, templates }, transfer);
     } catch (err) {
       send({ type: 'error', id, message: err instanceof Error ? err.message : String(err) });
@@ -111,8 +97,8 @@
     } else if (m.type === 'forget') {
       for (const tid of m.ids) sent.delete(tid);
     } else if (m.type === 'clusterPools') {
-      for (const p of m.pools) core.adoptClusterPool(p.key, p.pool);
+      if (wasm) for (const p of m.pools) wasm.adoptPool(p.key, p.pool);
     }
   };
-  loaded.then(() => send({ type: 'ready', apiVersion: 16, engine: ENGINE }));
+  send({ type: 'ready', apiVersion: 16, engine: ENGINE });
 })();

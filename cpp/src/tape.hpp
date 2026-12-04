@@ -10,6 +10,8 @@
 //   OBJ n                          an object: n pairs of a key (STR's operands) and a value
 //   NUMS n v...                    an array of n numbers
 //   BUF i                          typed array i (bufs[i])
+//   CAT n v...                     a string: n values (strings, numbers) joined as
+//                                  JavaScript's String() writes them
 #pragma once
 
 #include <cstdint>
@@ -23,7 +25,7 @@ namespace verdant {
 
 class Tape {
  public:
-  enum Op : int { NUL, FALSE_, TRUE_, UNDEF, NUM, STR, ARR, OBJ, NUMS, BUF };
+  enum Op : int { NUL, FALSE_, TRUE_, UNDEF, NUM, STR, ARR, OBJ, NUMS, BUF, CAT };
   enum BufType : int { F32, U8, U16, I16, U32, I8, F64 };
   struct Buf {
     BufType type;
@@ -47,6 +49,8 @@ class Tape {
     ops.push_back(STR);
     strRef(s, n, false);
   }
+  // a string of the n values that follow (str, num), joined
+  void cat(size_t n) { ops.insert(ops.end(), {double(CAT), double(n)}); }
   void arr(size_t n) { ops.insert(ops.end(), {double(ARR), double(n)}); }
   void obj(size_t n) { ops.insert(ops.end(), {double(OBJ), double(n)}); }
   // a key (in an object)

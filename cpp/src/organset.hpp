@@ -37,6 +37,17 @@ struct CrownAnchor {
 
 using Lin = std::array<double, 2>;  // a + b x
 
+// Where an instance or organ came from (the JavaScript's instTag: 'N' seed ':' m, 'J' seed
+// ':' i ':' k, 'L' seed ':' i, 'L' seed ':' i 's'): an organ's identity across builds of
+// one plant at different ages (its key: the tag '@' the placements under it before it).
+struct InstTag {
+  char kind = 0;
+  uint8_t n = 0;  // numbers in v
+  bool spur = false;
+  std::array<double, 3> v{};
+};
+struct OrganKey { InstTag tag; int seq = 0; };  // (seq -1: no '@': a tendril's, 'T' seed ':' i)
+
 struct Organ {
   // a blade (or frond)
   std::array<Vec3, 2> base{};
@@ -65,6 +76,7 @@ struct Organ {
   // a crown frond's layout (each pinna's blade grid: pair, side, sub-pinna, its side, rows, cols)
   std::vector<std::array<int, 6>> layout;
   int32_t car = -1;  // its carrier (the build's organCar), -1: none
+  std::optional<OrganKey> key;  // (an axis leaf's)
 };
 
 enum class OrganKind : uint8_t { blade, frond, linear, tendril };

@@ -607,6 +607,7 @@ void Grower::axisFoliage() {
         if (!life) continue;
       } else if (!now) continue;
       needleRNG.setState(nz(hash32(br.seed, m, 0x6e6564)));
+      tagInst('N', {double(br.seed), double(m)});
       const Node &a = *N[j - 1], &b = *N[j];
       const double t = fs;
       const Vec3 pos = V3::lerp(a.pos, b.pos, t), d = V3::norm(V3::lerp(a.dir, b.dir, t));
@@ -690,6 +691,7 @@ void Grower::axisFoliage() {
     if (!cap) return;
     const double s1 = lSz / leafMulA;
     Organ o;
+    o.key = OrganKey{instTag, placeSeq++};
     o.base = {baseP, Vec3{0, 0, 0}};
     o.len = {s1 * 0.38, s1 * 0.62};
     o.dir = outD;
@@ -824,7 +826,7 @@ void Grower::axisFoliage() {
   PRNG tendrilRNG(js::toUint32(js::toInt32(cfg.seed) ^ 0x7E4D2C11));
   OrganSet* tendrilSet = nullptr;
   auto emitTendril = [&](Branch& br, const Params& c, const Node& nd, double az, double leafSz, const std::optional<Span>& life,
-                         bool now) {
+                         bool now, const InstTag& key) {
     const Vec3 rad = V3::rotAxis(nd.normal, nd.dir, az);
     const Vec3 p0 = V3::addS(nd.pos, rad, nd.radius * 0.9);
     const double lr = c.tendrilLength * tendrilRNG.range(0.8, 1.2), L0 = leafSz * lr;
@@ -844,6 +846,7 @@ void Grower::axisFoliage() {
     }
     LightKeys* lt = axisLight();
     Organ o;
+    o.key = OrganKey{key, -1};
     o.pos = nd.pos;
     o.rad = rad;
     o.dir = nd.dir;
@@ -968,6 +971,7 @@ void Grower::axisFoliage() {
         const double xL = now ? A : ((*life)[0] + (*life)[1]) / 2;
         instSpan = life;
         pbNow = now;
+        tagInst('J', {double(br.seed), double(ii), double(k)});
         leafSrc.rng->setState(nz(hash32(br.seed, ii * 4096 + k, 0x6a6c66)));
         const double f = clamp(((k + 0.5) * sp - s0) / js::max(1e-9, sL), 0, 1);
         const Vec3 p = V3::lerp(pv.pos, nd.pos, f), dir = V3::norm(seg);
@@ -1097,6 +1101,7 @@ void Grower::axisFoliage() {
         const std::optional<Span> lifeS = PB_ON ? pbLife(cutI(IS, {pc.p0, pc.p1}), nowS) : std::nullopt;
         const bool showL = PB_ON ? lifeL.has_value() : nowL, showS = PB_ON ? lifeS.has_value() : nowS;
         if (!showL && !showS) continue;
+        tagInst('L', {double(br.seed), double(ii)});
         leafSrc.rng->setState(nz(hash32(br.seed, ii, 0x6c6561)));
         spurRNG.setState(nz(hash32(br.seed, ii, 0x737072)));
         tendrilRNG.setState(nz(hash32(br.seed, ii, 0x74656e)));
@@ -1172,6 +1177,7 @@ void Grower::axisFoliage() {
           placeLeaf(c, baseP, outD, side, lSz, nd.wind, br.order + 0.5);
           axisNd.reset();
         }
+        tagInst('L', {double(br.seed), double(ii)}, true);
         instSpan = lifeS;
         pbNow = nowS;
         nd.radius = !pbNow && lifeS ? pbR(br, nd, *lifeS) : rNow;
@@ -1182,7 +1188,7 @@ void Grower::axisFoliage() {
         instSpan.reset();
         pbNow = true;
         if ((nowL || (axisOrgans && lifeL)) && c.tendrilProb > 0 && nb > 0 && tendrilRNG.next() < c.tendrilProb)
-          emitTendril(br, c, nd, nd.buds[0] + js::PI, leafSz, lifeL, nowL);
+          emitTendril(br, c, nd, nd.buds[0] + js::PI, leafSz, lifeL, nowL, InstTag{'T', 2, false, {double(br.seed), double(ii), 0}});
       }
     }
   }

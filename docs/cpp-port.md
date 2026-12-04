@@ -117,6 +117,7 @@ workers, each with its own instance.
 | `cpp/js/params-pack.js` | Generated: `packParams(cfg)`, a flat cfg as the module's input |
 | `cpp/tools/gen_params.mjs` | Generates both from `src/verdant-core-params.d.ts` and `DEFAULTS` |
 | `cpp/src/pack.cpp`, `pack.hpp` | Output packing (`src/verdant-output.js` packPlant): streams, quantised instance sets, tubes, organ sets, templates, materials, bounds |
+| `cpp/src/pool.cpp` | The last few twig-cluster pools (by a hash of the reference tree's parameters), and a pool as bytes for the host to keep |
 | `cpp/src/tape.hpp` | `Tape`: the output as ops (values, arrays, objects) and typed arrays, for the glue to read back |
 | `src/verdant-wasm.js` | The glue: packs the flat parameters, calls `vd_generate`, reads the tape into PlantOutput and Templates, adds template ids and the plant key |
 | `cpp/src/core.cpp` | The module's exports (`vd_*`) |
@@ -170,13 +171,39 @@ new C++ is compared with the JavaScript before the next step starts.
    (`VerdantOutput.templateId`) and the plant key (`plantKey`), and leaves out templates
    the receiver holds. One difference: a recorded organ's `key` (the JavaScript core's
    cache key, read by no viewer) is not sent.
-9. **The worker.** Done. `src/verdant-worker.js` loads the module when asked
-   (`?engine=wasm` on its URL, or `self.VERDANT_ENGINE`) and answers as
-   `engine: "verdant-wasm"`; the page switches with `?engine=wasm` or the status bar's
-   Engine. A standalone page carries the module with `tools/build_page.js out.html --wasm`.
-   `node cpp/test/pack-parity.mjs` checks the output equals the JavaScript's on all 34
-   presets.
+9. **The worker.** Done. `src/verdant-worker.js` runs only the module and answers as
+   `engine: "verdant-wasm"`. It reports each pass as `progress`: the module imports
+   `vd_on_pass`, called synchronously mid-build, and the worker posts it there and then.
+   Twig-cluster pools: the module keeps the last three. Each new one goes to the host as
+   bytes (`vd_on_cluster_pool`, `clusterPool`), and a replacement worker takes them back
+   (`clusterPools`, `vd_adopt_pool`). A standalone page (`tools/build_page.js`) carries
+   the module inlined. `node cpp/test/pack-parity.mjs` checks, on all 34 presets, that the
+   output and the passes equal the JavaScript's, and that an adopted pool grows the same
+   plant.
 
-Until step 9 the JavaScript core stays the reference and the page's engine. After it, the
-C++ becomes the reference. The JavaScript stays as the readable prototype, kept in step
-or retired.
+The worker now runs only the C++ core. The JavaScript core (`src/verdant-core.js`) is
+still loaded for the steps below, and is the reference the parity tests compare against
+until they are replaced.
+
+## Retiring the JavaScript core
+
+What still uses `src/verdant-core.js`, and where each goes:
+
+1. **Parameters.** `DEFAULTS`, `VIEW_ONLY`, `BUILD_VERSION`, `LATERAL` and
+   `orderSettings` move to `src/verdant-params.js` (data and the parameter layer, not the
+   generator). `cpp/tools/gen_params.mjs` reads them there.
+2. **Recorded organ sets on the page.** The page evaluates them each frame
+   (`evalOrganSet`, `organBase`, `organLight`, `crownPlace`, and `packBlade`/`packFrond`
+   for the GPU path). They move into a page-side instance of the module. A recorded
+   set's `form` becomes the module's own bytes (the `OrganSet` serialized, like a pool),
+   and the module exports the evaluation over a loaded form. This changes the API's
+   `RecordedOrganSet.form` from a plain object to an opaque buffer.
+3. **Small page helpers.** `plantMaterials` (live material edits) and `cropWeightAt`
+   become module exports.
+4. **No worker.** The page's fallback build runs the module on the page thread.
+5. **Tests and tools.** The parity tests become golden output hashes per preset
+   (`compare_hashes.sh`), recorded before the JavaScript core goes. The dev tools that
+   grow plants through `VerdantCore` (`axischeck`, `tendrilcheck`, `instplay`,
+   `tubecheck`, `organcheck`, `gltf.js` and others) move to the module, or are dropped.
+6. Then `src/verdant-core.js` and `verdant-output.js`'s `packPlant` and `stream` are
+   deleted. `verdant-output.js` keeps the API's decoders, `templateId` and `plantKey`.

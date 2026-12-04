@@ -200,6 +200,9 @@ struct QueuedAxis {
 
 struct GrowHooks {
   FnRef<void(const char*, double)> onPass;
+  // a pool just baked (the JavaScript's onClusterPool): a host can keep it, for a module
+  // that replaces this one (adoptClusterPool)
+  FnRef<void(uint64_t, const std::vector<ClusterTemplate>&)> onClusterPool;
 };
 
 class Grower {
@@ -390,6 +393,14 @@ class Grower {
   double organTris = 0, leafCount = 0;
   std::array<std::optional<FoliageLight>, 9> pbFields;
   bool PB_ON = true, axisOrgans = true;
+  // the instances' origin tag and the organs placed under it (an organ's key)
+  InstTag instTag;
+  int placeSeq = 0;
+  void tagInst(char kind, std::initializer_list<double> v, bool spur = false) {
+    instTag = InstTag{kind, static_cast<uint8_t>(v.size()), spur, {}};
+    std::copy(v.begin(), v.end(), instTag.v.begin());
+    placeSeq = 0;
+  }
   // the leaf being built: its order's settings and what they derive
   const Params* L = nullptr;
   Col springCol, summerCol, autumnCol, varCol, baseLeafCol, abaxCol;
@@ -583,17 +594,32 @@ std::array<double, 6> bendLeafVertex(double px, double py, double pz, double nx,
 std::vector<ClusterTemplate> bakeClusterPool(const Grower& ref, int count);
 // A plant as generatePlant grows it: a tree cut into twig clusters first grows its
 // reference tree (CLUSTER_REF_SEED, its age rounded to clusterAgeStep, season 0) and bakes
-// the pool from it; then the plant itself, its clusters drawn from the pool. (Not movable:
-// the grower keeps the parameters and the pool by address.) g->grow() grows it.
+// the pool from it (or takes it from the last few pools: clusterPools); then the plant
+// itself, its clusters drawn from the pool. (Not movable: the grower keeps the parameters
+// and the pool by address. A pool stays while a Plant uses it: keep no other Plant across
+// one's making.) g->grow() grows it.
 struct Plant {
   Plant(const PlantParams& pp, const GrowHooks* hooks);
   Plant(const Plant&) = delete;
   Plant& operator=(const Plant&) = delete;
   PlantParams pp, refPP;
   ClusterCtx refCtx, ctx;
-  std::vector<ClusterTemplate> pool;
+  const std::vector<ClusterTemplate>* pool = nullptr;
   std::unique_ptr<Grower> g;
 };
+
+// ---- the last few cluster pools (src/pool.cpp; the JavaScript's clusterPools) ----
+inline constexpr int CLUSTER_POOLS_KEPT = 3;
+// a pool's key: the reference tree's parameters, hashed (FNV-1a 64 over every field)
+uint64_t clusterPoolKey(const PlantParams& ref);
+// the pool kept under key (made the newest), or null
+const std::vector<ClusterTemplate>* findClusterPool(uint64_t key);
+// keeps a pool (the oldest past CLUSTER_POOLS_KEPT let go); returns it where kept
+const std::vector<ClusterTemplate>* keepClusterPool(uint64_t key, std::vector<ClusterTemplate>&& pool);
+void clearClusterPools();
+// a pool as bytes (for a host to keep) and back; false: not a pool of this build
+void writeClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint8_t>& out);
+bool readClusterPool(const uint8_t* p, size_t n, std::vector<ClusterTemplate>& out);
 
 // One leaf instance (I from o) of template t into out; frame (optional) maps the placed
 // positions and normals into a cluster's frame; T from to: its timeline

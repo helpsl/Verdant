@@ -272,16 +272,23 @@ Plant::Plant(const PlantParams& pp, const GrowHooks* hooks) : pp(pp) {
   refPP.cfg.seed = CLUSTER_REF_SEED;
   refPP.cfg.ontogenyAge = ageQ;
   refPP.cfg.season = 0;
-  if (hooks && hooks->onPass) hooks->onPass("cluster pool", 0);
-  refCtx.record = true;
-  {
-    Grower ref(refPP, nullptr, &refCtx);
-    ref.grow();
-    pool = bakeClusterPool(ref, static_cast<int>(js::max(1, js::round(cfg.clusterTemplates))));
+  const uint64_t key = clusterPoolKey(refPP);
+  pool = findClusterPool(key);
+  if (!pool) {
+    if (hooks && hooks->onPass) hooks->onPass("cluster pool", 0);
+    refCtx.record = true;
+    std::vector<ClusterTemplate> baked;
+    {
+      Grower ref(refPP, nullptr, &refCtx);
+      ref.grow();
+      baked = bakeClusterPool(ref, static_cast<int>(js::max(1, js::round(cfg.clusterTemplates))));
+    }
+    pool = keepClusterPool(key, std::move(baked));
+    if (hooks && hooks->onClusterPool) hooks->onClusterPool(key, *pool);
   }
   // (a reference tree too small to cut has no clusters to give: the plant stays whole)
-  ctx.pool = &pool;
-  g = std::make_unique<Grower>(this->pp, hooks, pool.empty() ? nullptr : &ctx);
+  ctx.pool = pool;
+  g = std::make_unique<Grower>(this->pp, hooks, pool->empty() ? nullptr : &ctx);
 }
 
 }  // namespace verdant

@@ -572,7 +572,7 @@ export interface PlantOutput {
   /** The plant's key (16 hex digits): the same key, the same output. It covers every
    * parameter the build reads (not `view`), the options that change the output and the
    * generator's version; not the season (it changes only what's drawn). An engine can key a cache of plant variants or of
-   * their impostor bakes by it. (The prototype's key; the C++ engine has its own.) */
+   * their impostor bakes by it. */
   key: string;
   meshes: {
     wood: MeshStream;
@@ -644,7 +644,7 @@ export type ToWorker =
    * the rest from Described.defaults. */
   | { type: 'generate'; id: number; params: ParamsPatch; options?: GenerateOptions }
   /** Drop a waiting request (answered `cancelled`). A build already running can't be
-   * interrupted (neither engine yields mid-build): to abandon one, terminate the worker. */
+   * interrupted (the engine doesn't yield mid-build): to abandon one, terminate the worker. */
   | { type: 'cancel'; id: number }
   /** The receiver dropped these templates: send them again if a later plant uses them. */
   | { type: 'forget'; ids: TemplateId[] }
@@ -654,7 +654,7 @@ export type ToWorker =
 
 export interface Described {
   apiVersion: ApiVersion;
-  /** "verdant-prototype-js" or "verdant-wasm". */
+  /** "verdant-wasm" (the C++ core as WebAssembly). */
   engine: string;
   defaults: PlantParams;
   /** Example parameter sets by name: each holds only the values that differ from the defaults. */

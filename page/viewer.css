@@ -35,7 +35,6 @@ canvas:active { cursor: grabbing; }
 .stats-bar { position: fixed; top: 54px; left: 12px; right: 12px; pointer-events: none; z-index: 19; }
 .stats-pill { border-radius: 10px; padding: 5px 11px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .stats-pill strong { color: var(--text); }
-.stats-pill .st-engine { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
 .dot.zero-g { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 .dot.low-g { background: var(--amber); }

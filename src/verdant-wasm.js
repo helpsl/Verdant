@@ -7,23 +7,43 @@
 // templateId and plantKey: the same strings), the templates the receiver already holds
 // left out, and the build's time (stats.ms).
 //
-// One difference from packPlant: a recorded organ set's organs have no `key` (a string
-// the JavaScript core keys its own caches by; no viewer reads it).
-//
 //   const gen = await VerdantWasm.load(bytesOrResponse);
-//   const { plant, templates, transfer } = gen.generate(core, flat, sent);
+//   const { plant, templates, transfer } = gen.generate(core, flat, sent, { onPass, onClusterPool });
+//   gen.adoptPool(key, bytes);   // a pool onClusterPool gave, into this module
 /** @typedef {import('../api/verdant').PlantOutput} PlantOutput */
 /** @typedef {import('../api/verdant').Template} Template */
 'use strict';
 
 ((root) => {
   // the tape's ops and typed arrays (cpp/src/tape.hpp)
-  const NUL = 0, FALSE_ = 1, TRUE_ = 2, UNDEF = 3, NUM = 4, STR = 5, ARR = 6, OBJ = 7, NUMS = 8, BUF = 9;
+  const NUL = 0, FALSE_ = 1, TRUE_ = 2, UNDEF = 3, NUM = 4, STR = 5, ARR = 6, OBJ = 7, NUMS = 8, BUF = 9, CAT = 10;
   const TYPES = [Float32Array, Uint8Array, Uint16Array, Int16Array, Uint32Array, Int8Array, Float64Array];
 
-  /** @param {WebAssembly.Instance} inst */
-  function wrap(inst) {
+  const hex8 = (/** @type {number} */ v) => (v >>> 0).toString(16).padStart(8, '0');
+  /** The module's imports: what it says while it grows, to the hooks of the build running
+   * (set by generate) @returns {{ env: Record<string, Function>, bind: (W: any) => void, hooks: { current: any } }} */
+  function imports() {
+    /** @type {any} */ let W = null;
+    const hooks = { current: /** @type {any} */ (null) };
+    const env = {
+      /** @param {number} p @param {number} n @param {number} f */
+      vd_on_pass(p, n, f) {
+        const h = hooks.current;
+        if (h && h.onPass) h.onPass(String.fromCharCode.apply(null, /** @type {any} */ (new Uint8Array(W.memory.buffer, p, n))), f);
+      },
+      /** @param {number} lo @param {number} hi @param {number} p @param {number} n */
+      vd_on_cluster_pool(lo, hi, p, n) {
+        const h = hooks.current;
+        if (h && h.onClusterPool) h.onClusterPool('wasm:' + hex8(hi) + hex8(lo), W.memory.buffer.slice(p, p + n));
+      }
+    };
+    return { env, bind: (w) => { W = w; }, hooks };
+  }
+
+  /** @param {WebAssembly.Instance} inst @param {ReturnType<typeof imports>} im */
+  function wrap(inst, im) {
     const W = /** @type {any} */ (inst.exports);
+    im.bind(W);
     if (W._initialize) W._initialize();
     const u32 = () => new Uint32Array(W.memory.buffer);
     const scratch = W.vd_alloc(12);
@@ -73,6 +93,7 @@
           }
           case NUMS: { const n = ops[i++], a = Array.from(ops.subarray(i, i + n)); i += n; return a; }
           case BUF: return bufs[ops[i++]];
+          case CAT: { const n = ops[i++]; let s = ''; for (let k = 0; k < n; k++) s += String(value()); return s; }
           default: throw new Error('Verdant wasm: bad tape op ' + op + ' at ' + (i - 1));
         }
       };
@@ -94,16 +115,19 @@
      * @param {any} core  VerdantCore (plantKey: its VIEW_ONLY, BUILD_VERSION)
      * @param {Record<string, unknown>} flat
      * @param {Set<string>} sent
+     * @param {{ onPass?: (pass: string, fraction: number) => void, onClusterPool?: (key: string, pool: ArrayBuffer) => void }} [hooks]
+     *   each pass as it starts; each twig-cluster pool baked (adoptPool takes it back)
      * @returns {{ plant: PlantOutput, templates: Template[], transfer: ArrayBuffer[] }}
      */
-    function generate(core, flat, sent) {
+    function generate(core, flat, sent, hooks) {
       const output = root.VerdantOutput, packParams = root.packParams;
       const t0 = Date.now();
       const packed = packParams(flat);
       const p = W.vd_alloc(packed.byteLength);
       new Float64Array(W.memory.buffer, p, packed.length).set(packed);
-      const e = W.vd_generate(p, packed.length);
-      W.vd_free(p);
+      im.hooks.current = hooks || null;
+      let e;
+      try { e = W.vd_generate(p, packed.length); } finally { im.hooks.current = null; W.vd_free(p); }
       if (e) throw new Error('Verdant wasm: the parameters were not read (' + e + ')');
       const out = readTape();
       const ms = Date.now() - t0;
@@ -127,7 +151,19 @@
       buffersOf(templates, transfer);
       return { plant, templates, transfer: [...transfer] };
     }
-    return { generate, exports: W };
+    /** A pool onClusterPool gave (this module's or another's), kept for the builds that
+     * need it. @param {string} key @param {ArrayBuffer | ArrayBufferView} pool @returns {boolean} taken */
+    function adoptPool(key, pool) {
+      const m = /^wasm:([0-9a-f]{8})([0-9a-f]{8})$/.exec(key);
+      if (!m) return false;
+      const b = ArrayBuffer.isView(pool) ? new Uint8Array(pool.buffer, pool.byteOffset, pool.byteLength) : new Uint8Array(pool);
+      const p = W.vd_alloc(b.length);
+      new Uint8Array(W.memory.buffer, p, b.length).set(b);
+      const ok = W.vd_adopt_pool(parseInt(m[2], 16), parseInt(m[1], 16), p, b.length);
+      W.vd_free(p);
+      return !!ok;
+    }
+    return { generate, adoptPool, exports: W };
   }
 
   /** The module from its bytes (or a fetch Response of them).
@@ -135,10 +171,11 @@
   async function load(src) {
     const s = await src;
     const mod = typeof Response !== 'undefined' && s instanceof Response ? await WebAssembly.compile(await s.arrayBuffer()) : await WebAssembly.compile(/** @type {BufferSource} */ (s));
-    return wrap(await WebAssembly.instantiate(mod, {}));
+    const im = imports();
+    return wrap(await WebAssembly.instantiate(mod, { env: im.env }), im);
   }
   /** The module, synchronously, from its bytes @param {BufferSource} bytes */
-  const loadSync = (bytes) => wrap(new WebAssembly.Instance(new WebAssembly.Module(bytes), {}));
+  const loadSync = (bytes) => { const im = imports(); return wrap(new WebAssembly.Instance(new WebAssembly.Module(bytes), { env: im.env }), im); };
 
   root.VerdantWasm = { load, loadSync };
 })(/** @type {any} */ (typeof globalThis !== 'undefined' ? globalThis : this));

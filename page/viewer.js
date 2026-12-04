@@ -1606,38 +1606,25 @@ let verdant = null, lastRequested = '';
 // sandbox, a host without the file): the page builds on its own thread from then on,
 // and the client is handed inert workers so it stops making new ones
 let workerBroken = false;
-// The generator's engine: the JavaScript core ('js') or the C++ core as WebAssembly
-// ('wasm', cpp/build.sh): ?engine=wasm, or the status bar's Engine (switches live)
-let engine = new URLSearchParams(location.search).get('engine') === 'wasm' ? 'wasm' : 'js';
 function makeVerdantWorker() {
   if (workerBroken) return { postMessage() {}, terminate() {}, onmessage: null, onerror: null };
   const inl = document.getElementById('verdant-worker');
   let w;
-  if (inl && inl.textContent) {   // (a standalone copy)
-    makeVerdantWorker.urls = makeVerdantWorker.urls || {};
-    if (!makeVerdantWorker.urls[engine]) {
-      const ids = ['verdant-core', 'verdant-params', 'verdant-presets', 'verdant-output'];
-      let pre = '';
-      if (engine === 'wasm') {
-        // (the glue and the module, where the copy was built with them: tools/build_page.js --wasm)
-        const bin = document.getElementById('verdant-wasm-bin');
-        pre = "self.VERDANT_ENGINE = 'wasm';\n" + (bin ? 'self.VERDANT_WASM_BASE64 = ' + JSON.stringify(bin.textContent.trim()) + ';\n' : '');
-        for (const id of ['verdant-wasm', 'params-pack']) if (document.getElementById(id)) ids.push(id);
-      }
-      const src = pre + [...ids, 'verdant-worker'].map(id => document.getElementById(id).textContent).join('\n;\n');
-      makeVerdantWorker.urls[engine] = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+  if (inl && inl.textContent) {   // (a standalone copy: the scripts and the module inlined)
+    if (!makeVerdantWorker.url) {
+      const bin = document.getElementById('verdant-wasm-bin');
+      const pre = bin ? 'self.VERDANT_WASM_BASE64 = ' + JSON.stringify(bin.textContent.trim()) + ';\n' : '';
+      const ids = ['verdant-core', 'verdant-params', 'verdant-presets', 'verdant-output', 'verdant-wasm', 'params-pack', 'verdant-worker'];
+      const src = pre + ids.map(id => document.getElementById(id).textContent).join('\n;\n');
+      makeVerdantWorker.url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     }
-    w = new Worker(makeVerdantWorker.urls[engine]);
+    w = new Worker(makeVerdantWorker.url);
   } else {
     if (location.protocol === 'file:') throw new Error('a page opened from a file runs no worker');
-    w = new Worker('src/verdant-worker.js' + (engine === 'wasm' ? '?engine=wasm' : ''));
+    w = new Worker('src/verdant-worker.js');
   }
   let heard = false;
-  w.addEventListener('message', (e) => {
-    heard = true;
-    // (the engine that answers: the wasm one may not have loaded)
-    if (e.data && e.data.type === 'ready') showEngine(e.data.engine === 'verdant-wasm' ? 'wasm' : 'js');
-  });
+  w.addEventListener('message', () => { heard = true; });
   w.addEventListener('error', () => {
     if (heard || workerBroken) return;
     workerBroken = true;
@@ -1645,21 +1632,6 @@ function makeVerdantWorker() {
     setTimeout(() => { verdant = false; lastRequested = ''; regenerate(); }, 0);
   });
   return w;
-}
-/** @param {string} e */
-function showEngine(e) {
-  const el = document.getElementById('st-engine');
-  if (el) el.textContent = e === 'wasm' ? 'WASM' : 'JS';
-}
-// the other engine: a new worker (templates are content ids: the same plant's are the same)
-function switchEngine() {
-  engine = engine === 'wasm' ? 'js' : 'wasm';
-  const u = new URL(location.href);
-  if (engine === 'wasm') u.searchParams.set('engine', 'wasm'); else u.searchParams.delete('engine');
-  history.replaceState(null, '', u.href);
-  if (verdant) verdant.terminate();
-  verdant = null; lastRequested = '';
-  regenerate();
 }
 function verdantClient() {
   if (verdant === null) {
@@ -2456,11 +2428,6 @@ function initApp() {
     const drawer = document.getElementById('drawer');
     document.getElementById('open-drawer').addEventListener('click', () => drawer.classList.toggle('open'));
     document.getElementById('close-drawer').addEventListener('click', () => drawer.classList.remove('open'));
-    // the generator's engine (JS / WASM)
-    const engineEl = document.getElementById('st-engine');
-    showEngine(engine);
-    engineEl.addEventListener('click', switchEngine);
-    engineEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); switchEngine(); } });
     document.getElementById('copy-json').addEventListener('click', () => {
       const ta = document.createElement('textarea');
       ta.value = JSON.stringify(presetParams(), null, 2);
