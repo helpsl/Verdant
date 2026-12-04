@@ -39,8 +39,16 @@ struct Node {
   bool supported = false;
   std::optional<Vec3> supN;
   double supR = js::Infinity;
-  // dates (PASS 1A on)
-  double t = kUndef, spurOff = kUndef;
+  // dates (PASS 1A on): formed (t; t0 the history's, th playback's, ts shown), path
+  // distance d, crown time, spurs shed; the mature radius
+  double t = kUndef, spurOff = kUndef, d = kUndef, ts = kUndef, th = kUndef, t0 = kUndef, crownT = kUndef, rMat = kUndef;
+  // an aerial root's: when it reached here, its radius before thickening, and the node it
+  // hangs from, whose sway it follows by windF (windSrc; windOf: its first node shares
+  // that node's wind)
+  double tApp = kUndef, rUn = kUndef, windF = kUndef;
+  const Node* windSrc = nullptr;
+  const Node* windOf = nullptr;
+  double sway = kUndef;  // PASS 2B
 };
 
 struct Child {
@@ -67,6 +75,38 @@ struct Branch {
   std::optional<Sucker> sucker;
   double renewFrom = kUndef;
   bool isAerial = false, inCluster = false;
+  // PASS 1A: shown dates (tsMap), leaf areas at a time (LAt) and carried, the most it
+  // carried (LAc), the pipe model's, playback's
+  bool hasTsMap = false;
+  double tsB = 0, tsT0 = 0, tsK = 0, tsLate = 0;
+  double tsMap(double T) const { return T >= tsLate || !std::isfinite(T) ? T : js::min(T, tsB + js::max(0, T - tsT0) * tsK); }
+  double renewFrom0 = kUndef, death0 = kUndef, deathX = kUndef;
+  int8_t canLeaf = -1;
+  bool lostShoots = false;
+  bool hasLAt = false;
+  std::vector<double> LAt;
+  double carried = kUndef, LAnow = kUndef, pipeS0 = kUndef, rTipMat = kUndef;
+  std::vector<double> LAc;
+  std::map<int, std::vector<Branch*>> kidsAt;
+  std::vector<int32_t> crownIdx;
+  bool hasBfGrid = false;
+  double bfA = 0;
+  std::vector<double> bfV;
+  bool hasNodesAll = false, hasNodesM = false;
+  std::vector<Node*> nodesAll, nodesM;
+  std::vector<int> childrenM;  // each child's nodeIdx
+  // an aerial root's
+  bool isEpiphyte = false;
+  double tb = 0, thickA = 1, tAnchor = js::Infinity;
+  int parPlan = -1;  // its origin in rootPlan (par), or -1
+};
+
+// An aerial root's origin (PASS 1A, grown in PASS 1B)
+struct RootPlan {
+  Branch* br;
+  int i;
+  Node* nd;
+  double u;
 };
 
 // An axis's growBranch arguments (queued until its turn)
@@ -92,15 +132,20 @@ struct GrowHooks {
 
 class Grower {
  public:
-  Grower(const PlantParams& pp, const GrowHooks* hooks);
+  Grower(const PlantParams& pp, const GrowHooks* hooks, bool clusterRecord = false);
 
   // the passes, in order
   void skeleton();  // PASS 1
+  void shed();      // PASS 1A
+  void roots();     // PASS 1B
+  void woodAtAge(); // PASS 2
+  void windSway();  // PASS 2B
 
   // ---- inputs ----
   const PlantParams& pp;
   Params cfg;
   const GrowHooks* hooks;
+  bool clusterRecord;  // clusterCtx.record: the cluster reference tree
   void pass(const char* name, double fraction) {
     if (hooks && hooks->onPass) hooks->onPass(name, fraction);
   }
@@ -160,6 +205,18 @@ class Grower {
 
   double effH, effR, R0, effLeafSz;
 
+  // PASS 1A's
+  std::vector<RootPlan> rootPlan;
+  double freshShootR = js::Infinity;
+  bool hasTubeAxes = false;
+  std::vector<Branch*> tubeAxes;
+  std::vector<Branch*> matureList;
+  bool hasFoliageAt = false;
+  static constexpr int PB_GRID = 24;
+  // PASS 1B's
+  std::vector<Branch*> aerialRoots;
+  double rootGrowT = 0;
+
   // ---- growPlant's closures ----
   double ginv(double u) const { return -js::log(1 - js::pow(u, 1 / pG) * (1 - js::exp(-kG))) / kG; }
   double cladodeK(double u) const;
@@ -181,6 +238,31 @@ class Grower {
   void growEarly();
   void growQueued();
   Branch* growBranch(const AxisArgs& a);
+
+  // the pipe model; LAof: an axis's leaf areas
+  void pipeRadii(FnRef<std::vector<double>(const Branch&)> LAof);
+  double shownAtX(double T, double s) const {
+    const double den = Y - T + s;
+    return js::max(0, den > 1e-9 ? s * Y / den : T);
+  }
+  void playbackPrep();
+  // PASS 1A's closures
+  void shownDates(Branch& br);
+  void earlyBare();
+  void setCrownT();
+  bool canLeaf(Branch& br);
+  void deposit(FoliageLight& fl, double T, double mul);
+  double leafAreaMax(const Branch& br, double t) const;
+  FoliageLight foliageAt(double T);
+  // PASS 2's: a node's radius at age x (woodRule, woodRAt)
+  struct WoodRule {
+    const Branch* br;
+    double end, t, c0, c1, r0, rMat;
+    bool byLeaves, caudex;
+  };
+  WoodRule woodRule(const Branch& br, const Node& nd) const;
+  double woodRAt(const WoodRule& w, double x) const;
+  double woodR(const Branch& br, const Node& nd, double x) const { return woodRAt(woodRule(br, nd), x); }
 };
 
 }  // namespace verdant

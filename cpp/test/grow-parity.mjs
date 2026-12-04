@@ -15,6 +15,8 @@ W._initialize();
 // the probes: [stage, the line they go before, what they hand out]
 const PROBES = [
   [1, '  // ---- THE PIPE MODEL (DA VINCI', '{ cfg, clusterCtx, branches, foliage, lightField, twigSp, earlyCount }'],
+  [2, "  pass('aerial roots', 0.58);", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, foliage, foliageAt, freshShootR, rootPlan, matureList }'],
+  [3, '  // ---- TWIG CLUSTERS: THE CUT ----', '{ cfg, clusterCtx, Y, A, branches, tubeAxes, rootPlan, aerialRoots }'],
 ];
 let src = fs.readFileSync(path.join(root, 'src', 'verdant-core.js'), 'utf8');
 for (const [stage, at, what] of PROBES) {
@@ -42,36 +44,63 @@ const same = (a, b) => { if (Number.isNaN(a) && Number.isNaN(b)) return true; bi
 
 // the state at a stage, as t_grow dumps it
 function dump(stage, S) {
-  const o = [], put = (...v) => { for (const x of v) o.push(x === undefined || x === null ? NaN : +x); }, v3 = (v) => put(...(v || [NaN, NaN, NaN]));
-  const idx = new Map(S.branches.map((b, i) => [b, i])), ix = (b) => (b ? (idx.has(b) ? idx.get(b) : -2) : -1);
-  put(S.branches.length);
-  for (const br of S.branches) {
+  const o = [], put = (...v) => { for (const x of v) o.push(x === undefined || x === null ? NaN : typeof x === 'boolean' ? +x : +x); };
+  const v3 = (v) => put(...(v || [NaN, NaN, NaN])), vec = (v) => { if (!v) put(-1); else put(v.length, ...v); };
+  const list = S.tubeAxes || S.branches;
+  const idx = new Map(list.map((b, i) => [b, i])), ix = (b) => (b ? (idx.has(b) ? idx.get(b) : -2) : -1);
+  put(list.length);
+  for (const br of list) {
+    const at = o.length; put(0);
     put(br.order, br.cfgOrder, ix(br.parentBr), br.parentIdx, br.baseR, br.seed, br.L, br.ds, br.nMature, br.internode, br.early ? 1 : 0, br.birth, br.bareFrom, br.death);
     if (br.sucker) put(1, br.sucker.e, br.sucker.f); else put(0);
-    if (br.LA) put(br.LA.length, ...br.LA); else put(-1);
+    vec(br.LA);
     put(br.nodes.length);
     for (const nd of br.nodes) {
       v3(nd.pos); v3(nd.dir); v3(nd.normal); put(nd.radius, nd.u); v3(nd.wind);
       put(nd.ao, nd.stemA, nd.isNode ? 1 : 0, nd.supported ? 1 : 0); v3(nd.supN); put(nd.supR === undefined ? Infinity : nd.supR, nd.t);
       if (nd.buds) put(nd.buds.length, ...nd.buds); else put(-1);
+      if (stage >= 2) put(nd.d, nd.ts, nd.th, nd.t0, nd.crownT, nd.rMat, nd.spurOff);
+      if (stage >= 3) put(nd.sway);
     }
     put(br.children.length);
     for (const ch of br.children) put(ix(ch.branch), ch.nodeIdx);
+    if (stage >= 2) {
+      if (br.tsMap) put(1, br.tsMap(0), br.tsMap(S.Y * 0.3), br.tsMap(S.Y * 0.9)); else put(0);
+      put(br.renewFrom, br.renewFrom0, br.death0, br.deathX, br.canLeaf === undefined ? -1 : +br.canLeaf, br.lostShoots ? 1 : 0);
+      vec(br.LAt);
+      put(br.carried, br.pipeS0, br.rTipMat);
+      vec(br.LAc || []);
+      vec(br.crownIdx || []);
+      if (br.bfGrid) { put(1, br.bfGrid.A); vec(br.bfGrid.v); } else put(0);
+      put(br.nodesAll ? br.nodesAll.length : -1, br.nodesM ? br.nodesM.length : -1);
+      vec((br.childrenM || []).map(c => c.nodeIdx));
+    }
+    o[at] = o.length - at - 1;
   }
+  if (stage >= 2) { put(S.branches.length); for (const br of S.branches) put(ix(br)); }
   if (stage === 1) { put(S.twigSp, S.earlyCount); for (const f of S.foliage.lad) o.push(f); for (const f of S.lightField.grid) o.push(f); }
+  if (stage === 2) {
+    put(S.freshShootR, S.rootPlan.length);
+    for (const r of S.rootPlan) put(ix(r.br), r.i, r.u);
+    put(S.matureList.length);
+    for (const f of S.foliage.lad) o.push(f);
+    for (const f of S.foliageAt(S.A * 0.5).lad) o.push(f);
+  }
+  if (stage === 3) {
+    put(S.aerialRoots.length);
+    for (const ar of S.aerialRoots) {
+      put(ar.isEpiphyte ? 1 : 0, ar.tb, ar.thickA, ar.tAnchor, ar.par ? S.rootPlan.indexOf(ar.par) : -1, ar.nodes.length);
+      for (const nd of ar.nodes) { v3(nd.pos); v3(nd.dir); v3(nd.normal); put(nd.radius, nd.u); v3(nd.wind); put(nd.ao, nd.tApp, nd.rUn, nd.windF); }
+    }
+  }
   return o;
 }
 
-// a dump's branches, each its own array
+// a dump's branches, each its own array (then the rest, as one)
 function split(a) {
   const n = a[0], out = []; let i = 1;
-  for (let b = 0; b < n; b++) {
-    const s = i; i += 14; i += a[i] ? 3 : 1; i += a[i] >= 0 ? a[i] + 1 : 1;
-    const nn = a[i++];
-    for (let k = 0; k < nn; k++) { i += 23; i += a[i] >= 0 ? a[i] + 1 : 1; }
-    i += 2 * a[i] + 1;
-    out.push(Array.from(a.slice(s, i)));
-  }
+  for (let b = 0; b < n; b++) { const len = a[i]; out.push(Array.from(a.slice(i + 1, i + 1 + len))); i += len + 1; }
+  out.push(Array.from(a.slice(i)));
   return out;
 }
 
@@ -86,7 +115,7 @@ for (const name of names) {
   try { VC.generatePlant(cfg); } catch (e) { if (e !== ctx.__stop) throw e; }
   if (!want) { console.log(`skip ${name}: stage ${stage} not reached`); continue; }
   decode(used.cfg);
-  W.t_grow(stage);
+  W.t_grow(stage, used.clusterCtx && used.clusterCtx.record ? 1 : 0);
   const tag = used.clusterCtx ? ' (its cluster reference tree)' : '';
   const got = out();
   let bad = -1;
@@ -101,7 +130,7 @@ for (const name of names) {
     for (let b = 0; b < Math.min(bw.length, bg.length); b++) {
       const x = bw[b], y = bg[b];
       const k = x.findIndex((v, i) => !same(v, y[i]));
-      if (k >= 0 || x.length !== y.length) { console.log(`  branch ${b} of ${bw.length}/${bg.length} differs at ${k}: js [${x.slice(0, 14).join(' ')}] c++ [${y.slice(0, 14).join(' ')}]`); console.log('   js ', x.slice(Math.max(0, k - 3), k + 8).join(' ')); console.log('   c++', y.slice(Math.max(0, k - 3), k + 8).join(' ')); break; }
+      if (k >= 0 || x.length !== y.length) { console.log(`  ${b === bw.length - 1 ? 'tail' : 'branch'} ${b} of ${bw.length}/${bg.length} differs at ${k}: js [${x.slice(0, 14).join(' ')}] c++ [${y.slice(0, 14).join(' ')}]`); console.log('   js ', x.slice(Math.max(0, k - 3), k + 8).join(' ')); console.log('   c++', y.slice(Math.max(0, k - 3), k + 8).join(' ')); break; }
     }
     console.log('  js ', Array.from(want.slice(Math.max(0, bad - 4), bad + 6)).join(' '));
     console.log('  c++', Array.from(got.slice(Math.max(0, bad - 4), bad + 6)).join(' '));

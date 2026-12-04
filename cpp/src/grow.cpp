@@ -3,10 +3,11 @@
 
 namespace verdant {
 
-Grower::Grower(const PlantParams& pp_, const GrowHooks* hooks_)
+Grower::Grower(const PlantParams& pp_, const GrowHooks* hooks_, bool clusterRecord_)
     : pp(pp_),
       cfg(pp_.cfg),
       hooks(hooks_),
+      clusterRecord(clusterRecord_),
       rng(cfg.seed),
       leafRNG(js::toUint32(js::toInt32(cfg.seed) ^ 0x5A3C91)),
       reproRNG(js::toUint32(js::toInt32(cfg.seed) ^ 0x91E42B)),

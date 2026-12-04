@@ -445,18 +445,28 @@ TEST_EXPORT(t_set_eval) void t_set_eval(int mode, double x) {
 
 static std::unique_ptr<Grower> gGrow;
 
-static void dumpBranches(const Grower& g) {
+// every axis (the tubes' list once PASS 1A has made it), each as [length, ...fields];
+// then the shown axes as indices (stage 2 on)
+static void dumpBranches(const Grower& g, int stage) {
+  const std::vector<Branch*>& list = g.hasTubeAxes ? g.tubeAxes : g.branches;
   std::map<const Branch*, double> idx;
-  for (size_t i = 0; i < g.branches.size(); i++) idx[g.branches[i]] = static_cast<double>(i);
+  for (size_t i = 0; i < list.size(); i++) idx[list[i]] = static_cast<double>(i);
   auto ix = [&](const Branch* b) { return b ? (idx.count(b) ? idx[b] : -2.0) : -1.0; };
   auto put = [](std::initializer_list<double> v) { gOut.insert(gOut.end(), v); };
   auto v3 = [&](const Vec3& v) { put({v[0], v[1], v[2]}); };
-  put({static_cast<double>(g.branches.size())});
-  for (const Branch* br : g.branches) {
+  auto vec = [&](bool has, const std::vector<double>& v) {
+    if (!has) { put({-1}); return; }
+    put({double(v.size())});
+    gOut.insert(gOut.end(), v.begin(), v.end());
+  };
+  put({double(list.size())});
+  for (const Branch* br : list) {
+    const size_t at = gOut.size();
+    put({0});
     put({double(br->order), double(br->cfgOrder), ix(br->parentBr), double(br->parentIdx), br->baseR, br->seed, br->L, br->ds,
          double(br->nMature), br->internode, br->early ? 1.0 : 0.0, br->birth, br->bareFrom, br->death});
     if (br->sucker) put({1, br->sucker->e, br->sucker->f}); else put({0});
-    if (br->hasLA) { put({double(br->LA.size())}); gOut.insert(gOut.end(), br->LA.begin(), br->LA.end()); } else put({-1});
+    vec(br->hasLA, br->LA);
     put({double(br->nodes.size())});
     for (const Node* nd : br->nodes) {
       v3(nd->pos); v3(nd->dir); v3(nd->normal); put({nd->radius, nd->u}); v3(nd->wind);
@@ -464,22 +474,69 @@ static void dumpBranches(const Grower& g) {
       if (nd->supN) v3(*nd->supN); else put({js::NaN, js::NaN, js::NaN});
       put({nd->supR, nd->t});
       if (nd->hasBuds) { put({double(nd->buds.size())}); gOut.insert(gOut.end(), nd->buds.begin(), nd->buds.end()); } else put({-1});
+      if (stage >= 2) put({nd->d, nd->ts, nd->th, nd->t0, nd->crownT, nd->rMat, nd->spurOff});
+      if (stage >= 3) put({nd->sway});
     }
     put({double(br->children.size())});
     for (const Child& ch : br->children) put({ix(ch.branch), double(ch.nodeIdx)});
+    if (stage >= 2) {
+      if (br->hasTsMap) put({1, br->tsMap(0), br->tsMap(g.Y * 0.3), br->tsMap(g.Y * 0.9)}); else put({0});
+      put({br->renewFrom, br->renewFrom0, br->death0, br->deathX, double(br->canLeaf), br->lostShoots ? 1.0 : 0.0});
+      vec(br->hasLAt, br->LAt);
+      put({br->carried, br->pipeS0, br->rTipMat});
+      vec(true, br->LAc);
+      put({double(br->crownIdx.size())});
+      for (const int32_t c : br->crownIdx) put({double(c)});
+      if (br->hasBfGrid) { put({1, br->bfA}); vec(true, br->bfV); } else put({0});
+      put({br->hasNodesAll ? double(br->nodesAll.size()) : -1.0, br->hasNodesM ? double(br->nodesM.size()) : -1.0, double(br->childrenM.size())});
+      for (const int c : br->childrenM) put({double(c)});
+    }
+    gOut[at] = static_cast<double>(gOut.size() - at - 1);
+  }
+  if (stage >= 2) {
+    put({double(g.branches.size())});
+    for (const Branch* br : g.branches) put({ix(br)});
   }
 }
 
-TEST_EXPORT(t_grow) void t_grow(int stage) {
+TEST_EXPORT(t_grow) void t_grow(int stage, int clusterRecord) {
   gOut.clear();
-  gGrow = std::make_unique<Grower>(gPP, nullptr);
+  gGrow = std::make_unique<Grower>(gPP, nullptr, clusterRecord != 0);
   Grower& g = *gGrow;
   g.skeleton();
   if (stage == 1) {
-    dumpBranches(g);
+    dumpBranches(g, stage);
     gOut.insert(gOut.end(), {g.twigSp, double(g.earlyCount)});
     for (const float f : g.foliage.lad) gOut.push_back(f);
     for (const float f : g.lightField.grid) gOut.push_back(f);
+    return;
+  }
+  g.shed();
+  if (stage == 2) {
+    dumpBranches(g, stage);
+    gOut.insert(gOut.end(), {g.freshShootR, double(g.rootPlan.size())});
+    for (const RootPlan& o : g.rootPlan) {
+      const std::vector<Branch*>& L = g.tubeAxes;
+      gOut.insert(gOut.end(), {double(std::find(L.begin(), L.end(), o.br) - L.begin()), double(o.i), o.u});
+    }
+    gOut.push_back(double(g.matureList.size()));
+    for (const float f : g.foliage.lad) gOut.push_back(f);
+    const FoliageLight fa = g.foliageAt(g.A * 0.5);
+    for (const float f : fa.lad) gOut.push_back(f);
+    return;
+  }
+  g.roots();
+  g.woodAtAge();
+  g.windSway();
+  if (stage == 3) {
+    dumpBranches(g, stage);
+    gOut.push_back(double(g.aerialRoots.size()));
+    for (const Branch* ar : g.aerialRoots) {
+      gOut.insert(gOut.end(), {ar->isEpiphyte ? 1.0 : 0.0, ar->tb, ar->thickA, ar->tAnchor, double(ar->parPlan), double(ar->nodes.size())});
+      for (const Node* nd : ar->nodes)
+        gOut.insert(gOut.end(), {nd->pos[0], nd->pos[1], nd->pos[2], nd->dir[0], nd->dir[1], nd->dir[2], nd->normal[0], nd->normal[1], nd->normal[2],
+                                 nd->radius, nd->u, nd->wind[0], nd->wind[1], nd->wind[2], nd->ao, nd->tApp, nd->rUn, nd->windF});
+    }
     return;
   }
 }
