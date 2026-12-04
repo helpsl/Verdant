@@ -200,7 +200,7 @@ every tendril vertex is the build's, crop moves included (up to 12 cm).
 Pumpkin and grape now mesh no leaves at all: every leaf and tendril on them is an organ
 or an instance.
 
-## Output (api/verdant.d.ts)
+## Output (api/Verdant.d.ts)
 
 `PlantOutput.organSets: OrganSet[]`. Each set has `kind: 'blade'`, `rows` and `cols`
 (the grid: (rows + 1) × cols vertices), `years`, `blade` (the shape all its organs share:
@@ -213,15 +213,15 @@ A build with `organsAsMesh` (the tools': glTF, pictures) puts the organs at the 
 age into the leaf mesh instead.
 
 API 13 adds `kind: 'recorded'` (`RecordedOrganSet`): `form` is the core's organ set as
-it is. Since API 17 it is the module's bytes (cpp/src/form.cpp), which the module
+it is. Since API 17 it is the module's bytes (cpp/src/Form.cpp), which the module
 evaluates: `VerdantWasm`'s `form(bytes).evaluate(x)` (`vd_form_eval`).
 
 ## Evaluators
 
-- **The core:** `evalOrgan(set, organ, x, buf)` and `expandOrgans` (cpp/src/organset.cpp;
+- **The core:** `evalOrgan(set, organ, x, buf)` and `expandOrgans` (cpp/src/OrganSet.cpp;
   until API 17 the JavaScript core's). It is the same `bladeMesh` code with the inputs
   evaluated at x.
-- **GLSL (the page):** `VS_ORGAN` in page/viewer.js. There is one instanced draw per set
+- **GLSL (the page):** `VS_ORGAN` in page/Viewer.js. There is one instanced draw per set
   (the grid's triangles, `gl_InstanceID` the organ). The organs live in an RGBA32F texture,
   11 texels an organ. Each vertex walks its blade's frames from the base to its row,
   step for step as `bladeMesh`. The JS evaluator takes about 100 ms a frame on lettuce;
@@ -258,7 +258,7 @@ evaluates: `VerdantWasm`'s `form(bytes).evaluate(x)` (`vd_form_eval`).
 ## Checks
 
 (The checks named here ran against the JavaScript core, removed at API 17; those tools
-are in the history before it. The C++ core matched it bit for bit, and `cpp/test/golden.mjs`
+are in the history before it. The C++ core matched it bit for bit, and `cpp/test/Golden.mjs`
 now holds every preset to that output.)
 
 - **Exactness (JS):** the build at age a with `organsAsMesh` (organs also meshed) against

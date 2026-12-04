@@ -1,0 +1,297 @@
+// Parametric organs' evaluation (src/verdant-core.js lines 1127-1394), line for line.
+#include "OrganSet.hpp"
+#include "Base.hpp"
+#include "LightField.hpp"
+#include "JsMath.hpp"
+#include "Mesh.hpp"
+#include "OrganMesh.hpp"
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <utility>
+#include <vector>
+
+namespace verdant {
+
+TipFrame crownTip(const CrownAnchor& an, double x) {
+  const size_t n = an.t.size();
+  size_t k = n;
+  while (k > 1 && an.t[k - 1] > x) k--;
+  if (k < n) {
+    const double f = clamp((x - an.t[k - 1]) / js::max(1e-9, an.t[k] - an.t[k - 1]), 0, 1);
+    if (f > 1e-3 || k < 2) return {V3::lerp(an.pos[k - 1], an.pos[k], js::max(f, 1e-3)), an.dir[k], an.normal[k], an.wind[k]};
+  }
+  return {an.pos[k - 1], an.dir[k - 1], an.normal[k - 1], an.wind[k - 1]};
+}
+
+const FoliageLight& crownField(const OrganSet& os, double x) {
+  const LightKeys& lf = *os.light;
+  if (os.fieldX == x && os.field) return *os.field;
+  FoliageLight fl(lf.ext, lf.res);
+  const LightKeys::Interval* v = nullptr;
+  for (const auto& q : lf.iv)
+    if (x >= q.t0 && x < q.t1) {
+      v = &q;
+      break;
+    }
+  if (!v)
+    fl.lad = lf.snaps[x >= lf.end || lf.iv.empty() ? lf.last : lf.iv[0].a];
+  else {
+    const double f = (x - v->t0) / (v->t1 - v->t0);
+    const std::vector<float>&a = lf.snaps[v->a], &b = lf.snaps[v->b];
+    for (size_t i = 0; i < a.size(); i++)
+      fl.lad[i] = static_cast<float>(static_cast<double>(a[i]) + (static_cast<double>(b[i]) - static_cast<double>(a[i])) * f);
+  }
+  os.fieldX = x;
+  os.field = std::move(fl);
+  return *os.field;
+}
+
+double lightThrough(const LightKeys& lf, const FoliageLight& fl, const Vec3& p) {
+  const double sun = js::exp(-lf.k * fl.depth(p, lf.dir));
+  if (lf.skyF <= 0) return sun;
+  double sky = 0;
+  for (const Vec3& sd : lf.sky) sky += js::exp(-lf.k * fl.depth(p, sd));
+  return mix(sun, sky / static_cast<double>(lf.sky.size()), lf.skyF);
+}
+
+std::vector<NodeFrame> crownTrunk(const CrownAnchor& an, double x) {
+  const size_t n = an.t.size();
+  auto node = [&](size_t i, const Vec3& pos) { return NodeFrame{pos, an.dir[i], an.normal[i], an.radius[i], an.wind[i], an.ao[i]}; };
+  size_t k = n;
+  while (k > 1 && an.t[k - 1] > x) k--;
+  std::vector<NodeFrame> N;
+  for (size_t i = 0; i < k; i++) N.push_back(node(i, an.pos[i]));
+  if (k < n) {
+    const double f = clamp((x - an.t[k - 1]) / js::max(1e-9, an.t[k] - an.t[k - 1]), 0, 1);
+    if (f > 1e-3 || k < 2) N.push_back(node(k, V3::lerp(an.pos[k - 1], an.pos[k], js::max(f, 1e-3))));
+  }
+  return N;
+}
+
+double keyedLight(const OrganSet& os, const std::vector<double>& lk, double x) {
+  const std::vector<double>& ts = os.lightK;
+  const size_t n = ts.size();
+  if (x <= ts[0]) return lk[0];
+  if (x >= ts[n - 1]) return lk[n - 1];
+  size_t j = 0;
+  while (j + 2 < n && x >= ts[j + 1]) j++;
+  return lk[j] + (lk[j + 1] - lk[j]) * (x - ts[j]) / (ts[j + 1] - ts[j]);
+}
+
+// the node radius an axis organ's base keys (organBase's r)
+static double organR(const OrganSet& os, const std::vector<double>& K, double x) {
+  if (!os.light) trap();
+  const auto& iv = os.light->iv;
+  if (x >= os.light->end) return K[K.size() - 1];
+  if (x <= iv[0].t0) return K[0];
+  size_t j = 0;
+  while (j + 1 < iv.size() && x >= iv[j].t1) j++;
+  const double f = (x - iv[j].t0) / (iv[j].t1 - iv[j].t0);
+  return K[j] + (K[j + 1] - K[j]) * f;
+}
+
+Vec3 organBase(const OrganSet& os, const Organ& o, double x) { return V3::addS(o.base[0], o.rv, organR(os, o.rk, x)); }
+
+CrownPlace crownPlace(const OrganSet& os, const Organ& o, double x) {
+  const TipFrame tp = crownTip(*os.anchor, js::min(x, os.anchor->upTo));
+  const Vec3 rad = V3::rotAxis(tp.normal, tp.dir, o.crown->az), side = V3::norm(V3::cross(tp.dir, rad));
+  const Vec3 dir = V3::norm(V3::add(V3::scale(tp.dir, js::cos(o.crown->pitch)), V3::scale(rad, js::sin(o.crown->pitch))));
+  return {V3::addS(tp.pos, rad, os.anchor->r * 0.5), dir, side, tp.wind};
+}
+
+double organLight(const OrganSet& os, const Organ& o, double x) {
+  if (o.hasLk) return keyedLight(os, o.lk, x);
+  if (!os.light) return o.light;
+  const Vec3 base = os.anchor ? crownPlace(os, o, x).base
+                    : o.hasRk ? organBase(os, o, x)
+                              : Vec3{o.base[0][0] + o.base[1][0] * x, o.base[0][1] + o.base[1][1] * x, o.base[0][2] + o.base[1][2] * x};
+  return lightThrough(*os.light, crownField(os, x), base);
+}
+
+void evalOrgan(const OrganSet& os, const Organ& o, double x, MeshBuf& buf, const OrganHooks* hooks, int lod) {
+  const auto& sc = os.scene;
+  auto lin = [x](const Lin& v) { return v[0] + v[1] * x; };
+  Vec3 b0 = o.base[0], b1 = o.base[1], oDir = o.dir, oSide = o.side, oWind = o.wind;
+  if (o.hasRk) {
+    b0 = organBase(os, o, x);
+    b1 = {0, 0, 0};
+  }
+  if (os.anchor) {
+    const CrownPlace cp = crownPlace(os, o, x);
+    const double xa = js::min(x, os.anchor->upTo);
+    if (o.sheath) {
+      // (its trunk's nodes lit as the build lights them, by the field at their centres)
+      std::vector<NodeFrame> N = crownTrunk(*os.anchor, xa);
+      if (os.light) {
+        const FoliageLight& fl = crownField(os, x);
+        for (NodeFrame& n : N) n.ao = clamp(lightThrough(*os.light, fl, n.pos), 0.15, 1.0);
+      }
+      sheathMesh(buf, N, o.sheath->sl[0] + o.sheath->sl[1] * xa, o.sheath->f, o.crown->az, o.sheath->col);
+    }
+    b0 = cp.base;
+    b1 = {0, 0, 0};
+    oDir = cp.dir;
+    oSide = cp.side;
+    oWind = cp.wind;
+  }
+  const Vec3 base = {b0[0] + b1[0] * x, b0[1] + b1[1] * x, b0[2] + b1[2] * x};
+  const Vec3 up = sc.upAxis;
+  auto heightOf = [&up](const Vec3& p) { return V3::dot(p, up); };
+  auto along = [&up](const Vec3& d, double lift) { return V3::norm(V3::addS(d, up, lift - V3::dot(d, up))); };
+  auto liftTo = [&up](const Vec3& p, double floor) { return V3::addS(p, up, floor - V3::dot(p, up)); };
+  auto counted = []() {};
+  DrawSource phase = DrawSource::fixed(o.phase);
+  LeafCtx X;
+  X.L = &os.blade;
+  X.LEAF_FLOOR = sc.floor;
+  X.abaxCol = os.derived.abaxCol;
+  X.baseLeafCol = o.col;
+  X.bladeLod = lod;
+  X.alongSubstrate = along;
+  X.gravDir = sc.gravDir;
+  X.heightOf = heightOf;
+  X.liftTo = liftTo;
+  X.leafRNG = &phase;
+  X.leaves = &buf;
+  X.peakPow = os.derived.peakPow;
+  X.s_g = sc.s_g;
+  X.upAxis = up;
+  X.vFoldRad = os.derived.vFoldRad;
+  X.varCol = os.derived.varCol;
+  X.vernCoil = (1 - x) * os.coilK;
+  X.waterY = sc.waterY;
+  X.coilRows = os.coilRows;
+  X.counted = counted;
+  X.furl = o.furl;
+  X.wilt = o.wilt;
+  // (a crown's leaves: lit by its light field at x)
+  const double own = o.light;
+  auto lightOwn = [own](const Vec3&) { return own; };
+  const FoliageLight* fl = os.light ? &crownField(os, x) : nullptr;
+  auto lightField = [&os, fl](const Vec3& p) { return lightThrough(*os.light, *fl, p); };
+  const double keyed = !os.light && o.hasLk ? keyedLight(os, o.lk, x) : 0;
+  auto lightKeyed = [keyed](const Vec3&) { return keyed; };
+  if (os.light)
+    X.lightAt = lightField;
+  else if (o.hasLk)
+    X.lightAt = lightKeyed;
+  else
+    X.lightAt = lightOwn;
+  const double len = lin(o.len);
+  const std::optional<Timeline> keepT = buf.tlNow;
+  const std::optional<Vec3> keepO = buf.orgNow;
+  buf.tlNow = o.tl;
+  buf.orgNow = o.tl ? std::optional<Vec3>(base) : std::nullopt;
+  if (os.kind == OrganKind::frond) {
+    // its draws replayed (the build's, kept: the same at every age)
+    DrawSource draws = DrawSource::replay(o.draws);
+    X.leafRNG = &draws;
+    X.leafAgeNow = o.ageF;
+    if (hooks) {
+      X.onPinna = hooks->onPinna;
+      X.onBlade = hooks->onBlade;
+    }
+    frondMesh(X, base, oDir, oSide, len, oWind, 1, o.arch, o.tint);
+    buf.tlNow = keepT;
+    buf.orgNow = keepO;
+    if (draws.di != o.draws.size()) trap();
+    return;
+  }
+  // (as emitFoliarOrgan: its timeline, unfolding from its base)
+  DrawSource draws = o.hasDraws ? DrawSource::replay(o.draws) : phase;
+  X.leafRNG = &draws;
+  const uint32_t first = buf.count;
+  bladeMesh(X, base, oDir, oSide, len, len * o.aspect * 0.5, o.arch, o.camber, o.ruffle, o.pet, oWind, o.ord, o.tint);
+  buf.tlNow = keepT;
+  buf.orgNow = keepO;
+  if (o.hasBend) bendMesh(buf, first, o.bend, sc.upAxis);
+  if (o.hasDraws && draws.di != o.draws.size()) trap();
+}
+
+// light through the plant's field at its node's centre (as the stem's there)
+void evalTendril(const OrganSet& os, const Organ& o, double x, MeshBuf& buf) {
+  const double r = o.hasRk ? 0 + 1 * organR(os, o.rk, x) : o.r;
+  const double ao = os.light  ? clamp(lightThrough(*os.light, crownField(os, x), o.pos), 0.15, 1.0)
+                    : o.hasLk ? clamp(keyedLight(os, o.lk, x), 0.15, 1.0)
+                              : o.ao;
+  const uint32_t b0 = buf.count;
+  const TendrilScene sc{&os.scene.S, os.scene.s_g, os.scene.gravDir, os.scene.upAxis};
+  tendrilMesh(buf, sc, V3::addS(o.pos, o.rad, r * 0.9), o.rad, o.dir, o.len[0] + o.len[1] * x, o.coils, r, o.col, o.wind, o.ord, ao);
+  if (o.hasBend) bendMesh(buf, b0, o.bend, os.scene.upAxis);
+}
+
+void evalOrganSet(const OrganSet& os, double x, MeshBuf& buf) {
+  evalOrganSetBody(os, x, buf);
+  if (buf.hasLo)
+    while (buf.lo.size() < static_cast<size_t>(buf.count) * 3) buf.lo.push_back(0); // (crop moves: none for the rest)
+}
+
+Col colAt(const MeshBuf& m, uint32_t v) {
+  if (!m.hasColK) return Col(m.col[v * 3], m.col[v * 3 + 1], m.col[v * 3 + 2]);
+  Col c = Col::sized(3 * (1 + static_cast<int>(m.colK.size())));
+  for (int k = 0; k < 3; k++) c[k] = m.col[v * 3 + k];
+  for (size_t j = 0; j < m.colK.size(); j++)
+    for (int k = 0; k < 3; k++) c[3 * static_cast<int>(j + 1) + k] = m.colK[j][v * 3 + k];
+  return c;
+}
+
+void evalOrganSetBody(const OrganSet& os, double x, MeshBuf& buf, int lod) {
+  // (an organ with years, a leaf on an axis: drawn while it lives, appeared and not fallen)
+  const double t = x * os.years;
+  if (os.kind == OrganKind::tendril) {
+    for (const Organ& o : os.organs)
+      if ((*o.life)[0] <= t && t < (*o.life)[1]) evalTendril(os, o, x, buf);
+    return;
+  }
+  if (os.kind == OrganKind::blade || os.kind == OrganKind::frond) {
+    for (const Organ& o : os.organs)
+      if (!o.life || ((*o.life)[0] <= t && t < (*o.life)[1])) evalOrgan(os, o, x, buf, nullptr, lod);
+    return;
+  }
+  const MeshBuf& m = os.mesh;
+  const uint32_t b0 = buf.count;
+  for (uint32_t v = 0; v < m.count; v++) {
+    const size_t i = v * 3;
+    buf.vert({m.pos[i] + (x - 1) * os.rate[i], m.pos[i + 1] + (x - 1) * os.rate[i + 1], m.pos[i + 2] + (x - 1) * os.rate[i + 2]},
+             {m.norm[i], m.norm[i + 1], m.norm[i + 2]}, m.uv[v * 2], m.uv[v * 2 + 1], colAt(m, v),
+             {m.wind[i], m.wind[i + 1], m.wind[i + 2]}, m.order[v], m.ao[v]);
+  }
+  for (const uint32_t i : m.idx) buf.idx.push_back(b0 + i);
+}
+
+void organSetBounds(const OrganSet& os, double x, Vec3& lo, Vec3& hi) {
+  if (os.kind == OrganKind::tendril) {
+    const double t = x * os.years;
+    for (const Organ& o : os.organs)
+      if ((*o.life)[0] <= t && t < (*o.life)[1]) {
+        const double r = (o.len[0] + o.len[1] * x) * 1.05 + 0.01;
+        for (int k = 0; k < 3; k++) {
+          lo[k] = js::min(lo[k], o.pos[k] - r);
+          hi[k] = js::max(hi[k], o.pos[k] + r);
+        }
+      }
+    return;
+  }
+  MeshBuf buf;
+  evalOrganSetBody(os, x, buf, os.kind == OrganKind::frond ? BLADE_LOD_LEVELS - 1 : 1);
+  const std::vector<double>& P = buf.pos;
+  Vec3 a{js::Infinity, js::Infinity, js::Infinity}, b{-js::Infinity, -js::Infinity, -js::Infinity};
+  for (size_t i = 0; i < P.size(); i += 3)
+    for (int k = 0; k < 3; k++) {
+      a[k] = js::min(a[k], P[i + k]);
+      b[k] = js::max(b[k], P[i + k]);
+    }
+  if (!(a[0] <= b[0])) return;
+  const double pad = ORGAN_BOUNDS_PAD * js::hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) + 0.005;
+  for (int k = 0; k < 3; k++) {
+    lo[k] = js::min(lo[k], a[k] - pad);
+    hi[k] = js::max(hi[k], b[k] + pad);
+  }
+}
+
+void expandOrgans(const std::vector<OrganSet>& sets, double t, MeshBuf& buf) {
+  for (const OrganSet& os : sets) evalOrganSet(os, js::min(1, js::max(0.08, t / js::max(0.05, os.years))), buf);
+}
+
+} // namespace verdant

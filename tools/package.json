@@ -6,7 +6,7 @@
   "type": "commonjs",
   "scripts": {
     "typecheck": "bash typecheck.sh",
-    "check-page": "node build_page.js --check"
+    "check-page": "node BuildPage.js --check"
   },
   "devDependencies": {
     "typescript": "7.0.2"

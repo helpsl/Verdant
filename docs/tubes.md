@@ -1,17 +1,17 @@
 # Drawing Verdant's tubes
 
 Verdant exports a plant's wood as **tubes** (`PlantOutput.tubes`, a `TubeSet`; the byte
-tables are in `api/verdant.d.ts`), not as a mesh. Each tube is one axis of the plant: a
+tables are in `api/Verdant.d.ts`), not as a mesh. Each tube is one axis of the plant: a
 curve through points, a radius at each point that grows over time, a parent it starts on.
 Engines draw them. This page explains how, for any graphics API. Two references come with
 it, and both make the same geometry:
 
 - `docs/tubes-to-mesh.js`: a CPU conversion to a triangle mesh at a growth time. Use it
   when there is no GPU tube pass, or to keep or bake a mesh. It is not part of the API.
-- `page/viewer.js`, `VS_TUBE` and `uploadTubes`: the prototype's WebGL2 renderer, with
+- `page/Viewer.js`, `VS_TUBE` and `uploadTubes`: the prototype's WebGL2 renderer, with
   instancing and no compute.
 
-`tools/gltf.js` and the picture tools use `tubesToMesh` for the wood. (The checks of the
+`tools/Gltf.js` and the picture tools use `tubesToMesh` for the wood. (The checks of the
 CPU mesh against the generator's own wood mesh, and of growth playback and the packing,
 ran against the JavaScript core, removed at API 17: `tubemesh.js` and `tubecheck.js` in
 the history before it.)
@@ -131,7 +131,7 @@ plus their radius at `t`. The wind and crop moves are small and bounded by `sway
 ## Level of detail
 
 Tubes are most of a big tree's triangles, and most of them belong to twigs a pixel or two
-wide. The reference renderer (page/viewer.js, `tubeLod`) picks, per tube, as the eye
+wide. The reference renderer (page/Viewer.js, `tubeLod`) picks, per tube, as the eye
 moves (a tenth of its distance):
 
 - **Sides**: the fewest of 3, 4, 6, 8, 12 whose polygon stays within a pixel of

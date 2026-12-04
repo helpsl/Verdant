@@ -2,8 +2,8 @@
 
 The generator was ported from JavaScript (the former `src/verdant-core.js`) to C++20 and
 is built to WebAssembly with plain clang: no Emscripten, no JavaScript runtime generated
-for it. It is now the only core: the worker runs it (engine `"verdant-wasm"`,
-api/verdant.d.ts) and the page holds an instance of its own (recorded organ sets,
+for it. It is now the only core: the worker runs it (engine `"VerdantWasm"`,
+api/Verdant.d.ts) and the page holds an instance of its own (recorded organ sets,
 materials, building without a worker). The module imports only two progress hooks, so a
 few lines of JavaScript load it anywhere: a browser, a worker, node.
 
@@ -13,15 +13,15 @@ For the same parameters, the C++ core output exactly what the JavaScript core di
 the same `BUILD_VERSION` (17): every ported piece was compared with its JavaScript, bit
 for bit, on many inputs, then whole plants, all 34 presets (the parity tests, in the
 history before the JavaScript core was removed). Those plants' hashes are now the
-reference (`cpp/test/golden.mjs`), and pages are compared by their output hashes
-(`tools/compare_hashes.js`). What made the bit-for-bit port possible, and still keeps the
+reference (`cpp/test/Golden.mjs`), and pages are compared by their output hashes
+(`tools/CompareHashes.js`). What made the bit-for-bit port possible, and still keeps the
 plant the same everywhere:
 
 - **Math.** `Math.sin`, `cos`, `tan`, `exp`, `log`, `pow`, `atan2` and the rest are V8's
   fdlibm. The core runs the same code: V8 12.4's `src/base/ieee754.cc`, fetched unchanged
   by the build (`cpp/third_party/v8`), never `<cmath>`'s, whose last bit depends on the C
   library.
-  `cpp/src/jsmath.hpp` adds where JavaScript differs from C: `Math.round` rounds halves up,
+  `cpp/src/JsMath.hpp` adds where JavaScript differs from C: `Math.round` rounds halves up,
   `max` and `min` take NaN and -0 as JavaScript does, and `hypot` is V8's (scaled, Kahan
   summed). `sqrt`, `floor` and the like are exact everywhere.
 - **No reordering.** Built with `-ffp-contract=off` and without `-ffast-math`. So `a*b+c`
@@ -38,7 +38,7 @@ JavaScript core built slightly different plants in different browsers. The C++
 core doesn't: it carries its own maths and gives the same plant everywhere. It follows
 fdlibm because that is what node, and with it the tools and their plant hashes, runs.
 Switching to correctly rounded functions later (for example LLVM libc's, as V8 is doing)
-is a change to `fdlibm.hpp` and what the build fetches. It would match current Chrome instead, and any other
+is a change to `Fdlibm.hpp` and what the build fetches. It would match current Chrome instead, and any other
 correctly rounded library.
 
 ## Building
@@ -48,9 +48,9 @@ Everything is built with CMake (3.24 or later), from `cpp/` (`CMakePresets.json`
 ```
 cmake --preset wasm   && cmake --build --preset wasm     # build/verdant-core.wasm (Ninja)
 cmake --preset native && cmake --build --preset native   # the native library and verdant-check
-node cpp/test/golden.mjs                     # every preset against its recorded hashes
-node cpp/test/golden.mjs --write [presets]   # record the hashes of a deliberate change
-node cpp/test/native.mjs [verdant-check]     # a native build against the module, every preset
+node cpp/test/Golden.mjs                     # every preset against its recorded hashes
+node cpp/test/Golden.mjs --write [presets]   # record the hashes of a deliberate change
+node cpp/test/Native.mjs [verdant-check]     # a native build against the module, every preset
 ```
 
 Third-party code is fetched with FetchContent, pinned by SHA-256, at configure time: V8's
@@ -63,7 +63,7 @@ configure fetched.
 How it gets to no imports:
 
 - It is a reactor with no start files: a library with no `main`.
-- It links libc++'s headers but not its library. `src/platform/wasm.cpp` gives `new`/`delete` (over
+- It links libc++'s headers but not its library. `src/platform/Wasm.cpp` gives `new`/`delete` (over
   wasi-libc's malloc, which grows memory itself) and libc++'s abort hook. Both trap.
 - It is built with `-fno-exceptions -fno-rtti`. Nothing touches stdio, files or clocks.
 - libc++'s compiled library isn't linked: it would bring `strtod` and stdio. The core uses
@@ -73,27 +73,27 @@ How it gets to no imports:
 - The host calls `_initialize()` once after instantiating (the WASI reactor convention):
   it runs the static constructors.
 
-The exports are the C functions of `cpp/include/verdant.h` (`vd_*`). The host copies
+The exports are the C functions of `cpp/include/Verdant.h` (`vd_*`). The host copies
 inputs into memory from `vd_alloc` and reads outputs back as typed arrays over
 `memory.buffer`.
 
 ## Platforms
 
-One C interface, `cpp/include/verdant.h`, on every platform: the WebAssembly module and
+One C interface, `cpp/include/Verdant.h`, on every platform: the WebAssembly module and
 native libraries (Windows, Linux, Android, macOS, any architecture), all from
 `cpp/CMakeLists.txt`. Plain C, no platform attributes.
 
 - **Nothing platform-specific in the headers or the core.** What differs per platform is in
-  `src/platform/`: `wasm.cpp` (the runtime above, and the host's hooks as the module's
-  imports) and `native.cpp` (the hooks as callbacks given to `vd_set_hooks`). The core
-  reaches them through `src/host.hpp`. A broken invariant is `verdant::trap()`, which is
+  `src/platform/`: `Wasm.cpp` (the runtime above, and the host's hooks as the module's
+  imports) and `Native.cpp` (the hooks as callbacks given to `vd_set_hooks`). The core
+  reaches them through `src/Host.hpp`. A broken invariant is `verdant::trap()`, which is
   `std::abort` (a trap in the module).
 - **Exports are the build's.** The module exports the header's functions by name; a
   shared library is limited to them with `exports.map` (ELF), an exported-symbols list (Apple)
   or a `.def` written from the header (Windows).
 - **The same plant everywhere.** Native builds compile as the module does: no contraction
   (`-ffp-contract=off`; MSVC's `/fp:precise` doesn't contract), no fast maths, SSE maths on
-  32-bit x86. `test/native.mjs` grows every preset with a native build (`verdant-check`,
+  32-bit x86. `test/Native.mjs` grows every preset with a native build (`verdant-check`,
   written in C, which also keeps the header plain C) and with the module and compares
   hashes of the plant, each recorded organ set at three ages, and the materials. Checked:
   x86-64 Linux with GCC and Clang, and aarch64 Linux (GCC, run under qemu), on every preset;
@@ -136,39 +136,39 @@ workers, each with its own instance.
 
 | File | What |
 |---|---|
-| `cpp/src/fdlibm.hpp` | V8's fdlibm, the transcendental functions (`ieee754.cc`, fetched) |
+| `cpp/src/Fdlibm.hpp` | V8's fdlibm, the transcendental functions (`ieee754.cc`, fetched) |
 | `cpp/third_party/v8/` | Stand-ins for the V8 headers `ieee754.cc` includes |
-| `cpp/src/jsmath.hpp` | JavaScript's `Math` (and ToInt32/ToUint32) over it |
-| `cpp/src/base.hpp` | Section 1 of the core: PRNG, hash32, V3, transport frames, colours |
-| `cpp/src/mesh.hpp` | Keyed colours (`Col`, up to 6 keys) and `MeshBuf` |
-| `cpp/src/params.gen.hpp` | Generated: `Params`, one field per flat key with the same name (`auto` is `auto_`), the enums, defaults |
-| `cpp/src/field.hpp` | Section 2: `LightField3D`, `FoliageLight` (float32 cells, as the JavaScript) |
-| `cpp/src/support.hpp`, `.cpp` | Section 2: supports, `querySurface`, `supportMesh`; `plantYear` |
-| `cpp/src/organs.hpp`, `.cpp` | The organ meshes (blade, frond, peltate, tubes, sleeve, sheath, tendril, bend) and their context `LeafCtx` (the JavaScript's `X`); `DrawSource` for the leaf draws |
-| `cpp/src/organset.hpp`, `.cpp` | Parametric organ sets (`OrganSet`, `Organ`, `LightKeys`, `CrownAnchor`) and their evaluation: `evalOrganSet`, `evalOrgan`, `organSetBounds`, `organLight`, crowns, `expandOrgans` |
-| `cpp/src/fnref.hpp` | `FnRef`, a non-owning closure reference for the context's callbacks |
-| `cpp/src/params.hpp`, `.cpp` | Decoding the packed parameters; `orderSettings` |
-| `cpp/js/params-pack.js` | Generated: `packParams(cfg)`, a flat cfg as the module's input |
-| `cpp/tools/gen_params.mjs` | Generates both from `src/verdant-flat-params.d.ts` and `DEFAULTS` |
-| `cpp/src/pack.cpp`, `pack.hpp` | Output packing (`src/verdant-output.js` packPlant): streams, quantised instance sets, tubes, organ sets, templates, materials, bounds |
-| `cpp/src/pool.cpp` | The last few twig-cluster pools (by a hash of the reference tree's parameters), and a pool as bytes for the host to keep |
-| `cpp/src/form.cpp` | A recorded organ set as bytes (`RecordedOrganSet.form`), and read back |
-| `cpp/src/serial.hpp` | `ByteWriter`, `ByteReader`: the bytes of pools and forms |
-| `cpp/src/tape.hpp` | `Tape`: the output as ops (values, arrays, objects) and typed arrays, for the glue to read back |
-| `src/verdant-wasm.js` | The glue: packs the flat parameters, calls `vd_generate`, reads the tape into PlantOutput and Templates, adds template ids and the plant key; a recorded set's form held and evaluated (`form`), the materials (`materials`) |
-| `cpp/include/verdant.h` | The C interface, every platform's |
-| `cpp/include/verdant_constants.h` | The constants and enums the core shares with its hosts (tape ops, buffer types, decode errors, strides, times): written once here |
-| `cpp/tools/gen_constants.mjs` | Makes `cpp/js/verdant-constants.js` (the global `VerdantConstants`) and `api/verdant-constants.d.ts` from that header; `--target constants`, checked by `tools/typecheck.sh` |
-| `cpp/src/core.cpp` | Its functions (`vd_*`) |
-| `cpp/src/host.hpp` | The host's hooks, as the core calls them |
-| `cpp/src/platform/wasm.cpp` | The module's runtime (new/delete, traps, `_initialize`) and hooks (imports) |
-| `cpp/src/platform/native.cpp` | A native library's hooks (`vd_set_hooks`) |
+| `cpp/src/JsMath.hpp` | JavaScript's `Math` (and ToInt32/ToUint32) over it |
+| `cpp/src/Base.hpp` | Section 1 of the core: PRNG, hash32, V3, transport frames, colours |
+| `cpp/src/Mesh.hpp` | Keyed colours (`Col`, up to 6 keys) and `MeshBuf` |
+| `cpp/src/Params.hpp` | Generated: `Params`, one field per flat key with the same name (`auto` is `auto_`), the enums, defaults |
+| `cpp/src/LightField.hpp` | Section 2: `LightField3D`, `FoliageLight` (float32 cells, as the JavaScript) |
+| `cpp/src/Support.hpp`, `.cpp` | Section 2: supports, `querySurface`, `supportMesh`; `plantYear` |
+| `cpp/src/OrganMesh.hpp`, `.cpp` | The organ meshes (blade, frond, peltate, tubes, sleeve, sheath, tendril, bend) and their context `LeafCtx` (the JavaScript's `X`); `DrawSource` for the leaf draws |
+| `cpp/src/OrganSet.hpp`, `.cpp` | Parametric organ sets (`OrganSet`, `Organ`, `LightKeys`, `CrownAnchor`) and their evaluation: `evalOrganSet`, `evalOrgan`, `organSetBounds`, `organLight`, crowns, `expandOrgans` |
+| `cpp/src/FnRef.hpp` | `FnRef`, a non-owning closure reference for the context's callbacks |
+| `cpp/src/PlantParams.hpp`, `.cpp` | Decoding the packed parameters; `orderSettings` |
+| `cpp/js/ParamsPack.js` | Generated: `packParams(cfg)`, a flat cfg as the module's input |
+| `cpp/tools/GenerateParams.mjs` | Generates both from `src/VerdantFlatParams.d.ts` and `DEFAULTS` |
+| `cpp/src/Pack.cpp`, `Pack.hpp` | Output packing (`src/VerdantOutput.js` packPlant): streams, quantised instance sets, tubes, organ sets, templates, materials, bounds |
+| `cpp/src/ClusterPool.cpp` | The last few twig-cluster pools (by a hash of the reference tree's parameters), and a pool as bytes for the host to keep |
+| `cpp/src/Form.cpp` | A recorded organ set as bytes (`RecordedOrganSet.form`), and read back |
+| `cpp/src/ByteStream.hpp` | `ByteWriter`, `ByteReader`: the bytes of pools and forms |
+| `cpp/src/Tape.hpp` | `Tape`: the output as ops (values, arrays, objects) and typed arrays, for the glue to read back |
+| `src/VerdantWasm.js` | The glue: packs the flat parameters, calls `vd_generate`, reads the tape into PlantOutput and Templates, adds template ids and the plant key; a recorded set's form held and evaluated (`form`), the materials (`materials`) |
+| `cpp/include/Verdant.h` | The C interface, every platform's |
+| `cpp/include/VerdantConstants.h` | The constants and enums the core shares with its hosts (tape ops, buffer types, decode errors, strides, times): written once here |
+| `cpp/tools/GenerateConstants.mjs` | Makes `cpp/js/VerdantConstants.js` (the global `VerdantConstants`) and `api/VerdantConstants.d.ts` from that header; `--target constants`, checked by `tools/typecheck.sh` |
+| `cpp/src/Core.cpp` | Its functions (`vd_*`) |
+| `cpp/src/Host.hpp` | The host's hooks, as the core calls them |
+| `cpp/src/platform/Wasm.cpp` | The module's runtime (new/delete, traps, `_initialize`) and hooks (imports) |
+| `cpp/src/platform/Native.cpp` | A native library's hooks (`vd_set_hooks`) |
 | `cpp/CMakeLists.txt`, `CMakePresets.json` | Every build: the module and the native libraries, fetching third-party code |
 | `cpp/cmake/wasi-sdk.cmake` | The module's toolchain (wasi-sdk, fetched) |
 | `cpp/exports.map` | A native library's exports on ELF |
-| `cpp/test/golden.mjs`, `golden.json` | Every preset's output, recorded organ sets (evaluated at 8 ages, placed for the page's shaders) and materials against recorded hashes; an adopted pool grows the same plant |
-| `tools/verdant-node.js` | The module and its scripts in node, for the tests and tools |
-| `cpp/test/native.mjs`, `verdant_check.c` | A native build against the module, every preset |
+| `cpp/test/Golden.mjs`, `golden.json` | Every preset's output, recorded organ sets (evaluated at 8 ages, placed for the page's shaders) and materials against recorded hashes; an adopted pool grows the same plant |
+| `tools/VerdantNode.js` | The module and its scripts in node, for the tests and tools |
+| `cpp/test/Native.mjs`, `VerdantCheck.c` | A native build against the module, every preset |
 
 ## Order of the port
 
@@ -180,7 +180,7 @@ new C++ is compared with the JavaScript before the next step starts.
 2. **Data.** Done. Port these as types:
    - Keyed colours: 3k numbers, a plain colour counting in every key.
    - `MeshBuf`, with its optional streams (keys, timelines, origins, anchors).
-   - The flat configuration: the 321 keys from `src/verdant-params.js`, as a struct with
+   - The flat configuration: the 321 keys from `src/VerdantParams.js`, as a struct with
      names generated from `DEFAULTS`, so `cfg.leafSize` reads as in JavaScript.
 
    The parameters' struct-to-flat mapping stays in JavaScript at first and moves to C++
@@ -206,19 +206,19 @@ new C++ is compared with the JavaScript before the next step starts.
    the same point. The JavaScript gets matching hooks for that; they change no output.
 7. **After growth.** Done. Materials, crop bend, seasons, cluster pools and instance
    expansion (lines 5797 to the end).
-8. **Output packing.** Done. `src/verdant-output.js` (quantised instances, templates,
-   bounds) in C++, onto a tape (`cpp/src/tape.hpp`) that `src/verdant-wasm.js` reads back
+8. **Output packing.** Done. `src/VerdantOutput.js` (quantised instances, templates,
+   bounds) in C++, onto a tape (`cpp/src/Tape.hpp`) that `src/VerdantWasm.js` reads back
    into the API's objects. Without libc++ there is no number formatting, so the C++ groups
    templates by an FNV of their content and the glue computes the API's ids
    (`VerdantOutput.templateId`) and the plant key (`plantKey`), and leaves out templates
    the receiver holds. One difference: a recorded organ's `key` (the JavaScript core's
    cache key, read by no viewer) is not sent.
-9. **The worker.** Done. `src/verdant-worker.js` runs only the module and answers as
-   `engine: "verdant-wasm"`. It reports each pass as `progress`: the module imports
+9. **The worker.** Done. `src/VerdantWorker.js` runs only the module and answers as
+   `engine: "VerdantWasm"`. It reports each pass as `progress`: the module imports
    `vd_on_pass`, called synchronously mid-build, and the worker posts it there and then.
    Twig-cluster pools: the module keeps the last three. Each new one goes to the host as
    bytes (`vd_on_cluster_pool`, `clusterPool`), and a replacement worker takes them back
-   (`clusterPools`, `vd_adopt_pool`). A standalone page (`tools/build_page.js`) carries
+   (`clusterPools`, `vd_adopt_pool`). A standalone page (`tools/BuildPage.js`) carries
    the module inlined. `pack-parity.mjs` checked, on all 34 presets, that the output and
    the passes equalled the JavaScript's, and that an adopted pool grows the same plant.
 
@@ -227,11 +227,11 @@ new C++ is compared with the JavaScript before the next step starts.
 `src/verdant-core.js` is gone. What used it, and where each went:
 
 1. **Parameters.** `DEFAULTS`, `VIEW_ONLY`, `LATERAL` and `orderSettings` are in
-   `src/verdant-params.js` (the parameter layer, `globalThis.VerdantParams`).
-   `cpp/tools/gen_params.mjs` reads `DEFAULTS` there. The build version is the module's
+   `src/VerdantParams.js` (the parameter layer, `globalThis.VerdantParams`).
+   `cpp/tools/GenerateParams.mjs` reads `DEFAULTS` there. The build version is the module's
    (`vd_build_version`), which the plant key takes.
 2. **Recorded organ sets on the page.** A recorded set's `form` is the module's own bytes
-   (`cpp/src/form.cpp`: the `OrganSet` serialized, like a pool; API 17). The page holds
+   (`cpp/src/Form.cpp`: the `OrganSet` serialized, like a pool; API 17). The page holds
    an instance of the module and loads each form (`vd_form_load`): its mesh at any age
    (`vd_form_eval`), and for its shaders the leaves on axes (`vd_form_axis`, their rows
    at x: `vd_form_axis_place`, with `organBase` and `organLight`) and a crown's fronds
@@ -239,13 +239,13 @@ new C++ is compared with the JavaScript before the next step starts.
    went, `form-parity.mjs` checked these against `evalOrganSet` and the page's own
    packing, bit for bit, on every preset at 8 ages.
 3. **Small page helpers.** The materials for live edits are `vd_materials`;
-   `cropWeightAt` is an output reader in `src/verdant-output.js`.
+   `cropWeightAt` is an output reader in `src/VerdantOutput.js`.
 4. **No worker.** The page builds with its own instance of the module.
 5. **Tests and tools.** The parity tests became golden hashes per preset
-   (`cpp/test/golden.mjs`), recorded while the C++ core matched the JavaScript. The tools
-   load the module (`tools/verdant-node.js`); those that read the JavaScript core's
+   (`cpp/test/Golden.mjs`), recorded while the C++ core matched the JavaScript. The tools
+   load the module (`tools/VerdantNode.js`); those that read the JavaScript core's
    internals were dropped (tools/README.md).
-6. `src/verdant-output.js` keeps the API's readers: `templateId`, `plantKey`, the
+6. `src/VerdantOutput.js` keeps the API's readers: `templateId`, `plantKey`, the
    instance and tube decoders, `cropWeightAt`.
 
 Comments in `cpp/src` cite the JavaScript core by function and line (`src/verdant-core.js

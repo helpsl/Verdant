@@ -4,47 +4,47 @@ Node scripts that build plants with the core's module (the C++ core as WebAssemb
 `cmake --preset wasm && cmake --build --preset wasm` in `../cpp` makes
 `../cpp/build/verdant-core.wasm`) headless, to review presets by
 numbers and pictures and to check that a change leaves the presets as they were. They load
-it through `verdant-node.js`: from the repository, or from a page (**html**: `../index.html`,
-which loads `src/` and the module beside it, or a standalone copy made by `build_page.js`,
+it through `VerdantNode.js`: from the repository, or from a page (**html**: `../index.html`,
+which loads `src/` and the module beside it, or a standalone copy made by `BuildPage.js`,
 everything inlined). Pages from before the C++ core are not read. Heavy on big trees: run
 them as `ulimit -v 24000000; timeout ... node --max-old-space-size=14000 ...`, one preset per
 process where they loop.
 
-The core's own tests are in `../cpp/test/` (`golden.mjs`: every preset's output, recorded
+The core's own tests are in `../cpp/test/` (`Golden.mjs`: every preset's output, recorded
 organ sets and materials against recorded hashes; `../docs/cpp-port.md`).
 
 ## Checks (run after every core change)
 
 | Script | Input | Checks |
 |---|---|---|
-| `node compare_hashes.js old.html new.html [presets]` | html | every preset (the old page's values) builds the same under both pages' modules: output, templates, materials, recorded organ sets by their meshes. New parameters off by default change nothing |
-| `node presetcheck.js [html] [presets] [key=value ...]` | html | every preset builds: no NaN, no degenerate triangles, the lowest point of each mesh (nothing below the ground but a tilted mount). `AGE=0.5` at that age, `G=0` at 0 g |
-| `node applies_check.js page.html preset` | html | every control greyed out as not applying leaves the plant byte-identical when changed |
-| `node pagerun.js page.html oak spruce:3` | html | the page runs with its generator worker (a real thread) and renderer (stand-in WebGL): no page errors; triangles drawn per view; `DRAG=key` drags a control 40 steps and checks the plant shown is the last value's |
-| `node build_page.js out.html` | | a standalone copy of the page, one file (scripts, stylesheet and the module inlined): to open from disk, send on its own, or keep as the old page to compare against |
-| `bash typecheck.sh` | | the worker and client against `../api/verdant.d.ts`, and (`params_check.js`) the defaults and every preset against `../api/plant-params.d.ts` (and their flat form against `../src/verdant-flat-params.d.ts`) (`npm install` here first: TypeScript, a dev tool only) |
+| `node CompareHashes.js old.html new.html [presets]` | html | every preset (the old page's values) builds the same under both pages' modules: output, templates, materials, recorded organ sets by their meshes. New parameters off by default change nothing |
+| `node PresetCheck.js [html] [presets] [key=value ...]` | html | every preset builds: no NaN, no degenerate triangles, the lowest point of each mesh (nothing below the ground but a tilted mount). `AGE=0.5` at that age, `G=0` at 0 g |
+| `node AppliesCheck.js page.html preset` | html | every control greyed out as not applying leaves the plant byte-identical when changed |
+| `node PageRun.js page.html oak spruce:3` | html | the page runs with its generator worker (a real thread) and renderer (stand-in WebGL): no page errors; triangles drawn per view; `DRAG=key` drags a control 40 steps and checks the plant shown is the last value's |
+| `node BuildPage.js out.html` | | a standalone copy of the page, one file (scripts, stylesheet and the module inlined): to open from disk, send on its own, or keep as the old page to compare against |
+| `bash typecheck.sh` | | the worker and client against `../api/Verdant.d.ts`, and (`ParamsCheck.js`) the defaults and every preset against `../api/PlantParams.d.ts` (and their flat form against `../src/VerdantFlatParams.d.ts`) (`npm install` here first: TypeScript, a dev tool only) |
 
 ## Pictures
 
 | Script | Shows |
 |---|---|
-| `render.js page.html preset out.png [json] [yaw] [pitch]` | one view (software rasteriser), overrides as JSON; `LOD=n` draws instances at that level |
-| `closeups.js page.html preset out.png` | 3x2 sheet: side, high, base, densest fruit, a crown leaf, age 0.5 |
-| `montage.js out.png cols scale a.png b.png ...` | images side by side; scale is an integer; `CROPW=900` keeps the left 900 px of each |
+| `Render.js page.html preset out.png [json] [yaw] [pitch]` | one view (software rasteriser), overrides as JSON; `LOD=n` draws instances at that level |
+| `Closeups.js page.html preset out.png` | 3x2 sheet: side, high, base, densest fruit, a crown leaf, age 0.5 |
+| `Montage.js out.png cols scale a.png b.png ...` | images side by side; scale is an integer; `CROPW=900` keeps the left 900 px of each |
 
 ## Output
 
 | Script | Input | Gives |
 |---|---|---|
-| `gltf.js preset out.glb [age] [season]` | src/ | the plant as glTF 2.0 binary: its materials as they are (glTF material objects), meshes with COLOR_0 (linear) and `_OCCLUSION`, the tubes made meshes, the organ sets baked as mesh leaves, templates placed by `EXT_mesh_gpu_instancing`. A reference for how the output maps to glTF; it passes the Khronos glTF Validator (0 errors, 0 warnings; sheen and clearcoat checked, diffuse transmission not yet supported by the validator) and loads in three.js (MeshPhysicalMaterial with sheen and clearcoat) |
+| `Gltf.js preset out.glb [age] [season]` | src/ | the plant as glTF 2.0 binary: its materials as they are (glTF material objects), meshes with COLOR_0 (linear) and `_OCCLUSION`, the tubes made meshes, the organ sets baked as mesh leaves, templates placed by `EXT_mesh_gpu_instancing`. A reference for how the output maps to glTF; it passes the Khronos glTF Validator (0 errors, 0 warnings; sheen and clearcoat checked, diffuse transmission not yet supported by the validator) and loads in three.js (MeshPhysicalMaterial with sheen and clearcoat) |
 
 ## Helpers
 
 | File | For |
 |---|---|
-| `verdant-node.js` | the module and its scripts in node, from the repository or a page: `load(html).flat(preset, over)`, `.build(flat)` |
-| `plantmesh.js` | a plant flattened to four plain meshes at its age and season (instances placed, tubes made a mesh) |
-| `pagejs.js` | a page's scripts, whatever its layout |
+| `VerdantNode.js` | the module and its scripts in node, from the repository or a page: `load(html).flat(preset, over)`, `.build(flat)` |
+| `PlantMesh.js` | a plant flattened to four plain meshes at its age and season (instances placed, tubes made a mesh) |
+| `PageJs.js` | a page's scripts, whatever its layout |
 
 The tools that read the JavaScript core's internals (its organ, instance, tube and
 tendril checks, posture and crown measurements, and the like) went with it; they are in

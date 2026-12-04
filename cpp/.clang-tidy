@@ -74,7 +74,7 @@ Checks: >
 CheckOptions:
   readability-implicit-bool-conversion.AllowPointerConditions: true
   readability-implicit-bool-conversion.AllowIntegerConditions: true
-  misc-include-cleaner.IgnoreHeaders: 'params\.gen\.hpp'
+  misc-include-cleaner.IgnoreHeaders: 'Params\.hpp'
 WarningsAsErrors: '*'
 HeaderFilterRegex: '.*/cpp/(src|include)/.*'
 FormatStyle: file

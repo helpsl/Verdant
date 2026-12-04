@@ -1,5 +1,5 @@
 # The core, built with CMake for every platform, all with the same C interface
-# (include/verdant.h):
+# (include/Verdant.h):
 #
 #   the WebAssembly module (the page's):  cmake --preset wasm   && cmake --build --preset wasm
 #   a native library:                     cmake --preset native && cmake --build --preset native
@@ -10,7 +10,7 @@
 # fetched, pinned by hash: V8's fdlibm (third_party/v8).
 #
 # Every build makes the same plant bit for bit: the maths is fdlibm's, and the code is
-# compiled without contraction (a*b+c rounds twice) or fast maths. test/native.mjs checks a
+# compiled without contraction (a*b+c rounds twice) or fast maths. test/Native.mjs checks a
 # native build's output against the module's.
 cmake_minimum_required(VERSION 3.24)
 project(verdant LANGUAGES C CXX)
@@ -30,15 +30,15 @@ FetchContent_Declare(v8_license
 FetchContent_MakeAvailable(v8_ieee754 v8_license)
 
 set(VERDANT_SOURCES
-  src/params.cpp src/support.cpp src/organs.cpp src/organset.cpp
-  src/grow.cpp src/grow_shed.cpp src/grow_wood.cpp src/grow_tubes.cpp src/grow_woodmesh.cpp
-  src/grow_foliage.cpp src/grow_foliage_pass.cpp src/grow_repro.cpp src/grow_crop.cpp src/grow_clusters.cpp
-  src/pack.cpp src/pool.cpp src/form.cpp src/core.cpp src/fdlibm.cpp
+  src/PlantParams.cpp src/Support.cpp src/OrganMesh.cpp src/OrganSet.cpp
+  src/Grower.cpp src/GrowerShed.cpp src/GrowerWood.cpp src/GrowerTubes.cpp src/GrowerWoodMesh.cpp
+  src/GrowerFoliage.cpp src/GrowerFoliagePass.cpp src/GrowerReproduction.cpp src/GrowerCrop.cpp src/GrowerClusters.cpp
+  src/Pack.cpp src/ClusterPool.cpp src/Form.cpp src/Core.cpp src/Fdlibm.cpp
   ${v8_ieee754_SOURCE_DIR}/ieee754.cc)
 
-# The functions include/verdant.h declares: what each library exports.
+# The functions include/Verdant.h declares: what each library exports.
 function(verdant_header_functions out)
-  file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/include/verdant.h declarations REGEX "vd_[a-z_]+ *\\(")
+  file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/include/Verdant.h declarations REGEX "vd_[a-z_]+ *\\(")
   set(names "")
   foreach(declaration IN LISTS declarations)
     string(REGEX MATCH "(vd_[a-z_]+) *\\(" _ "${declaration}")
@@ -49,11 +49,11 @@ endfunction()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
   # ---- the WebAssembly module: a reactor (a library with no main), no start files, no
-  # libc++ library (headers only; src/platform/wasm.cpp gives what they need), no imports
+  # libc++ library (headers only; src/platform/Wasm.cpp gives what they need), no imports
   # but the host's two hooks ----
   option(VERDANT_WASM_SIMD "128-bit SIMD (every current browser; off for Safari before 16.4)" ON)
   set(VERDANT_WASM_OUT ${CMAKE_CURRENT_SOURCE_DIR}/build CACHE PATH "Where verdant-core.wasm goes (the page loads cpp/build/)")
-  add_executable(verdant ${VERDANT_SOURCES} src/platform/wasm.cpp)
+  add_executable(verdant ${VERDANT_SOURCES} src/platform/Wasm.cpp)
   set_target_properties(verdant PROPERTIES OUTPUT_NAME verdant-core SUFFIX .wasm RUNTIME_OUTPUT_DIRECTORY ${VERDANT_WASM_OUT})
   target_compile_options(verdant PRIVATE -O2 $<$<BOOL:${VERDANT_WASM_SIMD}>:-msimd128>)
   verdant_header_functions(_functions)
@@ -61,15 +61,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
   list(TRANSFORM _functions PREPEND "-Wl,--export=" OUTPUT_VARIABLE _exports)
   target_link_options(verdant PRIVATE -nostartfiles -nostdlib++ -mexec-model=reactor
     -Wl,--no-entry -Wl,--strip-all -Wl,--gc-sections -Wl,--export=__heap_base ${_exports})
-  set_target_properties(verdant PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/include/verdant.h)
+  set_target_properties(verdant PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/include/Verdant.h)
 else()
   # ---- a native library (Windows, Linux, Android, macOS; any architecture) ----
   option(VERDANT_SHARED "Build a shared library (else static)" ON)
-  option(VERDANT_CHECK "Build verdant-check (test/native.mjs runs it)" ON)
+  option(VERDANT_CHECK "Build verdant-check (test/Native.mjs runs it)" ON)
   if(VERDANT_SHARED)
-    add_library(verdant SHARED ${VERDANT_SOURCES} src/platform/native.cpp)
+    add_library(verdant SHARED ${VERDANT_SOURCES} src/platform/Native.cpp)
   else()
-    add_library(verdant STATIC ${VERDANT_SOURCES} src/platform/native.cpp)
+    add_library(verdant STATIC ${VERDANT_SOURCES} src/platform/Native.cpp)
   endif()
   set_target_properties(verdant PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
@@ -115,25 +115,25 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
   endif()
 
   if(VERDANT_CHECK)
-    add_executable(verdant-check test/verdant_check.c)
+    add_executable(verdant-check test/VerdantCheck.c)
     set_target_properties(verdant-check PROPERTIES LINKER_LANGUAGE CXX)
     target_link_libraries(verdant-check PRIVATE verdant)
   endif()
 
   install(TARGETS verdant ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
-  install(FILES include/verdant.h include/verdant_constants.h DESTINATION include)
+  install(FILES include/Verdant.h include/VerdantConstants.h DESTINATION include)
   install(FILES ${v8_license_SOURCE_DIR}/LICENSE DESTINATION share/doc/verdant RENAME LICENSE.v8)
 endif()
 
-# The constants and enums in include/verdant_constants.h, as JavaScript and TypeScript
-# (cpp/js/verdant-constants.js, api/verdant-constants.d.ts): `--target constants` writes
+# The constants and enums in include/VerdantConstants.h, as JavaScript and TypeScript
+# (cpp/js/VerdantConstants.js, api/VerdantConstants.d.ts): `--target constants` writes
 # them, `--target constants-check` fails if they are stale (tools/typecheck.sh runs it too).
 find_program(VERDANT_NODE node)
 if(VERDANT_NODE)
   add_custom_target(constants
-    COMMAND ${VERDANT_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_constants.mjs
-    DEPENDS include/verdant_constants.h tools/gen_constants.mjs
-    COMMENT "verdant_constants.h -> verdant-constants.js, verdant-constants.d.ts" VERBATIM)
+    COMMAND ${VERDANT_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/GenerateConstants.mjs
+    DEPENDS include/VerdantConstants.h tools/GenerateConstants.mjs
+    COMMENT "VerdantConstants.h -> VerdantConstants.js, VerdantConstants.d.ts" VERBATIM)
   add_custom_target(constants-check
-    COMMAND ${VERDANT_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_constants.mjs --check VERBATIM)
+    COMMAND ${VERDANT_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/GenerateConstants.mjs --check VERBATIM)
 endif()

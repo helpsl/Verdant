@@ -28,7 +28,7 @@ centre  = p + s · R c
 half[k] = s · (|R[k][0]| h[0] + |R[k][1]| h[1] + |R[k][2]| h[2])
 ```
 
-This is the box the reference page culls by (as a sphere; page/viewer.js, `sortStep`).
+This is the box the reference page culls by (as a sphere; page/Viewer.js, `sortStep`).
 Add the set's `loadOffset` under the crop at the season.
 
 ## A ladder an engine can build
@@ -65,7 +65,7 @@ plant grows (`InstanceSet.life`, `TubeSet`). For an impostor that has to follow 
 
 ## Reference
 
-`tools/gltf.js` writes a plant as glTF 2.0 with its materials as they are, and the
+`tools/Gltf.js` writes a plant as glTF 2.0 with its materials as they are, and the
 templates placed by `EXT_mesh_gpu_instancing`. It shows the placement math (quaternions
 from the decoded basis) and how the materials map. Any glTF impostor baker can take it
 from there.

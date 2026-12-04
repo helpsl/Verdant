@@ -5,5 +5,5 @@
     "allowJs": true, "checkJs": true, "strict": true, "noEmit": true, "skipLibCheck": false,
     "noUnusedLocals": true, "noUnusedParameters": true
   },
-  "files": ["../cpp/js/verdant-constants.js", "../api/verdant-constants.d.ts", "../src/verdant-worker.js", "../src/verdant-output.js", "../src/verdant-wasm.js", "../api/verdant.d.ts", "../api/plant-params.d.ts", "../src/verdant-flat-params.d.ts"]
+  "files": ["../cpp/js/VerdantConstants.js", "../api/VerdantConstants.d.ts", "../src/VerdantWorker.js", "../src/VerdantOutput.js", "../src/VerdantWasm.js", "../api/Verdant.d.ts", "../api/PlantParams.d.ts", "../src/VerdantFlatParams.d.ts"]
 }
