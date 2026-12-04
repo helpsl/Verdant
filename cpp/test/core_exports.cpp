@@ -1,0 +1,125 @@
+// Exports for test/parity.mjs: the parameters (decode, orderSettings) and MeshBuf.
+#include "../src/mesh.hpp"
+#include "../src/params.hpp"
+
+#define TEST_EXPORT(name) extern "C" __attribute__((export_name(#name)))
+
+using namespace verdant;
+
+// ---- parameters
+static PlantParams gPP;
+static Params gOrder;
+
+TEST_EXPORT(t_params_decode) int t_params_decode(const double* buf, int n) {
+  const DecodeError e = decodeParams(buf, static_cast<size_t>(n), gPP);
+  gOrder = gPP.cfg;
+  return static_cast<int>(e);
+}
+TEST_EXPORT(t_params_order) void t_params_order(int k) { gOrder = orderSettings(gPP, k); }
+TEST_EXPORT(t_params_count) int t_params_count() { return kParamsFieldCount; }
+// Field i of the current order's settings as its packed value; a string's bytes go to
+// out (up to 32) and its length to *len.
+TEST_EXPORT(t_params_get) double t_params_get(int i, char* out, int* len) {
+  const Str* s = nullptr;
+  const double v = getParam(gOrder, i, &s);
+  *len = -1;
+  if (s) {
+    for (int j = 0; j < s->n; j++) out[j] = s->s[j];
+    *len = s->n;
+  }
+  return v;
+}
+
+// ---- MeshBuf: a random script of calls (test/parity.mjs runs the same in JavaScript)
+static MeshBuf gMesh;
+
+static Vec3 signed3(PRNG& r) {
+  const double a = r.signed_(), b = r.signed_(), c = r.signed_();
+  return {a, b, c};
+}
+
+TEST_EXPORT(t_mesh_build) void t_mesh_build(double seed, int steps) {
+  PRNG r(seed);
+  gMesh = MeshBuf{};
+  MeshBuf& m = gMesh;
+  const int K = r.next() < 0.5 ? 1 : 2 + static_cast<int>(js::floor(r.next() * 3));
+  for (int s = 0; s < steps; s++) {
+    const double a = r.next();
+    if (a < 0.55) {
+      Vec3 p = signed3(r);
+      if (m.count > 0 && r.next() < 0.05) {
+        const uint32_t i = static_cast<uint32_t>(js::floor(r.next() * m.count));
+        p = {m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2]};
+      }
+      const Vec3 n = signed3(r);
+      const double u = r.next(), v = r.next();
+      Col c;
+      if (K > 1 && r.next() < 0.3) {
+        c = Col::sized(3 * K);
+        for (int i = 0; i < 3 * K; i++) c[i] = r.range(-0.2, 1.2);
+      } else {
+        const double x = r.range(-0.2, 1.2), y = r.range(-0.2, 1.2), z = r.range(-0.2, 1.2);
+        c = Col(x, y, z);
+      }
+      const double w0 = r.next(), w1 = r.next(), w2 = r.next();
+      const double ord = js::floor(r.next() * 4), ao = r.next();
+      m.vert(p, n, u, v, c, {w0, w1, w2}, ord, ao);
+    } else if (a < 0.75) {
+      if (m.count >= 3) {
+        const uint32_t i = js::floor(r.next() * m.count), j = js::floor(r.next() * m.count), k = js::floor(r.next() * m.count);
+        m.tri(i, j, k);
+      }
+    } else if (a < 0.85) {
+      if (m.count >= 4) {
+        const uint32_t i = js::floor(r.next() * m.count), j = js::floor(r.next() * m.count),
+                       k = js::floor(r.next() * m.count), l = js::floor(r.next() * m.count);
+        m.quad(i, j, k, l);
+      }
+    } else if (a < 0.9) {
+      if (r.next() < 0.5) {
+        m.anchor.reset();
+      } else {
+        const Vec3 p = signed3(r);
+        const double w0 = r.next(), w1 = r.next(), w2 = r.next(), k = r.next();
+        m.anchor = MeshBuf::Anchor{p, {w0, w1, w2}, k};
+      }
+    } else if (a < 0.95) {
+      if (r.next() < 0.4) {
+        m.tlNow.reset();
+      } else {
+        const double t0 = r.range(-1, 2), t1 = r.range(-1, 2), t2 = r.range(-1, 2), t3 = r.range(-1, 2);
+        m.tlNow = Timeline{t0, t1, t2, t3};
+      }
+    } else {
+      if (r.next() < 0.4) m.orgNow.reset();
+      else m.orgNow = signed3(r);
+    }
+  }
+}
+
+// Array `which` of the mesh: its length (-1: absent) and its data pointer in *ptr.
+// 0 pos, 1 norm, 2 uv, 3 col, 4 wind, 5 order, 6 ao, 7 idx (uint32), 8 tl, 9 org,
+// 10 + k: colK[k]
+TEST_EXPORT(t_mesh_arr) int t_mesh_arr(int which, const void** ptr) {
+  const MeshBuf& m = gMesh;
+  const std::vector<double>* v = nullptr;
+  switch (which) {
+    case 0: v = &m.pos; break;
+    case 1: v = &m.norm; break;
+    case 2: v = &m.uv; break;
+    case 3: v = &m.col; break;
+    case 4: v = &m.wind; break;
+    case 5: v = &m.order; break;
+    case 6: v = &m.ao; break;
+    case 7: *ptr = m.idx.data(); return static_cast<int>(m.idx.size());
+    case 8: if (!m.hasTl) return -1; v = &m.tl; break;
+    case 9: if (!m.hasOrg) return -1; v = &m.org; break;
+    default: {
+      const size_t k = which - 10;
+      if (!m.hasColK || k >= m.colK.size()) return -1;
+      v = &m.colK[k];
+    }
+  }
+  *ptr = v->data();
+  return static_cast<int>(v->size());
+}

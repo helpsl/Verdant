@@ -29,6 +29,18 @@ _LIBCPP_BEGIN_NAMESPACE_STD
 [[noreturn]] void __libcpp_verbose_abort(const char*, ...) { __builtin_trap(); }
 _LIBCPP_END_NAMESPACE_STD
 
+// Static constructors: the host calls _initialize once after instantiating (the WASI
+// reactor convention), before any other export. The module never exits, so static
+// destructors are never registered (__cxa_atexit does nothing).
+extern "C" void __wasm_call_ctors(void);
+extern "C" __attribute__((export_name("_initialize"))) void _initialize(void) {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  __wasm_call_ctors();
+}
+extern "C" int __cxa_atexit(void (*)(void*), void*, void*) { return 0; }
+
 // abort() and friends, should anything reach them: trap instead of wasi-libc's
 // versions, which import proc_exit.
 extern "C" void abort(void) { __builtin_trap(); }

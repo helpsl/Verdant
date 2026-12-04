@@ -32,16 +32,16 @@ if [ "${SIMD:-1}" = 0 ]; then SIMDFLAG=""; fi
 WASM="--target=wasm32-wasi $SYSROOT $COMMON $SIMDFLAG -nostartfiles -nostdlib++ -mexec-model=reactor
   -Wl,--no-entry -Wl,--strip-all -Wl,--gc-sections -Wl,--export=__heap_base"
 
-CORE_SRC="src/fdlibm.cpp src/rt.cpp src/core.cpp"
+CORE_SRC="src/fdlibm.cpp src/rt.cpp src/params.cpp src/core.cpp"
 
 # shellcheck disable=SC2086
 $CXX $WASM -o "$OUT/verdant-core.wasm" $CORE_SRC
 # shellcheck disable=SC2086
-$CXX $WASM -o "$OUT/verdant-test.wasm" $CORE_SRC test/math_exports.cpp test/base_exports.cpp
+$CXX $WASM -o "$OUT/verdant-test.wasm" $CORE_SRC test/math_exports.cpp test/base_exports.cpp test/core_exports.cpp
 
 if [ "${1:-}" = native ]; then
   # shellcheck disable=SC2086
-  $CXX $COMMON -o "$OUT/verdant-native" src/fdlibm.cpp src/core.cpp test/native_main.cpp
+  $CXX $COMMON -o "$OUT/verdant-native" src/fdlibm.cpp src/params.cpp src/core.cpp test/native_main.cpp
 fi
 
 for f in "$OUT"/*.wasm; do

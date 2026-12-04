@@ -10,10 +10,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
 const wasm = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(path.join(here, '..', 'build', 'verdant-test.wasm'))), {});
 const W = wasm.exports;
+W._initialize();
 
 // The JavaScript core, loaded as a script so its top-level names (PRNG, hash32, ...) are reachable.
-const ctx = vm.createContext({ console, Math });
-vm.runInContext(fs.readFileSync(path.join(root, 'src', 'verdant-core.js'), 'utf8'), ctx, { filename: 'verdant-core.js' });
+const ctx = vm.createContext({ console, Math, performance: { now: () => 0 } });
+for (const f of ['verdant-core.js', 'verdant-params.js', 'verdant-presets.js']) {
+  vm.runInContext(fs.readFileSync(path.join(root, 'src', f), 'utf8'), ctx, { filename: f });
+}
+vm.runInContext(fs.readFileSync(path.join(here, '..', 'js', 'params-pack.js'), 'utf8'), ctx, { filename: 'params-pack.js' });
 const J = (expr) => vm.runInContext(expr, ctx);
 const PRNG = J('PRNG'), hash32 = J('hash32'), transport = J('transport'), initNormal = J('initNormal'),
   V3 = J('V3'), hexRgb = J('hexRgb'), srgbLin = J('srgbLin'), deg2rad = J('deg2rad'), clamp = J('clamp');
@@ -110,6 +114,117 @@ check3('hexRgb', hexes.length, (() => { let k = 0; return () => {
 check('srgbLin', 20000, () => { const c = u() < 0.9 ? u() : wide(); return [srgbLin(c), W.t_srgb_lin(c), c]; });
 check('deg2rad', 20000, () => { const d = wide(); return [deg2rad(d), W.t_deg2rad(d), d]; });
 check('clamp', 20000, () => { const v = wide(), a = wide(), b = wide(); return [clamp(v, a, b), W.t_clamp(v, a, b), [v, a, b]]; });
+
+// --- parameters: every preset packed, decoded, and each order's settings read back
+{
+  const VC = J('VerdantCore'), packParams = J('packParams');
+  const n = W.t_params_count();
+  // the packed field order: decode a probe cfg and read the names from the packer's table
+  const FIELDS = vm.runInContext(fs.readFileSync(path.join(here, '..', 'js', 'params-pack.js'), 'utf8').match(/const FIELDS = (\[.*\]);/)[1], ctx);
+  if (FIELDS.length !== n) { fails++; console.log('FAIL params: field count', FIELDS.length, n); }
+  const expect = (kind, en, v) => {
+    if (kind === 'num' || kind === 'numN') return v === null || v === undefined ? NaN : v;
+    if (kind === 'bool') return v ? 1 : 0;
+    if (kind === 'boolN') return v === null || v === undefined ? -1 : v ? 1 : 0;
+    if (kind === 'enum') return en.indexOf(v);
+    return v;
+  };
+  const cfgs = [];
+  for (const [name, preset] of Object.entries(VC.PRESET_PARAMS)) {
+    cfgs.push([name, { ...VC.DEFAULTS, ...VC.paramsToFlat(VC.mergeParams(VC.DEFAULT_PARAMS, preset)) }]);
+  }
+  // overrides the presets may not exercise: strings, enums, nulls, gravTrop set per order
+  cfgs.push(['overrides', { ...VC.DEFAULTS, perOrder: [null, { phyllo: 'distichous', gravTrop: 0.2, petalColor: '#123456' }, null, { bearsLeaves: false, nutationDegPerM: -3, leafSize: 0.1 }] }]);
+  let checked = 0, bad = 0, first = null;
+  const sb = W.vd_alloc(64), lb = W.vd_alloc(4);
+  for (const [name, cfg] of cfgs) {
+    const packed = packParams(cfg);
+    const p = W.vd_alloc(packed.byteLength);
+    new Float64Array(W.memory.buffer, p, packed.length).set(packed);
+    const err = W.t_params_decode(p, packed.length);
+    W.vd_free(p);
+    if (err) { bad++; first = first || { name, err }; continue; }
+    for (let k = 0; k <= cfg.orders + 1; k++) {
+      const js = J('orderSettings')(cfg, k);
+      W.t_params_order(k);
+      for (let i = 0; i < n; i++) {
+        const [key, kind, en] = FIELDS[i];
+        const got = W.t_params_get(i, sb, lb), len = new Int32Array(W.memory.buffer, lb, 1)[0];
+        let ok;
+        if (kind === 'str') {
+          const want = js[key];
+          const s = len < 0 ? null : new TextDecoder().decode(new Uint8Array(W.memory.buffer, sb, len));
+          ok = (want ?? null) === s;
+          if (!ok && !first) first = { name, k, key, want, got: s };
+        } else {
+          const want = expect(kind, en, js[key]);
+          ok = same(want, got);
+          if (!ok && !first) first = { name, k, key, want, got };
+        }
+        checked++; checks++;
+        if (!ok) bad++;
+      }
+    }
+  }
+  fails += bad;
+  console.log(bad ? `FAIL params: ${bad} of ${checked}` : `ok   params (${cfgs.length} parameter sets, every order: ${checked})`, first || '');
+}
+
+// --- MeshBuf: the same random script of calls on both sides, every array compared
+{
+  const MeshBuf = J('MeshBuf');
+  function jsMesh(seed, steps) {
+    const r = new PRNG(seed), m = new MeshBuf();
+    const signed3 = () => { const a = r.signed(), b = r.signed(), c = r.signed(); return [a, b, c]; };
+    const K = r.next() < 0.5 ? 1 : 2 + Math.floor(r.next() * 3);
+    for (let s = 0; s < steps; s++) {
+      const a = r.next();
+      if (a < 0.55) {
+        let p = signed3();
+        if (m.count > 0 && r.next() < 0.05) { const i = Math.floor(r.next() * m.count); p = m.pos.slice(i * 3, i * 3 + 3); }
+        const n = signed3();
+        const u = r.next(), v = r.next();
+        let c;
+        if (K > 1 && r.next() < 0.3) { c = []; for (let i = 0; i < 3 * K; i++) c.push(r.range(-0.2, 1.2)); }
+        else { const x = r.range(-0.2, 1.2), y = r.range(-0.2, 1.2), z = r.range(-0.2, 1.2); c = [x, y, z]; }
+        const w0 = r.next(), w1 = r.next(), w2 = r.next();
+        const ord = Math.floor(r.next() * 4), ao = r.next();
+        m.vert(p, n, u, v, c, [w0, w1, w2], ord, ao);
+      } else if (a < 0.75) {
+        if (m.count >= 3) { const i = Math.floor(r.next() * m.count), j = Math.floor(r.next() * m.count), k = Math.floor(r.next() * m.count); m.tri(i, j, k); }
+      } else if (a < 0.85) {
+        if (m.count >= 4) { const i = Math.floor(r.next() * m.count), j = Math.floor(r.next() * m.count), k = Math.floor(r.next() * m.count), l = Math.floor(r.next() * m.count); m.quad(i, j, k, l); }
+      } else if (a < 0.9) {
+        if (r.next() < 0.5) m.anchor = null;
+        else { const p = signed3(); const w0 = r.next(), w1 = r.next(), w2 = r.next(), k = r.next(); m.anchor = { p, w: [w0, w1, w2], k }; }
+      } else if (a < 0.95) {
+        if (r.next() < 0.4) m.tlNow = null;
+        else { const t0 = r.range(-1, 2), t1 = r.range(-1, 2), t2 = r.range(-1, 2), t3 = r.range(-1, 2); m.tlNow = [t0, t1, t2, t3]; }
+      } else {
+        if (r.next() < 0.4) m.orgNow = null; else m.orgNow = signed3();
+      }
+    }
+    return m;
+  }
+  let bad = 0, checked = 0, first = null;
+  const pp = W.vd_alloc(4);
+  for (let t = 0; t < 300; t++) {
+    const seed = 1000 + t, steps = 50 + (t % 7) * 150;
+    const m = jsMesh(seed, steps);
+    W.t_mesh_build(seed, steps);
+    const arrays = [m.pos, m.norm, m.uv, m.col, m.wind, m.order, m.ao, m.idx, m.tl, m.org, ...(m.colK || [])];
+    for (let w = 0; w < arrays.length + 1; w++) {
+      const want = arrays[w] || null;
+      const len = W.t_mesh_arr(w, pp), ptr = new Uint32Array(W.memory.buffer, pp, 1)[0];
+      if ((want === null) !== (len < 0) || (want && want.length !== len)) { bad++; first = first || { seed, w, want: want && want.length, len }; continue; }
+      if (!want) continue;
+      const got = w === 7 ? new Uint32Array(W.memory.buffer, ptr, len) : new Float64Array(W.memory.buffer, ptr, len);
+      for (let i = 0; i < len; i++) { checked++; checks++; if (!same(want[i], got[i])) { bad++; first = first || { seed, w, i, want: want[i], got: got[i] }; } }
+    }
+  }
+  fails += bad;
+  console.log(bad ? `FAIL MeshBuf: ${bad}` : `ok   MeshBuf (300 meshes, ${checked} values)`, first || '');
+}
 
 console.log(fails ? `${fails} mismatches in ${checks} checks` : `all ${checks} checks match bit for bit`);
 process.exit(fails ? 1 : 0);

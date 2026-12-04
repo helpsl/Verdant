@@ -55,6 +55,12 @@ How it gets to no imports:
 - It links libc++'s headers but not its library. `src/rt.cpp` gives `new`/`delete` (over
   wasi-libc's malloc, which grows memory itself) and libc++'s abort hook. Both trap.
 - It is built with `-fno-exceptions -fno-rtti`. Nothing touches stdio, files or clocks.
+- libc++'s compiled library isn't linked: it would bring `strtod` and stdio. The core uses
+  header-only parts: `vector`, `array`, `optional`, `map`, `string_view`, and `sort` with
+  a comparator. `std::string`, `unordered_map` and `to_string` aren't available; using
+  one fails the link, so nothing slips in.
+- The host calls `_initialize()` once after instantiating (the WASI reactor convention):
+  it runs the static constructors.
 
 The result is a few kilobytes so far. The exports are C functions (`vd_*`). The host
 copies inputs into memory from `vd_alloc` and reads outputs back as typed arrays over
@@ -100,6 +106,11 @@ workers, each with its own instance.
 | `cpp/src/fdlibm.cpp`, `fdlibm.hpp` | V8's fdlibm, the transcendental functions |
 | `cpp/src/jsmath.hpp` | JavaScript's `Math` (and ToInt32/ToUint32) over it |
 | `cpp/src/base.hpp` | Section 1 of the core: PRNG, hash32, V3, transport frames, colours |
+| `cpp/src/mesh.hpp` | Keyed colours (`Col`, up to 6 keys) and `MeshBuf` |
+| `cpp/src/params.gen.hpp` | Generated: `Params`, one field per flat key with the same name (`auto` is `auto_`), the enums, defaults |
+| `cpp/src/params.hpp`, `.cpp` | Decoding the packed parameters; `orderSettings` |
+| `cpp/js/params-pack.js` | Generated: `packParams(cfg)`, a flat cfg as the module's input |
+| `cpp/tools/gen_params.mjs` | Generates both from `src/verdant-core-params.d.ts` and `DEFAULTS` |
 | `cpp/src/core.cpp` | The module's exports (`vd_*`) |
 | `cpp/src/rt.cpp` | The wasm runtime: new/delete, traps |
 | `cpp/test/*_exports.cpp` | Test exports, built into `verdant-test.wasm` only |
@@ -113,7 +124,7 @@ function whose passes share local state. The port goes in this order. At each st
 new C++ is compared with the JavaScript before the next step starts.
 
 1. **Foundations.** Done: math, PRNG, hash32, V3, frames, sRGB.
-2. **Data.** Port these as types:
+2. **Data.** Done. Port these as types:
    - Keyed colours: 3k numbers, a plain colour counting in every key.
    - `MeshBuf`, with its optional streams (keys, timelines, origins, anchors).
    - The flat configuration: the 321 keys from `src/verdant-params.js`, as a struct with
