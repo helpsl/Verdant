@@ -19,30 +19,35 @@
 #include <map>
 #include <vector>
 
+#include "../include/verdant_constants.h"
 #include "params.gen.hpp"
 
 namespace verdant {
 
 class Tape {
 public:
-  enum Op : int { NUL,
-                  FALSE_,
-                  TRUE_,
-                  UNDEF,
-                  NUM,
-                  STR,
-                  ARR,
-                  OBJ,
-                  NUMS,
-                  BUF,
-                  CAT };
-  enum BufType : int { F32,
-                       U8,
-                       U16,
-                       I16,
-                       U32,
-                       I8,
-                       F64 };
+  enum Op : int { // include/verdant_constants.h vd_tape_op
+    NUL = VD_TAPE_OP_NULL,
+    FALSE_ = VD_TAPE_OP_FALSE,
+    TRUE_ = VD_TAPE_OP_TRUE,
+    UNDEF = VD_TAPE_OP_UNDEFINED,
+    NUM = VD_TAPE_OP_NUMBER,
+    STR = VD_TAPE_OP_STRING,
+    ARR = VD_TAPE_OP_ARRAY,
+    OBJ = VD_TAPE_OP_OBJECT,
+    NUMS = VD_TAPE_OP_NUMBERS,
+    BUF = VD_TAPE_OP_BUFFER,
+    CAT = VD_TAPE_OP_CAT
+  };
+  enum BufType : int { // vd_buffer_type
+    F32 = VD_BUFFER_TYPE_F32,
+    U8 = VD_BUFFER_TYPE_U8,
+    U16 = VD_BUFFER_TYPE_U16,
+    I16 = VD_BUFFER_TYPE_I16,
+    U32 = VD_BUFFER_TYPE_U32,
+    I8 = VD_BUFFER_TYPE_I8,
+    F64 = VD_BUFFER_TYPE_F64
+  };
   struct Buf {
     BufType type;
     std::vector<uint8_t> bytes;

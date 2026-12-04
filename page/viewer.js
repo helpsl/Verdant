@@ -816,7 +816,7 @@ function uploadTubes(ts) {
   if (gl.getExtension('EXT_color_buffer_float')) {
     const end = new Float32Array(pr * W);
     for (let i = 0; i < nt; i++) {
-      const dc = tv.getUint16(i * 16 + 12, true), e = Math.min(ts.age, dc === 0xffff ? 1e9 : dc / 65534 * ts.age);
+      const dc = tv.getUint16(i * 16 + 12, true), e = Math.min(ts.age, dc === 0xffff ? VerdantConstants.YEARS_NEVER : dc / 65534 * ts.age);
       end.fill(e, tFirst[i], tFirst[i] + tCount[i]);
     }
     const ft = (internal, format, data) => {
@@ -1128,7 +1128,7 @@ function uploadAxisBlades(h) {
   const pk = h.axis();
   if (!pk) return null;
   const [u] = uploadOrgans([pk]);
-  u.h = h; u.x = -1; u.buf = new Float32Array(pk.organs.length + ORGAN_TEX_ROW * 44); u.n = 0;
+  u.h = h; u.x = -1; u.buf = new Float32Array(pk.organs.length + ORGAN_TEX_ROW * VerdantConstants.ORGAN_STRIDE); u.n = 0;
   return u;
 }
 function placeAxisBlades(u, x) {
@@ -1138,7 +1138,7 @@ function placeAxisBlades(u, x) {
   if (m) {
     const n = Math.ceil(m / ORGAN_TEX_ROW);
     gl.bindTexture(gl.TEXTURE_2D, u.tex);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ORGAN_TEX_ROW * ORGAN_TEXELS, n, gl.RGBA, gl.FLOAT, B.subarray(0, n * ORGAN_TEX_ROW * 44));
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ORGAN_TEX_ROW * ORGAN_TEXELS, n, gl.RGBA, gl.FLOAT, B.subarray(0, n * ORGAN_TEX_ROW * VerdantConstants.ORGAN_STRIDE));
   }
   u.n = m; u.x = x;
 }
@@ -1632,7 +1632,7 @@ function makeVerdantWorker() {
     if (!makeVerdantWorker.url) {
       const bin = document.getElementById('verdant-wasm-bin');
       const pre = bin ? 'self.VERDANT_WASM_BASE64 = ' + JSON.stringify(bin.textContent.trim()) + ';\n' : '';
-      const ids = ['verdant-params', 'verdant-presets', 'verdant-output', 'verdant-wasm', 'params-pack', 'verdant-worker'];
+      const ids = ['verdant-constants', 'verdant-params', 'verdant-presets', 'verdant-output', 'verdant-wasm', 'params-pack', 'verdant-worker'];
       const src = pre + ids.map(id => document.getElementById(id).textContent).join('\n;\n');
       makeVerdantWorker.url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     }

@@ -157,6 +157,8 @@ workers, each with its own instance.
 | `cpp/src/tape.hpp` | `Tape`: the output as ops (values, arrays, objects) and typed arrays, for the glue to read back |
 | `src/verdant-wasm.js` | The glue: packs the flat parameters, calls `vd_generate`, reads the tape into PlantOutput and Templates, adds template ids and the plant key; a recorded set's form held and evaluated (`form`), the materials (`materials`) |
 | `cpp/include/verdant.h` | The C interface, every platform's |
+| `cpp/include/verdant_constants.h` | The constants and enums the core shares with its hosts (tape ops, buffer types, decode errors, strides, times): written once here |
+| `cpp/tools/gen_constants.mjs` | Makes `cpp/js/verdant-constants.js` (the global `VerdantConstants`) and `api/verdant-constants.d.ts` from that header; `--target constants`, checked by `tools/typecheck.sh` |
 | `cpp/src/core.cpp` | Its functions (`vd_*`) |
 | `cpp/src/host.hpp` | The host's hooks, as the core calls them |
 | `cpp/src/platform/wasm.cpp` | The module's runtime (new/delete, traps, `_initialize`) and hooks (imports) |

@@ -13,9 +13,16 @@
 'use strict';
 
 ((root) => {
-  // the tape's ops and typed arrays (cpp/src/tape.hpp)
-  const NUL = 0, FALSE_ = 1, TRUE_ = 2, UNDEF = 3, NUM = 4, STR = 5, ARR = 6, OBJ = 7, NUMS = 8, BUF = 9, CAT = 10;
-  const TYPES = [Float32Array, Uint8Array, Uint16Array, Int16Array, Uint32Array, Int8Array, Float64Array];
+  // the tape's ops and typed arrays (cpp/include/verdant_constants.h, by cpp/js/verdant-constants.js)
+  const C = /** @type {import('../api/verdant-constants').Constants} */ (/** @type {any} */ (root).VerdantConstants);
+  const { NULL: NUL, FALSE: FALSE_, TRUE: TRUE_, UNDEFINED: UNDEF, NUMBER: NUM, STRING: STR, ARRAY: ARR, OBJECT: OBJ, NUMBERS: NUMS, BUFFER: BUF, CAT } = C.TapeOp;
+  const B = C.BufferType;
+  /** @type {Array<Float32ArrayConstructor | Uint8ArrayConstructor | Uint16ArrayConstructor | Int16ArrayConstructor | Uint32ArrayConstructor | Int8ArrayConstructor | Float64ArrayConstructor>} */
+  const TYPES = [];
+  TYPES[B.F32] = Float32Array; TYPES[B.U8] = Uint8Array; TYPES[B.U16] = Uint16Array; TYPES[B.I16] = Int16Array;
+  TYPES[B.U32] = Uint32Array; TYPES[B.I8] = Int8Array; TYPES[B.F64] = Float64Array;
+  /** why vd_generate / vd_materials returned e (a DecodeError) @param {number} e */
+  const unread = (e) => new Error('Verdant wasm: the parameters were not read (' + (Object.keys(C.DecodeError).find((k) => /** @type {any} */ (C.DecodeError)[k] === e) || e) + ')');
 
   const hex8 = (/** @type {number} */ v) => (v >>> 0).toString(16).padStart(8, '0');
   /** The module's imports: what it says while it grows, to the hooks of the build running
@@ -125,7 +132,7 @@
       im.hooks.current = hooks || null;
       let e;
       try { e = W.vd_generate(p, packed.length); } finally { im.hooks.current = null; W.vd_free(p); }
-      if (e) throw new Error('Verdant wasm: the parameters were not read (' + e + ')');
+      if (e) throw unread(e);
       const out = readTape();
       const ms = Date.now() - t0;
       // each template's id (its content's), then the plant's sets by id
@@ -185,15 +192,15 @@
         evaluate: (x) => (W.vd_form_eval(h, x) ? readTape() : null),
         /** its leaves as one BladeOrganSet, or null when the organ shader can't draw them */
         axis: () => (W.vd_form_axis(h) ? readTape() : null),
-        /** the rows (44 floats each) of the leaves living at x @param {number} x */
+        /** the rows (ORGAN_STRIDE floats each) of the leaves living at x @param {number} x */
         axisPlace: (x) => {
           const p = W.vd_form_axis_place(h, x, scratch), n = u32()[scratch >> 2];
-          return new Float32Array(W.memory.buffer, p, n * 44);
+          return new Float32Array(W.memory.buffer, p, n * C.ORGAN_STRIDE);
         },
         /** its fronds as FrondOrganSets (one per layout), or null when the frond shader can't draw them */
         crown: () => (W.vd_form_crown(h) ? readTape() : null),
-        /** group g's fronds' rows at x (20 floats each) @param {number} g @param {number} x @param {number} count */
-        crownPlace: (g, x, count) => new Float32Array(W.memory.buffer, W.vd_form_crown_place(h, g, x), count * 20),
+        /** group g's fronds' rows at x (CROWN_PLACE_STRIDE floats each) @param {number} g @param {number} x @param {number} count */
+        crownPlace: (g, x, count) => new Float32Array(W.memory.buffer, W.vd_form_crown_place(h, g, x), count * C.CROWN_PLACE_STRIDE),
         free: () => { if (!freed) W.vd_form_free(h); freed = true; }
       };
     }
@@ -202,7 +209,7 @@
       const packed = root.packParams(flat), p = put(packed);
       const e = W.vd_materials(p, packed.length);
       W.vd_free(p);
-      if (e) throw new Error('Verdant wasm: the parameters were not read (' + e + ')');
+      if (e) throw unread(e);
       return readTape();
     }
     return { generate, adoptPool, form, materials, exports: W };

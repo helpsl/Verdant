@@ -477,7 +477,7 @@ export interface BladeShape {
  * (a, a + 1, b), (a + 1, b + 1, b) with a = s × cols + c, b = a + cols (cells of no area,
  * the blade's ends, may be left out). Material `leaves`, wind and order as MeshStream's.
  *
- * `organs`: organCount × 44 floats (VerdantOutput.ORGAN_STRIDE): base [a 0..2, b 3..5];
+ * `organs`: organCount × VerdantConstants.ORGAN_STRIDE (44) floats: base [a 0..2, b 3..5];
  * dir 6..8, side 9..11 (unit: the blade's way out at its base, and its side); length
  * [a 12, b 13]; aspect 14 (width / length); arch 15; camber 16; ruffle 17; petiole
  * fraction 18; tint 19; wind 20..22 (sway, flutter, phase); light 23 (AO = clamp(light,

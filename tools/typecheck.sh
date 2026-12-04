@@ -8,5 +8,6 @@ T=$(cd "$(dirname "$0")" && pwd)
 rc=0
 for p in worker client; do "$T/node_modules/.bin/tsc" -p "$T/tsconfig.$p.json" || rc=1; done
 node "$T/params_check.js" || rc=1   # DEFAULTS and every preset against api/plant-params.d.ts
+node "$T/../cpp/tools/gen_constants.mjs" --check || rc=1   # the JS/TS constants are what the C header makes
 [ $rc = 0 ] && echo "types OK"
 exit $rc

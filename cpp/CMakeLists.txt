@@ -121,6 +121,19 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
   endif()
 
   install(TARGETS verdant ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
-  install(FILES include/verdant.h DESTINATION include)
+  install(FILES include/verdant.h include/verdant_constants.h DESTINATION include)
   install(FILES ${v8_license_SOURCE_DIR}/LICENSE DESTINATION share/doc/verdant RENAME LICENSE.v8)
+endif()
+
+# The constants and enums in include/verdant_constants.h, as JavaScript and TypeScript
+# (cpp/js/verdant-constants.js, api/verdant-constants.d.ts): `--target constants` writes
+# them, `--target constants-check` fails if they are stale (tools/typecheck.sh runs it too).
+find_program(VERDANT_NODE node)
+if(VERDANT_NODE)
+  add_custom_target(constants
+    COMMAND ${VERDANT_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_constants.mjs
+    DEPENDS include/verdant_constants.h tools/gen_constants.mjs
+    COMMENT "verdant_constants.h -> verdant-constants.js, verdant-constants.d.ts" VERBATIM)
+  add_custom_target(constants-check
+    COMMAND ${VERDANT_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_constants.mjs --check VERBATIM)
 endif()

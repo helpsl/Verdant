@@ -313,7 +313,7 @@ double unorm(double v, double lo, double span, double max, int dir = 0) {
                                                  : js::round(t);
 }
 double snorm(double v, double max) { return js::round(js::min(1, js::max(-1, v)) * max); }
-constexpr double ALWAYS_AT = -1, NEVER_AT = 1e6, TIME_ALWAYS = -2, TIME_NEVER = 3;
+constexpr double ALWAYS_AT = -1, NEVER_AT = 1e6, TIME_ALWAYS = VD_TIME_ALWAYS, TIME_NEVER = VD_TIME_NEVER;
 int timeKind(double v) { return v <= ALWAYS_AT ? 0 : v >= NEVER_AT ? 255
                                                                    : -1; }
 

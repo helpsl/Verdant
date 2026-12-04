@@ -17,6 +17,7 @@
   const scope = /** @type {DedicatedWorkerGlobalScope} */ (/** @type {unknown} */ (self));
   const g = /** @type {any} */ (scope);
   // (verdant-output.js for the template ids and the plant key)
+  if (!g.VerdantConstants) scope.importScripts('../cpp/js/verdant-constants.js');
   if (!g.VerdantParams) scope.importScripts('verdant-params.js', 'verdant-presets.js');
   if (!g.VerdantOutput) scope.importScripts('verdant-output.js');
   if (!g.VerdantWasm) scope.importScripts('verdant-wasm.js');

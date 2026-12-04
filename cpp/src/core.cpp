@@ -223,20 +223,20 @@ extern "C" int vd_form_crown(uint32_t h) {
   for (const auto& g : s->groups) verdant::packFrond(*gTape, os, g, g[0]->layout);
   return 1;
 }
-// Group g's fronds placed at x: each 20 floats (base, 3 zeros, dir, side, len, arch,
+// Group g's fronds placed at x: each CROWN_PLACE_STRIDE (20) floats (base, 3 zeros, dir, side, len, arch,
 // tint, wind, light; crownPlace and organLight), in the group's order. Null: no group g.
 extern "C" const float* vd_form_crown_place(uint32_t h, uint32_t g, double x) {
   FormSlot* s = formAt(h);
   if (!s || g >= s->groups.size()) return nullptr;
   const verdant::OrganSet& os = s->f.os;
   const auto& G = s->groups[g];
-  s->rows.assign(G.size() * 20, 0.0f);
+  s->rows.assign(G.size() * verdant::CROWN_PLACE_STRIDE, 0.0f);
   float row[verdant::FROND_STRIDE];
   for (size_t i = 0; i < G.size(); i++) {
     const verdant::Organ& o = *G[i];
-    float* r = s->rows.data() + i * 20;
+    float* r = s->rows.data() + (i * verdant::CROWN_PLACE_STRIDE);
     verdant::frondRow(o, row);
-    for (int k = 0; k < 20; k++) r[k] = row[k];
+    for (int k = 0; k < verdant::CROWN_PLACE_STRIDE; k++) r[k] = row[k];
     const verdant::CrownPlace cp = verdant::crownPlace(os, o, x);
     for (int k = 0; k < 3; k++) {
       r[k] = float(cp.base[k]);

@@ -8,6 +8,7 @@
 #include <optional>
 #include <vector>
 
+#include "../include/verdant_constants.h"
 #include "base.hpp"
 #include "jsmath.hpp"
 
@@ -15,7 +16,7 @@ namespace verdant {
 
 // A timeline's "not yet decided" (fruit that never falls), and an organ timeline that is
 // there all year (FRUIT_NEVER, ALWAYS).
-inline constexpr double FRUIT_NEVER = 1e9;
+inline constexpr double FRUIT_NEVER = VD_YEARS_NEVER;
 using Timeline = std::array<double, 4>;
 inline constexpr Timeline ALWAYS = {-1, -1, FRUIT_NEVER, FRUIT_NEVER};
 

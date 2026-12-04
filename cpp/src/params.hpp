@@ -7,6 +7,7 @@
 #include <span>
 #include <vector>
 
+#include "../include/verdant_constants.h"
 #include "params.gen.hpp"
 
 namespace verdant {
@@ -27,12 +28,15 @@ struct PlantParams {
   std::vector<ParamOverride> perOrder;
 };
 
-enum class DecodeError : uint8_t { ok,
-                                   short_,
-                                   hash,
-                                   count,
-                                   value,
-                                   field };
+// include/verdant_constants.h vd_decode_error: what vd_generate returns.
+enum class DecodeError : uint8_t {
+  ok = VD_DECODE_ERROR_OK,
+  short_ = VD_DECODE_ERROR_SHORT,
+  hash = VD_DECODE_ERROR_HASH,
+  count = VD_DECODE_ERROR_COUNT,
+  value = VD_DECODE_ERROR_VALUE,
+  field = VD_DECODE_ERROR_FIELD
+};
 
 // Decodes the packed form into out. Returns what went wrong, if anything.
 [[nodiscard]] DecodeError decodeParams(std::span<const double> buf, PlantParams& out);
