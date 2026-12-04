@@ -20,6 +20,7 @@ const PROBES = [
   [4, "  pass('wood mesh', 0.66);", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, tubes, tubePointNode, clusterRoots }'],
   [5, "  pass('foliage', 0.77);", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, wood }'],
   [6, "  pass('flowers and fruit', 0.91);", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, wood, leaves, leafCount, organTris, leafSets, bladeOrgans, organCar }'],
+  [7, "  // ---- THE CROP'S WEIGHT: THE BEND UNDER FULL CROP ----", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, repro, organSets, loads, siteCands }'],
 ];
 let src = fs.readFileSync(path.join(root, 'src', 'verdant-core.js'), 'utf8');
 for (const [stage, at, what] of PROBES) {
@@ -160,6 +161,27 @@ function dump(stage, S) {
       evalOrganSet(os, os.x, m);
       dumpMesh(S, m, o);
     }
+  }
+  if (stage === 7) {
+    const arr = (v) => { o.push(v.length); for (const x of v) o.push(x); };
+    dumpMesh(S, S.repro, o);
+    const sets = Object.values(S.organSets);
+    put(sets.length);
+    for (const st of sets) {
+      put(st.kind === 'fruit' ? 1 : 0, st.n);
+      dumpMesh(S, st.tmpl, o);
+      arr(st.inst); arr(st.timeline); arr(st.life || []); arr(st.anchor || []);
+      put((st.car || []).length); for (const c of st.car || []) put(carCanon(S, c));
+      put(st.len, st.tipZ);
+      if (st.collider) put(1, st.collider.radius, st.collider.height, st.collider.massKg); else put(0);
+    }
+    put(S.loads.length);
+    for (const l of S.loads) { v3(l.p); put(l.m, carCanon(S, l.car), ...l.tl); }
+    const site = (st) => { v3(st.pos); v3(st.dir); v3(st.wind); put(st.order, st.ao); };
+    if (S.siteCands) {
+      put(S.siteCands.length);
+      for (const c of S.siteCands) { put(ix(c.root)); site(c.site); site(c.ly); }
+    } else put(-1);
   }
   if (stage === 3) {
     put(S.aerialRoots.length);

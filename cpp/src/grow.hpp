@@ -202,6 +202,7 @@ class Grower {
   void clustersAndTubes();  // the cluster cut, the tubes
   void woodMesh();          // PASS 3
   void foliarOrgans();      // PASS 4
+  void flowersAndFruit();   // PASS 5
 
   // ---- inputs ----
   const PlantParams& pp;
@@ -393,6 +394,42 @@ class Grower {
   void basalRosette();
   void apicalRosette();
   void axisFoliage();
+
+  // ---- PASS 5: flowers and fruit ----
+  // an instance set of a flower or fruit part's template (the JavaScript's organSets, in
+  // their insertion order; name: which part, var its variant)
+  struct ReproSet {
+    int name = 0, var = 0;
+    int kind = 0;  // 0 flower, 1 fruit
+    MeshBuf tmpl;
+    std::vector<double> inst, timeline, life, anchor;
+    std::vector<int32_t> car;
+    int n = 0;
+    bool hasCollider = false;
+    double colR = 0, colH = 0, massKg = 0;
+    double len = kUndef, tipZ = kUndef;
+  };
+  std::vector<ReproSet> reproSets;
+  struct Load { Vec3 p; double m; int32_t car; Timeline tl; };
+  std::vector<Load> loads;
+  // a flower site (its stem: a sized head's neck)
+  struct Stem { Vec3 pos, dir; double r; };
+  struct Site {
+    Vec3 pos{}, dir{}, wind{};
+    double order = 0, ao = 1;
+    Node* nd = nullptr;
+    const std::vector<Node*>* axisN = nullptr;
+    Branch* br = nullptr;
+    bool hasCulm = false, drop = false, hasUid = false;
+    std::optional<Stem> stem;
+    double key = kUndef, appear = kUndef, ph = kUndef, hA = kUndef;
+    uint32_t uid = 0;
+    int anchorTube = -1, bi = -1, tagK = -1;
+  };
+  // the reference tree's candidate sites on its clusters (siteCands)
+  struct SiteCand { Branch* root; Site site, ly; };
+  bool hasSiteCands = false;
+  std::vector<SiteCand> siteCands;
 
   // ---- growPlant's closures ----
   double ginv(double u) const { return -js::log(1 - js::pow(u, 1 / pG) * (1 - js::exp(-kG))) / kG; }

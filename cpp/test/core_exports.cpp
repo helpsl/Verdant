@@ -674,4 +674,37 @@ TEST_EXPORT(t_grow) void t_grow(int stage, int clusterRecord) {
     }
     return;
   }
+  g.flowersAndFruit();
+  if (stage == 7) {
+    canonIds(g);
+    dumpBranches(g, stage);
+    auto put = [](std::initializer_list<double> v) { gOut.insert(gOut.end(), v); };
+    auto arr = [](const std::vector<double>& v) { gOut.push_back(double(v.size())); gOut.insert(gOut.end(), v.begin(), v.end()); };
+    auto v3 = [&](const Vec3& v) { put({v[0], v[1], v[2]}); };
+    dumpMesh(g, *g.repro);
+    put({double(g.reproSets.size())});
+    for (const Grower::ReproSet& st : g.reproSets) {
+      put({double(st.kind), double(st.n)});
+      dumpMesh(g, st.tmpl);
+      arr(st.inst); arr(st.timeline); arr(st.life); arr(st.anchor);
+      gOut.push_back(double(st.car.size()));
+      for (int32_t c : st.car) gOut.push_back(carCanon(g, c));
+      put({isUndef(st.len) ? js::NaN : st.len, isUndef(st.tipZ) ? js::NaN : st.tipZ});
+      if (st.hasCollider) put({1, st.colR, st.colH, st.massKg}); else put({0});
+    }
+    put({double(g.loads.size())});
+    for (const Grower::Load& l : g.loads) { v3(l.p); put({l.m, carCanon(g, l.car), l.tl[0], l.tl[1], l.tl[2], l.tl[3]}); }
+    const std::vector<Branch*>& list = g.hasTubeAxes ? g.tubeAxes : g.branches;
+    auto ix = [&](const Branch* b) {
+      if (!b) return -1.0;
+      const auto it = std::find(list.begin(), list.end(), b);
+      return it == list.end() ? -2.0 : double(it - list.begin());
+    };
+    auto site = [&](const Grower::Site& st) { v3(st.pos); v3(st.dir); v3(st.wind); put({st.order, st.ao}); };
+    if (g.hasSiteCands) {
+      put({double(g.siteCands.size())});
+      for (const Grower::SiteCand& c : g.siteCands) { put({ix(c.root)}); site(c.site); site(c.ly); }
+    } else put({-1});
+    return;
+  }
 }
