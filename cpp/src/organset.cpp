@@ -67,7 +67,7 @@ double keyedLight(const OrganSet& os, const std::vector<double>& lk, double x) {
 
 // the node radius an axis organ's base keys (organBase's r)
 static double organR(const OrganSet& os, const std::vector<double>& K, double x) {
-  if (!os.light) __builtin_trap();
+  if (!os.light) trap();
   const auto& iv = os.light->iv;
   if (x >= os.light->end) return K[K.size() - 1];
   if (x <= iv[0].t0) return K[0];
@@ -151,7 +151,7 @@ void evalOrgan(const OrganSet& os, const Organ& o, double x, MeshBuf& buf, const
     if (hooks) { X.onPinna = hooks->onPinna; X.onBlade = hooks->onBlade; }
     frondMesh(X, base, oDir, oSide, len, oWind, 1, o.arch, o.tint);
     buf.tlNow = keepT; buf.orgNow = keepO;
-    if (draws.di != o.draws.size()) __builtin_trap();
+    if (draws.di != o.draws.size()) trap();
     return;
   }
   // (as emitFoliarOrgan: its timeline, unfolding from its base)
@@ -161,7 +161,7 @@ void evalOrgan(const OrganSet& os, const Organ& o, double x, MeshBuf& buf, const
   bladeMesh(X, base, oDir, oSide, len, len * o.aspect * 0.5, o.arch, o.camber, o.ruffle, o.pet, oWind, o.ord, o.tint);
   buf.tlNow = keepT; buf.orgNow = keepO;
   if (o.hasBend) bendMesh(buf, first, o.bend, sc.upAxis);
-  if (o.hasDraws && draws.di != o.draws.size()) __builtin_trap();
+  if (o.hasDraws && draws.di != o.draws.size()) trap();
 }
 
 // light through the plant's field at its node's centre (as the stem's there)

@@ -1,16 +1,16 @@
-// The wasm module's runtime: just enough for libc++'s containers, with no imports.
+// The WebAssembly module's platform: its runtime (just enough for libc++'s containers,
+// with no imports but the host's two hooks) and those hooks. Built into the wasm module
+// only (cpp/build.sh); a native build uses the platform's runtime (src/platform/native.cpp).
 //
 // The module is built for wasm32-wasi with wasi-libc and libc++, but links none of
 // the parts that talk to a host (stdio, files, clocks). malloc is wasi-libc's
 // dlmalloc, which grows memory with memory.grow. A failed allocation or a libc++
 // assertion traps: the core has no recovery from either, and a trap reaches the
 // JavaScript caller as a RuntimeError.
-//
-// Built only for wasm; a native build uses the platform's runtime.
-#if defined(__wasm__)
-
 #include <cstdlib>
 #include <new>
+
+#include "../host.hpp"
 
 void* operator new(std::size_t n) {
   if (void* p = std::malloc(n ? n : 1)) return p;
@@ -41,8 +41,17 @@ extern "C" __attribute__((export_name("_initialize"))) void _initialize(void) {
 }
 extern "C" int __cxa_atexit(void (*)(void*), void*, void*) { return 0; }
 
-// abort() and friends, should anything reach them: trap instead of wasi-libc's
-// versions, which import proc_exit.
+// abort() (verdant::trap) and friends: trap instead of wasi-libc's versions, which
+// import proc_exit.
 extern "C" void abort(void) { __builtin_trap(); }
 
-#endif
+// The host's hooks: imports the glue gives (src/verdant-wasm.js).
+extern "C" __attribute__((import_module("env"), import_name("vd_on_pass")))
+void vd_on_pass(const char* name, uint32_t len, double fraction);
+extern "C" __attribute__((import_module("env"), import_name("vd_on_cluster_pool")))
+void vd_on_cluster_pool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len);
+
+namespace verdant::host {
+void pass(const char* name, uint32_t len, double fraction) { vd_on_pass(name, len, fraction); }
+void pool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len) { vd_on_cluster_pool(keyLo, keyHi, bytes, len); }
+}  // namespace verdant::host

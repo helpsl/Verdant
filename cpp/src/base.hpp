@@ -1,16 +1,20 @@
-// The core's foundations, ported from src/verdant-core.js section 1 (PRNG, hashing,
-// vectors, colours, transport frames). Each function does the same floating-point
-// operations in the same order as its JavaScript, so it returns the same bits
-// (cpp/test/parity.mjs checks them against the JavaScript core).
+// The core's foundations, ported from the former src/verdant-core.js section 1 (PRNG,
+// hashing, vectors, colours, transport frames). Each function does the same floating-point
+// operations in the same order as its JavaScript did, so it returns the same bits.
 #pragma once
 
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <string_view>
 
 #include "jsmath.hpp"
 
 namespace verdant {
+
+// A broken invariant: the core has no recovery from one. std::abort is a trap in the wasm
+// module (src/platform/wasm.cpp) and the platform's abort in a native build.
+[[noreturn]] inline void trap() { std::abort(); }
 
 // ---------------------------------------------------------------------------------
 // PRNG (mulberry32), as `class PRNG`.

@@ -43,7 +43,7 @@ function load(html) {
     const { plant, templates } = core.generate(f, new Set(), hooks);
     return { plant, templates: new Map(templates.map((t) => [t.id, t])) };
   };
-  return { params: P, output: ctx.VerdantOutput, core, flat, build, presets: Object.keys(P.PRESET_PARAMS), bytes };
+  return { params: P, output: ctx.VerdantOutput, core, flat, build, pack: ctx.packParams, presets: Object.keys(P.PRESET_PARAMS), bytes };
 }
 
 // a value's key "k=v" pairs from the command line (numbers, booleans, JSON) as an object

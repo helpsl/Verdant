@@ -1,0 +1,21 @@
+# The core's sources, read by both builds (build.sh for WebAssembly, CMakeLists.txt for
+# native libraries). Platform files (src/platform/) are added by each build.
+src/fdlibm.cpp
+src/params.cpp
+src/support.cpp
+src/organs.cpp
+src/organset.cpp
+src/grow.cpp
+src/grow_shed.cpp
+src/grow_wood.cpp
+src/grow_tubes.cpp
+src/grow_woodmesh.cpp
+src/grow_foliage.cpp
+src/grow_foliage_pass.cpp
+src/grow_repro.cpp
+src/grow_crop.cpp
+src/grow_clusters.cpp
+src/pack.cpp
+src/pool.cpp
+src/form.cpp
+src/core.cpp

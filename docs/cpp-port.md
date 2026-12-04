@@ -44,9 +44,10 @@ correctly rounded library.
 
 ```
 cpp/build.sh            # build/verdant-core.wasm
-cpp/build.sh native     # also a native build (any compiler), to run the code off wasm
+cpp/build.sh native     # also the native library and verdant-check in build/native
 node cpp/test/golden.mjs                     # every preset against its recorded hashes
 node cpp/test/golden.mjs --write [presets]   # record the hashes of a deliberate change
+node cpp/test/native.mjs [verdant-check]     # a native build against the module, every preset
 ```
 
 The build needs clang and wasm-ld 16 or later, a wasm32-wasi sysroot and libc++ for it. On
@@ -56,7 +57,7 @@ libclang-rt-dev-wasm32`. The wasi-sdk release works too (`WASI_SYSROOT`).
 How it gets to no imports:
 
 - It is a reactor with no start files: a library with no `main`.
-- It links libc++'s headers but not its library. `src/rt.cpp` gives `new`/`delete` (over
+- It links libc++'s headers but not its library. `src/platform/wasm.cpp` gives `new`/`delete` (over
   wasi-libc's malloc, which grows memory itself) and libc++'s abort hook. Both trap.
 - It is built with `-fno-exceptions -fno-rtti`. Nothing touches stdio, files or clocks.
 - libc++'s compiled library isn't linked: it would bring `strtod` and stdio. The core uses
@@ -66,9 +67,33 @@ How it gets to no imports:
 - The host calls `_initialize()` once after instantiating (the WASI reactor convention):
   it runs the static constructors.
 
-The result is a few kilobytes so far. The exports are C functions (`vd_*`). The host
-copies inputs into memory from `vd_alloc` and reads outputs back as typed arrays over
+The exports are the C functions of `cpp/include/verdant.h` (`vd_*`). The host copies
+inputs into memory from `vd_alloc` and reads outputs back as typed arrays over
 `memory.buffer`.
+
+## Platforms
+
+One C interface, `cpp/include/verdant.h`, on every platform: the WebAssembly module
+(`build.sh`) and native libraries (`cpp/CMakeLists.txt`: Windows, Linux, Android, macOS, any
+architecture). Plain C, no platform attributes.
+
+- **Nothing platform-specific in the headers or the core.** What differs per platform is in
+  `src/platform/`: `wasm.cpp` (the runtime above, and the host's hooks as the module's
+  imports) and `native.cpp` (the hooks as callbacks given to `vd_set_hooks`). The core
+  reaches them through `src/host.hpp`. A broken invariant is `verdant::trap()`, which is
+  `std::abort` (a trap in the module).
+- **Exports are the build's.** `build.sh` exports the header's functions by name; CMake
+  limits a shared library to them with `exports.map` (ELF), an exported-symbols list (Apple)
+  or a `.def` written from the header (Windows).
+- **One source list**, `cpp/sources.txt`, read by both builds.
+- **The same plant everywhere.** Native builds compile as the module does: no contraction
+  (`-ffp-contract=off`; MSVC's `/fp:precise` doesn't contract), no fast maths, SSE maths on
+  32-bit x86. `test/native.mjs` grows every preset with a native build (`verdant-check`,
+  written in C, which also keeps the header plain C) and with the module and compares
+  hashes of the plant, each recorded organ set at three ages, and the materials. Checked:
+  x86-64 Linux with GCC and Clang on every preset, aarch64 Linux (GCC, run under qemu) on
+  palm, pumpkin, tulip and bush;
+  a Windows x64 DLL cross-built with MinGW exports exactly the interface (not run).
 
 ## SIMD and threads
 
@@ -126,11 +151,16 @@ workers, each with its own instance.
 | `cpp/src/serial.hpp` | `ByteWriter`, `ByteReader`: the bytes of pools and forms |
 | `cpp/src/tape.hpp` | `Tape`: the output as ops (values, arrays, objects) and typed arrays, for the glue to read back |
 | `src/verdant-wasm.js` | The glue: packs the flat parameters, calls `vd_generate`, reads the tape into PlantOutput and Templates, adds template ids and the plant key; a recorded set's form held and evaluated (`form`), the materials (`materials`) |
-| `cpp/src/core.cpp` | The module's exports (`vd_*`) |
-| `cpp/src/rt.cpp` | The wasm runtime: new/delete, traps |
+| `cpp/include/verdant.h` | The C interface, every platform's |
+| `cpp/src/core.cpp` | Its functions (`vd_*`) |
+| `cpp/src/host.hpp` | The host's hooks, as the core calls them |
+| `cpp/src/platform/wasm.cpp` | The module's runtime (new/delete, traps, `_initialize`) and hooks (imports) |
+| `cpp/src/platform/native.cpp` | A native library's hooks (`vd_set_hooks`) |
+| `cpp/sources.txt` | The core's sources, for both builds |
+| `cpp/CMakeLists.txt`, `exports.map` | The native libraries |
 | `cpp/test/golden.mjs`, `golden.json` | Every preset's output, recorded organ sets (evaluated at 8 ages, placed for the page's shaders) and materials against recorded hashes; an adopted pool grows the same plant |
 | `tools/verdant-node.js` | The module and its scripts in node, for the tests and tools |
-| `cpp/test/native_main.cpp` | The native build's entry |
+| `cpp/test/native.mjs`, `verdant_check.c` | A native build against the module, every preset |
 
 ## Order of the port
 

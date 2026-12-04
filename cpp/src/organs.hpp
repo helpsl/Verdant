@@ -68,17 +68,17 @@ struct DrawSource {
     }
     if (mode == Mode::tmpl) return 1;
     if (mode == Mode::replay) {
-      if (di >= draws->size()) __builtin_trap();  // more draws than the build made
+      if (di >= draws->size()) trap();  // more draws than the build made
       return (*draws)[di++];
     }
-    __builtin_trap();  // a fixed source has range() only
+    trap();  // a fixed source has range() only
   }
   double range(double a, double b) {
     if (mode == Mode::fixed || mode == Mode::tmpl) return fixedValue;
     return a + (b - a) * next();
   }
   double signed_() {
-    if (mode == Mode::fixed) __builtin_trap();
+    if (mode == Mode::fixed) trap();
     if (mode == Mode::tmpl) return 0;
     return next() * 2 - 1;
   }

@@ -108,7 +108,7 @@ void Grower::basalRosette() {
         emitHeadLeaf(hb, rad, t, R, js::max(0.3, cfg.headElongation), deg2rad(cfg.headWrapDeg), cfg.headPeel, col, hw, hao);
       };
       if (headMode == sets) {
-        if (js::abs(headRAt(age) - headR) > 1e-12) __builtin_trap();  // head leaf size not linear in age
+        if (js::abs(headRAt(age) - headR) > 1e-12) trap();  // head leaf size not linear in age
         MeshBuf* keepBuf = leaves;
         MeshBuf m0, m1;
         leaves = &m0;
@@ -221,7 +221,7 @@ void Grower::basalRosette() {
       o.hasDraws = true;
       o.draws.assign(log.begin() + 1, log.end());
       o.tl = leafLife(log[0]);
-      if (linErr(b0, b1, s0, s1) > 1e-9) __builtin_trap();  // parametric organ not linear in age
+      if (linErr(b0, b1, s0, s1) > 1e-9) trap();  // parametric organ not linear in age
       std::unique_ptr<OrganSet> osNew = leafSetOf(*this, OrganKind::frond, true);
       osNew->coilK = coilK;
       osNew->coilRows = (1 - 0.08) * coilK;
@@ -285,7 +285,7 @@ void Grower::basalRosette() {
         o.hasDraws = true;
         o.draws.assign(log.begin() + 1, log.end());
       }
-      if (linErr(b0, b1, s0, s1) > 1e-9) __builtin_trap();
+      if (linErr(b0, b1, s0, s1) > 1e-9) trap();
       const std::vector<int> key = organGpu ? std::vector<int>{0, cap->segs, cap->cols} : std::vector<int>{2};
       OrganSet*& os = organSetsBy[key];
       if (!os) {
@@ -382,7 +382,7 @@ void Grower::apicalRosette() {
       double err = 0;
       for (int i = 0; i < 3; i++) err = js::max(err, js::abs(at.pos[i] - tip.pos[i]));
       err = js::max(err, js::max(V3::len(V3::sub(at.dir, tip.dir)), V3::len(V3::sub(at.normal, tip.normal))));
-      if (err > 1e-12) __builtin_trap();  // crown anchor is not the trunk tip
+      if (err > 1e-12) trap();  // crown anchor is not the trunk tip
       anchor = std::move(an);
     }
     std::map<int, OrganSet*> crownSetsBy;

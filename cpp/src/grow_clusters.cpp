@@ -133,7 +133,7 @@ void expandLeafInstance(MeshBuf& out, const MeshBuf& t, const std::vector<double
   const std::optional<Timeline> keepTl = out.tlNow;
   if (T && !T->empty()) out.tlNow = Timeline{(*T)[to], (*T)[to + 1], (*T)[to + 2], (*T)[to + 3]};
   const double bx = I[o + 12], by = I[o + 13], th = I[o + 14], nb = I[o + 15];
-  const std::optional<Frame> fr = frame ? std::optional<Frame>(Frame{*frame, 1 / frame->S}) : std::nullopt;
+  const double frInv = frame ? 1 / frame->S : 0;  // the cluster frame's, when there is one
   for (uint32_t v = 0; v < t.count; v++) {
     const auto q = bendLeafVertex(t.pos[v * 3], t.pos[v * 3 + 1], t.pos[v * 3 + 2], t.norm[v * 3], t.norm[v * 3 + 1], t.norm[v * 3 + 2], bx, by, th);
     Vec3 wp, wn0;
@@ -142,7 +142,7 @@ void expandLeafInstance(MeshBuf& out, const MeshBuf& t, const std::vector<double
       wn0[a] = I[o + 3 + a] * q[3] + I[o + 6 + a] * q[4] + I[o + 9 + a] * q[5];
     }
     const Vec3 wn = V3::norm(V3::lerp(V3::norm(wn0), {0, 1, 0}, nb));
-    out.vert(fr ? fr->local(wp) : wp, fr ? fr->localN(wn) : wn, t.uv[v * 2], t.uv[v * 2 + 1], C3::scale(colAt(t, v), I[o + 16]),
+    out.vert(frame ? Frame{*frame, frInv}.local(wp) : wp, frame ? Frame{*frame, frInv}.localN(wn) : wn, t.uv[v * 2], t.uv[v * 2 + 1], C3::scale(colAt(t, v), I[o + 16]),
              {I[o + 19], clamp(I[o + 20] + t.wind[v * 3 + 1], 0, 1), I[o + 21]}, I[o + 17], I[o + 18] * t.ao[v]);
   }
   for (const uint32_t i : t.idx) out.idx.push_back(base + i);

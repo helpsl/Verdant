@@ -2,7 +2,7 @@
 # Builds the C++ core as WebAssembly with plain clang (no Emscripten).
 #
 #   cpp/build.sh            build/verdant-core.wasm
-#   cpp/build.sh native     also build/verdant-native (the core as a native program)
+#   cpp/build.sh native     also the native library and its check (CMakeLists.txt) in build/native
 #   SIMD=0 cpp/build.sh     without wasm SIMD (for browsers before Safari 16.4 / iOS 16.4)
 #
 # Needs clang and wasm-ld 16+ and a wasm32-wasi sysroot with libc++ (on Debian and
@@ -28,18 +28,28 @@ SIMDFLAG="-msimd128"
 if [ "${SIMD:-1}" = 0 ]; then SIMDFLAG=""; fi
 
 # The wasm module: a reactor (a library with no main), no start files, no libc++
-# library (headers only; src/rt.cpp gives what the headers need), no imports.
+# library (headers only; src/platform/wasm.cpp gives what the headers need), no imports
+# but the two hooks.
 WASM="--target=wasm32-wasi $SYSROOT $COMMON $SIMDFLAG -nostartfiles -nostdlib++ -mexec-model=reactor
   -Wl,--no-entry -Wl,--strip-all -Wl,--gc-sections -Wl,--export=__heap_base"
 
-CORE_SRC="src/fdlibm.cpp src/rt.cpp src/params.cpp src/support.cpp src/organs.cpp src/organset.cpp src/grow.cpp src/grow_shed.cpp src/grow_wood.cpp src/grow_tubes.cpp src/grow_woodmesh.cpp src/grow_foliage.cpp src/grow_foliage_pass.cpp src/grow_repro.cpp src/grow_crop.cpp src/grow_clusters.cpp src/pack.cpp src/pool.cpp src/form.cpp src/core.cpp"
+# The core's sources (sources.txt, shared with CMakeLists.txt) and the wasm platform.
+CORE_SRC="$(grep -v '^#' sources.txt | grep . | tr '\n' ' ') src/platform/wasm.cpp"
+
+# The exports: the C interface (include/verdant.h) less vd_set_hooks (native only: the
+# module imports its hooks).
+EXPORTS=""
+for f in $(grep -oE '\bvd_[a-z_]+ *\(' include/verdant.h | tr -d ' (' | sort -u); do
+  [ "$f" = vd_set_hooks ] || EXPORTS="$EXPORTS -Wl,--export=$f"
+done
 
 # shellcheck disable=SC2086
-$CXX $WASM -o "$OUT/verdant-core.wasm" $CORE_SRC
+$CXX $WASM $EXPORTS -o "$OUT/verdant-core.wasm" $CORE_SRC
 
 if [ "${1:-}" = native ]; then
-  # shellcheck disable=SC2086
-  $CXX $COMMON -o "$OUT/verdant-native" src/fdlibm.cpp src/params.cpp src/support.cpp src/organs.cpp src/organset.cpp src/grow.cpp src/grow_shed.cpp src/grow_wood.cpp src/grow_tubes.cpp src/grow_woodmesh.cpp src/grow_foliage.cpp src/grow_foliage_pass.cpp src/grow_repro.cpp src/grow_crop.cpp src/grow_clusters.cpp src/pack.cpp src/pool.cpp src/form.cpp src/core.cpp test/native_main.cpp
+  # a quick native check with the host compiler; the native libraries are CMakeLists.txt's
+  cmake -S . -B "$OUT/native" -DCMAKE_BUILD_TYPE=Release >/dev/null
+  cmake --build "$OUT/native" >/dev/null
 fi
 
 for f in "$OUT"/*.wasm; do

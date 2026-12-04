@@ -34,11 +34,11 @@ struct Col {
   double& operator[](int i) { return v[i]; }
   Vec3 first() const { return {v[0], v[1], v[2]}; }
   void push(double x) {
-    if (n >= v.size()) __builtin_trap();
+    if (n >= v.size()) trap();
     v[n++] = x;
   }
   static Col sized(int n) {
-    if (n > 3 * kMaxKeys || n < 3) __builtin_trap();
+    if (n > 3 * kMaxKeys || n < 3) trap();
     Col c;
     c.n = static_cast<uint8_t>(n);
     return c;
@@ -151,7 +151,7 @@ struct MeshBuf {
       colK.assign(K - 1, std::vector<double>(col.begin(), col.end() - 3));
     }
     // keyed colours of different key counts in one mesh: the JavaScript throws
-    if (K > 1 && K != static_cast<int>(colK.size()) + 1) __builtin_trap();
+    if (K > 1 && K != static_cast<int>(colK.size()) + 1) trap();
     for (size_t k = 0; k < colK.size(); k++) {
       const int o = K > 1 ? 3 * static_cast<int>(k + 1) : 0;
       colK[k].insert(colK[k].end(), {clamp(c[o], 0, 1), clamp(c[o + 1], 0, 1), clamp(c[o + 2], 0, 1)});
