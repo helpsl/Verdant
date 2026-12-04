@@ -91,8 +91,7 @@ architecture). Plain C, no platform attributes.
   32-bit x86. `test/native.mjs` grows every preset with a native build (`verdant-check`,
   written in C, which also keeps the header plain C) and with the module and compares
   hashes of the plant, each recorded organ set at three ages, and the materials. Checked:
-  x86-64 Linux with GCC and Clang on every preset, aarch64 Linux (GCC, run under qemu) on
-  palm, pumpkin, tulip and bush;
+  x86-64 Linux with GCC and Clang, and aarch64 Linux (GCC, run under qemu), on every preset;
   a Windows x64 DLL cross-built with MinGW exports exactly the interface (not run).
 
 ## SIMD and threads
