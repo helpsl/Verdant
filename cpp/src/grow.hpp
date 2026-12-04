@@ -201,6 +201,7 @@ class Grower {
   void windSway();  // PASS 2B
   void clustersAndTubes();  // the cluster cut, the tubes
   void woodMesh();          // PASS 3
+  void foliarOrgans();      // PASS 4
 
   // ---- inputs ----
   const PlantParams& pp;
@@ -304,6 +305,95 @@ class Grower {
   }
   void setCar(int32_t car);
 
+  // ---- PASS 4: foliage ----
+  // a leaf kind's template (lods[0]) and its instances (LEAF_INST_STRIDE a leaf)
+  struct LeafSet {
+    std::vector<MeshBuf> lods;
+    bool bladeLods = false;      // lodRows: BLADE_LOD_ROWS (a blade's)
+    double lodSize = kUndef;     // (a compound leaf's longest leaflet; undefined: none)
+    double needleW = kUndef;     // a needle shoot's
+    int perInst = 0;             // a needle shoot's needles
+    std::vector<double> inst, timeline, life;
+    std::vector<int32_t> car;
+    int n = 0;
+  };
+  using Span = std::array<double, 2>;
+  static constexpr double LEAF_FLOOR = 0.004;  // leaves rest this far above the substrate plane
+  std::vector<LeafSet> leafSets;
+  std::vector<std::unique_ptr<OrganSet>> bladeOrgans;
+  std::vector<std::unique_ptr<LightKeys>> lightKeysOwn;
+  double organTris = 0, leafCount = 0;
+  std::array<std::optional<FoliageLight>, 9> pbFields;
+  bool PB_ON = true, axisOrgans = true;
+  // the leaf being built: its order's settings and what they derive
+  const Params* L = nullptr;
+  Col springCol, summerCol, autumnCol, varCol, baseLeafCol, abaxCol;
+  double peakPow = 1, vFoldRad = 0, vernCoil = 0;
+  double leafAgeNow = 1, leafFurl = 0, leafWilt = 0;
+  Timeline instLife = ALWAYS;
+  std::optional<Span> instSpan;
+  bool pbNow = true;
+  int bladeLod = 0;
+  DrawSource leafSrc;  // the leaf stream as drawn (the JavaScript's leafRNG variable)
+  double bladeLenMaxV = 0;
+  std::map<const Params*, std::map<std::optional<double>, std::vector<int>>> leafTmplOf;
+  // bladeX's closures
+  struct FHeight { const Grower* g; double operator()(const Vec3& p) const { return g->heightOf(p); } };
+  struct FLight { const Grower* g; double operator()(const Vec3& p) const { return g->lightAt(p); } };
+  struct FLift { const Grower* g; Vec3 operator()(const Vec3& p, double f) const { return g->liftTo(p, f); } };
+  struct FAlong { const Grower* g; Vec3 operator()(const Vec3& d, double l) const { return g->alongSubstrate(d, l); } };
+  struct FCount { Grower* g; void operator()() const { g->leafCount++; } };
+  FHeight fHeight{this};
+  FLight fLight{this};
+  FLift fLift{this};
+  FAlong fAlong{this};
+  FCount fCount{this};
+  LeafCtx bx;  // onBlade, onPinna, coilRows and bladeLenMax set directly, as the JavaScript's
+  LeafCtx& bladeX();
+  void useLeafCfg(const Params* c, bool force = false);
+  std::optional<Timeline> leafLife(double r) const;
+  double lightInst(const Vec3& p);
+  // playback's intervals
+  static Span below(double c0, double c1) {
+    if (js::abs(c1) < 1e-12) return c0 < 0 ? Span{-js::Infinity, js::Infinity} : Span{js::Infinity, -js::Infinity};
+    return c1 > 0 ? Span{-js::Infinity, -c0 / c1} : Span{-c0 / c1, js::Infinity};
+  }
+  static Span cutI(const Span& a, const Span& b) { return {js::max(a[0], b[0]), js::min(a[1], b[1])}; }
+  static constexpr Span NONE = {js::Infinity, -js::Infinity};
+  static Span joinI(const Span& a, const Span& b) {
+    if (!(a[0] < a[1])) return b;
+    if (!(b[0] < b[1])) return a;
+    if (a[0] <= b[1] && b[0] <= a[1]) return {js::min(a[0], b[0]), js::max(a[1], b[1])};
+    return a[0] < b[0] ? a : b;
+  }
+  Span dateL(const Node& nd) const;
+  Span formedI(const Node& nd) const { const Span t = dateL(nd); return below(t[0], t[1] - 1); }
+  Span axisI(const Branch& br) const;
+  Span bareCut(const Branch& br, Span I) const;
+  Span leafI(const Branch& br, const Node& nd, bool spur) const;
+  Span juvI(const Branch& br, int i, const Node& nd, double q) const;
+  double dateAt(const Node& nd, double x) const { const Span t = dateL(nd); return t[0] + t[1] * x; }
+  Span tipI(const Branch& br, const Node& pv, const Node& nd, double fs) const;
+  Span beforeKids(const Branch& br, int i, Span I) const;
+  std::optional<Span> pbLife(const Span& I, bool now) const;
+  double pbR(const Branch& br, const Node& nd, const Span& l) const { return woodR(br, nd, (l[0] + js::min(l[1], A)) / 2); }
+  // the organ meshes
+  void emitHeadLeaf(const Vec3& base, const Vec3& rad0, double t, double R, double elong, double wrapRad, double peel,
+                    const Col& col, const Vec3& wind, double ao);
+  void emitFoliarOrgan(const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double sz, const Vec3& windW, double ord,
+                       std::optional<double> archOverride = std::nullopt, double colTint = 1.0);
+  void emitFoliarOrganBody(const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double sz, const Vec3& windW,
+                           double ord, std::optional<double> archOverride, double colTint);
+  void emitStalk(const Vec3& p0, const Vec3& p1, double r0, double r1, const Col& col, const Vec3& w, double ord, double ao,
+                 double archY, const std::optional<Vec3>& ctrl, int segs, MeshBuf& buf);
+  std::vector<int> leafTemplates(const Params* c, std::optional<double> coil = std::nullopt);
+  void addLeafInstance(LeafSet& set, const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double len,
+                       const Vec3& windW, double ord);
+  std::vector<NodeFrame> frames(const std::vector<Node*>& N) const;
+  void basalRosette();
+  void apicalRosette();
+  void axisFoliage();
+
   // ---- growPlant's closures ----
   double ginv(double u) const { return -js::log(1 - js::pow(u, 1 / pG) * (1 - js::exp(-kG))) / kG; }
   double cladodeK(double u) const;
@@ -355,7 +445,11 @@ class Grower {
   bool skipCluster(const Branch& br) const { return clusterCtx && clusterCtx->pool && br.inCluster; }
   std::vector<Branch*> cutClusters();
   RecMark recMark(bool wood) const;
-  std::vector<size_t> leafSetCounts() const { return {}; }  // (each leaf set's instances: PASS 4 fills the sets)
+  std::vector<size_t> leafSetCounts() const {
+    std::vector<size_t> n;
+    for (const LeafSet& st : leafSets) n.push_back(st.inst.size());
+    return n;
+  }
   void record(Recorder& r, Branch* br);
   TubeSet collectTubes();
 };

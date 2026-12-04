@@ -62,6 +62,9 @@ struct Organ {
   // a tendril (dir, len, col, wind, ord too)
   Vec3 pos{}, rad{};
   double coils = 0, r = 0, ao = 1;
+  // a crown frond's layout (each pinna's blade grid: pair, side, sub-pinna, its side, rows, cols)
+  std::vector<std::array<int, 6>> layout;
+  int32_t car = -1;  // its carrier (the build's organCar), -1: none
 };
 
 enum class OrganKind : uint8_t { blade, frond, linear, tendril };
@@ -90,6 +93,8 @@ struct OrganSet {
   // a linear set: its mesh at x = 1 and each vertex's rate
   MeshBuf mesh;
   std::vector<double> rate;
+  // a rosette frond set's layout (as Organ::layout)
+  std::vector<std::array<int, 6>> layout;
 
   // the light field at the last x asked (crownField)
   mutable double fieldX = js::NaN;
@@ -113,6 +118,7 @@ double organLight(const OrganSet& os, const Organ& o, double x);
 struct CrownPlace { Vec3 base, dir, side, wind; };
 CrownPlace crownPlace(const OrganSet& os, const Organ& o, double x);
 
+Col colAt(const MeshBuf& m, uint32_t v);
 void evalOrgan(const OrganSet& os, const Organ& o, double x, MeshBuf& buf, const OrganHooks* hooks = nullptr, int lod = 0);
 void evalTendril(const OrganSet& os, const Organ& o, double x, MeshBuf& buf);
 void evalOrganSet(const OrganSet& os, double x, MeshBuf& buf);

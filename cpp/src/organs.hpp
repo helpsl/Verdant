@@ -14,6 +14,16 @@
 
 namespace verdant {
 
+// bladeIsOpen: no closure, tears or holes; bladeIsFlat: an open simple blade on a flat stalk
+inline bool bladeIsOpen(const Params& L) {
+  return !(js::orElse(L.laminaClosure, 0) > 0.12) && !(js::round(js::orElse(L.laminaTears, 0)) > 0) &&
+         !(js::round(js::orElse(L.laminaHoles, 0)) > 0);
+}
+inline bool bladeIsFlat(const Params& L) {
+  return L.leafComplexity == LeafComplexity::simple && !(L.petioleInsertion > 0.32) && bladeIsOpen(L) &&
+         !(L.petioleThickness > 0 && L.petioleRatio > 0.01) && !(L.midribRadius > 0);
+}
+
 // Levels of detail for a blade: rows at each level (0: the full blade).
 inline constexpr int BLADE_LOD_ROWS[5] = {0, 8, 4, 2, 1};
 inline constexpr int BLADE_LOD_LEVELS = 5;
@@ -22,12 +32,14 @@ inline constexpr int BLADE_LOD_LEVELS = 5;
 // a build made (a parametric organ: the same at every age), or one fixed value for every
 // range() (a blade organ's ruffle phase).
 struct DrawSource {
-  enum class Mode : uint8_t { live, replay, fixed };
+  // (tmpl: a leaf template's, next() 1, signed() 0 and range() the ruffle phase)
+  enum class Mode : uint8_t { live, replay, fixed, tmpl };
   Mode mode = Mode::live;
   PRNG* rng = nullptr;
   const std::vector<double>* draws = nullptr;
   size_t di = 0;
   double fixedValue = 0;
+  std::vector<double>* log = nullptr;  // a live source's draws, kept (an organ's record)
 
   static DrawSource live(PRNG& r) { DrawSource d; d.rng = &r; return d; }
   static DrawSource replay(const std::vector<double>& v) {
@@ -42,8 +54,19 @@ struct DrawSource {
     d.fixedValue = v;
     return d;
   }
+  static DrawSource tmpl(double phase) {
+    DrawSource d;
+    d.mode = Mode::tmpl;
+    d.fixedValue = phase;
+    return d;
+  }
   double next() {
-    if (mode == Mode::live) return rng->next();
+    if (mode == Mode::live) {
+      const double v = rng->next();
+      if (log) log->push_back(v);
+      return v;
+    }
+    if (mode == Mode::tmpl) return 1;
     if (mode == Mode::replay) {
       if (di >= draws->size()) __builtin_trap();  // more draws than the build made
       return (*draws)[di++];
@@ -51,11 +74,12 @@ struct DrawSource {
     __builtin_trap();  // a fixed source has range() only
   }
   double range(double a, double b) {
-    if (mode == Mode::fixed) return fixedValue;
+    if (mode == Mode::fixed || mode == Mode::tmpl) return fixedValue;
     return a + (b - a) * next();
   }
   double signed_() {
     if (mode == Mode::fixed) __builtin_trap();
+    if (mode == Mode::tmpl) return 0;
     return next() * 2 - 1;
   }
 };

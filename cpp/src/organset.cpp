@@ -181,7 +181,7 @@ void evalOrganSet(const OrganSet& os, double x, MeshBuf& buf) {
   if (buf.hasLo) while (buf.lo.size() < static_cast<size_t>(buf.count) * 3) buf.lo.push_back(0);  // (crop moves: none for the rest)
 }
 
-static Col colAt(const MeshBuf& m, uint32_t v) {
+Col colAt(const MeshBuf& m, uint32_t v) {
   if (!m.hasColK) return Col(m.col[v * 3], m.col[v * 3 + 1], m.col[v * 3 + 2]);
   Col c = Col::sized(3 * (1 + static_cast<int>(m.colK.size())));
   for (int k = 0; k < 3; k++) c[k] = m.col[v * 3 + k];

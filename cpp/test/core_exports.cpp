@@ -610,4 +610,68 @@ TEST_EXPORT(t_grow) void t_grow(int stage, int clusterRecord) {
     }
     return;
   }
+  g.foliarOrgans();
+  if (stage == 6) {
+    canonIds(g);
+    dumpBranches(g, stage);
+    dumpMesh(g, g.wood);
+    dumpMesh(g, *g.leaves);
+    auto put = [](std::initializer_list<double> v) { gOut.insert(gOut.end(), v); };
+    auto arr = [](const std::vector<double>& v) { gOut.push_back(double(v.size())); gOut.insert(gOut.end(), v.begin(), v.end()); };
+    auto v3 = [&](const Vec3& v) { put({v[0], v[1], v[2]}); };
+    auto col = [&](const Col& c) { gOut.push_back(c.n); for (int i = 0; i < c.n; i++) gOut.push_back(c[i]); };
+    put({g.leafCount, g.organTris});
+    auto mark = [&](const RecMark& m) { put({double(m.v), double(m.i), double(m.s.size())}); for (size_t x : m.s) gOut.push_back(double(x)); };
+    for (const Branch* br : g.hasTubeAxes ? g.tubeAxes : g.branches) {
+      gOut.push_back(double(br->recF.size()));
+      for (const RecRange& r : br->recF) { mark(r.from); mark(r.to); }
+    }
+    put({double(g.leafSets.size())});
+    for (const Grower::LeafSet& st : g.leafSets) {
+      put({double(st.n), double(st.lods.size())});
+      for (const MeshBuf& m : st.lods) dumpMesh(g, m);
+      put({st.bladeLods ? 1.0 : 0.0, st.lodSize, st.needleW, double(st.perInst)});
+      arr(st.inst); arr(st.timeline); arr(st.life);
+      gOut.push_back(double(st.car.size()));
+      for (int32_t c : st.car) gOut.push_back(carCanon(g, c));
+    }
+    put({double(g.bladeOrgans.size())});
+    for (const auto& osp : g.bladeOrgans) {
+      const OrganSet& os = *osp;
+      put({double(os.kind), os.gpu ? 1.0 : 0.0, os.axis ? 1.0 : 0.0, double(os.rows), double(os.cols), os.years, os.x, os.coilK, os.coilRows});
+      put({os.derived.peakPow, os.derived.vFoldRad}); col(os.derived.varCol); col(os.derived.abaxCol); col(os.derived.stipeCol);
+      put({double(os.layout.size())});
+      for (const auto& r : os.layout) for (int v : r) gOut.push_back(v);
+      if (os.light) {
+        const LightKeys& K = *os.light;
+        put({1, K.ext, double(K.res), K.k, K.skyF, K.end, double(K.iv.size())});
+        auto sum = [&](int i) { double s = 0; for (float f : K.snaps[size_t(i)]) s += f; return s; };
+        for (const auto& q : K.iv) put({q.t0, q.t1, sum(q.a), sum(q.b)});
+        put({sum(K.last)});
+      } else put({0});
+      if (os.hasLightK) arr(os.lightK); else put({-1});
+      if (os.anchor) put({1, double(os.anchor->t.size()), os.anchor->r, os.anchor->upTo}); else put({0});
+      if (os.kind == OrganKind::linear) { dumpMesh(g, os.mesh); arr(os.rate); }
+      put({double(os.organs.size())});
+      for (const Organ& o : os.organs) {
+        v3(o.base[0]); v3(o.base[1]); v3(o.dir); v3(o.side); put({o.len[0], o.len[1], o.aspect, o.arch, o.camber, o.ruffle, o.pet});
+        v3(o.wind); put({o.ord, o.tint}); col(o.col); put({o.light, o.phase});
+        if (o.tl) put({(*o.tl)[0], (*o.tl)[1], (*o.tl)[2], (*o.tl)[3]}); else put({-1});
+        if (o.hasDraws) arr(o.draws); else put({-1});
+        if (o.crown) put({o.crown->az, o.crown->pitch}); else put({-1});
+        if (o.sheath) { put({o.sheath->sl[0], o.sheath->sl[1], o.sheath->f}); col(o.sheath->col); } else put({-1});
+        if (o.life) put({(*o.life)[0], (*o.life)[1]}); else put({-1});
+        v3(o.rv);
+        if (o.hasRk) arr(o.rk); else put({-1});
+        if (o.hasLk) arr(o.lk); else put({-1});
+        put({o.furl, o.wilt, o.ageF}); v3(o.pos); v3(o.rad); put({o.coils, o.r, o.ao, double(o.layout.size())});
+        for (const auto& r : o.layout) for (int v : r) gOut.push_back(v);
+        put({carCanon(g, o.car)});
+      }
+      MeshBuf m;
+      evalOrganSet(os, os.x, m);
+      dumpMesh(g, m);
+    }
+    return;
+  }
 }

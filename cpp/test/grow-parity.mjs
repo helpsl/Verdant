@@ -19,6 +19,7 @@ const PROBES = [
   [3, '  // ---- TWIG CLUSTERS: THE CUT ----', '{ cfg, clusterCtx, Y, A, branches, tubeAxes, rootPlan, aerialRoots }'],
   [4, "  pass('wood mesh', 0.66);", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, tubes, tubePointNode, clusterRoots }'],
   [5, "  pass('foliage', 0.77);", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, wood }'],
+  [6, "  pass('flowers and fruit', 0.91);", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, wood, leaves, leafCount, organTris, leafSets, bladeOrgans, organCar }'],
 ];
 let src = fs.readFileSync(path.join(root, 'src', 'verdant-core.js'), 'utf8');
 for (const [stage, at, what] of PROBES) {
@@ -103,6 +104,62 @@ function dump(stage, S) {
   if (stage === 5) {
     dumpMesh(S, S.wood, o);
     for (const br of S.tubeAxes || S.branches) { put((br.recW || []).length); for (const r of br.recW || []) put(r.from.v, r.from.i, r.to.v, r.to.i); }
+  }
+  if (stage === 6) {
+    dumpMesh(S, S.wood, o);
+    dumpMesh(S, S.leaves, o);
+    put(S.leafCount, S.organTris);
+    const arr = (v) => { o.push(v.length); for (const x of v) o.push(x); };
+    const col = (c) => { o.push(c ? c.length : 3); for (const x of c || [0, 0, 0]) o.push(x); };
+    const mark = (m) => { put(m.v, m.i, m.s.length); for (const x of m.s) o.push(x); };
+    for (const br of S.tubeAxes || S.branches) { put((br.recF || []).length); for (const r of br.recF || []) { mark(r.from); mark(r.to); } }
+    put(S.leafSets.length);
+    for (const st of S.leafSets) {
+      put(st.n, st.lods.length);
+      for (const m of st.lods) dumpMesh(S, m, o);
+      put(st.lodRows ? 1 : 0, st.lodSize == null ? NaN : st.lodSize, st.needleW, st.perInst || 0);
+      arr(st.inst); arr(st.timeline); arr(st.life || []);
+      put((st.car || []).length); for (const c of st.car || []) put(carCanon(S, c));
+    }
+    const KIND = { blade: 0, frond: 1, linear: 2, tendril: 3 };
+    const evalOrganSet = J('evalOrganSet'), MeshBuf = J('MeshBuf');
+    put(S.bladeOrgans.length);
+    for (const os of S.bladeOrgans) {
+      put(KIND[os.kind], os.gpu ? 1 : 0, os.axis ? 1 : 0, os.rows || 0, os.cols || 0, os.years, os.x, os.coilK || 0, os.coilRows || 0);
+      const dv = os.derived || {};
+      put(dv.peakPow ?? 1, dv.vFoldRad ?? 0); col(dv.varCol); col(dv.abaxCol); col(dv.stipeCol);
+      put((os.layout || []).length); for (const r of os.layout || []) put(...r);
+      if (os.light) {
+        const K = os.light, sum = (a) => { let s = 0; for (const f of a) s += f; return s; };
+        put(1, K.ext, K.res, K.k, K.skyF, K.end, K.iv.length);
+        for (const q of K.iv) put(q.t0, q.t1, sum(q.a), sum(q.b));
+        put(sum(K.last));
+      } else put(0);
+      if (os.lightK) arr(os.lightK); else put(-1);
+      if (os.anchor) put(1, os.anchor.t.length, os.anchor.r, os.anchor.upTo); else put(0);
+      if (os.kind === 'linear') { dumpMesh(S, os.mesh, o); arr(os.rate); }
+      put((os.organs || []).length);
+      const z3 = [0, 0, 0];
+      for (const og of os.organs || []) {
+        v3(og.base ? og.base[0] : z3); v3(og.base ? og.base[1] : z3); v3(og.dir || z3); v3(og.side || z3);
+        put(og.len[0], og.len[1], og.aspect ?? 0, og.arch ?? 0, og.camber ?? 0, og.ruffle ?? 0, og.pet ?? 0);
+        v3(og.wind || z3); put(og.ord ?? 0, og.tint ?? 1); col(og.col); put(og.light ?? 1, og.phase ?? 0);
+        if (og.tl) put(...og.tl); else put(-1);
+        if (og.draws) arr(og.draws); else put(-1);
+        if (og.crown) put(og.crown.az, og.crown.pitch); else put(-1);
+        if (og.sheath) { put(og.sheath.sl[0], og.sheath.sl[1], og.sheath.f); col(og.sheath.col); } else put(-1);
+        if (og.life) put(og.life[0], og.life[1]); else put(-1);
+        v3(og.rv || z3);
+        if (og.rk) arr(og.rk); else put(-1);
+        if (og.lk) arr(og.lk); else put(-1);
+        put(og.furl || 0, og.wilt || 0, og.ageF ?? 0); v3(og.pos || z3); v3(og.rad || z3); put(og.coils ?? 0, og.r ?? 0, og.ao ?? 1, (og.layout || []).length);
+        for (const r of og.layout || []) put(...r);
+        put(carCanon(S, S.organCar.get(og)));
+      }
+      const m = new MeshBuf();
+      evalOrganSet(os, os.x, m);
+      dumpMesh(S, m, o);
+    }
   }
   if (stage === 3) {
     put(S.aerialRoots.length);
