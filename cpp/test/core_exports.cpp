@@ -707,4 +707,17 @@ TEST_EXPORT(t_grow) void t_grow(int stage, int clusterRecord) {
     } else put({-1});
     return;
   }
+  g.cropBend();
+  if (stage == 8) {
+    canonIds(g);
+    dumpBranches(g, stage);
+    auto arr = [](const auto& v) { gOut.push_back(double(v.size())); for (const auto x : v) gOut.push_back(double(x)); };
+    auto lo = [&](bool has, const auto& v) { if (has) arr(v); else gOut.push_back(-1); };
+    gOut.push_back(g.hasLoadBend ? g.cropMaxTurn : -1);
+    for (const MeshBuf* m : {&g.wood, g.leaves, g.repro}) { dumpMesh(g, *m); lo(m->hasLo, m->lo); lo(m->hasOrg, m->org); }
+    arr(g.tubes.points); lo(g.tubes.hasLo, g.tubes.lo);
+    for (const Grower::LeafSet& st : g.leafSets) { arr(st.inst); lo(st.hasLo, st.lo); }
+    for (const Grower::ReproSet& st : g.reproSets) { arr(st.inst); lo(st.hasLo, st.lo); }
+    for (const auto& os : g.bladeOrgans) for (const Organ& o : os->organs) lo(o.hasBend, o.bend);
+  }
 }

@@ -27,6 +27,11 @@ inline bool isUndef(double v) { return std::isnan(v); }
 
 struct Branch;
 struct Node;
+// a rigid motion p -> R p + t
+struct Rigid {
+  Mat3 R{1, 0, 0, 0, 1, 0, 0, 0, 1};
+  Vec3 t{};
+};
 
 // A twig cluster's shape description (cutClusters): its axes, size, base, frame, tilt of
 // its mass against gravity, age and light
@@ -71,6 +76,8 @@ struct TubeSet {
   std::vector<float> aoK;
   double years = 0, age = 0;
   std::array<Vec3, 4> tintColors{};
+  bool hasLo = false;  // each point's further move under the full crop (3 a point)
+  std::vector<float> lo;
 };
 inline constexpr int TUBE_KEYS = 6;
 inline constexpr int TUBE_STRIDE = 8, TUBE_POINT_STRIDE = 6 + 2 * TUBE_KEYS + 5;
@@ -103,6 +110,11 @@ struct Node {
   const Node* windSrc = nullptr;
   const Node* windOf = nullptr;
   double sway = kUndef;  // PASS 2B
+  // the crop's bend (PASS 6): this node's move as a rigid motion under the set past crops
+  // left (ls) and under the full crop (lb), and the summed turn (lbOm)
+  bool hasLb = false;
+  Rigid lb, ls;
+  Vec3 lbOm{};
 };
 
 struct Child {
@@ -203,6 +215,9 @@ class Grower {
   void woodMesh();          // PASS 3
   void foliarOrgans();      // PASS 4
   void flowersAndFruit();   // PASS 5
+  void cropBend();          // PASS 6: the crop's weight
+  double cropMaxTurn = 0;
+  bool hasLoadBend = false;
 
   // ---- inputs ----
   const PlantParams& pp;
@@ -317,6 +332,8 @@ class Grower {
     std::vector<double> inst, timeline, life;
     std::vector<int32_t> car;
     int n = 0;
+    std::vector<double> lo;
+    bool hasLo = false;
   };
   using Span = std::array<double, 2>;
   static constexpr double LEAF_FLOOR = 0.004;  // leaves rest this far above the substrate plane
@@ -408,6 +425,8 @@ class Grower {
     bool hasCollider = false;
     double colR = 0, colH = 0, massKg = 0;
     double len = kUndef, tipZ = kUndef;
+    std::vector<double> lo;
+    bool hasLo = false;
   };
   std::vector<ReproSet> reproSets;
   struct Load { Vec3 p; double m; int32_t car; Timeline tl; };

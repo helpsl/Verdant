@@ -21,6 +21,7 @@ const PROBES = [
   [5, "  pass('foliage', 0.77);", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, wood }'],
   [6, "  pass('flowers and fruit', 0.91);", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, wood, leaves, leafCount, organTris, leafSets, bladeOrgans, organCar }'],
   [7, "  // ---- THE CROP'S WEIGHT: THE BEND UNDER FULL CROP ----", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, repro, organSets, loads, siteCands }'],
+  [8, '  // Optional Subterranean Storage Organ', '{ cfg, clusterCtx, Y, A, branches, tubeAxes, aerialRoots, wood, leaves, repro, tubes, leafSets, organSets, bladeOrgans, loadBend }'],
 ];
 let src = fs.readFileSync(path.join(root, 'src', 'verdant-core.js'), 'utf8');
 for (const [stage, at, what] of PROBES) {
@@ -182,6 +183,15 @@ function dump(stage, S) {
       put(S.siteCands.length);
       for (const c of S.siteCands) { put(ix(c.root)); site(c.site); site(c.ly); }
     } else put(-1);
+  }
+  if (stage === 8) {
+    const arr = (v) => { o.push(v.length); for (const x of v) o.push(x); };
+    const lo = (v) => { if (v) arr(v); else put(-1); };
+    put(S.loadBend ? S.loadBend.maxTurn : -1);
+    for (const m of [S.wood, S.leaves, S.repro]) { dumpMesh(S, m, o); lo(m.lo); if (m.org) arr(m.org); else put(-1); }
+    arr(S.tubes.points); lo(S.tubes.lo);
+    for (const st of [...S.leafSets, ...Object.values(S.organSets)]) { arr(st.inst); lo(st.lo); }
+    for (const os of S.bladeOrgans) for (const og of os.organs || []) lo(og.bend);
   }
   if (stage === 3) {
     put(S.aerialRoots.length);
