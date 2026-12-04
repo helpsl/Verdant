@@ -36,6 +36,17 @@ set(VERDANT_SOURCES
   src/pack.cpp src/pool.cpp src/form.cpp src/core.cpp src/fdlibm.cpp
   ${v8_ieee754_SOURCE_DIR}/ieee754.cc)
 
+# The functions include/verdant.h declares: what each library exports.
+function(verdant_header_functions out)
+  file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/include/verdant.h declarations REGEX "vd_[a-z_]+ *\\(")
+  set(names "")
+  foreach(declaration IN LISTS declarations)
+    string(REGEX MATCH "(vd_[a-z_]+) *\\(" _ "${declaration}")
+    list(APPEND names ${CMAKE_MATCH_1})
+  endforeach()
+  set(${out} ${names} PARENT_SCOPE)
+endfunction()
+
 if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
   # ---- the WebAssembly module: a reactor (a library with no main), no start files, no
   # libc++ library (headers only; src/platform/wasm.cpp gives what they need), no imports
@@ -45,15 +56,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
   add_executable(verdant ${VERDANT_SOURCES} src/platform/wasm.cpp)
   set_target_properties(verdant PROPERTIES OUTPUT_NAME verdant-core SUFFIX .wasm RUNTIME_OUTPUT_DIRECTORY ${VERDANT_WASM_OUT})
   target_compile_options(verdant PRIVATE -O2 $<$<BOOL:${VERDANT_WASM_SIMD}>:-msimd128>)
-  # the exports: the header's functions, less vd_set_hooks (native only: the module imports its hooks)
-  file(STRINGS include/verdant.h _decls REGEX "vd_[a-z_]+ *\\(")
-  set(_exports "")
-  foreach(line IN LISTS _decls)
-    string(REGEX MATCH "vd_[a-z_]+" fn "${line}")
-    if(NOT fn STREQUAL "vd_set_hooks")
-      list(APPEND _exports "-Wl,--export=${fn}")
-    endif()
-  endforeach()
+  verdant_header_functions(_functions)
+  list(REMOVE_ITEM _functions vd_set_hooks) # the module imports its hooks instead
+  list(TRANSFORM _functions PREPEND "-Wl,--export=" OUTPUT_VARIABLE _exports)
   target_link_options(verdant PRIVATE -nostartfiles -nostdlib++ -mexec-model=reactor
     -Wl,--no-entry -Wl,--strip-all -Wl,--gc-sections -Wl,--export=__heap_base ${_exports})
   set_target_properties(verdant PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/include/verdant.h)
@@ -96,14 +101,9 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
   # Exports: the C interface and nothing else.
   if(VERDANT_SHARED)
     if(WIN32)
-      # a .def from the header's function names
-      file(STRINGS include/verdant.h _decls REGEX "vd_[a-z_]+ *\\(")
-      set(_def "EXPORTS\n")
-      foreach(line IN LISTS _decls)
-        string(REGEX MATCH "vd_[a-z_]+" fn "${line}")
-        string(APPEND _def "  ${fn}\n")
-      endforeach()
-      file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/verdant.def "${_def}")
+      verdant_header_functions(_functions)
+      list(JOIN _functions "\n  " _def)
+      file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/verdant.def "EXPORTS\n  ${_def}\n")
       target_sources(verdant PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/verdant.def)
     elseif(APPLE)
       file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/verdant.exp "_vd_*\n")

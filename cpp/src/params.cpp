@@ -51,25 +51,25 @@ bool isStr(int field) { return kParamFields[field].kind == ParamKind::str; }
 
 } // namespace
 
-DecodeError decodeParams(std::span<const double> buf, PlantParams& out) {
+vd_decode_error decodeParams(std::span<const double> buf, PlantParams& out) {
   Reader r{buf};
-  if (buf.size() < 2) return DecodeError::short_;
-  if (static_cast<uint32_t>(r.next()) != kParamsFieldHash) return DecodeError::hash;
-  if (r.next() != kParamsFieldCount) return DecodeError::count;
+  if (buf.size() < 2) return VD_DECODE_ERROR_SHORT;
+  if (static_cast<uint32_t>(r.next()) != kParamsFieldHash) return VD_DECODE_ERROR_HASH;
+  if (r.next() != kParamsFieldCount) return VD_DECODE_ERROR_COUNT;
   // skip ahead to the strings: values, then the perOrder entries
   Reader s = r;
   for (int i = 0; i < kParamsFieldCount; i++) s.next();
   const double P = s.next();
-  if (!s.ok || !(P >= 0) || P > 64) return DecodeError::short_;
+  if (!s.ok || !(P >= 0) || P > 64) return VD_DECODE_ERROR_SHORT;
   for (int k = 0; k < static_cast<int>(P); k++) {
     const double m = s.next();
     if (m == -1) continue;
-    if (!(m >= 0) || m > kParamsFieldCount) return DecodeError::short_;
+    if (!(m >= 0) || m > kParamsFieldCount) return VD_DECODE_ERROR_SHORT;
     for (int j = 0; j < static_cast<int>(m) * 2; j++) s.next();
   }
-  if (!s.ok) return DecodeError::short_;
+  if (!s.ok) return VD_DECODE_ERROR_SHORT;
   std::vector<Str> strs;
-  if (!readStrings(buf, s.i, strs)) return DecodeError::short_;
+  if (!readStrings(buf, s.i, strs)) return VD_DECODE_ERROR_SHORT;
   auto strAt = [&](double v) -> const Str* {
     if (std::isnan(v)) return nullptr;
     const size_t i = static_cast<size_t>(v);
@@ -79,7 +79,7 @@ DecodeError decodeParams(std::span<const double> buf, PlantParams& out) {
   out = PlantParams{};
   for (int i = 0; i < kParamsFieldCount; i++) {
     const double v = r.next();
-    if (!setParam(out.cfg, i, v, isStr(i) ? strAt(v) : nullptr)) return DecodeError::value;
+    if (!setParam(out.cfg, i, v, isStr(i) ? strAt(v) : nullptr)) return VD_DECODE_ERROR_VALUE;
   }
   const int P2 = static_cast<int>(r.next());
   for (int k = 0; k < P2; k++) {
@@ -89,19 +89,19 @@ DecodeError decodeParams(std::span<const double> buf, PlantParams& out) {
       o.present = true;
       for (int j = 0; j < static_cast<int>(m); j++) {
         const double f = r.next(), v = r.next();
-        if (!(f >= 0 && f < kParamsFieldCount) || f != js::floor(f)) return DecodeError::field;
+        if (!(f >= 0 && f < kParamsFieldCount) || f != js::floor(f)) return VD_DECODE_ERROR_FIELD;
         ParamOverride::Set set{static_cast<int>(f), v, {}};
         if (isStr(set.field)) {
           if (const Str* st = strAt(v)) set.s = *st;
         }
         Params probe; // check the value fits now, not at each order
-        if (!setParam(probe, set.field, v, isStr(set.field) ? &set.s : nullptr)) return DecodeError::value;
+        if (!setParam(probe, set.field, v, isStr(set.field) ? &set.s : nullptr)) return VD_DECODE_ERROR_VALUE;
         o.sets.push_back(set);
       }
     }
     out.perOrder.push_back(std::move(o));
   }
-  return r.ok ? DecodeError::ok : DecodeError::short_;
+  return r.ok ? VD_DECODE_ERROR_OK : VD_DECODE_ERROR_SHORT;
 }
 
 Params orderSettings(const PlantParams& pp, int k) {

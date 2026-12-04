@@ -18,6 +18,8 @@
 
 #include <stdint.h>
 
+#include "verdant_constants.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -30,8 +32,8 @@ void vd_free(void* p);
 int vd_build_version(void);
 
 /* ---- a plant ---- */
-/* Grows the plant of the packed parameters onto the tape: 0, or the parameters' decode error. */
-int vd_generate(const double* params, uint32_t n);
+/* Grows the plant of the packed parameters onto the tape. */
+enum vd_decode_error vd_generate(const double* params, uint32_t n);
 /* A twig-cluster pool a library baked (the pool hook's key and bytes) kept for later
  * builds: 1 taken (or already kept), 0 not (bytes of another layout). */
 int vd_adopt_pool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len);
@@ -42,7 +44,7 @@ void vd_clear_pools(void);
 const double* vd_tape_ops(uint32_t* n);
 const char* vd_tape_chars(uint32_t* n);
 uint32_t vd_tape_bufs(void);
-/* Buffer i: its bytes, its type (0 f32, 1 u8, 2 u16, 3 i16, 4 u32, 5 i8, 6 f64) and element count. */
+/* *type is a vd_buffer_type. */
 const uint8_t* vd_tape_buf(uint32_t i, uint32_t* type, uint32_t* count);
 void vd_tape_free(void);
 
@@ -54,16 +56,16 @@ void vd_form_free(uint32_t h);
 int vd_form_eval(uint32_t h, double x);
 /* Leaves on axes a shader can draw: their BladeOrganSet on the tape, 1; else 0. */
 int vd_form_axis(uint32_t h);
-/* Those living at x, 44 floats each: the rows, *n of them (valid until the next call). */
+/* Those living at x, VD_ORGAN_STRIDE floats each: the rows, *n of them (valid until the next call). */
 const float* vd_form_axis_place(uint32_t h, double x, uint32_t* n);
 /* A crown's fronds a shader can draw: an array of FrondOrganSets on the tape, 1; else 0. */
 int vd_form_crown(uint32_t h);
-/* Group g's fronds placed at x, 20 floats each, or null (valid until the next call). */
-const float* vd_form_crown_place(uint32_t h, uint32_t g, double x);
+/* The fronds of the form's group placed at ageFraction, VD_CROWN_PLACE_STRIDE floats each, or null (valid until the next call). */
+const float* vd_form_crown_place(uint32_t form, uint32_t group, double ageFraction);
 
 /* ---- materials ---- */
-/* The materials (PlantOutput.materials) of the packed parameters on the tape: 0, or the decode error. */
-int vd_materials(const double* params, uint32_t n);
+/* The materials (PlantOutput.materials) of the packed parameters on the tape. */
+enum vd_decode_error vd_materials(const double* params, uint32_t n);
 
 /* ---- what the host hears while a plant grows ----
  * The WebAssembly module imports these as env.vd_on_pass and env.vd_on_cluster_pool.

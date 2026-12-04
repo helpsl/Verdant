@@ -15,7 +15,23 @@ static uint64_t fnv(uint64_t h, const void* p, size_t n) {
   for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 0x100000001b3ull;
   return h;
 }
-static const size_t kElem[] = {4, 1, 2, 2, 4, 1, 8}; /* f32 u8 u16 i16 u32 i8 f64 */
+static size_t bufferElementSize(uint32_t type) {
+  switch (type) {
+  case VD_BUFFER_TYPE_U8:
+  case VD_BUFFER_TYPE_I8:
+    return 1;
+  case VD_BUFFER_TYPE_U16:
+  case VD_BUFFER_TYPE_I16:
+    return 2;
+  case VD_BUFFER_TYPE_F32:
+  case VD_BUFFER_TYPE_U32:
+    return 4;
+  case VD_BUFFER_TYPE_F64:
+    return 8;
+  default:
+    return 0;
+  }
+}
 
 static uint64_t tapeHash(void) {
   uint64_t h = 0xcbf29ce484222325ull;
@@ -31,7 +47,7 @@ static uint64_t tapeHash(void) {
     const uint8_t* b = vd_tape_buf(i, &type, &count);
     h = fnv(h, &type, 4);
     h = fnv(h, &count, 4);
-    h = fnv(h, b, type < 7 ? kElem[type] * count : 0);
+    h = fnv(h, b, bufferElementSize(type) * count);
   }
   return h;
 }
@@ -63,7 +79,7 @@ int main(int argc, char** argv) {
   int passes = 0;
   vd_set_hooks(pass, NULL, &passes);
   const int e = vd_generate(params, n);
-  if (e) {
+  if (e != VD_DECODE_ERROR_OK) {
     printf("error %d\n", e);
     return 1;
   }
@@ -76,7 +92,7 @@ int main(int argc, char** argv) {
   uint32_t* lens = (uint32_t*)calloc(nb ? nb : 1, sizeof(uint32_t));
   for (uint32_t i = 0; i < nb; i++) {
     const uint8_t* b = vd_tape_buf(i, &type, &count);
-    if (type == 1 && count >= 4 && memcmp(b, "form", 4) == 0) {
+    if (type == VD_BUFFER_TYPE_U8 && count >= 4 && memcmp(b, "form", 4) == 0) {
       forms[nf] = (uint8_t*)malloc(count);
       memcpy(forms[nf], b, count);
       lens[nf++] = count;
@@ -96,7 +112,7 @@ int main(int argc, char** argv) {
     vd_form_free(h);
     free(forms[i]);
   }
-  if (vd_materials(params, n)) {
+  if (vd_materials(params, n) != VD_DECODE_ERROR_OK) {
     printf("materials error\n");
     return 1;
   }

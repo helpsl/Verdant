@@ -14,11 +14,8 @@
 
 namespace verdant {
 
-// A timeline's "not yet decided" (fruit that never falls), and an organ timeline that is
-// there all year (FRUIT_NEVER, ALWAYS).
-inline constexpr double FRUIT_NEVER = VD_YEARS_NEVER;
 using Timeline = std::array<double, 4>;
-inline constexpr Timeline ALWAYS = {-1, -1, FRUIT_NEVER, FRUIT_NEVER};
+inline constexpr Timeline ALWAYS = {-1, -1, VD_YEARS_NEVER, VD_YEARS_NEVER};
 
 // ---------------------------------------------------------------------------------
 // A colour that may carry several keys (spring, summer, autumn; unripe, ripe) as 3k
@@ -137,7 +134,7 @@ struct MeshBuf {
     if (tlNow || hasTl) {
       if (!hasTl) {
         hasTl = true;
-        for (uint32_t i = 0; i < count; i++) tl.insert(tl.end(), {-1, -1, FRUIT_NEVER, FRUIT_NEVER});
+        for (uint32_t i = 0; i < count; i++) tl.insert(tl.end(), {-1, -1, VD_YEARS_NEVER, VD_YEARS_NEVER});
       }
       const Timeline& t = tlNow ? *tlNow : ALWAYS;
       tl.insert(tl.end(), {t[0], t[1], t[2], t[3]});

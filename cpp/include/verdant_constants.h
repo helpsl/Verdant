@@ -18,8 +18,6 @@
 #define VD_CONST const
 #endif
 
-/* ---- the tape (verdant.h): how a host reads the core's output ---- */
-
 /* An op on the tape. A value is one op and what follows it: NUMBER its number; STRING its
  * offset and length in the characters; ARRAY its element count, then the elements; OBJECT
  * its key count, then each key (a STRING op) and value; NUMBERS a count, then plain
@@ -64,16 +62,12 @@ enum vd_decode_error {
   VD_DECODE_ERROR_FIELD = 5
 };
 
-/* ---- sizes ---- */
-
 /* Floats per organ row: a BladeOrganSet's organs, and vd_form_axis_place's rows. */
 static VD_CONST int VD_ORGAN_STRIDE = 44;
 /* Floats per frond row: a FrondOrganSet's organs. */
 static VD_CONST int VD_FROND_STRIDE = 40;
 /* Floats per placed frond (vd_form_crown_place). */
 static VD_CONST int VD_CROWN_PLACE_STRIDE = 20;
-
-/* ---- times ---- */
 
 /* An InstanceSet.timeline code's decoded time for code 0: there from before the year. */
 static VD_CONST double VD_TIME_ALWAYS = -2;

@@ -24,9 +24,7 @@ class Tape;   // tape.hpp
 void packPlant(Tape& T, Grower& g);
 
 // The API's organ sets: a BladeOrganSet or FrondOrganSet of these organs (of os), one
-// organ's row (ORGAN_STRIDE / FROND_STRIDE floats), a mesh as a MeshStream.
-inline constexpr int ORGAN_STRIDE = VD_ORGAN_STRIDE, FROND_STRIDE = VD_FROND_STRIDE,
-                     CROWN_PLACE_STRIDE = VD_CROWN_PLACE_STRIDE;
+// organ's row (VD_ORGAN_STRIDE / VD_FROND_STRIDE floats), a mesh as a MeshStream.
 void bladeRow(const Organ& o, float* row);
 void frondRow(const Organ& o, float* row);
 void packBlade(Tape& T, const OrganSet& os, const std::vector<const Organ*>& organs);

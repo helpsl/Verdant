@@ -28,18 +28,8 @@ struct PlantParams {
   std::vector<ParamOverride> perOrder;
 };
 
-// include/verdant_constants.h vd_decode_error: what vd_generate returns.
-enum class DecodeError : uint8_t {
-  ok = VD_DECODE_ERROR_OK,
-  short_ = VD_DECODE_ERROR_SHORT,
-  hash = VD_DECODE_ERROR_HASH,
-  count = VD_DECODE_ERROR_COUNT,
-  value = VD_DECODE_ERROR_VALUE,
-  field = VD_DECODE_ERROR_FIELD
-};
-
 // Decodes the packed form into out. Returns what went wrong, if anything.
-[[nodiscard]] DecodeError decodeParams(std::span<const double> buf, PlantParams& out);
+[[nodiscard]] vd_decode_error decodeParams(std::span<const double> buf, PlantParams& out);
 
 // The values order k grows with, before the generator derives the ones left null: the
 // flat parameters, perOrder[0..k] on top (each entry holds for its order and the orders

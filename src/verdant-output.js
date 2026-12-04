@@ -59,9 +59,7 @@
 
   // ---- quantised instance sets (InstanceSet) ----
 
-  // InstanceSet.timeline's codes: 0 "always" (there from before the year), 255 "never"
-  // (not decided), 1 .. 254 the set's real times: decoded as these
-  const { TIME_ALWAYS, TIME_NEVER } = /** @type {any} */ (globalThis).VerdantConstants;
+  const { TIME_ALWAYS, TIME_NEVER } = VerdantConstants;
 
   /** Instance i's years [appear, gone) (InstanceSet.life; gone Infinity: there at the age)
    * @param {InstanceSet} set @param {number} i @returns {[number, number]} */
@@ -202,9 +200,9 @@
   // ---- parametric organs (OrganSet) ----
 
   /** Floats an organ (OrganSet.organs; api/verdant.d.ts has the layout). */
-  const ORGAN_STRIDE = /** @type {number} */ (/** @type {any} */ (globalThis).VerdantConstants.ORGAN_STRIDE);
+  const { ORGAN_STRIDE } = VerdantConstants;
   /** Floats a frond (FrondOrganSet.organs). */
-  const FROND_STRIDE = /** @type {number} */ (/** @type {any} */ (globalThis).VerdantConstants.FROND_STRIDE);
+  const { FROND_STRIDE } = VerdantConstants;
 
   /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, templateId, plantKey, cropWeightAt, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
 })();

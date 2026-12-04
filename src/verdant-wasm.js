@@ -13,16 +13,16 @@
 'use strict';
 
 ((root) => {
-  // the tape's ops and typed arrays (cpp/include/verdant_constants.h, by cpp/js/verdant-constants.js)
-  const C = /** @type {import('../api/verdant-constants').Constants} */ (/** @type {any} */ (root).VerdantConstants);
-  const { NULL: NUL, FALSE: FALSE_, TRUE: TRUE_, UNDEFINED: UNDEF, NUMBER: NUM, STRING: STR, ARRAY: ARR, OBJECT: OBJ, NUMBERS: NUMS, BUFFER: BUF, CAT } = C.TapeOp;
-  const B = C.BufferType;
-  /** @type {Array<Float32ArrayConstructor | Uint8ArrayConstructor | Uint16ArrayConstructor | Int16ArrayConstructor | Uint32ArrayConstructor | Int8ArrayConstructor | Float64ArrayConstructor>} */
-  const TYPES = [];
-  TYPES[B.F32] = Float32Array; TYPES[B.U8] = Uint8Array; TYPES[B.U16] = Uint16Array; TYPES[B.I16] = Int16Array;
-  TYPES[B.U32] = Uint32Array; TYPES[B.I8] = Int8Array; TYPES[B.F64] = Float64Array;
-  /** why vd_generate / vd_materials returned e (a DecodeError) @param {number} e */
-  const unread = (e) => new Error('Verdant wasm: the parameters were not read (' + (Object.keys(C.DecodeError).find((k) => /** @type {any} */ (C.DecodeError)[k] === e) || e) + ')');
+  const { TapeOp, BufferType, DecodeError } = VerdantConstants;
+  const TYPED_ARRAY_OF_BUFFER_TYPE = {
+    [BufferType.F32]: Float32Array, [BufferType.U8]: Uint8Array, [BufferType.U16]: Uint16Array, [BufferType.I16]: Int16Array,
+    [BufferType.U32]: Uint32Array, [BufferType.I8]: Int8Array, [BufferType.F64]: Float64Array
+  };
+  /** @param {number} decodeError */
+  function parametersNotReadError(decodeError) {
+    const name = Object.entries(DecodeError).find(([, value]) => value === decodeError)?.[0] ?? String(decodeError);
+    return new Error('Verdant wasm: the parameters were not read (' + name + ')');
+  }
 
   const hex8 = (/** @type {number} */ v) => (v >>> 0).toString(16).padStart(8, '0');
   /** The module's imports: what it says while it grows, to the hooks of the build running
@@ -55,56 +55,64 @@
 
     /** The tape as values (the module's memory copied out) */
     function readTape() {
-      let p = W.vd_tape_ops(scratch);
-      const ops = new Float64Array(W.memory.buffer, p, u32()[scratch >> 2]).slice();
-      p = W.vd_tape_chars(scratch);
-      const chars = new Uint8Array(W.memory.buffer, p, u32()[scratch >> 2]).slice();
-      const nb = W.vd_tape_bufs(), bufs = new Array(nb);
-      for (let i = 0; i < nb; i++) {
-        p = W.vd_tape_buf(i, scratch, scratch + 4);
-        const m = u32(), T = TYPES[m[scratch >> 2]], count = m[(scratch >> 2) + 1];
-        bufs[i] = new T(W.memory.buffer.slice(p, p + count * T.BYTES_PER_ELEMENT));
+      const opsPointer = W.vd_tape_ops(scratch);
+      const ops = new Float64Array(W.memory.buffer, opsPointer, u32()[scratch >> 2]).slice();
+      const charsPointer = W.vd_tape_chars(scratch);
+      const chars = new Uint8Array(W.memory.buffer, charsPointer, u32()[scratch >> 2]).slice();
+      /** @type {ArrayBufferView[]} */
+      const buffers = [];
+      for (let index = 0, bufferCount = W.vd_tape_bufs(); index < bufferCount; index++) {
+        const bytesPointer = W.vd_tape_buf(index, scratch, scratch + 4);
+        const words = u32(), type = /** @type {import('../api/verdant-constants').BufferType} */ (words[scratch >> 2]), count = words[(scratch >> 2) + 1];
+        const TypedArray = TYPED_ARRAY_OF_BUFFER_TYPE[type];
+        buffers.push(new TypedArray(W.memory.buffer.slice(bytesPointer, bytesPointer + count * TypedArray.BYTES_PER_ELEMENT)));
       }
       W.vd_tape_free();
+
       /** @type {Map<number, string>} */
-      const strs = new Map();
-      const str = (/** @type {number} */ off, /** @type {number} */ len) => {
-        const k = off * 4096 + len;
-        let s = strs.get(k);
-        if (s === undefined) { s = String.fromCharCode.apply(null, /** @type {any} */ (chars.subarray(off, off + len))); strs.set(k, s); }
-        return s;
+      const stringsByPlace = new Map();
+      const readString = (/** @type {number} */ offset, /** @type {number} */ length) => {
+        const place = offset * 4096 + length;
+        let text = stringsByPlace.get(place);
+        if (text === undefined) {
+          text = String.fromCharCode.apply(null, /** @type {any} */ (chars.subarray(offset, offset + length)));
+          stringsByPlace.set(place, text);
+        }
+        return text;
       };
-      let i = 0;
+      let cursor = 0;
+      const nextOperand = () => ops[cursor++];
+      const nextString = () => { const text = readString(ops[cursor], ops[cursor + 1]); cursor += 2; return text; };
       /** @returns {any} */
-      const value = () => {
-        const op = ops[i++];
+      const readValue = () => {
+        const op = nextOperand();
         switch (op) {
-          case NUL: return null;
-          case FALSE_: return false;
-          case TRUE_: return true;
-          case UNDEF: return undefined;
-          case NUM: return ops[i++];
-          case STR: { const s = str(ops[i], ops[i + 1]); i += 2; return s; }
-          case ARR: { const n = ops[i++], a = new Array(n); for (let k = 0; k < n; k++) a[k] = value(); return a; }
-          case OBJ: {
-            const n = ops[i++], o = /** @type {Record<string, any>} */ ({});
-            for (let k = 0; k < n; k++) {
-              const key = str(ops[i], ops[i + 1]); i += 2;
-              let v;
-              try { v = value(); } catch (err) { if (err instanceof Error) err.message += ' < ' + key; throw err; }
-              if (v !== undefined) o[key] = v;
+          case TapeOp.NULL: return null;
+          case TapeOp.FALSE: return false;
+          case TapeOp.TRUE: return true;
+          case TapeOp.UNDEFINED: return undefined;
+          case TapeOp.NUMBER: return nextOperand();
+          case TapeOp.STRING: return nextString();
+          case TapeOp.ARRAY: return Array.from({ length: nextOperand() }, readValue);
+          case TapeOp.OBJECT: {
+            const object = /** @type {Record<string, any>} */ ({});
+            for (let remaining = nextOperand(); remaining > 0; remaining--) {
+              const key = nextString();
+              let value;
+              try { value = readValue(); } catch (err) { if (err instanceof Error) err.message += ' < ' + key; throw err; }
+              if (value !== undefined) object[key] = value;
             }
-            return o;
+            return object;
           }
-          case NUMS: { const n = ops[i++], a = Array.from(ops.subarray(i, i + n)); i += n; return a; }
-          case BUF: return bufs[ops[i++]];
-          case CAT: { const n = ops[i++]; let s = ''; for (let k = 0; k < n; k++) s += String(value()); return s; }
-          default: throw new Error('Verdant wasm: bad tape op ' + op + ' at ' + (i - 1));
+          case TapeOp.NUMBERS: { const count = nextOperand(), numbers = Array.from(ops.subarray(cursor, cursor + count)); cursor += count; return numbers; }
+          case TapeOp.BUFFER: return buffers[nextOperand()];
+          case TapeOp.CAT: { let text = ''; for (let remaining = nextOperand(); remaining > 0; remaining--) text += String(readValue()); return text; }
+          default: throw new Error('Verdant wasm: bad tape op ' + op + ' at ' + (cursor - 1));
         }
       };
-      const v = value();
-      if (i !== ops.length) throw new Error('Verdant wasm: tape not read to its end');
-      return v;
+      const result = readValue();
+      if (cursor !== ops.length) throw new Error('Verdant wasm: tape not read to its end');
+      return result;
     }
 
     /** @param {unknown} v @param {Set<ArrayBuffer>} out */
@@ -132,7 +140,7 @@
       im.hooks.current = hooks || null;
       let e;
       try { e = W.vd_generate(p, packed.length); } finally { im.hooks.current = null; W.vd_free(p); }
-      if (e) throw unread(e);
+      if (e !== DecodeError.OK) throw parametersNotReadError(e);
       const out = readTape();
       const ms = Date.now() - t0;
       // each template's id (its content's), then the plant's sets by id
@@ -195,12 +203,12 @@
         /** the rows (ORGAN_STRIDE floats each) of the leaves living at x @param {number} x */
         axisPlace: (x) => {
           const p = W.vd_form_axis_place(h, x, scratch), n = u32()[scratch >> 2];
-          return new Float32Array(W.memory.buffer, p, n * C.ORGAN_STRIDE);
+          return new Float32Array(W.memory.buffer, p, n * VerdantConstants.ORGAN_STRIDE);
         },
         /** its fronds as FrondOrganSets (one per layout), or null when the frond shader can't draw them */
         crown: () => (W.vd_form_crown(h) ? readTape() : null),
         /** group g's fronds' rows at x (CROWN_PLACE_STRIDE floats each) @param {number} g @param {number} x @param {number} count */
-        crownPlace: (g, x, count) => new Float32Array(W.memory.buffer, W.vd_form_crown_place(h, g, x), count * C.CROWN_PLACE_STRIDE),
+        crownPlace: (g, x, count) => new Float32Array(W.memory.buffer, W.vd_form_crown_place(h, g, x), count * VerdantConstants.CROWN_PLACE_STRIDE),
         free: () => { if (!freed) W.vd_form_free(h); freed = true; }
       };
     }
@@ -209,7 +217,7 @@
       const packed = root.packParams(flat), p = put(packed);
       const e = W.vd_materials(p, packed.length);
       W.vd_free(p);
-      if (e) throw unread(e);
+      if (e !== DecodeError.OK) throw parametersNotReadError(e);
       return readTape();
     }
     return { generate, adoptPool, form, materials, exports: W };
