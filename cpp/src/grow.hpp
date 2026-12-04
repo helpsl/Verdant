@@ -26,6 +26,50 @@ inline constexpr double kUndef = js::NaN;
 inline bool isUndef(double v) { return std::isnan(v); }
 
 struct Branch;
+struct Node;
+
+// A twig cluster's shape description (cutClusters): its axes, size, base, frame, tilt of
+// its mass against gravity, age and light
+struct ClusterDesc {
+  std::vector<Branch*> sub;
+  double S, r0;
+  Vec3 p0, R, U, F;
+  double tilt, age, light;
+  Vec3 dir0, wind0;
+  int order;
+};
+// What a reference tree records of each axis: ranges in the meshes (and instance sets)
+struct RecMark {
+  uint32_t v = 0;
+  size_t i = 0;
+  std::vector<size_t> s;
+};
+struct RecRange {
+  RecMark from, to;
+};
+struct ClusterTemplate;
+// clusterCtx: none; record (the reference tree); a pool (clusters replaced by its templates)
+struct ClusterCtx {
+  bool record = false;
+  const std::vector<ClusterTemplate>* pool = nullptr;
+};
+
+// PlantOutput.tubes
+struct TubeSet {
+  std::vector<float> tubes, points;
+  bool hasAoK = false;
+  std::vector<float> aoK;
+  double years = 0, age = 0;
+  std::array<Vec3, 4> tintColors{};
+};
+inline constexpr int TUBE_KEYS = 6;
+inline constexpr int TUBE_STRIDE = 8, TUBE_POINT_STRIDE = 6 + 2 * TUBE_KEYS + 5;
+inline constexpr int TUBE_AO_K[4] = {1, 2, 4, 6};
+inline constexpr int TUBE_CAP_NONE = 0, TUBE_CAP_FLAT = 1, TUBE_CAP_ROUND = 2;
+inline constexpr double TUBE_KEY_TRY = 0.05;
+inline constexpr int TUBE_KEY_SAMPLES = 16;
+// TUBE_KEYS keys through samples (xs ascending, rs); out: the times, then the radii
+void fitKeys(const std::vector<double>& xs, const std::vector<double>& rs, double* out);
 
 struct Node {
   Vec3 pos, dir, normal;
@@ -99,6 +143,11 @@ struct Branch {
   bool isEpiphyte = false;
   double tb = 0, thickA = 1, tAnchor = js::Infinity;
   int parPlan = -1;  // its origin in rootPlan (par), or -1
+  // twig clusters
+  Branch* clusterRoot = nullptr;
+  std::optional<ClusterDesc> cluster;
+  std::vector<RecRange> recW, recF;
+  int tubeI = -1;
 };
 
 // An aerial root's origin (PASS 1A, grown in PASS 1B)
@@ -132,7 +181,7 @@ struct GrowHooks {
 
 class Grower {
  public:
-  Grower(const PlantParams& pp, const GrowHooks* hooks, bool clusterRecord = false);
+  Grower(const PlantParams& pp, const GrowHooks* hooks, const ClusterCtx* clusterCtx = nullptr);
 
   // the passes, in order
   void skeleton();  // PASS 1
@@ -140,11 +189,13 @@ class Grower {
   void roots();     // PASS 1B
   void woodAtAge(); // PASS 2
   void windSway();  // PASS 2B
+  void clustersAndTubes();  // the cluster cut, the tubes
 
   // ---- inputs ----
   const PlantParams& pp;
   Params cfg;
   const GrowHooks* hooks;
+  const ClusterCtx* clusterCtx;
   bool clusterRecord;  // clusterCtx.record: the cluster reference tree
   void pass(const char* name, double fraction) {
     if (hooks && hooks->onPass) hooks->onPass(name, fraction);
@@ -216,6 +267,20 @@ class Grower {
   // PASS 1B's
   std::vector<Branch*> aerialRoots;
   double rootGrowT = 0;
+  // the fields at A k / 8 (fieldAtK), made as needed
+  std::array<std::optional<FoliageLight>, 8> shownFields;
+  // the cluster cut, the recorders, the tubes
+  bool hasClusterRoots = false;
+  std::vector<Branch*> clusterRoots;
+  bool recOn = false;
+  struct Recorder {
+    bool wood;  // recW (wood) or recF (foliage)
+    Branch* cur = nullptr;
+    RecMark at;
+  };
+  Recorder recWoodR{true}, recFoliageR{false};
+  std::vector<Node*> tubePointNode;
+  TubeSet tubes;
 
   // ---- growPlant's closures ----
   double ginv(double u) const { return -js::log(1 - js::pow(u, 1 / pG) * (1 - js::exp(-kG))) / kG; }
@@ -263,6 +328,14 @@ class Grower {
   WoodRule woodRule(const Branch& br, const Node& nd) const;
   double woodRAt(const WoodRule& w, double x) const;
   double woodR(const Branch& br, const Node& nd, double x) const { return woodRAt(woodRule(br, nd), x); }
+  FoliageLight fieldShown(double x);
+  const FoliageLight& fieldAtK(int k);
+  bool skipCluster(const Branch& br) const { return clusterCtx && clusterCtx->pool && br.inCluster; }
+  std::vector<Branch*> cutClusters();
+  RecMark recMark(bool wood) const;
+  std::vector<size_t> leafSetCounts() const { return {}; }  // (each leaf set's instances: PASS 4 fills the sets)
+  void record(Recorder& r, Branch* br);
+  TubeSet collectTubes();
 };
 
 }  // namespace verdant

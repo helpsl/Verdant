@@ -477,6 +477,13 @@ static void dumpBranches(const Grower& g, int stage) {
       if (stage >= 2) put({nd->d, nd->ts, nd->th, nd->t0, nd->crownT, nd->rMat, nd->spurOff});
       if (stage >= 3) put({nd->sway});
     }
+    if (stage >= 4) {
+      put({br->inCluster ? 1.0 : 0.0, ix(br->clusterRoot), double(br->tubeI)});
+      if (br->cluster) {
+        const ClusterDesc& c = *br->cluster;
+        put({1, c.S, c.r0}); v3(c.p0); v3(c.R); v3(c.F); put({c.tilt, c.age, c.light, double(c.sub.size()), double(c.order)});
+      } else put({0});
+    }
     put({double(br->children.size())});
     for (const Child& ch : br->children) put({ix(ch.branch), double(ch.nodeIdx)});
     if (stage >= 2) {
@@ -499,9 +506,12 @@ static void dumpBranches(const Grower& g, int stage) {
   }
 }
 
+static ClusterCtx gCtx;
 TEST_EXPORT(t_grow) void t_grow(int stage, int clusterRecord) {
   gOut.clear();
-  gGrow = std::make_unique<Grower>(gPP, nullptr, clusterRecord != 0);
+  gCtx = ClusterCtx{};
+  gCtx.record = clusterRecord != 0;
+  gGrow = std::make_unique<Grower>(gPP, nullptr, clusterRecord ? &gCtx : nullptr);
   Grower& g = *gGrow;
   g.skeleton();
   if (stage == 1) {
@@ -537,6 +547,21 @@ TEST_EXPORT(t_grow) void t_grow(int stage, int clusterRecord) {
         gOut.insert(gOut.end(), {nd->pos[0], nd->pos[1], nd->pos[2], nd->dir[0], nd->dir[1], nd->dir[2], nd->normal[0], nd->normal[1], nd->normal[2],
                                  nd->radius, nd->u, nd->wind[0], nd->wind[1], nd->wind[2], nd->ao, nd->tApp, nd->rUn, nd->windF});
     }
+    return;
+  }
+  g.clustersAndTubes();
+  if (stage == 4) {
+    dumpBranches(g, stage);
+    const TubeSet& t = g.tubes;
+    gOut.insert(gOut.end(), {double(t.tubes.size())});
+    gOut.insert(gOut.end(), t.tubes.begin(), t.tubes.end());
+    gOut.insert(gOut.end(), {double(t.points.size())});
+    gOut.insert(gOut.end(), t.points.begin(), t.points.end());
+    if (t.hasAoK) { gOut.push_back(double(t.aoK.size())); gOut.insert(gOut.end(), t.aoK.begin(), t.aoK.end()); } else gOut.push_back(-1);
+    gOut.insert(gOut.end(), {t.years, t.age});
+    for (const Vec3& c : t.tintColors) gOut.insert(gOut.end(), {c[0], c[1], c[2]});
+    gOut.push_back(double(g.tubePointNode.size()));
+    gOut.push_back(g.hasClusterRoots ? double(g.clusterRoots.size()) : -1);
     return;
   }
 }

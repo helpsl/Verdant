@@ -17,6 +17,7 @@ const PROBES = [
   [1, '  // ---- THE PIPE MODEL (DA VINCI', '{ cfg, clusterCtx, branches, foliage, lightField, twigSp, earlyCount }'],
   [2, "  pass('aerial roots', 0.58);", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, foliage, foliageAt, freshShootR, rootPlan, matureList }'],
   [3, '  // ---- TWIG CLUSTERS: THE CUT ----', '{ cfg, clusterCtx, Y, A, branches, tubeAxes, rootPlan, aerialRoots }'],
+  [4, "  pass('wood mesh', 0.66);", '{ cfg, clusterCtx, Y, A, branches, tubeAxes, tubes, tubePointNode, clusterRoots }'],
 ];
 let src = fs.readFileSync(path.join(root, 'src', 'verdant-core.js'), 'utf8');
 for (const [stage, at, what] of PROBES) {
@@ -62,6 +63,10 @@ function dump(stage, S) {
       if (stage >= 2) put(nd.d, nd.ts, nd.th, nd.t0, nd.crownT, nd.rMat, nd.spurOff);
       if (stage >= 3) put(nd.sway);
     }
+    if (stage >= 4) {
+      put(br.inCluster ? 1 : 0, ix(br.clusterRoot), br.tubeI === undefined ? -1 : br.tubeI);
+      if (br.cluster) { const c = br.cluster; put(1, c.S, c.r0); v3(c.p0); v3(c.R); v3(c.F); put(c.tilt, c.age, c.light, c.sub.length, c.order); } else put(0);
+    }
     put(br.children.length);
     for (const ch of br.children) put(ix(ch.branch), ch.nodeIdx);
     if (stage >= 2) {
@@ -85,6 +90,14 @@ function dump(stage, S) {
     put(S.matureList.length);
     for (const f of S.foliage.lad) o.push(f);
     for (const f of S.foliageAt(S.A * 0.5).lad) o.push(f);
+  }
+  if (stage === 4) {
+    const t = S.tubes;
+    put(t.tubes.length); for (const v of t.tubes) o.push(v);
+    put(t.points.length); for (const v of t.points) o.push(v);
+    if (t.aoK) { put(t.aoK.length); for (const v of t.aoK) o.push(v); } else put(-1);
+    put(t.years, t.age); for (const c of t.tintColors) v3(c);
+    put(S.tubePointNode.length, S.clusterRoots ? S.clusterRoots.length : -1);
   }
   if (stage === 3) {
     put(S.aerialRoots.length);
