@@ -2,15 +2,25 @@
 // meshed leaves (emitFoliarOrgan, head leaves), leaf templates and instances
 // (src/verdant-core.js lines 3169-3570), line for line. The pass: grow_foliage_pass.cpp.
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <utility>
+#include <vector>
 
+#include "base.hpp"
 #include "grow.hpp"
+#include "jsmath.hpp"
+#include "mesh.hpp"
+#include "organs.hpp"
+#include "params.gen.hpp"
 
 namespace verdant {
 
 namespace {
 constexpr double LEAF_FALL_SPAN = 0.35, LEAF_OUT_STAGGER = 0.03, LEAF_OUT_SPAN = 0.07;
 inline double jsMod(double a, double b) { return std::fmod(a, b); }
-}  // namespace
+} // namespace
 
 // ---- playback's intervals ----
 Grower::Span Grower::dateL(const Node& nd) const {
@@ -387,7 +397,7 @@ std::vector<int> Grower::leafTemplates(const Params* c, std::optional<double> co
     st.bladeLods = true;
     st.lodSize = lodSize;
     leafSets.push_back(std::move(st));
-    if (oj > 0) useLeafCfg(&c0, true);  // (cv goes out of scope: L back on c0, which derives the same)
+    if (oj > 0) useLeafCfg(&c0, true); // (cv goes out of scope: L back on c0, which derives the same)
   }
   leaves = keepBuf;
   leafSrc = keepSrc;
@@ -432,4 +442,4 @@ std::vector<NodeFrame> Grower::frames(const std::vector<Node*>& N) const {
   return F;
 }
 
-}  // namespace verdant
+} // namespace verdant

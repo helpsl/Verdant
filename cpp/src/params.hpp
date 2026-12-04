@@ -3,8 +3,8 @@
 // orderSettings(), the values order k grows with (src/verdant-core.js, orderSettings).
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "params.gen.hpp"
@@ -13,8 +13,12 @@ namespace verdant {
 
 // One perOrder entry: the keys it sets.
 struct ParamOverride {
-  struct Set { int field; double v; Str s; };
-  bool present = false;  // false: a null entry
+  struct Set {
+    int field;
+    double v;
+    Str s;
+  };
+  bool present = false; // false: a null entry
   std::vector<Set> sets;
 };
 
@@ -23,10 +27,15 @@ struct PlantParams {
   std::vector<ParamOverride> perOrder;
 };
 
-enum class DecodeError : uint8_t { ok, short_, hash, count, value, field };
+enum class DecodeError : uint8_t { ok,
+                                   short_,
+                                   hash,
+                                   count,
+                                   value,
+                                   field };
 
 // Decodes the packed form into out. Returns what went wrong, if anything.
-DecodeError decodeParams(const double* buf, size_t n, PlantParams& out);
+[[nodiscard]] DecodeError decodeParams(std::span<const double> buf, PlantParams& out);
 
 // The values order k grows with, before the generator derives the ones left null: the
 // flat parameters, perOrder[0..k] on top (each entry holds for its order and the orders
@@ -36,4 +45,4 @@ Params orderSettings(const PlantParams& pp, int k);
 // The field index of a name (for tests and tools), or -1.
 int paramIndex(const char* name);
 
-}  // namespace verdant
+} // namespace verdant

@@ -1,0 +1,10 @@
+# The C++ core's format (clang-format 18): LLVM's, with no column limit (line breaks are
+# the author's), and the core's own conventions on top. Format with the build's targets:
+#   cmake --build --preset native --target format         (rewrites the files)
+#   cmake --build --preset native --target format-check   (fails on any difference)
+# Not formatted: src/params.gen.hpp (generated) and fetched third-party code.
+BasedOnStyle: LLVM
+ColumnLimit: 0
+PointerAlignment: Left
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true

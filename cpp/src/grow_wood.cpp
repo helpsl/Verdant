@@ -1,6 +1,15 @@
 // growPlant's PASS 1B (aerial roots), PASS 2 (wood at the age) and PASS 2B (wind sway)
 // (src/verdant-core.js lines 2647-2842), line for line.
+#include "base.hpp"
 #include "grow.hpp"
+#include "jsmath.hpp"
+#include "params.gen.hpp"
+#include <algorithm>
+#include <cstddef>
+#include <map>
+#include <optional>
+#include <utility>
+#include <vector>
 
 namespace verdant {
 
@@ -15,7 +24,7 @@ void Grower::roots() {
     std::optional<Vec3> dir;
     double r;
     Vec3 wind;
-    const Node* windNode;  // (the node whose wind it is: a prop root's)
+    const Node* windNode; // (the node whose wind it is: a prop root's)
     double ao;
     bool isEpiphyte;
     double seed, grow, thick, tb;
@@ -40,9 +49,7 @@ void Grower::roots() {
       const Vec3 radSub = V3::add(V3::scale(sideAxisX, js::cos(a)), V3::scale(sideAxisZ, js::sin(a)));
       const double tb = rootT(hash32(cfg.seed, k, 0x657069) / 4294967296.0, 0);
       if (A <= tb) continue;
-      rootOrigins.push_back({V3::scale(radSub, cfg.crownRadius * 0.8 + 0.015), V3::norm(V3::add(V3::scale(radSub, 0.85), V3::scale(upAxis, -0.52))),
-                             0.0045, {0.1, 0.3, a}, nullptr, 0.85, true, static_cast<double>(hash32(cfg.seed, k, 0x72746b)),
-                             clamp((A - tb) / rootGrowT, 0, 1), clamp((A - tb) / js::max(1e-6, Y - tb), 0, 1), tb, -1});
+      rootOrigins.push_back({V3::scale(radSub, cfg.crownRadius * 0.8 + 0.015), V3::norm(V3::add(V3::scale(radSub, 0.85), V3::scale(upAxis, -0.52))), 0.0045, {0.1, 0.3, a}, nullptr, 0.85, true, static_cast<double>(hash32(cfg.seed, k, 0x72746b)), clamp((A - tb) / rootGrowT, 0, 1), clamp((A - tb) / js::max(1e-6, Y - tb), 0, 1), tb, -1});
     }
   }
   const size_t maxRoots = std::min<size_t>(28, rootOrigins.size());
@@ -52,7 +59,8 @@ void Grower::roots() {
     std::vector<Node*> rNodes;
     Vec3 p = orig.pos;
     Vec3 d;
-    if (orig.dir) d = *orig.dir;
+    if (orig.dir)
+      d = *orig.dir;
     else {
       const double x = rng.signed_() * 0.35, z = rng.signed_() * 0.35;
       d = V3::norm(V3::add(V3::scale(gravDir, s_g > 0.05 ? 0.9 : 0.2), {x, -0.35, z}));
@@ -66,8 +74,15 @@ void Grower::roots() {
     bool anchored = false;
     {
       Node* nd = newNode();
-      nd->pos = p; nd->dir = d; nd->normal = n; nd->radius = orig.r; nd->u = 0; nd->wind = orig.wind; nd->windOf = orig.windNode;
-      nd->ao = orig.ao; nd->tApp = orig.tb;
+      nd->pos = p;
+      nd->dir = d;
+      nd->normal = n;
+      nd->radius = orig.r;
+      nd->u = 0;
+      nd->wind = orig.wind;
+      nd->windOf = orig.windNode;
+      nd->ao = orig.ao;
+      nd->tApp = orig.tb;
       rNodes.push_back(nd);
     }
     for (int s = 1; s <= segs; s++) {
@@ -103,10 +118,15 @@ void Grower::roots() {
       }
       const double windF = 1 - u * (anchored ? 1 : 0.2);
       Node* nd = newNode();
-      nd->pos = p; nd->dir = d; nd->normal = n; nd->radius = orig.r * (anchored ? 1.15 : mix(1.0, 0.55, u)); nd->u = u;
+      nd->pos = p;
+      nd->dir = d;
+      nd->normal = n;
+      nd->radius = orig.r * (anchored ? 1.15 : mix(1.0, 0.55, u));
+      nd->u = u;
       nd->wind = {orig.wind[0] * windF, orig.wind[1], orig.wind[2]};
       nd->windSrc = orig.isEpiphyte ? nullptr : orig.windNode;
-      nd->windF = windF; nd->ao = orig.ao;
+      nd->windF = windF;
+      nd->ao = orig.ao;
       nd->tApp = part < 1 ? A : orig.tb + rootGrowT * s / segs;
       rNodes.push_back(nd);
       if (anchored) break;
@@ -116,8 +136,14 @@ void Grower::roots() {
       for (size_t idx = 0; idx < rNodes.size(); idx++)
         rNodes[idx]->radius = orig.r * mix(0.85, 1.45, static_cast<double>(idx) / js::max(1, static_cast<double>(rNodes.size()) - 1));
     Branch* ar = newBranch();
-    ar->order = 1; ar->cfgOrder = 1; ar->nodes = std::move(rNodes); ar->isAerial = true; ar->isEpiphyte = orig.isEpiphyte; ar->tb = orig.tb;
-    ar->parPlan = orig.par; ar->thickA = mix(0.4, 1, orig.thick);
+    ar->order = 1;
+    ar->cfgOrder = 1;
+    ar->nodes = std::move(rNodes);
+    ar->isAerial = true;
+    ar->isEpiphyte = orig.isEpiphyte;
+    ar->tb = orig.tb;
+    ar->parPlan = orig.par;
+    ar->thickA = mix(0.4, 1, orig.thick);
     ar->tAnchor = anchored ? ar->nodes.back()->tApp : js::Infinity;
     aerialRoots.push_back(ar);
   }
@@ -158,7 +184,11 @@ void Grower::woodAtAge() {
 void Grower::windSway() {
   pass("wind mechanics", 0.62);
   const double q = 0.5 * 1.2 * cfg.windRefSpeed * cfg.windRefSpeed;
-  struct Mech { double F; Vec3 c; std::vector<double> M; };
+  struct Mech {
+    double F;
+    Vec3 c;
+    std::vector<double> M;
+  };
   std::map<const Branch*, Mech> mech;
   for (size_t bi = branches.size(); bi-- > 0;) {
     const Branch& br = *branches[bi];
@@ -172,7 +202,11 @@ void Grower::windSway() {
       F[i] = q * (1.0 * 2 * br.nodes[i]->radius * segL);
       F[i] += q * 0.3 * LAm[i];
     }
-    struct Extra { size_t idx; double F; Vec3 pos; };
+    struct Extra {
+      size_t idx;
+      double F;
+      Vec3 pos;
+    };
     std::vector<Extra> extra;
     for (const Child& ch : br.children) {
       auto it = mech.find(ch.branch);
@@ -186,9 +220,17 @@ void Grower::windSway() {
       for (const Extra& e : extra)
         if (e.idx >= i) m += e.F * V3::len(V3::sub(e.pos, P[i]));
       M[i] = m;
-      Ft += F[i]; cx += F[i] * P[i][0]; cy += F[i] * P[i][1]; cz += F[i] * P[i][2];
+      Ft += F[i];
+      cx += F[i] * P[i][0];
+      cy += F[i] * P[i][1];
+      cz += F[i] * P[i][2];
     }
-    for (const Extra& e : extra) { Ft += e.F; cx += e.F * e.pos[0]; cy += e.F * e.pos[1]; cz += e.F * e.pos[2]; }
+    for (const Extra& e : extra) {
+      Ft += e.F;
+      cx += e.F * e.pos[0];
+      cy += e.F * e.pos[1];
+      cz += e.F * e.pos[2];
+    }
     mech[&br] = {Ft, Ft > 0 ? Vec3{cx / Ft, cy / Ft, cz / Ft} : P[nn - 1], std::move(M)};
   }
   std::map<const Branch*, std::vector<double>> slope;
@@ -204,7 +246,10 @@ void Grower::windSway() {
     std::vector<double> thA(br->nodes.size(), 0.0);
     for (size_t i = 0; i < br->nodes.size(); i++) {
       Node& nd = *br->nodes[i];
-      if (nd.supported) { disp = 0; th = 0; }
+      if (nd.supported) {
+        disp = 0;
+        th = 0;
+      }
       nd.sway = disp;
       thA[i] = th;
       nd.wind[0] = clamp(disp / 0.22, 0, 6);
@@ -219,9 +264,9 @@ void Grower::windSway() {
   }
   for (Branch* ar : aerialRoots)
     for (Node* rn : ar->nodes) {
-      if (rn->windOf) rn->wind = rn->windOf->wind;  // (the same array in the JavaScript)
+      if (rn->windOf) rn->wind = rn->windOf->wind; // (the same array in the JavaScript)
       if (rn->windSrc) rn->wind[0] = rn->windSrc->wind[0] * rn->windF;
     }
 }
 
-}  // namespace verdant
+} // namespace verdant

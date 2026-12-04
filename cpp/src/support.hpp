@@ -2,9 +2,13 @@
 // querySurface, supportMesh), and the plant's year (plantYear).
 #pragma once
 
+#include <array>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
+#include "base.hpp"
+#include "jsmath.hpp"
 #include "mesh.hpp"
 #include "params.gen.hpp"
 
@@ -13,18 +17,24 @@ namespace verdant {
 // Posts, wires and beams are capsules (a segment and a radius); the wall is a plane and
 // the pod a sphere.
 struct Support {
-  enum class Kind : uint8_t { post, wire, beam };
+  enum class Kind : uint8_t { post,
+                              wire,
+                              beam };
   struct Cap {
     Vec3 a, b;
     double r;
     Kind kind;
     double len;
     Vec3 ax;
-    bool hasDraw = false;  // drawn between draw0 and draw1 instead of a, b
+    bool hasDraw = false; // drawn between draw0 and draw1 instead of a, b
     Vec3 draw0{}, draw1{};
   };
-  struct Wall { double x, h, w; };
-  struct Pod { double cy, R; };
+  struct Wall {
+    double x, h, w;
+  };
+  struct Pod {
+    double cy, R;
+  };
   SupportMode mode;
   std::vector<Cap> caps;
   std::optional<Wall> wall;
@@ -64,4 +74,4 @@ struct PlantYear {
 };
 PlantYear plantYear(const Params& cfg);
 
-}  // namespace verdant
+} // namespace verdant

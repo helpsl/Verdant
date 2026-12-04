@@ -3,12 +3,23 @@
 // spikelet as an instance of its template, on the plant's year; the sites they are borne
 // at, the same at every age (src/verdant-core.js lines 4451-5481), line for line.
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <map>
+#include <optional>
 #include <set>
+#include <utility>
+#include <vector>
 
+#include "base.hpp"
 #include "grow.hpp"
+#include "jsmath.hpp"
+#include "mesh.hpp"
+#include "params.gen.hpp"
+#include "support.hpp"
 
 namespace verdant {
 
@@ -27,7 +38,12 @@ inline double jsMod(double a, double b) { return std::fmod(a, b); }
 inline uint32_t nz(uint32_t h) { return h ? h : 1; }
 double variantDraw(int v, uint32_t salt, int i) { return hash32(0x5eed5eed, salt, v, i) / 4294967296.0 * 2 - 1; }
 constexpr Timeline NO_BEND = {0, 0, 0, 0};
-enum Name { nFlower, nFruit, nFruitRest, nSpathe, nRay, nSpikelet };
+enum Name { nFlower,
+            nFruit,
+            nFruitRest,
+            nSpathe,
+            nRay,
+            nSpikelet };
 
 double meshVolume(const MeshBuf& m) {
   const auto& p = m.pos;
@@ -48,7 +64,7 @@ Col cat(const Vec3& a, const Vec3& b) {
   }
   return c;
 }
-}  // namespace
+} // namespace
 
 struct ReproPass {
   using Site = Grower::Site;
@@ -63,7 +79,12 @@ struct ReproPass {
     double order, ao;
   };
   static Sock sockOf(const Site& s) { return {s.pos, s.dir, std::nullopt, s.wind, s.order, s.ao}; }
-  struct OrganVar { int v = 0; double petal = 0; bool fruit = false; double asym = 0, lean = 0, thA = 0; };
+  struct OrganVar {
+    int v = 0;
+    double petal = 0;
+    bool fruit = false;
+    double asym = 0, lean = 0, thA = 0;
+  };
   struct PericarpOpt {
     double maxR = 0, elong = 1, peak = 0.5, taper = 0, pInd = 0, ribK = 0, ribD = 0, flat = 0, lom = 0, fGrav = 0, fCurve = 0;
     bool packed = false, groundRest = false, noCalyx = false;
@@ -131,7 +152,9 @@ struct ReproPass {
       if (st.name == name && st.var == var) return &st;
     return nullptr;
   }
-  struct Extra { bool fruit = false; };
+  struct Extra {
+    bool fruit = false;
+  };
   template <typename B>
   void organInstance(int name, int var, int kind, B&& build, const Vec3& pos, const Vec3& X, const Vec3& Y, const Vec3& Z,
                      const Timeline& bend, const Timeline& tl, const Sock& sock, bool fruitExtra) {
@@ -409,7 +432,9 @@ struct ReproPass {
     g.emitStalk(p0, p1, r0, r1, col, w, ord, ao, archY, ctrl, segs, repro());
   }
 
-  struct Tip { Vec3 tipPos, tipDir; };
+  struct Tip {
+    Vec3 tipPos, tipDir;
+  };
   Tip emitPericarp(const Vec3& baseP, const Vec3& startDir, const PericarpOpt& opt, const Col& col, const Vec3& w, double ord,
                    double ao) {
     const double maxR = js::max(0.002, opt.maxR), len = js::max(0.004, maxR * 2 * opt.elong);
@@ -434,7 +459,10 @@ struct ReproPass {
     MeshBuf& rp = repro();
     const double ds = len / rings;
     const uint32_t baseV = rp.count;
-    struct Sp { Vec3 p, d, n; double r; };
+    struct Sp {
+      Vec3 p, d, n;
+      double r;
+    };
     std::vector<Sp> spine;
     const OrganVar* fv = organVar && organVar->fruit ? organVar : nullptr;
     for (int i = 0; i <= rings; i++) {
@@ -463,8 +491,10 @@ struct ReproPass {
         const double rx = rB * rMod * rAs, ry = rB * rMod * fSc * rAs;
         const Vec3 vp = V3::add(rCtr, V3::add(V3::scale(n, ct * rx), V3::scale(bVec, st * ry)));
         Vec3 vn;
-        if (i == 0) vn = V3::scale(d, -1);
-        else if (i == rings) vn = d;
+        if (i == 0)
+          vn = V3::scale(d, -1);
+        else if (i == rings)
+          vn = d;
         else if (ribK > 0 && ribD > 0.01) {
           const double dr = -rB * ribD * rFade * ribK * js::sin(th * ribK);
           const Vec3 dTh = V3::add(V3::scale(n, -st * rx + ct * dr), V3::scale(bVec, (ct * rx + st * dr) * fSc));
@@ -635,7 +665,8 @@ struct ReproPass {
       const double tw = clamp(cfg.corollaTubeWidth, 0.2, 2);
       if (tubeRimR > 0 && tw < 1)
         emitSphere(lobeOrigin, tubeRimR * 0.55, tubeRimR * 0.55, hexRgb(cfg.floralCenterColor.view()), sock.wind, sock.order, sock.ao, 3, 5);
-      else emitSphere(sock.pos, pL * 0.22, pL * 0.22, hexRgb(cfg.floralCenterColor.view()), sock.wind, sock.order, sock.ao, 3, 5);
+      else
+        emitSphere(sock.pos, pL * 0.22, pL * 0.22, hexRgb(cfg.floralCenterColor.view()), sock.wind, sock.order, sock.ao, 3, 5);
     }
     if (fruit > 0.12) {
       const double fR = cfg.fruitScale * fruit * scM;
@@ -675,7 +706,7 @@ struct ReproPass {
     if (type == InflorescenceType::solitary || type == InflorescenceType::strobilus) {
       const bool isRest = type == InflorescenceType::solitary && cfg.prostrate > 0.35 && cfg.fruitScale > 0.08;
       const Vec3 headP = site.hasCulm || isRest ? site.pos
-                                                 : V3::addS(site.pos, pedD, type == InflorescenceType::strobilus ? 0.05 : cfg.peduncleLen * 0.55);
+                                                : V3::addS(site.pos, pedD, type == InflorescenceType::strobilus ? 0.05 : cfg.peduncleLen * 0.55);
       const double pedR0 = clamp(cfg.fruitScale * 0.25, 0.0015, 0.005);
       if (!site.hasCulm && !isRest)
         stalk(site.pos, headP, pedR0, pedR0 * 0.8, type == InflorescenceType::strobilus ? hexRgb(cfg.barkColor.view()) : stalkC, site.wind,
@@ -696,9 +727,12 @@ struct ReproPass {
         const Vec3 ctrl = V3::addS(st.pos, st.dir, neck * 0.7);
         headP = V3::addS(ctrl, pedD, neck * 0.6);
         stalk(st.pos, headP, st.r, js::max(st.r, capR * 0.12), stalkC, site.wind, site.order, site.ao, 0, ctrl, 10);
-      } else if (!site.hasCulm) stalk(site.pos, headP, 0.005 * sc, 0.004 * sc, stalkC, site.wind, site.order, site.ao);
-      if (hasCap) emitSphereAxis(headP, pedD, capR, capR * 0.4, hexRgb(cfg.discColor.view()), site.wind, site.order, site.ao, 5, 16);
-      else emitSphere(headP, 0.055 * sc, 0.026 * sc, hexRgb(cfg.discColor.view()), site.wind, site.order, site.ao);
+      } else if (!site.hasCulm)
+        stalk(site.pos, headP, 0.005 * sc, 0.004 * sc, stalkC, site.wind, site.order, site.ao);
+      if (hasCap)
+        emitSphereAxis(headP, pedD, capR, capR * 0.4, hexRgb(cfg.discColor.view()), site.wind, site.order, site.ao, 5, 16);
+      else
+        emitSphere(headP, 0.055 * sc, 0.026 * sc, hexRgb(cfg.discColor.view()), site.wind, site.order, site.ao);
       const Vec3 rayRgb = hexRgb(cfg.rayColor.view());
       const double nRays = js::max(3, js::round(cfg.rayCount));
       const double rayL = hasCap ? capR * cfg.rayLengthRatio : 0.12 * sc;
@@ -748,12 +782,14 @@ struct ReproPass {
       norms.push_back(rn);
     }
     const double bR = type == InflorescenceType::tiered_whorl ? 0.028
-                      : (type == InflorescenceType::panicle ? js::max(0.007, cfg.fruitScale * 0.16) : 0.007);
+                                                              : (type == InflorescenceType::panicle ? js::max(0.007, cfg.fruitScale * 0.16) : 0.007);
     const double pedR = js::max(0.0025, cfg.fruitScale * 0.07);
     for (int s = 0; s < steps; s++)
       stalk(pts[size_t(s)], pts[size_t(s) + 1], mix(bR, bR * 0.45, static_cast<double>(s) / steps),
             mix(bR, bR * 0.45, static_cast<double>(s + 1) / steps), stalkC, site.wind, site.order, site.ao, 0);
-    struct Smp { Vec3 p, d, n; };
+    struct Smp {
+      Vec3 p, d, n;
+    };
     auto sample = [&](double u) {
       const double f = clamp(u, 0, 1) * steps;
       const int i0 = static_cast<int>(js::min(steps - 1, js::floor(f)));
@@ -848,7 +884,7 @@ struct ReproPass {
     return bi;
   }
   Site lastYearSite(const Site& st) const {
-    if (st.ly) return *st.ly;  // (a site on a cluster: its template's)
+    if (st.ly) return *st.ly; // (a site on a cluster: its template's)
     const Node* nd = st.nd;
     const std::vector<Node*>* N = st.axisN;
     if (!nd || !N || N->empty() || st.hasCulm) return st;
@@ -992,17 +1028,18 @@ void ReproPass::run() {
     }
   } else if (!branches.empty()) {
     const double maxS0 = !isNull(cfg.maxInflorescences) ? js::max(0, js::round(cfg.maxInflorescences))
-                         : (cfg.inflorescenceType == InflorescenceType::panicle ? 7 : (cfg.inflorescenceType == InflorescenceType::tiered_whorl ? 3 : 24));
+                                                        : (cfg.inflorescenceType == InflorescenceType::panicle ? 7 : (cfg.inflorescenceType == InflorescenceType::tiered_whorl ? 3 : 24));
     const bool biasH = !isNull(cfg.inflHeightBias);
     const double restGap = cfg.inflorescenceType == InflorescenceType::solitary && cfg.prostrate > 0.35 && cfg.fruitScale > 0.08
-                               ? cfg.fruitScale * 2.3 : 0;
+                               ? cfg.fruitScale * 2.3
+                               : 0;
     const bool recOn = g.recOn;
     const double maxS = biasH || restGap > 0 || recOn ? js::Infinity : maxS0;
     const double tgtOrd = js::max(0, g.effMaxOrd - 1);
     auto nS = [&]() { return static_cast<double>(sites.size()); };
     for (Branch* brp : g.matureList) {
       Branch& br = *brp;
-      const std::vector<Node*>& N = br.nodesM;  // (the mature plant's: the JavaScript swaps them in)
+      const std::vector<Node*>& N = br.nodesM; // (the mature plant's: the JavaScript swaps them in)
       auto push = [&](Site s) {
         s.br = brp;
         s.axisN = &br.nodesM;
@@ -1106,7 +1143,8 @@ void ReproPass::run() {
           s.ao = tipN->ao;
           store.push_back(s);
           cands.push_back(&store.back());
-        } else cands.push_back(stp);
+        } else
+          cands.push_back(stp);
       }
       if (nS() > maxS0 && !biasH && !(restGap > 0)) sites.resize(static_cast<size_t>(maxS0));
       candPtrs = cands;
@@ -1149,7 +1187,10 @@ void ReproPass::run() {
         h1 = js::max(h1, h);
       }
       const double k = 4 * clamp(cfg.inflHeightBias, -1, 1), span = js::max(1e-6, h1 - h0);
-      struct K { size_t i; double key; };
+      struct K {
+        size_t i;
+        double key;
+      };
       std::vector<K> keyed;
       for (size_t i = 0; i < sites.size(); i++)
         keyed.push_back({i, js::log(js::max(1e-12, reproRNG.next())) / js::exp(k * (siteH(*sites[i]) - h0) / span)});
@@ -1161,7 +1202,10 @@ void ReproPass::run() {
       sites = kept;
     }
     if (restGap > 0) {
-      struct O { size_t i; uint32_t key; };
+      struct O {
+        size_t i;
+        uint32_t key;
+      };
       std::vector<O> order;
       for (size_t i = 0; i < sites.size(); i++) order.push_back({i, hash32(cfg.seed, static_cast<double>(i), 0x72657374)});
       std::sort(order.begin(), order.end(), [](const O& a, const O& b) { return a.key != b.key ? a.key < b.key : a.i < b.i; });
@@ -1170,7 +1214,10 @@ void ReproPass::run() {
         if (static_cast<double>(keep.size()) >= maxS0) break;
         bool ok = true;
         for (const Site* k2 : keep)
-          if (!(V3::len(V3::sub(k2->pos, sites[e.i]->pos)) > restGap)) { ok = false; break; }
+          if (!(V3::len(V3::sub(k2->pos, sites[e.i]->pos)) > restGap)) {
+            ok = false;
+            break;
+          }
         if (ok) keep.push_back(sites[e.i]);
       }
       sites = keep;
@@ -1212,7 +1259,8 @@ void ReproPass::run() {
       double baseH;
       if (g.waterY > 0.05) {
         baseH = g.waterY + (cfg.buoyancy <= 0.2 ? g.effLeafSz * reproRNG.range(0.6, 0.95) : 0.36 + reproRNG.range(0, 0.18));
-      } else baseH = g.effLeafSz * reproRNG.range(0.95, 1.32);
+      } else
+        baseH = g.effLeafSz * reproRNG.range(0.95, 1.32);
       const double lean = culms > 1 ? reproRNG.range(0.14, 0.34) : 0.08;
       const Vec3 targetUp = g.waterY > 0.05 ? Vec3{0, 1, 0} : g.upAxis;
       const Vec3 p1 = V3::add(p0, V3::add(V3::scale(targetUp, baseH), V3::scale(radSub, baseH * lean)));
@@ -1354,4 +1402,4 @@ void Grower::flowersAndFruit() {
   ReproPass(*this).run();
 }
 
-}  // namespace verdant
+} // namespace verdant

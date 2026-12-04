@@ -12,4 +12,4 @@ void pass(const char* name, uint32_t len, double fraction);
 // A twig-cluster pool baked: its key as two halves and its bytes (vd_adopt_pool takes them back).
 void pool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len);
 
-}  // namespace verdant::host
+} // namespace verdant::host

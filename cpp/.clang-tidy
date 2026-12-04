@@ -1,0 +1,80 @@
+# The C++ core's static checks (clang-tidy 18). Run with the build:
+#   cmake --preset native -DVERDANT_CLANG_TIDY=ON && cmake --build --preset native
+# Every warning is an error: the core is kept clean of everything enabled here.
+#
+# Off, and why. First the checks whose fixes would change the plant (the core must give
+# the same bits as the JavaScript it was ported from, on every platform):
+#  - modernize-use-std-numbers: replaces fdlibm calls like exp(1) with std::numbers
+#    constants, which aren't always the same double.
+#  - cert-flp30-c: a float loop counter is how the JavaScript stepped; an integer counter
+#    visits different values.
+#  - readability-simplify-boolean-expr: rewrites !(x >= 0) and the like, which are there
+#    to take NaN one way.
+#  - performance-enum-size: enum sizes are part of the forms' and pools' bytes.
+# Then the ones that are style, or wrong for this code:
+#  - bugprone-switch-missing-default-case: a default hides -Wswitch's unhandled enum cases.
+#  - readability-braces-around-statements, readability-isolate-declaration,
+#    readability-avoid-nested-conditional-operator, readability-uppercase-literal-suffix:
+#    the format keeps one-line guards, a, b declared together and ternary chains.
+#  - readability-magic-numbers, cppcoreguidelines-avoid-magic-numbers: the generator is
+#    made of botanical constants; naming each would hide them.
+#  - readability-identifier-length, readability-function-cognitive-complexity,
+#    readability-function-size: the growth passes are long by nature and use the maths'
+#    short names.
+#  - bugprone-easily-swappable-parameters: vectors and scalars in maths signatures.
+#  - modernize-use-trailing-return-type: a style.
+#  - modernize-avoid-c-arrays, cppcoreguidelines-avoid-c-arrays: small fixed scratch arrays.
+#  - modernize-use-nodiscard: applied by hand where a result must not be dropped.
+#  - cppcoreguidelines-pro-bounds-*, cppcoreguidelines-pro-type-reinterpret-cast,
+#    cppcoreguidelines-pro-type-union-access: the byte (de)serialisers and the C interface
+#    work on raw bytes by design; their readers check the bounds.
+#  - cppcoreguidelines-avoid-const-or-ref-data-members: context structs hold references.
+#  - cppcoreguidelines-non-private-member-variables-in-classes,
+#    misc-non-private-member-variables-in-classes: plain data structs.
+#  - misc-no-recursion: the branch walks are recursive.
+#  - cert-err58-cpp: static tables with constexpr-able constructors.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-switch-missing-default-case,
+  cert-*,
+  -cert-err58-cpp,
+  -cert-flp30-c,
+  clang-analyzer-*,
+  cppcoreguidelines-*,
+  -cppcoreguidelines-avoid-c-arrays,
+  -cppcoreguidelines-avoid-const-or-ref-data-members,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -cppcoreguidelines-non-private-member-variables-in-classes,
+  -cppcoreguidelines-pro-bounds-*,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-pro-type-union-access,
+  misc-*,
+  -misc-no-recursion,
+  -misc-non-private-member-variables-in-classes,
+  modernize-*,
+  -modernize-avoid-c-arrays,
+  -modernize-use-nodiscard,
+  -modernize-use-std-numbers,
+  -modernize-use-trailing-return-type,
+  performance-*,
+  -performance-enum-size,
+  portability-*,
+  readability-*,
+  -readability-avoid-nested-conditional-operator,
+  -readability-braces-around-statements,
+  -readability-function-cognitive-complexity,
+  -readability-function-size,
+  -readability-identifier-length,
+  -readability-isolate-declaration,
+  -readability-magic-numbers,
+  -readability-simplify-boolean-expr,
+  -readability-uppercase-literal-suffix
+CheckOptions:
+  readability-implicit-bool-conversion.AllowPointerConditions: true
+  readability-implicit-bool-conversion.AllowIntegerConditions: true
+  misc-include-cleaner.IgnoreHeaders: 'params\.gen\.hpp'
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*/cpp/(src|include)/.*'
+FormatStyle: file

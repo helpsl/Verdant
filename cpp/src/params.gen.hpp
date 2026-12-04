@@ -12,6 +12,9 @@
 #include <limits>
 #include <string_view>
 
+// Generated: not formatted (.clang-format) or linted (.clang-tidy).
+// clang-format off
+// NOLINTBEGIN
 namespace verdant {
 
 inline constexpr uint32_t kParamsFieldHash = 0xc075eed1u;
@@ -1374,3 +1377,5 @@ inline double getParam(const Params& p, int i, const Str** str) {
 }
 
 }  // namespace verdant
+// NOLINTEND
+// clang-format on

@@ -26,4 +26,4 @@ inline T Divide(T x, T y) {
   return -std::numeric_limits<T>::infinity();
 }
 
-}  // namespace v8::base
+} // namespace v8::base

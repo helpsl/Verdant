@@ -1,11 +1,13 @@
-// The fdlibm functions V8 uses for Math.* (its src/base/ieee754.cc, fetched unchanged by
-// CMakeLists.txt; third_party/v8), so the core gives the plants JavaScript's Math gave, on
-// every platform. The core calls these, never <cmath>'s sin, cos, exp, log or pow: those
-// differ between C libraries in the last bit, and the plant would differ. sqrt, fabs,
-// floor, ceil, trunc and fmod are exact everywhere and come from <cmath>.
+// The transcendental functions, as V8 computes them for Math.* (fdlibm; src/fdlibm.cpp
+// forwards to V8's own code, fetched by the build: third_party/v8), so the core gives the
+// plants JavaScript's Math gave, on every platform. The core calls these, never <cmath>'s
+// sin, cos, exp, log or pow: those differ between C libraries in the last bit, and the
+// plant would differ. sqrt, fabs, floor, ceil, trunc and fmod are exact everywhere and come
+// from <cmath>.
 #pragma once
 
-namespace v8::base::ieee754 {
+namespace verdant::fdlibm {
+
 double acos(double x);
 double acosh(double x);
 double asin(double x);
@@ -27,28 +29,5 @@ double sin(double x);
 double sinh(double x);
 double tan(double x);
 double tanh(double x);
-}  // namespace v8::base::ieee754
 
-namespace verdant::fdlibm {
-using v8::base::ieee754::acos;
-using v8::base::ieee754::acosh;
-using v8::base::ieee754::asin;
-using v8::base::ieee754::asinh;
-using v8::base::ieee754::atan;
-using v8::base::ieee754::atanh;
-using v8::base::ieee754::atan2;
-using v8::base::ieee754::cbrt;
-using v8::base::ieee754::cos;
-using v8::base::ieee754::cosh;
-using v8::base::ieee754::exp;
-using v8::base::ieee754::expm1;
-using v8::base::ieee754::log;
-using v8::base::ieee754::log1p;
-using v8::base::ieee754::log2;
-using v8::base::ieee754::log10;
-using v8::base::ieee754::pow;
-using v8::base::ieee754::sin;
-using v8::base::ieee754::sinh;
-using v8::base::ieee754::tan;
-using v8::base::ieee754::tanh;
-}  // namespace verdant::fdlibm
+} // namespace verdant::fdlibm

@@ -1,9 +1,19 @@
 // growPlant's twig-cluster cut, recorders and tubes (src/verdant-core.js lines 2843-3024;
 // fitKeys, fieldShown), line for line.
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <map>
+#include <optional>
 #include <set>
+#include <utility>
+#include <vector>
 
+#include "base.hpp"
+#include "field.hpp"
 #include "grow.hpp"
+#include "jsmath.hpp"
 
 namespace verdant {
 
@@ -37,7 +47,10 @@ void fitKeys(const std::vector<double>& xs, const std::vector<double>& rs, doubl
     int wj = -1;
     for (int j = 1; j < n - 1; j++) {
       const double e = js::abs(at(xs[j]) - rs[j]) / js::max(rs[j], 1e-6);
-      if (e > we) { we = e; wj = j; }
+      if (e > we) {
+        we = e;
+        wj = j;
+      }
     }
     if (wj < 0 || we < 1e-4) break;
     keep.push_back(wj);
@@ -53,7 +66,11 @@ void fitKeys(const std::vector<double>& xs, const std::vector<double>& rs, doubl
           if (j == bj) continue;
           keep[m] = j;
           const double e = worst(keep, best);
-          if (e < best) { best = e; bj = j; moved = true; }
+          if (e < best) {
+            best = e;
+            bj = j;
+            moved = true;
+          }
         }
         keep[m] = bj;
       }
@@ -219,7 +236,10 @@ TubeSet Grower::collectTubes() {
   std::map<const Branch*, size_t> idx;
   std::vector<double> T, P;
   constexpr int CAP_GRID = 64;
-  struct CapGrid { double x0, x1; std::vector<double> v; };
+  struct CapGrid {
+    double x0, x1;
+    std::vector<double> v;
+  };
   std::map<const Branch*, CapGrid> capGrid;
   auto nodesOf = [](const Branch& br) -> const std::vector<Node*>& { return br.hasNodesAll ? br.nodesAll : br.nodes; };
   auto rAt = [&](const Branch& br, int i, double x, const WoodRule& w) {
@@ -284,7 +304,10 @@ TubeSet Grower::collectTubes() {
       const WoodRule w = woodRule(br, *nd);
       if (a > xEnd) {
         const double r = rAt(br, static_cast<int>(i), xEnd, w);
-        for (int k = 0; k < TUBE_KEYS; k++) { keys[k] = a; keys[TUBE_KEYS + k] = r; }
+        for (int k = 0; k < TUBE_KEYS; k++) {
+          keys[k] = a;
+          keys[TUBE_KEYS + k] = r;
+        }
       } else {
         xs.clear();
         for (int q = 0; q <= S; q++) {
@@ -325,11 +348,16 @@ TubeSet Grower::collectTubes() {
       const double a = js::min(A, nd->tApp), k = 1 / ar->thickA, un = nd->rUn * k, pil = nd->radius * k;
       const double tn = A > a ? a + js::round((js::max(a, ar->tAnchor) - a) / (A - a) * 255) / 255 * (A - a) : a;
       std::vector<std::array<double, 2>> ks;
-      if (tn < A) ks = {{a, (tn > a ? un : pil) * thick(a)}, {tn, un * thick(tn)}, {tn, pil * thick(tn)}, {A, nd->radius}};
-      else ks = {{a, un * thick(a)}, {A, nd->radius}};
+      if (tn < A)
+        ks = {{a, (tn > a ? un : pil) * thick(a)}, {tn, un * thick(tn)}, {tn, pil * thick(tn)}, {A, nd->radius}};
+      else
+        ks = {{a, un * thick(a)}, {A, nd->radius}};
       while (ks.size() < TUBE_KEYS) ks.push_back(ks.back());
       double keys[2 * TUBE_KEYS];
-      for (int q = 0; q < TUBE_KEYS; q++) { keys[q] = ks[q][0]; keys[TUBE_KEYS + q] = ks[q][1]; }
+      for (int q = 0; q < TUBE_KEYS; q++) {
+        keys[q] = ks[q][0];
+        keys[TUBE_KEYS + q] = ks[q][1];
+      }
       point(nd, keys, tintOf(*ar, *nd), nd->ao);
     }
     T.insert(T.end(), {first, static_cast<double>(ar->nodes.size()), par ? parT : -1, par ? static_cast<double>(par->i) : 0,
@@ -357,4 +385,4 @@ TubeSet Grower::collectTubes() {
   return out;
 }
 
-}  // namespace verdant
+} // namespace verdant

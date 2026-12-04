@@ -46,12 +46,10 @@ extern "C" int __cxa_atexit(void (*)(void*), void*, void*) { return 0; }
 extern "C" void abort(void) { __builtin_trap(); }
 
 // The host's hooks: imports the glue gives (src/verdant-wasm.js).
-extern "C" __attribute__((import_module("env"), import_name("vd_on_pass")))
-void vd_on_pass(const char* name, uint32_t len, double fraction);
-extern "C" __attribute__((import_module("env"), import_name("vd_on_cluster_pool")))
-void vd_on_cluster_pool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len);
+extern "C" __attribute__((import_module("env"), import_name("vd_on_pass"))) void vd_on_pass(const char* name, uint32_t len, double fraction);
+extern "C" __attribute__((import_module("env"), import_name("vd_on_cluster_pool"))) void vd_on_cluster_pool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len);
 
 namespace verdant::host {
 void pass(const char* name, uint32_t len, double fraction) { vd_on_pass(name, len, fraction); }
 void pool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len) { vd_on_cluster_pool(keyLo, keyHi, bytes, len); }
-}  // namespace verdant::host
+} // namespace verdant::host

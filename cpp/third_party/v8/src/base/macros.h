@@ -1,7 +1,7 @@
 // Stands in for V8's src/base/macros.h: what ieee754.cc uses of it.
 #pragma once
 
-#include <stdint.h>  // V8's headers give ieee754.cc the fixed-width types unqualified
+#include <stdint.h> // V8's headers give ieee754.cc the fixed-width types unqualified
 
 #include <bit>
 
@@ -10,4 +10,4 @@
 
 namespace v8::base {
 using std::bit_cast;
-}  // namespace v8::base
+} // namespace v8::base

@@ -2,11 +2,19 @@
 // adoptClusterPool): a pool takes a reference tree's growth to bake, and serves every seed
 // and season of the same settings, so a module keeps the last CLUSTER_POOLS_KEPT; as
 // bytes, a host keeps them for a module that replaces this one.
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <deque>
 #include <memory>
+#include <span>
+#include <utility>
+#include <vector>
 
 #include "grow.hpp"
+#include "mesh.hpp"
+#include "params.gen.hpp"
+#include "params.hpp"
 #include "serial.hpp"
 
 namespace verdant {
@@ -34,26 +42,38 @@ std::deque<Kept>& kept() {
 
 // ---- bytes ----
 // (a pool's bytes start with these: bytes of another layout aren't taken)
-constexpr uint32_t POOL_MAGIC = 0x6c6f6f70;  // 'pool'
+constexpr uint32_t POOL_MAGIC = 0x6c6f6f70; // 'pool'
 constexpr uint32_t POOL_FORMAT = 1;
 
 void site(ByteWriter& w, const ClusterTemplate::SiteL& s) {
-  w.raw(s.pos); w.raw(s.dir); w.raw(s.wind); w.f64(s.order); w.f64(s.ao);
+  w.raw(s.pos);
+  w.raw(s.dir);
+  w.raw(s.wind);
+  w.f64(s.order);
+  w.f64(s.ao);
   w.opt(s.stem);
 }
 void site(ByteReader& r, ClusterTemplate::SiteL& s) {
-  r.raw(s.pos); r.raw(s.dir); r.raw(s.wind); s.order = r.f64(); s.ao = r.f64();
+  r.raw(s.pos);
+  r.raw(s.dir);
+  r.raw(s.wind);
+  s.order = r.f64();
+  s.ao = r.f64();
   r.opt(s.stem);
 }
 
-}  // namespace
+} // namespace
 
 uint64_t clusterPoolKey(const PlantParams& ref) {
   Fnv h;
   auto value = [&](int i, double v, const Str* s) {
     h.num(i);
-    if (s) { h.num(-1); h.bytes(s->s, s->n); h.num(s->n); }
-    else h.num(v);
+    if (s) {
+      h.num(-1);
+      h.bytes(s->s, s->n);
+      h.num(s->n);
+    } else
+      h.num(v);
   };
   for (int i = 0; i < kParamsFieldCount; i++) {
     const Str* s = nullptr;
@@ -83,7 +103,10 @@ const std::vector<ClusterTemplate>* findClusterPool(uint64_t key) {
 const std::vector<ClusterTemplate>* keepClusterPool(uint64_t key, std::vector<ClusterTemplate>&& pool) {
   auto& K = kept();
   for (size_t i = 0; i < K.size(); i++)
-    if (K[i].key == key) { K.erase(K.begin() + static_cast<std::ptrdiff_t>(i)); break; }
+    if (K[i].key == key) {
+      K.erase(K.begin() + static_cast<std::ptrdiff_t>(i));
+      break;
+    }
   K.push_back({key, std::make_unique<std::vector<ClusterTemplate>>(std::move(pool))});
   while (K.size() > size_t(CLUSTER_POOLS_KEPT)) K.pop_front();
   return K.back().pool.get();
@@ -101,16 +124,22 @@ void writeClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint
     w.u32(static_cast<uint32_t>(t.levels.size()));
     for (const MeshBuf& m : t.levels) w.mesh(m);
     w.flag(t.needles);
-    w.f64(t.bound); w.f64(t.lodSize); w.f64(t.S); w.f64(t.r0);
+    w.f64(t.bound);
+    w.f64(t.lodSize);
+    w.f64(t.S);
+    w.f64(t.r0);
     for (double d : t.desc) w.f64(d);
     w.raw(t.dir0);
     w.u32(static_cast<uint32_t>(t.sites.size()));
-    for (const auto& s : t.sites) { site(w, s.site); site(w, s.ly); }
+    for (const auto& s : t.sites) {
+      site(w, s.site);
+      site(w, s.ly);
+    }
   }
 }
 
-bool readClusterPool(const uint8_t* p, size_t n, std::vector<ClusterTemplate>& out) {
-  ByteReader r{p, p + n};
+bool readClusterPool(std::span<const uint8_t> bytes, std::vector<ClusterTemplate>& out) {
+  ByteReader r{bytes.data(), bytes.data() + bytes.size()};
   if (r.u32() != POOL_MAGIC || r.u32() != POOL_FORMAT) return false;
   const uint32_t count = r.u32();
   if (!r.ok || count > 4096) return false;
@@ -122,16 +151,22 @@ bool readClusterPool(const uint8_t* p, size_t n, std::vector<ClusterTemplate>& o
     t.levels.resize(nl);
     for (MeshBuf& m : t.levels) r.mesh(m);
     t.needles = r.flag();
-    t.bound = r.f64(); t.lodSize = r.f64(); t.S = r.f64(); t.r0 = r.f64();
+    t.bound = r.f64();
+    t.lodSize = r.f64();
+    t.S = r.f64();
+    t.r0 = r.f64();
     for (double& d : t.desc) d = r.f64();
     r.raw(t.dir0);
     const uint32_t ns = r.u32();
     if (!r.ok || size_t(r.end - r.p) < ns) return false;
     t.sites.resize(ns);
-    for (auto& s : t.sites) { site(r, s.site); site(r, s.ly); }
+    for (auto& s : t.sites) {
+      site(r, s.site);
+      site(r, s.ly);
+    }
     if (!r.ok) return false;
   }
   return r.ok && r.p == r.end;
 }
 
-}  // namespace verdant
+} // namespace verdant

@@ -37,14 +37,22 @@ static uint64_t tapeHash(void) {
 }
 
 static void pass(void* user, const char* name, uint32_t len, double f) {
-  (void)name; (void)len; (void)f;
+  (void)name;
+  (void)len;
+  (void)f;
   (*(int*)user)++;
 }
 
 int main(int argc, char** argv) {
-  if (argc < 2) { fprintf(stderr, "verdant-check params.bin\n"); return 2; }
+  if (argc < 2) {
+    fprintf(stderr, "verdant-check params.bin\n");
+    return 2;
+  }
   FILE* f = fopen(argv[1], "rb");
-  if (!f) { fprintf(stderr, "can't read %s\n", argv[1]); return 2; }
+  if (!f) {
+    fprintf(stderr, "can't read %s\n", argv[1]);
+    return 2;
+  }
   fseek(f, 0, SEEK_END);
   const long size = ftell(f);
   fseek(f, 0, SEEK_SET);
@@ -55,7 +63,10 @@ int main(int argc, char** argv) {
   int passes = 0;
   vd_set_hooks(pass, NULL, &passes);
   const int e = vd_generate(params, n);
-  if (e) { printf("error %d\n", e); return 1; }
+  if (e) {
+    printf("error %d\n", e);
+    return 1;
+  }
   printf("build %d\n", vd_build_version());
   printf("plant %016llx\n", (unsigned long long)tapeHash());
 
@@ -73,7 +84,10 @@ int main(int argc, char** argv) {
   }
   for (uint32_t i = 0; i < nf; i++) {
     const uint32_t h = vd_form_load(forms[i], lens[i]);
-    if (!h) { printf("form %u unread\n", i); return 1; }
+    if (!h) {
+      printf("form %u unread\n", i);
+      return 1;
+    }
     const double xs[3] = {0.25, 0.5, 1};
     for (int k = 0; k < 3; k++) {
       vd_form_eval(h, xs[k]);
@@ -82,10 +96,15 @@ int main(int argc, char** argv) {
     vd_form_free(h);
     free(forms[i]);
   }
-  if (vd_materials(params, n)) { printf("materials error\n"); return 1; }
+  if (vd_materials(params, n)) {
+    printf("materials error\n");
+    return 1;
+  }
   printf("materials %016llx\n", (unsigned long long)tapeHash());
   printf("passes %d\n", passes);
   vd_tape_free();
-  free(forms); free(lens); free(params);
+  free(forms);
+  free(lens);
+  free(params);
   return 0;
 }

@@ -4,22 +4,23 @@
 #pragma once
 
 #include <array>
-#include <cstdint>
+#include <cstddef>
 #include <vector>
 
 #include "base.hpp"
+#include "jsmath.hpp"
 
 namespace verdant {
 
 namespace detail {
 // clamp(Math.floor(x), 0, r - 1) as an index
 inline int cell(double x, int r) { return static_cast<int>(clamp(js::floor(x), 0, r - 1)); }
-}  // namespace detail
+} // namespace detail
 
 // Stem occupancy, for space competition: amounts spread over a cell and its 26
 // neighbours, and a gradient away from crowding.
 class LightField3D {
- public:
+public:
   LightField3D(double extent, int res = 24) : res(res), ext(extent), grid(static_cast<size_t>(res) * res * res, 0.0f) {}
 
   std::array<int, 3> coords(const Vec3& p) const {
@@ -61,7 +62,7 @@ class LightField3D {
 // gets through it: Beer-Lambert, exp(-k x leaf area crossed along the ray). Same box as
 // LightField3D, finer cells.
 class FoliageLight {
- public:
+public:
   FoliageLight(double extent, int res)
       : res(res), ext(extent), vox((2 * extent) / res), inv(1 / (vox * vox * vox)),
         lad(static_cast<size_t>(res) * res * res, 0.0f) {}
@@ -109,4 +110,4 @@ class FoliageLight {
   std::vector<float> lad;
 };
 
-}  // namespace verdant
+} // namespace verdant

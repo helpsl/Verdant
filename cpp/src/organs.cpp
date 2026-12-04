@@ -1,14 +1,25 @@
 #include "organs.hpp"
+#include "base.hpp"
+#include "jsmath.hpp"
+#include "mesh.hpp"
+#include "params.gen.hpp"
+#include "support.hpp"
 
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <map>
+#include <optional>
+#include <utility>
+#include <vector>
 
 namespace verdant {
 
 namespace {
 inline Vec3 windU(const Vec3& w, double u) { return {w[0], clamp(w[1] + u * 0.5, 0, 1), w[2]}; }
 inline bool truthy(double x) { return x != 0 && !std::isnan(x); }
-inline bool hasStr(const Str& s) { return !s.null && s.n > 0; }  // a string's truthiness
-}  // namespace
+inline bool hasStr(const Str& s) { return !s.null && s.n > 0; } // a string's truthiness
+} // namespace
 
 // A tube along pts (5 sides, frames carried along by parallel transport) into buf
 void polyTube(MeshBuf& buf, const std::vector<Vec3>& pts, double r0, double r1, const Col& col, const Vec3& w, double ord,
@@ -66,7 +77,7 @@ void frondMesh(LeafCtx& X, const Vec3& baseP, const Vec3& outDir, const Vec3& si
 
   for (int si = 0; si < nSeg; si++) {
     const double u = (si + 0.5) * du, span = js::max(0.05, 1 - stipe);
-    const double lu = (u - stipe) / span;  // along the blade
+    const double lu = (u - stipe) / span; // along the blade
     const double lu1 = ((si + 1) * du - stipe) / span;
     // pinnae spaced evenly along the blade: the pairs that fall in this segment
     while (k < pairs && (k + 0.5) / pairs < lu1) {
@@ -127,7 +138,7 @@ void frondMesh(LeafCtx& X, const Vec3& baseP, const Vec3& outDir, const Vec3& si
       if (X.onPinna) X.onPinna(-1, 0, 0, 0);
       bladeMesh(X, p, d, V3::norm(V3::cross(up, d)), tLen, tLen * L.laminaAspect, arch * 0.35, 0, 0, 0, windW, ord, colTint);
     } else {
-      leafRNG.range(0, js::PI * 2);  // (its draw all the same, as a pinna's)
+      leafRNG.range(0, js::PI * 2); // (its draw all the same, as a pinna's)
     }
   }
   const Col green = C3::scale(X.baseLeafCol, 0.8);
@@ -193,9 +204,9 @@ void peltateMesh(LeafCtx& X, const Vec3& baseP, const Vec3& startDir, double len
   leafTube(leaves, baseP, tip, 0.011, 0.008, C3::scale(X.baseLeafCol, 0.85), windW, ord, ao);
 
   // A peltate blade turns its face up (toward the sky) on the bend at the petiole's top
-  const Vec3 padUp = isFloat ? Vec3{0, 1, 0}
+  const Vec3 padUp = isFloat                                ? Vec3{0, 1, 0}
                      : (L.buoyancy <= 0.2 && waterY > 0.02) ? V3::norm(V3::add(V3::scale(startDir, 0.25), X.upAxis))
-                                                             : V3::norm(V3::add(startDir, {0, 0.8, 0}));
+                                                            : V3::norm(V3::add(startDir, {0, 0.8, 0}));
   const Vec3 refX = initNormal(padUp), refZ = V3::cross(padUp, refX);
   // Tessellation from the ruffle's frequency (8 samples a wave)
   const double rufCyc = !isNull(L.marginRuffleCycles) ? js::max(0, L.marginRuffleCycles) : 9;
@@ -266,7 +277,7 @@ void sheathMesh(MeshBuf& leaves, const std::vector<NodeFrame>& N, double sl, dou
     const NodeFrame& lo = N[j - 1];
     const double seg = V3::len(V3::sub(hi.pos, lo.pos));
     if (seg < 1e-6) continue;
-    const double use = js::min(seg, left), t0 = 1 - use / seg;  // the part of this internode it covers
+    const double use = js::min(seg, left), t0 = 1 - use / seg; // the part of this internode it covers
     const Vec3 base = V3::lerp(lo.pos, hi.pos, t0), d = V3::norm(V3::sub(hi.pos, lo.pos));
     const double r0 = mix(lo.radius, hi.radius, t0) * f, r1 = hi.radius * f * (j == n - 1 ? 1.12 : 1);
     const double g0 = mix(1.08, 0.9, (left - use * 0) / sl), g1 = mix(1.08, 0.9, (left - use) / sl);
@@ -279,11 +290,26 @@ void sheathMesh(MeshBuf& leaves, const std::vector<NodeFrame>& N, double sl, dou
 // bladeMesh: a leaf blade (or lamina) as mesh: rows along its midrib, bent step by step
 // (arch, young curl, gravity, buoyancy), columns across.
 namespace {
-struct RowPt { Vec3 pt; double x, u, lu; Vec3 up, side; };
-struct TearRow { Vec3 pt, vn; double x, u, hw; Vec3 up; Col col; };
-struct TubeRow { Vec3 p, d, side, up; double r, u; };
-struct PetC { Vec3 p, side, up; double u; };
-}  // namespace
+struct RowPt {
+  Vec3 pt;
+  double x, u, lu;
+  Vec3 up, side;
+};
+struct TearRow {
+  Vec3 pt, vn;
+  double x, u, hw;
+  Vec3 up;
+  Col col;
+};
+struct TubeRow {
+  Vec3 p, d, side, up;
+  double r, u;
+};
+struct PetC {
+  Vec3 p, side, up;
+  double u;
+};
+} // namespace
 
 void bladeMesh(LeafCtx& X, const Vec3& baseP, const Vec3& startDir, const Vec3& sideHint, double len, double maxHalfW,
                double archAmt, double camberAmt, double ruffleAmt, double petRatio, const Vec3& windW, double ord,
@@ -328,8 +354,11 @@ void bladeMesh(LeafCtx& X, const Vec3& baseP, const Vec3& startDir, const Vec3& 
   segsD = js::min({96, bladeLod > 0 ? js::max(2, BLADE_LOD_ROWS[bladeLod]) : 96, segsD});
   const int segs = static_cast<int>(segsD);
   // (the coarsest level a kite: two rows, the margins only, no midrib: two triangles)
-  const int cols = isTubular ? 9 : nHoles > 0 ? 25 : nTears > 0 ? 9 : bladeLod >= 4 ? 2 : bladeLod >= 2 ? 3
-                   : ((camberAmt != 0 || ruffleAmt > 0.05 || isVolumetric) ? 5 : 3);
+  const int cols = isTubular ? 9 : nHoles > 0  ? 25
+                               : nTears > 0    ? 9
+                               : bladeLod >= 4 ? 2
+                               : bladeLod >= 2 ? 3
+                                               : ((camberAmt != 0 || ruffleAmt > 0.05 || isVolumetric) ? 5 : 3);
   const double halfC = (cols - 1) / 2.0;
   const double du = 1.0 / segs, ds = len * du;
   Vec3 p = baseP, d = V3::norm(startDir);
@@ -343,7 +372,7 @@ void bladeMesh(LeafCtx& X, const Vec3& baseP, const Vec3& startDir, const Vec3& 
   const Col col0 = C3::scale(X.baseLeafCol, colTint * 0.88);
   const Col col1 = C3::scale(X.baseLeafCol, colTint * 1.12);
   const double rufflePhase = leafRNG.range(0, js::PI * 2);
-  if (X.onBlade) X.onBlade(rufflePhase, segs, cols);  // (recording a parametric organ)
+  if (X.onBlade) X.onBlade(rufflePhase, segs, cols); // (recording a parametric organ)
   const double phiMax = mix(0.01, js::PI, closure);
   std::vector<std::vector<RowPt>> rows;
   std::vector<TearRow> tearRows;
@@ -352,14 +381,14 @@ void bladeMesh(LeafCtx& X, const Vec3& baseP, const Vec3& startDir, const Vec3& 
   const bool petTube = !isTubular && !isVolumetric && petRatio > 0.01 && L.petioleThickness > 0;
   std::vector<PetC> petC;
   auto inPet = [&](int s) { return petTube && (s + 1) * du <= petRatio + 1e-9; };
-  std::vector<Vec3> midPts;  // the midline, row by row (the midrib runs along it)
+  std::vector<Vec3> midPts; // the midline, row by row (the midrib runs along it)
   const double midR = !isTubular && L.midribRadius > 0 ? L.midribRadius * len : 0;
 
   for (int s = 0; s <= segs; s++) {
     const double u = s * du;
     double hw, lu = 0;
     if (u < petRatio && petRatio > 0.01) {
-      hw = js::max(0.0015, maxHalfW * 0.045);  // the petiole: ~1.5 cm across on a 45 cm leaf
+      hw = js::max(0.0015, maxHalfW * 0.045); // the petiole: ~1.5 cm across on a 45 cm leaf
     } else {
       lu = clamp((u - petRatio) / js::max(0.05, 1 - petRatio), 0, 1);
       double env = isTubular && closure > 0.72 && !(furl != 0)
@@ -414,8 +443,10 @@ void bladeMesh(LeafCtx& X, const Vec3& baseP, const Vec3& startDir, const Vec3& 
         const double varMask = isTubular ? clamp((u - 0.65) * 3.0, 0, 1) : clamp((ax - 0.52) * 2.2, 0, 1);
         cVert = C3::lerp(cVert, isTubular ? X.abaxCol : X.varCol, L.variegation * varMask);
       }
-      if (nTears > 0 || nHoles > 0) tearRows.push_back({pt, vn, x, u, hw, up, cVert});
-      else leaves.vert(pt, vn, ci / static_cast<double>(cols - 1), u, cVert, windU(windW, u), ord, ao);
+      if (nTears > 0 || nHoles > 0)
+        tearRows.push_back({pt, vn, x, u, hw, up, cVert});
+      else
+        leaves.vert(pt, vn, ci / static_cast<double>(cols - 1), u, cVert, windU(windW, u), ord, ao);
       if (isVolumetric) rowPts.push_back({pt, x, u, lu, up, side});
     }
     if (isVolumetric) rows.push_back(std::move(rowPts));
@@ -504,7 +535,10 @@ void bladeMesh(LeafCtx& X, const Vec3& baseP, const Vec3& startDir, const Vec3& 
         bool used = false;
         for (const auto& ab : around) {
           const int a = ab[0], b = ab[1];
-          if (sI + a >= 0 && sI + a < segs && ci + b >= 0 && ci + b < cols - 1 && !inHole(sI + a, ci + b)) { used = true; break; }
+          if (sI + a >= 0 && sI + a < segs && ci + b >= 0 && ci + b < cols - 1 && !inHole(sI + a, ci + b)) {
+            used = true;
+            break;
+          }
         }
         if (!used) continue;
         const double lu = (sI * du - petRatio) / js::max(0.05, 1 - petRatio), x = (ci - halfC) / halfC;
@@ -618,7 +652,7 @@ void bladeMesh(LeafCtx& X, const Vec3& baseP, const Vec3& startDir, const Vec3& 
     const Col lipC = C3::lerp(X.abaxCol, col1, 0.25), hoodC = C3::lerp(col1, X.abaxCol, L.variegation);
     const TubeRow& mouth = tubeRows.back();
     const double mR = mouth.r * 1.14;
-    const Vec3 mC = V3::addS(mouth.p, mouth.up, mR);  // the mouth's centre
+    const Vec3 mC = V3::addS(mouth.p, mouth.up, mR); // the mouth's centre
     const int nRows = static_cast<int>(tubeRows.size());
     // pitcherWing (x tube radius): a fin (ala) along the fused adaxial line
     if (L.pitcherWing > 0) {
@@ -627,7 +661,7 @@ void bladeMesh(LeafCtx& X, const Vec3& baseP, const Vec3& startDir, const Vec3& 
         const TubeRow& tr = tubeRows[ti];
         const Vec3 seam = V3::addS(V3::addS(tr.p, tr.up, 2 * tr.r), tr.d, -mouthBack(ti, 1));
         double wW = tr.r * L.pitcherWing * js::sin(js::min(1, tr.u * 1.15) * js::PI * 0.95);
-        if (wW < 1e-5) wW = 0;  // closed exactly (a sliver would survive the zero-area drop)
+        if (wW < 1e-5) wW = 0; // closed exactly (a sliver would survive the zero-area drop)
         const Vec3 n = tr.side;
         leaves.vert(seam, n, 0, tr.u, col0, windU(windW, tr.u), ord, ao);
         leaves.vert(V3::addS(seam, tr.up, wW), n, 1, tr.u, col1, windU(windW, tr.u), ord, ao);
@@ -734,7 +768,7 @@ void tendrilMesh(MeshBuf& buf, const TendrilScene& sc, Vec3 p0, const Vec3& rad,
     pts.push_back(V3::add(V3::addS(ctr, ax, pitch * coils * t), V3::add(V3::scale(e1, js::cos(th) * rr), V3::scale(e2, js::sin(th) * rr))));
   }
   const double r0 = js::max(0.0008, js::min(nodeR * 0.25, L0 * 0.012));
-  for (Vec3& q : pts) q[1] = js::max(q[1], r0 * 1.5);  // lying on the ground at worst
+  for (Vec3& q : pts) q[1] = js::max(q[1], r0 * 1.5); // lying on the ground at worst
   polyTube(buf, pts, r0, r0 * 0.4, col, wind, ord, ao, true);
 }
 
@@ -751,8 +785,11 @@ void bendMesh(MeshBuf& buf, uint32_t b0, const std::vector<double>& bd, const Ve
     const double hp = hOf(p), ht = hOf(to);
     return ht < 0 && hp >= 0 ? V3::add(p, V3::scale(V3::sub(to, p), hp / (hp - ht))) : to;
   };
-  struct Seg { int j; double u; };
-  auto seg = [&](const Vec3& p) -> std::optional<Seg> {  // (as alongBranch)
+  struct Seg {
+    int j;
+    double u;
+  };
+  auto seg = [&](const Vec3& p) -> std::optional<Seg> { // (as alongBranch)
     std::optional<Seg> best;
     double bd2 = js::Infinity;
     for (int j = 0; j < n - 1; j++) {
@@ -760,7 +797,10 @@ void bendMesh(MeshBuf& buf, uint32_t b0, const std::vector<double>& bd, const Ve
       const double ee = e0 * e0 + e1 * e1 + e2 * e2, q0 = p[0] - x0, q1 = p[1] - x1, q2 = p[2] - x2;
       const double u = ee > 0 ? clamp((q0 * e0 + q1 * e1 + q2 * e2) / ee, 0, 1) : 0;
       const double r0 = q0 - e0 * u, r1 = q1 - e1 * u, r2 = q2 - e2 * u, dd = r0 * r0 + r1 * r1 + r2 * r2;
-      if (dd < bd2) { bd2 = dd; best = Seg{j, u}; }
+      if (dd < bd2) {
+        bd2 = dd;
+        best = Seg{j, u};
+      }
     }
     if (best && !std::isnan(P(best->j, 3))) return best;
     return std::nullopt;
@@ -779,7 +819,10 @@ void bendMesh(MeshBuf& buf, uint32_t b0, const std::vector<double>& bd, const Ve
   for (uint32_t i = b0; i < buf.count; i++) {
     const Vec3 p = {buf.pos[3 * i], buf.pos[3 * i + 1], buf.pos[3 * i + 2]};
     const std::optional<Seg> g = seg(p);
-    if (!g) { buf.lo.insert(buf.lo.end(), {0, 0, 0}); continue; }
+    if (!g) {
+      buf.lo.insert(buf.lo.end(), {0, 0, 0});
+      continue;
+    }
     const Vec3 sp = held(p, moved(p, *g, 3)), fp = held(p, moved(p, *g, 15));
     // (lo is pushed vertex by vertex: this vertex's three are next)
     if (buf.lo.size() < static_cast<size_t>(3) * i + 3) buf.lo.resize(static_cast<size_t>(3) * i + 3, 0);
@@ -797,4 +840,4 @@ void bendMesh(MeshBuf& buf, uint32_t b0, const std::vector<double>& bd, const Ve
   }
 }
 
-}  // namespace verdant
+} // namespace verdant

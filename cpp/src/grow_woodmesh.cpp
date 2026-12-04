@@ -1,6 +1,15 @@
 // growPlant's PASS 3: the stem tube sweep with fluted normals, buttresses, nodal rings and
 // dome caps (src/verdant-core.js lines 3025-3167); setCar.
+#include "base.hpp"
 #include "grow.hpp"
+#include "jsmath.hpp"
+#include "mesh.hpp"
+#include "params.gen.hpp"
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <vector>
 
 namespace verdant {
 
@@ -22,8 +31,10 @@ void Grower::setCar(int32_t car) {
   for (MeshBuf* b : {&wood, leaves, repro}) {
     b->hasCarRuns = true;
     auto& r = b->carRuns;
-    if (!r.empty() && r.back().v == b->count) r.back().car = car;
-    else r.push_back({b->count, car});
+    if (!r.empty() && r.back().v == b->count)
+      r.back().car = car;
+    else
+      r.push_back({b->count, car});
   }
 }
 
@@ -60,7 +71,12 @@ void Grower::woodMesh() {
     std::vector<Ring> rings;
     std::vector<double> sNode{0};
     for (size_t i = 1; i < nCount; i++) sNode.push_back(sNode[i - 1] + V3::len(V3::sub(br.nodes[i]->pos, br.nodes[i - 1]->pos)));
-    struct Weld { Vec3 pos, dir, norm; double r, ao; Vec3 col; double width; };
+    struct Weld {
+      Vec3 pos, dir, norm;
+      double r, ao;
+      Vec3 col;
+      double width;
+    };
     std::optional<Weld> weld;
     if (br.parentBr && !br.isAerial && cfg.junctionBlend > 0) {
       const Branch& pb = *br.parentBr;
@@ -175,4 +191,4 @@ void Grower::woodMesh() {
   setCar(-1);
 }
 
-}  // namespace verdant
+} // namespace verdant

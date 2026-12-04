@@ -4,10 +4,18 @@
 // built into the shape; the further move under the full crop is kept (lo) for the live
 // bend.
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
+#include <utility>
+#include <vector>
 
+#include "base.hpp"
 #include "grow.hpp"
+#include "jsmath.hpp"
+#include "mesh.hpp"
 #include "organset.hpp"
 
 namespace verdant {
@@ -41,27 +49,32 @@ struct Seg {
   const Node* a = nullptr;
   const Node* b = nullptr;
   double u = 0;
-  int j = -1;  // (-1: none, the JavaScript's undefined)
+  int j = -1; // (-1: none, the JavaScript's undefined)
   bool edge = false;
 };
 
-}  // namespace
+} // namespace
 
 void Grower::cropBend() {
   if (loads.empty() || !(cfg.gravity > 0)) return;
   // the fruit's force and moment about the origin at each node
-  struct Q { Vec3 A{}, B{}; };
+  struct Q {
+    Vec3 A{}, B{};
+  };
   std::map<const void*, Q> at;
   for (const Load& L : loads) {
     const Car& c = cars[size_t(L.car)];
     const Vec3 F = V3::scale(gravDir, L.m * cfg.gravity);
-    const void* key = c.hasAt ? static_cast<const void*>(c.nd) : c.nd ? static_cast<const void*>(c.nd) : static_cast<const void*>(c.br);
+    const void* key = c.hasAt ? static_cast<const void*>(c.nd) : c.nd ? static_cast<const void*>(c.nd)
+                                                                      : static_cast<const void*>(c.br);
     Q& q = at[key];
     q.A = V3::add(q.A, V3::cross(L.p, F));
     q.B = V3::add(q.B, F);
   }
   // each axis's sums from each node out (the fruit beyond it, on it and on its axes)
-  struct Sums { std::vector<Vec3> A, B; };
+  struct Sums {
+    std::vector<Vec3> A, B;
+  };
   std::map<const Branch*, Sums> sums;
   const std::set<const Branch*> live(branches.begin(), branches.end());
   for (size_t bi = branches.size(); bi-- > 0;) {
@@ -82,8 +95,14 @@ void Grower::cropBend() {
     for (int i = n - 1; i >= 0; i--) {
       auto qi = at.find(br->nodes[size_t(i)]);
       auto ki = kids.find(i);
-      if (qi != at.end()) { sA = V3::add(sA, qi->second.A); sB = V3::add(sB, qi->second.B); }
-      if (ki != kids.end()) { sA = V3::add(sA, ki->second.A); sB = V3::add(sB, ki->second.B); }
+      if (qi != at.end()) {
+        sA = V3::add(sA, qi->second.A);
+        sB = V3::add(sB, qi->second.B);
+      }
+      if (ki != kids.end()) {
+        sA = V3::add(sA, ki->second.A);
+        sB = V3::add(sB, ki->second.B);
+      }
       S.A[size_t(i)] = sA;
       S.B[size_t(i)] = sB;
     }
@@ -110,7 +129,11 @@ void Grower::cropBend() {
     }
     for (size_t i = 0; i < br->nodes.size(); i++) {
       Node* nd = br->nodes[i];
-      if (nd->supported) { Om = {0, 0, 0}; TF = ID; TS = ID; }
+      if (nd->supported) {
+        Om = {0, 0, 0};
+        TF = ID;
+        TS = ID;
+      }
       nd->hasLb = true;
       nd->lb = TF;
       nd->ls = TS;
@@ -118,7 +141,7 @@ void Grower::cropBend() {
       if (i + 1 >= br->nodes.size()) break;
       // (the segment to the next node carries what is beyond it: from that node on)
       const Vec3 x = nd->pos, M = V3::sub(S.A[i + 1], V3::cross(x, S.B[i + 1]));
-      const Vec3 Mp = V3::sub(M, V3::scale(nd->dir, V3::dot(M, nd->dir)));  // (twist left out)
+      const Vec3 Mp = V3::sub(M, V3::scale(nd->dir, V3::dot(M, nd->dir))); // (twist left out)
       const double r = js::max(1e-4, nd->radius), segL = V3::len(V3::sub(br->nodes[i + 1]->pos, x));
       Vec3 d = V3::scale(Mp, segL / (E * js::PI * r * r * r * r / 4));
       const double now = V3::len(Om), dl = V3::len(d);
@@ -135,7 +158,10 @@ void Grower::cropBend() {
 
   // A point along a branch moves as the wood there does: between its segment's two
   // nodes' moves by where it lies along it. A carrier node stands for its branch near it.
-  struct At { const Branch* br; int i; };
+  struct At {
+    const Branch* br;
+    int i;
+  };
   std::map<const Node*, At> nodeAt;
   for (const Branch* br : branches)
     for (size_t i = 0; i < br->nodes.size(); i++) nodeAt[br->nodes[i]] = {br, static_cast<int>(i)};
@@ -175,8 +201,10 @@ void Grower::cropBend() {
     if (h != lastSeg.end()) seg = alongBranch(br, h->second - 2, h->second + 3, p);
     if (!seg || seg->edge) seg = alongBranch(br, 0, static_cast<int>(br->nodes.size()), p);
     if (seg) {
-      if (seg->j >= 0) lastSeg[br] = seg->j;
-      else lastSeg.erase(br);
+      if (seg->j >= 0)
+        lastSeg[br] = seg->j;
+      else
+        lastSeg.erase(br);
     }
     return seg;
   };
@@ -185,14 +213,17 @@ void Grower::cropBend() {
     const double hp = heightOf(p), ht = heightOf(to);
     return ht < floor && hp >= floor ? V3::add(p, V3::scale(V3::sub(to, p), (hp - floor) / (hp - ht))) : to;
   };
-  struct Bend { Vec3 s, lo; };
+  struct Bend {
+    Vec3 s, lo;
+  };
   auto bendOf = [&](int32_t carId, const Vec3& p, double floor) -> std::optional<Bend> {
     if (carId < 0) return std::nullopt;
     const Car& car = cars[size_t(carId)];
     std::optional<Seg> seg;
     if (car.hasAt) {
       if (car.nd->hasLb) seg = Seg{car.nd, car.nd, 0, -1, false};
-    } else if (car.br) seg = onBranch(car.br, p);
+    } else if (car.br)
+      seg = onBranch(car.br, p);
     else {
       auto w = nodeAt.find(car.nd);
       if (w != nodeAt.end()) seg = alongBranch(w->second.br, w->second.i - 1, w->second.i + 1, p);
@@ -223,7 +254,10 @@ void Grower::cropBend() {
         const auto m = bendOf(runs[r].car, sl3(b->pos, v), 0);
         const auto mO = b->hasOrg ? bendOf(runs[r].car, sl3(b->org, v), 0) : std::nullopt;
         if (m)
-          for (int a = 0; a < 3; a++) { b->pos[v * 3 + a] = m->s[size_t(a)]; lo[v * 3 + a] = m->lo[size_t(a)]; }
+          for (int a = 0; a < 3; a++) {
+            b->pos[v * 3 + a] = m->s[size_t(a)];
+            lo[v * 3 + a] = m->lo[size_t(a)];
+          }
         if (mO)
           for (int a = 0; a < 3; a++) b->org[v * 3 + a] = mO->s[size_t(a)];
       }
@@ -287,7 +321,10 @@ void Grower::cropBend() {
       if (car.empty() || (!life.empty() && life[size_t(2 * j + 1)] <= A)) continue;
       const auto m = bendOf(car[size_t(j)], pj, floor);
       if (m)
-        for (size_t a = 0; a < 3; a++) { inst[o + a] = m->s[a]; loOut[size_t(j) * 3 + a] = m->lo[a]; }
+        for (size_t a = 0; a < 3; a++) {
+          inst[o + a] = m->s[a];
+          loOut[size_t(j) * 3 + a] = m->lo[a];
+        }
     }
   };
   for (LeafSet& st : leafSets) {
@@ -298,7 +335,7 @@ void Grower::cropBend() {
     bendSet(&st.tmpl, st.n, st.inst, st.life, st.car, st.lo);
     st.hasLo = true;
   }
-  for (ClusterSet& st : clusterSets) {  // (a cluster template has no pos of its own: no floor)
+  for (ClusterSet& st : clusterSets) { // (a cluster template has no pos of its own: no floor)
     bendSet(nullptr, st.n, st.inst, st.life, st.car, st.lo);
     st.hasLo = true;
   }
@@ -321,7 +358,8 @@ void Grower::cropBend() {
       if (o.car < 0) continue;
       const Car& car = cars[size_t(o.car)];
       if (!car.br || car.hasAt || (o.life && (*o.life)[1] <= A)) continue;
-      const Vec3 p = os.kind == OrganKind::tendril ? o.pos : o.hasRk ? organBase(os, o, age) : o.base[0];
+      const Vec3 p = os.kind == OrganKind::tendril ? o.pos : o.hasRk ? organBase(os, o, age)
+                                                                     : o.base[0];
       const auto seg = onBranch(car.br, p);
       if (!seg || !seg->a->hasLb) continue;
       const std::vector<Node*>& N = car.br->nodes;
@@ -333,7 +371,7 @@ void Grower::cropBend() {
   }
 }
 
-}  // namespace verdant
+} // namespace verdant
 
 namespace verdant {
 
@@ -343,7 +381,7 @@ double fruitSize(const Timeline& T, double ph) {
   auto ramp = [&](double a, double b) { return b > a ? clamp((ph - a) / (b - a), 0, 1) : (ph >= a ? 1.0 : 0.0); };
   return ph >= T[3] ? 0 : ramp(T[0], T[1]);
 }
-}  // namespace
+} // namespace
 
 void Grower::finish() {
   taproot();
@@ -407,8 +445,10 @@ void Grower::finish() {
   outReproSets.clear();
   for (size_t i = 0; i < leafSets.size(); i++) {
     const LeafSet& st = leafSets[i];
-    if (st.n > 0) outLeafSets.push_back(int(i));
-    else if (st.gone && st.gone->n > 0) goneLeafSets.push_back(int(i));
+    if (st.n > 0)
+      outLeafSets.push_back(int(i));
+    else if (st.gone && st.gone->n > 0)
+      goneLeafSets.push_back(int(i));
   }
   instTris = 0;
   for (int i : outLeafSets) instTris += (double(leafSets[size_t(i)].lods[0].idx.size()) / 3) * leafSets[size_t(i)].n;
@@ -466,4 +506,4 @@ void Grower::finish() {
   stats = {double(wood.idx.size() + leaves->idx.size() + repro->idx.size()) / 3 + instTris + organTris, double(branches.size()), leafCount, woodAxes};
 }
 
-}  // namespace verdant
+} // namespace verdant

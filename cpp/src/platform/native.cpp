@@ -2,12 +2,13 @@
 // Built into the native libraries only (cpp/CMakeLists.txt).
 #include "../../include/verdant.h"
 #include "../host.hpp"
+#include <cstdint>
 
 namespace {
 vd_pass_fn gPass = nullptr;
 vd_pool_fn gPool = nullptr;
 void* gUser = nullptr;
-}  // namespace
+} // namespace
 
 extern "C" void vd_set_hooks(vd_pass_fn onPass, vd_pool_fn onPool, void* user) {
   gPass = onPass;
@@ -22,4 +23,4 @@ void pass(const char* name, uint32_t len, double fraction) {
 void pool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len) {
   if (gPool) gPool(gUser, keyLo, keyHi, bytes, len);
 }
-}  // namespace verdant::host
+} // namespace verdant::host

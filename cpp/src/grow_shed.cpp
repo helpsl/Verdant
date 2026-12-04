@@ -2,8 +2,20 @@
 // line for line: dating, the shade checkpoints and shedding, the mature wood, the cut back
 // to the age.
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <utility>
+#include <vector>
 
+#include "base.hpp"
+#include "field.hpp"
+#include "fnref.hpp"
 #include "grow.hpp"
+#include "jsmath.hpp"
+#include "params.gen.hpp"
 
 namespace verdant {
 
@@ -17,9 +29,9 @@ void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> LAof) {
     Branch& br = *branches[bi];
     const double tipFrac = OC(SO(br)).tipRadiusFraction;
     const double tipR = !isNull(tipFrac) ? R0 * tipFrac
-                        : (useLeafPipes ? 0.003
-                                        : (br.order == 0 && meristem == MeristemLayout::apical_rosette ? br.baseR * 0.58
-                                                                                                        : tipRBase * js::pow(0.78, br.order)));
+                                         : (useLeafPipes ? 0.003
+                                                         : (br.order == 0 && meristem == MeristemLayout::apical_rosette ? br.baseR * 0.58
+                                                                                                                        : tipRBase * js::pow(0.78, br.order)));
     double pipeSum = js::pow(tipR, pipeP);
     std::vector<double> LA;
     if (useLeafPipes) LA = LAof(br);
@@ -236,8 +248,10 @@ void Grower::deposit(FoliageLight& fl, double T, double mul) {
   const double waLA = js::max(1e-6, cfg.woodAreaPerLeafArea);
   for (Branch* br : branches) {
     br->hasLAt = br->birth <= T && br->death > T;
-    if (br->hasLAt) br->LAt = nodeLeafAreas(*br, T, mul);
-    else br->LAt.clear();
+    if (br->hasLAt)
+      br->LAt = nodeLeafAreas(*br, T, mul);
+    else
+      br->LAt.clear();
   }
   for (size_t bi = branches.size(); bi-- > 0;) {
     Branch* br = branches[bi];
@@ -264,8 +278,10 @@ void Grower::deposit(FoliageLight& fl, double T, double mul) {
       const Node& nd = *N[i];
       if (nd.t > T) break;
       if (nd.stemA > 0) {
-        if (!byLeaves) fl.add(nd.pos, nd.stemA);
-        else if (i > 0 && beyond[i] > 0) fl.add(nd.pos, 2 * js::sqrt(beyond[i] * waLA / js::PI) * V3::len(V3::sub(nd.pos, N[i - 1]->pos)));
+        if (!byLeaves)
+          fl.add(nd.pos, nd.stemA);
+        else if (i > 0 && beyond[i] > 0)
+          fl.add(nd.pos, 2 * js::sqrt(beyond[i] * waLA / js::PI) * V3::len(V3::sub(nd.pos, N[i - 1]->pos)));
       }
       if (br->LAt[i] > 0) fl.add(nd.pos, br->LAt[i] * om);
     }
@@ -354,7 +370,7 @@ void Grower::shed() {
       if (!ch.branch->early) self(self, *ch.branch, N[ch.nodeIdx]->d);
   };
   {
-    const std::vector<Branch*> roots = branches;  // (dateAxis does not change the list)
+    const std::vector<Branch*> roots = branches; // (dateAxis does not change the list)
     for (Branch* br : roots)
       if (!br->parentBr) dateAxis(dateAxis, *br, 0);
   }
@@ -548,7 +564,10 @@ void Grower::shed() {
       double dMax = 1e-6;
       for (const RootPlan& o : rootPlan) dMax = js::max(dMax, dOf(o.nd->pos));
       const double k = 5 * clamp(cfg.aerialRootSpread, 0, 1);
-      struct Keyed { size_t idx; double key; };
+      struct Keyed {
+        size_t idx;
+        double key;
+      };
       std::vector<Keyed> keyed;
       for (size_t idx = 0; idx < rootPlan.size(); idx++)
         keyed.push_back({idx, js::log(js::max(1e-12, rootPlan[idx].u)) / js::exp(k * dOf(rootPlan[idx].nd->pos) / dMax)});
@@ -645,4 +664,4 @@ void Grower::shed() {
   hasFoliageAt = true;
 }
 
-}  // namespace verdant
+} // namespace verdant

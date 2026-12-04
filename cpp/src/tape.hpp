@@ -19,14 +19,30 @@
 #include <map>
 #include <vector>
 
-#include "params.hpp"
+#include "params.gen.hpp"
 
 namespace verdant {
 
 class Tape {
- public:
-  enum Op : int { NUL, FALSE_, TRUE_, UNDEF, NUM, STR, ARR, OBJ, NUMS, BUF, CAT };
-  enum BufType : int { F32, U8, U16, I16, U32, I8, F64 };
+public:
+  enum Op : int { NUL,
+                  FALSE_,
+                  TRUE_,
+                  UNDEF,
+                  NUM,
+                  STR,
+                  ARR,
+                  OBJ,
+                  NUMS,
+                  BUF,
+                  CAT };
+  enum BufType : int { F32,
+                       U8,
+                       U16,
+                       I16,
+                       U32,
+                       I8,
+                       F64 };
   struct Buf {
     BufType type;
     std::vector<uint8_t> bytes;
@@ -87,12 +103,33 @@ class Tape {
     const Str* s = nullptr;
     const double v = getParam(p, i, &s);
     switch (kParamFields[i].kind) {
-      case ParamKind::num: num(v); break;
-      case ParamKind::numN: if (isNull(v)) nul(); else num(v); break;
-      case ParamKind::bool_: boolean(v == 1); break;
-      case ParamKind::boolN: if (v < 0 || isNull(v)) nul(); else boolean(v == 1); break;
-      case ParamKind::str: if (s) str(s->s, s->n); else nul(); break;
-      case ParamKind::enum_: str(kParamFields[i].enumNames[int(v)]); break;
+    case ParamKind::num:
+      num(v);
+      break;
+    case ParamKind::numN:
+      if (isNull(v))
+        nul();
+      else
+        num(v);
+      break;
+    case ParamKind::bool_:
+      boolean(v == 1);
+      break;
+    case ParamKind::boolN:
+      if (v < 0 || isNull(v))
+        nul();
+      else
+        boolean(v == 1);
+      break;
+    case ParamKind::str:
+      if (s)
+        str(s->s, s->n);
+      else
+        nul();
+      break;
+    case ParamKind::enum_:
+      str(kParamFields[i].enumNames[int(v)]);
+      break;
     }
   }
   // an object of the named fields of p
@@ -104,13 +141,14 @@ class Tape {
     }
   }
 
- private:
+private:
   std::map<const char*, size_t> interned_;
   void strRef(const char* s, size_t n, bool literal) {
     // (literals interned by address: keys repeat for every organ)
     size_t off;
     auto it = literal ? interned_.find(s) : interned_.end();
-    if (it != interned_.end()) off = it->second;
+    if (it != interned_.end())
+      off = it->second;
     else {
       off = chars.size();
       chars.insert(chars.end(), s, s + n);
@@ -120,4 +158,4 @@ class Tape {
   }
 };
 
-}  // namespace verdant
+} // namespace verdant

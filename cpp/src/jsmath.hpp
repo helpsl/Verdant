@@ -6,7 +6,6 @@
 // Math.hypot is V8's (scaled by the largest argument, Kahan-summed).
 #pragma once
 
-#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
@@ -46,8 +45,8 @@ inline double trunc(double x) { return std::trunc(x); }
 
 // Math.pow: fdlibm's pow, with the two places ECMAScript differs from C's pow.
 inline double pow(double x, double y) {
-  if (std::isnan(y)) return NaN;                         // pow(1, NaN) is NaN in JS
-  if (std::isinf(y) && std::fabs(x) == 1.0) return NaN;  // pow(±1, ±Infinity) is NaN in JS
+  if (std::isnan(y)) return NaN;                        // pow(1, NaN) is NaN in JS
+  if (std::isinf(y) && std::fabs(x) == 1.0) return NaN; // pow(±1, ±Infinity) is NaN in JS
   return fdlibm::pow(x, y);
 }
 
@@ -70,12 +69,12 @@ inline double sign(double x) {
 // Math.max / Math.min of two numbers.
 inline double max(double a, double b) {
   if (std::isnan(a) || std::isnan(b)) return NaN;
-  if (a == b) return std::signbit(a) ? b : a;  // max(-0, +0) is +0
+  if (a == b) return std::signbit(a) ? b : a; // max(-0, +0) is +0
   return a > b ? a : b;
 }
 inline double min(double a, double b) {
   if (std::isnan(a) || std::isnan(b)) return NaN;
-  if (a == b) return std::signbit(a) ? a : b;  // min(-0, +0) is -0
+  if (a == b) return std::signbit(a) ? a : b; // min(-0, +0) is -0
   return a < b ? a : b;
 }
 inline double max(std::initializer_list<double> xs) {
@@ -94,8 +93,10 @@ inline double hypot(std::initializer_list<double> xs) {
   double mx = 0;
   bool nan = false;
   for (double x : xs) {
-    if (std::isnan(x)) nan = true;
-    else if (std::fabs(x) > mx) mx = std::fabs(x);
+    if (std::isnan(x))
+      nan = true;
+    else if (std::fabs(x) > mx)
+      mx = std::fabs(x);
   }
   if (mx == Infinity) return Infinity;
   if (nan) return NaN;
@@ -132,4 +133,4 @@ inline uint32_t toUint32(double x) {
 }
 inline int32_t toInt32(double x) { return static_cast<int32_t>(toUint32(x)); }
 
-}  // namespace verdant::js
+} // namespace verdant::js

@@ -1,26 +1,35 @@
 #include "params.hpp"
 
+#include <cmath>
+#include <cstdint>
 #include <cstring>
+#include <span>
+#include <utility>
+#include <vector>
 
 #include "jsmath.hpp"
+#include "params.gen.hpp"
 
 namespace verdant {
 
 namespace {
 
 struct Reader {
-  const double* p;
-  size_t n, i = 0;
+  std::span<const double> buf;
+  size_t i = 0;
   bool ok = true;
   double next() {
-    if (i >= n) { ok = false; return 0; }
-    return p[i++];
+    if (i >= buf.size()) {
+      ok = false;
+      return 0;
+    }
+    return buf[i++];
   }
 };
 
 // The strings come last in the packed form: find them first.
-bool readStrings(const double* buf, size_t n, size_t at, std::vector<Str>& out) {
-  Reader r{buf, n, at};
+bool readStrings(std::span<const double> buf, size_t at, std::vector<Str>& out) {
+  Reader r{buf, at};
   const double count = r.next();
   if (!r.ok || !(count >= 0) || count > 100000) return false;
   for (int s = 0; s < static_cast<int>(count); s++) {
@@ -35,16 +44,16 @@ bool readStrings(const double* buf, size_t n, size_t at, std::vector<Str>& out) 
     }
     out.push_back(Str(std::string_view(tmp, m)));
   }
-  return r.i == n;
+  return r.i == buf.size();
 }
 
 bool isStr(int field) { return kParamFields[field].kind == ParamKind::str; }
 
-}  // namespace
+} // namespace
 
-DecodeError decodeParams(const double* buf, size_t n, PlantParams& out) {
-  Reader r{buf, n};
-  if (n < 2) return DecodeError::short_;
+DecodeError decodeParams(std::span<const double> buf, PlantParams& out) {
+  Reader r{buf};
+  if (buf.size() < 2) return DecodeError::short_;
   if (static_cast<uint32_t>(r.next()) != kParamsFieldHash) return DecodeError::hash;
   if (r.next() != kParamsFieldCount) return DecodeError::count;
   // skip ahead to the strings: values, then the perOrder entries
@@ -60,7 +69,7 @@ DecodeError decodeParams(const double* buf, size_t n, PlantParams& out) {
   }
   if (!s.ok) return DecodeError::short_;
   std::vector<Str> strs;
-  if (!readStrings(buf, n, s.i, strs)) return DecodeError::short_;
+  if (!readStrings(buf, s.i, strs)) return DecodeError::short_;
   auto strAt = [&](double v) -> const Str* {
     if (std::isnan(v)) return nullptr;
     const size_t i = static_cast<size_t>(v);
@@ -85,7 +94,7 @@ DecodeError decodeParams(const double* buf, size_t n, PlantParams& out) {
         if (isStr(set.field)) {
           if (const Str* st = strAt(v)) set.s = *st;
         }
-        Params probe;  // check the value fits now, not at each order
+        Params probe; // check the value fits now, not at each order
         if (!setParam(probe, set.field, v, isStr(set.field) ? &set.s : nullptr)) return DecodeError::value;
         o.sets.push_back(set);
       }
@@ -125,4 +134,4 @@ int paramIndex(const char* name) {
   return -1;
 }
 
-}  // namespace verdant
+} // namespace verdant

@@ -23,7 +23,7 @@ namespace verdant {
 // the integer operations take it modulo 2^32. Keeping a double here gives the same
 // draws however long a stream runs (past 2^53 the sum rounds, in both).
 class PRNG {
- public:
+public:
   explicit PRNG(double seed) : s_(js::toUint32(seed)) {
     if (s_ == 0) s_ = 1;
   }
@@ -37,9 +37,9 @@ class PRNG {
   double range(double a, double b) { return a + (b - a) * next(); }
   double signed_() { return next() * 2 - 1; }
   double state() const { return s_; }
-  void setState(double s) { s_ = s; }  // (the JavaScript's rng.s = ...)
+  void setState(double s) { s_ = s; } // (the JavaScript's rng.s = ...)
 
- private:
+private:
   uint32_t state32() const {
     // Below 2^53 the double is an exact integer: its low 32 bits are ToUint32.
     if (s_ < 9007199254740992.0) return static_cast<uint32_t>(static_cast<uint64_t>(s_));
@@ -58,17 +58,12 @@ inline uint32_t hashStep(uint32_t h, double x) {
   h ^= h >> 12;
   return h;
 }
-}  // namespace detail
+} // namespace detail
 
 template <typename... Xs>
 inline uint32_t hash32(Xs... xs) {
   uint32_t h = 0x811c9dc5;
   ((h = detail::hashStep(h, static_cast<double>(xs))), ...);
-  return h ? h : 1;
-}
-inline uint32_t hash32n(const double* xs, int n) {
-  uint32_t h = 0x811c9dc5;
-  for (int i = 0; i < n; i++) h = detail::hashStep(h, xs[i]);
   return h ? h : 1;
 }
 
@@ -82,7 +77,7 @@ inline double deg2rad(double d) { return d * js::PI / 180; }
 // Vectors: the V3 helpers on fixed three-number vectors. (Keyed colours, which the
 // JavaScript also passes through V3.add/lerp, get their own type.)
 using Vec3 = std::array<double, 3>;
-using Mat3 = std::array<double, 9>;  // rows
+using Mat3 = std::array<double, 9>; // rows
 
 namespace V3 {
 inline Vec3 add(const Vec3& a, const Vec3& b) { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }
@@ -113,7 +108,7 @@ inline Vec3 rotAxis(const Vec3& v, const Vec3& axis, double ang) {
   return {v[0] * c + cr[0] * s + axis[0] * d * (1 - c), v[1] * c + cr[1] * s + axis[1] * d * (1 - c),
           v[2] * c + cr[2] * s + axis[2] * d * (1 - c)};
 }
-}  // namespace V3
+} // namespace V3
 
 inline Vec3 mulR(const Mat3& R, const Vec3& v) {
   return {R[0] * v[0] + R[1] * v[1] + R[2] * v[2], R[3] * v[0] + R[4] * v[1] + R[5] * v[2],
@@ -144,14 +139,16 @@ inline double parseHex2(std::string_view s) {
   double v = 0;
   int n = 0;
   for (char ch : s) {
-    int d = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
+    int d = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10
+                                            : ch >= 'A' && ch <= 'F'   ? ch - 'A' + 10
+                                                                       : -1;
     if (d < 0) break;
     v = v * 16 + d;
     n++;
   }
   return n ? v : js::NaN;
 }
-}  // namespace detail
+} // namespace detail
 
 // hexRgb('#rrggbb'): an empty string is '#808080'; a length other than six is mid grey.
 inline Vec3 hexRgb(std::string_view hex) {
@@ -161,7 +158,10 @@ inline Vec3 hexRgb(std::string_view hex) {
   size_t n = 0;
   bool dropped = false;
   for (char ch : hex) {
-    if (ch == '#' && !dropped) { dropped = true; continue; }
+    if (ch == '#' && !dropped) {
+      dropped = true;
+      continue;
+    }
     if (n < sizeof buf) buf[n++] = ch;
   }
   if (n != 6) return linRgb(0.5, 0.5, 0.5);
@@ -170,4 +170,4 @@ inline Vec3 hexRgb(std::string_view hex) {
                 detail::parseHex2(h.substr(4, 2)) / 255);
 }
 
-}  // namespace verdant
+} // namespace verdant

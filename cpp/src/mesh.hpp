@@ -3,11 +3,13 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <vector>
 
 #include "base.hpp"
+#include "jsmath.hpp"
 
 namespace verdant {
 
@@ -26,8 +28,12 @@ struct Col {
   uint8_t n = 3;
 
   Col() = default;
-  Col(double r, double g, double b) : n(3) { v[0] = r; v[1] = g; v[2] = b; }
-  Col(const Vec3& c) : Col(c[0], c[1], c[2]) {}  // NOLINT: a plain colour is a Vec3
+  Col(double r, double g, double b) : n(3) {
+    v[0] = r;
+    v[1] = g;
+    v[2] = b;
+  }
+  Col(const Vec3& c) : Col(c[0], c[1], c[2]) {} // NOLINT: a plain colour is a Vec3
   int size() const { return n; }
   int keys() const { return n / 3; }
   double operator[](int i) const { return v[i]; }
@@ -74,7 +80,7 @@ inline Col lerp(const Col& a, const Col& b, double t) {
   if (a.n == 3 && b.n == 3) return Col(mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t));
   return keyed([t](double x, double y) { return mix(x, y, t); }, a, b);
 }
-}  // namespace C3
+} // namespace C3
 
 // ---------------------------------------------------------------------------------
 // Indexed geometry with every engine attribute kept aligned (MeshBuf).
@@ -85,7 +91,11 @@ struct MeshBuf {
 
   // anchor {p, w, k}: sway rises from the anchor's by k a metre from it, with its phase,
   // so the parts of one structure (a flower stalk and its flower) sway as one, joined
-  struct Anchor { Vec3 p; Vec3 w; double k; };
+  struct Anchor {
+    Vec3 p;
+    Vec3 w;
+    double k;
+  };
   std::optional<Anchor> anchor;
 
   // the colour's further keys (keyed colours), one array per key; empty: none yet
@@ -106,7 +116,10 @@ struct MeshBuf {
   bool hasLo = false;
 
   // runs of vertices by what they ride on (setCar in growPlant): from vertex v, carrier car
-  struct CarRun { uint32_t v; int32_t car; };
+  struct CarRun {
+    uint32_t v;
+    int32_t car;
+  };
   std::vector<CarRun> carRuns;
   bool hasCarRuns = false;
 
@@ -175,4 +188,4 @@ struct MeshBuf {
   }
 };
 
-}  // namespace verdant
+} // namespace verdant

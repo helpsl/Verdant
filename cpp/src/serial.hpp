@@ -37,15 +37,26 @@ struct ByteWriter {
     if (o) raw(*o);
   }
   void mesh(const MeshBuf& m) {
-    vec(m.pos); vec(m.norm); vec(m.uv); vec(m.col); vec(m.wind); vec(m.order); vec(m.ao); vec(m.idx);
+    vec(m.pos);
+    vec(m.norm);
+    vec(m.uv);
+    vec(m.col);
+    vec(m.wind);
+    vec(m.order);
+    vec(m.ao);
+    vec(m.idx);
     u32(m.count);
     flag(m.hasColK);
     u32(static_cast<uint32_t>(m.colK.size()));
     for (const auto& k : m.colK) vec(k);
-    flag(m.hasTl); vec(m.tl);
-    flag(m.hasOrg); vec(m.org);
-    flag(m.hasLo); vec(m.lo);
-    flag(m.hasCarRuns); vec(m.carRuns);
+    flag(m.hasTl);
+    vec(m.tl);
+    flag(m.hasOrg);
+    vec(m.org);
+    flag(m.hasLo);
+    vec(m.lo);
+    flag(m.hasCarRuns);
+    vec(m.carRuns);
   }
 };
 
@@ -57,7 +68,10 @@ struct ByteReader {
   T raw() {
     static_assert(std::is_trivially_copyable_v<T>);
     T v{};
-    if (size_t(end - p) < sizeof(T)) { ok = false; return v; }
+    if (size_t(end - p) < sizeof(T)) {
+      ok = false;
+      return v;
+    }
     std::memcpy(&v, p, sizeof(T));
     p += sizeof(T);
     return v;
@@ -70,7 +84,10 @@ struct ByteReader {
   // a count no larger than what's left could hold at `each` bytes apiece
   uint32_t count(size_t each) {
     const uint32_t n = u32();
-    if (!ok || (each && size_t(end - p) / each < n)) { ok = false; return 0; }
+    if (!ok || (each && size_t(end - p) / each < n)) {
+      ok = false;
+      return 0;
+    }
     return n;
   }
   template <class T>
@@ -82,20 +99,33 @@ struct ByteReader {
   }
   template <class T>
   void opt(std::optional<T>& o) {
-    if (flag()) o = raw<T>();
-    else o.reset();
+    if (flag())
+      o = raw<T>();
+    else
+      o.reset();
   }
   void mesh(MeshBuf& m) {
-    vec(m.pos); vec(m.norm); vec(m.uv); vec(m.col); vec(m.wind); vec(m.order); vec(m.ao); vec(m.idx);
+    vec(m.pos);
+    vec(m.norm);
+    vec(m.uv);
+    vec(m.col);
+    vec(m.wind);
+    vec(m.order);
+    vec(m.ao);
+    vec(m.idx);
     m.count = u32();
     m.hasColK = flag();
     m.colK.resize(count(4));
     for (auto& k : m.colK) vec(k);
-    m.hasTl = flag(); vec(m.tl);
-    m.hasOrg = flag(); vec(m.org);
-    m.hasLo = flag(); vec(m.lo);
-    m.hasCarRuns = flag(); vec(m.carRuns);
+    m.hasTl = flag();
+    vec(m.tl);
+    m.hasOrg = flag();
+    vec(m.org);
+    m.hasLo = flag();
+    vec(m.lo);
+    m.hasCarRuns = flag();
+    vec(m.carRuns);
   }
 };
 
-}  // namespace verdant
+} // namespace verdant

@@ -33,7 +33,7 @@ set(VERDANT_SOURCES
   src/params.cpp src/support.cpp src/organs.cpp src/organset.cpp
   src/grow.cpp src/grow_shed.cpp src/grow_wood.cpp src/grow_tubes.cpp src/grow_woodmesh.cpp
   src/grow_foliage.cpp src/grow_foliage_pass.cpp src/grow_repro.cpp src/grow_crop.cpp src/grow_clusters.cpp
-  src/pack.cpp src/pool.cpp src/form.cpp src/core.cpp
+  src/pack.cpp src/pool.cpp src/form.cpp src/core.cpp src/fdlibm.cpp
   ${v8_ieee754_SOURCE_DIR}/ieee754.cc)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "WASI")

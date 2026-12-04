@@ -2,10 +2,20 @@
 // Tape for the JavaScript glue (src/verdant-wasm.js).
 #pragma once
 
-#include "grow.hpp"
-#include "tape.hpp"
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <vector>
+
+#include "mesh.hpp"
+#include "organset.hpp"
+#include "params.gen.hpp"
 
 namespace verdant {
+
+class Grower; // grow.hpp
+class Tape;   // tape.hpp
 
 // The tape holds { templates, plant }: every template the plant uses, once each, in the
 // order they first appear (no ids: an instance set's template is its index), and the
@@ -30,6 +40,6 @@ struct LoadedForm {
   OrganSet os;
   std::optional<LightKeys> light;
 };
-bool readOrganSet(const uint8_t* p, size_t n, LoadedForm& out);
+[[nodiscard]] bool readOrganSet(std::span<const uint8_t> bytes, LoadedForm& out);
 
-}  // namespace verdant
+} // namespace verdant

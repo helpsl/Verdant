@@ -1,4 +1,12 @@
 #include "support.hpp"
+#include "base.hpp"
+#include "jsmath.hpp"
+#include "mesh.hpp"
+#include "params.gen.hpp"
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <utility>
 
 namespace verdant {
 
@@ -44,7 +52,7 @@ std::optional<Support> buildSupport(const Params& cfg) {
     }
     for (double z = -h + gap; z < h - 1e-6; z += gap) cap({-h, H, z}, {h, H, z}, post * 0.5, K::beam);
   } else if (mode == SupportMode::wall) {
-    S.wall = Support::Wall{off, 4.5, 5};  // its face at x = supportOffset
+    S.wall = Support::Wall{off, 4.5, 5}; // its face at x = supportOffset
   } else if (mode == SupportMode::pod) {
     S.pod = Support::Pod{2.2, 2.2};
   }
@@ -118,10 +126,14 @@ MeshBuf supportMesh(const std::optional<Support>& S, const Params& cfg) {
     face({at(-L, -Wd, -0.004), at(L, -Wd, -0.004), at(-L, Wd, -0.004), at(L, Wd, -0.004)}, up, col);
     face({at(-L, Wd, -T), at(L, Wd, -T), at(-L, -Wd, -T), at(L, -Wd, -T)}, V3::scale(up, -1), col);
     for (const double sgn : {-1.0, 1.0}) {
-      if (sgn > 0) face({at(-L, Wd, -T), at(-L, Wd, -0.004), at(L, Wd, -T), at(L, Wd, -0.004)}, V3::scale(sz, sgn), col);
-      else face({at(L, -Wd, -T), at(L, -Wd, -0.004), at(-L, -Wd, -T), at(-L, -Wd, -0.004)}, V3::scale(sz, sgn), col);
-      if (sgn > 0) face({at(L, -Wd, -T), at(L, -Wd, -0.004), at(L, Wd, -T), at(L, Wd, -0.004)}, V3::scale(sx, sgn), col);
-      else face({at(-L, Wd, -T), at(-L, Wd, -0.004), at(-L, -Wd, -T), at(-L, -Wd, -0.004)}, V3::scale(sx, sgn), col);
+      if (sgn > 0)
+        face({at(-L, Wd, -T), at(-L, Wd, -0.004), at(L, Wd, -T), at(L, Wd, -0.004)}, V3::scale(sz, sgn), col);
+      else
+        face({at(L, -Wd, -T), at(L, -Wd, -0.004), at(-L, -Wd, -T), at(-L, -Wd, -0.004)}, V3::scale(sz, sgn), col);
+      if (sgn > 0)
+        face({at(L, -Wd, -T), at(L, -Wd, -0.004), at(L, Wd, -T), at(L, Wd, -0.004)}, V3::scale(sx, sgn), col);
+      else
+        face({at(-L, Wd, -T), at(-L, Wd, -0.004), at(-L, -Wd, -T), at(-L, -Wd, -0.004)}, V3::scale(sx, sgn), col);
     }
   }
   if (!S) return buf;
@@ -148,7 +160,7 @@ int seg(const std::array<double, 5>& xs, double x) {
   while (i < n - 1 && x > xs[i + 1]) i++;
   return i;
 }
-}  // namespace
+} // namespace
 
 PlantYear plantYear(const Params& cfg) {
   PlantYear Y;
@@ -156,7 +168,7 @@ PlantYear plantYear(const Params& cfg) {
   Y.ripeT = js::max(cfg.ripeTime, cfg.bloomTime + 0.02);
   const double F = clamp(cfg.floweringTime, 0.005, 1.6 * (Y.ripeT - Y.bloomT));
   Y.T = {Y.bloomT - F, Y.bloomT - 0.5 * F, Y.bloomT, Y.bloomT + 0.5 * F, Y.ripeT};
-  Y.rate = (0.82 - 0.34) / (Y.ripeT - Y.bloomT);  // stages a year, bloom to ripe
+  Y.rate = (0.82 - 0.34) / (Y.ripeT - Y.bloomT); // stages a year, bloom to ripe
   return Y;
 }
 double PlantYear::yr(double st) const {
@@ -170,4 +182,4 @@ double PlantYear::stageAt(double t) const {
   return clamp(S[i] + (t - T[i]) * (S[i + 1] - S[i]) / (T[i + 1] - T[i]), 0, 1);
 }
 
-}  // namespace verdant
+} // namespace verdant

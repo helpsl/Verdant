@@ -14,18 +14,19 @@ class FnRef;
 
 template <typename R, typename... A>
 class FnRef<R(A...)> {
- public:
+public:
   FnRef() = default;
   template <typename F, typename = std::enable_if_t<!std::is_same_v<std::remove_cv_t<F>, FnRef>>>
-  FnRef(F& f)  // NOLINT: implicit from any callable lvalue
+  FnRef(F& f) // NOLINT: implicit from any callable lvalue
       : obj_(const_cast<void*>(static_cast<const void*>(&f))),
         call_([](void* o, A... a) -> R { return (*static_cast<F*>(o))(std::forward<A>(a)...); }) {}
   explicit operator bool() const { return call_ != nullptr; }
   R operator()(A... a) const { return call_(obj_, std::forward<A>(a)...); }
 
- private:
+private:
   void* obj_ = nullptr;
-  R (*call_)(void*, A...) = nullptr;
+  R(*call_)
+  (void*, A...) = nullptr;
 };
 
-}  // namespace verdant
+} // namespace verdant

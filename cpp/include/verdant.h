@@ -76,4 +76,3 @@ void vd_set_hooks(vd_pass_fn onPass, vd_pool_fn onPool, void* user);
 #ifdef __cplusplus
 }
 #endif
-

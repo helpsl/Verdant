@@ -1,5 +1,14 @@
 // growPlant's setup and PASS 1 (src/verdant-core.js lines 1428-2106), line for line.
 #include "grow.hpp"
+#include "base.hpp"
+#include "jsmath.hpp"
+#include "params.gen.hpp"
+#include "params.hpp"
+#include "support.hpp"
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <vector>
 
 namespace verdant {
 
@@ -118,7 +127,8 @@ int Grower::leafState(const Branch& br, const Node& nd, double T) const {
   if (!(nd.t <= T) || T >= br.bareFrom) return 0;
   if (nd.t >= br.renewFrom) return 2;
   const double a = T - nd.t;
-  return a < foliageYrs ? 2 : (isUndef(nd.spurOff) || T < nd.spurOff) ? 1 : 0;
+  return a < foliageYrs ? 2 : (isUndef(nd.spurOff) || T < nd.spurOff) ? 1
+                                                                      : 0;
 }
 
 double Grower::lightIn(const FoliageLight& fl, const Vec3& p) const {
@@ -167,7 +177,7 @@ void Grower::queueAxis(Branch* parent, int nodeIdx, const AxisArgs& args) {
 void Grower::growEarly() {
   growingEarly = true;
   for (size_t q = 0; q < earlyQueue.size(); q++) {
-    const QueuedAxis t = earlyQueue[q];  // (a copy: growing it may queue more)
+    const QueuedAxis t = earlyQueue[q]; // (a copy: growing it may queue more)
     Branch* ch = growBranch(t.args);
     if (ch) {
       earlyCount++;
@@ -192,10 +202,16 @@ Branch* Grower::growBranch(const AxisArgs& a) {
   if ((!growingEarly && branches.size() >= static_cast<size_t>(MAX_BRANCHES)) || length < 0.04) return nullptr;
   const int so = a.cfgOrder ? *a.cfgOrder : order;
   const Params &c = OC(so), &cc = OC(so + 1);
-  PRNG rng(seed);  // this axis's own stream
+  PRNG rng(seed); // this axis's own stream
   Branch* br = newBranch();
-  br->order = order; br->cfgOrder = so; br->parentBr = parentBr; br->parentIdx = parentIdx; br->baseR = baseR;
-  br->seed = seed; br->L = length; br->early = growingEarly;
+  br->order = order;
+  br->cfgOrder = so;
+  br->parentBr = parentBr;
+  br->parentIdx = parentIdx;
+  br->baseR = baseR;
+  br->seed = seed;
+  br->L = length;
+  br->early = growingEarly;
   branches.push_back(br);
 
   const double internode = c.internodeLength > 0 ? js::max(0.005, c.internodeLength * gmLen)
@@ -204,7 +220,10 @@ Branch* Grower::growBranch(const AxisArgs& a) {
   const double ds = internode / stepsPerNode;
   const double segsD = js::max(2, js::round(length / ds));
   const int segs = static_cast<int>(segsD);
-  br->ds = ds; br->nMature = segs + 1; br->internode = internode; twigSp = js::min(twigSp, internode);
+  br->ds = ds;
+  br->nMature = segs + 1;
+  br->internode = internode;
+  twigSp = js::min(twigSp, internode);
 
   // Nutation: smooth noise in arc length
   PRNG nrng(hash32(seed, 0x6e6f6973));
@@ -248,7 +267,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
       for (int w = 0; w < wc; w++) out.push_back(av + (w / wc) * js::PI * 2);
       return out;
     }
-    return {az0 + j * divRad};  // spiral
+    return {az0 + j * divRad}; // spiral
   };
   int nodeJ = 0;
   const double flex = c.flexCompliance;
@@ -259,7 +278,13 @@ Branch* Grower::growBranch(const AxisArgs& a) {
   const double phase = parentBr ? parentBr->nodes[parentIdx]->wind[2] : phR, phLag = parentBr ? (phR - 3.14) * 0.06 : 0;
   {
     Node* nd = newNode();
-    nd->pos = p; nd->dir = d; nd->normal = n; nd->radius = baseR; nd->u = 0; nd->wind = {baseWind, order * 0.18, phase}; nd->ao = 1.0;
+    nd->pos = p;
+    nd->dir = d;
+    nd->normal = n;
+    nd->radius = baseR;
+    nd->u = 0;
+    nd->wind = {baseWind, order * 0.18, phase};
+    nd->ao = 1.0;
     br->nodes.push_back(nd);
   }
 
@@ -333,7 +358,8 @@ Branch* Grower::growBranch(const AxisArgs& a) {
             tangUp = V3::norm(V3::perp(pref, surf->normal));
           const Vec3 tangSide = V3::norm(V3::cross(surf->normal, tangUp));
           Vec3 climbDir;
-          if (c.climbingMode == ClimbingMode::twining) climbDir = V3::norm(V3::add(V3::scale(tangUp, 0.58), V3::scale(tangSide, 0.82)));
+          if (c.climbingMode == ClimbingMode::twining)
+            climbDir = V3::norm(V3::add(V3::scale(tangUp, 0.58), V3::scale(tangSide, 0.82)));
           else if (c.climbingMode == ClimbingMode::tied)
             climbDir = surf->axis && js::abs(V3::dot(pref, *surf->axis)) < 0.5 && V3::dot(d, pref) > 0.7 ? d : tangUp;
           else {
@@ -401,17 +427,29 @@ Branch* Grower::growBranch(const AxisArgs& a) {
     const bool isNode = (i + 1) % static_cast<int>(stepsPerNode) == 0;
     {
       Node* nd = newNode();
-      nd->pos = p; nd->dir = d; nd->normal = n; nd->radius = baseR * (1 - 0.55 * u); nd->u = u;
+      nd->pos = p;
+      nd->dir = d;
+      nd->normal = n;
+      nd->radius = baseR * (1 - 0.55 * u);
+      nd->u = u;
       nd->wind = {wSway, clamp(order * 0.25 + u * 0.35, 0, 1), phase + phLag * u};
-      nd->ao = 1; nd->stemA = stemA; nd->isNode = isNode;
-      if (isNode) { nd->hasBuds = true; nd->buds = budsAt(nodeJ++); }
-      nd->supported = supported; nd->supN = supN; nd->supR = supR;
+      nd->ao = 1;
+      nd->stemA = stemA;
+      nd->isNode = isNode;
+      if (isNode) {
+        nd->hasBuds = true;
+        nd->buds = budsAt(nodeJ++);
+      }
+      nd->supported = supported;
+      nd->supN = supN;
+      nd->supR = supR;
       br->nodes.push_back(nd);
     }
 
     // Sympodial / dichotomous early apical termination: the apex of this axis forks at a node
     if (isNode && order < effMaxOrd - 1 && c.habit != Habit::monopodial && u > 0.55 && rng.next() < c.forkProb * 0.38) {
-      const double forks = c.forkCount > 0 ? js::max(1, js::round(c.forkCount)) : c.habit == Habit::dichotomous ? 2 : (rng.next() < 0.65 ? 2 : 3);
+      const double forks = c.forkCount > 0 ? js::max(1, js::round(c.forkCount)) : c.habit == Habit::dichotomous ? 2
+                                                                                                                : (rng.next() < 0.65 ? 2 : 3);
       const double forkAng = deg2rad(c.forkAngle);
       const double baseAz = rng.range(0, js::PI * 2);
       const bool isPad = c.crossSectionMode == CrossSectionMode::cladode_flat;
@@ -428,7 +466,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
                       c.forkContinuesAxis ? std::optional<int>(so) : std::nullopt};
         queueAxis(br, i + 1, args);
       }
-      stopped = true;  // the apex is spent
+      stopped = true; // the apex is spent
       break;
     }
 
@@ -436,7 +474,10 @@ Branch* Grower::growBranch(const AxisArgs& a) {
     if (isNode && c.nodeDeflectionDeg > 0) {
       const std::vector<double>& bs = br->nodes.back()->buds;
       double bx = 0, by = 0;
-      for (const double av : bs) { bx += js::cos(av); by += js::sin(av); }
+      for (const double av : bs) {
+        bx += js::cos(av);
+        by += js::sin(av);
+      }
       const double k = js::hypot(bx, by) / static_cast<double>(bs.size());
       if (k > 1e-6) {
         const Vec3 away = V3::rotAxis(n, d, js::atan2(by, bx) + js::PI);
@@ -502,8 +543,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
         const double lenWeight = mix(js::max(0.03, 1.05 - nd.u * c.lateralLengthTaper), 0.45 + js::sin(nd.u * js::PI) * 0.65, c.acrotony);
         const double chLen = js::min(length * cc.lengthRatio * lenWeight * mix(cc.lateralLengthMin, cc.lateralLengthMax, hq(wd, 0x656c6e)),
                                      js::max(0.3, 1.2 * heightOf(nd.pos)));
-        queueEarly(br, ki, {order + 1, nd.pos, chD, chD, chLen, nd.radius * 0.65, br, ki, nd.wind[0], static_cast<double>(hash32(seed, ki, wd, 0x656172)),
-                            std::nullopt, std::nullopt});
+        queueEarly(br, ki, {order + 1, nd.pos, chD, chD, chLen, nd.radius * 0.65, br, ki, nd.wind[0], static_cast<double>(hash32(seed, ki, wd, 0x656172)), std::nullopt, std::nullopt});
       }
     }
   }
@@ -539,8 +579,7 @@ void Grower::skeleton() {
         const Vec3 sd = V3::norm(V3::add(V3::scale(upAxis, js::cos(lean)), V3::scale(radSub, js::sin(lean))));
         const double seed = hash32(cfg.seed, 0x73636b, k + 1);
         suckerOf[seed] = {e, f};
-        queueAxis(nullptr, -1, {0, V3::scale(radSub, R0 * (1 + js::max(0, cfg.suckerSpacing)) + r), sd, sd, effH * f, r, nullptr, -1, 0, seed,
-                                std::nullopt, std::nullopt});
+        queueAxis(nullptr, -1, {0, V3::scale(radSub, R0 * (1 + js::max(0, cfg.suckerSpacing)) + r), sd, sd, effH * f, r, nullptr, -1, 0, seed, std::nullopt, std::nullopt});
       }
     }
     growQueued();
@@ -553,4 +592,4 @@ void Grower::skeleton() {
   }
 }
 
-}  // namespace verdant
+} // namespace verdant

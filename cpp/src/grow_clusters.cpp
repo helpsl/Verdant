@@ -3,8 +3,21 @@
 // same settings bakes a pool of them into their own frames, and a plant grown with the
 // pool draws each of its clusters as an instance of the nearest template.
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
 
+#include "base.hpp"
 #include "grow.hpp"
+#include "jsmath.hpp"
+#include "mesh.hpp"
+#include "organset.hpp"
+#include "params.gen.hpp"
+#include "params.hpp"
 
 namespace verdant {
 
@@ -40,8 +53,10 @@ ClusterTemplate bakeCluster(const Grower& R, const Branch* root) {
     for (const RecRange& rg : ranges) {
       const uint32_t base = out.count;
       for (uint32_t v = rg.from.v; v < rg.to.v; v++) {
-        if (src.hasTl) out.tlNow = Timeline{src.tl[v * 4], src.tl[v * 4 + 1], src.tl[v * 4 + 2], src.tl[v * 4 + 3]};
-        else out.tlNow.reset();
+        if (src.hasTl)
+          out.tlNow = Timeline{src.tl[v * 4], src.tl[v * 4 + 1], src.tl[v * 4 + 2], src.tl[v * 4 + 3]};
+        else
+          out.tlNow.reset();
         out.vert(fr.local(sl3(src.pos, v)), fr.localN(sl3(src.norm, v)), src.uv[v * 2], src.uv[v * 2 + 1], colAt(src, v), sl3(src.wind, v),
                  src.order[v], src.ao[v]);
         out.tlNow.reset();
@@ -52,7 +67,10 @@ ClusterTemplate bakeCluster(const Grower& R, const Branch* root) {
   ClusterTemplate t;
   for (const Branch* b : c.sub) copyRanges(t.wood, R.wood, b->recW);
   // the cluster's leaf instances: [set, first, end) per branch and pass
-  struct Run { const Grower::LeafSet* st; size_t a, z; };
+  struct Run {
+    const Grower::LeafSet* st;
+    size_t a, z;
+  };
   std::vector<Run> runs;
   for (const Branch* b : c.sub)
     for (const RecRange& rg : b->recF)
@@ -75,7 +93,7 @@ ClusterTemplate bakeCluster(const Grower& R, const Branch* root) {
     }
   }
   t.needles = nNeedle > nBlade;
-  for (int L = 0; L < 5; L++) {  // (BLADE_LOD_ROWS, NEEDLE_LOD_STEPS: 5 each)
+  for (int L = 0; L < 5; L++) { // (BLADE_LOD_ROWS, NEEDLE_LOD_STEPS: 5 each)
     MeshBuf m;
     for (const Branch* b : c.sub) copyRanges(m, *R.leaves, b->recF);
     for (const Run& r : runs) {
@@ -120,7 +138,7 @@ std::array<Vec3, 3> turnFrame(const Vec3& R, const Vec3& U, const Vec3& F, const
   const Vec3 axis = V3::scale(ax, 1 / s);
   return {V3::rotAxis(R, axis, ang), V3::rotAxis(U, axis, ang), V3::rotAxis(F, axis, ang)};
 }
-}  // namespace
+} // namespace
 
 std::array<double, 8> clusterDesc(const ClusterDesc& c) {
   const Vec3 d = {V3::dot(c.dir0, c.R), V3::dot(c.dir0, c.U), V3::dot(c.dir0, c.F)};
@@ -133,7 +151,7 @@ void expandLeafInstance(MeshBuf& out, const MeshBuf& t, const std::vector<double
   const std::optional<Timeline> keepTl = out.tlNow;
   if (T && !T->empty()) out.tlNow = Timeline{(*T)[to], (*T)[to + 1], (*T)[to + 2], (*T)[to + 3]};
   const double bx = I[o + 12], by = I[o + 13], th = I[o + 14], nb = I[o + 15];
-  const double frInv = frame ? 1 / frame->S : 0;  // the cluster frame's, when there is one
+  const double frInv = frame ? 1 / frame->S : 0; // the cluster frame's, when there is one
   for (uint32_t v = 0; v < t.count; v++) {
     const auto q = bendLeafVertex(t.pos[v * 3], t.pos[v * 3 + 1], t.pos[v * 3 + 2], t.norm[v * 3], t.norm[v * 3 + 1], t.norm[v * 3 + 2], bx, by, th);
     Vec3 wp, wn0;
@@ -291,4 +309,4 @@ Plant::Plant(const PlantParams& pp, const GrowHooks* hooks) : pp(pp) {
   g = std::make_unique<Grower>(this->pp, hooks, pool->empty() ? nullptr : &ctx);
 }
 
-}  // namespace verdant
+} // namespace verdant

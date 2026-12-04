@@ -14,7 +14,7 @@
       "name": "native",
       "displayName": "Native library for this host, and verdant-check",
       "binaryDir": "${sourceDir}/build/native",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_EXPORT_COMPILE_COMMANDS": "ON" }
     }
   ],
   "buildPresets": [
