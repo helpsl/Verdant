@@ -28,8 +28,9 @@
  * KHR_materials_clearcoat.
  * 16: Template.bounds, PlantOutput.bounds.
  * 17: RecordedOrganSet.form is the module's bytes, evaluated by src/VerdantWasm.js
- * form(bytes). */
-export type ApiVersion = 17;
+ * form(bytes).
+ * 18: GenerateOptions.organs, bladeLod, playback and tubes. */
+export type ApiVersion = 18;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {
@@ -595,9 +596,27 @@ export interface PlantOutput {
   stats: PlantStats;
 }
 
+/** How a plant comes out. An unknown option or a value of the wrong kind answers `error`.
+ * Each changes PlantOutput.key, so a cache keyed by it keeps them apart. */
 export interface GenerateOptions {
   /** Send progress messages. Default true. */
   progress?: boolean;
+  /** The parametric organs: 'sets' (default) as PlantOutput.organSets, for shaders that
+   * evaluate them (and form() for recorded sets); 'mesh' built into meshes.leaves at the
+   * plant's age, organSets empty, for an engine that draws meshes only. */
+  organs?: 'sets' | 'mesh';
+  /** The level of detail of blades built into meshes.leaves (with organs 'mesh', every
+   * rosette and tussock blade): 0 (default) full, 1 .. 4 as Template.lodRows' levels with
+   * 'rows' (8, 4, 2, 1 rows a blade; grass about 14 triangles a blade at 2, 6 at 3). A
+   * distant field asks for a coarse level. Templates keep every level regardless. */
+  bladeLod?: 0 | 1 | 2 | 3 | 4;
+  /** Growth playback. false: only what the plant shows at its age. Instances gone by
+   * then are left out with their streams, InstanceSet.life and anchorTube are absent, a
+   * set left empty is dropped, and templates only it used aren't sent. Default true. */
+  playback?: boolean;
+  /** PlantOutput.tubes. false: an empty TubeSet (tubeCount 0), for an engine that draws
+   * meshes.wood. Default true. */
+  tubes?: boolean;
 }
 
 /** Page → worker. `id`s are chosen by the sender and echoed in replies. */

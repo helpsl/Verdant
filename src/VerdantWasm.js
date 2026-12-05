@@ -120,13 +120,15 @@
     /**
      * The plant from the flat parameters, as api/Verdant.d.ts describes it: the plant,
      * the templates `sent` doesn't hold yet (added to it), the buffers to transfer.
+     * `select` leaves parts out (VerdantOutput.selectOutput; GenerateOptions).
      * @param {Record<string, unknown>} flat
      * @param {Set<string>} sent
      * @param {{ onPass?: (pass: string, fraction: number) => void, onClusterPool?: (key: string, pool: ArrayBuffer) => void }} [hooks]
      *   each pass as it starts; each twig-cluster pool baked (adoptPool takes it back)
+     * @param {{ playback?: boolean, tubes?: boolean, organSets?: boolean }} [select]
      * @returns {{ plant: import('../api/Verdant').PlantOutput, templates: import('../api/Verdant').Template[], transfer: ArrayBuffer[] }}
      */
-    function generate(flat, sent, hooks) {
+    function generate(flat, sent, hooks, select) {
       const output = root.VerdantOutput, packParams = root.packParams;
       const t0 = Date.now();
       const packed = packParams(flat);
@@ -137,13 +139,15 @@
       try { e = W.VerdantGenerate(p, packed.length); } finally { im.hooks.current = null; W.VerdantFree(p); }
       if (e !== DecodeError.None) throw parametersNotReadError(e);
       const out = readTape();
+      const selecting = select && (select.playback === false || select.tubes === false || select.organSets === false) ? select : undefined;
+      const used = selecting ? output.selectOutput(out.plant, selecting) : null;
       const ms = Date.now() - t0;
       const ids = out.templates.map((/** @type {any} */ t) => output.templateId(t));
       /** @type {import('../api/Verdant').Template[]} */
       const templates = [];
       out.templates.forEach((/** @type {any} */ t, /** @type {number} */ k) => {
         const id = ids[k];
-        if (sent.has(id)) return;
+        if (sent.has(id) || (used && !used.has(k))) return;
         sent.add(id);
         templates.push({ id, ...t });
       });
@@ -151,7 +155,7 @@
       for (const s of plant0.instanceSets) s.template = ids[s.template];
       plant0.stats.ms = ms;
       /** @type {import('../api/Verdant').PlantOutput} */
-      const plant = { key: output.plantKey(flat, root.VerdantParams.VIEW_ONLY, W.VerdantBuildVersion()), ...plant0 };
+      const plant = { key: output.plantKey(flat, root.VerdantParams.VIEW_ONLY, W.VerdantBuildVersion(), selecting && { playback: selecting.playback !== false, tubes: selecting.tubes !== false, organSets: selecting.organSets !== false }), ...plant0 };
       const transfer = new Set();
       buffersOf(plant, transfer);
       buffersOf(templates, transfer);

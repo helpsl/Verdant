@@ -47,7 +47,8 @@ for (const m of iface.matchAll(/^ {2}(\w+)\??: ([^;]+);/gm)) {
 // Keys the core reads that the parameters don't declare: options (packed when present)
 // and values the core derives per order (never packed).
 const EXTRA = [
-  { name: 'organsAsMesh', kind: 'bool', option: true },    // organs also in the mesh (tools)
+  { name: 'organsAsMesh', kind: 'bool', option: true },    // organs in the leaves mesh, not as organ sets
+  { name: 'bladeLod', kind: 'numN', option: true },        // the level of detail meshed blades are built at
   { name: 'leafyWhenYoung', kind: 'bool', internal: true }, // growPlant's per-order derivation
 ];
 const CPP_KEYWORDS = new Set(['and', 'auto', 'bool', 'break', 'case', 'char', 'class', 'const', 'default', 'delete', 'do', 'double', 'else', 'enum', 'explicit', 'export', 'extern', 'false', 'float', 'for', 'friend', 'goto', 'if', 'inline', 'int', 'long', 'mutable', 'namespace', 'new', 'not', 'operator', 'or', 'private', 'protected', 'public', 'register', 'return', 'short', 'signed', 'sizeof', 'static', 'struct', 'switch', 'template', 'this', 'throw', 'true', 'try', 'typedef', 'union', 'unsigned', 'using', 'virtual', 'void', 'volatile', 'while', 'xor']);

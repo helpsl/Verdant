@@ -169,15 +169,62 @@
    * @param {Record<string, unknown>} flat
    * @param {string[]} viewOnly  keys that don't affect the plant (VerdantParams.VIEW_ONLY)
    * @param {number} build  VerdantBuildVersion()
+   * @param {OutputSelect} [select]  what selectOutput left out, if anything
    * @returns {string} */
-  function plantKey(flat, viewOnly, build) {
+  function plantKey(flat, viewOnly, build, select) {
     /** @type {Record<string, unknown>} */
     const p = { ...flat };
     for (const k of viewOnly) delete p[k];
     p.season = 0;
     const h = fnvStart();
-    fnvString(h, canonical({ build, params: p }));
+    fnvString(h, canonical({ build, params: p, select }));
     return fnvHex(h);
+  }
+
+  /** @typedef {{ playback?: boolean, tubes?: boolean, organSets?: boolean }} OutputSelect */
+  /** Streams of an instance set, one row per instance: [key, values a row]. */
+  const INSTANCE_STREAMS = /** @type {const} */ ([['instances', 24], ['timeline', 4], ['bend', 4], ['loadOffset', 3]]);
+  const GONE = 65535;
+  /**
+   * Leaves out of a plant (in place) what GenerateOptions turns off. playback false: the
+   * instances gone at the plant's age (InstanceSet.life), then life and anchorTube, and
+   * sets left empty. tubes false: the tubes. organSets false: the organ sets (built into
+   * meshes.leaves instead, organsAsMesh). Returns the template indices the kept sets use.
+   * @param {any} plant  as the tape holds it (instance sets' `template` an index)
+   * @param {OutputSelect} select
+   * @returns {Set<number>}
+   */
+  function selectOutput(plant, select) {
+    if (select.playback === false) {
+      const kept = [];
+      for (const set of plant.instanceSets) {
+        if (set.life) {
+          const rows = [];
+          for (let i = 0; i < set.count; i++) if (set.life[i * 2 + 1] === GONE) rows.push(i);
+          if (rows.length < set.count) {
+            for (const [key, width] of INSTANCE_STREAMS) {
+              const from = set[key];
+              if (!from) continue;
+              const to = new from.constructor(rows.length * width);
+              rows.forEach((row, k) => to.set(from.subarray(row * width, (row + 1) * width), k * width));
+              set[key] = to;
+            }
+            set.count = rows.length;
+          }
+        }
+        delete set.life; delete set.lifeMax; delete set.anchorTube;
+        if (set.count > 0) kept.push(set);
+      }
+      plant.instanceSets = kept;
+    }
+    if (select.tubes === false) {
+      const t = plant.tubes;
+      plant.tubes = { ...t, tubeCount: 0, pointCount: 0, tubes: new Uint8Array(0), points: new Uint8Array(0) };
+      for (const k of Object.keys(t)) if (ArrayBuffer.isView(t[k]) && k !== 'tubes' && k !== 'points') delete plant.tubes[k];
+      delete plant.tubes.loadOffsetMax;
+    }
+    if (select.organSets === false) plant.organSets = [];
+    return new Set(plant.instanceSets.map((/** @type {any} */ s) => s.template));
   }
 
   /** Crop weight at season s, interpolating PlantOutput.cropLoad's steps (wrapping over the
@@ -194,5 +241,5 @@
   /** Floats per frond (FrondOrganSet.organs). */
   const { FROND_STRIDE } = VerdantConstants;
 
-  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, templateId, plantKey, cropWeightAt, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
+  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, templateId, plantKey, selectOutput, cropWeightAt, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
 })();
