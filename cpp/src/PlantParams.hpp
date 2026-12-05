@@ -32,7 +32,7 @@ struct PlantParams {
 // The values order k grows with, before the generator derives the ones left null: the
 // flat parameters, perOrder[0..k] on top (each entry holds for its order and the orders
 // above), and for a lateral (k > 0) the LATERAL rules where perOrder doesn't set them.
-Params OrderSettings(const PlantParams& pp, int k);
+Params OrderSettings(const PlantParams& plantParams, int k);
 
 // For tests and tools; -1 for an unknown name.
 int ParamIndex(const char* name);

@@ -67,7 +67,7 @@ struct PlantYear {
   double bloomT, ripeT, rate;
   std::array<double, 5> stageTimes;
   double yr(double st) const;
-  double stageAt(double t) const;
+  double stageAt(double yearTime) const;
   double spread(double dph) const { return dph / rate; }
 };
 PlantYear ComputePlantYear(const Params& cfg);

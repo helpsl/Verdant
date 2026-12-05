@@ -83,7 +83,7 @@ struct MeshBuf {
   std::vector<uint32_t> idx;
   uint32_t count = 0;
 
-  // anchor {p, w, k}: sway rises from the anchor's by k a metre from it, with its phase,
+  // sway rises from the anchor's by swayPerMetre a metre from it, with its phase,
   // so the parts of one structure (a flower stalk and its flower) sway as one, joined
   struct Anchor {
     Vec3 position;
@@ -95,19 +95,19 @@ struct MeshBuf {
   // a keyed colour's further keys, one array per key; empty: none yet
   std::vector<std::vector<double>> colK;
   bool hasColK = false;
-  // per-vertex timeline (4 a vertex): grows t0..t1, goes t2..t3; tlNow is the one new
+  // per-vertex timeline (4 a vertex): grows t0..t1, goes t2..t3; newTimeline is the one new
   // vertices take
   std::vector<double> timelines;
-  bool hasTl = false;
-  std::optional<Timeline> tlNow;
-  // per-vertex growth origin (3 a vertex); orgNow is the one new vertices take
-  std::vector<double> org;
-  bool hasOrg = false;
-  std::optional<Vec3> orgNow;
+  bool hasTimelines = false;
+  std::optional<Timeline> newTimeline;
+  // per-vertex growth origin (3 a vertex); newOrigin is the one new vertices take
+  std::vector<double> origins;
+  bool hasOrigins = false;
+  std::optional<Vec3> newOrigin;
 
   // each vertex's further move under the full crop (BendMesh; 3 a vertex)
   std::vector<double> cropOffsets;
-  bool hasLo = false;
+  bool hasCropOffsets = false;
 
   // runs of vertices by what they ride on: from vertex v on, carrier car
   struct CarRun {
@@ -127,21 +127,21 @@ struct MeshBuf {
     uv.insert(uv.end(), {u, v});
     col.insert(col.end(), {Clamp(color[0], 0, 1), Clamp(color[1], 0, 1), Clamp(color[2], 0, 1)});
     if (color.count > 3 || hasColK) pushKeys(color);
-    if (tlNow || hasTl) {
-      if (!hasTl) {
-        hasTl = true;
+    if (newTimeline || hasTimelines) {
+      if (!hasTimelines) {
+        hasTimelines = true;
         for (uint32_t i = 0; i < count; i++) timelines.insert(timelines.end(), {-1, -1, YEARS_NEVER, YEARS_NEVER});
       }
-      const Timeline& timeline = tlNow ? *tlNow : ALWAYS;
+      const Timeline& timeline = newTimeline ? *newTimeline : ALWAYS;
       timelines.insert(timelines.end(), {timeline[0], timeline[1], timeline[2], timeline[3]});
     }
-    if (orgNow || hasOrg) {
-      if (!hasOrg) {
-        hasOrg = true;
-        org.assign(pos.begin(), pos.end() - 3);
+    if (newOrigin || hasOrigins) {
+      if (!hasOrigins) {
+        hasOrigins = true;
+        origins.assign(pos.begin(), pos.end() - 3);
       }
-      const Vec3& origin = orgNow ? *orgNow : position;
-      org.insert(org.end(), {origin[0], origin[1], origin[2]});
+      const Vec3& origin = newOrigin ? *newOrigin : position;
+      origins.insert(origins.end(), {origin[0], origin[1], origin[2]});
     }
     wind.insert(wind.end(), {vertexWind[0], vertexWind[1], vertexWind[2]});
     order.push_back(ord);
@@ -176,9 +176,10 @@ struct MeshBuf {
     if (normalX * normalX + normalY * normalY + normalZ * normalZ < 1e-28) return;
     idx.insert(idx.end(), {first, second, third});
   }
-  void quad(uint32_t first, uint32_t second, uint32_t third, uint32_t fourth) {
-    tri(first, second, third);
-    tri(second, fourth, third);
+  // corner3 is opposite corner0
+  void quad(uint32_t corner0, uint32_t corner1, uint32_t corner2, uint32_t corner3) {
+    tri(corner0, corner1, corner2);
+    tri(corner1, corner3, corner2);
   }
 };
 

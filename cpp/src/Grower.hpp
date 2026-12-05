@@ -81,11 +81,11 @@ struct Car {
 // PlantOutput.tubes
 struct TubeSet {
   std::vector<float> tubes, points;
-  bool hasAoK = false;
-  std::vector<float> aoK;
+  bool hasOcclusionKeys = false;
+  std::vector<float> occlusionKeys;
   double years = 0, age = 0;
   std::array<Vec3, 4> tintColors{};
-  bool hasLo = false; // each point's further move under the full crop (3 a point)
+  bool hasCropOffsets = false; // each point's further move under the full crop (3 a point)
   std::vector<float> cropOffsets;
 };
 inline constexpr int TUBE_KEYS = 6;
@@ -94,8 +94,8 @@ inline constexpr int TUBE_AO_K[4] = {1, 2, 4, 6};
 inline constexpr int TUBE_CAP_NONE = 0, TUBE_CAP_FLAT = 1, TUBE_CAP_ROUND = 2;
 inline constexpr double TUBE_KEY_TRY = 0.05;
 inline constexpr int TUBE_KEY_SAMPLES = 16;
-// TUBE_KEYS keys through samples (xs ascending, rs); out: the times, then the radii
-void FitKeys(const std::vector<double>& xs, const std::vector<double>& rs, double* out);
+// TUBE_KEYS keys through the samples (times ascending); out: the times, then the radii
+void FitKeys(const std::vector<double>& times, const std::vector<double>& radii, double* out);
 
 struct Node {
   Vec3 pos{}, dir{}, normal{};
@@ -119,10 +119,10 @@ struct Node {
   const Node* windOf = nullptr;
   double sway = UNDEFINED_NUMBER; // PASS 2B
   // the crop's bend (PASS 6): this node's move as a rigid motion under the set past crops
-  // left (ls) and under the full crop (lb), and the summed turn (lbOm)
-  bool hasLb = false;
+  // left and under the full crop, and the summed turn
+  bool hasCropMotion = false;
   Rigid fullCropMotion, setCropMotion;
-  Vec3 lbOm{};
+  Vec3 cropTurn{};
 };
 
 struct Child {
@@ -144,7 +144,7 @@ struct Branch {
   bool early = false;
   double stepLength = 0, internode = 0;
   int nMature = 0;
-  bool hasLA = false;
+  bool hasLeafAreas = false;
   std::vector<double> leafAreas;
   std::optional<Sucker> sucker;
   double renewFrom = UNDEFINED_NUMBER;
@@ -157,7 +157,7 @@ struct Branch {
   double renewFrom0 = UNDEFINED_NUMBER, death0 = UNDEFINED_NUMBER, deathX = UNDEFINED_NUMBER;
   int8_t canLeaf = -1;
   bool lostShoots = false;
-  bool hasLAt = false;
+  bool hasLeafAreasAt = false;
   std::vector<double> leafAreasAt;
   double carried = UNDEFINED_NUMBER, carriedAtStep = UNDEFINED_NUMBER, pipeS0 = UNDEFINED_NUMBER, rTipMat = UNDEFINED_NUMBER;
   std::vector<double> carriedMax;
@@ -213,7 +213,7 @@ struct GrowHooks {
 
 class Grower {
 public:
-  Grower(const PlantParams& pp, const GrowHooks* hooks, const ClusterCtx* clusterCtx = nullptr);
+  Grower(const PlantParams& inputParams, const GrowHooks* hooks, const ClusterCtx* clusterCtx = nullptr);
 
   // the passes, in order
   void skeleton();         // PASS 1
@@ -237,15 +237,15 @@ public:
     Vec3 wind0{}, base{}, right{}, upward{}, heading{};
     std::set<int> used; // the template's sites taken
     Vec3 local(const Vec3& p) const;
-    Vec3 world(const Vec3& q) const;
-    Vec3 dir(const Vec3& q) const;
+    Vec3 world(const Vec3& localPoint) const;
+    Vec3 dir(const Vec3& localDirection) const;
   };
   std::map<const Branch*, ClusterInst> clusterInst;
   struct ClusterSet {
     int tmpl = 0; // index into the pool
     std::vector<double> inst, life, cropOffsets;
     std::vector<int32_t> car;
-    bool hasLo = false;
+    bool hasCropOffsets = false;
     int instanceCount = 0;
     std::vector<Branch*> roots;
   };
@@ -363,7 +363,7 @@ public:
   std::vector<Car> cars;
   std::map<const void*, int32_t> carIds;
   int32_t carNow = -1;
-  int32_t carOf(const Node* nd);
+  int32_t carOf(const Node* node);
   int32_t carOf(const Branch* br);
   int32_t carAt(const Node* node, const Vec3& basePoint) {
     cars.push_back({node, nullptr, true, basePoint});
@@ -383,11 +383,11 @@ public:
     std::vector<int32_t> car;
     int instanceCount = 0;
     std::vector<double> cropOffsets;
-    bool hasLo = false;
+    bool hasCropOffsets = false;
     // the instances gone by the age (playback): the same streams, apart
     struct Gone {
       std::vector<double> inst, timeline, life, cropOffsets;
-      bool hasLo = false;
+      bool hasCropOffsets = false;
       int instanceCount = 0;
     };
     std::optional<Gone> gone;
@@ -448,8 +448,8 @@ public:
   FCount fCount{this};
   LeafCtx bladeContext; // bladeX() fills it but for onBlade, onPinna, coilRows and bladeLenMax, which callers set
   LeafCtx& bladeX();
-  void useLeafCfg(const Params* c, bool force = false);
-  std::optional<Timeline> leafLife(double r) const;
+  void useLeafCfg(const Params* settings, bool force = false);
+  std::optional<Timeline> leafLife(double draw) const;
   double lightInst(const Vec3& p);
   // playback's intervals
   static Span below(double intercept, double slope) {
@@ -464,33 +464,33 @@ public:
     if (a[0] <= b[1] && b[0] <= a[1]) return {js::Min(a[0], b[0]), js::Max(a[1], b[1])};
     return a[0] < b[0] ? a : b;
   }
-  Span dateL(const Node& nd) const;
+  Span dateL(const Node& node) const;
   Span formedI(const Node& node) const {
     const Span dateLine = dateL(node);
     return below(dateLine[0], dateLine[1] - 1);
   }
   Span axisI(const Branch& br) const;
   static Span bareCut(const Branch& br, Span interval);
-  Span leafI(const Branch& br, const Node& nd, bool spur) const;
-  Span juvI(const Branch& br, int i, const Node& nd, double q) const;
+  Span leafI(const Branch& br, const Node& node, bool spur) const;
+  Span juvI(const Branch& br, int i, const Node& node, double juvenileShare) const;
   double dateAt(const Node& node, double atAge) const {
     const Span dateLine = dateL(node);
     return dateLine[0] + dateLine[1] * atAge;
   }
-  Span tipI(const Branch& br, const Node& pv, const Node& nd, double fs) const;
+  Span tipI(const Branch& br, const Node& prevNode, const Node& nextNode, double fraction) const;
   Span beforeKids(const Branch& br, int i, Span interval) const;
   std::optional<Span> pbLife(const Span& interval, bool now) const;
   double pbR(const Branch& branch, const Node& node, const Span& life) const { return woodR(branch, node, (life[0] + js::Min(life[1], ageYears)) / 2); }
   // the organ meshes
-  void emitHeadLeaf(const Vec3& base, const Vec3& rad0, double t, double headRadius, double elong, double wrapRad, double peel,
-                    const Col& col, const Vec3& wind, double ao) const;
-  void emitFoliarOrgan(const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double sz, const Vec3& windW, double ord,
+  void emitHeadLeaf(const Vec3& base, const Vec3& rad0, double headFraction, double headRadius, double elong, double wrapRad, double peel,
+                    const Col& col, const Vec3& wind, double occlusion) const;
+  void emitFoliarOrgan(const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double size, const Vec3& windW, double ord,
                        std::optional<double> archOverride = std::nullopt, double colTint = 1.0);
-  void emitFoliarOrganBody(const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double sz, const Vec3& windW,
+  void emitFoliarOrganBody(const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double size, const Vec3& windW,
                            double ord, std::optional<double> archOverride, double colTint);
-  static void emitStalk(const Vec3& p0, const Vec3& p1, double r0, double r1, const Col& col, const Vec3& w, double ord, double ao,
+  static void emitStalk(const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Col& col, const Vec3& w, double ord, double occlusion,
                         double archY, const std::optional<Vec3>& ctrl, int segs, MeshBuf& buf);
-  std::vector<int> leafTemplates(const Params* c, std::optional<double> coil = std::nullopt);
+  std::vector<int> leafTemplates(const Params* settings, std::optional<double> coil = std::nullopt);
   void addLeafInstance(LeafSet& set, const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double len,
                        const Vec3& windW, double ord);
   static std::vector<NodeFrame> frames(const std::vector<Node*>& nodes);
@@ -511,7 +511,7 @@ public:
     double colR = 0, colH = 0, massKg = 0;
     double len = UNDEFINED_NUMBER, tipZ = UNDEFINED_NUMBER;
     std::vector<double> cropOffsets;
-    bool hasLo = false;
+    bool hasCropOffsets = false;
   };
   std::vector<ReproSet> reproSets;
   struct Load {
@@ -548,13 +548,13 @@ public:
   std::vector<SiteCand> siteCands;
 
   static double ginv(double fraction) { return -js::Log(1 - js::Pow(fraction, 1 / GROWTH_CURVE_POWER) * (1 - js::Exp(-GROWTH_CURVE_RATE))) / GROWTH_CURVE_RATE; }
-  double cladodeK(double u) const;
+  double cladodeK(double axisFraction) const;
   std::array<double, 2> padAxes(double r);
   double heightOf(const Vec3& point) const { return vector3::Dot(point, upAxis); }
   Vec3 liftTo(const Vec3& point, double floor) const { return vector3::AddS(point, upAxis, floor - heightOf(point)); }
   Vec3 alongSubstrate(const Vec3& direction, double lift) const { return vector3::Norm(vector3::AddS(direction, upAxis, lift - vector3::Dot(direction, upAxis))); }
-  int leafState(const Branch& br, const Node& nd, double yearTime) const;
-  double lightIn(const FoliageLight& fl, const Vec3& p) const;
+  int leafState(const Branch& br, const Node& node, double yearTime) const;
+  double lightIn(const FoliageLight& foliageLight, const Vec3& p) const;
   double lightAt(const Vec3& point) const { return lightIn(foliage, point); }
   const Params& orderSettings(double order) const { return orderCfgs[static_cast<size_t>(Clamp(js::Floor(order), 0, static_cast<double>(orderCfgs.size()) - 1))]; }
   static int settingsOrder(const Branch& branch) { return branch.cfgOrder; }
@@ -580,8 +580,8 @@ public:
   void earlyBare();
   void setCrownT();
   bool canLeaf(Branch& br);
-  void deposit(FoliageLight& fl, double yearTime, double mul);
-  double leafAreaMax(const Branch& br, double t) const;
+  void deposit(FoliageLight& field, double yearTime, double mul);
+  double leafAreaMax(const Branch& br, double yearTime) const;
   FoliageLight foliageAt(double yearTime);
   // PASS 2's: a node's radius at age x
   struct WoodRule {
@@ -589,10 +589,10 @@ public:
     double end, start, startLeafArea, endLeafArea, startRadius, rMat;
     bool byLeaves, caudex;
   };
-  WoodRule woodRule(const Branch& br, const Node& nd) const;
-  double woodRAt(const WoodRule& w, double x) const;
+  WoodRule woodRule(const Branch& br, const Node& node) const;
+  double woodRAt(const WoodRule& rule, double atAge) const;
   double woodR(const Branch& branch, const Node& node, double atAge) const { return woodRAt(woodRule(branch, node), atAge); }
-  FoliageLight fieldShown(double x);
+  FoliageLight fieldShown(double atAge);
   const FoliageLight& fieldAtK(int k);
   bool skipCluster(const Branch& branch) const { return (clusterCtx != nullptr) && (clusterCtx->pool != nullptr) && branch.inCluster; }
   std::vector<Branch*> cutClusters();
@@ -629,7 +629,7 @@ struct ClusterTemplate {
 };
 std::array<double, 8> DescribeCluster(const ClusterDesc& c);
 // a leaf template's vertex (position, normal) bent along its length (th: the curl)
-std::array<double, 6> BendLeafVertex(double px, double py, double pz, double nx, double ny, double nz, double bx, double by, double th);
+std::array<double, 6> BendLeafVertex(double positionX, double positionY, double positionZ, double normalX, double normalY, double normalZ, double bendX, double bendY, double curl);
 // The pool: count of the reference tree's clusters spread over their descriptions
 std::vector<ClusterTemplate> BakeClusterPool(const Grower& ref, int count);
 // A plant: a tree cut into twig clusters first grows its reference tree (CLUSTER_REF_SEED,
@@ -638,7 +638,7 @@ std::vector<ClusterTemplate> BakeClusterPool(const Grower& ref, int count);
 // Not movable: the grower keeps the parameters and the pool by address. A pool stays
 // while a Plant uses it: keep no other Plant alive while one is made.
 struct Plant {
-  Plant(const PlantParams& pp, const GrowHooks* hooks);
+  Plant(const PlantParams& params, const GrowHooks* hooks);
   Plant(const Plant&) = delete;
   Plant& operator=(const Plant&) = delete;
   Plant(Plant&&) = delete;
@@ -665,7 +665,7 @@ void WriteClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint
 
 // One leaf instance (instances from o) of template t into out; frame (optional) maps the
 // placed positions and normals into a cluster's frame; its timeline is timelines from to
-void ExpandLeafInstance(MeshBuf& out, const MeshBuf& t, const std::vector<double>& instances, size_t o, const ClusterDesc* frame,
-                        const std::vector<double>* timelines, size_t to);
+void ExpandLeafInstance(MeshBuf& out, const MeshBuf& leafTemplate, const std::vector<double>& instances, size_t o, const ClusterDesc* frame,
+                        const std::vector<double>* timelines, size_t timelineOffset);
 
 } // namespace verdant

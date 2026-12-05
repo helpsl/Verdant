@@ -25,16 +25,16 @@ void PackPlant(Tape& tape, Grower& g);
 
 // The API's organ sets: a BladeOrganSet or FrondOrganSet of these organs (of os), one
 // organ's row (ORGAN_STRIDE / FROND_STRIDE floats), a mesh as a MeshStream.
-void BladeRow(const Organ& o, float* a);
-void FrondRow(const Organ& o, float* a);
-void PackBlade(Tape& tape, const OrganSet& os, const std::vector<const Organ*>& organs);
-void PackFrond(Tape& tape, const OrganSet& os, const std::vector<const Organ*>& organs, const std::vector<std::array<int, 6>>& layout);
+void BladeRow(const Organ& o, float* row);
+void FrondRow(const Organ& o, float* row);
+void PackBlade(Tape& tape, const OrganSet& organSet, const std::vector<const Organ*>& organs);
+void PackFrond(Tape& tape, const OrganSet& organSet, const std::vector<const Organ*>& organs, const std::vector<std::array<int, 6>>& layout);
 void WriteMesh(Tape& tape, const MeshBuf& m);
 // The materials (PlantOutput.materials) of these parameters
 void WriteMaterials(Tape& tape, const Params& cfg);
 
 // A recorded organ set as bytes: the RecordedOrganSet's form (Form.cpp).
-void WriteOrganSet(const OrganSet& os, std::vector<uint8_t>& out);
+void WriteOrganSet(const OrganSet& organSet, std::vector<uint8_t>& out);
 // os.light points into light.
 struct LoadedForm {
   OrganSet organSet;

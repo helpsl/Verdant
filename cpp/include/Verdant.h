@@ -27,14 +27,14 @@ extern "C" {
 
 /* Memory the host writes inputs into (in wasm, the module's linear memory). */
 void* VerdantAlloc(uint32_t bytes);
-void VerdantFree(void* p);
+void VerdantFree(void* memory);
 
 /* Part of a plant's key; raised whenever the plant a build makes changes. */
 int VerdantBuildVersion(void);
 
 /* Grows the plant of the packed parameters onto the tape. Returns VerdantDecodeErrorNone,
  * or why the parameters were not read (the tape is then empty). */
-enum VerdantDecodeError VerdantGenerate(const double* params, uint32_t n);
+enum VerdantDecodeError VerdantGenerate(const double* params, uint32_t paramCount);
 /* Keeps a twig-cluster pool a library baked (the pool hook's key and bytes) for later
  * builds. Returns 1 if taken or already kept, 0 for bytes of another layout. */
 int VerdantAdoptPool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len);
@@ -42,8 +42,8 @@ int VerdantAdoptPool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint3
 void VerdantClearPools(void);
 
 /* The tape. */
-const double* VerdantTapeOps(uint32_t* n);
-const char* VerdantTapeChars(uint32_t* n);
+const double* VerdantTapeOps(uint32_t* count);
+const char* VerdantTapeChars(uint32_t* count);
 uint32_t VerdantTapeBufferCount(void);
 /* *type is a VerdantBufferType. */
 const uint8_t* VerdantTapeBuffer(uint32_t i, uint32_t* type, uint32_t* count);
@@ -52,20 +52,20 @@ void VerdantTapeFree(void);
 /* Recorded organ sets (RecordedOrganSet.form), evaluated at any age. */
 /* Returns the form's handle, or 0 for bytes of another build. */
 uint32_t VerdantFormLoad(const uint8_t* bytes, uint32_t len);
-void VerdantFormFree(uint32_t h);
-/* Writes its mesh at age fraction x to the tape as a MeshStream. Returns 1, or 0 for no such form. */
-int VerdantFormEvaluate(uint32_t h, double x);
+void VerdantFormFree(uint32_t handle);
+/* Writes its mesh at ageFraction to the tape as a MeshStream. Returns 1, or 0 for no such form. */
+int VerdantFormEvaluate(uint32_t handle, double ageFraction);
 /* If its leaves are on axes a shader can draw, writes their BladeOrganSet to the tape and returns 1; else 0. */
-int VerdantFormAxis(uint32_t h);
-/* The rows of those leaves living at x, VERDANT_ORGAN_STRIDE floats each, *n of them. Valid until the next call. */
-const float* VerdantFormAxisPlace(uint32_t h, double x, uint32_t* n);
+int VerdantFormAxis(uint32_t handle);
+/* The rows of those leaves living at ageFraction, VERDANT_ORGAN_STRIDE floats each, *count of them. Valid until the next call. */
+const float* VerdantFormAxisPlace(uint32_t handle, double ageFraction, uint32_t* count);
 /* If it is a crown of fronds a shader can draw, writes an array of FrondOrganSets (one per group) to the tape and returns 1; else 0. */
-int VerdantFormCrown(uint32_t h);
+int VerdantFormCrown(uint32_t handle);
 /* The group's fronds placed at ageFraction, VERDANT_CROWN_PLACE_STRIDE floats each, or null for no such form or group. Valid until the next call. */
 const float* VerdantFormCrownPlace(uint32_t form, uint32_t group, double ageFraction);
 
 /* Writes the materials (PlantOutput.materials) of the packed parameters to the tape. Returns as VerdantGenerate. */
-enum VerdantDecodeError VerdantMaterials(const double* params, uint32_t n);
+enum VerdantDecodeError VerdantMaterials(const double* params, uint32_t paramCount);
 
 /* What the host hears while a plant grows: each pass as it starts (its name and the build's
  * fraction done), and each twig-cluster pool baked (for VerdantAdoptPool). A native library

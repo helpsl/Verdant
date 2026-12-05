@@ -131,23 +131,23 @@ struct TendrilScene {
   Vec3 gravDir{0, -1, 0}, upAxis{0, 1, 0};
 };
 
-void PolyTube(MeshBuf& buf, const std::vector<Vec3>& pts, double r0, double r1, const Col& col, const Vec3& w, double ord,
-              double ao, bool windFade = true);
-void LeafTube(MeshBuf& leaves, const Vec3& p0, const Vec3& p1, double r0, double r1, const Col& col, const Vec3& w,
-              double ord, double ao);
-void FrondMesh(LeafCtx& leafContext, const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double sz, const Vec3& windW,
+void PolyTube(MeshBuf& buf, const std::vector<Vec3>& pts, double startRadius, double endRadius, const Col& col, const Vec3& w, double ord,
+              double occlusion, bool windFade = true);
+void LeafTube(MeshBuf& leaves, const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Col& col, const Vec3& w,
+              double ord, double occlusion);
+void FrondMesh(LeafCtx& leafContext, const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double frondLength, const Vec3& windW,
                double ord, double arch, double colTint);
 void PeltateMesh(LeafCtx& leafContext, const Vec3& baseP, const Vec3& startDir, double len, double radPad, const Vec3& windW,
                  double ord, double colTint = 1.0);
-void SleeveMesh(MeshBuf& leaves, const Vec3& pos, const Vec3& dir, const Vec3& nrm, double r0, double r1, double len,
-                double az, double arc, const Col& col, const Vec3& wind, double ord, double ao, double grad0 = 0.9,
+void SleeveMesh(MeshBuf& leaves, const Vec3& pos, const Vec3& dir, const Vec3& nrm, double startRadius, double endRadius, double len,
+                double az, double arc, const Col& col, const Vec3& wind, double ord, double occlusion, double grad0 = 0.9,
                 double grad1 = 1.08);
-void SheathMesh(MeshBuf& leaves, const std::vector<NodeFrame>& stemNodes, double sl, double f, double az, const Col& col);
+void SheathMesh(MeshBuf& leaves, const std::vector<NodeFrame>& stemNodes, double sheathLength, double girthScale, double az, const Col& col);
 void BladeMesh(LeafCtx& leafContext, const Vec3& baseP, const Vec3& startDir, const Vec3& sideHint, double len, double maxHalfW,
                double archAmt, double camberAmt, double ruffleAmt, double petRatio, const Vec3& windW, double ord,
                double colTint = 1.0);
-void TendrilMesh(MeshBuf& buf, const TendrilScene& sc, Vec3 p0, const Vec3& rad, const Vec3& ndDir, double tendrilLength,
-                 double coilsP, double nodeR, const Col& col, const Vec3& wind, double ord, double ao);
-void BendMesh(MeshBuf& buf, uint32_t b0, const std::vector<double>& bd, const Vec3& up);
+void TendrilMesh(MeshBuf& buf, const TendrilScene& sc, Vec3 start, const Vec3& rad, const Vec3& ndDir, double tendrilLength,
+                 double coilsP, double nodeR, const Col& col, const Vec3& wind, double ord, double occlusion);
+void BendMesh(MeshBuf& buf, uint32_t firstVertex, const std::vector<double>& nodeData, const Vec3& up);
 
 } // namespace verdant

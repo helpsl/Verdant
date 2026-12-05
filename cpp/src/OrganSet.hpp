@@ -37,7 +37,7 @@ struct LightKeys {
   std::vector<Interval> intervals;
 };
 
-// A crown's trunk, every node it will grow (time, frame, radius, ao), its tip's radius and
+// A crown's trunk, every node it will grow (time, frame, radius, occlusion), its tip's radius and
 // the age it is built to.
 struct CrownAnchor {
   std::vector<double> times, radius, occlusion;
@@ -87,7 +87,7 @@ struct Organ {
   std::optional<OrganSheath> sheath;
   std::optional<Lin> life;
   Vec3 radialOffset{};
-  bool hasRk = false, hasLk = false, hasBend = false;
+  bool hasRadiusKeys = false, hasLightKeys = false, hasBend = false;
   std::vector<double> radiusKeys, lightKeys, bend;
   double furl = 0, wilt = 0, ageF = 0;
   // a tendril (dir, len, col, wind, ord too)
@@ -148,25 +148,25 @@ struct OrganHooks {
 struct TipFrame {
   Vec3 pos, dir, normal, wind;
 };
-TipFrame CrownTip(const CrownAnchor& an, double x);
-const FoliageLight& CrownField(const OrganSet& os, double x);
-double LightThrough(const LightKeys& lf, const FoliageLight& fl, const Vec3& p);
-std::vector<NodeFrame> CrownTrunk(const CrownAnchor& an, double x);
-double KeyedLight(const OrganSet& os, const std::vector<double>& lk, double x);
-Vec3 OrganBase(const OrganSet& os, const Organ& o, double x);
-double OrganLight(const OrganSet& os, const Organ& o, double x);
+TipFrame CrownTip(const CrownAnchor& an, double ageFraction);
+const FoliageLight& CrownField(const OrganSet& organSet, double ageFraction);
+double LightThrough(const LightKeys& lightKeys, const FoliageLight& foliageLight, const Vec3& p);
+std::vector<NodeFrame> CrownTrunk(const CrownAnchor& an, double ageFraction);
+double KeyedLight(const OrganSet& organSet, const std::vector<double>& lightKeys, double ageFraction);
+Vec3 OrganBase(const OrganSet& organSet, const Organ& o, double ageFraction);
+double OrganLight(const OrganSet& organSet, const Organ& o, double ageFraction);
 struct CrownPlace {
   Vec3 base, dir, side, wind;
 };
-CrownPlace PlaceInCrown(const OrganSet& os, const Organ& o, double x);
+CrownPlace PlaceInCrown(const OrganSet& organSet, const Organ& o, double ageFraction);
 
 Col ColAt(const MeshBuf& m, uint32_t v);
-void EvalOrgan(const OrganSet& os, const Organ& o, double x, MeshBuf& buf, const OrganHooks* hooks = nullptr, int lod = 0);
-void EvalTendril(const OrganSet& os, const Organ& o, double x, MeshBuf& buf);
-void EvalOrganSet(const OrganSet& os, double x, MeshBuf& buf);
-void EvalOrganSetBody(const OrganSet& os, double x, MeshBuf& buf, int lod = 0);
+void EvalOrgan(const OrganSet& organSet, const Organ& o, double ageFraction, MeshBuf& buf, const OrganHooks* hooks = nullptr, int lod = 0);
+void EvalTendril(const OrganSet& organSet, const Organ& o, double ageFraction, MeshBuf& buf);
+void EvalOrganSet(const OrganSet& organSet, double ageFraction, MeshBuf& buf);
+void EvalOrganSetBody(const OrganSet& organSet, double ageFraction, MeshBuf& buf, int lod = 0);
 inline constexpr double ORGAN_BOUNDS_PAD = 0.03;
-void OrganSetBounds(const OrganSet& os, double x, Vec3& lo, Vec3& hi);
-void ExpandOrgans(const std::vector<OrganSet>& sets, double t, MeshBuf& buf);
+void OrganSetBounds(const OrganSet& organSet, double ageFraction, Vec3& boundsMin, Vec3& boundsMax);
+void ExpandOrgans(const std::vector<OrganSet>& sets, double yearTime, MeshBuf& buf);
 
 } // namespace verdant

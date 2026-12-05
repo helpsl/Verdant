@@ -87,15 +87,15 @@ inline Vec3 Norm(const Vec3& a) {
 inline Vec3 Lerp(const Vec3& a, const Vec3& b, double t) {
   return {Mix(a[0], b[0], t), Mix(a[1], b[1], t), Mix(a[2], b[2], t)};
 }
-inline Vec3 Perp(const Vec3& direction, const Vec3& tangent) {
-  const double projection = Dot(direction, tangent);
-  return {direction[0] - tangent[0] * projection, direction[1] - tangent[1] * projection, direction[2] - tangent[2] * projection};
+inline Vec3 Perp(const Vec3& vector, const Vec3& tangent) {
+  const double projection = Dot(vector, tangent);
+  return {vector[0] - tangent[0] * projection, vector[1] - tangent[1] * projection, vector[2] - tangent[2] * projection};
 }
-inline Vec3 RotAxis(const Vec3& direction, const Vec3& axis, double ang) {
-  const double cosine = js::Cos(ang), sine = js::Sin(ang), axialPart = Dot(axis, direction);
-  const Vec3 crossed = Cross(axis, direction);
-  return {direction[0] * cosine + crossed[0] * sine + axis[0] * axialPart * (1 - cosine), direction[1] * cosine + crossed[1] * sine + axis[1] * axialPart * (1 - cosine),
-          direction[2] * cosine + crossed[2] * sine + axis[2] * axialPart * (1 - cosine)};
+inline Vec3 RotAxis(const Vec3& vector, const Vec3& axis, double angle) {
+  const double cosine = js::Cos(angle), sine = js::Sin(angle), axialPart = Dot(axis, vector);
+  const Vec3 crossed = Cross(axis, vector);
+  return {vector[0] * cosine + crossed[0] * sine + axis[0] * axialPart * (1 - cosine), vector[1] * cosine + crossed[1] * sine + axis[1] * axialPart * (1 - cosine),
+          vector[2] * cosine + crossed[2] * sine + axis[2] * axialPart * (1 - cosine)};
 }
 } // namespace vector3
 
