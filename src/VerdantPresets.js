@@ -743,7 +743,7 @@ const PRESET_PARAMS = {
     // bound, its trunk short, thick at the flared base and quickly tapering with movement in it,
     // a low broad crown of short-jointed twigs and small three-lobed leaves
     'seed': 18823, 'growth.yearsToMaturity': 60, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].phyllotaxis': 'Decussate', 'orders[0].apicalDominance01': 0.5,
-    'wood.woodAreaPerLeafArea': 0.003, 'wood.disusedPipesPerYear': 0.03, 'wood.barkColor': rgb('#857565'), 'wood.rootFlareRatio': 1.4, 'wood.knotSizeRatio': 0.6, 'wood.burlsPerM': 0.8, 'wood.burlSizeRatio': 0.35, 'material.woodRoughness01': 0.75,
+    'wood.woodAreaPerLeafArea': 0.003, 'wood.disusedPipesPerYear': 0.03, 'wood.barkColor': rgb('#857565'), 'wood.rootFlareRatio': 1.4, 'wood.knotSizeRatio': 0.6, 'wood.burlsPerM': 0.8, 'wood.burlSizeRatio': 0.35, 'wood.branchCollar01': 0.8, 'material.woodRoughness01': 0.75,
     'roots.lateralRootCount': 7, 'roots.lateralRootLengthM': 0.55, 'roots.lateralRootDipDeg': 6,   // nebari: root shoulders spreading over the soil
     'orders[0].lengthM': 0.9, 'orders[0].radiusScaleM': 0.2, 'orders[0].tipRadiusRatio': 0.005, 'orders[0].nutationDegPerM': 110, 'orders[0].nutationWavelengthM': 0.45,
     'orders[0].acrotony01': 0.3, 'orders[0].tropism.gravitropism': -0.3, 'orders[0].tropism.selfWeightSag': 0.2, 'orders[0].tropism.phototropism': 0.35,

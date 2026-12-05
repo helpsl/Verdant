@@ -94,6 +94,7 @@ inline constexpr int TUBE_AO_K[4] = {1, 2, 4, 6};
 inline constexpr int TUBE_CAP_NONE = 0, TUBE_CAP_FLAT = 1, TUBE_CAP_ROUND = 2;
 inline constexpr double TUBE_KEY_TRY = 0.05;
 inline constexpr double TRUNK_FLARE_FADE = 4.5;
+inline constexpr double COLLAR_LENGTH_RADII = 1.5; // a branch collar's reach beyond its parent's bark, × the branch's radius
 // a plant this long to mature has woody, structural roots; quicker ones, fibrous
 inline constexpr double WOODY_MATURITY_YEARS = 3; // the root flare is gone by 1/4.5 of the trunk's length
 inline constexpr int TUBE_KEY_SAMPLES = 16;

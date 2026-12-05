@@ -1466,14 +1466,16 @@ function uploadInstanced(set) {
     const ts = set.tubes, n = set.count, rec = data.rec === set.instances ? data.rec.slice() : data.rec;
     const lo = [0, 1, 2].map(k => Math.min(set.positionMin[k], ts.positionMin[k])), hi = [0, 1, 2].map(k => Math.max(set.positionMin[k] + set.positionRange[k], ts.positionMin[k] + ts.positionRange[k]));
     const rng = [0, 1, 2].map(k => Math.max(1e-9, hi[k] - lo[k])), dv = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
-    const anchors = [];
+    const anchors = [], phaseSpan = set.phaseRange[1] - set.phaseRange[0];
     for (let k = 0; k < n; k++) {
       const p = [0, 1, 2].map(a => set.positionMin[a] + dv.getUint16(k * 24 + a * 2, true) / 65535 * set.positionRange[a]);
       for (let a = 0; a < 3; a++) dv.setUint16(k * 24 + a * 2, Math.round((p[a] - lo[a]) / rng[a] * 65535), true);
+      // and its wind: it sways as the tip it rides does
+      p.push(dv.getUint8(k * 24 + 18) / 255 * set.swayMax, set.phaseRange[0] + dv.getUint16(k * 24 + 20, true) / 65535 * phaseSpan);
       anchors.push(p);
     }
     data.rec = rec;
-    m.anch = { rec, dv, lo, rng, base: anchors, tube: data.anchor || set.anchorTube, ts, at: null };
+    m.anch = { rec, dv, lo, rng, base: anchors, tube: data.anchor || set.anchorTube, ts, at: null, swayMax: set.swayMax, phaseRange: set.phaseRange };
   }
   instanceBuffers(m, data, gl.STATIC_DRAW);
   // flowers, fruit and leaves: their times (a fruit's ripe colour is its second key, 6)
@@ -1484,46 +1486,49 @@ function uploadInstanced(set) {
   return m;
 }
 // A tube's growing tip at time t (TubeSet's rule 3), from its records (each tube's
-// points' formed times and places decoded once, kept on the TubeSet)
+// points' formed times, places, wind sway and phase decoded once, kept on the TubeSet)
 function tubePath(ts, ti) {
   const C = ts._paths || (ts._paths = new Map());
   let c = C.get(ti);
   if (c) return c;
   const tv = new DataView(ts.tubes.buffer, ts.tubes.byteOffset), pv = new DataView(ts.points.buffer, ts.points.byteOffset);
   const first = tv.getUint32(ti * 16, true), cnt = tv.getUint16(ti * 16 + 4, true);
-  c = { f: new Float64Array(cnt), p: new Float64Array(cnt * 3) };
+  c = { f: new Float64Array(cnt), p: new Float64Array(cnt * 3), w: new Float64Array(cnt * 2) };
   for (let i = 0; i < cnt; i++) {
     c.f[i] = pv.getUint16((first + i) * 28 + 8, true) / 65535 * ts.timeMax;
+    c.w[i * 2] = pv.getUint8((first + i) * 28 + 24) / 255 * ts.swayMax;
+    c.w[i * 2 + 1] = ts.phaseRange[0] + pv.getUint8((first + i) * 28 + 26) / 255 * (ts.phaseRange[1] - ts.phaseRange[0]);
     for (let k = 0; k < 3; k++) c.p[i * 3 + k] = ts.positionMin[k] + pv.getUint16((first + i) * 28 + k * 2, true) / 65535 * ts.positionRange[k];
   }
   C.set(ti, c);
   return c;
 }
-function tubeTip(ts, ti, t, out = [0, 0, 0]) {
-  const { f, p } = tubePath(ts, ti), n = f.length;
+// (out: x, y, z, then the wind sway and phase there)
+function tubeTip(ts, ti, t, out = [0, 0, 0, 0, 0]) {
+  const { f, p, w } = tubePath(ts, ti), n = f.length;
   let lo = 0, hi = n - 1;
   while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (f[mid] <= t) lo = mid; else hi = mid - 1; }
-  if (lo + 1 >= n || f[lo] > t) { out[0] = p[lo * 3]; out[1] = p[lo * 3 + 1]; out[2] = p[lo * 3 + 2]; return out; }
-  const g = f[lo + 1] > f[lo] ? clamp((t - f[lo]) / (f[lo + 1] - f[lo]), 0, 1) : 1;
-  for (let k = 0; k < 3; k++) out[k] = p[lo * 3 + k] + (p[lo * 3 + 3 + k] - p[lo * 3 + k]) * g;
+  const g = lo + 1 >= n || f[lo] > t ? 0 : f[lo + 1] > f[lo] ? clamp((t - f[lo]) / (f[lo + 1] - f[lo]), 0, 1) : 1, next = Math.min(lo + 1, n - 1);
+  for (let k = 0; k < 3; k++) out[k] = p[lo * 3 + k] + (p[next * 3 + k] - p[lo * 3 + k]) * g;
+  for (let k = 0; k < 2; k++) out[3 + k] = w[lo * 2 + k] + (w[next * 2 + k] - w[lo * 2 + k]) * g;
   return out;
 }
-// The anchored instances of a set moved to growth time g: by tip(g) - tip(age)
-// (each tube's shift once; the tip at the age kept)
+// The anchored instances of a set moved to growth time g: by tip(g) - tip(age), their
+// wind sway and phase by the tip's change too (each tube's shift once; the tip at the age kept)
 function moveAnchored(m, g) {
   const A = m.anch;
   if (!A || A.at === g) return;
   A.at = g;
   const top = A.ts.age;
   if (!A.topTip) A.topTip = new Map();
-  const shifts = new Map(), a = [0, 0, 0], ZERO = [0, 0, 0];
+  const shifts = new Map(), a = [0, 0, 0, 0, 0], ZERO = [0, 0, 0, 0, 0];
   const shift = (ti) => {
     let d = shifts.get(ti);
     if (d) return d;
     let b = A.topTip.get(ti);
-    if (!b) { b = tubeTip(A.ts, ti, top, [0, 0, 0]); A.topTip.set(ti, b); }
+    if (!b) { b = tubeTip(A.ts, ti, top); A.topTip.set(ti, b); }
     tubeTip(A.ts, ti, g, a);
-    d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    d = a.map((v, q) => v - b[q]);
     shifts.set(ti, d);
     return d;
   };
@@ -1534,6 +1539,9 @@ function moveAnchored(m, g) {
       const v = (bk[q] + d[q] - lo[q]) / rng[q];
       dv.setUint16(k * 24 + q * 2, Math.round((v < 0 ? 0 : v > 1 ? 1 : v) * 65535), true);
     }
+    if (A.swayMax > 0) dv.setUint8(k * 24 + 18, Math.round(clamp((bk[3] + d[3]) / A.swayMax, 0, 1) * 255));
+    const phaseSpan = A.phaseRange[1] - A.phaseRange[0];
+    if (phaseSpan > 0) dv.setUint16(k * 24 + 20, Math.round(clamp((bk[4] + d[4] - A.phaseRange[0]) / phaseSpan, 0, 1) * 65535), true);
   }
   gl.bindBuffer(gl.ARRAY_BUFFER, m.ib.rec);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, A.rec);
@@ -2292,7 +2300,7 @@ function buildDrawer() {
           c.addEventListener('input', () => { state[k] = c.value; regenerateLive(); });
           c.addEventListener('change', regenerateIfPending);
         }
-        uiBindings.push(() => { for (const [c, k] of pairs) c.value = state[k]; });
+        uiBindings.push(() => { for (const [c, k] of pairs) c.value = state[k] || '#808080'; });   // (null: the core's own)
       } else if (it.type === 'check') {
         row.innerHTML = `<label class="check-row"><span>${it.lbl}</span><input type="checkbox" /></label>`;
         const cb = row.querySelector('input');

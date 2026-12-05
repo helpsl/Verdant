@@ -266,7 +266,7 @@ export interface FlatParams {
   leafRoughness: number;
   leafTranslucency: number;
   leafTwoSided: boolean;
-  leafSubsurfaceColor: string;
+  leafSubsurfaceColor: HexColor | null;
   reproRoughness: number;
   reproTranslucency: number;
   reproSubsurfaceColor: string;

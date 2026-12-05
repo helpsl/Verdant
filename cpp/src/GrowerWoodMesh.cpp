@@ -133,7 +133,9 @@ void Grower::woodMesh() {
       if ((isRibbed || isCladode) && !branch.isAerial && branch.order > 0 && i == 0) radiusScale = 1 - config.jointConstriction;
       if (isCladode && !branch.isAerial) radiusScale *= cladodeScale(node.axisFraction / js::Max(1e-6, branch.nodes[nodeCount - 1]->axisFraction));
       if (branch.parentBranch && !branch.isAerial && config.branchCollar > 0) {
-        const double collarProgress = Clamp(nodeDistances[i] / js::Max(1e-4, 1.5 * branch.nodes[0]->radius), 0, 1);
+        const std::vector<Node*>& parentNodes = branch.parentBranch->nodes;
+        const double parentRadius = branch.parentIndex >= 0 && static_cast<size_t>(branch.parentIndex) < parentNodes.size() ? parentNodes[static_cast<size_t>(branch.parentIndex)]->radius : 0;
+        const double collarProgress = Clamp((nodeDistances[i] - parentRadius) / js::Max(1e-4, COLLAR_LENGTH_RADII * branch.nodes[0]->radius), 0, 1);
         radiusScale *= 1 + config.branchCollar * (1 - collarProgress) * (1 - collarProgress);
       }
       if (hasNodalProfile && i > 0 && i < nodeCount - 1) {

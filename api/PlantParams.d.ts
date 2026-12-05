@@ -66,8 +66,8 @@ export interface VerdantMaterial {
   leafTranslucency01: number;
   /** Leaves Two-Sided. A sheet seen from both sides (false: closed solids such as needles). Default true. */
   leafTwoSided: boolean;
-  /** Leaf Subsurface Tint. The colour of light through a leaf (diffuseTransmissionColorFactor, linear in the output). Default yellow-green. */
-  leafSubsurfaceColor: VerdantRgb;
+  /** Leaf Subsurface Tint. The colour of light through a leaf (diffuseTransmissionColorFactor, linear in the output); null = the leaf's own colour at the season, brightened. Default null. */
+  leafSubsurfaceColor: VerdantRgb | null;
   /** Flower & Fruit Roughness. Range 0 .. 1. Glossy fruit about 0.25, petals 0.6, cones 0.85. Default 0.5. */
   reproductiveRoughness01: number;
   /** Flower & Fruit Translucency. Range 0 .. 1. Petals about 0.4, cones 0. Default 0.3. */
@@ -235,7 +235,7 @@ export interface VerdantWood {
   nodalRingBulgeRatio: number;
   /** Junction Weld: shading blend at junctions. Range 0 .. 3. Default 1. */
   junctionWeld: number;
-  /** Branch Collar Swelling. Range 0 .. 1. Default 0. */
+  /** Branch Collar Swelling: a side branch thickened where it leaves its parent, out to 1.5 of its radii beyond the bark. Range 0 .. 1. Default 0. */
   branchCollar01: number;
   /** Knots: where a branch was shed, a rounded stub of its wood left on the stem, grown over (occluded) as the stem thickens on; × the shed branch's base radius, 0 = none. Range 0 .. 1.5. Default 0. */
   knotSizeRatio: number;

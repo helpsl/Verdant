@@ -181,7 +181,7 @@ struct ReproductionPass {
   void instanceInto(Grower::ReproductionSet& reproductionSet, int name, int kind, const Vec3& position, const Vec3& axisX, const Vec3& axisY, const Vec3& axisZ,
                     const Timeline& bend, const Timeline& timeline, const Sock& sock) {
     if (!reproductionSet.templateMesh.count) return;
-    const Vec3 instanceWind = siteAnchor ? Vec3{js::Min(1, siteAnchor->wind[0] + siteAnchor->swayPerMetre * vector3::Len(vector3::Sub(position, siteAnchor->position))), sock.wind[1],
+    const Vec3 instanceWind = siteAnchor ? Vec3{siteAnchor->wind[0] + siteAnchor->swayPerMetre * vector3::Len(vector3::Sub(position, siteAnchor->position)), sock.wind[1],
                                                 siteAnchor->wind[2]}
                                          : sock.wind;
     const Timeline shiftedTimeline = shifted(timeline);

@@ -985,12 +985,19 @@ void Material(Tape& tape, const char* name, double roughness, bool doubleSided, 
     tape.writeNumber(Mix(0.3, 0.06, glossFactor));
   }
 }
+// Light through a leaf takes its pigments' colour: unless set, the leaf's own at the
+// season, brightened (a red maple glows red against the sun, an autumn crown orange)
+Vec3 LeafTransmissionColor(const Params& config) {
+  if (!config.leafSubsurfaceColor.null && config.leafSubsurfaceColor.n > 0) return HexRgb(config.leafSubsurfaceColor.view());
+  const Vec3 leaf = HexRgb((config.season >= config.leafAutumnTime ? config.leafAutumnColor : config.leafSummerColor).view());
+  return {Clamp(leaf[0] * 1.5 + 0.05, 0, 1), Clamp(leaf[1] * 1.5 + 0.05, 0, 1), Clamp(leaf[2] * 1.5 + 0.05, 0, 1)};
+}
 void Materials(Tape& tape, const Params& config) {
   tape.writeObject(4);
   tape.writeKey("wood");
   Material(tape, "wood", config.woodRoughness, false, 0, {0, 0, 0});
   tape.writeKey("leaves");
-  Material(tape, "leaves", config.leafRoughness, config.leafTwoSided, config.leafTranslucency, HexRgb(config.leafSubsurfaceColor.view()), config.leafPubescence,
+  Material(tape, "leaves", config.leafRoughness, config.leafTwoSided, config.leafTranslucency, LeafTransmissionColor(config), config.leafPubescence,
            config.leafGlaucousness, config.leafCuticleGloss);
   tape.writeKey("reproductive");
   Material(tape, "reproductive", config.reproRoughness, true, config.reproTranslucency, HexRgb(config.reproSubsurfaceColor.view()), 0, config.reproBloom,

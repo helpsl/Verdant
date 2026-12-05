@@ -38,19 +38,20 @@ constexpr double STOLON_RUN_SPAN = 0.2, DAUGHTER_LEAF_SHARE = 0.35, DAUGHTER_LEA
 constexpr double STIPULE_AZIMUTH_OFFSET = 0.7;
 // knots and burls: sides per LOD; a knot's stub grown over on this scale (years)
 constexpr int LUMP_LOD_SIDES[3] = {10, 7, 5};
-constexpr double KNOT_OCCLUSION_YEARS = 8;
-constexpr double KNOT_DARKENING = 0.35;  // the stub's end grain, darker than the bark
-constexpr double KNOT_MAX_SHARE = 0.45;  // a knot at most this share of the stem's radius
-constexpr double BURL_ALONG_STEM = 1.35; // burls spread along the grain
-constexpr double BURL_SEAT = 0.9;        // a burl's centre, × the stem's radius out from its axis
+constexpr double KNOT_DARKENING = 0.35;                        // the stub's end grain, darker than the bark
+constexpr double KNOT_MAX_SHARE = 0.45;                        // a knot at most this share of the stem's radius
+constexpr double KNOT_HEIGHT = 0.4, BURL_HEIGHT = 0.75;        // a lump's rise over the bark, × its half width
+constexpr double KNOT_ALONG_STEM = 1.5, BURL_ALONG_STEM = 1.4; // lumps spread along the grain
+constexpr double LUMP_MAX_WIDTH = 0.85;                        // a lump's half width at most this share of the stem's radius
 
 struct LumpRing {
   double height, radius;
   Color color;
 };
 
-// a lump of wood about +z: rings at heights, rippled around (normals from the profile's slope)
-MeshBuffer LumpMesh(const std::vector<LumpRing>& profile, int sides, double ripple) {
+// a lump of wood about +z: rings at heights, rippled around and stretched along x (normals
+// from the profile's slope)
+MeshBuffer LumpMesh(const std::vector<LumpRing>& profile, int sides, double ripple, double stretch) {
   MeshBuffer mesh;
   for (size_t r = 0; r < profile.size(); r++) {
     const LumpRing &before = profile[r > 0 ? r - 1 : r], &after = profile[r + 1 < profile.size() ? r + 1 : r];
@@ -59,7 +60,7 @@ MeshBuffer LumpMesh(const std::vector<LumpRing>& profile, int sides, double ripp
     for (int j = 0; j <= sides; j++) {
       const double theta = static_cast<double>(j) / sides * js::PI * 2;
       const double radius = profile[r].radius * (1 + ripple * (js::Cos(3 * theta + 0.7) * js::Sin(js::PI * 2 * u + 1.9) * 0.7 + js::Cos(5 * theta + 2.3) * 0.3));
-      mesh.addVertex({js::Cos(theta) * radius, js::Sin(theta) * radius, profile[r].height}, vector3::Norm({js::Cos(theta), js::Sin(theta), -slope}), static_cast<double>(j) / sides, u,
+      mesh.addVertex({js::Cos(theta) * radius * stretch, js::Sin(theta) * radius, profile[r].height}, vector3::Norm({js::Cos(theta) / stretch, js::Sin(theta), -slope}), static_cast<double>(j) / sides, u,
                      profile[r].color, {0, 0, 0}, 0, 1);
     }
   }
@@ -865,29 +866,28 @@ void Grower::axisFoliage() {
       LeafSet leafSet;
       leafSet.isWood = true;
       for (size_t lod = 0; lod < std::size(LUMP_LOD_SIDES); lod++) {
-        std::vector<LumpRing> profile;
-        if (kind == WoodLump::Knot) {
-          // from inside the stem out to a domed stub: a fillet where it meets the bark
-          const std::vector<double> heights = lod == 0 ? std::vector<double>{0, 0.35, 0.55, 0.7, 0.82, 0.92, 1} : std::vector<double>{0, 0.55, 0.8, 1};
-          for (const double u : heights) {
-            const double dome = u > 0.65 ? js::Sqrt(js::Max(0, 1 - js::Pow((u - 0.65) / 0.35, 2))) : 1, fillet = u < 0.55 ? 0.5 * js::Pow(1 - u / 0.55, 2) : 0;
-            profile.push_back({u, js::Max(1e-4, (1 + fillet) * dome), color3::Scale(barkColor, 1 - KNOT_DARKENING * Clamp((u - 0.75) / 0.25, 0, 1))});
-          }
-        } else {
-          const int rings = lod == 0 ? 6 : 4;
-          for (int ring = 0; ring <= rings; ring++) {
-            const double height = -1 + 2.0 * ring / rings;
-            profile.push_back({height, js::Max(1e-4, js::Sqrt(js::Max(0, 1 - height * height))), color3::Scale(barkColor, 0.85)});
-          }
-        }
-        leafSet.lods.push_back(LumpMesh(profile, LUMP_LOD_SIDES[lod], kind == WoodLump::Knot ? 0.06 : 0.22));
+        // a mound of half width 1 rising from the bark with no edge (its rim, at height 0,
+        // is sunk where the bark curves away under it), over a wall down into the stem; a
+        // knot's middle the dark end grain of the stub it grew over
+        const bool knot = kind == WoodLump::Knot;
+        const double rise = knot ? KNOT_HEIGHT : BURL_HEIGHT;
+        std::vector<LumpRing> profile{{-0.6, 1, barkColor}};
+        const std::vector<double> widths = lod == 0 ? std::vector<double>{1, 0.85, 0.68, 0.5, 0.32, 0.16, 0} : std::vector<double>{1, 0.7, 0.4, 0};
+        for (const double width : widths)
+          profile.push_back({rise * js::Pow(1 - width * width, 2), js::Max(1e-4, width), color3::Scale(barkColor, knot ? 1 - KNOT_DARKENING * Clamp((0.45 - width) / 0.25, 0, 1) : 0.85)});
+        leafSet.lods.push_back(LumpMesh(profile, LUMP_LOD_SIDES[lod], knot ? 0.05 : 0.22, knot ? KNOT_ALONG_STEM : BURL_ALONG_STEM));
       }
       id = static_cast<int>(leafSets.size());
       leafSets.push_back(std::move(leafSet));
     }
     return leafSets[static_cast<size_t>(id)];
   };
-  auto pushLump = [&](WoodLump kind, const Vec3& position, const Vec3& frameX, const Vec3& frameY, const Vec3& frameZ, const Node& node, double order) {
+  // a lump of half width `width` on a stem of radius `stemRadius` at `axisPoint`, rising along
+  // `radial`, its length along `along`: its rim sunk so it meets the bark across the stem
+  auto pushLump = [&](WoodLump kind, const Vec3& axisPoint, const Vec3& radial, const Vec3& along, double width, double stemRadius, const Node& node, double order) {
+    const double sag = stemRadius - js::Sqrt(js::Max(0, stemRadius * stemRadius - width * width));
+    const Vec3 position = vector3::AddScaled(axisPoint, radial, stemRadius - sag), across = vector3::Cross(radial, along);
+    const Vec3 frameX = vector3::Scale(along, width), frameY = vector3::Scale(across, width), frameZ = vector3::Scale(radial, width);
     LeafSet& set = lumpSet(kind);
     set.instances.insert(set.instances.end(), {position[0], position[1], position[2], frameX[0], frameX[1], frameX[2], frameY[0], frameY[1], frameY[2], frameZ[0], frameZ[1], frameZ[2], 0, 0, 0, 0, 1,
                                                order, Clamp(node.occlusion, 0.22, 1.0), node.wind[0], node.wind[1], node.wind[2]});
@@ -932,11 +932,8 @@ void Grower::axisFoliage() {
         const double knotRadius = js::Min(config.knotSize * shedAxis->nodes[0]->radius, radius * KNOT_MAX_SHARE);
         if (knotRadius < 1e-4) continue;
         tagInstances('K', {branch.seed, shedAxis->seed});
-        const Vec3 axis = vector3::Norm(vector3::Add(vector3::Norm(outward), vector3::Scale(shedDirection, 0.6)));
-        const Vec3 across = vector3::Norm(vector3::Cross(axis, node.direction)), along = vector3::Cross(across, axis);
-        const double stub = knotRadius * (0.3 + 0.9 * js::Exp(-(ageYears - shedAxis->death) / KNOT_OCCLUSION_YEARS));
-        pushLump(WoodLump::Knot, vector3::AddScaled(node.position, axis, radius * 0.5), vector3::Scale(along, knotRadius * 1.15), vector3::Scale(across, knotRadius),
-                 vector3::Scale(axis, radius * 0.5 + stub), node, order);
+        const Vec3 radial = vector3::Norm(outward), along = vector3::Norm(vector3::Perp(node.direction, radial));
+        pushLump(WoodLump::Knot, node.position, radial, along, js::Min(knotRadius * 1.2, radius * LUMP_MAX_WIDTH), radius, node, order);
       }
     }
     if (config.burlDensity > 0 && branch.order <= 1 && nodes.size() > 1) {
@@ -955,9 +952,8 @@ void Grower::axisFoliage() {
         const Vec3 radial = vector3::RotAxis(vector3::Perp(previous.normal, stemDirection), stemDirection, Hash32(branch.seed, burl, 0x62757232) / 4294967296.0 * js::PI * 2);
         const double stemRadius = instanceSpan ? Mix(playbackRadius(branch, previous, *instanceSpan), playbackRadius(branch, node, *instanceSpan), t) : Mix(previous.radius, node.radius, t);
         const double burlRadius = Clamp(config.burlSize, 0.1, 1.2) * stemRadius;
-        const Vec3 across = vector3::Norm(vector3::Cross(radial, stemDirection)), along = vector3::Cross(across, radial);
-        pushLump(WoodLump::Burl, vector3::AddScaled(vector3::Lerp(previous.position, node.position, t), radial, stemRadius * BURL_SEAT), vector3::Scale(along, burlRadius * BURL_ALONG_STEM),
-                 vector3::Scale(across, burlRadius), vector3::Scale(radial, burlRadius), node, order);
+        pushLump(WoodLump::Burl, vector3::Lerp(previous.position, node.position, t), radial, vector3::Norm(vector3::Perp(stemDirection, radial)), js::Min(burlRadius, stemRadius * LUMP_MAX_WIDTH),
+                 stemRadius, node, order);
       }
     }
     instanceSpan.reset();
