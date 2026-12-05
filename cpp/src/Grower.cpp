@@ -2,6 +2,7 @@
 #include "Grower.hpp"
 #include "Base.hpp"
 #include "JsMath.hpp"
+#include "OrganMesh.hpp"
 #include "Params.hpp"
 #include "PlantParams.hpp"
 #include "Support.hpp"
@@ -60,6 +61,8 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
   maxOrders = static_cast<int>(js::Max(1, js::Round(config.orders)));
   effectiveMaxOrder = maxOrders;
   effectiveProstration = Clamp(config.prostrate, 0, 1) * Clamp(gravityScale, 0, 1);
+  meshBladeLod = IsNull(config.bladeLod) ? 0 : static_cast<int>(Clamp(js::Round(config.bladeLod), 0, BLADE_LOD_LEVELS - 1));
+  bladeLod = meshBladeLod;
   isGroundRosette = meristem == MeristemLayout::BasalRosette || meristem == MeristemLayout::CaespitoseTussock;
   fieldExtent = isGroundRosette ? js::Max(0.4, config.leafSize * 1.7 + config.crownRadius)
                                 : js::Max({0.6, config.trunkHeight * 1.7, config.leafSize * 2.0});

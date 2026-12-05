@@ -417,6 +417,7 @@ public:
   std::optional<Span> instanceSpan;
   bool shownNow = true;
   int bladeLod = 0;
+  int meshBladeLod = 0;  // the level meshed blades are built at (bladeLod outside templates)
   DrawSource leafSource; // where leaf draws come from: leafRandom live, a replay, or a fixed value
   double bladeLengthMaxValue = 0;
   std::map<const Params*, std::map<std::optional<double>, std::vector<int>>> leafTemplateCache;

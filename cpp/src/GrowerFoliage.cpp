@@ -391,7 +391,7 @@ std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<dou
       leaves = keepBuffer;
       lods.push_back(std::move(lodMesh));
     }
-    bladeLod = 0;
+    bladeLod = meshBladeLod;
     const bool compound = settings->leafComplexity == LeafComplexity::Pinnate || settings->leafComplexity == LeafComplexity::Palmate;
     const double lodSize = compound && bladeLengthMaxValue > 0 && bladeLengthMaxValue < 1 ? bladeLengthMaxValue : UNDEFINED_NUMBER;
     bladeContext.bladeLengthMax = nullptr;
