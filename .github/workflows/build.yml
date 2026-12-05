@@ -1,6 +1,7 @@
 # Builds the core for every platform, checks each against the WebAssembly module, and
-# deploys the page (one self-contained file) to GitHub Pages from main. Nothing built or
-# generated is committed: every job makes what it needs.
+# deploys the page (one self-contained file) to GitHub Pages from main. A tag v1.2.3 also
+# makes a release: the npm package and a zip of the library for each platform. Nothing
+# built or generated is committed: every job makes what it needs.
 name: Build
 
 on:
@@ -39,7 +40,7 @@ jobs:
         run: (cd tools && npm ci) && bash tools/typecheck.sh
       - name: Native build against the module (Linux x64)
         run: |
-          (cd cpp && cmake --preset native && cmake --build --preset native)
+          (cd cpp && cmake --preset native && cmake --build --preset native && cmake --install build/native --prefix ../dist)
           node cpp/test/Native.mjs
       - name: Format (cpp/.clang-format)
         run: cmake --build cpp/build/native --target format-check
@@ -48,6 +49,10 @@ jobs:
           mkdir -p site
           node tools/BuildPage.js site/index.html
           node tools/PageRun.js site/index.html palm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verdant-linux-x64
+          path: dist
       - uses: actions/upload-artifact@v4
         with:
           name: verdant-wasm
@@ -67,12 +72,15 @@ jobs:
       matrix:
         include:
           - name: Windows x64
+            platform: windows-x64
             os: windows-latest
             check: cpp/build/native/Release/verdant-check.exe
           - name: macOS arm64
+            platform: macos-arm64
             os: macos-latest
             check: cpp/build/native/verdant-check
           - name: Linux arm64
+            platform: linux-arm64
             os: ubuntu-latest
             configure: -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64-linux-gnu.cmake
             apt: g++-aarch64-linux-gnu qemu-user
@@ -99,7 +107,7 @@ jobs:
         run: node cpp/test/Native.mjs ${{ matrix.check }}
       - uses: actions/upload-artifact@v4
         with:
-          name: verdant-${{ matrix.os }}-${{ strategy.job-index }}
+          name: verdant-${{ matrix.platform }}
           path: dist
 
   android:
@@ -141,3 +149,47 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  release:
+    name: Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [web, native, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ github.ref_name }}
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry-url: https://registry.npmjs.org
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Build the module
+        working-directory: cpp
+        run: cmake --preset wasm && cmake --build --preset wasm
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: verdant-*-*
+          path: platforms
+      - name: Package
+        run: |
+          node tools/BuildPackage.js package "${VERSION#v}"
+          mkdir release
+          (cd package && npm pack --pack-destination ../release)
+          for dir in platforms/*; do
+            (cd "$dir" && zip -qr "../../release/$(basename "$dir")-${VERSION#v}.zip" .)
+          done
+          ls -l release
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$VERSION" release/* --title "Verdant $VERSION" --generate-notes
+      - name: Publish to npm (when the NPM_TOKEN secret is set)
+        if: env.NPM_TOKEN != ''
+        working-directory: package
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish

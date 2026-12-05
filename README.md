@@ -36,6 +36,9 @@ The generator runs in a Web Worker behind a small message API:
 - `src/VerdantWorker.js`: the worker; put it next to those, with `ParamsPack.js` in
   `../cpp/build/generated/js/` and the module in `../cpp/build/` (or set `self.VERDANT_WASM_URL`), and
   `new Worker('VerdantWorker.js')`.
+- Releases (a tag `v1.2.3`): the npm package `@helpsl/verdant` (`tools/BuildPackage.js`: the
+  worker with its scripts inlined, the client, the module and the types) and a zip of the
+  native library for each platform, with `Verdant.h`.
 - `src/VerdantClient.js`: `VerdantClient`, promises per request; keeps only the newest
   request and abandons a replaced build after 300 ms (so dragging a control stays responsive).
 

@@ -22,6 +22,7 @@ organ sets and materials against recorded hashes; `../docs/cpp-port.md`).
 | `node AppliesCheck.js page.html preset` | html | every control greyed out as not applying leaves the plant byte-identical when changed |
 | `node PageRun.js page.html oak spruce:3` | html | the page runs with its generator worker (a real thread) and renderer (stand-in WebGL): no page errors; triangles drawn per view; `DRAG=key` drags a control 40 steps and checks the plant shown is the last value's |
 | `node BuildPage.js out.html` | | a standalone copy of the page, one file (scripts, stylesheet and the module inlined): to open from disk, send on its own, or keep as the old page to compare against |
+| `node BuildPackage.js <out> 1.2.3` | | the npm package (`@helpsl/verdant`): the worker with its scripts inlined, the client, the module and the types; CI builds it for a tag `v1.2.3` |
 | `bash typecheck.sh` | | the worker and client against `../api/Verdant.d.ts`, and (`ParamsCheck.js`) the defaults and every preset against `../api/PlantParams.d.ts` (and their flat form against `../src/VerdantFlatParams.d.ts`) (`npm install` here first: TypeScript, a dev tool only) |
 
 ## Pictures
