@@ -17,7 +17,7 @@ project(verdant LANGUAGES C CXX)
 
 include(FetchContent)
 
-# ---- third-party: V8's fdlibm (src/base/ieee754.cc) and V8's licence, unchanged ----
+# Third-party: V8's fdlibm (src/base/ieee754.cc) and V8's licence, unchanged.
 set(VERDANT_V8_TAG 12.4.254.21)  # the V8 of node 22, which the tools and hashes run on
 FetchContent_Declare(v8_ieee754
   URL https://raw.githubusercontent.com/v8/v8/${VERDANT_V8_TAG}/src/base/ieee754.cc
@@ -29,7 +29,7 @@ FetchContent_Declare(v8_license
   DOWNLOAD_NO_EXTRACT TRUE)
 FetchContent_MakeAvailable(v8_ieee754 v8_license)
 
-# ---- generated sources: none are in the repository; every build makes them ----
+# Generated sources: none are in the repository; every build makes them.
 # GenerateParams.mjs: Params.hpp and ParamsPack.js, from the flat parameters' types and defaults.
 # GenerateConstants.mjs: VerdantConstants.h, .js and .d.ts, from include/VerdantConstants.hpp.
 # They go to cpp/build/generated, where the page and the type checks also read them.
@@ -71,9 +71,9 @@ function(verdant_header_functions out)
 endfunction()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
-  # ---- the WebAssembly module: a reactor (a library with no main), no start files, no
-  # libc++ library (headers only; src/platform/Wasm.cpp gives what they need), no imports
-  # but the host's two hooks ----
+  # The WebAssembly module: a reactor (a library with no main), no start files, no libc++
+  # library (headers only; src/platform/Wasm.cpp gives what they need), no imports but the
+  # host's two hooks.
   option(VERDANT_WASM_SIMD "128-bit SIMD (every current browser; off for Safari before 16.4)" ON)
   set(VERDANT_WASM_OUT ${CMAKE_CURRENT_SOURCE_DIR}/build CACHE PATH "Where verdant-core.wasm goes (the page loads cpp/build/)")
   add_executable(verdant ${VERDANT_SOURCES} src/platform/Wasm.cpp)
@@ -86,7 +86,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
     -Wl,--no-entry -Wl,--strip-all -Wl,--gc-sections -Wl,--export=__heap_base ${_exports})
   set_target_properties(verdant PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/include/Verdant.h)
 else()
-  # ---- a native library (Windows, Linux, Android, macOS; any architecture) ----
+  # A native library: Windows, Linux, Android, macOS; any architecture.
   option(VERDANT_SHARED "Build a shared library (else static)" ON)
   option(VERDANT_CHECK "Build verdant-check (test/Native.mjs runs it)" ON)
   if(VERDANT_SHARED)
@@ -105,8 +105,8 @@ target_include_directories(verdant
 target_compile_features(verdant PRIVATE cxx_std_20)
 set_target_properties(verdant PROPERTIES CXX_EXTENSIONS OFF)
 
-# Floating point as JavaScript has it: no contraction, no fast maths; SSE on 32-bit x86
-# (x87's extended precision would change the plant). No exceptions or RTTI.
+# Plain IEEE doubles: no contraction or fast maths, and SSE on 32-bit x86 (x87's extended
+# precision would change the plant).
 if(MSVC)
   target_compile_options(verdant PRIVATE /fp:precise /GR- /EHs-c- /permissive- /utf-8 /W3)
   target_compile_definitions(verdant PRIVATE _HAS_EXCEPTIONS=0 _CRT_SECURE_NO_WARNINGS)
@@ -130,7 +130,15 @@ if(VERDANT_CLANG_TIDY)
   set_source_files_properties(${v8_ieee754_SOURCE_DIR}/ieee754.cc PROPERTIES SKIP_LINTING ON)
 endif()
 
+# Versions format differently: the targets need the one the core is formatted with.
 find_program(VERDANT_CLANG_FORMAT NAMES clang-format-18 clang-format)
+if(VERDANT_CLANG_FORMAT)
+  execute_process(COMMAND ${VERDANT_CLANG_FORMAT} --version OUTPUT_VARIABLE _clang_format_version)
+  if(NOT _clang_format_version MATCHES "version 18\\.")
+    message(STATUS "No format targets: ${VERDANT_CLANG_FORMAT} is not clang-format 18")
+    unset(VERDANT_CLANG_FORMAT CACHE)
+  endif()
+endif()
 if(VERDANT_CLANG_FORMAT)
   file(GLOB_RECURSE VERDANT_FORMATTED CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp

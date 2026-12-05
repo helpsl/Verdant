@@ -30,7 +30,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: tools/package-lock.json
-      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build clang-format-18
       - name: Build the module
         working-directory: cpp
         run: cmake --preset wasm && cmake --build --preset wasm
