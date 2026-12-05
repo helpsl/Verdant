@@ -130,17 +130,17 @@ public:
   }
 
 private:
-  std::map<const char*, size_t> interned_;
+  std::map<const char*, size_t> literalOffsets;
   void strRef(const char* s, size_t n, bool literal) {
     // (literals interned by address: keys repeat for every organ)
     size_t off;
-    auto it = literal ? interned_.find(s) : interned_.end();
-    if (it != interned_.end())
+    auto it = literal ? literalOffsets.find(s) : literalOffsets.end();
+    if (it != literalOffsets.end())
       off = it->second;
     else {
       off = chars.size();
       chars.insert(chars.end(), s, s + n);
-      if (literal) interned_[s] = off;
+      if (literal) literalOffsets[s] = off;
     }
     ops.insert(ops.end(), {double(off), double(n)});
   }

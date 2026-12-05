@@ -59,7 +59,7 @@ inline Col CombineKeyed(F f, const Col& a, const Col& b) {
 }
 
 // V3.add, scale, addS, lerp on colours (vectors use Base.hpp's)
-namespace C3 {
+namespace color3 {
 inline Col Add(const Col& a, const Col& b) {
   if (a.n == 3 && b.n == 3) return Col(a[0] + b[0], a[1] + b[1], a[2] + b[2]);
   return CombineKeyed([](double x, double y) { return x + y; }, a, b);
@@ -78,7 +78,7 @@ inline Col Lerp(const Col& a, const Col& b, double t) {
   if (a.n == 3 && b.n == 3) return Col(Mix(a[0], b[0], t), Mix(a[1], b[1], t), Mix(a[2], b[2], t));
   return CombineKeyed([t](double x, double y) { return Mix(x, y, t); }, a, b);
 }
-} // namespace C3
+} // namespace color3
 
 // ---------------------------------------------------------------------------------
 // Indexed geometry with every engine attribute kept aligned (MeshBuf).
@@ -156,15 +156,15 @@ struct MeshBuf {
   // the further keys of a keyed colour (the first is in col); the buffer takes keys at its
   // first keyed colour, and every vertex before has the same colour in each
   void pushKeys(const Col& c) {
-    const int K = c.n / 3;
+    const int keyCount = c.n / 3;
     if (!hasColK) {
       hasColK = true;
-      colK.assign(K - 1, std::vector<double>(col.begin(), col.end() - 3));
+      colK.assign(keyCount - 1, std::vector<double>(col.begin(), col.end() - 3));
     }
     // keyed colours of different key counts in one mesh: the JavaScript throws
-    if (K > 1 && K != static_cast<int>(colK.size()) + 1) Trap();
+    if (keyCount > 1 && keyCount != static_cast<int>(colK.size()) + 1) Trap();
     for (size_t k = 0; k < colK.size(); k++) {
-      const int o = K > 1 ? 3 * static_cast<int>(k + 1) : 0;
+      const int o = keyCount > 1 ? 3 * static_cast<int>(k + 1) : 0;
       colK[k].insert(colK[k].end(), {Clamp(c[o], 0, 1), Clamp(c[o + 1], 0, 1), Clamp(c[o + 2], 0, 1)});
     }
   }
@@ -172,10 +172,10 @@ struct MeshBuf {
   // Zero-area triangles (where a blade, petal, sphere or pericarp row collapses to a
   // point) are dropped: they draw nothing and break tangents and normals downstream.
   void tri(uint32_t a, uint32_t b, uint32_t c) {
-    const double* P = pos.data();
+    const double* positions = pos.data();
     const size_t ia = a * 3, ib = b * 3, ic = c * 3;
-    const double ux = P[ib] - P[ia], uy = P[ib + 1] - P[ia + 1], uz = P[ib + 2] - P[ia + 2];
-    const double vx = P[ic] - P[ia], vy = P[ic + 1] - P[ia + 1], vz = P[ic + 2] - P[ia + 2];
+    const double ux = positions[ib] - positions[ia], uy = positions[ib + 1] - positions[ia + 1], uz = positions[ib + 2] - positions[ia + 2];
+    const double vx = positions[ic] - positions[ia], vy = positions[ic + 1] - positions[ia + 1], vz = positions[ic + 2] - positions[ia + 2];
     const double cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
     if (cx * cx + cy * cy + cz * cz < 1e-28) return;
     idx.insert(idx.end(), {a, b, c});

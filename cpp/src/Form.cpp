@@ -173,7 +173,7 @@ void SerializeOrgan(IO& io, O& o) {
 
 template <class IO, class S>
 void SerializeScene(IO& io, S& s) {
-  io.raw(s.s_g);
+  io.raw(s.gravityScale);
   io.raw(s.gravDir);
   io.raw(s.upAxis);
   io.raw(s.waterY);
@@ -238,14 +238,14 @@ void WriteOrganSet(const OrganSet& os, std::vector<uint8_t>& out) {
   w.u32(FORM_MAGIC);
   w.u32(FORM_FORMAT);
   SerializeHead(io, os);
-  const auto& S = os.scene.S;
-  w.flag(S.has_value());
-  if (S) {
-    w.raw(S->mode);
-    w.u32(static_cast<uint32_t>(S->caps.size()));
-    for (const Support::Cap& c : S->caps) SerializeCap(io, c);
-    w.opt(S->wall);
-    w.opt(S->pod);
+  const auto& support = os.scene.support;
+  w.flag(support.has_value());
+  if (support) {
+    w.raw(support->mode);
+    w.u32(static_cast<uint32_t>(support->caps.size()));
+    for (const Support::Cap& c : support->caps) SerializeCap(io, c);
+    w.opt(support->wall);
+    w.opt(support->pod);
   }
   w.flag(os.anchor.has_value());
   if (os.anchor) SerializeAnchor(io, *os.anchor);
@@ -265,15 +265,15 @@ bool ReadOrganSet(std::span<const uint8_t> bytes, LoadedForm& f) {
   if (r.u32() != FORM_MAGIC || r.u32() != FORM_FORMAT) return false;
   OrganSet& os = f.os;
   SerializeHead(io, os);
-  if (static_cast<uint8_t>(os.kind) > static_cast<uint8_t>(OrganKind::tendril)) return false;
+  if (static_cast<uint8_t>(os.kind) > static_cast<uint8_t>(OrganKind::Tendril)) return false;
   if (r.flag()) {
-    Support S;
-    r.raw(S.mode);
-    S.caps.resize(r.count(1));
-    for (Support::Cap& c : S.caps) SerializeCap(io, c);
-    r.opt(S.wall);
-    r.opt(S.pod);
-    os.scene.S = std::move(S);
+    Support support;
+    r.raw(support.mode);
+    support.caps.resize(r.count(1));
+    for (Support::Cap& c : support.caps) SerializeCap(io, c);
+    r.opt(support.wall);
+    r.opt(support.pod);
+    os.scene.support = std::move(support);
   }
   if (r.flag()) {
     os.anchor.emplace();
@@ -291,10 +291,10 @@ bool ReadOrganSet(std::span<const uint8_t> bytes, LoadedForm& f) {
   os.light = f.light ? &*f.light : nullptr;
   // the light field's snapshot and interval indices stay inside it
   if (f.light) {
-    const LightKeys& L = *f.light;
-    const int ns = static_cast<int>(L.snaps.size());
-    if (L.last < 0 || (ns && L.last >= ns) || L.res < 1) return false;
-    for (const auto& iv : L.iv)
+    const LightKeys& lightKeys = *f.light;
+    const int ns = static_cast<int>(lightKeys.snaps.size());
+    if (lightKeys.last < 0 || (ns && lightKeys.last >= ns) || lightKeys.res < 1) return false;
+    for (const auto& iv : lightKeys.iv)
       if (iv.a < 0 || iv.b < 0 || iv.a >= ns || iv.b >= ns) return false;
   }
   return true;

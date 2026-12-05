@@ -39,16 +39,16 @@ struct Frame {
   const ClusterDesc& c;
   double inv;
   Vec3 local(const Vec3& p) const {
-    const Vec3 d = V3::Sub(p, c.p0);
-    return {V3::Dot(d, c.R) * inv, V3::Dot(d, c.U) * inv, V3::Dot(d, c.F) * inv};
+    const Vec3 d = vector3::Sub(p, c.p0);
+    return {vector3::Dot(d, c.right) * inv, vector3::Dot(d, c.up) * inv, vector3::Dot(d, c.heading) * inv};
   }
-  Vec3 localN(const Vec3& n) const { return {V3::Dot(n, c.R), V3::Dot(n, c.U), V3::Dot(n, c.F)}; }
+  Vec3 localN(const Vec3& n) const { return {vector3::Dot(n, c.right), vector3::Dot(n, c.up), vector3::Dot(n, c.heading)}; }
 };
 
 // One cluster in its frame
-ClusterTemplate BakeCluster(const Grower& R, const Branch* root) {
+ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
   const ClusterDesc& c = *root->cluster;
-  const Frame fr{c, 1 / c.S};
+  const Frame fr{c, 1 / c.size};
   auto copyRanges = [&](MeshBuf& out, const MeshBuf& src, const std::vector<RecRange>& ranges) {
     for (const RecRange& rg : ranges) {
       const uint32_t base = out.count;
@@ -65,7 +65,7 @@ ClusterTemplate BakeCluster(const Grower& R, const Branch* root) {
     }
   };
   ClusterTemplate t;
-  for (const Branch* b : c.sub) copyRanges(t.wood, R.wood, b->recW);
+  for (const Branch* b : c.sub) copyRanges(t.wood, referenceTree.wood, b->recW);
   // the cluster's leaf instances: [set, first, end) per branch and pass
   struct Run {
     const Grower::LeafSet* st;
@@ -76,7 +76,7 @@ ClusterTemplate BakeCluster(const Grower& R, const Branch* root) {
     for (const RecRange& rg : b->recF)
       for (size_t k = 0; k < rg.to.s.size(); k++) {
         const size_t a = (k < rg.from.s.size() ? rg.from.s[k] : 0) / LEAF_INST_STRIDE, z = rg.to.s[k] / LEAF_INST_STRIDE;
-        if (z > a) runs.push_back({&R.leafSets[k], a, z});
+        if (z > a) runs.push_back({&referenceTree.leafSets[k], a, z});
       }
   double nBlade = 0, nNeedle = 0, sizeSum = 0;
   for (const Run& r : runs) {
@@ -93,12 +93,12 @@ ClusterTemplate BakeCluster(const Grower& R, const Branch* root) {
     }
   }
   t.needles = nNeedle > nBlade;
-  for (int L = 0; L < 5; L++) { // (BLADE_LOD_ROWS, NEEDLE_LOD_STEPS: 5 each)
+  for (int level = 0; level < 5; level++) { // (BLADE_LOD_ROWS, NEEDLE_LOD_STEPS: 5 each)
     MeshBuf m;
-    for (const Branch* b : c.sub) copyRanges(m, *R.leaves, b->recF);
+    for (const Branch* b : c.sub) copyRanges(m, *referenceTree.leaves, b->recF);
     for (const Run& r : runs) {
       const MeshBuf* tm = nullptr;
-      for (int l = std::min(L, static_cast<int>(r.st->lods.size()) - 1); l >= 0 && !tm; l--)
+      for (int l = std::min(level, static_cast<int>(r.st->lods.size()) - 1); l >= 0 && !tm; l--)
         if (!r.st->lods[size_t(l)].idx.empty()) tm = &r.st->lods[size_t(l)];
       if (!tm) tm = &r.st->lods[0];
       for (size_t j = r.a; j < r.z; j++) ExpandLeafInstance(m, *tm, r.st->inst, j * LEAF_INST_STRIDE, &c, &r.st->timeline, j * 4);
@@ -118,50 +118,50 @@ ClusterTemplate BakeCluster(const Grower& R, const Branch* root) {
     if (st.stem) o.stem = Grower::Stem{fr.local(st.stem->pos), fr.localN(st.stem->dir), st.stem->r * fr.inv};
     return o;
   };
-  for (const Grower::SiteCand& sc : R.siteCands)
+  for (const Grower::SiteCand& sc : referenceTree.siteCands)
     if (sc.root == root) t.sites.push_back({siteLocal(sc.site), siteLocal(sc.ly)});
   t.lodSize = (nBlade + nNeedle) != 0 ? (sizeSum / (nBlade + nNeedle)) * fr.inv : 0;
   t.desc = DescribeCluster(c);
-  t.S = c.S;
+  t.size = c.size;
   t.r0 = c.r0;
   t.dir0 = fr.localN(c.dir0);
   return t;
 }
 
 // A frame turned by the least rotation that takes a direction given in it onto a world one
-std::array<Vec3, 3> TurnFrame(const Vec3& R, const Vec3& U, const Vec3& F, const Vec3& local, const Vec3& to) {
-  const Vec3 from = V3::Norm(V3::Add(V3::Add(V3::Scale(R, local[0]), V3::Scale(U, local[1])), V3::Scale(F, local[2])));
-  const Vec3 b = V3::Norm(to), ax = V3::Cross(from, b);
-  const double s = V3::Len(ax), co = Clamp(V3::Dot(from, b), -1, 1);
-  if (s < 1e-9) return {R, U, F};
+std::array<Vec3, 3> TurnFrame(const Vec3& right, const Vec3& up, const Vec3& heading, const Vec3& local, const Vec3& to) {
+  const Vec3 from = vector3::Norm(vector3::Add(vector3::Add(vector3::Scale(right, local[0]), vector3::Scale(up, local[1])), vector3::Scale(heading, local[2])));
+  const Vec3 b = vector3::Norm(to), ax = vector3::Cross(from, b);
+  const double s = vector3::Len(ax), co = Clamp(vector3::Dot(from, b), -1, 1);
+  if (s < 1e-9) return {right, up, heading};
   const double ang = js::Atan2(s, co);
-  const Vec3 axis = V3::Scale(ax, 1 / s);
-  return {V3::RotAxis(R, axis, ang), V3::RotAxis(U, axis, ang), V3::RotAxis(F, axis, ang)};
+  const Vec3 axis = vector3::Scale(ax, 1 / s);
+  return {vector3::RotAxis(right, axis, ang), vector3::RotAxis(up, axis, ang), vector3::RotAxis(heading, axis, ang)};
 }
 } // namespace
 
 std::array<double, 8> DescribeCluster(const ClusterDesc& c) {
-  const Vec3 d = {V3::Dot(c.dir0, c.R), V3::Dot(c.dir0, c.U), V3::Dot(c.dir0, c.F)};
-  return {js::Log(js::Max(1e-6, c.S)) * 3, (c.r0 / js::Max(1e-6, c.S)) * 20, c.tilt, c.age, c.light, d[0] * 2, d[1] * 2, d[2] * 2};
+  const Vec3 d = {vector3::Dot(c.dir0, c.right), vector3::Dot(c.dir0, c.up), vector3::Dot(c.dir0, c.heading)};
+  return {js::Log(js::Max(1e-6, c.size)) * 3, (c.r0 / js::Max(1e-6, c.size)) * 20, c.tilt, c.age, c.light, d[0] * 2, d[1] * 2, d[2] * 2};
 }
 
-void ExpandLeafInstance(MeshBuf& out, const MeshBuf& t, const std::vector<double>& I, size_t o, const ClusterDesc* frame,
-                        const std::vector<double>* T, size_t to) {
+void ExpandLeafInstance(MeshBuf& out, const MeshBuf& t, const std::vector<double>& instances, size_t o, const ClusterDesc* frame,
+                        const std::vector<double>* timelines, size_t to) {
   const uint32_t base = out.count;
   const std::optional<Timeline> keepTl = out.tlNow;
-  if (T && !T->empty()) out.tlNow = Timeline{(*T)[to], (*T)[to + 1], (*T)[to + 2], (*T)[to + 3]};
-  const double bx = I[o + 12], by = I[o + 13], th = I[o + 14], nb = I[o + 15];
-  const double frInv = frame ? 1 / frame->S : 0; // the cluster frame's, when there is one
+  if (timelines && !timelines->empty()) out.tlNow = Timeline{(*timelines)[to], (*timelines)[to + 1], (*timelines)[to + 2], (*timelines)[to + 3]};
+  const double bx = instances[o + 12], by = instances[o + 13], th = instances[o + 14], nb = instances[o + 15];
+  const double frInv = frame ? 1 / frame->size : 0; // the cluster frame's, when there is one
   for (uint32_t v = 0; v < t.count; v++) {
     const auto q = BendLeafVertex(t.pos[v * 3], t.pos[v * 3 + 1], t.pos[v * 3 + 2], t.norm[v * 3], t.norm[v * 3 + 1], t.norm[v * 3 + 2], bx, by, th);
     Vec3 wp, wn0;
     for (size_t a = 0; a < 3; a++) {
-      wp[a] = I[o + a] + I[o + 3 + a] * q[0] + I[o + 6 + a] * q[1] + I[o + 9 + a] * q[2];
-      wn0[a] = I[o + 3 + a] * q[3] + I[o + 6 + a] * q[4] + I[o + 9 + a] * q[5];
+      wp[a] = instances[o + a] + instances[o + 3 + a] * q[0] + instances[o + 6 + a] * q[1] + instances[o + 9 + a] * q[2];
+      wn0[a] = instances[o + 3 + a] * q[3] + instances[o + 6 + a] * q[4] + instances[o + 9 + a] * q[5];
     }
-    const Vec3 wn = V3::Norm(V3::Lerp(V3::Norm(wn0), {0, 1, 0}, nb));
-    out.vert(frame ? Frame{*frame, frInv}.local(wp) : wp, frame ? Frame{*frame, frInv}.localN(wn) : wn, t.uv[v * 2], t.uv[v * 2 + 1], C3::Scale(ColAt(t, v), I[o + 16]),
-             {I[o + 19], Clamp(I[o + 20] + t.wind[v * 3 + 1], 0, 1), I[o + 21]}, I[o + 17], I[o + 18] * t.ao[v]);
+    const Vec3 wn = vector3::Norm(vector3::Lerp(vector3::Norm(wn0), {0, 1, 0}, nb));
+    out.vert(frame ? Frame{*frame, frInv}.local(wp) : wp, frame ? Frame{*frame, frInv}.localN(wn) : wn, t.uv[v * 2], t.uv[v * 2 + 1], color3::Scale(ColAt(t, v), instances[o + 16]),
+             {instances[o + 19], Clamp(instances[o + 20] + t.wind[v * 3 + 1], 0, 1), instances[o + 21]}, instances[o + 17], instances[o + 18] * t.ao[v]);
   }
   for (const uint32_t i : t.idx) out.idx.push_back(base + i);
   out.tlNow = keepTl;
@@ -171,40 +171,40 @@ std::vector<ClusterTemplate> BakeClusterPool(const Grower& ref, int count) {
   const std::vector<Branch*>& roots = ref.clusterRoots;
   std::vector<ClusterTemplate> pool;
   if (roots.empty()) return pool;
-  std::vector<std::array<double, 8>> D;
-  for (const Branch* r : roots) D.push_back(DescribeCluster(*r->cluster));
+  std::vector<std::array<double, 8>> descriptions;
+  for (const Branch* r : roots) descriptions.push_back(DescribeCluster(*r->cluster));
   std::array<double, 8> mean{};
   for (size_t i = 0; i < 8; i++) {
     double a = 0;
-    for (const auto& d : D) a += d[i];
-    mean[i] = a / static_cast<double>(D.size());
+    for (const auto& d : descriptions) a += d[i];
+    mean[i] = a / static_cast<double>(descriptions.size());
   }
   size_t first = 0;
-  for (size_t i = 1; i < D.size(); i++)
-    if (DescDist(D[i], mean) < DescDist(D[first], mean)) first = i;
+  for (size_t i = 1; i < descriptions.size(); i++)
+    if (DescDist(descriptions[i], mean) < DescDist(descriptions[first], mean)) first = i;
   std::vector<size_t> picked{first};
   std::vector<double> minD;
-  for (const auto& d : D) minD.push_back(DescDist(d, D[first]));
-  while (picked.size() < std::min(static_cast<size_t>(count), D.size())) {
+  for (const auto& d : descriptions) minD.push_back(DescDist(d, descriptions[first]));
+  while (picked.size() < std::min(static_cast<size_t>(count), descriptions.size())) {
     size_t best = 0;
-    for (size_t i = 1; i < D.size(); i++)
+    for (size_t i = 1; i < descriptions.size(); i++)
       if (minD[i] > minD[best]) best = i;
     if (!(minD[best] > 0)) break;
     picked.push_back(best);
-    for (size_t i = 0; i < D.size(); i++) minD[i] = js::Min(minD[i], DescDist(D[i], D[best]));
+    for (size_t i = 0; i < descriptions.size(); i++) minD[i] = js::Min(minD[i], DescDist(descriptions[i], descriptions[best]));
   }
   for (size_t i : picked) pool.push_back(BakeCluster(ref, roots[i]));
   return pool;
 }
 
 Vec3 Grower::ClusterInst::local(const Vec3& p) const {
-  const Vec3 d = V3::Sub(p, p0);
-  return {V3::Dot(d, R) / sc, V3::Dot(d, U) / sc, V3::Dot(d, F) / sc};
+  const Vec3 d = vector3::Sub(p, p0);
+  return {vector3::Dot(d, right) / sc, vector3::Dot(d, up) / sc, vector3::Dot(d, heading) / sc};
 }
 Vec3 Grower::ClusterInst::dir(const Vec3& q) const {
-  return V3::Add(V3::Add(V3::Scale(R, q[0]), V3::Scale(U, q[1])), V3::Scale(F, q[2]));
+  return vector3::Add(vector3::Add(vector3::Scale(right, q[0]), vector3::Scale(up, q[1])), vector3::Scale(heading, q[2]));
 }
-Vec3 Grower::ClusterInst::world(const Vec3& q) const { return V3::Add(p0, V3::Scale(dir(q), sc)); }
+Vec3 Grower::ClusterInst::world(const Vec3& q) const { return vector3::Add(p0, vector3::Scale(dir(q), sc)); }
 
 // Each cluster as an instance of its nearest template (22 floats, as a leaf's: no bend,
 // colour 1, its order, AO 1, the wind sway and phase of its base), its size fitted within
@@ -221,16 +221,16 @@ void Grower::placeClusters() {
     for (size_t i = 1; i < pool.size(); i++)
       if (DescDist(d, pool[i].desc) < DescDist(d, pool[best].desc)) best = i;
     const ClusterTemplate& t = pool[best];
-    const double raw = c.S / t.S, k = Clamp(raw, CLUSTER_SCALE_MIN, CLUSTER_SCALE_MAX), sc = t.S * k;
-    const auto F3 = TurnFrame(c.R, c.U, c.F, t.dir0, c.dir0);
+    const double raw = c.size / t.size, k = Clamp(raw, CLUSTER_SCALE_MIN, CLUSTER_SCALE_MAX), sc = t.size * k;
+    const auto turnedFrame = TurnFrame(c.right, c.up, c.heading, t.dir0, c.dir0);
     ClusterInst& ci = clusterInst[br];
     ci.t = &t;
     ci.sc = sc;
     ci.wind0 = c.wind0;
     ci.p0 = c.p0;
-    ci.R = F3[0];
-    ci.U = F3[1];
-    ci.F = F3[2];
+    ci.right = turnedFrame[0];
+    ci.up = turnedFrame[1];
+    ci.heading = turnedFrame[2];
     if (setOf[best] < 0) {
       setOf[best] = static_cast<int>(sets.size());
       sets.push_back({});
@@ -238,17 +238,17 @@ void Grower::placeClusters() {
     }
     ClusterSet& st = sets[size_t(setOf[best])];
     st.roots.push_back(br);
-    const Vec3 Rs = V3::Scale(ci.R, sc), Us = V3::Scale(ci.U, sc), Fs = V3::Scale(ci.F, sc);
-    st.inst.insert(st.inst.end(), {c.p0[0], c.p0[1], c.p0[2], Rs[0], Rs[1], Rs[2], Us[0], Us[1], Us[2], Fs[0], Fs[1], Fs[2], 0, 0, 0, 0, 1,
+    const Vec3 rightScaled = vector3::Scale(ci.right, sc), upScaled = vector3::Scale(ci.up, sc), headingScaled = vector3::Scale(ci.heading, sc);
+    st.inst.insert(st.inst.end(), {c.p0[0], c.p0[1], c.p0[2], rightScaled[0], rightScaled[1], rightScaled[2], upScaled[0], upScaled[1], upScaled[2], headingScaled[0], headingScaled[1], headingScaled[2], 0, 0, 0, 0, 1,
                                    static_cast<double>(c.order), 1, c.wind0[0], 0, c.wind0[2]});
     st.n++;
     st.car.push_back(br->parentBr ? carAt(br->parentBr->nodes[size_t(br->parentIdx)], c.p0) : -1);
     clusterDiag.count++;
     clusterDiag.scale.push_back(raw);
     clusterDiag.radius.push_back((t.r0 * k) / js::Max(1e-9, c.r0));
-    const Vec3 dl = {V3::Dot(c.dir0, ci.R), V3::Dot(c.dir0, ci.U), V3::Dot(c.dir0, ci.F)};
-    clusterDiag.tilt.push_back(js::Acos(Clamp(V3::Dot(dl, t.dir0), -1, 1)) * 180 / js::PI);
-    clusterDiag.lean.push_back(js::Acos(Clamp(V3::Dot(ci.U, c.U), -1, 1)) * 180 / js::PI);
+    const Vec3 dl = {vector3::Dot(c.dir0, ci.right), vector3::Dot(c.dir0, ci.up), vector3::Dot(c.dir0, ci.heading)};
+    clusterDiag.tilt.push_back(js::Acos(Clamp(vector3::Dot(dl, t.dir0), -1, 1)) * 180 / js::PI);
+    clusterDiag.lean.push_back(js::Acos(Clamp(vector3::Dot(ci.up, c.up), -1, 1)) * 180 / js::PI);
   }
   // (in the pool's order)
   for (size_t i = 0; i < pool.size(); i++)
@@ -257,8 +257,8 @@ void Grower::placeClusters() {
   // (growth playback: a cluster shows from its root axis's start until the axis is shed)
   for (ClusterSet& st : clusterSets) {
     for (const Branch* br : st.roots) {
-      const Span I = axisI(*br);
-      st.life.insert(st.life.end(), {Clamp(I[0], 0, A), I[1] > A ? js::Infinity : js::Max(I[1], I[0])});
+      const Span interval = axisI(*br);
+      st.life.insert(st.life.end(), {Clamp(interval[0], 0, ageYears), interval[1] > ageYears ? js::POSITIVE_INFINITY : js::Max(interval[1], interval[0])});
     }
     st.roots.clear();
   }

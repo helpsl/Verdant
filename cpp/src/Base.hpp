@@ -24,11 +24,11 @@ namespace verdant {
 // draws however long a stream runs (past 2^53 the sum rounds, in both).
 class PRNG {
 public:
-  explicit PRNG(double seed) : s_(js::ToUint32(seed)) {
-    if (s_ == 0) s_ = 1;
+  explicit PRNG(double seed) : streamState(js::ToUint32(seed)) {
+    if (streamState == 0) streamState = 1;
   }
   double next() {
-    s_ += 0x6D2B79F5;
+    streamState += 0x6D2B79F5;
     uint32_t t = state32();
     t = static_cast<uint32_t>(js::Imul(static_cast<int32_t>(t ^ (t >> 15)), static_cast<int32_t>(t | 1)));
     t ^= t + static_cast<uint32_t>(js::Imul(static_cast<int32_t>(t ^ (t >> 7)), static_cast<int32_t>(t | 61)));
@@ -36,16 +36,16 @@ public:
   }
   double range(double a, double b) { return a + (b - a) * next(); }
   double nextSigned() { return next() * 2 - 1; }
-  double state() const { return s_; }
-  void setState(double s) { s_ = s; } // (the JavaScript's rng.s = ...)
+  double state() const { return streamState; }
+  void setState(double s) { streamState = s; } // (the JavaScript's rng.s = ...)
 
 private:
   uint32_t state32() const {
     // Below 2^53 the double is an exact integer: its low 32 bits are ToUint32.
-    if (s_ < 9007199254740992.0) return static_cast<uint32_t>(static_cast<uint64_t>(s_));
-    return js::ToUint32(s_);
+    if (streamState < 9007199254740992.0) return static_cast<uint32_t>(static_cast<uint64_t>(streamState));
+    return js::ToUint32(streamState);
   }
-  double s_;
+  double streamState;
 };
 
 // ---------------------------------------------------------------------------------
@@ -79,7 +79,7 @@ inline double Deg2rad(double d) { return d * js::PI / 180; }
 using Vec3 = std::array<double, 3>;
 using Mat3 = std::array<double, 9>; // rows
 
-namespace V3 {
+namespace vector3 {
 inline Vec3 Add(const Vec3& a, const Vec3& b) { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }
 inline Vec3 Sub(const Vec3& a, const Vec3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
 inline Vec3 Scale(const Vec3& a, double s) { return {a[0] * s, a[1] * s, a[2] * s}; }
@@ -108,24 +108,24 @@ inline Vec3 RotAxis(const Vec3& v, const Vec3& axis, double ang) {
   return {v[0] * c + cr[0] * s + axis[0] * d * (1 - c), v[1] * c + cr[1] * s + axis[1] * d * (1 - c),
           v[2] * c + cr[2] * s + axis[2] * d * (1 - c)};
 }
-} // namespace V3
+} // namespace vector3
 
-inline Vec3 MulR(const Mat3& R, const Vec3& v) {
-  return {R[0] * v[0] + R[1] * v[1] + R[2] * v[2], R[3] * v[0] + R[4] * v[1] + R[5] * v[2],
-          R[6] * v[0] + R[7] * v[1] + R[8] * v[2]};
+inline Vec3 MulR(const Mat3& rotation, const Vec3& v) {
+  return {rotation[0] * v[0] + rotation[1] * v[1] + rotation[2] * v[2], rotation[3] * v[0] + rotation[4] * v[1] + rotation[5] * v[2],
+          rotation[6] * v[0] + rotation[7] * v[1] + rotation[8] * v[2]};
 }
 
 // Bishop parallel-transport frames (no Frenet-Serret flips).
 inline Vec3 InitNormal(const Vec3& d) {
   const Vec3 ref = js::Abs(d[1]) < 0.92 ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
-  return V3::Norm(V3::Cross(ref, d));
+  return vector3::Norm(vector3::Cross(ref, d));
 }
 inline Vec3 Transport(const Vec3& d0, const Vec3& n0, const Vec3& d1) {
-  const Vec3 ax = V3::Cross(d0, d1);
-  const double s = V3::Len(ax);
+  const Vec3 ax = vector3::Cross(d0, d1);
+  const double s = vector3::Len(ax);
   if (s < 1e-6) return n0;
-  const double ang = js::Atan2(s, Clamp(V3::Dot(d0, d1), -1, 1));
-  return V3::Norm(V3::Perp(V3::RotAxis(n0, V3::Scale(ax, 1 / s), ang), d1));
+  const double ang = js::Atan2(s, Clamp(vector3::Dot(d0, d1), -1, 1));
+  return vector3::Norm(vector3::Perp(vector3::RotAxis(n0, vector3::Scale(ax, 1 / s), ang), d1));
 }
 
 // ---------------------------------------------------------------------------------
@@ -146,7 +146,7 @@ inline double ParseHex2(std::string_view s) {
     v = v * 16 + d;
     n++;
   }
-  return n ? v : js::NaN;
+  return n ? v : js::NOT_A_NUMBER;
 }
 } // namespace detail
 

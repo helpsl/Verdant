@@ -98,13 +98,13 @@ struct Organ {
   std::optional<OrganKey> key; // (an axis leaf's)
 };
 
-enum class OrganKind : uint8_t { blade,
-                                 frond,
-                                 linear,
-                                 tendril };
+enum class OrganKind : uint8_t { Blade,
+                                 Frond,
+                                 Linear,
+                                 Tendril };
 
 struct OrganSet {
-  OrganKind kind = OrganKind::blade;
+  OrganKind kind = OrganKind::Blade;
   double years = 1, x = 1;
   bool gpu = false, axis = false;
   int rows = 0, cols = 0;
@@ -116,10 +116,10 @@ struct OrganSet {
   Derived derived;
   double coilK = 0, coilRows = 0;
   struct Scene {
-    double s_g = 1;
+    double gravityScale = 1;
     Vec3 gravDir{0, -1, 0}, upAxis{0, 1, 0};
     double waterY = 0, floor = 0;
-    std::optional<Support> S; // a tendril set's
+    std::optional<Support> support; // a tendril set's
   };
   Scene scene;
   std::optional<CrownAnchor> anchor;
@@ -134,7 +134,7 @@ struct OrganSet {
   std::vector<std::array<int, 6>> layout;
 
   // the light field at the last x asked (crownField)
-  mutable double fieldX = js::NaN;
+  mutable double fieldX = js::NOT_A_NUMBER;
   mutable std::optional<FoliageLight> field;
 };
 

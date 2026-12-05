@@ -21,17 +21,17 @@ class Tape;   // Tape.hpp
 // The tape holds { templates, plant }: every template the plant uses, once each, in the
 // order they first appear (no ids: an instance set's template is its index), and the
 // plant without its key. The glue adds the ids, the key and the receiver's filtering.
-void PackPlant(Tape& T, Grower& g);
+void PackPlant(Tape& tape, Grower& g);
 
 // The API's organ sets: a BladeOrganSet or FrondOrganSet of these organs (of os), one
 // organ's row (ORGAN_STRIDE / FROND_STRIDE floats), a mesh as a MeshStream.
 void BladeRow(const Organ& o, float* row);
 void FrondRow(const Organ& o, float* row);
-void PackBlade(Tape& T, const OrganSet& os, const std::vector<const Organ*>& organs);
-void PackFrond(Tape& T, const OrganSet& os, const std::vector<const Organ*>& organs, const std::vector<std::array<int, 6>>& layout);
-void WriteMesh(Tape& T, const MeshBuf& m);
+void PackBlade(Tape& tape, const OrganSet& os, const std::vector<const Organ*>& organs);
+void PackFrond(Tape& tape, const OrganSet& os, const std::vector<const Organ*>& organs, const std::vector<std::array<int, 6>>& layout);
+void WriteMesh(Tape& tape, const MeshBuf& m);
 // The materials (PlantOutput.materials) of these parameters
-void WriteMaterials(Tape& T, const Params& cfg);
+void WriteMaterials(Tape& tape, const Params& cfg);
 
 // ---- a recorded organ set as bytes (src/Form.cpp): the RecordedOrganSet's form ----
 void WriteOrganSet(const OrganSet& os, std::vector<uint8_t>& out);

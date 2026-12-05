@@ -57,7 +57,7 @@ void FitKeys(const std::vector<double>& xs, const std::vector<double>& rs, doubl
     std::sort(keep.begin(), keep.end(), [](int a, int b) { return a < b; });
   }
   if (static_cast<int>(keep.size()) == K) {
-    double best = worst(keep, js::Infinity);
+    double best = worst(keep, js::POSITIVE_INFINITY);
     for (int round = 0; round < 3 && best > TUBE_KEY_TRY; round++) {
       bool moved = false;
       for (int m = 1; m < K - 1; m++) {
@@ -90,8 +90,8 @@ FoliageLight Grower::fieldShown(double x) {
   std::vector<std::pair<std::vector<Node*>, double>> keepN;
   std::vector<double> keepT;
   for (const Branch* br : all) keepN.push_back({br->nodes, br->birth});
-  const double kb = 1 - x / Y;
-  auto blend = [kb](double T, double m) { return std::isfinite(T) ? T - (T - m) * kb : T; };
+  const double kb = 1 - x / yearsToMaturity;
+  auto blend = [kb](double date, double m) { return std::isfinite(date) ? date - (date - m) * kb : date; };
   branches.clear();
   for (Branch* br : all) {
     branches.push_back(br);
@@ -116,7 +116,7 @@ FoliageLight Grower::fieldShown(double x) {
 
 const FoliageLight& Grower::fieldAtK(int k) {
   if (k >= 8) return foliage;
-  if (!shownFields[k]) shownFields[k] = fieldShown(A * k / 8);
+  if (!shownFields[k]) shownFields[k] = fieldShown(ageYears * k / 8);
   return *shownFields[k];
 }
 
@@ -125,7 +125,7 @@ std::vector<Branch*> Grower::cutClusters() {
   const std::set<const Branch*> live(branches.begin(), branches.end());
   auto arc = [](const Branch& br) {
     double a = 0;
-    for (size_t i = 1; i < br.nodes.size(); i++) a += V3::Len(V3::Sub(br.nodes[i]->pos, br.nodes[i - 1]->pos));
+    for (size_t i = 1; i < br.nodes.size(); i++) a += vector3::Len(vector3::Sub(br.nodes[i]->pos, br.nodes[i - 1]->pos));
     return a;
   };
   auto kids = [&](const Branch& br) {
@@ -158,7 +158,7 @@ std::vector<Branch*> Grower::cutClusters() {
     for (Branch* b : kids(br)) self(self, *b);
   };
   for (Branch* t : trunks) walk(walk, *t);
-  const Vec3 side0 = V3::Norm(V3::Cross(upAxis, {0, 0, 1}));
+  const Vec3 side0 = vector3::Norm(vector3::Cross(upAxis, {0, 0, 1}));
   for (Branch* br : roots) {
     std::vector<Branch*> sub;
     auto collect = [&](auto& self, Branch& b) -> void {
@@ -173,18 +173,18 @@ std::vector<Branch*> Grower::cutClusters() {
     double n = 0, light = 0;
     for (const Branch* b : sub)
       for (const Node* nd : b->nodes) {
-        c = V3::Add(c, nd->pos);
+        c = vector3::Add(c, nd->pos);
         light += nd->ao;
         n++;
       }
-    c = V3::Sub(V3::Scale(c, 1 / n), p0);
-    const double along = V3::Dot(c, upAxis);
-    const Vec3 horiz = V3::Sub(c, V3::Scale(upAxis, along));
-    const double hl = V3::Len(horiz);
-    const Vec3 F = hl > 1e-9 ? V3::Scale(horiz, 1 / hl) : side0;
-    const Vec3 R = V3::Norm(V3::Cross(upAxis, F));
-    br->cluster = ClusterDesc{sub, sizeOf(sizeOf, *br), br->nodes[0]->radius, p0, R, upAxis, F, js::Atan2(along, hl) / (js::PI / 2),
-                              Clamp((A - br->birth) / js::Max(1, Y), 0, 1), light / n, br->nodes[0]->dir, br->nodes[0]->wind, br->order};
+    c = vector3::Sub(vector3::Scale(c, 1 / n), p0);
+    const double along = vector3::Dot(c, upAxis);
+    const Vec3 horiz = vector3::Sub(c, vector3::Scale(upAxis, along));
+    const double hl = vector3::Len(horiz);
+    const Vec3 heading = hl > 1e-9 ? vector3::Scale(horiz, 1 / hl) : side0;
+    const Vec3 right = vector3::Norm(vector3::Cross(upAxis, heading));
+    br->cluster = ClusterDesc{sub, sizeOf(sizeOf, *br), br->nodes[0]->radius, p0, right, upAxis, heading, js::Atan2(along, hl) / (js::PI / 2),
+                              Clamp((ageYears - br->birth) / js::Max(1, yearsToMaturity), 0, 1), light / n, br->nodes[0]->dir, br->nodes[0]->wind, br->order};
   }
   return roots;
 }
@@ -217,24 +217,24 @@ void Grower::clustersAndTubes() {
   recOn = clusterCtx && clusterCtx->record;
   if (recOn) {
     tubes = TubeSet{};
-    tubes.years = Y;
-    tubes.age = A;
+    tubes.years = yearsToMaturity;
+    tubes.age = ageYears;
   } else
     tubes = collectTubes();
 }
 
 // ---- TUBES: THE WOOD AS CURVES (PlantOutput.tubes) ----
 TubeSet Grower::collectTubes() {
-  auto shownAt = [&](double T, double s) {
-    const double den = Y - T + s;
-    return js::Max(0, den > 1e-9 ? s * Y / den : T);
+  auto shownAt = [&](double date, double s) {
+    const double den = yearsToMaturity - date + s;
+    return js::Max(0, den > 1e-9 ? s * yearsToMaturity / den : date);
   };
   auto appear = [&](const Node& nd) {
-    const double T = !IsUndef(nd.t0) ? nd.t0 : nd.t;
-    return shownAt(T, !IsUndef(nd.ts) ? nd.ts : T);
+    const double date = !IsUndef(nd.t0) ? nd.t0 : nd.t;
+    return shownAt(date, !IsUndef(nd.ts) ? nd.ts : date);
   };
   std::map<const Branch*, size_t> idx;
-  std::vector<double> T, P;
+  std::vector<double> tubeRecords, pointRecords;
   constexpr int CAP_GRID = 64;
   struct CapGrid {
     double x0, x1;
@@ -253,7 +253,7 @@ TubeSet Grower::collectTubes() {
   };
   auto makeCap = [&](const Branch& br, double x0, double x1) {
     if (br.order == 0 || !br.parentBr) return;
-    const double k = OC(SO(br)).junctionCap;
+    const double k = orderSettings(settingsOrder(br)).junctionCap;
     std::vector<double> v(CAP_GRID + 1);
     const WoodRule w = woodRule(*br.parentBr, *nodesOf(*br.parentBr)[br.parentIdx]);
     for (int m = 0; m <= CAP_GRID; m++) v[m] = rAt(*br.parentBr, br.parentIdx, x0 + (x1 - x0) * m / CAP_GRID, w) * k;
@@ -265,13 +265,13 @@ TubeSet Grower::collectTubes() {
   auto tintOf = [&](const Branch& br, const Node& nd) -> double {
     if (br.isAerial) return br.isEpiphyte ? 1 : 1.0 / 3;
     const bool dead = cfg.dieback > 0.02 && br.order >= effMaxOrd - 1 && nd.u > (1 - cfg.dieback * 0.85);
-    return dead ? 0 : (1 + OC(SO(br)).stemChlorophyll * Clamp(0.35 + nd.u * 0.65 + br.order * 0.25, 0, 1)) / 3;
+    return dead ? 0 : (1 + orderSettings(settingsOrder(br)).stemChlorophyll * Clamp(0.35 + nd.u * 0.65 + br.order * 0.25, 0, 1)) / 3;
   };
   auto point = [&](Node* nd, const double* keys, double tint, double ao) {
     tubePointNode.push_back(nd);
-    P.insert(P.end(), {nd->pos[0], nd->pos[1], nd->pos[2], nd->normal[0], nd->normal[1], nd->normal[2]});
-    P.insert(P.end(), keys, keys + 2 * TUBE_KEYS);
-    P.insert(P.end(), {ao, tint, nd->wind[0], nd->wind[1], nd->wind[2]});
+    pointRecords.insert(pointRecords.end(), {nd->pos[0], nd->pos[1], nd->pos[2], nd->normal[0], nd->normal[1], nd->normal[2]});
+    pointRecords.insert(pointRecords.end(), keys, keys + 2 * TUBE_KEYS);
+    pointRecords.insert(pointRecords.end(), {ao, tint, nd->wind[0], nd->wind[1], nd->wind[2]});
   };
   const std::set<const Branch*> live(branches.begin(), branches.end());
   const std::vector<Branch*> list = hasTubeAxes ? tubeAxes : branches;
@@ -280,25 +280,25 @@ TubeSet Grower::collectTubes() {
     if (skipCluster(br)) continue;
     if (br.parentBr) {
       auto it = idx.find(br.parentBr);
-      if (!(it != idx.end() && br.parentIdx < T[it->second * TUBE_STRIDE + 1])) continue;
+      if (!(it != idx.end() && br.parentIdx < tubeRecords[it->second * TUBE_STRIDE + 1])) continue;
     }
-    const std::vector<Node*>& N = nodesOf(br);
-    if (appear(*N[0]) > A + 1e-9) continue;
-    const double D = !IsUndef(br.death0) ? br.death0 : br.death;
-    double death = std::isfinite(D) ? shownAt(D, br.hasTsMap ? br.tsMap(D) : D) : js::Infinity;
-    if (br.parentBr) death = js::Min(death, T[idx[br.parentBr] * TUBE_STRIDE + 4]);
-    const double first = static_cast<double>(P.size() / TUBE_POINT_STRIDE);
+    const std::vector<Node*>& nodes = nodesOf(br);
+    if (appear(*nodes[0]) > ageYears + 1e-9) continue;
+    const double deathTime = !IsUndef(br.death0) ? br.death0 : br.death;
+    double death = std::isfinite(deathTime) ? shownAt(deathTime, br.hasTsMap ? br.tsMap(deathTime) : deathTime) : js::POSITIVE_INFINITY;
+    if (br.parentBr) death = js::Min(death, tubeRecords[idx[br.parentBr] * TUBE_STRIDE + 4]);
+    const double first = static_cast<double>(pointRecords.size() / TUBE_POINT_STRIDE);
     std::optional<double> aoIn;
     if (!live.count(&br))
-      aoIn = br.parentBr ? P[(static_cast<size_t>(T[idx[br.parentBr] * TUBE_STRIDE]) + br.parentIdx) * TUBE_POINT_STRIDE + 6 + 2 * TUBE_KEYS] : 1;
-    const double xEnd = js::Max(appear(*N[0]), js::Min(A, death));
-    makeCap(br, appear(*N[0]), xEnd);
+      aoIn = br.parentBr ? pointRecords[(static_cast<size_t>(tubeRecords[idx[br.parentBr] * TUBE_STRIDE]) + br.parentIdx) * TUBE_POINT_STRIDE + 6 + 2 * TUBE_KEYS] : 1;
+    const double xEnd = js::Max(appear(*nodes[0]), js::Min(ageYears, death));
+    makeCap(br, appear(*nodes[0]), xEnd);
     size_t nLive = 0;
     if (!aoIn)
-      while (nLive < br.nodes.size() && br.nodes[nLive] == N[nLive]) nLive++;
+      while (nLive < br.nodes.size() && br.nodes[nLive] == nodes[nLive]) nLive++;
     double a = 0;
-    for (size_t i = 0; i < N.size(); i++) {
-      Node* nd = N[i];
+    for (size_t i = 0; i < nodes.size(); i++) {
+      Node* nd = nodes[i];
       a = js::Max(a, appear(*nd));
       double keys[2 * TUBE_KEYS];
       const WoodRule w = woodRule(br, *nd);
@@ -315,7 +315,7 @@ TubeSet Grower::collectTubes() {
           xs.push_back(a + (xEnd - a) * u * u);
         }
         for (int m = 1; m < LA_TIMES; m++) {
-          const double x = Y * m / LA_TIMES;
+          const double x = yearsToMaturity * m / LA_TIMES;
           if (x > a && x < xEnd) xs.push_back(x);
         }
         if (xEnd > a)
@@ -325,13 +325,13 @@ TubeSet Grower::collectTubes() {
         for (size_t q = 0; q < xs.size(); q++) rs[q] = rAt(br, static_cast<int>(i), xs[q], w);
         FitKeys(xs, rs, keys);
       }
-      point(nd, keys, tintOf(br, *nd), aoIn ? *aoIn : N[std::min(i, nLive > 0 ? nLive - 1 : 0)]->ao);
+      point(nd, keys, tintOf(br, *nd), aoIn ? *aoIn : nodes[std::min(i, nLive > 0 ? nLive - 1 : 0)]->ao);
       if (a > xEnd) break;
     }
-    idx[&br] = T.size() / TUBE_STRIDE;
-    br.tubeI = static_cast<int>(T.size() / TUBE_STRIDE);
-    T.insert(T.end(), {first, static_cast<double>(P.size() / TUBE_POINT_STRIDE) - first, br.parentBr ? static_cast<double>(idx[br.parentBr]) : -1,
-                       br.parentBr ? static_cast<double>(br.parentIdx) : 0, death, static_cast<double>(br.order), TUBE_CAP_NONE, TUBE_CAP_ROUND});
+    idx[&br] = tubeRecords.size() / TUBE_STRIDE;
+    br.tubeI = static_cast<int>(tubeRecords.size() / TUBE_STRIDE);
+    tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(pointRecords.size() / TUBE_POINT_STRIDE) - first, br.parentBr ? static_cast<double>(idx[br.parentBr]) : -1,
+                                           br.parentBr ? static_cast<double>(br.parentIdx) : 0, death, static_cast<double>(br.order), TUBE_CAP_NONE, TUBE_CAP_ROUND});
   }
   // aerial roots
   for (Branch* ar : aerialRoots) {
@@ -339,19 +339,19 @@ TubeSet Grower::collectTubes() {
     double parT = -1;
     if (par) {
       auto it = idx.find(par->br);
-      if (it == idx.end() || par->i >= T[it->second * TUBE_STRIDE + 1]) continue;
+      if (it == idx.end() || par->i >= tubeRecords[it->second * TUBE_STRIDE + 1]) continue;
       parT = static_cast<double>(it->second);
     }
-    const double first = static_cast<double>(P.size() / TUBE_POINT_STRIDE);
-    auto thick = [&](double x) { return Mix(0.4, 1, Clamp((x - ar->tb) / js::Max(1e-6, Y - ar->tb), 0, 1)); };
+    const double first = static_cast<double>(pointRecords.size() / TUBE_POINT_STRIDE);
+    auto thick = [&](double x) { return Mix(0.4, 1, Clamp((x - ar->tb) / js::Max(1e-6, yearsToMaturity - ar->tb), 0, 1)); };
     for (Node* nd : ar->nodes) {
-      const double a = js::Min(A, nd->tApp), k = 1 / ar->thickA, un = nd->rUn * k, pil = nd->radius * k;
-      const double tn = A > a ? a + js::Round((js::Max(a, ar->tAnchor) - a) / (A - a) * 255) / 255 * (A - a) : a;
+      const double a = js::Min(ageYears, nd->tApp), k = 1 / ar->thickA, un = nd->rUn * k, pil = nd->radius * k;
+      const double tn = ageYears > a ? a + js::Round((js::Max(a, ar->tAnchor) - a) / (ageYears - a) * 255) / 255 * (ageYears - a) : a;
       std::vector<std::array<double, 2>> ks;
-      if (tn < A)
-        ks = {{a, (tn > a ? un : pil) * thick(a)}, {tn, un * thick(tn)}, {tn, pil * thick(tn)}, {A, nd->radius}};
+      if (tn < ageYears)
+        ks = {{a, (tn > a ? un : pil) * thick(a)}, {tn, un * thick(tn)}, {tn, pil * thick(tn)}, {ageYears, nd->radius}};
       else
-        ks = {{a, un * thick(a)}, {A, nd->radius}};
+        ks = {{a, un * thick(a)}, {ageYears, nd->radius}};
       while (ks.size() < TUBE_KEYS) ks.push_back(ks.back());
       double keys[2 * TUBE_KEYS];
       for (int q = 0; q < TUBE_KEYS; q++) {
@@ -360,27 +360,27 @@ TubeSet Grower::collectTubes() {
       }
       point(nd, keys, tintOf(*ar, *nd), nd->ao);
     }
-    T.insert(T.end(), {first, static_cast<double>(ar->nodes.size()), par ? parT : -1, par ? static_cast<double>(par->i) : 0,
-                       par ? T[static_cast<size_t>(parT) * TUBE_STRIDE + 4] : js::Infinity, static_cast<double>(ar->order), TUBE_CAP_NONE,
-                       TUBE_CAP_ROUND});
+    tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(ar->nodes.size()), par ? parT : -1, par ? static_cast<double>(par->i) : 0,
+                                           par ? tubeRecords[static_cast<size_t>(parT) * TUBE_STRIDE + 4] : js::POSITIVE_INFINITY, static_cast<double>(ar->order), TUBE_CAP_NONE,
+                                           TUBE_CAP_ROUND});
   }
   TubeSet out;
-  if (hasFoliageAt && A > 0) {
-    const size_t np = P.size() / TUBE_POINT_STRIDE;
+  if (hasFoliageAt && ageYears > 0) {
+    const size_t np = pointRecords.size() / TUBE_POINT_STRIDE;
     out.hasAoK = true;
     out.aoK.assign(np * 4, 0.0f);
     for (int q = 0; q < 4; q++) {
       const FoliageLight& fl = fieldAtK(TUBE_AO_K[q]);
       for (size_t j = 0; j < np; j++) {
         const size_t o = j * TUBE_POINT_STRIDE;
-        out.aoK[j * 4 + q] = static_cast<float>(Clamp(lightIn(fl, {P[o], P[o + 1], P[o + 2]}), 0.15, 1.0));
+        out.aoK[j * 4 + q] = static_cast<float>(Clamp(lightIn(fl, {pointRecords[o], pointRecords[o + 1], pointRecords[o + 2]}), 0.15, 1.0));
       }
     }
   }
-  out.tubes.assign(T.begin(), T.end());
-  out.points.assign(P.begin(), P.end());
-  out.years = Y;
-  out.age = A;
+  out.tubes.assign(tubeRecords.begin(), tubeRecords.end());
+  out.points.assign(pointRecords.begin(), pointRecords.end());
+  out.years = yearsToMaturity;
+  out.age = ageYears;
   out.tintColors = {HexRgb(cfg.deadBarkColor.view()), barkCol, HexRgb(cfg.stemGreenColor.view()), HexRgb(cfg.velamenColor.view())};
   return out;
 }

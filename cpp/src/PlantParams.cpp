@@ -59,9 +59,9 @@ DecodeError DecodeParams(std::span<const double> buf, PlantParams& out) {
   // skip ahead to the strings: values, then the perOrder entries
   Reader s = r;
   for (int i = 0; i < PARAMS_FIELD_COUNT; i++) s.next();
-  const double P = s.next();
-  if (!s.ok || !(P >= 0) || P > 64) return DecodeError::Short;
-  for (int k = 0; k < static_cast<int>(P); k++) {
+  const double peekedOrderCount = s.next();
+  if (!s.ok || !(peekedOrderCount >= 0) || peekedOrderCount > 64) return DecodeError::Short;
+  for (int k = 0; k < static_cast<int>(peekedOrderCount); k++) {
     const double m = s.next();
     if (m == -1) continue;
     if (!(m >= 0) || m > PARAMS_FIELD_COUNT) return DecodeError::Short;
@@ -81,8 +81,8 @@ DecodeError DecodeParams(std::span<const double> buf, PlantParams& out) {
     const double v = r.next();
     if (!SetParam(out.cfg, i, v, IsStr(i) ? strAt(v) : nullptr)) return DecodeError::Value;
   }
-  const int P2 = static_cast<int>(r.next());
-  for (int k = 0; k < P2; k++) {
+  const int orderCount = static_cast<int>(r.next());
+  for (int k = 0; k < orderCount; k++) {
     ParamOverride o;
     const double m = r.next();
     if (m != -1) {
@@ -106,14 +106,14 @@ DecodeError DecodeParams(std::span<const double> buf, PlantParams& out) {
 
 Params OrderSettings(const PlantParams& pp, int k) {
   Params c = pp.cfg;
-  static const int gravTrop = ParamIndex("gravTrop");
+  static const int GRAVITROPISM_FIELD = ParamIndex("gravTrop");
   bool setGravTrop = false;
   for (int j = 0; j <= k && j < static_cast<int>(pp.perOrder.size()); j++) {
     const ParamOverride& o = pp.perOrder[j];
     if (!o.present) continue;
     for (const auto& s : o.sets) {
       SetParam(c, s.field, s.v, IsStr(s.field) ? &s.s : nullptr);
-      if (s.field == gravTrop) setGravTrop = true;
+      if (s.field == GRAVITROPISM_FIELD) setGravTrop = true;
     }
   }
   // LATERAL: a lateral's gravitropism from the flat (Order 0's) value

@@ -89,27 +89,27 @@ uint64_t ClusterPoolKey(const PlantParams& ref) {
 }
 
 const std::vector<ClusterTemplate>* FindClusterPool(uint64_t key) {
-  auto& K = KeptPools();
-  for (size_t i = 0; i < K.size(); i++)
-    if (K[i].key == key) {
-      Kept k = std::move(K[i]);
-      K.erase(K.begin() + static_cast<std::ptrdiff_t>(i));
-      K.push_back(std::move(k));
-      return K.back().pool.get();
+  auto& keptPools = KeptPools();
+  for (size_t i = 0; i < keptPools.size(); i++)
+    if (keptPools[i].key == key) {
+      Kept k = std::move(keptPools[i]);
+      keptPools.erase(keptPools.begin() + static_cast<std::ptrdiff_t>(i));
+      keptPools.push_back(std::move(k));
+      return keptPools.back().pool.get();
     }
   return nullptr;
 }
 
 const std::vector<ClusterTemplate>* KeepClusterPool(uint64_t key, std::vector<ClusterTemplate>&& pool) {
-  auto& K = KeptPools();
-  for (size_t i = 0; i < K.size(); i++)
-    if (K[i].key == key) {
-      K.erase(K.begin() + static_cast<std::ptrdiff_t>(i));
+  auto& keptPools = KeptPools();
+  for (size_t i = 0; i < keptPools.size(); i++)
+    if (keptPools[i].key == key) {
+      keptPools.erase(keptPools.begin() + static_cast<std::ptrdiff_t>(i));
       break;
     }
-  K.push_back({key, std::make_unique<std::vector<ClusterTemplate>>(std::move(pool))});
-  while (K.size() > size_t(CLUSTER_POOLS_KEPT)) K.pop_front();
-  return K.back().pool.get();
+  keptPools.push_back({key, std::make_unique<std::vector<ClusterTemplate>>(std::move(pool))});
+  while (keptPools.size() > size_t(CLUSTER_POOLS_KEPT)) keptPools.pop_front();
+  return keptPools.back().pool.get();
 }
 
 void ClearClusterPools() { KeptPools().clear(); }
@@ -126,7 +126,7 @@ void WriteClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint
     w.flag(t.needles);
     w.f64(t.bound);
     w.f64(t.lodSize);
-    w.f64(t.S);
+    w.f64(t.size);
     w.f64(t.r0);
     for (double d : t.desc) w.f64(d);
     w.raw(t.dir0);
@@ -153,7 +153,7 @@ bool ReadClusterPool(std::span<const uint8_t> bytes, std::vector<ClusterTemplate
     t.needles = r.flag();
     t.bound = r.f64();
     t.lodSize = r.f64();
-    t.S = r.f64();
+    t.size = r.f64();
     t.r0 = r.f64();
     for (double& d : t.desc) d = r.f64();
     r.raw(t.dir0);

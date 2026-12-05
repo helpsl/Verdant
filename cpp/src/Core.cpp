@@ -120,8 +120,8 @@ std::vector<std::unique_ptr<FormSlot>>& Forms() {
   return v;
 }
 FormSlot* FormAt(uint32_t h) {
-  auto& F = Forms();
-  return h && h <= F.size() ? F[h - 1].get() : nullptr;
+  auto& forms = Forms();
+  return h && h <= forms.size() ? forms[h - 1].get() : nullptr;
 }
 } // namespace
 
@@ -129,14 +129,14 @@ FormSlot* FormAt(uint32_t h) {
 extern "C" uint32_t VerdantFormLoad(const uint8_t* bytes, uint32_t len) {
   auto slot = std::make_unique<FormSlot>();
   if (!verdant::ReadOrganSet({bytes, len}, slot->f)) return 0;
-  auto& F = Forms();
-  for (size_t i = 0; i < F.size(); i++)
-    if (!F[i]) {
-      F[i] = std::move(slot);
+  auto& forms = Forms();
+  for (size_t i = 0; i < forms.size(); i++)
+    if (!forms[i]) {
+      forms[i] = std::move(slot);
       return static_cast<uint32_t>(i + 1);
     }
-  F.push_back(std::move(slot));
-  return static_cast<uint32_t>(F.size());
+  forms.push_back(std::move(slot));
+  return static_cast<uint32_t>(forms.size());
 }
 extern "C" void VerdantFormFree(uint32_t h) {
   if (FormAt(h)) Forms()[h - 1].reset();
@@ -160,7 +160,7 @@ extern "C" int VerdantFormAxis(uint32_t h) {
   FormSlot* s = FormAt(h);
   if (!s) return 0;
   const verdant::OrganSet& os = s->f.os;
-  if (os.kind != verdant::OrganKind::blade || !os.axis || !os.gpu || os.anchor || os.organs.empty()) return 0;
+  if (os.kind != verdant::OrganKind::Blade || !os.axis || !os.gpu || os.anchor || os.organs.empty()) return 0;
   std::vector<const verdant::Organ*> all;
   for (const verdant::Organ& o : os.organs) {
     if (o.hasBend || o.hasDraws || o.wilt || o.furl || o.sheath) return 0;
@@ -208,7 +208,7 @@ extern "C" int VerdantFormCrown(uint32_t h) {
   if (!s) return 0;
   const verdant::OrganSet& os = s->f.os;
   s->groups.clear();
-  if (os.kind != verdant::OrganKind::frond || !os.anchor || os.organs.empty()) return 0;
+  if (os.kind != verdant::OrganKind::Frond || !os.anchor || os.organs.empty()) return 0;
   for (const verdant::Organ& o : os.organs)
     if (o.wilt || o.furl || o.sheath || o.life || o.hasRk || o.hasLk) return 0;
   for (const verdant::Organ& o : os.organs) {

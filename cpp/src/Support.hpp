@@ -17,9 +17,9 @@ namespace verdant {
 // Posts, wires and beams are capsules (a segment and a radius); the wall is a plane and
 // the pod a sphere.
 struct Support {
-  enum class Kind : uint8_t { post,
-                              wire,
-                              beam };
+  enum class Kind : uint8_t { Post,
+                              Wire,
+                              Beam };
   struct Cap {
     Vec3 a, b;
     double r;
@@ -33,7 +33,7 @@ struct Support {
     double x, h, w;
   };
   struct Pod {
-    double cy, R;
+    double cy, radius;
   };
   SupportMode mode;
   std::vector<Cap> caps;
@@ -52,13 +52,13 @@ struct Surface {
   Vec3 normal;
   Vec3 closest;
   std::optional<Vec3> axis;
-  double r = js::NaN;
+  double r = js::NOT_A_NUMBER;
 };
-std::optional<Surface> QuerySurface(const Vec3& p, const std::optional<Support>& S);
+std::optional<Surface> QuerySurface(const Vec3& p, const std::optional<Support>& support);
 
 // The support as a mesh of its own: posts, beams and wires as tubes, the wall as a slab,
 // and an epiphyte's substrate plank (substrateTilt). Static: no wind.
-MeshBuf SupportMesh(const std::optional<Support>& S, const Params& cfg);
+MeshBuf SupportMesh(const std::optional<Support>& support, const Params& cfg);
 
 // ---------------------------------------------------------------------------------
 // The plant's year: the old stages (stalk 0, bud 0.08, full bloom 0.34, wilted 0.60,
@@ -67,7 +67,7 @@ MeshBuf SupportMesh(const std::optional<Support>& S, const Params& cfg);
 // (phenologySpread, in stages) as a time shift.
 struct PlantYear {
   double bloomT, ripeT, rate;
-  std::array<double, 5> T;
+  std::array<double, 5> stageTimes;
   double yr(double st) const;
   double stageAt(double t) const;
   double spread(double dph) const { return dph / rate; }
