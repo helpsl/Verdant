@@ -352,13 +352,14 @@ void Grower::cropBend() {
   };
   for (const auto& organSetOwner : bladeOrgans) {
     OrganSet& organSet = *organSetOwner;
-    if (!organSet.axis) continue;
+    if (!organSet.axis && organSet.kind != OrganKind::Stalk) continue;
     for (Organ& organ : organSet.organs) {
       if (organ.car < 0) continue;
       const Carrier& car = cars[size_t(organ.car)];
       if (!car.branch || car.hasAt || (organ.life && (*organ.life)[1] <= ageYears)) continue;
-      const Vec3 basePosition = organSet.kind == OrganKind::Tendril ? organ.position : organ.hasRadiusKeys ? OrganBase(organSet, organ, age)
-                                                                                                           : organ.base[0];
+      const Vec3 basePosition = organSet.kind == OrganKind::Tendril ? organ.position : organ.stalk       ? organ.stalk->start
+                                                                                   : organ.hasRadiusKeys ? OrganBase(organSet, organ, age)
+                                                                                                         : organ.base[0];
       const auto segment = onBranch(car.branch, basePosition);
       if (!segment || !segment->startNode->hasCropMotion) continue;
       const std::vector<Node*>& nodes = car.branch->nodes;
@@ -386,9 +387,9 @@ void Grower::finish() {
   taproot();
   // a simple trunk or bounding collider
   double maxY = 0.5, maxRadius = 0.2;
-  for (size_t i = 0; i < wood.positions.size(); i += 3) {
-    maxY = js::Max(maxY, wood.positions[i + 1]);
-    maxRadius = js::Max(maxRadius, js::Hypot(wood.positions[i], wood.positions[i + 2]));
+  for (size_t i = 0; i < tubes.points.size(); i += TUBE_POINT_STRIDE) {
+    maxY = js::Max(maxY, tubes.points[i + 1]);
+    maxRadius = js::Max(maxRadius, js::Hypot(tubes.points[i], tubes.points[i + 2]));
   }
   for (const ClusterSet& clusterSet : clusterSets) {
     const ClusterTemplate& clusterTemplate = (*clusterContext->pool)[size_t(clusterSet.templateIndex)];
@@ -400,7 +401,7 @@ void Grower::finish() {
       maxRadius = js::Max(maxRadius, js::Hypot(instances[instanceStart], instances[instanceStart + 2]) + extent);
     }
   }
-  if (wood.count == 0)
+  if (tubes.points.empty())
     for (size_t i = 0; i < leaves->positions.size(); i += 3) {
       maxY = js::Max(maxY, leaves->positions[i + 1]);
       maxRadius = js::Max(maxRadius, js::Hypot(leaves->positions[i], leaves->positions[i + 2]));

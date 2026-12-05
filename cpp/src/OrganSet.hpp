@@ -67,6 +67,16 @@ struct OrganSheath {
   Color color;
 };
 
+// a flower or fruit stalk: a quadratic Bézier, its sway from its site's (StalkMesh) and its
+// growth from its origin
+struct StalkShape {
+  Vec3 start{}, control{}, end{};
+  double startRadius = 0, endRadius = 0;
+  int segments = 5;
+  std::optional<MeshBuffer::Anchor> anchor;
+  std::optional<Vec3> origin;
+};
+
 struct Organ {
   // a blade (or frond)
   std::array<Vec3, 2> base{};
@@ -97,6 +107,7 @@ struct Organ {
   double fullRun = 0;
   // a crown frond's layout (each pinna's blade grid: pair, side, sub-pinna, its side, rows, columns)
   std::vector<std::array<int, 6>> layout;
+  std::optional<StalkShape> stalk;
   int32_t car = -1;            // its carrier (Grower::carOf); -1: none
   std::optional<OrganKey> key; // an axis leaf's
 };
@@ -105,7 +116,8 @@ enum class OrganKind : uint8_t { Blade,
                                  Frond,
                                  Linear,
                                  Tendril,
-                                 Stolon };
+                                 Stolon,
+                                 Stalk };
 
 struct OrganSet {
   OrganKind kind = OrganKind::Blade;
@@ -167,6 +179,7 @@ Color ColAt(const MeshBuffer& m, uint32_t v);
 void EvalOrgan(const OrganSet& organSet, const Organ& o, double ageFraction, MeshBuffer& mesh, const OrganHooks* hooks = nullptr, int lod = 0);
 void EvalTendril(const OrganSet& organSet, const Organ& o, double ageFraction, MeshBuffer& mesh);
 void EvalStolon(const OrganSet& organSet, const Organ& organ, double ageFraction, MeshBuffer& mesh);
+void EvalStalk(const OrganSet& organSet, const Organ& organ, MeshBuffer& mesh);
 void EvalOrganSet(const OrganSet& organSet, double ageFraction, MeshBuffer& mesh);
 void EvalOrganSetBody(const OrganSet& organSet, double ageFraction, MeshBuffer& outputMesh, int lod = 0);
 inline constexpr double ORGAN_BOUNDS_PAD = 0.03;

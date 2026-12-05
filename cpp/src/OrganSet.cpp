@@ -229,6 +229,19 @@ void EvalStolon(const OrganSet& organSet, const Organ& organ, double ageFraction
   StolonMesh(mesh, organ.position, organ.radial, organ.side, organSet.scene.upAxis, run, organ.fullRun, organ.radius, organ.color, organ.wind, organ.occlusion);
 }
 
+void EvalStalk(const OrganSet& organSet, const Organ& organ, MeshBuffer& mesh) {
+  const StalkShape& shape = *organ.stalk; // NOLINT(bugprone-unchecked-optional-access): a stalk set's organs are stalks
+  const uint32_t firstVertex = mesh.count;
+  mesh.anchor = shape.anchor;
+  mesh.newTimeline = organ.timeline;
+  mesh.newOrigin = shape.origin;
+  StalkMesh(mesh, shape.start, shape.end, shape.startRadius, shape.endRadius, organ.color, organ.wind, organ.order, organ.occlusion, 0, shape.control, shape.segments);
+  mesh.anchor.reset();
+  mesh.newTimeline.reset();
+  mesh.newOrigin.reset();
+  if (organ.hasBend) BendMesh(mesh, firstVertex, organ.bend, organSet.scene.upAxis);
+}
+
 void EvalOrganSet(const OrganSet& organSet, double ageFraction, MeshBuffer& mesh) {
   EvalOrganSetBody(organSet, ageFraction, mesh);
   if (mesh.hasCropOffsets)
@@ -251,6 +264,11 @@ void EvalOrganSetBody(const OrganSet& organSet, double ageFraction, MeshBuffer& 
     for (const Organ& organ : organSet.organs)
       if ((*organ.life)[0] <= yearTime && yearTime < (*organ.life)[1]) // NOLINT(bugprone-unchecked-optional-access): a tendril always has its life
         EvalTendril(organSet, organ, ageFraction, outputMesh);
+    return;
+  }
+  if (organSet.kind == OrganKind::Stalk) {
+    for (const Organ& organ : organSet.organs)
+      if ((*organ.life)[0] <= yearTime) EvalStalk(organSet, organ, outputMesh); // NOLINT(bugprone-unchecked-optional-access): a stalk always has its life
     return;
   }
   if (organSet.kind == OrganKind::Stolon) {

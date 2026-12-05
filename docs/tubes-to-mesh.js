@@ -31,7 +31,7 @@
           first: tv.getUint32(b, true), count: tv.getUint16(b + 4, true),
           parent: par === 0xffffffff ? -1 : par, parentPoint: tv.getUint16(b + 10, true),
           death: d === 65535 ? Infinity : d / 65534 * set.age, order: set.tubes[b + 14],
-          capStart: caps & 3, capEnd: (caps >> 2) & 3
+          capStart: caps & 3, capEnd: (caps >> 2) & 3, profiled: (caps & 32) !== 0
         };
       },
       pos(j, crop) {
@@ -98,7 +98,30 @@
           ring.push({ c: lerp(a, b, grow), tan: norm(sub(b, a)), j: k + 1 });
         }
       }
-      const order = tb.order, S = Math.max(3, sidesOf(R.radius(first, end, t), order));
+      const order = tb.order, cs = set.crossSection || {};
+      let S = Math.max(3, sidesOf(R.radius(first, end, t), order));
+      if (tb.profiled) S = Math.max(S, cs.ribCount ? Math.min(48, Math.max(16, cs.ribCount * 4)) : 0, order === 0 ? (cs.buttressCount || 0) * 6 : 0);
+      // a profiled tube's radii across (TubeSet.crossSection) at angle th, its slope round, and its shade
+      const section = (r, th, fade, along) => {
+        let rx = r, ry = r, slope = 0, shade = 1;
+        if (!tb.profiled) return { rx, ry, slope, shade };
+        if (cs.ribCount > 0) {
+          const depth = cs.ribDepth * fade;
+          rx = ry = r * (1 + depth * Math.cos(th * cs.ribCount));
+          slope = -r * depth * cs.ribCount * Math.sin(th * cs.ribCount);
+          shade = 0.86 + 0.14 * Math.cos(th * cs.ribCount) * fade;
+        } else if (cs.padRadius > 0) {
+          const f = Math.min(r, cs.padRadius), e = Math.max(0, r - cs.padRadius);
+          rx = f * cs.padWidth + e; ry = f * cs.padThickness + e;
+        }
+        const bf = order === 0 && cs.buttressCount > 0 ? Math.max(0, 1 - along / 0.45) ** 1.8 * fade : 0, bc = Math.cos(th * cs.buttressCount);
+        if (bf > 0.002 && bc > 0) {
+          const add = r * cs.buttressReach * bf * bc ** 5;
+          rx += add; ry += add;
+          slope += -r * cs.buttressReach * bf * 5 * bc ** 4 * cs.buttressCount * Math.sin(th * cs.buttressCount);
+        }
+        return { rx, ry, slope, shade };
+      };
       // each ring's frame: the point's frame normal made square to the tangent
       let arc = 0;
       for (let q = 0; q < ring.length; q++) {
@@ -111,16 +134,20 @@
       }
       // a ring of S + 1 vertices (the seam doubled for uvs); dome rings lean along the tangent
       const emit = (g, phi = 0, along = 0) => {
-        const base = P.length / 3, col = tintColour(set.tintColors, g.m.tint);
+        const base = P.length / 3, col = tintColour(set.tintColors, g.m.tint), fraction = (g.j - first) / Math.max(1, last - first);
         for (let s = 0; s <= S; s++) {
           const th = s / S * TAU, ct = Math.cos(th), st = Math.sin(th);
-          const rad = [g.n[0] * ct + g.b[0] * st, g.n[1] * ct + g.b[1] * st, g.n[2] * ct + g.b[2] * st];
-          const rr = phi ? Math.max(1e-4, g.r * Math.cos(phi)) : g.r;
-          P.push(g.c[0] + rad[0] * rr + g.tan[0] * along, g.c[1] + rad[1] * rr + g.tan[1] * along, g.c[2] + rad[2] * rr + g.tan[2] * along);
+          const { rx, ry, slope, shade } = section(g.r, th, Math.cos(phi), fraction);
+          const k = phi ? Math.max(1e-4, Math.cos(phi)) : 1;
+          const rim = [0, 1, 2].map((a) => (g.n[a] * ct * rx + g.b[a] * st * ry) * k);
+          P.push(g.c[0] + rim[0] + g.tan[0] * along, g.c[1] + rim[1] + g.tan[1] * along, g.c[2] + rim[2] + g.tan[2] * along);
+          let rad;
+          if (Math.abs(slope) > 1e-7) rad = norm(cross([0, 1, 2].map((a) => g.n[a] * (-st * rx + ct * slope) + g.b[a] * (ct * rx + st * slope)), g.tan));
+          else rad = norm([0, 1, 2].map((a) => g.n[a] * ct / Math.max(1e-5, rx) + g.b[a] * st / Math.max(1e-5, ry)));
           const nn = phi ? norm(rad.map((v, a) => v * Math.cos(phi) + g.tan[a] * Math.sin(phi))) : rad;
           N.push(nn[0], nn[1], nn[2]);
           UV.push(s / S, g.v + along);
-          C.push(col[0], col[1], col[2]); AO.push(g.m.ao); WD.push(g.m.sway, g.m.flutter, g.m.phase); OR.push(order);
+          C.push(col[0] * shade, col[1] * shade, col[2] * shade); AO.push(g.m.ao); WD.push(g.m.sway, g.m.flutter, g.m.phase); OR.push(order);
         }
         return base;
       };

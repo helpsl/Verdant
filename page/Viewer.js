@@ -229,6 +229,8 @@ const VS_TUBE = `#version 300 es
   uniform sampler2D uBakeA, uBakeB;        // baked at uGrow: position and radius; formed time and AO
   uniform int uSides, uTip, uStep, uBaked, uCone, uRings;
   uniform float uJunction, uRootJunction;  // TubeSet.junctionSwell, rootJunctionSwell
+  uniform vec4 uRib;                       // TubeSet.crossSection: ribCount, ribDepth, buttressCount, buttressReach
+  uniform vec3 uPad;                       // and padWidth, padThickness, padRadius
   uniform vec3 uTint[4];
   uniform vec2 uPhRange;
   uniform float uSwayMax, uGrow;
@@ -311,13 +313,40 @@ const VS_TUBE = `#version 300 es
     nf = dot(nf, nf) > 1e-8 ? normalize(nf) : normalize(cross(tan, abs(tan.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
     vec3 bf = cross(tan, nf);
     float th = float(side) / float(uSides) * 6.28318530718;
-    vec3 radial = nf * cos(th) + bf * sin(th), n = radial, p;
+    float ct = cos(th), st = sin(th), phi = uTip == 1 ? float(ring) / 3.0 * 1.57079632679 : 0.0;   // (phi: up a dome over the tip)
+    // the cross-section: round, or a profiled tube's ribs, flattened pad or buttresses
+    float rx = r, ry = r, slope = 0.0, shade = 1.0;
+    if (((T.w >> 24) & 32u) != 0u) {
+      float fade = cos(phi);
+      if (uRib.x > 0.0) {
+        float depth = uRib.y * fade * clamp((float(uSides) - 2.0 * uRib.x) / (2.0 * uRib.x), 0.0, 1.0);   // (no ribs where too few sides to show them)
+        rx = ry = r * (1.0 + depth * cos(th * uRib.x));
+        slope = -r * depth * uRib.x * sin(th * uRib.x);
+        shade = 0.86 + 0.14 * cos(th * uRib.x) * fade;
+      } else if (uPad.z > 0.0) {
+        float padded = min(r, uPad.z), excess = max(0.0, r - uPad.z);
+        rx = padded * uPad.x + excess; ry = padded * uPad.y + excess;
+      }
+      uint order = (T.w >> 16) & 0xffu;
+      float along = float(k - first) / float(max(1u, last - first));
+      float bf2 = order == 0u && uRib.z > 0.0 ? pow(max(0.0, 1.0 - along / 0.45), 1.8) * fade : 0.0, bc = cos(th * uRib.z);
+      if (bf2 > 0.002 && bc > 0.0) {
+        float add = r * uRib.w * bf2 * pow(bc, 5.0);
+        rx += add; ry += add;
+        slope += -r * uRib.w * bf2 * 5.0 * pow(bc, 4.0) * uRib.z * sin(th * uRib.z);
+      }
+    }
+    vec3 radial = nf * ct + bf * st, n = radial, p;
+    if (rx != ry || slope != 0.0) {
+      vec3 around = nf * (-st * rx + ct * slope) + bf * (ct * rx + st * slope);
+      n = abs(slope) > 1e-7 ? normalize(cross(around, tan)) : normalize(nf * (ct / max(1e-5, rx)) + bf * (st / max(1e-5, ry)));
+    }
+    vec3 rim = nf * (ct * rx) + bf * (st * ry);
     if (uTip == 1) {   // a dome over the tip, as the mesh's three cap rings
-      float phi = float(ring) / 3.0 * 1.57079632679;
-      p = c + tan * (sin(phi) * r * 0.65) + radial * max(1e-4, r * cos(phi));
-      n = normalize(radial * cos(phi) + tan * sin(phi));
+      p = c + tan * (sin(phi) * max(rx, ry) * 0.65) + rim * max(1e-4, cos(phi));
+      n = normalize(n * cos(phi) + tan * sin(phi));
     } else {
-      p = c + radial * r;
+      p = c + rim;
     }
     uvec4 b = P1(kp), b1 = P1(k);
     float w = kp == k ? 0.0 : s;
@@ -327,7 +356,7 @@ const VS_TUBE = `#version 300 es
     p.z += cos(uTime * 1.3 + ph * 1.4) * sway * uWind * 0.16;
     gl_Position = uVP * vec4(p, 1.0);
     vP = p; vN = n;
-    vC = tintColour(mix(float(b.y >> 24), float(b1.y >> 24), w) / 255.0);
+    vC = tintColour(mix(float(b.y >> 24), float(b1.y >> 24), w) / 255.0) * shade;
     vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu);
     vAO = mix(bAO(kp, float((b.y >> 16) & 0xffu) / 255.0), bAO(k, float((b1.y >> 16) & 0xffu) / 255.0), w);
   }`;
@@ -650,7 +679,7 @@ const FS_LINE = `#version 300 es
   void main() { oCol = vec4(vC, 1.0); }`;
 
 let gl, progMain, progInst, progLine, progTube, progOrgan, progFrond, meshes = [], instMeshes = [], organGL = [], frondGL = [], linearGL = [], recGL = [], lineVAO, lineCount = 0;
-let tubeGL = null, woodTubes = true;   // the plant's tubes on the GPU; T: the wood mesh instead (to compare)
+let tubeGL = null;   // the plant's tubes on the GPU
 let bakeOn = true;   // the tube points' values baked a growth time (bakeTubes); off: worked out at each vertex (to compare)
 const cam = { yaw: 0.65, pitch: 0.34, dist: 10.5, targetY: 3.1 };
 let ontogenyPlaying = false;
@@ -682,9 +711,8 @@ let curPlayback = false, curTop = 0, curYears = 1;   // the plant shown: played 
 // tendrils) rebuild at each age: mesh has no years
 const meshHeavy = new Set();
 const playbackKey = () => JSON.stringify({ ...state, season: 0, ontogenyAge: 0 });
-let curTubesOk = true;   // the plant shown: its wood drawn as tubes (woodAsTubes when it was asked for)
 // branching plants with instanced foliage; apical rosettes, whose organ leaves ride the trunk tip
-const playable = (s) => (s.meristemLayout === 'apical_rosette' || (s.meristemLayout === 'branching_axes' && foliageInstanced(s))) && woodAsTubes(s);
+const playable = (s) => (s.meristemLayout === 'apical_rosette' || (s.meristemLayout === 'branching_axes' && foliageInstanced(s)));
 const playbackOn = () => state.playbackGrowth === true && playable(state) && !meshHeavy.has(playbackKey());
 // the growth time drawn (years): the plant's age unless it is played back
 const growNow = () => (curPlayback ? clamp(growYears, 0, curTop) : curTop);
@@ -785,11 +813,17 @@ function uploadTubes(ts) {
   // the trunk, 8 on its branches, 6 beyond) and fewer as it gets smaller on screen
   // (tubeLod): a whole tube at one count, so its rings always meet.
   const formedAt = (i) => src.getUint16(i * 28 + 8, true) / 65535 * ts.timeMax;
+  const cs = ts.crossSection || { ribCount: 0, buttressCount: 0 };
   const segs = [], tips = [];
   const tFirst = new Uint32Array(nt), tCount = new Uint16Array(nt), tMaxS = new Uint8Array(nt), tR = new Float32Array(nt), tSeg = new Float32Array(nt);
   for (let i = 0; i < nt; i++) {
     const first = tv.getUint32(i * 16, true), count = tv.getUint16(i * 16 + 4, true), order = ts.tubes[i * 16 + 14];
     tFirst[i] = first; tCount[i] = count; tMaxS[i] = order === 0 ? 12 : order === 1 ? 8 : 6;
+    // (a profiled tube: enough sides for its ribs or buttresses)
+    if (ts.tubes[i * 16 + 15] & 32) {
+      const want = Math.max(tMaxS[i], cs.ribCount ? Math.min(48, Math.max(16, cs.ribCount * 4)) : 0, order === 0 ? cs.buttressCount * 6 : 0);
+      tMaxS[i] = TUBE_SIDES.find(S => S >= want) || 48;
+    }
     tR[i] = src.getUint16(first * 28 + 10, true) / 65535 * ts.radiusMax;   // (its base's largest radius key)
     // mean point spacing
     let L = 0;
@@ -914,7 +948,7 @@ function inFrustum(F, x, y, z, r) {
 // Side counts a tube may be drawn with, and the fewest that keep a ring within
 // TUBE_ERR_PX of the circle on screen: a polygon of S sides falls short of its circle by
 // r (1 - cos(pi / S)), so S sides do for radii up to TUBE_ERR_PX / (1 - cos(pi / S)) px
-const TUBE_SIDES = [3, 4, 6, 8, 12], TUBE_ERR_PX = 1;
+const TUBE_SIDES = [3, 4, 6, 8, 12, 16, 24, 32, 48], TUBE_ERR_PX = 1;
 // a tube drawn with this many sides or more (large on screen) curves between its points
 // and fillets into its parent smoothly: its segments of TUBE_CURVE_RINGS rings, not two
 const TUBE_CURVE_SIDES = 8, TUBE_CURVE_RINGS = 4;
@@ -1107,7 +1141,7 @@ function evalRecorded(e, x) {
   const t0 = performance.now(), s = e.h.evaluate(x);
   if (e.m) { gl.deleteVertexArray(e.m.vao); e.m.vbos.forEach(v => gl.deleteBuffer(v)); }
   e.m = uploadMesh(s);
-  if (e.m) e.m.mat = 'leaves';
+  if (e.m) e.m.mat = e.os.material || 'leaves';
   e.x = x; e.at = performance.now(); e.ms = e.at - t0;
 }
 const recX = (os) => clamp(organNow() / Math.max(0.05, os.years), 0.08, 1);
@@ -1702,17 +1736,17 @@ function regenerate() {
   // growth playback: the plant at full age, played back to the Time (no rebuild as it moves)
   // (and no twig clusters: each twig plays back on its own, leaf by leaf; drawn, clusters
   // saved nothing here: the oak 5.4M triangles without, 5.6M with)
-  const pb = playbackOn(), tubesOk = woodAsTubes(state);
+  const pb = playbackOn();
   if (pb) { params.age01 = 1; params.habit = { ...(params.habit || {}), clusterMaxSizeRatio: 0 }; }
   const client = verdantClient();
   const msEl = document.getElementById('st-ms');
   if (!client) {
-    try { applyPlant(localPlant(params), pb, tubesOk); } catch (err) { showError('Generation Error: ' + err.message); }
+    try { applyPlant(localPlant(params), pb); } catch (err) { showError('Generation Error: ' + err.message); }
     return;
   }
   msEl.textContent = 'building';
   client.generate({ params, onProgress: (pass, f) => { msEl.textContent = pass + ' ' + Math.round(f * 100) + '%'; } })
-    .then((p) => applyPlant(p, pb, tubesOk), (err) => { if (err.name !== 'VerdantCancelled' && !workerBroken) showError('Generation Error: ' + err.message); });
+    .then((p) => applyPlant(p, pb), (err) => { if (err.name !== 'VerdantCancelled' && !workerBroken) showError('Generation Error: ' + err.message); });
 }
 // the page's own build (no worker): packed as the worker packs it, its templates
 // kept here as the client keeps them
@@ -1734,9 +1768,8 @@ function forgetUnused(plant) {
   if (verdant) verdant.forget([...verdant.templates.keys()].filter(id => !used.has(id)));
   else for (const id of [...localTemplates.keys()]) if (!used.has(id)) { localTemplates.delete(id); localSent.delete(id); }
 }
-function applyPlant(plant, playback = false, tubesOk = true) {
+function applyPlant(plant, playback = false) {
   try {
-    curTubesOk = tubesOk;
     curPlayback = playback && !!(plant.tubes && plant.tubes.tubeCount);
     if (curPlayback) {
       // mesh foliage against instanced (triangles): more of it, and the plant rebuilds instead
@@ -2163,14 +2196,6 @@ const both = (a, b) => (s) => a(s) && b(s);
 const flowers = (s) => s.inflorescenceType !== 'none';
 const blades = lcIs('simple', 'pinnate', 'palmate');
 // (here, among the rules, which use it: tools/AppliesCheck.js runs this part alone)
-// Wood tubes can draw (docs/tubes.md): round cross-sections, without nodal rings or
-// constrictions; ribbed or flat stems (cactus, prickly pear) are drawn as the wood mesh,
-// and so rebuild at each age
-function woodAsTubes(s) {
-  if (s.nodalRingBulge > 0.01 || s.internodeConstriction > 0.01) return false;
-  for (let k = 0; k <= Math.max(1, Math.round(s.orders)); k++) if (orderSettings(s, k).crossSectionMode !== 'circular') return false;
-  return true;
-}
 function foliageInstanced(s) {
   const n = Math.max(1, Math.round(s.orders));
   for (let k = 0; k <= n; k++) {
@@ -2460,12 +2485,6 @@ function initApp() {
     progOrgan = makeProg(VS_ORGAN, FS_MAIN);
     progFrond = makeProg(VS_FROND, FS_MAIN);
     gl.enable(gl.DEPTH_TEST);
-    // T: the wood as its mesh instead of its tubes (to compare)
-    window.addEventListener('keydown', (e) => {
-      if ((e.key === 't' || e.key === 'T') && !(e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName))) {
-        woodTubes = !woodTubes; showToast(woodTubes ? 'Wood: tubes' : 'Wood: mesh');
-      }
-    });
 
     // Render scale (pixels per CSS pixel): the screen's (at most 2), lowered while frames
     // are slow (adaptScale) and raised again when there is room, never below 1. On a
@@ -2534,7 +2553,7 @@ function initApp() {
         if ((idle && ageAcc > 0.045) || !ontogenyPlaying) { ageAcc = 0; (ontogenyPlaying ? syncTimeUI : syncUI)(); regenerateLive(); }   // (stopped: every control once)
       }
 
-      if (tubeGL && woodTubes) bakeTubes(tubeGL, growNow(), curCropLoad ? VerdantOutput.cropWeightAt(curCropLoad, state.season) : 0);
+      if (tubeGL) bakeTubes(tubeGL, growNow(), curCropLoad ? VerdantOutput.cropWeightAt(curCropLoad, state.season) : 0);
       gl.clearColor(0.055, 0.075, 0.115, 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
@@ -2549,7 +2568,7 @@ function initApp() {
       // moved a tenth of the eye's distance (before any drawing: that frame sorts no
       // instances, so the two never share one)
       let tubesPicked = false;
-      if (tubeGL && woodTubes) {
+      if (tubeGL) {
         const pxPerRad = lodPxPerRad(canvas);
         if (!tubeGL.view || viewMoved(view, tubeGL.view) > 0.1 || Math.abs(pxPerRad - tubeGL.pxAt) > 0.1 * pxPerRad) { tubeLod(tubeGL, view, pxPerRad); tubesPicked = true; }
       }
@@ -2562,8 +2581,7 @@ function initApp() {
       }
 
       for (const prog of [progMain, progInst, progTube, progOrgan, progFrond]) {
-        const tubesNow = woodTubes && tubeGL && curTubesOk;
-        if (prog === progTube && !tubesNow) continue;
+        if (prog === progTube && !tubeGL) continue;
         if (prog === progOrgan && !organGL.length && !recGL.some(e => e.blades)) continue;
         if (prog === progFrond && !frondGL.length && !recGL.some(e => e.gpu)) continue;
         gl.useProgram(prog);
@@ -2603,6 +2621,9 @@ function initApp() {
           gl.uniform1f(u('uTimeMax'), ts.timeMax); gl.uniform1f(u('uAge'), ts.age); gl.uniform1f(u('uRadiusMax'), ts.radiusMax);
           gl.uniform1f(u('uSwayMax'), ts.swayMax); gl.uniform1f(u('uLoadMax'), ts.loadOffsetMax || 0);
           gl.uniform1f(u('uJunction'), ts.junctionSwell || 0); gl.uniform1f(u('uRootJunction'), ts.rootJunctionSwell || 0);
+          const cs = ts.crossSection || {};
+          gl.uniform4f(u('uRib'), cs.ribCount || 0, cs.ribDepth || 0, cs.buttressCount || 0, cs.buttressReach || 0);
+          gl.uniform3f(u('uPad'), cs.padWidth || 1, cs.padThickness || 1, cs.padRadius || 0);
           gl.uniform1f(u('uGrow'), growNow());
           const gT = growNow();
           for (const d of tubeGL.draws) {

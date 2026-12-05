@@ -621,8 +621,6 @@ void Grower::apicalRosette() {
 
 // leaves on the axes
 void Grower::axisFoliage() {
-  const Vec3 barkColor = HexRgb(config.barkColor.view());
-  const Vec3 greenStemColor = HexRgb(config.stemGreenColor.view());
   const bool isRibbed = config.crossSectionMode == CrossSectionMode::Ribbed;
   const bool isCladode = config.crossSectionMode == CrossSectionMode::CladodeFlat;
   const bool isPinnateNow = false;
@@ -1123,8 +1121,7 @@ void Grower::axisFoliage() {
     const double shootLength = leafSize * settings.shortShootLengthFrac * spurRandom.range(0.7, 1.3);
     const Vec3 shootBase = vector3::AddScaled(node.position, radial, node.radius * 0.85), shootTip = vector3::AddScaled(shootBase, shootDirection, shootLength);
     const double radius = js::Max(0.0012, js::Min(node.radius * 0.45, shootLength * 0.12));
-    MeshBuffer gone;
-    PolyTube(shownNow ? wood : gone, {shootBase, vector3::Lerp(shootBase, shootTip, 0.5), shootTip}, radius, radius * 0.8, barkColor, node.wind, branch.order + 1, node.occlusion, false);
+    if (shownNow) addShootTube(branch, node, {node.position, shootBase, vector3::Lerp(shootBase, shootTip, 0.5), shootTip}, radius, radius * 0.8, node.occlusion);
     const double shootLeafCount = js::Max(1, js::Round(settings.shortShootLeaves));
     const double leafAngle = DegreesToRadians(settings.shortShootLeafAngleDeg);
     const Vec3 referenceNormal = InitialNormal(shootDirection);
@@ -1241,12 +1238,10 @@ void Grower::axisFoliage() {
   using SpanAt = FnRef<std::optional<Span>(double)>;
   auto standIn = [&](const Params& settings, Branch& branch, const Vec3& base, const Vec3& direction, const Vec3& referenceNormal, double length, double radius,
                      const Vec3& wind, double seed, double startAzimuth, double whorlSize, double leafSize, double randomDraw, bool isNeedle,
-                     const Vec3& color, SpanAt spanAt) {
+                     SpanAt spanAt) {
     const Vec3 tip = vector3::AddScaled(base, direction, length);
     if (heightOf(tip) < LEAF_FLOOR + radius * 2) return;
     const double arch = length * 0.08, gold = 2.39996;
-    MeshBuffer gone;
-    emitStalk(base, tip, radius, radius * 0.5, color, wind, branch.order + 1, Clamp(lightAt(base), 0.22, 1.0), 0.08, std::nullopt, 4, shownNow ? wood : gone);
     auto pointAt = [&](double t) { return vector3::Add(vector3::Lerp(base, tip, t), {0, 2 * t * (1 - t) * arch, 0}); };
     if (isNeedle) {
       const double segmentLength = js::Max(0.005, settings.needleSegmentLength), segmentCount = js::Floor(length / segmentLength);
@@ -1286,7 +1281,6 @@ void Grower::axisFoliage() {
     const bool isNeedle = settings.leafComplexity == LeafComplexity::Needle;
     if (isNeedle && !juvenileTwig) return;
     const std::optional<JuvenileTwig>& twig = juvenileTwig;
-    const Vec3 twigColor = vector3::Lerp(barkColor, greenStemColor, orderSettings(settingsOrder(branch) + 1).stemChlorophyll);
     const double shortShootFraction = Clamp(settings.shortShootFraction, 0, 1);
     const double perBud = js::Max(1, settings.leafCluster * (1 - shortShootFraction) + shortShootFraction * js::Max(1, js::Round(settings.shortShootLeaves)));
     const double twigSpacing = twig ? twig->length * 0.8 : shortestInternode;
@@ -1362,7 +1356,7 @@ void Grower::axisFoliage() {
           auto mainSpan = [&](double alongMain) { return spanFrom(alongMain * mainLength); };
           SpanAt mainSpanAt;
           if (playbackOn) mainSpanAt = mainSpan;
-          standIn(settings, branch, basePoint, outDirection, referenceNormal, mainLength, mainRadius, node.wind, (nodeIndex * 4096 + k) * 64, azimuth, clusterSize, leafSize, randomDraw, isNeedle, twigColor, mainSpanAt);
+          standIn(settings, branch, basePoint, outDirection, referenceNormal, mainLength, mainRadius, node.wind, (nodeIndex * 4096 + k) * 64, azimuth, clusterSize, leafSize, randomDraw, isNeedle, mainSpanAt);
           for (double q = 0; q < sideCount; q++) {
             const double alongMain = (q + 1) / (sideCount + 1);
             const Vec3 sideBase = vector3::AddScaled(basePoint, outDirection, mainLength * alongMain);
@@ -1375,7 +1369,7 @@ void Grower::axisFoliage() {
             SpanAt sideSpanAt;
             if (sideSpan) sideSpanAt = sideAt;
             standIn(settings, branch, sideBase, sideDirection, vector3::Norm(vector3::Perp(referenceNormal, sideDirection)), twig->length * (0.7 + 0.4 * JsMod(randomDraw * 104729 + q * 0.31, 1)), twig->radius,
-                    node.wind, (nodeIndex * 4096 + k) * 64 + 8 * (q + 1), sideAzimuth, clusterSize, leafSize * 0.95, randomDraw, isNeedle, twigColor, sideSpanAt);
+                    node.wind, (nodeIndex * 4096 + k) * 64 + 8 * (q + 1), sideAzimuth, clusterSize, leafSize * 0.95, randomDraw, isNeedle, sideSpanAt);
           }
           instanceSpan = keepSpan;
           continue;

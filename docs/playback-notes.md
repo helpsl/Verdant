@@ -144,9 +144,9 @@ too; `bareFrom` and `spurOff` are not.
    Gone leaves and needle shoots keep what they formed with: a needle shoot's template
    by its appear year's size, a compound leaf's by its curl then (0.05 and 0.1 steps).
    Juvenile sprays play back at their longest, each part from when the spray reached it.
-   Spine clusters are instances too (BUILD_VERSION 9). A plant whose wood tubes can't
-   show (ribbed or flat sections, nodal bulges: cactus, prickly pear) draws its wood
-   mesh and rebuilds at each age (`woodAsTubes` in the page). The LOD sort runs as a
+   Spine clusters are instances too (BUILD_VERSION 9). Ribbed and flat sections, nodal
+   bulges and buttresses are tube cross-sections (`TubeSet.crossSection`, profiled tubes),
+   so every plant's wood plays back as tubes. The LOD sort runs as a
    job over frames (`sortStart` / `sortStep`), so a re-sort no longer stalls a frame
    (oak, a fast sweep: median 9.8 ms, p95 91 ms a frame in the headless test).
    Left:

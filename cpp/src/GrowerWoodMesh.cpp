@@ -69,8 +69,10 @@ void Grower::woodMesh() {
   };
   for (Branch* stem : allStems) {
     Branch& branch = *stem;
+    // (only a twig cluster's wood, in the reference tree its templates are cut from: the
+    // plant's wood is its tubes)
+    if (!clusterRecord || !branch.inCluster) continue;
     record(woodRecorder, &branch);
-    if (skipCluster(branch)) continue;
     const bool hasButtress = !branch.isAerial && branch.order == 0 && config.buttressCount > 0 && config.buttressReach > 0.02;
     const double baseSides = branch.isAerial ? 6 : (isRibbed ? Clamp(js::Round(config.ribCount) * 4, 16, 48) : (branch.order == 0 ? 12 : (branch.order == 1 ? 8 : 6)));
     const auto bearingsFound = lateralRootBearings.find(&branch);

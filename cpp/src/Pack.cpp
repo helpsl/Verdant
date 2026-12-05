@@ -596,7 +596,7 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
     Put<uint16_t>(packed.tubeBytes, tubeByteOffset + 10, static_cast<uint16_t>(tubes[tubeOffset + 3]));
     Put<uint16_t>(packed.tubeBytes, tubeByteOffset + 12, static_cast<uint16_t>(death > age ? 65535 : Unorm(death, 0, age, 65534, -1)));
     packed.tubeBytes[tubeByteOffset + 14] = static_cast<uint8_t>(tubes[tubeOffset + 5]);
-    packed.tubeBytes[tubeByteOffset + 15] = static_cast<uint8_t>((static_cast<int>(tubes[tubeOffset + 6]) & 3) | ((static_cast<int>(tubes[tubeOffset + 7]) & 3) << 2) | (static_cast<int>(tubes[tubeOffset + 7]) & TUBE_ROOT));
+    packed.tubeBytes[tubeByteOffset + 15] = static_cast<uint8_t>((static_cast<int>(tubes[tubeOffset + 6]) & 3) | ((static_cast<int>(tubes[tubeOffset + 7]) & 3) << 2) | (static_cast<int>(tubes[tubeOffset + 7]) & (TUBE_ROOT | TUBE_PROFILED)));
     const double end = js::Min(age, death);
     const auto first = static_cast<size_t>(tubes[tubeOffset]), count = static_cast<size_t>(tubes[tubeOffset + 1]);
     for (size_t j = first; j < first + count; j++) {
@@ -653,7 +653,7 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
   return packed;
 }
 void WriteTubes(Tape& tape, PackedTubes& packed, const TubeSet& tint) {
-  tape.writeObject(15 + (packed.hasLoad ? 2 : 0) + static_cast<int>(packed.hasOcclusionKeys));
+  tape.writeObject(16 + (packed.hasLoad ? 2 : 0) + static_cast<int>(packed.hasOcclusionKeys));
   if (packed.hasLoad) {
     tape.writeKey("loadOffset");
     tape.writeTypedArray(BufferType::I16, packed.load.data(), packed.load.size());
@@ -695,6 +695,22 @@ void WriteTubes(Tape& tape, PackedTubes& packed, const TubeSet& tint) {
   tape.writeKey("tintColors");
   tape.writeArray(4);
   for (const Vec3& tubeSet : tint.tintColors) tape.writeVec3(tubeSet);
+  tape.writeKey("crossSection");
+  tape.writeObject(7);
+  tape.writeKey("ribCount");
+  tape.writeNumber(tint.ribCount);
+  tape.writeKey("ribDepth");
+  tape.writeNumber(tint.ribDepth);
+  tape.writeKey("padWidth");
+  tape.writeNumber(tint.padWidth);
+  tape.writeKey("padThickness");
+  tape.writeNumber(tint.padThickness);
+  tape.writeKey("padRadius");
+  tape.writeNumber(tint.padRadius);
+  tape.writeKey("buttressCount");
+  tape.writeNumber(tint.buttressCount);
+  tape.writeKey("buttressReach");
+  tape.writeNumber(tint.buttressReach);
 }
 
 void WriteBladeShape(Tape& tape, const OrganSet& organSet) {
@@ -909,12 +925,12 @@ void PackOrgans(Tape& tape, const Grower& grower) {
   for (const auto& organSetEntry : grower.bladeOrgans) {
     const OrganSet& organSet = *organSetEntry;
     const bool hasLives = std::ranges::any_of(organSet.organs, [](const Organ& organ) { return organ.life.has_value(); });
-    if (organSet.kind == OrganKind::Tendril || organSet.kind == OrganKind::Stolon || hasLives || (organSet.kind == OrganKind::Blade && !organSet.gpu) || organSet.anchor || organSet.axis) {
+    if (organSet.kind == OrganKind::Tendril || organSet.kind == OrganKind::Stolon || organSet.kind == OrganKind::Stalk || hasLives || (organSet.kind == OrganKind::Blade && !organSet.gpu) || organSet.anchor || organSet.axis) {
       tape.writeObject(4);
       tape.writeKey("kind");
       tape.writeString("recorded");
       tape.writeKey("material");
-      tape.writeString("leaves");
+      tape.writeString(organSet.kind == OrganKind::Stalk ? "reproductive" : "leaves");
       tape.writeKey("years");
       tape.writeNumber(organSet.years);
       tape.writeKey("form");

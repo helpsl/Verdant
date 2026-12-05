@@ -272,7 +272,7 @@ export interface InstanceSet {
  * | 10..11 | uint16 | the parent's point this tube starts at |
  * | 12..13 | unorm16 | death: value / 65534 × age (rounded down); 65535: stands at `age` |
  * | 14     | uint8 | branch order (0 trunk) |
- * | 15     | uint8 | caps: bits 0..1 the start's, bits 2..3 the end's: 0 none, 1 flat, 2 round; bit 4: a root |
+ * | 15     | uint8 | caps: bits 0..1 the start's, bits 2..3 the end's: 0 none, 1 flat, 2 round; bit 4: a root; bit 5: profiled (TubeSet.crossSection) |
  *
  * Point records, 28 bytes each (a tube's points are consecutive, base first; every field
  * lies within one 32-bit word, for shaders reading words):
@@ -326,6 +326,21 @@ export interface TubeSet {
    */
   junctionSwell: number;
   rootJunctionSwell: number;
+  /**
+   * A profiled tube's cross-section (its record's bit 5; other tubes are round). At angle
+   * θ round the tube from its frame normal, radius r:
+   * - ribs (ribCount > 0): r × (1 + ribDepth × cos(ribCount θ)); its colour × (0.86 + 0.14
+   *   cos(ribCount θ));
+   * - else a pad (padRadius > 0): an ellipse, f = min(r, padRadius) and e = r - f: semi-axes
+   *   f × padWidth + e along the frame normal and f × padThickness + e across it;
+   * - a trunk (order 0) with buttresses (buttressCount > 0) adds r × buttressReach × fade ×
+   *   max(0, cos(buttressCount θ))⁵, fade = max(0, 1 - a / 0.45)^1.8, a the point's
+   *   fraction along the tube.
+   * A tip's dome fades ribs and buttresses by cos of its angle up the dome. Node rings and
+   * constrictions are points of their own, the radius profile along a stem baked into its
+   * points' radii.
+   */
+  crossSection: { ribCount: number; ribDepth: number; padWidth: number; padThickness: number; padRadius: number; buttressCount: number; buttressReach: number };
   /** Linear RGB stops a point's tint runs along: dead bark, bark, green stem, velamen. */
   tintColors: [number, number, number][];
   /** pointCount × 3 snorm16 × loadOffsetMax: each point's move under the full crop (as
@@ -513,7 +528,8 @@ export interface FrondOrganSet {
  * lamina that is not flat and open (tubular, leaf.laminaClosure > 0.12; peltate,
  * leaf.petioleInsertion > 0.32; torn or holed; a round petiole; over water), and the
  * leaves of an apical rosette (habit.meristemLayout ApicalRosette), which ride the trunk
- * tip. `form` is the core's organ set as bytes (inputs as a + b x, each leaf's random
+ * tip; and the flower and fruit stalks (material 'reproductive': each a Bézier tube from
+ * its flowering on, with its season's timeline and its site's sway). `form` is the core's organ set as bytes (inputs as a + b x, each leaf's random
  * draws, a crown's anchor: the trunk's nodes, and its light field between node times),
  * read only by the same build of the core's module: src/VerdantWasm.js form(bytes) gives
  * its mesh at any age fraction (evaluate(x), a MeshStream), and for leaves on axes or a
@@ -521,7 +537,7 @@ export interface FrondOrganSet {
  * docs/parametric-organs.md. */
 export interface RecordedOrganSet {
   kind: 'recorded';
-  material: 'leaves';
+  material: 'leaves' | 'reproductive';
   years: number;
   form: Uint8Array;
 }
@@ -557,6 +573,7 @@ export interface PlantOutput {
    * version. Suitable for keying a cache of variants or impostor bakes. */
   key: string;
   meshes: {
+    /** Empty: the wood is PlantOutput.tubes. */
     wood: MeshStream;
     /** Leaves made as meshes (the instanced ones are in instanceSets). */
     leaves: MeshStream;

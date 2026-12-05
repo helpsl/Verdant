@@ -107,7 +107,7 @@ struct ReproductionPass {
   const OrganVariant* organVariant = nullptr;
   double templateFruitRadius = 0, fruitLength = 0;
   int fruitRings = 0;
-  double appearTime = 0, anchorTime = -1;
+  double appearTime = 0, stalkAppear = 0, anchorTime = -1;
 
   MeshBuffer& reproduction() const { return *grower.reproduction; }
   Timeline shifted(const Timeline& timeline) const { return {timeline[0] + siteShift, timeline[1] + siteShift, timeline[2] + siteShift, timeline[3] + siteShift}; }
@@ -250,8 +250,7 @@ struct ReproductionPass {
         mesh.newTimeline = Timeline{shiftedTimeline[0], shiftedTimeline[1], shiftedTimeline[3], shiftedTimeline[3]};
         mesh.newOrigin = sock.position;
       }
-      Grower::emitStalk(sock.position, settleTop, restRadius * 0.14, restRadius * 0.19, HexRgb(config.calyxColor.view()), sock.wind, sock.order, sock.occlusion, 0.22,
-                        std::nullopt, 5, mesh);
+      stalk(sock.position, settleTop, restRadius * 0.14, restRadius * 0.19, HexRgb(config.calyxColor.view()), sock.wind, sock.order, sock.occlusion, 0.22);
       mesh.newTimeline = savedTimeline;
       mesh.newOrigin = savedOrigin;
       double tipZ = 0;
@@ -428,9 +427,37 @@ struct ReproductionPass {
         mesh.quad(lower, lower + 1, upper, upper + 1);
       }
   }
+  // a stalk in a flower or fruit template stays in its mesh; one on the plant is a stalk
+  // organ, with the timeline, sway anchor, growth origin and carrier its mesh would give it
+  OrganSet* stalkSet = nullptr;
   void stalk(const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& wind, double order, double occlusion,
-             double archY = 0.08, const std::optional<Vec3>& controlPoint = std::nullopt, int segments = 5) const {
-    Grower::emitStalk(start, end, startRadius, endRadius, color, wind, order, occlusion, archY, controlPoint, segments, reproduction());
+             double archY = 0.08, const std::optional<Vec3>& controlPoint = std::nullopt, int segments = 5) {
+    if (grower.reproduction != &grower.reproductionOwn) {
+      StalkMesh(reproduction(), start, end, startRadius, endRadius, color, wind, order, occlusion, archY, controlPoint, segments);
+      return;
+    }
+    if (vector3::Len(vector3::Sub(end, start)) < 1e-4) return;
+    const MeshBuffer& mesh = grower.reproductionOwn;
+    Organ organ;
+    organ.stalk = StalkShape{start, controlPoint ? *controlPoint : vector3::Add(vector3::Lerp(start, end, 0.5), {0, vector3::Len(vector3::Sub(end, start)) * archY, 0}), end,
+                             startRadius, endRadius, segments, mesh.anchor, mesh.newOrigin};
+    organ.timeline = mesh.newTimeline;
+    organ.color = color;
+    organ.wind = wind;
+    organ.order = order;
+    organ.occlusion = occlusion;
+    organ.life = LinearInAge{stalkAppear, js::POSITIVE_INFINITY};
+    organ.car = grower.carNow;
+    if (!stalkSet) {
+      auto newSet = std::make_unique<OrganSet>();
+      newSet->kind = OrganKind::Stalk;
+      newSet->years = grower.yearsToMaturity;
+      newSet->age = grower.age;
+      newSet->scene.upAxis = grower.upAxis;
+      stalkSet = newSet.get();
+      grower.bladeOrgans.push_back(std::move(newSet));
+    }
+    stalkSet->organs.push_back(std::move(organ));
   }
 
   struct Tip {
@@ -1297,7 +1324,8 @@ void ReproductionPass::run() {
       const double onKey = Hash32(config.seed, culm, 0x636c6d) / 4294967296.0;
       if (onKey >= flowerOn) continue;
       reproduction().anchor = MeshBuffer::Anchor{culmBase, {0, 0.48, phase}, 0.6};
-      Grower::emitStalk(culmBase, culmTop, config.scapeRadius, config.scapeRadius * 0.5, vector3::Lerp(HexRgb(config.stalkColor.view()), {1, 1, 1}, 0.08), wind, 1.2, 0.92, 0.12, std::nullopt, 5, reproduction());
+      stalkAppear = Clamp((0.45 + 0.25 * onKey) * grower.yearsToMaturity, 0, grower.ageYears);
+      stalk(culmBase, culmTop, config.scapeRadius, config.scapeRadius * 0.5, vector3::Lerp(HexRgb(config.stalkColor.view()), {1, 1, 1}, 0.08), wind, 1.2, 0.92, 0.12, std::nullopt, 5);
       reproduction().anchor.reset();
       Site site;
       site.position = culmTop;
@@ -1378,6 +1406,9 @@ void ReproductionPass::run() {
     grower.reproduction->anchor = MeshBuffer::Anchor{site.position, site.wind, 0.6};
     grower.wood.anchor = grower.reproduction->anchor;
     appearTime = Clamp(js::OrElse(site.appear, 0), 0, ageYears);
+    // a stalk shows once the wood reaches it (an apex site's: the axis grown out)
+    const double reached = site.branch && site.node ? grower.tubeReaches(*site.branch, *site.node) : js::NOT_A_NUMBER;
+    stalkAppear = std::isfinite(reached) ? Clamp(js::Max(appearTime, reached), 0, ageYears) : appearTime;
     siteSeed = site.hasUniqueId ? site.uniqueId : Hash32(config.seed, static_cast<double>(siteIndex), 0x756e);
     unitSerial = 0;
     organSerial = 0;
