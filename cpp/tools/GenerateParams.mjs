@@ -22,13 +22,12 @@ const outDir = process.argv[2];
 if (!outDir) throw new Error('usage: node cpp/tools/GenerateParams.mjs <out>');
 const dts = fs.readFileSync(path.join(root, 'src', 'VerdantFlatParams.d.ts'), 'utf8');
 
-// The enums: `export type Name = 'a' | 'b';`
+// enums are written `export type Name = 'a' | 'b';`
 const enums = {};
 for (const m of dts.matchAll(/^export type (\w+) = ((?:'[^']*'(?: \| )?)+);/gm)) {
   enums[m[1]] = [...m[2].matchAll(/'([^']*)'/g)].map(x => x[1]);
 }
 
-// The fields of FlatParams, in order
 const body = dts.slice(dts.indexOf('export interface FlatParams {'));
 const iface = body.slice(0, body.indexOf('\n}'));
 const fields = [];
@@ -59,19 +58,17 @@ for (const f of [...fields, ...EXTRA]) {
   f.cpp = CPP_NAME_OF_KEYWORD_KEY[f.name] ?? f.name;
 }
 for (const [n, vals] of Object.entries(enums)) for (const v of vals) if (!/^[a-z][a-z0-9_]*$/.test(v)) throw new Error(`GenerateParams: enum value ${n}.${v}`);
-// an enum value as a C++ enum member, and an enum's name as its names table's
 const enumMember = (value) => value.split('_').map((word) => word[0].toUpperCase() + word.slice(1)).join('');
 const namesTable = (enumName) => enumName.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase() + '_NAMES';
 
 const all = [...fields, ...EXTRA.filter(f => f.option)];   // packed, in this order
 
-// The flat form's DEFAULTS (src/VerdantParams.js)
 const ctx = vm.createContext({ console });
 vm.runInContext(fs.readFileSync(path.join(root, 'src', 'VerdantParams.js'), 'utf8'), ctx);
 const DEFAULTS = vm.runInContext('VerdantParams.DEFAULTS', ctx);
 for (const f of fields) if (!(f.name in DEFAULTS)) throw new Error('GenerateParams: no default for ' + f.name);
 
-// FNV-1a over the packed fields' names and kinds: both sides must agree
+// FNV-1a over the packed fields' names and kinds: packer and decoder must agree
 let hash = 0x811c9dc5;
 for (const ch of all.map(f => f.name + ':' + f.kind + (f.en ? '=' + enums[f.en].join('|') : '')).join(',')) {
   hash = Math.imul(hash ^ ch.charCodeAt(0), 0x01000193) >>> 0;

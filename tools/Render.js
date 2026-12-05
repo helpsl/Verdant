@@ -1,11 +1,9 @@
 // node Render.js <html> <preset> <out.png> [jsonOverrides] [yawDeg] [pitchDeg]
 // Software z-buffer render of wood+leaves+repro with vertex colours and a sun term; PNG via zlib.
-// (html: the page whose core's module builds the plant: ../index.html, or a standalone copy)
+// html: the page whose module builds the plant (index.html or a standalone copy).
 const fs=require('fs'), zlib=require('zlib');
 const [file,preset,out,ovr,yawS,pitchS]=process.argv.slice(2);
-// the page's module (tools/VerdantNode.js), the plant flattened (tools/PlantMesh.js): its
-// instances at their finest level, or a coarser one past 20M triangles; LOD=n draws them
-// all at level n
+// instances at their finest level, or coarser past 20M triangles; LOD=n draws all at level n
 const V=require(__dirname+'/VerdantNode.js').load(file);
 const cfg=V.flat(preset,{...(ovr?JSON.parse(ovr):{}),organsAsMesh:true});
 const out0=V.build(cfg);
@@ -22,7 +20,6 @@ const ctr=[(mn[0]+mx[0])/2,(mn[1]+mx[1])/2,(mn[2]+mx[2])/2], ext=Math.max(mx[0]-
 const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pit),sp=-Math.sin(pit);
 const view=(p)=>{let x=p[0]-ctr[0],y=p[1]-ctr[1],z=p[2]-ctr[2];const x1=cy*x-sy*z,z1=sy*x+cy*z;const y2=cp*y-sp*z1,z2=sp*y+cp*z1;return [W/2+x1/ext*W/2, H/2-y2/ext*H/2, z2];};
 const sun=[0.4,0.8,0.45];const sl=Math.hypot(...sun);sun.forEach((v,i)=>sun[i]=v/sl);
-// ground
 for(const m of meshes){const P=m.pos,N=m.norm,C=m.col,I=m.idx,A=m.ao;
  for(let t=0;t<I.length;t+=3){const ids=[I[t],I[t+1],I[t+2]];const v=ids.map(i=>view([P[i*3],P[i*3+1],P[i*3+2]]));
   const x0=Math.max(0,Math.floor(Math.min(v[0][0],v[1][0],v[2][0]))),x1=Math.min(W-1,Math.ceil(Math.max(v[0][0],v[1][0],v[2][0])));

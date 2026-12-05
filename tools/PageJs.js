@@ -1,9 +1,8 @@
-// The page's scripts, whatever its layout, for the tools that read a page (html):
-//   - files beside it (index.html): <link rel="stylesheet" href>, <script src>;
-//   - its blocks inlined (a standalone copy, tools/BuildPage.js): <script id="..."> each,
-//     the worker's source and the module's bytes as text/plain blocks.
-// scripts(html): [{ name, text, plain, src }] in order (name: the id, or the file's name
-// without .js; plain: a text/plain block, not run; src: the file it was loaded from).
+// A page's scripts, from either layout: <script src> files (index.html), or inlined
+// <script id> blocks (tools/BuildPage.js), where the worker source and module bytes are
+// text/plain blocks.
+// scripts(html): [{ name, text, plain, src }] in order; name is the id or the file's basename
+// without .js; plain marks a text/plain block (not run); src is the loaded file's path.
 const fs = require('fs'), path = require('path');
 function scripts(htmlPath) {
   const html = fs.readFileSync(htmlPath, 'utf8'), dir = path.dirname(htmlPath), out = [];

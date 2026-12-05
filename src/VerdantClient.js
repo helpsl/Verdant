@@ -1,13 +1,10 @@
 // @ts-check
-// VerdantClient: the page's (or a game's) side of the generator worker
-// (src/VerdantWorker.js; messages in api/Verdant.d.ts). Promises per request; at most
-// one build in the worker and one waiting here, the newest. A build that a newer request
-// has replaced is abandoned once it has run abandonAfterMs (the worker is restarted:
-// the engine can't stop mid-build), so dragging a slider over a slow plant builds the
-// value it is let go at, while a quick plant keeps up live.
+// Client side of src/VerdantWorker.js. At most one build in the worker and one (the newest)
+// waiting here. A replaced build is abandoned after abandonAfterMs by restarting the worker,
+// since the engine can't stop mid-build: dragging a slider over a slow plant builds the value
+// released, while a quick plant keeps up live.
 //
-// Templates (the shapes instance sets place) arrive once, in the result of the first
-// plant that uses them; the client keeps them (template(id)) until forget(ids).
+// Templates arrive once, with the first plant that uses them, and are kept until forget(ids).
 /** @typedef {import('../api/Verdant').ToWorker} ToWorker */
 /** @typedef {import('../api/Verdant').FromWorker} FromWorker */
 /** @typedef {import('../api/Verdant').ParamsPatch} ParamsPatch */
@@ -40,7 +37,7 @@ class VerdantCancelled extends Error {
 
 class VerdantClient {
   /**
-   * @param {() => Worker} makeWorker  makes a worker running VerdantWorker.js
+   * @param {() => Worker} makeWorker  returns a worker running VerdantWorker.js
    * @param {{ abandonAfterMs?: number }} [opts]
    */
   constructor(makeWorker, opts) {
@@ -53,16 +50,14 @@ class VerdantClient {
     this.describes = new Map();
     /** @type {ReturnType<typeof setTimeout> | null} */ this.abandonTimer = null;
     /** @type {Map<TemplateId, Template>} */ this.templates = new Map();
-    // forgotten while a build ran: that build's result may still use them (the worker
-    // reads the forget after it), so they go when it has settled
+    // forgotten during a build whose result may still use them; dropped once it settles
     /** @type {TemplateId[]} */ this.forgetLater = [];
-    // twig-cluster pools the worker built (the last three): a replacement worker gets
-    // them, so abandoning a build doesn't cost the next one its pool
+    // the last three twig-cluster pools, handed to a replacement worker so abandoning a
+    // build doesn't cost the next one its pool
     /** @type {Map<string, unknown>} */ this.clusterPools = new Map();
     /** @type {Worker} */ this.worker = this.spawn();
   }
 
-  /** True while a build is running or waiting. */
   get busy() { return !!(this.running || this.waiting); }
 
   /** The engine, its defaults and the example presets. @returns {Promise<Described>} */
@@ -111,14 +106,11 @@ class VerdantClient {
     this.worker.terminate();
   }
 
-  // ---- internals ----
-
   /** @returns {Worker} */
   spawn() {
     const w = this.makeWorker();
     w.onmessage = (/** @type {MessageEvent<FromWorker>} */ e) => this.receive(e.data);
-    // a worker that dies (a script error; a build that ran out of memory) fails what it
-    // held and is replaced
+    // script error or out of memory: fail what it held and replace it
     w.onerror = (e) => { e.preventDefault(); this.died('the generator stopped: ' + (e.message || 'out of memory?')); };
     return w;
   }
@@ -137,7 +129,7 @@ class VerdantClient {
     this.worker.terminate();
     this.worker = this.spawn();
     if (this.clusterPools.size) this.post({ type: 'clusterPools', pools: [...this.clusterPools].map(([key, pool]) => ({ key, pool })) });
-    // the new worker has sent nothing: it sends every template again
+    // the new worker resends every template
     this.settleForgets();
   }
 
@@ -165,7 +157,6 @@ class VerdantClient {
     this.start(p);
   }
 
-  // A running build that a waiting request has replaced is abandoned at abandonAfterMs
   scheduleAbandon() {
     if (this.abandonTimer || !this.running || this.running.startedAt == null) return;
     const left = this.running.startedAt + this.abandonAfterMs - Date.now();
@@ -195,7 +186,7 @@ class VerdantClient {
       while (this.clusterPools.size > 3) this.clusterPools.delete(/** @type {string} */ (this.clusterPools.keys().next().value));
       return;
     }
-    // kept from every result, even one no longer wanted: the worker counts them as sent
+    // kept even from unwanted results: the worker counts them as sent
     if (m.type === 'result') for (const t of m.templates) this.templates.set(t.id, t);
     const r = this.running;
     if (!r || m.id !== r.id) return;   // from an abandoned build

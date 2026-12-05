@@ -1,8 +1,7 @@
-// node Closeups.js <html> <preset> <out.png>: 3x2 sheet of 450px views
-// whole side, whole high, base, densest repro cluster, a crown leaf, age 0.5 (same frame as whole)
+// node Closeups.js <html> <preset> <out.png>: 3x2 sheet of 450px views: whole side, whole
+// high, base, densest repro cluster, a crown leaf, age 0.5 (same frame as whole)
 const fs=require('fs'), zlib=require('zlib');
 const [file,preset,out]=process.argv.slice(2);
-// (the page's module builds the plant, tools/VerdantNode.js; flattened, tools/PlantMesh.js)
 const V=require(__dirname+'/VerdantNode.js').load(file), {plantMesh}=require(__dirname+'/PlantMesh.js');
 const cfg=V.flat(preset,{organsAsMesh:true});
 const gen=(c)=>{const o=V.build(c);return plantMesh(V.output,o.plant,o.templates,{maxTris:2e7});};
@@ -33,7 +32,7 @@ let mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];
 for(const m of [r.wood,r.leaves,r.repro].concat(r.support?[r.support]:[]))for(let i=0;i<m.pos.length;i+=3)for(let k=0;k<3;k++){mn[k]=Math.min(mn[k],m.pos[i+k]);mx[k]=Math.max(mx[k],m.pos[i+k]);}
 const size=Math.max(mx[0]-mn[0],mx[1]-mn[1],mx[2]-mn[2]);
 const ctr=[(mn[0]+mx[0])/2,(mn[1]+mx[1])/2,(mn[2]+mx[2])/2], ext=size*0.6+0.05;
-// densest cluster in a point set (sampled)
+// sampled
 function densest(P,R){const n=P.length/3;if(!n)return null;const st=Math.max(1,Math.floor(n/1500));let best=-1,bi=0;
  for(let i=0;i<n;i+=st){let c=0;for(let j=0;j<n;j+=st){const dx=P[i*3]-P[j*3],dy=P[i*3+1]-P[j*3+1],dz=P[i*3+2]-P[j*3+2];if(dx*dx+dy*dy+dz*dz<R*R)c++;}if(c>best){best=c;bi=i;}}
  return [P[bi*3],P[bi*3+1],P[bi*3+2]];}
@@ -48,7 +47,6 @@ views.push(['repro',rc?render(r,rc,Math.max(0.06,size*0.07),30,5):null]);
 let lp=null;{const P=r.leaves.pos,n=P.length/3;if(n){let best=-1e9;for(let i=0;i<n;i+=Math.max(1,Math.floor(n/4000))){const s=P[i*3]*0.5+P[i*3+2]*0.8+P[i*3+1]*0.3;if(s>best){best=s;lp=[P[i*3],P[i*3+1],P[i*3+2]];}}}}
 views.push(['leaf',lp?render(r,lp,Math.max(0.08,size*0.11),210,15):null]);
 views.push(['age0.5',render(rY,ctr,ext,30,10)]);
-// sheet 3x2
 const W=S*3,H=S*2,raw=Buffer.alloc((W*3+1)*H);
 views.forEach(([name,img],k)=>{const ox=(k%3)*S,oy=Math.floor(k/3)*S;for(let y=0;y<S;y++){raw[(oy+y)*(W*3+1)]=0;for(let x=0;x<S;x++)for(let q=0;q<3;q++){let v=img?Math.round(Math.pow(Math.max(0,img[(y*S+x)*3+q]),1/1.6)*255):200;if(x==0||y==0)v=255;raw[(oy+y)*(W*3+1)+1+(ox+x)*3+q]=Math.max(0,Math.min(255,v));}}});
 const crcT=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;crcT[n]=c>>>0;}

@@ -2,8 +2,7 @@
 // against a stand-in WebGL2 and DOM (no browser needed): page errors, triangles drawn per
 // frame and instances per template size. TIMEMOVE=1 [STEP=rad] times frames while orbiting.
 const fs=require('fs'),path=require('path');const PS=require(__dirname+'/PageJs.js').scripts(process.argv[2]);
-// every script the page runs (not type="text/plain" blocks: the worker's source), in
-// order, whatever the page's layout (tools/PageJs.js)
+// text/plain blocks are the worker's source, not run on the page
 const js=PS.filter(s=>!s.plain).map(s=>s.text).join('\n;\n');
 const pageDir=path.dirname(path.resolve(process.argv[2]));
 const els={};const calls={draw:0,inst:0};let lastInst=[];
@@ -20,19 +19,14 @@ const el=(id)=>els[id]||(els[id]=new Proxy({id,textContent:'',value:'',style:{},
 const document={getElementById:el,querySelector:el,querySelectorAll:()=>[],createElement:(n)=>el('new'+Math.random()),addEventListener:()=>{},body:el('body'),documentElement:el('html')};
 let raf=[];const window={addEventListener:()=>{},devicePixelRatio:1,innerWidth:1600,innerHeight:900,location:{hash:'',protocol:'http:'},localStorage:{getItem:()=>null,setItem:()=>{}}};
 const errs=[];const consoleX={...console,error:(...a)=>errs.push(a.join(' '))};
-// the page's own fetch (its core's module, beside it)
 const fetchX=async(u)=>new Response(fs.readFileSync(path.resolve(pageDir,String(u))));
-// the page's script blocks by id (the worker is made from their text)
-// (inline blocks only: a script loaded from a file has no text in the page, and no id here)
+// inline blocks by id: the page makes the worker from their text
 for(const s of PS)if(!s.src&&s.name)el(s.name).textContent=s.text;
-// Worker, Blob and URL stand-ins: the worker is a real thread (worker_threads), so it
-// runs beside the page and terminate() stops a build, as in a browser
+// The worker is a real thread (worker_threads) so terminate() stops a build, as in a browser.
 const {Worker:NodeWorker}=require('worker_threads');const blobs=new Map();let workers=0;
 class BlobX{constructor(parts){this.text=parts.join('');}}
 const URLX={createObjectURL:(b)=>{const u='blob:'+blobs.size;blobs.set(u,b.text);return u;},revokeObjectURL:()=>{}};
-// a worker made from a file (src/VerdantWorker.js beside the page) loads its siblings
-// with importScripts, relative to itself, as in a browser
-// (and fetches the core's module beside itself: fetch and location stand-ins)
+// a worker from a file resolves importScripts and fetch relative to itself, as in a browser
 const PRELUDE=(dir,file)=>"const {parentPort}=require('worker_threads');globalThis.self=globalThis;"+
  (file?"self.location={href:require('url').pathToFileURL("+JSON.stringify(file)+").href};":"")+
  "globalThis.fetch=async(u)=>new Response(require('fs').readFileSync(new URL(String(u))));"+
@@ -54,7 +48,7 @@ try{
 }catch(e){console.log('THROWS at load',e.stack.split('\n').slice(0,3).join(' | '));}
 const scriptIds=new Set(PS.map(s=>s.name));
 for(const k in els){if(scriptIds.has(k))continue;const t=String(els[k].textContent||"")+String(els[k].innerHTML||"");if(/rror/.test(t))console.log("PAGE ERROR",k,t.slice(0,300));}
-// until the generator worker is idle (a build's result applied)
+// waits until the worker is idle and the result applied
 const settle=async()=>{await new Promise(r=>setImmediate(r));const c=P.client&&P.client();while(c&&c.busy)await new Promise(r=>setTimeout(r,5));await new Promise(r=>setImmediate(r));};
 const run=async(preset,dist)=>{
  if(P.PRESETS&&preset){Object.assign(P.state,P.DEFAULTS,P.PRESETS[preset],process.env.OVR?JSON.parse(process.env.OVR):{});P.regenerate();}
@@ -65,13 +59,12 @@ const run=async(preset,dist)=>{
  console.log(preset,'dist',P.cam.dist,'drawn',els['st-drawn']&&els['st-drawn'].textContent,'| tris/instance: instances',JSON.stringify(lv),errs.length?'ERRORS '+errs.join(';'):'');
 };
 (async()=>{
-// (the page starts once its core's module has loaded)
 try{await window.onload();}catch(e){console.log('THROWS at start',e.stack.split('\n').slice(0,3).join(' | '));}
 await settle();
 for(const a of process.argv.slice(3)){const [p,d]=a.split(':');await run(p,d);}
 const c=P.client&&P.client();console.log('generator:',c?'worker ('+workers+' started)':'on the page');
-// DRAG=key: a drag (40 steps of that control, 16 ms apart), then: is the plant shown the
-// last value's? (its counts against a build on this thread)
+// DRAG=key: drag that control (40 steps, 16 ms apart), then check the plant shown is the
+// last value's by comparing counts with a build on this thread
 if(process.env.DRAG){const k=process.env.DRAG,v0=P.state[k],w0=workers;
  for(let i=0;i<40;i++){P.state[k]=v0*(1+0.01*i);P.regenerate();await new Promise(r=>setTimeout(r,16));}
  await settle();

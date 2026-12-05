@@ -1,7 +1,6 @@
-// A native build against the WebAssembly module: every preset grown by both, their tapes
-// hashed (the plant, each recorded organ set's form at three ages, the materials), the
-// hashes compared. The same plant bit for bit on every platform is the core's promise
-// (CMakeLists.txt).
+// Checks a native build grows every preset bit for bit as the WebAssembly module does
+// (plant, recorded organ sets at three ages, materials): the core promises identical output
+// on every platform.
 //   (in cpp/) cmake --preset wasm && cmake --build --preset wasm
 //             cmake --preset native && cmake --build --preset native
 //   node cpp/test/Native.mjs [path/to/verdant-check] [preset ...]

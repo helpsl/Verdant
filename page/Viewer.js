@@ -1,6 +1,5 @@
-// Verdant's viewer page (index.html): the WebGL2 renderer, the controls and the generator
-// client's use. Loaded after src/ (it uses VerdantParams, PRESETS, VerdantOutput,
-// VerdantWasm, VerdantClient: their globals).
+// The viewer page (index.html): WebGL2 renderer, controls and generator client. Loaded after
+// the src/ scripts, whose globals it uses.
 'use strict';
 const { DEFAULTS, DEFAULT_PARAMS, paramsToFlat, flatToParams, mergeParams, orderSettings } = VerdantParams;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -28,17 +27,13 @@ const M4 = {
     return o;
   }
 };
-// the needles a needle template's levels keep: every 1st, 2nd, 4th, 8th, 16th (the core's,
-// cpp/src/GrowerFoliagePass.cpp)
+// every nth needle a needle template's levels keep; must match cpp/src/GrowerFoliagePass.cpp
 const NEEDLE_LOD_STEPS = [1, 2, 4, 8, 16];
 // a leaf is drawn at the coarsest level whose rows are no more than this many pixels apart
 const BLADE_LOD_PX = 4;
 const state = { ...DEFAULTS, ...PRESETS.oak, playbackGrowth: true };
 let activePreset = 'oak';
 
-// =========================================================================
-// 5. PURE WEBGL2 RENDERER (COMPACT INSPECTION VIEWPORT)
-// =========================================================================
 // Leaves' colour over the year (PlantOutput.seasonKeys): spring, summer, autumn keys
 const SEASON_GLSL = `
   uniform float uSeason, uKeys;        // the season drawn; this mesh's colour keys (1..3)
@@ -164,7 +159,7 @@ const VS_INST = `#version 300 es
   }`;
 
 const TUBE_TEX_W = 2048;   // texels a row in the tube textures (VS_TUBE, uploadTubes)
-// Tubes (PlantOutput.tubes, TubeSet; docs/PLAN.md §5.4.6): the wood drawn from its
+// Tubes (PlantOutput.tubes, TubeSet): the wood drawn from its
 // points at the growth time uGrow (years) with no mesh. Points and tubes are integer
 // textures (the 24- and 16-byte records as they come); a segment (two points of a
 // tube) is one instance, its vertex id a ring (0, 1) and a side; a tube's tip is one
@@ -624,7 +619,7 @@ let tubeGL = null, woodTubes = true;   // the plant's tubes on the GPU; T: the w
 let bakeOn = true;   // the tube points' values baked a growth time (bakeTubes); off: worked out at each vertex (to compare)
 const cam = { yaw: 0.65, pitch: 0.34, dist: 10.5, targetY: 3.1 };
 let ontogenyPlaying = false;
-// The page's time: years since germination (the last year's season when a preset loads)
+// years since germination (a preset loads at the season of its last year)
 let timeYears = 0;
 const timeMax = () => Math.max(1, state.yearsToMaturity) + 1;
 function setTime(t) {
@@ -634,7 +629,7 @@ function setTime(t) {
   state.ontogenyAge = clamp(timeYears / Y, 0.08, 1);
   state.season = Math.min(timeYears - Math.floor(timeYears), 0.999);
 }
-// from Age and Season (a preset, or either slider moved): the year that age is in
+// the Time that Age and Season give: Season within the year that age is in
 function timeFromState() {
   const Y = Math.max(0.05, state.yearsToMaturity), yr = Math.max(0, Math.ceil(state.ontogenyAge * Y - 1e-6) - 1);
   timeYears = Math.min(timeMax(), yr + state.season);
@@ -646,15 +641,14 @@ function timeFromState() {
 // cluster, flower and fruit only in its own years (InstanceSet.life), leaves at the
 // size they had. For branching plants whose foliage is all instances; mesh foliage
 // (peltate, tubular, thick leaves; rosettes) has no years yet: those rebuild.
-let growYears = 0;   // (the growth time drawn)
+let growYears = 0;
 let curPlayback = false, curTop = 0, curYears = 1;   // the plant shown: played back; its age and years to maturity
-// (a plant whose built foliage turned out mostly mesh, leaves near the ground on a
-// sprawling vine, sheaths, tendrils, rebuilds at each age: its mesh has no years)
+// plants whose foliage turned out mostly mesh (ground leaves on a sprawling vine, sheaths,
+// tendrils) rebuild at each age: mesh has no years
 const meshHeavy = new Set();
 const playbackKey = () => JSON.stringify({ ...state, season: 0, ontogenyAge: 0 });
 let curTubesOk = true;   // the plant shown: its wood drawn as tubes (woodAsTubes when it was asked for)
-// (branching plants whose foliage is instances; rosettes, whose leaves are organs, a
-// crown riding its trunk's tip)
+// branching plants with instanced foliage; apical rosettes, whose organ leaves ride the trunk tip
 const playable = (s) => (s.meristemLayout === 'apical_rosette' || (s.meristemLayout === 'branching_axes' && foliageInstanced(s))) && woodAsTubes(s);
 const playbackOn = () => state.playbackGrowth === true && playable(state) && !meshHeavy.has(playbackKey());
 // the growth time drawn (years): the plant's age unless it is played back
@@ -762,7 +756,7 @@ function uploadTubes(ts) {
     const first = tv.getUint32(i * 16, true), count = tv.getUint16(i * 16 + 4, true), order = ts.tubes[i * 16 + 14];
     tFirst[i] = first; tCount[i] = count; tMaxS[i] = order === 0 ? 12 : order === 1 ? 8 : 6;
     tR[i] = src.getUint16(first * 28 + 10, true) / 65535 * ts.radiusMax;   // (its base's largest radius key)
-    // (its points' mean spacing)
+    // mean point spacing
     let L = 0;
     for (let j = 0; j + 1 < count; j++) {
       let d2 = 0;
@@ -850,9 +844,8 @@ function uploadTubes(ts) {
   tubeLod(tg, null, 0);
   return tg;
 }
-// Pixels per radian of view for picking levels of detail: in CSS pixels, so a high-DPI
-// screen (devicePixelRatio 2) picks the levels a standard one of the same window size
-// does, not twice the detail (it can't be seen at that density: twice the triangles)
+// Pixels per radian for picking levels of detail, in CSS pixels: a high-DPI screen picks the
+// same levels as a standard one, since twice the detail can't be seen at that density.
 const lodPxPerRad = (canvas) => (canvas.clientHeight || canvas.height) / (2 * Math.tan(deg2rad(46) / 2));
 // Culling: what can't be on screen is left out when the levels of detail are picked
 // (tubeLod, the instance sorts), for the view then, widened so it still holds everything
@@ -864,7 +857,6 @@ const lodPxPerRad = (canvas) => (canvas.clientHeight || canvas.height) / (2 * Ma
 const CULL_MOVE = 0.3, CULL_TURN = 0.3;
 let cullOn = true;   // (off: everything drawn, to compare)
 const VIEW_FOV = deg2rad(46);
-// the view: the eye, the target's height, the aspect, the eye's distance
 const viewOf = (eye, targetY, aspect, dist) => ({ eye: [...eye], ty: targetY, aspect, dist });
 // how far one view is from another, in the eye's distances (an aspect's change as its log)
 const viewMoved = (a, b) => (Math.hypot(a.eye[0] - b.eye[0], a.eye[1] - b.eye[1], a.eye[2] - b.eye[2]) + Math.abs(a.ty - b.ty)) / Math.max(0.05, b.dist) + Math.abs(Math.log(a.aspect / b.aspect));
@@ -1034,7 +1026,6 @@ function uploadFronds(sets) {
 function deleteFronds(list) {
   for (const o of list) { gl.deleteTexture(o.tex); gl.deleteTexture(o.lay); gl.deleteBuffer(o.ebo); gl.deleteVertexArray(o.vao); }
 }
-// the uniforms BLADE_GLSL reads (a BladeShape)
 function bladeUniforms(prog, B) {
   const u = (k) => gl.getUniformLocation(prog, k);
   gl.uniform1f(u('uPeakPow'), B.peakPow); gl.uniform1f(u('uVFold'), B.vFoldRad); gl.uniform1f(u('uNBias'), B.normalBias);
@@ -1045,7 +1036,6 @@ function bladeUniforms(prog, B) {
   gl.uniform3fv(u('uVarCol'), B.variegationColor); gl.uniform3fv(u('uGravDir'), B.gravityDir); gl.uniform3fv(u('uUp'), B.up);
   gl.uniform1f(u('uThick'), B.thickness); gl.uniform3fv(u('uAbax'), B.abaxialColor);
 }
-// the uniforms VS_FROND reads besides (a FrondShape)
 function frondUniforms(prog, F) {
   const u = (k) => gl.getUniformLocation(prog, k);
   gl.uniform1i(u('uPairs'), F.pairs); gl.uniform1i(u('uBip'), F.bipinnate ? 1 : 0); gl.uniform1i(u('uSubPairs'), F.subPairs);
@@ -1552,12 +1542,10 @@ function moveAnchored(m, g) {
 function buildLines(lightDir, collider) {
   const lp = [], lc = [];
   const seg = (a, b, c) => { lp.push(...a, ...b); lc.push(...c, ...c); };
-  // Ground grid
   for (let i = -6; i <= 6; i++) {
     const c = i === 0 ? [0.22, 0.30, 0.42] : [0.13, 0.18, 0.26];
     seg([i, 0, -6], [i, 0, 6], c); seg([-6, 0, i], [6, 0, i], c);
   }
-  // Light direction indicator
   const lo = [0, Math.max(1.5, cam.targetY), 0];
   seg(lo, V3.addS(lo, lightDir, 2.2), [1.0, 0.86, 0.25]);
 
@@ -1568,7 +1556,6 @@ function buildLines(lightDir, collider) {
     }
   };
 
-  // Support / Obstacle wireframe
   const oc = [0.25, 0.72, 0.95];
   if (state.waterLevel > 0.02) {
     const wc = [0.16, 0.72, 0.88];
@@ -1585,7 +1572,6 @@ function buildLines(lightDir, collider) {
     }
   }
 
-  // Collider proxy wireframe
   if (state.showCollider && collider) {
     const cc = [0.22, 0.95, 0.55];
     circle(0, 0.02, 0, collider.radius, cc);
@@ -1613,22 +1599,19 @@ let curSeasonKeys = [0, 1 / 2.2, 0.42, 0.78];   // the plant's (PlantOutput.seas
 let curMaterials = null;                        // the plant's (PlantOutput.materials)
 let curCropLoad = null;                         // the crop's weight over the year (PlantOutput.cropLoad: meshes and instances move by it in the shaders)
 const MESH_MATERIALS = ['wood', 'leaves', 'reproductive', 'support'];
-// Plants are built by the generator worker (src/VerdantWorker.js, beside the page; in
-// a standalone copy, tools/BuildPage.js, from a Blob of its inlined blocks). The client
-// keeps only the newest request; a build it replaces is abandoned after 300 ms, so a
-// drag over a slow plant builds where the control is let go and a quick plant follows
-// the drag live. Without workers (an old browser, or the page opened from a file, where
-// a worker can't load) the page builds on its own thread.
+// Plants are built by the worker (in a standalone copy, from a Blob of its inlined blocks).
+// Without workers (an old browser, or a page opened from a file) the page builds on its own
+// thread.
 let verdant = null, lastRequested = '';
-// A worker that fails before it has said anything can't load where the page is (a
-// sandbox, a host without the file): the page builds on its own thread from then on,
-// and the client is handed inert workers so it stops making new ones
+// A worker that fails before saying anything can't load here (a sandbox, a host without the
+// file): build on the page from then on, and hand the client inert workers so it stops
+// making new ones
 let workerBroken = false;
 function makeVerdantWorker() {
   if (workerBroken) return { postMessage() {}, terminate() {}, onmessage: null, onerror: null };
   const inl = document.getElementById('VerdantWorker');
   let w;
-  if (inl && inl.textContent) {   // (a standalone copy: the scripts and the module inlined)
+  if (inl && inl.textContent) {   // a standalone copy
     if (!makeVerdantWorker.url) {
       const bin = document.getElementById('verdant-wasm-bin');
       const pre = bin ? 'self.VERDANT_WASM_BASE64 = ' + JSON.stringify(bin.textContent.trim()) + ';\n' : '';
@@ -1658,10 +1641,8 @@ function verdantClient() {
   }
   return verdant;
 }
-// what a build depends on: everything but the season (drawn live: leaves' colour and
-// fall), so moving only the season (or Time within a year) never rebuilds
-// (season is only what's drawn, unless flowers and fruit are welded: then it sets their stage)
-// (playing growth back: nor the age, which only moves the growth time drawn)
+// Everything a build depends on. Not the season, which is drawn live, so moving Time within
+// a year never rebuilds; and when playing growth back, not the age either.
 const buildKey = () => JSON.stringify({ ...state, season: 0, ...(playbackOn() ? { ontogenyAge: 1, clusterSizeRatio: 0 } : {}) });
 function regenerateLive() { if (buildKey() !== lastRequested) regenerate(); }
 // a control let go: build only if its last value wasn't already asked for
@@ -1669,7 +1650,6 @@ function regenerateIfPending() { if (buildKey() !== lastRequested) regenerate();
 function regenerate() {
   lastRequested = buildKey();
   refreshApplies();
-  // the request: the parameter structs, only what differs from the defaults
   const params = presetParams();
   // growth playback: the plant at full age, played back to the Time (no rebuild as it moves)
   // (and no twig clusters: each twig plays back on its own, leaf by leaf; drawn, clusters
@@ -1766,9 +1746,6 @@ function applyPlant(plant, playback = false, tubesOk = true) {
   }
 }
 
-// =========================================================================
-// 6. DECLARATIVE UI SCHEMA (COMPACT, ZERO DUPLICATION)
-// =========================================================================
 const PRESET_LIST = [
   ['oak', 'Oak'], ['spruce', 'Spruce'], ['willow', 'Willow'], ['bush', 'Shrub'],
   ['fern', 'Fern'], ['palm', 'Palm'], ['cactus', 'Cactus'], ['grass', 'Grass'],
@@ -2173,7 +2150,7 @@ rule('apexFlowerTiltDeg', both(flowers, (s) => s.inflPos === 'terminal' && Math.
 rule('apexFlowerAngleDeg', both(flowers, (s) => s.inflPos === 'terminal' && Math.round(s.flowersPerApex) > 1), 'Only for several flowers per apex');
 rule('labellumScale', both(flowers, isSet('floralSymmetry', 'zygomorphic')), 'Only for zygomorphic flowers');
 rule('fruitRibDepth', both(flowers, pos('fruitRibCount')), 'No fruit ribs');
-// organ variants: templates of instances (welded flowers and fruit have none)
+// organ variants are templates of instances
 const reproInst = flowers;
 rule('flowerVariants fruitVariants', reproInst, 'No flowers (Inflorescence None)');
 rule('petalJitter', both(reproInst, (s) => Math.round(s.flowerVariants) > 1), 'Only with more than one flower variant');
@@ -2197,7 +2174,6 @@ function syncTimeUI() { timeBindings.forEach(fn => fn()); }
 function buildDrawer() {
   const body = document.getElementById('drawer-body');
 
-  // Presets + Seed section
   const pSec = document.createElement('section'); pSec.className = 'section';
   pSec.innerHTML = `<div class="section-title">Parameter Presets (Data Only)</div>
     <div class="grid-3">${PRESET_LIST.map(([id, n]) => `<button class="btn${id === activePreset ? ' active' : ''}" data-preset="${id}" type="button">${n}</button>`).join('')}</div>
@@ -2219,7 +2195,6 @@ function buildDrawer() {
   pSec.querySelector('#reseed').addEventListener('click', () => { state.seed = Math.floor(Math.random() * 99998) + 1; syncUI(); regenerate(); });
   uiBindings.push(() => { seedIn.value = state.seed; seedVal.textContent = state.seed; });
 
-  // Declarative sections
   for (const sec of SECTIONS) {
     const el = document.createElement('section'); el.className = 'section';
     el.innerHTML = `<div class="section-title">${sec.title}</div>`;
@@ -2335,7 +2310,7 @@ function updateGravBadge() {
   lbl.textContent = g < 0.05 ? 'Microgravity (0.00 m/s² — 0g)' : `Gravity (${g.toFixed(2)} m/s² — ${(g / 9.81).toFixed(2)}g)`;
 }
 
-// The preset as data: the keys that differ from DEFAULTS (viewer keys left out)
+// the keys that differ from DEFAULTS, viewer keys left out
 const VIEW_KEYS = new Set(['camDist', 'camTargetY', 'debugMode', 'showCollider', 'playbackGrowth']);
 function presetDiff() {
   const out = {};
@@ -2345,7 +2320,7 @@ function presetDiff() {
   }
   return out;
 }
-// ... as the parameter structs (what the worker is sent; Copy preset JSON)
+// as parameter structs (what the worker is sent; Copy preset JSON)
 function presetParams() {
   const p = flatToParams(presetDiff());
   delete p.view;
@@ -2363,9 +2338,6 @@ function showError(msg) {
   b.style.display = 'flex'; b.textContent = msg;
 }
 
-// =========================================================================
-// 7. CAMERA INPUT, ANIMATION LOOP & BOOTSTRAP
-// =========================================================================
 function initCamera(canvas) {
   let dragging = false, lx = 0, ly = 0, pinchD = 0;
   canvas.addEventListener('pointerdown', (e) => { dragging = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
@@ -2442,7 +2414,6 @@ function initApp() {
     window.addEventListener('resize', resize);
     resize();
 
-    // Drawer & JSON copy controls
     const drawer = document.getElementById('drawer');
     document.getElementById('open-drawer').addEventListener('click', () => drawer.classList.toggle('open'));
     document.getElementById('close-drawer').addEventListener('click', () => drawer.classList.remove('open'));
@@ -2498,7 +2469,6 @@ function initApp() {
         if (!tubeGL.view || viewMoved(view, tubeGL.view) > 0.1 || Math.abs(pxPerRad - tubeGL.pxAt) > 0.1 * pxPerRad) { tubeLod(tubeGL, view, pxPerRad); tubesPicked = true; }
       }
 
-      // Draw debug lines (grid, light vector, obstacle, collider)
       if (lineVAO && lineCount > 0) {
         gl.useProgram(progLine);
         gl.uniformMatrix4fv(gl.getUniformLocation(progLine, 'uVP'), false, vp);
@@ -2506,7 +2476,6 @@ function initApp() {
         gl.drawArrays(gl.LINES, 0, lineCount);
       }
 
-      // Draw generated plant meshes (wood, leaves, reproductive organs)
       for (const prog of [progMain, progInst, progTube, progOrgan, progFrond]) {
         const tubesNow = woodTubes && tubeGL && curTubesOk;
         if (prog === progTube && !tubesNow) continue;
@@ -2693,10 +2662,8 @@ function initApp() {
   }
 }
 
-// The core's module on the page's thread too (the worker builds; this one evaluates the
-// recorded organ sets as their time moves, gives the materials as their controls move,
-// and builds when there is no worker): a standalone copy's inlined bytes, else
-// cpp/build/verdant-core.wasm beside the page
+// A module on the page's thread too: it evaluates recorded organ sets as their time moves,
+// gives materials as their controls move, and builds when there is no worker.
 let pageCore = null;
 const pageCoreLoaded = (async () => {
   try {

@@ -1,9 +1,7 @@
-// A plant (PlantOutput and its templates) as four plain meshes at its age and season, for
-// the tools that look at triangles (Render.js, Closeups.js, PresetCheck.js): the meshes
-// as they are, the tubes made a mesh (docs/tubes-to-mesh.js), every instance living at
-// the age placed from its template's finest level (or a coarser one: `lod`, or picked so
-// the whole stays under `maxTris`). Leaves' keyed colours blended at the season. Organ sets
-// are expected baked into the leaf mesh (build with organsAsMesh: true).
+// A plant flattened into four plain meshes at its age and season, for the tools that look at
+// triangles: tubes meshed by docs/tubes-to-mesh.js, and every instance alive at the age
+// placed from its template's finest level (or level `lod`, or coarser to stay under
+// `maxTris`). Organ sets must be baked into the leaf mesh (build with organsAsMesh: true).
 //   plantMesh(V.output, plant, templates, { lod, maxTris }) ->
 //     { wood, leaves, repro, support: { pos, norm, col, ao, idx }, tris, lod }
 'use strict';
@@ -16,7 +14,7 @@ function plantMesh(O, plant, templates, opts = {}) {
   const season = plant.season, sk = plant.seasonKeys, age = plant.tubes ? plant.tubes.age : Infinity;
   const out = {};
   for (const k of ['wood', 'leaves', 'reproductive', 'support']) out[k] = { pos: [], norm: [], col: [], ao: [], idx: [] };
-  /** a stream's colour at the season (keyed leaves blended) */
+  /** keyed leaf colours blended at the season */
   const colours = (s, mat) => {
     const c1 = s.color || s.colors;
     if (!(s.color2 && mat === 'leaves')) return c1;
@@ -25,7 +23,7 @@ function plantMesh(O, plant, templates, opts = {}) {
     for (let i = 0; i < c.length; i++) c[i] = early ? c1[i] + (c2[i] - c1[i]) * f : c2[i] + (c3[i] - c2[i]) * f;
     return c;
   };
-  /** a stream into mesh mat, each vertex placed by place(p, n) (or as it is) */
+  /** each vertex placed by place(p, n) if given */
   const add = (s, mat, place, aoMul = 1) => {
     if (!s || !s.vertexCount) return;
     const M = out[mat], base = M.pos.length / 3, P = s.position || s.positions, N = s.normal || s.normals, C = colours(s, mat), A = s.ao, I = s.index || s.indices;
@@ -44,7 +42,6 @@ function plantMesh(O, plant, templates, opts = {}) {
   add(plant.meshes.reproductive, 'reproductive');
   add(plant.meshes.support, 'support');
 
-  // the instances living at the age, and the level they are drawn at
   const live = plant.instanceSets.map((set) => {
     const t = templates.get(set.template), d = [];
     if (t) for (let i = 0; i < set.count; i++) { const x = O.decodeInstance(set, i); if (!x.life || (x.life[0] <= age && age < x.life[1])) d.push(x); }

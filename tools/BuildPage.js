@@ -1,12 +1,7 @@
-// node tools/BuildPage.js out.html : a standalone copy of the page, one file that runs
-// opened from disk or sent on its own: index.html with its stylesheet and scripts inlined
-// (src/, cpp/build/generated/js/ and page/), and the generator worker's source as a text/plain block,
-// which the page runs from a Blob of it and the scripts it needs (page/Viewer.js,
-// makeVerdantWorker). Also the way to keep a page
-// to compare against later (CompareHashes.js): the tools read
-// either layout (tools/PageJs.js).
-// The core's module is inlined too (cpp/build/verdant-core.wasm: build it with CMake, cpp/CMakeLists.txt,
-// first), base64: the worker's and the page's.
+// node tools/BuildPage.js out.html : the page as one standalone file (opens from disk), with
+// stylesheet, scripts and the wasm module (base64; build it first) inlined. The worker's
+// source is a text/plain block the page runs from a Blob (makeVerdantWorker in page/Viewer.js).
+// Also how to keep a page to compare against later (CompareHashes.js).
 const fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..');
 const out = process.argv[2];
@@ -20,7 +15,7 @@ let page = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 page = page.replace(/<link rel="stylesheet" href="([^"]+)" \/>/g, (m, f) => '<style>\n' + read(f) + '  </style>');
 page = page.replace(/<script src="([^"]+)"><\/script>/g, (m, f) => {
   const id = path.basename(f, '.js');
-  // (the worker's own source, not run on the page: before the client)
+  // the worker's source, not run on the page, placed before the client
   let worker = id === 'VerdantClient' ? '<script id="VerdantWorker" type="text/plain">\n' + read('src/VerdantWorker.js') + '</script>\n  ' : '';
   if (id === 'VerdantClient') {
     const bin = fs.readFileSync(path.join(root, 'cpp', 'build', 'verdant-core.wasm'));

@@ -1,12 +1,9 @@
-// node CompareHashes.js old.html new.html [preset ...]: every preset (the OLD page's
-// values) built by both pages' core modules (tools/VerdantNode.js) and its output hashed:
-// meshes, tubes, instance sets, templates, the materials, each recorded organ set by its
-// meshes at a few ages (its form's bytes hold every parameter); not the plant's key (it
-// names the build) nor the build's time. The new page gets the new defaults under the
-// old values (a parameter added since). Prints the presets that differ, or IDENTICAL. A
-// new parameter that is off by default must leave every preset IDENTICAL.
-// Keep the old page as one file before changing anything (node tools/BuildPage.js
-// old.html): index.html loads src/ and the module beside it.
+// node CompareHashes.js old.html new.html [preset ...]: builds every preset (the old page's
+// values, over the new page's defaults) with both pages and prints the presets whose output
+// differs, or IDENTICAL. The key (it names the build) and build time are not hashed; recorded
+// organ sets are hashed by their meshes at a few ages, since their bytes hold every parameter.
+// A new parameter that is off by default must leave every preset IDENTICAL.
+// Save old.html first with node tools/BuildPage.js: index.html loads src/ live.
 'use strict';
 const crypto = require('crypto');
 const { load } = require('./VerdantNode.js');

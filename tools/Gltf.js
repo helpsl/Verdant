@@ -1,20 +1,16 @@
-// node Gltf.js <preset> <out.glb> [age] [season]: a plant as a glTF 2.0 binary, for an
-// engine's importer (and the Khronos glTF validator). A reference for how Verdant's
-// output (api/Verdant.d.ts, PlantOutput) maps to glTF; not part of the API.
+// node Gltf.js <preset> <out.glb> [age] [season]: a plant as a glTF 2.0 binary. A reference
+// for how PlantOutput maps to glTF; not part of the API.
 //
-// What it holds, at the plant's age and the season asked (default its own):
-//   materials   PlantOutput.materials as they are (they are glTF material objects:
-//               pbrMetallicRoughness, doubleSided, KHR_materials_diffuse_transmission)
-//   meshes      the wood (its tubes made a mesh, docs/tubes-to-mesh.js, and any wood
-//               mesh), mesh leaves (the organ sets among them, made at the age), the reproductive
-//               mesh and supports; each template's finest level, placed by its instance
-//               set through EXT_mesh_gpu_instancing (TRANSLATION, ROTATION, SCALE)
-//   attributes  POSITION, NORMAL, TEXCOORD_0, COLOR_0 (linear; keyed colours blended at
-//               the season), _OCCLUSION (the baked ambient occlusion, 0..1: glTF has
-//               occlusion only as a texture, so a custom attribute; an engine may use it
-//               to dim indirect light, or ignore it)
-// Left out: wind weights, timelines and growth playback, the crop's bend, an instance's
-// own tint and AO, flowers' droop. Instances alive at the age only (not gone leaves).
+// At the given age and season (default the plant's own):
+//   materials   PlantOutput.materials unchanged (already glTF material objects)
+//   meshes      the wood (tubes meshed by docs/tubes-to-mesh.js, plus any wood mesh), leaves
+//               (organ sets meshed at the age), reproductive and support meshes; each
+//               template's finest level, placed through EXT_mesh_gpu_instancing
+//   attributes  POSITION, NORMAL, TEXCOORD_0, COLOR_0 (linear; keyed colours blended at the
+//               season), _OCCLUSION (baked AO 0..1; custom because glTF only has occlusion
+//               textures)
+// Left out: wind weights, timelines and growth playback, the crop's bend, per-instance tint
+// and AO, flower droop, and instances not alive at the age.
 'use strict';
 const fs = require('fs'), path = require('path');
 const V = require('./VerdantNode.js').load(null), O = V.output;
@@ -22,7 +18,6 @@ const { tubesToMesh } = require(path.join(__dirname, '..', 'docs', 'tubes-to-mes
 
 const [preset, out, ageS, seasonS] = process.argv.slice(2);
 if (!preset || !out || !V.presets.includes(preset)) { console.error('node Gltf.js <preset> <out.glb> [age] [season]; presets: ' + V.presets.join(' ')); process.exit(1); }
-// (the organ sets as mesh leaves, at the plant's age: organsAsMesh)
 const flat = V.flat(preset, { organsAsMesh: true });
 if (ageS) flat.ontogenyAge = +ageS;
 if (seasonS) flat.season = +seasonS;
@@ -31,7 +26,6 @@ const templates = [...tmplById.values()];
 const season = plant.season, sk = plant.seasonKeys;
 const ramp = (a, b, x) => (b > a ? Math.min(1, Math.max(0, (x - a) / (b - a))) : x >= a ? 1 : 0);
 
-// ---- the binary buffer and its accessors ----
 const chunks = [], bufferViews = [], accessors = [];
 let byteLength = 0;
 function view(bytes, target) {
@@ -54,13 +48,12 @@ function accessor(arr, n, { target = 34962, minmax = false } = {}) {
   accessors.push(a); return accessors.length - 1;
 }
 
-// ---- materials: as the plant gives them ----
 const matNames = ['wood', 'leaves', 'reproductive', 'support'];
 const materials = matNames.map((k) => plant.materials[k]);
 const extensionsUsed = new Set();
 for (const m of materials) for (const e of Object.keys(m.extensions || {})) extensionsUsed.add(e);
 
-// a MeshStream (or a tube mesh) as a primitive; keyed colours blended at the season
+// keyed colours are blended at the season
 function primitive(s, material) {
   const n = s.vertexCount;
   if (!n) return null;
@@ -72,7 +65,7 @@ function primitive(s, material) {
     const early = season < sk[2], f = early ? ramp(sk[0], sk[1], season) : ramp(sk[2], sk[3], season);
     for (let i = 0; i < n * 3; i++) col[i] = early ? c1[i] + (c2[i] - c1[i]) * f : c2[i] + (c3[i] - c2[i]) * f;
   }
-  // (a closed mesh's normals must be unit length: renormalise what quantising left)
+  // glTF requires unit normals: renormalise what quantising left
   const Nn = Float32Array.from(N);
   for (let i = 0; i < n; i++) {
     const l = Math.hypot(Nn[i * 3], Nn[i * 3 + 1], Nn[i * 3 + 2]);
@@ -97,7 +90,6 @@ addMesh('leaves', [primitive(plant.meshes.leaves, 'leaves')]);
 addMesh('reproductive', [primitive(plant.meshes.reproductive, 'reproductive')]);
 addMesh('support', [primitive(plant.meshes.support, 'support')]);
 
-// ---- instances: a template's finest level, placed by EXT_mesh_gpu_instancing ----
 const tmpl = tmplById;
 const age = plant.tubes ? plant.tubes.age : Infinity;
 let instTotal = 0;
@@ -109,7 +101,6 @@ plant.instanceSets.forEach((set, si) => {
     const d = O.decodeInstance(set, i);
     if (d.life && !(d.life[0] <= age && age < d.life[1])) continue;
     const s = d.scale || 1e-9, m = [d.X.map((v) => v / s), d.Y.map((v) => v / s), d.Z.map((v) => v / s)];   // columns
-    // the rotation's quaternion from its matrix (columns X, Y, Z)
     const m00 = m[0][0], m11 = m[1][1], m22 = m[2][2], tr = m00 + m11 + m22;
     let q;
     if (tr > 0) { const k = 0.5 / Math.sqrt(tr + 1); q = [(m[1][2] - m[2][1]) * k, (m[2][0] - m[0][2]) * k, (m[0][1] - m[1][0]) * k, 0.25 / k]; }
@@ -127,8 +118,7 @@ plant.instanceSets.forEach((set, si) => {
     TRANSLATION: accessor(new Float32Array(T), 3), ROTATION: accessor(new Float32Array(R), 4), SCALE: accessor(new Float32Array(Sc), 3) } } } });
 });
 
-// ---- the file ----
-// (instance attributes are not vertex buffers: no target on their views)
+// instance attributes are not vertex buffers: no target on their views
 for (const n of nodes) {
   const ex = n.extensions && n.extensions.EXT_mesh_gpu_instancing;
   if (ex) for (const a of Object.values(ex.attributes)) delete bufferViews[accessors[a].bufferView].target;

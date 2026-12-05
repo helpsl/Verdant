@@ -1,10 +1,8 @@
-// node PresetCheck.js [html] [preset ...] [key=value ...]: every preset (or those named)
-// built by the page's module (default ../index.html's: tools/VerdantNode.js), flattened
-// (tools/PlantMesh.js), one row each: triangles per mesh, positions or normals not
-// finite (NaN), degenerate triangles (no area), the lowest point of each mesh and how
-// many vertices are below the ground (y < -2 cm). AGE=0.5 builds at that age; G=0 in
-// weightlessness; key=value sets any flat parameter (JSON values). Exit 1 on a build that
-// throws or any NaN.
+// node PresetCheck.js [html] [preset ...] [key=value ...]: builds every preset (or those
+// named) with the page's module (default index.html) and prints a row each: triangles per
+// mesh, non-finite positions or normals, degenerate triangles, each mesh's lowest point and
+// vertices below ground (y < -2 cm). AGE=0.5 builds at that age; G=0 in weightlessness;
+// key=value sets any flat parameter (JSON values). Exits 1 if a build throws or on any NaN.
 'use strict';
 const path = require('path');
 const { load, overrides } = require('./VerdantNode.js');

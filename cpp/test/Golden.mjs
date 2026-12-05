@@ -1,10 +1,6 @@
-// Every preset's output against the hashes recorded in golden.json: the plant and its
-// templates (all but stats.ms), each recorded organ set's form evaluated at several ages
-// (and its leaves on axes and crown fronds placed), the materials; and a twig-cluster
-// pool handed out (onClusterPool) grows the same plant in a fresh module (adoptPool)
-// without baking it again. The hashes were first recorded when the C++ core matched the
-// JavaScript core it replaced bit for bit (cpp/test/pack-parity.mjs and form-parity.mjs,
-// in the history before src/verdant-core.js was removed).
+// Checks every preset's output against the hashes in golden.json: plant and templates (but
+// stats.ms), recorded organ sets evaluated at several ages, and materials. Also checks that
+// a twig-cluster pool adopted by a fresh module grows the same plant without baking again.
 //   (cpp/: cmake --preset wasm && cmake --build --preset wasm) node cpp/test/Golden.mjs [preset ...]
 //   node cpp/test/Golden.mjs --write [preset ...]   record the hashes of a deliberate change
 import fs from 'node:fs';
@@ -69,7 +65,6 @@ for (const name of names.length ? names : V.presets) {
   const ms = performance.now() - t0;
   let d = null;
   if (pools.length) {
-    // (a fresh module: the pool adopted, the plant again, the same, and no pool baked)
     const fresh = load(null), passes = [];
     if (!fresh.core.adoptPool(pools[0][0], pools[0][1])) d = 'pool not adopted';
     else {

@@ -1,11 +1,8 @@
-// The core's module and the scripts round it in node, for the tools and the tests: from
-// the repository (src/, cpp/build/generated/js/ParamsPack.js, cpp/build/verdant-core.wasm: run
-// build it first, cpp/CMakeLists.txt) or from a page (a standalone copy, tools/BuildPage.js, its blocks
-// and module inlined; or an index.html, its files beside it).
+// The wasm module and its scripts in node, for the tools and tests: from the repository
+// (build cpp/ first) or from a page (index.html, or a standalone copy from tools/BuildPage.js).
 //
 //   const V = require('./VerdantNode.js').load(htmlOrNull);
-//   V.flat('oak', { ontogenyAge: 0.5 })   the preset's flat parameters (as the worker
-//                                         makes them), keys set on top
+//   V.flat('oak', { ontogenyAge: 0.5 })   the preset's flat parameters, keys set on top
 //   V.build(flat, hooks)                  { plant, templates (a Map by id) }
 //   V.params, V.output, V.core            VerdantParams, VerdantOutput, the module
 //                                         (src/VerdantWasm.js: generate, form, materials)
@@ -34,7 +31,7 @@ function load(html) {
     bytes = fs.readFileSync(path.join(root, 'cpp', 'build', 'verdant-core.wasm'));
   }
   const P = ctx.VerdantParams, core = ctx.VerdantWasm.loadSync(bytes);
-  /** a preset's flat parameters, keys set on top @param {string} name @param {Record<string, unknown>} [over] */
+  /** the preset's flat parameters with `over` on top @param {string} name @param {Record<string, unknown>} [over] */
   const flat = (name, over) => {
     if (!P.PRESET_PARAMS[name]) throw new Error('no preset ' + name + '; presets: ' + Object.keys(P.PRESET_PARAMS).join(' '));
     return { ...P.DEFAULTS, ...P.paramsToFlat(P.mergeParams(P.DEFAULT_PARAMS, P.PRESET_PARAMS[name])), ...(over || {}) };
@@ -46,7 +43,7 @@ function load(html) {
   return { params: P, output: ctx.VerdantOutput, core, flat, build, pack: ctx.packParams, presets: Object.keys(P.PRESET_PARAMS), bytes };
 }
 
-// a value's key "k=v" pairs from the command line (numbers, booleans, JSON) as an object
+// command-line "k=v" pairs as an object; values parsed as JSON where they parse
 function overrides(list) {
   const o = {};
   for (const kv of list) {

@@ -1,5 +1,5 @@
 // node tools/BuildPackage.js <out> <version> : the npm package, in <out>, for `npm pack`.
-// Build the module first (cpp/: cmake --preset wasm && cmake --build --preset wasm).
+// Build the module first (in cpp/: cmake --preset wasm && cmake --build --preset wasm).
 //
 //   VerdantWorker.js     the worker with every script it loads inlined; the module beside it
 //   VerdantClient.js     VerdantClient and VerdantCancelled, as globals
