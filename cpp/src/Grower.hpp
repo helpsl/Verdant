@@ -84,6 +84,7 @@ struct TubeSet {
   bool hasOcclusionKeys = false;
   std::vector<float> occlusionKeys;
   double years = 0, age = 0;
+  double junctionSwell = 0, rootJunctionSwell = 0; // a branch's radius gain where it leaves its parent's bark (the collar and its fillet), a root's (the fillet)
   std::array<Vec3, 4> tintColors{};
   bool hasCropOffsets = false; // each point's further move under the full crop (3 a point)
   std::vector<float> cropOffsets;
@@ -92,9 +93,12 @@ inline constexpr int TUBE_KEYS = 6;
 inline constexpr int TUBE_STRIDE = 8, TUBE_POINT_STRIDE = 6 + 2 * TUBE_KEYS + 5;
 inline constexpr int TUBE_AO_K[4] = {1, 2, 4, 6};
 inline constexpr int TUBE_CAP_NONE = 0, TUBE_CAP_FLAT = 1, TUBE_CAP_ROUND = 2;
+inline constexpr int TUBE_ROOT = 16; // with a tube's end cap: it is a root
 inline constexpr double TUBE_KEY_TRY = 0.05;
 inline constexpr double TRUNK_FLARE_FADE = 4.5;
 inline constexpr double COLLAR_LENGTH_RADII = 1.5; // a branch collar's reach beyond its parent's bark, × the branch's radius
+inline constexpr double JUNCTION_FILLET = 0.35;    // the swelling a junction's fillet adds at the bark, at junction blend 1
+inline constexpr double BURIED_BUD_RADII = 1.0;    // nodes nearer a limb's base than this × its parent's radius lie inside the parent's wood and bear no buds
 // a plant this long to mature has woody, structural roots; quicker ones, fibrous
 inline constexpr double WOODY_MATURITY_YEARS = 3; // the root flare is gone by 1/4.5 of the trunk's length
 inline constexpr int TUBE_KEY_SAMPLES = 16;
@@ -176,7 +180,8 @@ struct Branch {
   // an aerial root's
   bool isEpiphyte = false;
   double rootStart = 0, thicknessScale = 1, anchoredAt = js::POSITIVE_INFINITY;
-  int rootPlanIndex = -1; // its origin's index in rootPlan, or -1
+  int rootPlanIndex = -1;           // its origin's index in rootPlan, or -1
+  const Branch* rootStem = nullptr; // a lateral root's stem
   // twig clusters
   Branch* clusterRoot = nullptr;
   std::optional<ClusterDesc> cluster;

@@ -37,12 +37,12 @@ constexpr double STOLON_RUN_SPAN = 0.2, DAUGHTER_LEAF_SHARE = 0.35, DAUGHTER_LEA
 // a stipule's azimuth either side of its bud
 constexpr double STIPULE_AZIMUTH_OFFSET = 0.7;
 // knots and burls: sides per LOD; a knot's stub grown over on this scale (years)
-constexpr int LUMP_LOD_SIDES[3] = {10, 7, 5};
-constexpr double KNOT_DARKENING = 0.35;                        // the stub's end grain, darker than the bark
-constexpr double KNOT_MAX_SHARE = 0.45;                        // a knot at most this share of the stem's radius
-constexpr double KNOT_HEIGHT = 0.4, BURL_HEIGHT = 0.75;        // a lump's rise over the bark, × its half width
-constexpr double KNOT_ALONG_STEM = 1.5, BURL_ALONG_STEM = 1.4; // lumps spread along the grain
-constexpr double LUMP_MAX_WIDTH = 0.85;                        // a lump's half width at most this share of the stem's radius
+constexpr int LUMP_LOD_SIDES[3] = {14, 8, 5};
+constexpr double KNOT_DARKENING = 0.2;                          // the stub's end grain, darker than the bark
+constexpr double KNOT_MAX_SHARE = 0.45;                         // a knot at most this share of the stem's radius
+constexpr double KNOT_HEIGHT = 0.4, BURL_HEIGHT = 0.95;         // a lump's rise over the bark, × its half width
+constexpr double KNOT_ALONG_STEM = 1.5, BURL_ALONG_STEM = 1.15; // lumps spread along the grain
+constexpr double LUMP_MAX_WIDTH = 0.6;                          // a lump's half width at most this share of the stem's radius
 
 struct LumpRing {
   double height, radius;
@@ -874,8 +874,8 @@ void Grower::axisFoliage() {
         std::vector<LumpRing> profile{{-0.6, 1, barkColor}};
         const std::vector<double> widths = lod == 0 ? std::vector<double>{1, 0.85, 0.68, 0.5, 0.32, 0.16, 0} : std::vector<double>{1, 0.7, 0.4, 0};
         for (const double width : widths)
-          profile.push_back({rise * js::Pow(1 - width * width, 2), js::Max(1e-4, width), color3::Scale(barkColor, knot ? 1 - KNOT_DARKENING * Clamp((0.45 - width) / 0.25, 0, 1) : 0.85)});
-        leafSet.lods.push_back(LumpMesh(profile, LUMP_LOD_SIDES[lod], knot ? 0.05 : 0.22, knot ? KNOT_ALONG_STEM : BURL_ALONG_STEM));
+          profile.push_back({rise * js::Pow(1 - width * width, 2), js::Max(1e-4, width), color3::Scale(barkColor, knot ? 1 - KNOT_DARKENING * Clamp((0.35 - width) / 0.2, 0, 1) : 0.95)});
+        leafSet.lods.push_back(LumpMesh(profile, LUMP_LOD_SIDES[lod], knot ? 0.05 : 0.1, knot ? KNOT_ALONG_STEM : BURL_ALONG_STEM));
       }
       id = static_cast<int>(leafSets.size());
       leafSets.push_back(std::move(leafSet));

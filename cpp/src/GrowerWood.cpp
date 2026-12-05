@@ -179,6 +179,7 @@ void Grower::lateralRoots() {
     Vec3 position, direction;
     double radius, length, arrival;
     int rank;
+    const Branch* stem; // (a main root's: its stem; none for forks and a rosette's)
   };
   std::vector<Start> starts;
   const size_t stemCount = rosette ? 1 : stems.size();
@@ -193,10 +194,10 @@ void Grower::lateralRoots() {
       if (woody) {
         lateralRootBearings[stems[stem]].push_back(radial);
         const Vec3 shoulder = vector3::AddScaled(vector3::AddScaled(collar, radial, collarRadius * 0.25), upAxis, collarRadius * 0.3);
-        starts.push_back({shoulder, vector3::Norm(vector3::AddScaled(radial, upAxis, -0.45)), collarRadius * rootRandom.range(0.26, 0.36), rootReach, 0, 0});
+        starts.push_back({shoulder, vector3::Norm(vector3::AddScaled(radial, upAxis, -0.45)), collarRadius * rootRandom.range(0.26, 0.36), rootReach, 0, 0, stems[stem]});
       } else {
         const Vec3 base = vector3::AddScaled(vector3::AddScaled(collar, radial, collarRadius * 0.5), upAxis, -collarRadius * 0.3);
-        starts.push_back({base, vector3::Norm(vector3::AddScaled(vector3::Scale(radial, js::Cos(dip)), upAxis, -js::Sin(dip))), collarRadius * rootRandom.range(0.12, 0.2), rootReach, 0, 0});
+        starts.push_back({base, vector3::Norm(vector3::AddScaled(vector3::Scale(radial, js::Cos(dip)), upAxis, -js::Sin(dip))), collarRadius * rootRandom.range(0.12, 0.2), rootReach, 0, 0, rosette ? nullptr : stems[stem]});
       }
     }
   }
@@ -237,7 +238,7 @@ void Grower::lateralRoots() {
       rootNodes.push_back(node);
       if (start.rank < 2 && (segment == LATERAL_ROOT_SEGMENTS / 3 || segment == 2 * LATERAL_ROOT_SEGMENTS / 3)) {
         const double side = rootRandom.next() < 0.5 ? -1 : 1, turn = side * rootRandom.range(0.5, 0.9);
-        starts.push_back({position, vector3::Norm(vector3::RotAxis(direction, upAxis, turn)), node->radius * 0.6, start.length * (1 - fraction) * 0.75, node->arrivalTime, start.rank + 1});
+        starts.push_back({position, vector3::Norm(vector3::RotAxis(direction, upAxis, turn)), node->radius * 0.6, start.length * (1 - fraction) * 0.75, node->arrivalTime, start.rank + 1, nullptr});
       }
     }
     Branch* root = newBranch();
@@ -248,6 +249,7 @@ void Grower::lateralRoots() {
     root->rootStart = 0;
     root->thicknessScale = Mix(0.4, 1, ageShare);
     root->anchoredAt = js::POSITIVE_INFINITY;
+    root->rootStem = start.stem;
     aerialRoots.push_back(root);
   }
 }

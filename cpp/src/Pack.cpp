@@ -553,7 +553,7 @@ struct PackedTubes {
   uint32_t tubeCount = 0, pointCount = 0;
   std::vector<uint8_t> tubeBytes, pointBytes;
   Vec3 positionMin{}, range{};
-  double age = 0, years = 0, timeMax = 0, radiusMax = 0, swayMax = 0, phaseMin = 0, phaseMax = 0;
+  double age = 0, years = 0, timeMax = 0, radiusMax = 0, swayMax = 0, phaseMin = 0, phaseMax = 0, junctionSwell = 0, rootJunctionSwell = 0;
   bool hasLoad = false;
   std::vector<int16_t> load;
   double loadMax = 0;
@@ -596,7 +596,7 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
     Put<uint16_t>(packed.tubeBytes, tubeByteOffset + 10, static_cast<uint16_t>(tubes[tubeOffset + 3]));
     Put<uint16_t>(packed.tubeBytes, tubeByteOffset + 12, static_cast<uint16_t>(death > age ? 65535 : Unorm(death, 0, age, 65534, -1)));
     packed.tubeBytes[tubeByteOffset + 14] = static_cast<uint8_t>(tubes[tubeOffset + 5]);
-    packed.tubeBytes[tubeByteOffset + 15] = static_cast<uint8_t>((static_cast<int>(tubes[tubeOffset + 6]) & 3) | ((static_cast<int>(tubes[tubeOffset + 7]) & 3) << 2));
+    packed.tubeBytes[tubeByteOffset + 15] = static_cast<uint8_t>((static_cast<int>(tubes[tubeOffset + 6]) & 3) | ((static_cast<int>(tubes[tubeOffset + 7]) & 3) << 2) | (static_cast<int>(tubes[tubeOffset + 7]) & TUBE_ROOT));
     const double end = js::Min(age, death);
     const auto first = static_cast<size_t>(tubes[tubeOffset]), count = static_cast<size_t>(tubes[tubeOffset + 1]);
     for (size_t j = first; j < first + count; j++) {
@@ -648,10 +648,12 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
   packed.swayMax = swayMax;
   packed.phaseMin = phaseMin;
   packed.phaseMax = phaseMax;
+  packed.junctionSwell = tubeSet.junctionSwell;
+  packed.rootJunctionSwell = tubeSet.rootJunctionSwell;
   return packed;
 }
 void WriteTubes(Tape& tape, PackedTubes& packed, const TubeSet& tint) {
-  tape.writeObject(13 + (packed.hasLoad ? 2 : 0) + static_cast<int>(packed.hasOcclusionKeys));
+  tape.writeObject(15 + (packed.hasLoad ? 2 : 0) + static_cast<int>(packed.hasOcclusionKeys));
   if (packed.hasLoad) {
     tape.writeKey("loadOffset");
     tape.writeTypedArray(BufferType::I16, packed.load.data(), packed.load.size());
@@ -686,6 +688,10 @@ void WriteTubes(Tape& tape, PackedTubes& packed, const TubeSet& tint) {
   tape.writeNumber(packed.swayMax);
   tape.writeKey("phaseRange");
   tape.writeNumbers({packed.phaseMin, packed.phaseMax});
+  tape.writeKey("junctionSwell");
+  tape.writeNumber(packed.junctionSwell);
+  tape.writeKey("rootJunctionSwell");
+  tape.writeNumber(packed.rootJunctionSwell);
   tape.writeKey("tintColors");
   tape.writeArray(4);
   for (const Vec3& tubeSet : tint.tintColors) tape.writeVec3(tubeSet);

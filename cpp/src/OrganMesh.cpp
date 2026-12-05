@@ -393,32 +393,39 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
   std::vector<Vec3> midlinePoints; // the midline, row by row (the midrib runs along it)
   const double ridgeRadius = !isTubular && leafSettings.midribRadius > 0 ? leafSettings.midribRadius * length : 0;
 
+  // the half-width at u along the leaf (petiole or blade), and its blade u
+  auto widthAt = [&](double u, double& bladeU) {
+    bladeU = 0;
+    if (u < petioleRatio && petioleRatio > 0.01) return js::Max(0.0015, maxHalfWidth * 0.045); // the petiole: ~1.5 cm across on a 45 cm leaf
+    bladeU = Clamp((u - petioleRatio) / js::Max(0.05, 1 - petioleRatio), 0, 1);
+    double envelope = isTubular && closure > 0.72 && !(furl != 0) ? Mix(0.24, 1.0, js::Sin(js::Pow(bladeU, peakPow) * js::PI * 0.78)) : js::Sin(js::Pow(bladeU, peakPow) * js::PI);
+    // Outline: laminaApexShape / laminaBaseShape 0 taper to a point, 1 round off bluntly
+    if (!isTubular) {
+      const double warpedU = js::Pow(bladeU, peakPow), endShape = warpedU > 0.5 ? leafSettings.laminaApexShape : leafSettings.laminaBaseShape;
+      if (endShape > 0.001) envelope = envelope > 1e-9 ? js::Pow(envelope, 1 - 0.85 * Clamp(endShape, 0, 1)) : 0;
+    }
+    double halfWidth = maxHalfWidth * envelope;
+    // Lobed margin: marginLobes rounded lobes a side
+    if (lobes > 0) {
+      const double lobeWave = js::Abs(js::Sin(js::PI * lobes * bladeU));
+      halfWidth *= 1 - Clamp(leafSettings.marginLobeDepth, 0, 0.95) * js::Pow(1 - lobeWave, 2.2);
+    }
+    if (!zigzagTeeth && leafSettings.marginSerration > 0.01) halfWidth *= 1 + leafSettings.marginSerration * js::Pow(js::Abs(js::Sin(bladeU * js::PI * teeth)), 2.6) * js::Sin(bladeU * js::PI);
+    return halfWidth;
+  };
   for (int row = 0; row <= segmentCount; row++) {
     const double u = row * segmentFraction;
-    double halfWidth = NAN, bladeU = 0;
-    if (u < petioleRatio && petioleRatio > 0.01) {
-      halfWidth = js::Max(0.0015, maxHalfWidth * 0.045); // the petiole: ~1.5 cm across on a 45 cm leaf
-    } else {
-      bladeU = Clamp((u - petioleRatio) / js::Max(0.05, 1 - petioleRatio), 0, 1);
-      double envelope = isTubular && closure > 0.72 && !(furl != 0)
-                            ? Mix(0.24, 1.0, js::Sin(js::Pow(bladeU, peakPow) * js::PI * 0.78))
-                            : js::Sin(js::Pow(bladeU, peakPow) * js::PI);
-      // Outline: laminaApexShape / laminaBaseShape 0 taper to a point, 1 round off bluntly
-      if (!isTubular) {
-        const double warpedU = js::Pow(bladeU, peakPow), endShape = warpedU > 0.5 ? leafSettings.laminaApexShape : leafSettings.laminaBaseShape;
-        if (endShape > 0.001) envelope = envelope > 1e-9 ? js::Pow(envelope, 1 - 0.85 * Clamp(endShape, 0, 1)) : 0;
-      }
-      halfWidth = maxHalfWidth * envelope;
-      // Lobed margin: marginLobes rounded lobes a side
-      if (lobes > 0) {
-        const double lobeWave = js::Abs(js::Sin(js::PI * lobes * bladeU));
-        halfWidth *= 1 - Clamp(leafSettings.marginLobeDepth, 0, 0.95) * js::Pow(1 - lobeWave, 2.2);
-      }
-      if (zigzagTeeth) {
-        if (bladeRow % 2 == 1) halfWidth *= 1 + leafSettings.marginSerration * js::Sin(bladeU * js::PI);
-      } else if (leafSettings.marginSerration > 0.01) {
-        halfWidth *= 1 + leafSettings.marginSerration * js::Pow(js::Abs(js::Sin(bladeU * js::PI * teeth)), 2.6) * js::Sin(bladeU * js::PI);
-      }
+    double bladeU = 0, halfWidth = widthAt(u, bladeU);
+    // (a coarse level's inner rows: the mean width over the row's span, so a few rows keep
+    // the blade's area rather than landing on its petiole or a lobe's sinus)
+    if (bladeLod >= 2 && row > 0 && row < segmentCount) {
+      constexpr int SPAN_SAMPLES = 24;
+      double sum = 0, ignored = 0;
+      for (int k = 0; k < SPAN_SAMPLES; k++) sum += widthAt(u + ((k + 0.5) / SPAN_SAMPLES - 0.5) * segmentFraction, ignored);
+      halfWidth = sum / SPAN_SAMPLES;
+    }
+    if (bladeU > 0 || !(u < petioleRatio && petioleRatio > 0.01)) {
+      if (zigzagTeeth && bladeRow % 2 == 1) halfWidth *= 1 + leafSettings.marginSerration * js::Sin(bladeU * js::PI);
       bladeRow++;
     }
 

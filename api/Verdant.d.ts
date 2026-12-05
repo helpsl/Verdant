@@ -272,7 +272,7 @@ export interface InstanceSet {
  * | 10..11 | uint16 | the parent's point this tube starts at |
  * | 12..13 | unorm16 | death: value / 65534 × age (rounded down); 65535: stands at `age` |
  * | 14     | uint8 | branch order (0 trunk) |
- * | 15     | uint8 | caps: bits 0..1 the start's, bits 2..3 the end's: 0 none, 1 flat, 2 round |
+ * | 15     | uint8 | caps: bits 0..1 the start's, bits 2..3 the end's: 0 none, 1 flat, 2 round; bit 4: a root |
  *
  * Point records, 28 bytes each (a tube's points are consecutive, base first; every field
  * lies within one 32-bit word, for shaders reading words):
@@ -315,6 +315,17 @@ export interface TubeSet {
   radiusMax: number;
   swayMax: number;
   phaseRange: [number, number];
+  /**
+   * A tube whose base lies within its parent's radius of the parent's point (a branch, or a
+   * lateral root from its stem's base) swells where it leaves the parent's bark, its collar
+   * and the fillet joining the two: its radius × (1 + junctionSwell × (1 - x)²), x =
+   * clamp((d - R) / (1.5 r), 0, 1), d the distance from the parent's point, R the
+   * parent's radius there and r the tube's base radius (all at the time drawn), but no
+   * wider than R where the tube is narrower than that (a fork does not bulge). A root
+   * (its record's bit 4) swells by rootJunctionSwell instead: a fillet, no collar.
+   */
+  junctionSwell: number;
+  rootJunctionSwell: number;
   /** Linear RGB stops a point's tint runs along: dead bark, bark, green stem, velamen. */
   tintColors: [number, number, number][];
   /** pointCount × 3 snorm16 × loadOffsetMax: each point's move under the full crop (as

@@ -500,11 +500,15 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   for (size_t k = 0; k < branch->nodes.size(); k++)
     if (branch->leafAreas[k] > 0) foliage.add(branch->nodes[k]->position, branch->leafAreas[k] * clumping);
 
+  // buds on nodes inside the parent's wood break at the first node past its bark
+  const double buriedReach = parentBranch ? parentBranch->nodes[static_cast<size_t>(parentIndex)]->radius * BURIED_BUD_RADII : 0;
+  size_t firstClear = 1;
+  while (firstClear + 1 < branch->nodes.size() && vector3::Len(vector3::Sub(branch->nodes[firstClear]->position, branch->nodes[0]->position)) < buriedReach) firstClear++;
   if (order < effectiveMaxOrder - 1 && pendingAxes() < static_cast<size_t>(maxBranches)) {
     for (size_t k = 1; k < branch->nodes.size(); k++) {
-      const Node& node = *branch->nodes[k];
-      const int nodeIndex = static_cast<int>(k);
-      if (!node.isNode || node.axisFraction < settings.spawnStart) continue;
+      const Node& node = *branch->nodes[std::max(k, firstClear)];
+      const int nodeIndex = static_cast<int>(std::max(k, firstClear));
+      if (!branch->nodes[k]->isNode || node.axisFraction < settings.spawnStart) continue;
       if (!growingEarly && order > 0 && settings.shadeTol < 1 && lightAt(node.position) < (1 - settings.shadeTol) * 0.32) continue;
       if (axisRandom.next() > settings.budBreakProb) continue;
       for (size_t budIndex = 0; budIndex < node.buds.size(); budIndex++) {
@@ -534,9 +538,9 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   // Early shoots below spawnStart (earlyShootStart)
   if (order < effectiveMaxOrder - 1 && settings.earlyShootStart < settings.spawnStart) {
     for (size_t k = 1; k < branch->nodes.size(); k++) {
-      const Node& node = *branch->nodes[k];
-      const int nodeIndex = static_cast<int>(k);
-      if (!node.isNode || node.axisFraction < settings.earlyShootStart || node.axisFraction >= settings.spawnStart) continue;
+      const Node& node = *branch->nodes[std::max(k, firstClear)];
+      const int nodeIndex = static_cast<int>(std::max(k, firstClear));
+      if (!branch->nodes[k]->isNode || node.axisFraction < settings.earlyShootStart || node.axisFraction >= settings.spawnStart) continue;
       auto hashFraction = [&](double budSlot, double salt) { return Hash32(seed, nodeIndex * 64 + budSlot, salt) / 4294967296.0; };
       if (hashFraction(0, 0x657262) > settings.budBreakProb) continue;
       for (size_t budIndex = 0; budIndex < node.buds.size(); budIndex++) {

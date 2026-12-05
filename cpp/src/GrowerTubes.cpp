@@ -294,30 +294,17 @@ TubeSet Grower::collectTubes() {
       inheritedOcclusion = branch.parentBranch ? pointRecords[(static_cast<size_t>(tubeRecords[tubeIndex[branch.parentBranch] * TUBE_STRIDE]) + branch.parentIndex) * TUBE_POINT_STRIDE + 6 + 2 * TUBE_KEYS] : 1;
     const double xEnd = js::Max(appear(*nodes[0]), js::Min(ageYears, death));
     makeCap(branch, appear(*nodes[0]), xEnd);
-    // a side branch's collar: swollen where it leaves its parent, from inside the parent's
-    // bark out to COLLAR_LENGTH_RADII of its own radius beyond it
-    const bool hasCollar = branch.parentBranch && !branch.isAerial && config.branchCollar > 0;
-    std::optional<WoodRule> parentRule;
-    if (hasCollar) parentRule = woodRule(*branch.parentBranch, *nodesOf(*branch.parentBranch)[branch.parentIndex]);
-    double nodeDistance = 0;
-    auto collared = [&](double radius, double time) {
-      if (!hasCollar) return radius;
-      const double parentRadius = radiusAt(*branch.parentBranch, branch.parentIndex, time, *parentRule);
-      const double beyond = Clamp((nodeDistance - parentRadius) / js::Max(1e-6, COLLAR_LENGTH_RADII * radius), 0, 1);
-      return radius * (1 + config.branchCollar * (1 - beyond) * (1 - beyond));
-    };
     size_t liveNodeCount = 0;
     if (!inheritedOcclusion)
       while (liveNodeCount < branch.nodes.size() && branch.nodes[liveNodeCount] == nodes[liveNodeCount]) liveNodeCount++;
     double appearTime = 0;
     for (size_t i = 0; i < nodes.size(); i++) {
       Node* node = nodes[i];
-      if (i > 0) nodeDistance += vector3::Len(vector3::Sub(node->position, nodes[i - 1]->position));
       appearTime = js::Max(appearTime, appear(*node));
       double keys[2 * TUBE_KEYS];
       const WoodRule rule = woodRule(branch, *node);
       if (appearTime > xEnd) {
-        const double radius = collared(radiusAt(branch, static_cast<int>(i), xEnd, rule), xEnd);
+        const double radius = radiusAt(branch, static_cast<int>(i), xEnd, rule);
         for (int k = 0; k < TUBE_KEYS; k++) {
           keys[k] = appearTime;
           keys[TUBE_KEYS + k] = radius;
@@ -336,7 +323,7 @@ TubeSet Grower::collectTubes() {
           for (double& time : times) time = appearTime + js::Round((time - appearTime) / (xEnd - appearTime) * 255) / 255 * (xEnd - appearTime);
         std::sort(times.begin(), times.end(), [](double a, double b) { return a < b; });
         radii.resize(times.size());
-        for (size_t sample = 0; sample < times.size(); sample++) radii[sample] = collared(radiusAt(branch, static_cast<int>(i), times[sample], rule), times[sample]);
+        for (size_t sample = 0; sample < times.size(); sample++) radii[sample] = radiusAt(branch, static_cast<int>(i), times[sample], rule);
         FitKeys(times, radii, keys);
       }
       point(node, keys, tintOf(branch, *node), inheritedOcclusion ? *inheritedOcclusion : nodes[std::min(i, liveNodeCount > 0 ? liveNodeCount - 1 : 0)]->occlusion);
@@ -354,6 +341,10 @@ TubeSet Grower::collectTubes() {
       auto found = tubeIndex.find(origin->branch);
       if (found == tubeIndex.end() || origin->nodeIndex >= tubeRecords[found->second * TUBE_STRIDE + 1]) continue;
       parentTube = static_cast<double>(found->second);
+    } else if (aerialRoot->rootStem) {
+      // (a lateral root: from its stem's base, so it joins the stem as a branch does)
+      auto found = tubeIndex.find(aerialRoot->rootStem);
+      if (found != tubeIndex.end()) parentTube = static_cast<double>(found->second);
     }
     const auto first = static_cast<double>(pointRecords.size()) / TUBE_POINT_STRIDE;
     auto thick = [&](double atAge) { return Mix(0.4, 1, Clamp((atAge - aerialRoot->rootStart) / js::Max(1e-6, yearsToMaturity - aerialRoot->rootStart), 0, 1)); };
@@ -373,9 +364,9 @@ TubeSet Grower::collectTubes() {
       }
       point(node, keys, tintOf(*aerialRoot, *node), node->occlusion);
     }
-    tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(aerialRoot->nodes.size()), origin ? parentTube : -1, origin ? static_cast<double>(origin->nodeIndex) : 0,
-                                           origin ? tubeRecords[static_cast<size_t>(parentTube) * TUBE_STRIDE + 4] : js::POSITIVE_INFINITY, static_cast<double>(aerialRoot->order), TUBE_CAP_NONE,
-                                           TUBE_CAP_ROUND});
+    tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(aerialRoot->nodes.size()), parentTube, origin ? static_cast<double>(origin->nodeIndex) : 0,
+                                           parentTube >= 0 ? tubeRecords[static_cast<size_t>(parentTube) * TUBE_STRIDE + 4] : js::POSITIVE_INFINITY, static_cast<double>(aerialRoot->order),
+                                           TUBE_CAP_NONE, TUBE_CAP_ROUND | TUBE_ROOT});
   }
   TubeSet out;
   if (hasFoliageAt && ageYears > 0) {
@@ -394,6 +385,8 @@ TubeSet Grower::collectTubes() {
   out.points.assign(pointRecords.begin(), pointRecords.end());
   out.years = yearsToMaturity;
   out.age = ageYears;
+  out.junctionSwell = config.branchCollar + JUNCTION_FILLET * config.junctionBlend;
+  out.rootJunctionSwell = JUNCTION_FILLET * config.junctionBlend;
   out.tintColors = {HexRgb(config.deadBarkColor.view()), barkColor, HexRgb(config.stemGreenColor.view()), HexRgb(config.velamenColor.view())};
   return out;
 }

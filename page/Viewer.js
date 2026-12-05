@@ -227,7 +227,8 @@ const VS_TUBE = `#version 300 es
   layout(location=0) in uvec2 iSeg;        // a segment: its first point, its tube; a tip: its tube
   uniform usampler2D uTubes;               // tube records
   uniform sampler2D uBakeA, uBakeB;        // baked at uGrow: position and radius; formed time and AO
-  uniform int uSides, uTip, uStep, uBaked, uCone;
+  uniform int uSides, uTip, uStep, uBaked, uCone, uRings;
+  uniform float uJunction, uRootJunction;  // TubeSet.junctionSwell, rootJunctionSwell
   uniform vec3 uTint[4];
   uniform vec2 uPhRange;
   uniform float uSwayMax, uGrow;
@@ -252,28 +253,60 @@ const VS_TUBE = `#version 300 es
     int ring = gl_VertexID / (uSides + 1), side = gl_VertexID - ring * (uSides + 1);
     if (uCone == 1 && ring == 1) ring = 3;   // (a small tube's tip: a cone, its rings 0 and 3)
     // the ring's point k (and, growing, how far toward the next): a segment's ring 0 or
-    // 1, or the tip (the last point formed by t)
-    uint k; float grow = 1.0;
+    // its last, or the tip (the last point formed by t); between, a segment's rings at s
+    // along a Catmull-Rom curve through its points k0 and k
+    uint k, k0 = iSeg.x; float grow = 1.0, s = 0.0;
     if (uTip == 1) {
       uint lo = first, hi = last;   // (formed times rise along a tube)
       while (lo < hi) { uint mid = (lo + hi + 1u) / 2u; if (bFormed(mid) <= t) lo = mid; else hi = mid - 1u; }
       k = lo;
       if (k < last) { float f0 = bFormed(k), f1 = bFormed(k + 1u); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 1.0; k = k + 1u; }
+      k0 = k;
     } else {
       // (a segment spans uStep points: a small tube far off is drawn over fewer)
-      k = ring == 0 ? iSeg.x : min(iSeg.x + uint(uStep), last);
-      if (bFormed(iSeg.x) > t) { hide(); return; }
-      if (ring == 1 && bFormed(k) > t) {
-        uint q = iSeg.x;   // (the last point formed by t, and toward the next)
+      s = float(ring) / float(uRings - 1);
+      k = min(k0 + uint(uStep), last);
+      if (bFormed(k0) > t) { hide(); return; }
+      if (bFormed(k) > t) {
+        uint q = k0;   // (the last point formed by t, and toward the next)
         while (q + 1u < k && bFormed(q + 1u) <= t) q++;
         float f0 = bFormed(q), f1 = bFormed(q + 1u); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 0.0; k = q + 1u;
+        grow *= s; s = 0.0;   // (growing: its rings straight on to the growing end)
+        if (ring == 0) { k = k0; grow = 1.0; }
+      } else if (ring == 0) k = k0;
+    }
+    vec3 pk = bPos(k), c = pk, tan;
+    float r = bRadius(k, end);
+    uint kp = k;   // (the point whose wind, tint and AO the ring takes; between, both mixed)
+    if (s > 0.0 && s < 1.0) {
+      vec3 a = bPos(k0), m0 = (pk - bPos(k0 > first ? k0 - 1u : k0)) * 0.5, m1 = (bPos(min(k + 1u, last)) - a) * 0.5;
+      float s2 = s * s, s3 = s2 * s;
+      c = (2.0 * s3 - 3.0 * s2 + 1.0) * a + (s3 - 2.0 * s2 + s) * m0 + (-2.0 * s3 + 3.0 * s2) * pk + (s3 - s2) * m1;
+      tan = normalize((6.0 * s2 - 6.0 * s) * a + (3.0 * s2 - 4.0 * s + 1.0) * m0 + (-6.0 * s2 + 6.0 * s) * pk + (3.0 * s2 - 2.0 * s) * m1 + vec3(0.0, 1e-9, 0.0));
+      // (the radius on a curve as well, held between its ends: no kink at a point)
+      float r0 = bRadius(k0, end), rm = k0 > first ? bRadius(k0 - 1u, end) : r0, rn = k < last ? bRadius(k + 1u, end) : r;
+      r = clamp((2.0 * s3 - 3.0 * s2 + 1.0) * r0 + (s3 - 2.0 * s2 + s) * (r - rm) * 0.5 + (-2.0 * s3 + 3.0 * s2) * r + (s3 - s2) * (rn - r0) * 0.5, min(r0, r), max(r0, r));
+      kp = k0;
+    } else {
+      tan = normalize(bPos(min(k + 1u, last)) - bPos(k > first ? k - 1u : k) + vec3(0.0, 1e-9, 0.0));
+      if (grow < 1.0) { vec3 pb = bPos(k - 1u); c = mix(pb, pk, grow); tan = normalize(pk - pb + vec3(0.0, 1e-9, 0.0)); }
+    }
+    // where it leaves its parent's bark: the collar and the fillet into it (TubeSet.junctionSwell)
+    uint parent = (T.y >> 16) | ((T.z & 0xffffu) << 16);
+    float swell = ((T.w >> 24) & 16u) != 0u ? uRootJunction : uJunction;
+    if (swell > 0.0 && parent != 0xffffffffu && k0 - first < 8u) {
+      uvec4 PT = texelFetch(uTubes, at(parent), 0);
+      uint pc = PT.w & 0xffffu, pk0 = PT.x + (T.z >> 16);
+      float pend = min(uAge, pc == 0xffffu ? 1e9 : float(pc) / 65534.0 * uAge);
+      vec3 pp = bPos(pk0);
+      float rp = bRadius(pk0, pend), rb = bRadius(first, end);
+      if (distance(bPos(first), pp) < rp * 0.75 + 1e-4) {
+        float d = distance(c, pp), x = clamp((d - rp) / max(1e-6, 1.5 * rb), 0.0, 1.0);
+        r = min(r * (1.0 + swell * (1.0 - x) * (1.0 - x)), max(r, 0.9 * rp)); // a fork swells no wider than its parent
+        if (d < rp) r = min(r, rp - d);   // (within the parent: inside its bark, its open base hidden)
       }
     }
-    vec3 pk = bPos(k), c = pk;
-    vec3 tan = normalize(bPos(min(k + 1u, last)) - bPos(k > first ? k - 1u : k) + vec3(0.0, 1e-9, 0.0));
-    if (grow < 1.0) { vec3 pb = bPos(k - 1u); c = mix(pb, pk, grow); tan = normalize(pk - pb + vec3(0.0, 1e-9, 0.0)); }
-    float r = bRadius(k, end);
-    vec3 nf = frameNormal(k);
+    vec3 nf = s > 0.0 && s < 1.0 ? mix(frameNormal(k0), frameNormal(k), s) : frameNormal(k);
     nf = nf - tan * dot(nf, tan);
     nf = dot(nf, nf) > 1e-8 ? normalize(nf) : normalize(cross(tan, abs(tan.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
     vec3 bf = cross(tan, nf);
@@ -286,15 +319,17 @@ const VS_TUBE = `#version 300 es
     } else {
       p = c + radial * r;
     }
-    uvec4 b = P1(k);
-    float sway = float(b.z & 0xffu) / 255.0 * uSwayMax, flut = float((b.z >> 8) & 0xffu) / 255.0;
-    float ph = uPhRange.x + float((b.z >> 16) & 0xffu) / 255.0 * (uPhRange.y - uPhRange.x);
+    uvec4 b = P1(kp), b1 = P1(k);
+    float w = kp == k ? 0.0 : s;
+    float sway = mix(float(b.z & 0xffu), float(b1.z & 0xffu), w) / 255.0 * uSwayMax, flut = mix(float((b.z >> 8) & 0xffu), float((b1.z >> 8) & 0xffu), w) / 255.0;
+    float ph = uPhRange.x + mix(float((b.z >> 16) & 0xffu), float((b1.z >> 16) & 0xffu), w) / 255.0 * (uPhRange.y - uPhRange.x);
     p.x += sin(uTime * 1.7 + ph + p.y * 0.08) * sway * uWind * 0.22 + sin(uTime * 5.2 + ph * 2.0) * flut * uWind * 0.03;
     p.z += cos(uTime * 1.3 + ph * 1.4) * sway * uWind * 0.16;
     gl_Position = uVP * vec4(p, 1.0);
     vP = p; vN = n;
-    vC = tintColour(float(b.y >> 24) / 255.0);
-    vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu); vAO = bAO(k, float((b.y >> 16) & 0xffu) / 255.0);
+    vC = tintColour(mix(float(b.y >> 24), float(b1.y >> 24), w) / 255.0);
+    vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu);
+    vAO = mix(bAO(kp, float((b.y >> 16) & 0xffu) / 255.0), bAO(k, float((b1.y >> 16) & 0xffu) / 255.0), w);
   }`;
 
 // The bake (bakeTubes): each point's values at the growth time, once, into float
@@ -794,10 +829,10 @@ function uploadTubes(ts) {
     gl.vertexAttribIPointer(0, 2, gl.UNSIGNED_INT, 8, 0);
     gl.vertexAttribDivisor(0, 1);
     // (a tip a dome of three rings; at 3 or 4 sides, a cone: its first and last)
-    const cone = tip && S <= 4, idx = grid(S, tip ? (cone ? 2 : 4) : 2), eb = gl.createBuffer(); bufs.push(eb);
+    const cone = tip && S <= 4, rings = tip ? (cone ? 2 : 4) : (S >= TUBE_CURVE_SIDES && step === 1 ? TUBE_CURVE_RINGS : 2), idx = grid(S, rings), eb = gl.createBuffer(); bufs.push(eb);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
-    draws.push({ vao, ib, sides: S, tip, step, cone, count: idx.length, instances: 0, formed: new Float32Array(0) });
+    draws.push({ vao, ib, sides: S, tip, step, cone, rings, count: idx.length, instances: 0, formed: new Float32Array(0) });
   }
   gl.bindVertexArray(null);
   // each tube's points, for its distance from the eye
@@ -880,6 +915,9 @@ function inFrustum(F, x, y, z, r) {
 // TUBE_ERR_PX of the circle on screen: a polygon of S sides falls short of its circle by
 // r (1 - cos(pi / S)), so S sides do for radii up to TUBE_ERR_PX / (1 - cos(pi / S)) px
 const TUBE_SIDES = [3, 4, 6, 8, 12], TUBE_ERR_PX = 1;
+// a tube drawn with this many sides or more (large on screen) curves between its points
+// and fillets into its parent smoothly: its segments of TUBE_CURVE_RINGS rings, not two
+const TUBE_CURVE_SIDES = 8, TUBE_CURVE_RINGS = 4;
 // and the points a segment may span: as many as keep it within TUBE_SEG_PX on screen
 // (a bend between points shows at about that length), at three sides only
 const TUBE_STEPS = [1, 2, 4, 8], TUBE_SEG_PX = 10;
@@ -2564,6 +2602,7 @@ function initApp() {
           gl.uniform2fv(u('uPhRange'), ts.phaseRange);
           gl.uniform1f(u('uTimeMax'), ts.timeMax); gl.uniform1f(u('uAge'), ts.age); gl.uniform1f(u('uRadiusMax'), ts.radiusMax);
           gl.uniform1f(u('uSwayMax'), ts.swayMax); gl.uniform1f(u('uLoadMax'), ts.loadOffsetMax || 0);
+          gl.uniform1f(u('uJunction'), ts.junctionSwell || 0); gl.uniform1f(u('uRootJunction'), ts.rootJunctionSwell || 0);
           gl.uniform1f(u('uGrow'), growNow());
           const gT = growNow();
           for (const d of tubeGL.draws) {
@@ -2571,7 +2610,7 @@ function initApp() {
             let lo = 0, hi = d.instances;
             while (lo < hi) { const mid = (lo + hi) >> 1; if (d.formed[mid] <= gT) lo = mid + 1; else hi = mid; }
             if (!lo) continue;
-            gl.uniform1i(u('uSides'), d.sides); gl.uniform1i(u('uTip'), d.tip); gl.uniform1i(u('uStep'), d.step); gl.uniform1i(u('uCone'), d.cone ? 1 : 0);
+            gl.uniform1i(u('uSides'), d.sides); gl.uniform1i(u('uTip'), d.tip); gl.uniform1i(u('uStep'), d.step); gl.uniform1i(u('uCone'), d.cone ? 1 : 0); gl.uniform1i(u('uRings'), d.rings);
             gl.bindVertexArray(d.vao);
             gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_SHORT, 0, lo);
             drawnTris += d.count / 3 * lo;
