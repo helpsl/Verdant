@@ -31,7 +31,7 @@ void PackBlade(Tape& tape, const OrganSet& organSet, const std::vector<const Org
 void PackFrond(Tape& tape, const OrganSet& organSet, const std::vector<const Organ*>& organs, const std::vector<std::array<int, 6>>& layout);
 void WriteMesh(Tape& tape, const MeshBuffer& m);
 // The materials (PlantOutput.materials) of these parameters
-void WriteMaterials(Tape& tape, const Params& config);
+void WriteMaterials(Tape& tape, const Params& cfg);
 
 // A recorded organ set as bytes: the RecordedOrganSet's form (Form.cpp).
 void WriteOrganSet(const OrganSet& organSet, std::vector<uint8_t>& out);

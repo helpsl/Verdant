@@ -161,12 +161,12 @@ struct CrownPlace {
 CrownPlace PlaceInCrown(const OrganSet& organSet, const Organ& o, double ageFraction);
 
 Color ColAt(const MeshBuffer& m, uint32_t v);
-void EvalOrgan(const OrganSet& organSet, const Organ& o, double ageFraction, MeshBuffer& mesh, const OrganHooks* hooks = nullptr, int lod = 0);
-void EvalTendril(const OrganSet& organSet, const Organ& o, double ageFraction, MeshBuffer& mesh);
-void EvalOrganSet(const OrganSet& organSet, double ageFraction, MeshBuffer& mesh);
-void EvalOrganSetBody(const OrganSet& organSet, double ageFraction, MeshBuffer& mesh, int lod = 0);
+void EvalOrgan(const OrganSet& organSet, const Organ& o, double ageFraction, MeshBuffer& buf, const OrganHooks* hooks = nullptr, int lod = 0);
+void EvalTendril(const OrganSet& organSet, const Organ& o, double ageFraction, MeshBuffer& buf);
+void EvalOrganSet(const OrganSet& organSet, double ageFraction, MeshBuffer& buf);
+void EvalOrganSetBody(const OrganSet& organSet, double ageFraction, MeshBuffer& buf, int lod = 0);
 inline constexpr double ORGAN_BOUNDS_PAD = 0.03;
 void OrganSetBounds(const OrganSet& organSet, double ageFraction, Vec3& boundsMin, Vec3& boundsMax);
-void ExpandOrgans(const std::vector<OrganSet>& sets, double yearTime, MeshBuffer& mesh);
+void ExpandOrgans(const std::vector<OrganSet>& sets, double yearTime, MeshBuffer& buf);
 
 } // namespace verdant

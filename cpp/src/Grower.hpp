@@ -213,7 +213,7 @@ struct GrowHooks {
 
 class Grower {
 public:
-  Grower(const PlantParams& inputParams, const GrowHooks* hooks, const ClusterContext* inputClusterContext = nullptr);
+  Grower(const PlantParams& inputParams, const GrowHooks* hooks, const ClusterContext* clusterCtx = nullptr);
 
   // the passes, in order
   void skeleton();         // PASS 1
@@ -477,19 +477,19 @@ public:
     const Span dateLine = dateLineOf(node);
     return dateLine[0] + dateLine[1] * atAge;
   }
-  Span tipI(const Branch& br, const Node& previousNode, const Node& nextNode, double fraction) const;
+  Span tipI(const Branch& br, const Node& prevNode, const Node& nextNode, double fraction) const;
   Span beforeKids(const Branch& br, int i, Span interval) const;
   std::optional<Span> playbackLife(const Span& interval, bool now) const;
   double playbackRadius(const Branch& branch, const Node& node, const Span& life) const { return woodR(branch, node, (life[0] + js::Min(life[1], ageYears)) / 2); }
   // the organ meshes
-  void emitHeadLeaf(const Vec3& base, const Vec3& radial, double headFraction, double headRadius, double elongation, double wrapAngle, double peel,
+  void emitHeadLeaf(const Vec3& base, const Vec3& rad0, double headFraction, double headRadius, double elongation, double wrapRad, double peel,
                     const Color& color, const Vec3& wind, double occlusion) const;
   void emitFoliarOrgan(const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double size, const Vec3& windW, double order,
-                       std::optional<double> archOverride = std::nullopt, double colorTint = 1.0);
+                       std::optional<double> archOverride = std::nullopt, double colTint = 1.0);
   void emitFoliarOrganBody(const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double size, const Vec3& windW,
-                           double order, std::optional<double> archOverride, double colorTint);
+                           double order, std::optional<double> archOverride, double colTint);
   static void emitStalk(const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& w, double order, double occlusion,
-                        double archY, const std::optional<Vec3>& controlPoint, int segments, MeshBuffer& mesh);
+                        double archY, const std::optional<Vec3>& ctrl, int segs, MeshBuffer& buf);
   std::vector<int> leafTemplates(const Params* settings, std::optional<double> coil = std::nullopt);
   void addLeafInstance(LeafSet& set, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double length,
                        const Vec3& windW, double order);
@@ -562,8 +562,8 @@ public:
   std::vector<double> nodeLeafAreas(const Branch& br, double yearTime = js::NOT_A_NUMBER, double multiplier = 1, bool young = false) const;
 
   size_t pendingAxes() const { return growingEarly ? 0 : branches.size() + growQueue.size() - growNext; }
-  void queueEarly(Branch* parent, int nodeIndex, const AxisArgs& args);
-  void queueAxis(Branch* parent, int nodeIndex, const AxisArgs& args);
+  void queueEarly(Branch* parent, int nodeIdx, const AxisArgs& args);
+  void queueAxis(Branch* parent, int nodeIdx, const AxisArgs& args);
   void growEarly();
   void growQueued();
   Branch* growBranch(const AxisArgs& a);
