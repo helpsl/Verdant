@@ -1,16 +1,18 @@
 # Builds the core for every platform, checks each against the WebAssembly module, and
-# deploys the page (one self-contained file) to GitHub Pages from main. A tag v1.2.3 also
-# makes a release: the npm package and a zip of the library for each platform. Nothing
-# built or generated is committed: every job makes what it needs.
+# deploys the page (one self-contained file) to GitHub Pages from main. Publishing a GitHub
+# release (tag v1.2.3) attaches the npm package and a zip of the library for each platform
+# to it. Nothing built or generated is committed: every job makes what it needs.
 name: Build
 
 on:
   push:
   pull_request:
   workflow_dispatch:
+  release:
+    types: [published]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -167,13 +169,13 @@ jobs:
 
   release:
     name: Release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
     needs: [web, native, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      VERSION: ${{ github.ref_name }}
+      VERSION: ${{ github.event.release.tag_name }}
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@v4
@@ -198,10 +200,10 @@ jobs:
             (cd "$dir" && zip -qr "../../release/$(basename "$dir")-${VERSION#v}.zip" .)
           done
           ls -l release
-      - name: GitHub release
+      - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$VERSION" release/* --title "Verdant $VERSION" --generate-notes
+        run: gh release upload "$VERSION" release/* --clobber
       - name: Publish to npm (when the NPM_TOKEN secret is set)
         if: env.NPM_TOKEN != ''
         working-directory: package
