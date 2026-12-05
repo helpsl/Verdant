@@ -1,9 +1,8 @@
-// JavaScript's Math, for porting src/verdant-core.js line by line.
-//
-// The transcendental functions are V8's fdlibm (Fdlibm.hpp). The rest follow the
+// JavaScript's Math and number conversions, reproduced exactly: the plant's bits depend on
+// them. The transcendental functions are V8's fdlibm (Fdlibm.hpp). The rest follow the
 // ECMAScript rules where they differ from <cmath>: Math.round rounds halves up,
-// Math.max/min return NaN if any argument is NaN and order -0 below +0, and
-// Math.hypot is V8's (scaled by the largest argument, Kahan-summed).
+// Math.max/min return NaN if any argument is NaN and order -0 below +0, and Math.hypot is
+// V8's (scaled by the largest argument, Kahan-summed).
 #pragma once
 
 #include <cmath>
@@ -66,7 +65,6 @@ inline double Sign(double x) {
   return x > 0 ? 1.0 : -1.0;
 }
 
-// Math.max / Math.min of two numbers.
 inline double Max(double a, double b) {
   if (std::isnan(a) || std::isnan(b)) return NOT_A_NUMBER;
   if (a == b) return std::signbit(a) ? b : a; // max(-0, +0) is +0
@@ -118,12 +116,11 @@ inline double Hypot(double a, double b, double c) { return Hypot({a, b, c}); }
 // `x || d` on a number: d when x is falsy (0, -0 or NaN).
 inline double OrElse(double x, double d) { return (x == 0 || std::isnan(x)) ? d : x; }
 
-// Math.imul and the >>> 0 / | 0 conversions on values already in int range.
 inline int32_t Imul(int32_t a, int32_t b) {
   return static_cast<int32_t>(static_cast<uint32_t>(a) * static_cast<uint32_t>(b));
 }
 
-// ToInt32 / ToUint32 for any double (what `x | 0` and `x >>> 0` do).
+// ECMAScript ToUint32 / ToInt32: modulo 2^32, for any double.
 inline uint32_t ToUint32(double x) {
   if (!std::isfinite(x)) return 0;
   double t = std::trunc(x);

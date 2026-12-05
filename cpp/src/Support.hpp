@@ -1,5 +1,4 @@
-// Supports a plant leans on, climbs or is tied to (src/verdant-core.js buildSupport,
-// querySurface, supportMesh), and the plant's year (plantYear).
+// Supports a plant leans on, climbs or is tied to, and the plant's year.
 #pragma once
 
 #include <array>
@@ -46,7 +45,7 @@ std::optional<Support> BuildSupport(const Params& cfg);
 
 // The nearest support surface to p: distance (negative inside), outward normal, the
 // closest surface point, and for a wire or beam its axis (climbers run along it). r is
-// the capsule's radius; a wall or pod has none (NaN: the JavaScript's undefined).
+// the capsule's radius; NaN for a wall or pod.
 struct Surface {
   double dist;
   Vec3 normal;
@@ -60,8 +59,7 @@ std::optional<Surface> QuerySurface(const Vec3& p, const std::optional<Support>&
 // and an epiphyte's substrate plank (substrateTilt). Static: no wind.
 MeshBuf SupportMesh(const std::optional<Support>& support, const Params& cfg);
 
-// ---------------------------------------------------------------------------------
-// The plant's year: the old stages (stalk 0, bud 0.08, full bloom 0.34, wilted 0.60,
+// The plant's year: the stages (stalk 0, bud 0.08, full bloom 0.34, wilted 0.60,
 // ripe 0.82) put on the year by the growth dates, piecewise. yr(stage) is a stage's time
 // in this year's cycle, stageAt(t) its inverse, spread(dph) a site's own offset
 // (phenologySpread, in stages) as a time shift.

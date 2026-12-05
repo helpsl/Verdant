@@ -1,4 +1,3 @@
-// Parametric organs' evaluation (src/verdant-core.js lines 1127-1394), line for line.
 #include "OrganSet.hpp"
 #include "Base.hpp"
 #include "JsMath.hpp"
@@ -79,7 +78,7 @@ double KeyedLight(const OrganSet& os, const std::vector<double>& lk, double x) {
   return lk[j] + (lk[j + 1] - lk[j]) * (x - ts[j]) / (ts[j + 1] - ts[j]);
 }
 
-// the node radius an axis organ's base keys (organBase's r)
+// the node radius at x, from an axis organ's radius keys
 static double OrganR(const OrganSet& os, const std::vector<double>& radiusKeys, double x) {
   if (!os.light) Trap();
   const auto& iv = os.light->iv;
@@ -121,7 +120,7 @@ void EvalOrgan(const OrganSet& os, const Organ& o, double x, MeshBuf& buf, const
     const CrownPlace cp = PlaceInCrown(os, o, x);
     const double xa = js::Min(x, os.anchor->upTo);
     if (o.sheath) {
-      // (its trunk's nodes lit as the build lights them, by the field at their centres)
+      // the trunk's nodes lit as the build lights them, by the field at their centres
       std::vector<NodeFrame> trunkNodes = CrownTrunk(*os.anchor, xa);
       if (os.light) {
         const FoliageLight& fl = CrownField(os, x);
@@ -165,7 +164,6 @@ void EvalOrgan(const OrganSet& os, const Organ& o, double x, MeshBuf& buf, const
   leafContext.counted = counted;
   leafContext.furl = o.furl;
   leafContext.wilt = o.wilt;
-  // (a crown's leaves: lit by its light field at x)
   const double own = o.light;
   auto lightOwn = [own](const Vec3&) { return own; };
   const FoliageLight* fl = os.light ? &CrownField(os, x) : nullptr;
@@ -184,7 +182,7 @@ void EvalOrgan(const OrganSet& os, const Organ& o, double x, MeshBuf& buf, const
   buf.tlNow = o.tl;
   buf.orgNow = o.tl ? std::optional<Vec3>(base) : std::nullopt;
   if (os.kind == OrganKind::Frond) {
-    // its draws replayed (the build's, kept: the same at every age)
+    // the build's draws, replayed so the frond is the same at every age
     DrawSource draws = DrawSource::replay(o.draws);
     leafContext.leafRNG = &draws;
     leafContext.leafAgeNow = o.ageF;
@@ -198,7 +196,6 @@ void EvalOrgan(const OrganSet& os, const Organ& o, double x, MeshBuf& buf, const
     if (draws.di != o.draws.size()) Trap();
     return;
   }
-  // (as emitFoliarOrgan: its timeline, unfolding from its base)
   DrawSource draws = o.hasDraws ? DrawSource::replay(o.draws) : phase;
   leafContext.leafRNG = &draws;
   const uint32_t first = buf.count;
@@ -209,7 +206,7 @@ void EvalOrgan(const OrganSet& os, const Organ& o, double x, MeshBuf& buf, const
   if (o.hasDraws && draws.di != o.draws.size()) Trap();
 }
 
-// light through the plant's field at its node's centre (as the stem's there)
+// lit through the plant's field at its node's centre, as the stem is there
 void EvalTendril(const OrganSet& os, const Organ& o, double x, MeshBuf& buf) {
   const double r = o.hasRk ? 0 + 1 * OrganR(os, o.rk, x) : o.r;
   const double ao = os.light  ? Clamp(LightThrough(*os.light, CrownField(os, x), o.pos), 0.15, 1.0)
@@ -224,7 +221,7 @@ void EvalTendril(const OrganSet& os, const Organ& o, double x, MeshBuf& buf) {
 void EvalOrganSet(const OrganSet& os, double x, MeshBuf& buf) {
   EvalOrganSetBody(os, x, buf);
   if (buf.hasLo)
-    while (buf.lo.size() < static_cast<size_t>(buf.count) * 3) buf.lo.push_back(0); // (crop moves: none for the rest)
+    while (buf.lo.size() < static_cast<size_t>(buf.count) * 3) buf.lo.push_back(0); // no crop move for the rest
 }
 
 Col ColAt(const MeshBuf& m, uint32_t v) {
@@ -237,7 +234,7 @@ Col ColAt(const MeshBuf& m, uint32_t v) {
 }
 
 void EvalOrganSetBody(const OrganSet& os, double x, MeshBuf& buf, int lod) {
-  // (an organ with years, a leaf on an axis: drawn while it lives, appeared and not fallen)
+  // an organ with a life (a leaf on an axis) is drawn only between appearing and falling
   const double t = x * os.years;
   if (os.kind == OrganKind::Tendril) {
     for (const Organ& o : os.organs)

@@ -2,12 +2,11 @@
 #   cmake --preset native -DVERDANT_CLANG_TIDY=ON && cmake --build --preset native
 # Every warning is an error: the core is kept clean of everything enabled here.
 #
-# Off, and why. First the checks whose fixes would change the plant (the core must give
-# the same bits as the JavaScript it was ported from, on every platform):
+# Off, and why. First the checks whose fixes would change the plant's bits (test/golden.json):
 #  - modernize-use-std-numbers: replaces fdlibm calls like exp(1) with std::numbers
 #    constants, which aren't always the same double.
-#  - cert-flp30-c: a float loop counter is how the JavaScript stepped; an integer counter
-#    visits different values.
+#  - cert-flp30-c: an integer counter visits different values than the float ones some
+#    loops step with.
 #  - readability-simplify-boolean-expr: rewrites !(x >= 0) and the like, which are there
 #    to take NaN one way.
 #  - performance-enum-size: enum sizes are part of the forms' and pools' bytes.

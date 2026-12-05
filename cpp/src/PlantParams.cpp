@@ -121,8 +121,7 @@ Params OrderSettings(const PlantParams& pp, int k) {
     const double g = pp.cfg.gravTrop;
     c.gravTrop = g < -0.5 ? g * 0.95 : g * 0.45;
   }
-  // a negative nutation means auto (null). (The old keys noiseAmp and noiseWavelength
-  // aren't parameters any more: the packer refuses them.)
+  // a negative nutation means auto (null)
   if (!IsNull(c.nutationDegPerM) && c.nutationDegPerM < 0) c.nutationDegPerM = NULL_NUMBER;
   return c;
 }

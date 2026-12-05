@@ -1,6 +1,6 @@
-// Bytes for what the module hands out and takes back: cluster pools (ClusterPool.cpp) and
-// recorded organ sets (Form.cpp). Plain little-endian copies, read only by this build's
-// module (each blob starts with a magic and a format number).
+// The bytes of cluster pools (ClusterPool.cpp) and recorded organ sets (Form.cpp). Plain
+// little-endian copies, read only by the same build; each blob starts with a magic and a
+// format number.
 #pragma once
 
 #include <cstdint>
@@ -81,7 +81,7 @@ struct ByteReader {
   uint32_t u32() { return raw<uint32_t>(); }
   double f64() { return raw<double>(); }
   bool flag() { return raw<uint8_t>() != 0; }
-  // a count no larger than what's left could hold at `each` bytes apiece
+  // a count no larger than the bytes left can hold at `each` bytes apiece
   uint32_t count(size_t each) {
     const uint32_t n = u32();
     if (!ok || (each && size_t(end - p) / each < n)) {

@@ -18,10 +18,10 @@ namespace verdant {
 namespace {
 inline Vec3 WindU(const Vec3& w, double u) { return {w[0], Clamp(w[1] + u * 0.5, 0, 1), w[2]}; }
 inline bool Truthy(double x) { return x != 0 && !std::isnan(x); }
-inline bool HasStr(const Str& s) { return !s.null && s.n > 0; } // a string's truthiness
+inline bool HasStr(const Str& s) { return !s.null && s.n > 0; }
 } // namespace
 
-// A tube along pts (5 sides, frames carried along by parallel transport) into buf
+// 5 sides; frames carried along by parallel transport.
 void PolyTube(MeshBuf& buf, const std::vector<Vec3>& pts, double r0, double r1, const Col& col, const Vec3& w, double ord,
               double ao, bool windFade) {
   if (pts.size() < 2) return;
@@ -85,8 +85,8 @@ void FrondMesh(LeafCtx& leafContext, const Vec3& baseP, const Vec3& outDir, cons
       k++;
       const double env = js::Sin(js::Pow(pu, 0.65) * js::PI);
       const double pLen = sz * pinFrac * env;
-      // (too small to show yet: its draws taken all the same, so the pinnae after it draw
-      // what they do at every age: a parametric frond)
+      // Too small to show yet, but its draws are still taken, so the pinnae after it draw
+      // the same at every age (a parametric frond).
       if (pLen < 0.006) {
         leafRNG.nextSigned();
         const double nb = isBipinnate ? 4 * js::Max(1, js::Round(leafSettings.subPinnaePairs)) : 2;
@@ -138,7 +138,7 @@ void FrondMesh(LeafCtx& leafContext, const Vec3& baseP, const Vec3& outDir, cons
       if (leafContext.onPinna) leafContext.onPinna(-1, 0, 0, 0);
       BladeMesh(leafContext, p, d, vector3::Norm(vector3::Cross(up, d)), tLen, tLen * leafSettings.laminaAspect, arch * 0.35, 0, 0, 0, windW, ord, colTint);
     } else {
-      leafRNG.range(0, js::PI * 2); // (its draw all the same, as a pinna's)
+      leafRNG.range(0, js::PI * 2); // its draw taken all the same, as a pinna's
     }
   }
   const Col green = color3::Scale(leafContext.baseLeafCol, 0.8);
@@ -149,7 +149,7 @@ void FrondMesh(LeafCtx& leafContext, const Vec3& baseP, const Vec3& outDir, cons
   PolyTube(leaves, std::vector<Vec3>(rachis.begin() + stipeEnd, rachis.end()), rachisR, rachisR * 0.35, green, windW, ord, pinAo);
 }
 
-// (a petiole: a quadratic arc with a little rise, as a 5-sided tube)
+// A petiole: a quadratic arc with a little rise.
 void LeafTube(MeshBuf& leaves, const Vec3& p0, const Vec3& p1, double r0, double r1, const Col& col, const Vec3& w,
               double ord, double ao) {
   const int segs = 5, sides = 5, stride = sides + 1;
@@ -221,7 +221,7 @@ void PeltateMesh(LeafCtx& leafContext, const Vec3& baseP, const Vec3& startDir, 
     const double ru = static_cast<double>(r) / rings;
     for (int j = 0; j <= segs; j++) {
       const double frac = static_cast<double>(j) / segs;
-      // padSinusDeg: the V-notch (sinus) cut to the petiole; null, the old fixed notch
+      // padSinusDeg: the V-notch (sinus) cut to the petiole; null: a fixed narrow notch
       const double sin2 = !IsNull(leafSettings.padSinusDeg) ? Deg2rad(Clamp(leafSettings.padSinusDeg, 0, 120)) * 0.5 : 0.08;
       const double th = notchAz + Mix(sin2, js::PI * 2 - sin2, frac);
       const Vec3 dirR = vector3::Add(vector3::Scale(refX, js::Cos(th)), vector3::Scale(refZ, js::Sin(th)));
@@ -268,7 +268,7 @@ void SleeveMesh(MeshBuf& leaves, const Vec3& pos, const Vec3& dir, const Vec3& n
 }
 
 // A crown leaf's sheath (leafSheathLength): down the stem from the crown for sl, following
-// the stem's nodes N (its curve and girth), over 1.7 pi round it at az
+// stemNodes (its curve and girth), wrapping 1.7 pi round it at az.
 void SheathMesh(MeshBuf& leaves, const std::vector<NodeFrame>& stemNodes, double sl, double f, double az, const Col& col) {
   double left = sl;
   const int n = static_cast<int>(stemNodes.size());
@@ -286,9 +286,8 @@ void SheathMesh(MeshBuf& leaves, const std::vector<NodeFrame>& stemNodes, double
   }
 }
 
-// ---------------------------------------------------------------------------------
-// bladeMesh: a leaf blade (or lamina) as mesh: rows along its midrib, bent step by step
-// (arch, young curl, gravity, buoyancy), columns across.
+// A leaf blade (or lamina): rows along its midrib, bent step by step (arch, young curl,
+// gravity, buoyancy), columns across.
 namespace {
 struct RowPt {
   Vec3 pt;
@@ -337,7 +336,7 @@ void BladeMesh(LeafCtx& leafContext, const Vec3& baseP, const Vec3& startDir, co
   const double rufCyc = !IsNull(leafSettings.marginRuffleCycles) ? js::Max(0, leafSettings.marginRuffleCycles) : 22 / (js::PI * 2);
   const double teeth = !IsNull(leafSettings.marginTeeth) ? js::Max(1, leafSettings.marginTeeth) : 10;
   const int nTears = isTubular || isVolumetric || bladeLod > 0 ? 0 : static_cast<int>(js::Max(0, js::Round(js::OrElse(leafSettings.laminaTears, 0))));
-  // (a parametric organ has the rows of its curliest age, X.coilRows: the same at every age)
+  // A parametric organ takes the rows of its curliest age (coilRows), the same at every age.
   double segsD = (ruffleAmt > 0.08 || js::Abs(archAmt) > 0.7 || js::Max(vernCoil, js::OrElse(leafContext.coilRows, 0)) > 0.2 ||
                   leafSettings.marginSerration > 0.05 || isTubular)
                      ? 10
@@ -372,7 +371,7 @@ void BladeMesh(LeafCtx& leafContext, const Vec3& baseP, const Vec3& startDir, co
   const Col col0 = color3::Scale(leafContext.baseLeafCol, colTint * 0.88);
   const Col col1 = color3::Scale(leafContext.baseLeafCol, colTint * 1.12);
   const double rufflePhase = leafRNG.range(0, js::PI * 2);
-  if (leafContext.onBlade) leafContext.onBlade(rufflePhase, segs, cols); // (recording a parametric organ)
+  if (leafContext.onBlade) leafContext.onBlade(rufflePhase, segs, cols);
   const double phiMax = Mix(0.01, js::PI, closure);
   std::vector<std::vector<RowPt>> rows;
   std::vector<TearRow> tearRows;
@@ -728,9 +727,8 @@ void BladeMesh(LeafCtx& leafContext, const Vec3& baseP, const Vec3& startDir, co
   if (leafContext.counted) leafContext.counted();
 }
 
-// ---------------------------------------------------------------------------------
-// A tendril: from p0 on its node's stem (rad out from it, ndDir along it) L0 long, a short
-// arc then coils; a support within reach is grasped. nodeR, the stem's radius, caps its girth.
+// A tendril from p0 on its node's stem (rad out from it, ndDir along it): a short arc, then
+// coils; a support within reach is grasped. nodeR, the stem's radius, caps its girth.
 void TendrilMesh(MeshBuf& buf, const TendrilScene& sc, Vec3 p0, const Vec3& rad, const Vec3& ndDir, double tendrilLength, double coilsP,
                  double nodeR, const Col& col, const Vec3& wind, double ord, double ao) {
   Vec3 d = vector3::Norm(vector3::Add(vector3::Scale(rad, 0.8), vector3::Scale(ndDir, 0.6)));
@@ -772,11 +770,11 @@ void TendrilMesh(MeshBuf& buf, const TendrilScene& sc, Vec3 p0, const Vec3& rad,
   PolyTube(buf, pts, r0, r0 * 0.4, col, wind, ord, ao, true);
 }
 
-// An axis organ under the crop (the build's loadBend): the nodes of its branch round its
-// base (bd: each node's place, then its transform under the crop now, ls, and under the
-// full crop, lb; a transform R row by row, then t; 27 numbers a node, NaN: one not bent).
-// Each vertex moves by the transforms of its nearest segment at its place along it,
-// stopping at the ground; lo, its further move under the full crop.
+// An axis organ under the crop. bd holds the nodes of its branch round its base, 27 numbers
+// a node: its place, then its transform under the crop now and under the full crop (each a
+// row-major 3x3 then a translation); NaN: a node not bent. Each vertex moves by the
+// transforms of its nearest segment, interpolated along it, stopping at the ground; lo
+// gets its further move under the full crop.
 void BendMesh(MeshBuf& buf, uint32_t b0, const std::vector<double>& bd, const Vec3& up) {
   const int n = static_cast<int>(bd.size() / 27);
   auto nodeValue = [&](int j, int k) { return bd[j * 27 + k]; };
@@ -789,7 +787,7 @@ void BendMesh(MeshBuf& buf, uint32_t b0, const std::vector<double>& bd, const Ve
     int j;
     double u;
   };
-  auto seg = [&](const Vec3& p) -> std::optional<Seg> { // (as alongBranch)
+  auto seg = [&](const Vec3& p) -> std::optional<Seg> {
     std::optional<Seg> best;
     double bd2 = js::POSITIVE_INFINITY;
     for (int j = 0; j < n - 1; j++) {
@@ -824,7 +822,7 @@ void BendMesh(MeshBuf& buf, uint32_t b0, const std::vector<double>& bd, const Ve
       continue;
     }
     const Vec3 sp = held(p, moved(p, *g, 3)), fp = held(p, moved(p, *g, 15));
-    // (lo is pushed vertex by vertex: this vertex's three are next)
+    // lo is pushed vertex by vertex: this vertex's three are next
     if (buf.lo.size() < static_cast<size_t>(3) * i + 3) buf.lo.resize(static_cast<size_t>(3) * i + 3, 0);
     for (int r = 0; r < 3; r++) {
       buf.pos[3 * i + r] = sp[r];

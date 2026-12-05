@@ -1,9 +1,8 @@
-// The plant as the API's PlantOutput and its Templates (src/VerdantOutput.js packPlant),
-// written to a Tape the glue (src/VerdantWasm.js) reads: meshes as streams, instances
-// quantised, tubes packed, organ sets as BladeOrganSets, FrondOrganSets, LinearOrganSets or
-// the recorded form (the core's organ set as the JavaScript core keeps it). What the
-// glue adds: each template's content id (templateId) and the plant's key (plantKey), and
-// which templates the receiver already holds.
+// The plant as the API's PlantOutput and its Templates, written to a Tape the glue
+// (src/VerdantWasm.js) reads: meshes as streams, instances quantised, tubes packed, organ
+// sets as BladeOrganSets, FrondOrganSets, LinearOrganSets or a recorded form. The glue adds
+// each template's content id (templateId), the plant's key (plantKey), and which templates
+// the receiver already holds.
 #include "Pack.hpp"
 
 #include "Base.hpp"
@@ -32,7 +31,7 @@ namespace {
 
 constexpr int STRIDE = 22;
 
-// ---- FNV-1a 64 over bytes (the grouping key of a template's content) ----
+// FNV-1a 64: the grouping key of a template's content.
 struct Fnv {
   uint64_t h = 0xcbf29ce484222325ull;
   void bytes(const void* p, size_t n) {
@@ -43,7 +42,6 @@ struct Fnv {
   void str(const char* s) { bytes(s, std::strlen(s) + 1); }
 };
 
-// ---- streams ----
 struct Stream {
   uint32_t vertexCount = 0;
   std::vector<float> position, normal, uv, color, color2, color3, timeline, origin, loadOffset, wind, order, ao;
@@ -164,7 +162,6 @@ void StreamBounds(const Stream& s, Vec3& lo, Vec3& hi) {
     }
 }
 
-// ---- templates ----
 struct Part {
   const char* material;
   std::vector<std::optional<Stream>> lods;
@@ -173,7 +170,7 @@ struct Templ {
   const char* kind;
   std::vector<Part> parts;
   const char* lodKind;
-  bool hasLodRows = false, sizeFirst = false; // (a cluster's: lodSize before lodRows)
+  bool hasLodRows = false, sizeFirst = false; // sizeFirst: lodSize written before lodRows (a cluster's)
   double lodSize = UNDEFINED_NUMBER, needleWidth = UNDEFINED_NUMBER;
   const char* timeline = nullptr;
   bool hasCollider = false;
@@ -278,7 +275,6 @@ void WriteTempl(Tape& tape, const Templ& t) {
   WriteBounds(tape, t.bmin, t.bmax);
 }
 
-// ---- quantised instance sets ----
 uint16_t ToHalf(double v) {
   const float f = static_cast<float>(v);
   uint32_t x;
@@ -537,7 +533,6 @@ QSet QuantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends
   return quantised;
 }
 
-// ---- tubes ----
 constexpr int TP_R = 6 + TUBE_KEYS, TP_AO = 6 + 2 * TUBE_KEYS, TUBE_POINT_BYTES = 28;
 constexpr int TUBE_RADIUS_AT[TUBE_KEYS] = {17, 18, 19, 20, 21, 27};
 std::array<int, 2> OctEncode(double x, double y, double z) {
@@ -693,7 +688,6 @@ void WriteTubes(Tape& tape, PackedTubes& packed, const TubeSet& ct) {
   for (const Vec3& c : ct.tintColors) tape.vec3(c);
 }
 
-// ---- organ sets ----
 void WriteBladeShape(Tape& tape, const OrganSet& os) {
   const Params& leafSettings = os.blade;
   tape.obj(20);
@@ -936,7 +930,6 @@ void PackOrgans(Tape& tape, const Grower& g) {
   }
 }
 
-// ---- materials (plantMaterials) ----
 void Material(Tape& tape, const char* name, double roughness, bool doubleSided, double transmission, const Vec3& transColor, double hairs = 0,
               double bloom = 0, double gloss = 0) {
   const double t = Clamp(js::OrElse(transmission, 0), 0, 1), h = Clamp(js::OrElse(hairs, 0), 0, 1), b = Clamp(js::OrElse(bloom, 0), 0, 1),
@@ -1007,7 +1000,7 @@ void WriteMaterials(Tape& tape, const Params& cfg) { Materials(tape, cfg); }
 
 void PackPlant(Tape& tape, Grower& g) {
   const Params& cfg = g.cfg;
-  // (the organs' box first)
+  // the organs' box first
   Vec3 omin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, omax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   for (const auto& os : g.bladeOrgans) OrganSetBounds(*os, os->x, omin, omax);
   std::vector<Templ> templs;
@@ -1074,7 +1067,6 @@ void PackPlant(Tape& tape, Grower& g) {
   }
   for (const Gone& gr : goneRows)
     addTo(gr.id, true, false, {&gr.g->inst, gr.g->n, opt(gr.g->timeline, true), opt(gr.g->lo, gr.g->hasLo), opt(gr.g->life, true), nullptr});
-  // twig clusters
   for (const Grower::ClusterSet& st : g.clusterSets) {
     const ClusterTemplate& tp = (*g.clusterCtx->pool)[size_t(st.tmpl)];
     Templ t;
@@ -1095,7 +1087,6 @@ void PackPlant(Tape& tape, Grower& g) {
     const int id = templOf(std::move(t));
     addTo(id, false, false, {&st.inst, st.n, nullptr, opt(st.lo, st.hasLo), opt(st.life, true), nullptr});
   }
-  // flowers and fruit
   for (int ri : g.outReproSets) {
     const Grower::ReproSet& st = g.reproSets[size_t(ri)];
     Templ t;
@@ -1134,7 +1125,6 @@ void PackPlant(Tape& tape, Grower& g) {
       }
     for (size_t u = 0; u < ups.size(); u++) qsets.push_back(QuantiseSet(s.templ, byUp[u], s.timed, s.bends, ups[u], tubeAge));
   }
-  // the meshes, tubes
   const MeshBuf support = SupportMesh(g.support, cfg);
   const Stream mw = ToStream(g.wood), ml = ToStream(*g.leaves), mr = ToStream(*g.repro), ms = ToStream(support);
   PackedTubes pt = PackTubes(g.tubes);
@@ -1196,8 +1186,7 @@ void PackPlant(Tape& tape, Grower& g) {
     hi = {0, 0, 0};
   }
 
-  // ---- the tape: { plant, templates } (the plant without its key; templates without ids:
-  // each instance set's template is its index into templates) ----
+  // Templates have no ids: an instance set's template is its index. The plant has no key.
   tape.obj(2);
   tape.key("templates");
   tape.arr(templs.size());

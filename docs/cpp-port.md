@@ -259,5 +259,5 @@ new C++ is compared with the JavaScript before the next step starts.
 6. `src/VerdantOutput.js` keeps the API's readers: `templateId`, `plantKey`, the
    instance and tube decoders, `cropWeightAt`.
 
-Comments in `cpp/src` cite the JavaScript core by function and line (`src/verdant-core.js
-lines 3570-4449`): what each piece was ported from, in the history before its removal.
+Comments in `cpp/src` no longer refer to the JavaScript core; the history before its
+removal shows what each piece was ported from.

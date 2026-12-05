@@ -1,5 +1,4 @@
 // A native build's host: the callbacks the embedding program registers with VerdantSetHooks.
-// Built into the native libraries only (cpp/CMakeLists.txt).
 #include "../../include/Verdant.h"
 #include "../Host.hpp"
 #include <cstdint>

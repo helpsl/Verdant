@@ -1,12 +1,10 @@
-// The WebAssembly module's platform: its runtime (just enough for libc++'s containers,
-// with no imports but the host's two hooks) and those hooks. Built into the wasm module
-// only (cpp/CMakeLists.txt); a native build uses the platform's runtime (src/platform/Native.cpp).
+// The WebAssembly module's runtime (just enough for libc++'s containers, with no imports
+// but the host's two hooks) and those hooks.
 //
-// The module is built for wasm32-wasi with wasi-libc and libc++, but links none of
-// the parts that talk to a host (stdio, files, clocks). malloc is wasi-libc's
-// dlmalloc, which grows memory with memory.grow. A failed allocation or a libc++
-// assertion traps: the core has no recovery from either, and a trap reaches the
-// JavaScript caller as a RuntimeError.
+// Built for wasm32-wasi with wasi-libc and libc++, but links none of the parts that talk to
+// a host (stdio, files, clocks). malloc is wasi-libc's dlmalloc, which grows memory with
+// memory.grow. A failed allocation or a libc++ assertion traps: the core has no recovery
+// from either, and the JavaScript caller gets a RuntimeError.
 #include <cstdlib>
 #include <new>
 
@@ -41,8 +39,7 @@ extern "C" __attribute__((export_name("_initialize"))) void _initialize(void) {
 }
 extern "C" int __cxa_atexit(void (*)(void*), void*, void*) { return 0; }
 
-// abort() (verdant::trap) and friends: trap instead of wasi-libc's versions, which
-// import proc_exit.
+// verdant::Trap's abort(): wasi-libc's would import proc_exit.
 extern "C" void abort(void) { __builtin_trap(); }
 
 // The host's hooks: imports the glue gives (src/VerdantWasm.js).

@@ -1,7 +1,5 @@
-// Organ meshes (src/verdant-core.js: polyTube, frondMesh, leafTube, peltateMesh,
-// sleeveMesh, sheathMesh, bladeMesh, tendrilMesh, bendMesh). Module-level functions in the
-// JavaScript too: growPlant and the parametric organs' evaluator both run them, each with
-// its own context (LeafCtx, the JavaScript's X).
+// Organ meshes. Free functions: the grower and the parametric organs' evaluator both run
+// them, each with its own LeafCtx.
 #pragma once
 
 #include <cstddef>
@@ -18,7 +16,7 @@
 
 namespace verdant {
 
-// bladeIsOpen: no closure, tears or holes; bladeIsFlat: an open simple blade on a flat stalk
+// Open: no closure, tears or holes. Flat: an open simple blade on a flat stalk.
 inline bool BladeIsOpen(const Params& leafSettings) {
   return !(js::OrElse(leafSettings.laminaClosure, 0) > 0.12) && !(js::Round(js::OrElse(leafSettings.laminaTears, 0)) > 0) &&
          !(js::Round(js::OrElse(leafSettings.laminaHoles, 0)) > 0);
@@ -36,7 +34,7 @@ inline constexpr int BLADE_LOD_LEVELS = 5;
 // a build made (a parametric organ: the same at every age), or one fixed value for every
 // range() (a blade organ's ruffle phase).
 struct DrawSource {
-  // (tmpl: a leaf template's, next() 1, signed() 0 and range() the ruffle phase)
+  // Template: a leaf template's; next() 1, nextSigned() 0, range() the ruffle phase
   enum class Mode : uint8_t { Live,
                               Replay,
                               Fixed,
@@ -95,9 +93,9 @@ struct DrawSource {
   }
 };
 
-// A leaf organ's context (the JavaScript's X).
+// A leaf organ's context.
 struct LeafCtx {
-  const Params* leafSettings = nullptr; // the leaf settings
+  const Params* leafSettings = nullptr;
   double leafFloor = 0;
   Col abaxCol, baseLeafCol, varCol;
   int bladeLod = 0;
@@ -105,8 +103,8 @@ struct LeafCtx {
   DrawSource* leafRNG = nullptr;
   MeshBuf* leaves = nullptr;
   double peakPow = 1, gravityScale = 1, vFoldRad = 0, vernCoil = 0, waterY = 0, leafAgeNow = 1;
-  // a leaf still rolled up, a dead leaf collapsing, and a parametric organ's row count's
-  // curl (0: none, as the JavaScript's absent)
+  // furl: still rolled up; wilt: dead and collapsing; coilRows: the curl a parametric
+  // organ's row count is set by. 0: none.
   double furl = 0, wilt = 0, coilRows = 0;
   FnRef<double(const Vec3&)> heightOf;
   FnRef<double(const Vec3&)> lightAt;
@@ -148,7 +146,6 @@ void SheathMesh(MeshBuf& leaves, const std::vector<NodeFrame>& stemNodes, double
 void BladeMesh(LeafCtx& leafContext, const Vec3& baseP, const Vec3& startDir, const Vec3& sideHint, double len, double maxHalfW,
                double archAmt, double camberAmt, double ruffleAmt, double petRatio, const Vec3& windW, double ord,
                double colTint = 1.0);
-// p0 is taken by value: the JavaScript lifts its first point off the ground in place.
 void TendrilMesh(MeshBuf& buf, const TendrilScene& sc, Vec3 p0, const Vec3& rad, const Vec3& ndDir, double tendrilLength,
                  double coilsP, double nodeR, const Col& col, const Vec3& wind, double ord, double ao);
 void BendMesh(MeshBuf& buf, uint32_t b0, const std::vector<double>& bd, const Vec3& up);

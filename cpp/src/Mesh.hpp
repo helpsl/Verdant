@@ -1,5 +1,4 @@
-// Keyed colours and the unified mesh buffer (src/verdant-core.js section 1: keyed, V3's
-// keyed forms, MeshBuf).
+// Keyed colours and the mesh buffer.
 #pragma once
 
 #include <array>
@@ -17,7 +16,6 @@ namespace verdant {
 using Timeline = std::array<double, 4>;
 inline constexpr Timeline ALWAYS = {-1, -1, YEARS_NEVER, YEARS_NEVER};
 
-// ---------------------------------------------------------------------------------
 // A colour that may carry several keys (spring, summer, autumn; unripe, ripe) as 3k
 // numbers. A plain colour (3) counts the same in every key.
 struct Col {
@@ -49,7 +47,7 @@ struct Col {
   }
 };
 
-// keyed(f, a, b): element-wise over the longer, the shorter (a plain colour) repeating
+// f element-wise over the longer colour; the shorter (a plain colour) repeats.
 template <typename F>
 inline Col CombineKeyed(F f, const Col& a, const Col& b) {
   const int n = a.n > b.n ? a.n : b.n;
@@ -58,7 +56,6 @@ inline Col CombineKeyed(F f, const Col& a, const Col& b) {
   return o;
 }
 
-// V3.add, scale, addS, lerp on colours (vectors use Base.hpp's)
 namespace color3 {
 inline Col Add(const Col& a, const Col& b) {
   if (a.n == 3 && b.n == 3) return Col(a[0] + b[0], a[1] + b[1], a[2] + b[2]);
@@ -80,8 +77,7 @@ inline Col Lerp(const Col& a, const Col& b, double t) {
 }
 } // namespace color3
 
-// ---------------------------------------------------------------------------------
-// Indexed geometry with every engine attribute kept aligned (MeshBuf).
+// Indexed geometry with every engine attribute kept aligned.
 struct MeshBuf {
   std::vector<double> pos, norm, uv, col, wind, order, ao;
   std::vector<uint32_t> idx;
@@ -96,7 +92,7 @@ struct MeshBuf {
   };
   std::optional<Anchor> anchor;
 
-  // the colour's further keys (keyed colours), one array per key; empty: none yet
+  // a keyed colour's further keys, one array per key; empty: none yet
   std::vector<std::vector<double>> colK;
   bool hasColK = false;
   // per-vertex timeline (4 a vertex): grows t0..t1, goes t2..t3; tlNow is the one new
@@ -109,11 +105,11 @@ struct MeshBuf {
   bool hasOrg = false;
   std::optional<Vec3> orgNow;
 
-  // each vertex's further move under the full crop (bendMesh; 3 a vertex)
+  // each vertex's further move under the full crop (BendMesh; 3 a vertex)
   std::vector<double> lo;
   bool hasLo = false;
 
-  // runs of vertices by what they ride on (setCar in growPlant): from vertex v, carrier car
+  // runs of vertices by what they ride on: from vertex v on, carrier car
   struct CarRun {
     uint32_t v;
     int32_t car;
@@ -161,7 +157,7 @@ struct MeshBuf {
       hasColK = true;
       colK.assign(keyCount - 1, std::vector<double>(col.begin(), col.end() - 3));
     }
-    // keyed colours of different key counts in one mesh: the JavaScript throws
+    // keyed colours of different key counts can't share a mesh
     if (keyCount > 1 && keyCount != static_cast<int>(colK.size()) + 1) Trap();
     for (size_t k = 0; k < colK.size(); k++) {
       const int o = keyCount > 1 ? 3 * static_cast<int>(k + 1) : 0;

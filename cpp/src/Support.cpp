@@ -151,7 +151,6 @@ MeshBuf SupportMesh(const std::optional<Support>& support, const Params& cfg) {
   return buf;
 }
 
-// ---------------------------------------------------------------------------------
 namespace {
 constexpr std::array<double, 5> STAGE_KNOTS = {0, 0.08, 0.34, 0.60, 0.82};
 int SegmentIndex(const std::array<double, 5>& xs, double x) {

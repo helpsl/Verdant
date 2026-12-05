@@ -1,5 +1,5 @@
-// The plant as the API's PlantOutput and Templates (src/VerdantOutput.js packPlant), on a
-// Tape for the JavaScript glue (src/VerdantWasm.js).
+// The plant as the API's PlantOutput and Templates, on a Tape for the glue
+// (src/VerdantWasm.js).
 #pragma once
 
 #include <array>
@@ -15,8 +15,8 @@
 
 namespace verdant {
 
-class Grower; // Grower.hpp
-class Tape;   // Tape.hpp
+class Grower;
+class Tape;
 
 // The tape holds { templates, plant }: every template the plant uses, once each, in the
 // order they first appear (no ids: an instance set's template is its index), and the
@@ -33,9 +33,9 @@ void WriteMesh(Tape& tape, const MeshBuf& m);
 // The materials (PlantOutput.materials) of these parameters
 void WriteMaterials(Tape& tape, const Params& cfg);
 
-// ---- a recorded organ set as bytes (src/Form.cpp): the RecordedOrganSet's form ----
+// A recorded organ set as bytes: the RecordedOrganSet's form (Form.cpp).
 void WriteOrganSet(const OrganSet& os, std::vector<uint8_t>& out);
-// A form read back, with the light keys it holds (os.light points into it)
+// os.light points into light.
 struct LoadedForm {
   OrganSet os;
   std::optional<LightKeys> light;

@@ -1,6 +1,6 @@
-// A recorded organ set as bytes (a RecordedOrganSet's form): everything evalOrganSet,
-// organBase, organLight and crownPlace read, for the page to hand back to the module
-// (VerdantFormLoad) and evaluate at any age. Read only by this build's module.
+// A recorded organ set as bytes (a RecordedOrganSet's form): everything EvalOrganSet,
+// OrganBase, OrganLight and PlaceInCrown read, so the page can hand it back to the module
+// (VerdantFormLoad) and evaluate it at any age. Read only by the same build.
 #include "ByteStream.hpp"
 #include "OrganSet.hpp"
 #include "Pack.hpp"
@@ -18,8 +18,8 @@ namespace {
 constexpr uint32_t FORM_MAGIC = 0x6d726f66; // 'form'
 constexpr uint32_t FORM_FORMAT = 2;
 
-// (Structs with padding are written field by field: a raw copy would carry the padding's
-// bytes, which differ build to build, and the form's bytes must be the plant's alone.)
+// Structs with padding are written field by field: a raw copy would carry the padding's
+// bytes, which differ build to build, and the form's bytes must depend on the plant alone.
 
 template <class T>
 void SerializeVectors(ByteWriter& w, const std::vector<std::vector<T>>& v) {
@@ -32,7 +32,8 @@ void SerializeVectors(ByteReader& r, std::vector<std::vector<T>>& v) {
   for (auto& e : v) r.vec(e);
 }
 
-// ---- a template over writer and reader (each field once, in one order) ----
+// Writer and reader behind one interface, so each Serialize* lists its fields once, in one
+// order.
 struct Out {
   ByteWriter& w;
   template <class T>
@@ -100,8 +101,8 @@ void SerializeCap(IO& io, C& c) {
   io.raw(c.draw1);
 }
 
-// The leaf settings: each field's packed value (and a string's Str, which has no padding),
-// as the parameters' own getter and setter read them, then the values derived per order.
+// Each field's packed value (and a string's Str, which has no padding), through the
+// parameters' own getter and setter, then the values derived per order.
 void SerializeParams(Out& io, const Params& p) {
   io.w.u32(static_cast<uint32_t>(PARAMS_FIELD_COUNT));
   for (int i = 0; i < PARAMS_FIELD_COUNT; i++) {
@@ -289,7 +290,7 @@ bool ReadOrganSet(std::span<const uint8_t> bytes, LoadedForm& f) {
   for (Organ& o : os.organs) SerializeOrgan(io, o);
   if (!r.ok || r.p != r.end) return false;
   os.light = f.light ? &*f.light : nullptr;
-  // the light field's snapshot and interval indices stay inside it
+  // the light field's snapshot and interval indices must stay inside it
   if (f.light) {
     const LightKeys& lightKeys = *f.light;
     const int ns = static_cast<int>(lightKeys.snaps.size());

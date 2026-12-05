@@ -1,7 +1,5 @@
-// The library's C interface (include/Verdant.h), the same on every platform: memory
-// exchange, the build, cluster pools, recorded organ sets, the materials, and the tape the
-// output is read back from. Nothing here is platform-specific: the host's hooks are
-// src/platform's, and which symbols are exported is the build's.
+// The C interface (include/Verdant.h). Nothing here is platform-specific: the host's hooks
+// are in src/platform, and the build chooses the exports.
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
@@ -22,28 +20,20 @@
 #include "Tape.hpp"
 
 namespace verdant {
-// The build version: part of the plant's key (src/VerdantOutput.js plantKey), so a
-// change to the plant a build makes raises it. 17: the JavaScript core's last, which this
-// port equalled bit for bit.
+// Part of the plant's key (src/VerdantOutput.js plantKey): raise it whenever the plant a
+// build makes changes.
 inline constexpr int BUILD_VERSION = 17;
 } // namespace verdant
 
-// Memory for the host to write inputs into and read outputs from (in wasm, linear memory).
 extern "C" void* VerdantAlloc(uint32_t bytes) { return std::malloc(bytes ? bytes : 1); }
 extern "C" void VerdantFree(void* p) { std::free(p); }
 
 extern "C" int VerdantBuildVersion(void) { return verdant::BUILD_VERSION; }
 
-// ---- a plant: grown from the packed parameters (cpp/build/generated/js/ParamsPack.js), packed as the
-// API's output on a tape (src/Pack.hpp) the glue reads back (src/VerdantWasm.js) ----
-
 namespace {
 std::unique_ptr<verdant::Tape> gTape;
 } // namespace
 
-// What the host hears while a plant grows (src/Host.hpp): each pass as it starts (name,
-// the build's fraction done), and each cluster pool baked (its key as two halves, its
-// bytes: VerdantAdoptPool takes them back, in this library or another).
 namespace {
 struct Hooks {
   void pass(const char* name, double f) const { verdant::host::OnPass(name, static_cast<uint32_t>(std::strlen(name)), f); }
@@ -78,8 +68,7 @@ extern "C" VerdantDecodeError VerdantGenerate(const double* params, uint32_t n) 
   }
   return VerdantDecodeErrorNone;
 }
-// A pool a module baked (VerdantOnClusterPool's key and bytes), kept here: 1 taken, 0 not
-// (bytes of another layout). One already kept stays as it is.
+// A pool already kept stays as it is.
 extern "C" int VerdantAdoptPool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len) {
   const uint64_t key = (uint64_t(keyHi) << 32) | keyLo;
   if (verdant::FindClusterPool(key)) return 1;
@@ -88,7 +77,7 @@ extern "C" int VerdantAdoptPool(uint32_t keyLo, uint32_t keyHi, const uint8_t* b
   verdant::KeepClusterPool(key, std::move(pool));
   return 1;
 }
-// the pools kept let go (a test's fresh start)
+// for a test's fresh start
 extern "C" void VerdantClearPools() { verdant::ClearClusterPools(); }
 extern "C" const double* VerdantTapeOps(uint32_t* n) {
   *n = gTape ? static_cast<uint32_t>(gTape->ops.size()) : 0;
@@ -105,15 +94,13 @@ extern "C" const uint8_t* VerdantTapeBuffer(uint32_t i, uint32_t* type, uint32_t
   *count = b.count;
   return b.bytes.data();
 }
-// the tape let go (after the glue has copied it out)
 extern "C" void VerdantTapeFree() { gTape.reset(); }
 
-// ---- recorded organ sets on the page (a RecordedOrganSet's form, src/Form.cpp) ----
 namespace {
 struct FormSlot {
   verdant::LoadedForm f;
-  std::vector<std::vector<const verdant::Organ*>> groups; // VerdantFormCrown's
-  std::vector<float> rows;                                // the last place's
+  std::vector<std::vector<const verdant::Organ*>> groups; // from VerdantFormCrown
+  std::vector<float> rows;                                // the last placement's
 };
 std::vector<std::unique_ptr<FormSlot>>& Forms() {
   static std::vector<std::unique_ptr<FormSlot>> v;
@@ -125,7 +112,6 @@ FormSlot* FormAt(uint32_t h) {
 }
 } // namespace
 
-// A form's bytes taken: its handle (0: not read, bytes of another build)
 extern "C" uint32_t VerdantFormLoad(const uint8_t* bytes, uint32_t len) {
   auto slot = std::make_unique<FormSlot>();
   if (!verdant::ReadOrganSet({bytes, len}, slot->f)) return 0;
@@ -141,7 +127,6 @@ extern "C" uint32_t VerdantFormLoad(const uint8_t* bytes, uint32_t len) {
 extern "C" void VerdantFormFree(uint32_t h) {
   if (FormAt(h)) Forms()[h - 1].reset();
 }
-// its mesh at the age fraction x (evalOrganSet), on the tape as a MeshStream; 0: no form
 extern "C" int VerdantFormEvaluate(uint32_t h, double x) {
   gTape.reset();
   FormSlot* s = FormAt(h);
@@ -152,9 +137,7 @@ extern "C" int VerdantFormEvaluate(uint32_t h, double x) {
   verdant::WriteMesh(*gTape, b);
   return 1;
 }
-// Leaves on axes the page's organ shader can draw (a blade set on axes, none bending,
-// replaying draws, wilting, furling or sheathed): their BladeOrganSet on the tape, 1; else
-// 0 (no tape).
+// The organ shader can't draw a leaf that bends, replays draws, wilts, furls or has a sheath.
 extern "C" int VerdantFormAxis(uint32_t h) {
   gTape.reset();
   FormSlot* s = FormAt(h);
@@ -170,9 +153,7 @@ extern "C" int VerdantFormAxis(uint32_t h) {
   verdant::PackBlade(*gTape, os, all);
   return 1;
 }
-// Those living at x (their life), each its row (bladeRow) with its base from its node's
-// radius keys (organBase, the second base zeroed) where it has them and its light at x
-// (organLight): the rows, *n of them.
+// Where a leaf has radius keys its base comes from them, and the row's second base is zeroed.
 extern "C" const float* VerdantFormAxisPlace(uint32_t h, double x, uint32_t* n) {
   *n = 0;
   FormSlot* s = FormAt(h);
@@ -199,9 +180,8 @@ extern "C" const float* VerdantFormAxisPlace(uint32_t h, double x, uint32_t* n) 
   *n = m;
   return s->rows.data();
 }
-// A crown's fronds the page's frond shader can draw (fronds round a trunk tip, none
-// wilting, furling, sheathed, falling or keyed to a node): an array of FrondOrganSets, one
-// per layout (its pinnae's grids and draw count, in first-seen order), 1; else 0.
+// The frond shader draws fronds round a trunk tip, none wilting, furling, sheathed, falling
+// or keyed to a node. One group per layout and draw count, in first-seen order.
 extern "C" int VerdantFormCrown(uint32_t h) {
   gTape.reset();
   FormSlot* s = FormAt(h);
@@ -226,8 +206,7 @@ extern "C" int VerdantFormCrown(uint32_t h) {
   for (const auto& g : s->groups) verdant::PackFrond(*gTape, os, g, g[0]->layout);
   return 1;
 }
-// The fronds of the form's group placed at ageFraction: each verdant::CROWN_PLACE_STRIDE floats (base, 3 zeros,
-// dir, side, len, arch, tint, wind, light; crownPlace and organLight), in the group's order. Null: no group g.
+// Each row: base, 3 zeros, dir, side, len, arch, tint, wind, light.
 extern "C" const float* VerdantFormCrownPlace(uint32_t form, uint32_t group, double ageFraction) {
   FormSlot* slot = FormAt(form);
   if (!slot || group >= slot->groups.size()) return nullptr;
@@ -252,7 +231,6 @@ extern "C" const float* VerdantFormCrownPlace(uint32_t form, uint32_t group, dou
   }
   return slot->rows.data();
 }
-// The materials (PlantOutput.materials) of these parameters (VerdantGenerate's), on the tape
 extern "C" VerdantDecodeError VerdantMaterials(const double* params, uint32_t n) {
   gTape.reset();
   verdant::PlantParams plantParams;

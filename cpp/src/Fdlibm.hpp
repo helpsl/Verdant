@@ -1,9 +1,7 @@
-// The transcendental functions, as V8 computes them for Math.* (fdlibm; src/Fdlibm.cpp
-// forwards to V8's own code, fetched by the build: third_party/v8), so the core gives the
-// plants JavaScript's Math gave, on every platform. The core calls these, never <cmath>'s
-// sin, cos, exp, log or pow: those differ between C libraries in the last bit, and the
-// plant would differ. sqrt, fabs, floor, ceil, trunc and fmod are exact everywhere and come
-// from <cmath>.
+// The transcendental functions as V8 computes them for Math.* (its fdlibm), so the plant is
+// the same on every platform. Never use <cmath>'s sin, cos, exp, log or pow: C libraries
+// differ in the last bit. sqrt, fabs, floor, ceil, trunc and fmod are exact everywhere and
+// come from <cmath>.
 #pragma once
 
 namespace verdant::fdlibm {

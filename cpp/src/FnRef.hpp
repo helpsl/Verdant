@@ -1,7 +1,5 @@
-// FnRef<R(A...)>: a non-owning reference to a callable (a lambda, a functor), for the
-// closures the JavaScript passes around (heightOf, lightAt, hooks). Two words, no
-// allocation. It refers to the callable, so the callable must outlive it: bind named
-// lambdas only (a temporary doesn't bind).
+// A non-owning reference to a callable: two words, no allocation. The callable must outlive
+// it, so bind named lambdas only (a temporary doesn't bind).
 #pragma once
 
 #include <type_traits>

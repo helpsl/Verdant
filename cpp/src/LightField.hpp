@@ -1,6 +1,5 @@
-// Section 2 of the core: the voxel fields growth reads (src/verdant-core.js,
-// LightField3D and FoliageLight). Cells are float32, as the JavaScript's Float32Arrays:
-// each store rounds the double sum to float, and reads widen back to double.
+// The voxel fields growth reads. Cells are float32, and the plant's bits depend on it: each
+// store rounds the double sum to float, and reads widen back to double.
 #pragma once
 
 #include <array>
@@ -13,7 +12,6 @@
 namespace verdant {
 
 namespace detail {
-// clamp(Math.floor(x), 0, r - 1) as an index
 inline int Cell(double x, int r) { return static_cast<int>(Clamp(js::Floor(x), 0, r - 1)); }
 } // namespace detail
 

@@ -1,6 +1,5 @@
-// The last few twig-cluster pools (src/verdant-core.js: clusterPools, keepClusterPool,
-// adoptClusterPool): a pool takes a reference tree's growth to bake, and serves every seed
-// and season of the same settings, so a module keeps the last CLUSTER_POOLS_KEPT; as
+// Twig-cluster pools. A pool takes a reference tree's growth to bake and serves every seed
+// and season of the same settings, so the module keeps the last CLUSTER_POOLS_KEPT. As
 // bytes, a host keeps them for a module that replaces this one.
 #include <cstddef>
 #include <cstdint>
@@ -34,14 +33,13 @@ struct Kept {
   uint64_t key;
   std::unique_ptr<std::vector<ClusterTemplate>> pool;
 };
-// (oldest first)
+// oldest first
 std::deque<Kept>& KeptPools() {
   static std::deque<Kept> k;
   return k;
 }
 
-// ---- bytes ----
-// (a pool's bytes start with these: bytes of another layout aren't taken)
+// Bytes of another layout are refused.
 constexpr uint32_t POOL_MAGIC = 0x6c6f6f70; // 'pool'
 constexpr uint32_t POOL_FORMAT = 1;
 

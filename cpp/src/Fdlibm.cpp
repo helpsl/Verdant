@@ -1,5 +1,5 @@
-// verdant::fdlibm (Fdlibm.hpp) over V8's fdlibm (src/base/ieee754.cc, fetched unchanged;
-// third_party/v8 stands in for the V8 headers it includes). V8's names stay in this file.
+// Forwards to V8's fdlibm (src/base/ieee754.cc, fetched unchanged; third_party/v8 stands in
+// for the V8 headers it includes). V8's names stay in this file.
 #include "Fdlibm.hpp"
 
 #include "src/base/ieee754.h"

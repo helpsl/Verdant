@@ -1,15 +1,15 @@
-// What the core tells its host while a plant grows. Each platform gives these
-// (src/platform/Wasm.cpp: the module's imports; src/platform/Native.cpp: the callbacks
-// VerdantSetHooks registers).
+// What the core tells its host while a plant grows. Defined per platform: the wasm module's
+// imports (src/platform/Wasm.cpp), or the callbacks VerdantSetHooks registers
+// (src/platform/Native.cpp).
 #pragma once
 
 #include <cstdint>
 
 namespace verdant::host {
 
-// A pass as it starts: its name and the build's fraction done.
+// A pass as it starts; fraction is of the whole build.
 void OnPass(const char* name, uint32_t len, double fraction);
-// A twig-cluster pool baked: its key as two halves and its bytes (VerdantAdoptPool takes them back).
+// A twig-cluster pool baked; VerdantAdoptPool takes the key and bytes back.
 void OnClusterPool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len);
 
 } // namespace verdant::host

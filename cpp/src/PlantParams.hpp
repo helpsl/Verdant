@@ -1,6 +1,5 @@
-// A plant's parameters as the core takes them: the flat Params (Params.hpp) and its
-// per-order overrides, decoded from the packed form (cpp/build/generated/js/ParamsPack.js), and
-// orderSettings(), the values order k grows with (src/verdant-core.js, orderSettings).
+// A plant's parameters as the core takes them: the flat Params and its per-order
+// overrides, decoded from the packed form (cpp/build/generated/js/ParamsPack.js).
 #pragma once
 
 #include <cstdint>
@@ -12,7 +11,7 @@
 
 namespace verdant {
 
-// One perOrder entry: the keys it sets.
+// One perOrder entry.
 struct ParamOverride {
   struct Set {
     int field;
@@ -28,7 +27,6 @@ struct PlantParams {
   std::vector<ParamOverride> perOrder;
 };
 
-// Decodes the packed form into out. Returns what went wrong, if anything.
 [[nodiscard]] DecodeError DecodeParams(std::span<const double> buf, PlantParams& out);
 
 // The values order k grows with, before the generator derives the ones left null: the
@@ -36,7 +34,7 @@ struct PlantParams {
 // above), and for a lateral (k > 0) the LATERAL rules where perOrder doesn't set them.
 Params OrderSettings(const PlantParams& pp, int k);
 
-// The field index of a name (for tests and tools), or -1.
+// For tests and tools; -1 for an unknown name.
 int ParamIndex(const char* name);
 
 } // namespace verdant

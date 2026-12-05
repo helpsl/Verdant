@@ -1,6 +1,6 @@
-// Parametric organs (src/verdant-core.js: crownTip ... expandOrgans; docs/parametric-organs.md).
-// An organ set holds each organ's inputs as a + b x in the age fraction x; evaluated at
-// any x it is the mesh a build at that age makes (the same organ mesh code).
+// Parametric organs (docs/parametric-organs.md). An organ set holds each organ's inputs as
+// a + b x in the age fraction x; evaluated at any x it is the mesh a build at that age
+// makes.
 #pragma once
 
 #include <array>
@@ -47,9 +47,9 @@ struct CrownAnchor {
 
 using Lin = std::array<double, 2>; // a + b x
 
-// Where an instance or organ came from (the JavaScript's instTag: 'N' seed ':' m, 'J' seed
-// ':' i ':' k, 'L' seed ':' i, 'L' seed ':' i 's'): an organ's identity across builds of
-// one plant at different ages (its key: the tag '@' the placements under it before it).
+// Where an instance or organ came from ('N' seed ':' m, 'J' seed ':' i ':' k, 'L' seed ':'
+// i, 'L' seed ':' i 's'): an organ's identity across builds of one plant at different ages
+// (its key: the tag '@' the placements under it before it).
 struct InstTag {
   char kind = 0;
   uint8_t n = 0; // numbers in v
@@ -94,8 +94,8 @@ struct Organ {
   double coils = 0, r = 0, ao = 1;
   // a crown frond's layout (each pinna's blade grid: pair, side, sub-pinna, its side, rows, cols)
   std::vector<std::array<int, 6>> layout;
-  int32_t car = -1;            // its carrier (the build's organCar), -1: none
-  std::optional<OrganKey> key; // (an axis leaf's)
+  int32_t car = -1;            // its carrier (Grower::carOf); -1: none
+  std::optional<OrganKey> key; // an axis leaf's
 };
 
 enum class OrganKind : uint8_t { Blade,
@@ -108,7 +108,7 @@ struct OrganSet {
   double years = 1, x = 1;
   bool gpu = false, axis = false;
   int rows = 0, cols = 0;
-  Params blade; // the leaf settings (the organ meshes read those of BLADE_KEYS, FROND_KEYS)
+  Params blade; // the leaf settings
   struct Derived {
     double peakPow = 1, vFoldRad = 0;
     Col varCol, abaxCol, stipeCol;
@@ -133,7 +133,7 @@ struct OrganSet {
   // a rosette frond set's layout (as Organ::layout)
   std::vector<std::array<int, 6>> layout;
 
-  // the light field at the last x asked (crownField)
+  // the light field at the last x asked (CrownField)
   mutable double fieldX = js::NOT_A_NUMBER;
   mutable std::optional<FoliageLight> field;
 };

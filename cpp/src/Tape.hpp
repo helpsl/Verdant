@@ -1,7 +1,6 @@
-// The output as a tape the JavaScript glue (src/VerdantWasm.js) reads back into the API's
-// objects: values in order (numbers, strings, arrays, objects, parameter values), and
-// typed arrays apart, each a buffer the glue copies out of linear memory once.
-// The ops and their operands: VerdantTapeOp (include/VerdantConstants.h).
+// The output as a tape the glue (src/VerdantWasm.js) reads back into the API's objects:
+// values in order, and typed arrays apart, each a buffer the glue copies out of linear
+// memory once. The ops and their operands: TapeOp (include/VerdantConstants.hpp).
 #pragma once
 
 #include <cstdint>
@@ -55,7 +54,6 @@ public:
     op(TapeOp::Object);
     ops.push_back(double(n));
   }
-  // a key (in an object)
   void key(const char* s) { strRef(s, std::strlen(s), true); }
   template <class It>
   void nums(It a, It b) {
@@ -65,7 +63,6 @@ public:
   }
   void nums(std::initializer_list<double> v) { nums(v.begin(), v.end()); }
   void vec3(const Vec3& v) { nums({v[0], v[1], v[2]}); }
-  // a typed array of count elements of type T
   template <class T>
   void buf(BufferType t, const T* p, size_t count) {
     op(TapeOp::Buffer);
@@ -120,7 +117,6 @@ public:
       break;
     }
   }
-  // an object of the named fields of p
   void params(const Params& p, const char* const* names, size_t n) {
     obj(n);
     for (size_t k = 0; k < n; k++) {
@@ -132,7 +128,7 @@ public:
 private:
   std::map<const char*, size_t> literalOffsets;
   void strRef(const char* s, size_t n, bool literal) {
-    // (literals interned by address: keys repeat for every organ)
+    // literals interned by address: keys repeat for every organ
     size_t off;
     auto it = literal ? literalOffsets.find(s) : literalOffsets.end();
     if (it != literalOffsets.end())
