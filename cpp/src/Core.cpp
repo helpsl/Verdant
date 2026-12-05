@@ -88,9 +88,9 @@ extern "C" const char* VerdantTapeChars(uint32_t* count) {
   *count = gTape ? static_cast<uint32_t>(gTape->chars.size()) : 0;
   return gTape ? gTape->chars.data() : nullptr;
 }
-extern "C" uint32_t VerdantTapeBufferCount() { return gTape ? static_cast<uint32_t>(gTape->bufs.size()) : 0; }
+extern "C" uint32_t VerdantTapeBufferCount() { return gTape ? static_cast<uint32_t>(gTape->buffers.size()) : 0; }
 extern "C" const uint8_t* VerdantTapeBuffer(uint32_t i, uint32_t* type, uint32_t* count) {
-  const verdant::Tape::Buf& buffer = gTape->bufs[i];
+  const verdant::Tape::Buffer& buffer = gTape->buffers[i];
   *type = static_cast<uint32_t>(buffer.type);
   *count = buffer.count;
   return buffer.bytes.data();
@@ -132,7 +132,7 @@ extern "C" int VerdantFormEvaluate(uint32_t handle, double ageFraction) {
   gTape.reset();
   FormSlot* slot = FormAt(handle);
   if (!slot) return 0;
-  verdant::MeshBuf mesh;
+  verdant::MeshBuffer mesh;
   verdant::EvalOrganSet(slot->form.organSet, ageFraction, mesh);
   gTape = std::make_unique<verdant::Tape>();
   verdant::WriteMesh(*gTape, mesh);
@@ -203,7 +203,7 @@ extern "C" int VerdantFormCrown(uint32_t handle) {
     if (!found) slot->groups.push_back({&organ});
   }
   gTape = std::make_unique<verdant::Tape>();
-  gTape->arr(slot->groups.size());
+  gTape->writeArray(slot->groups.size());
   for (const auto& group : slot->groups) verdant::PackFrond(*gTape, organSet, group, group[0]->layout);
   return 1;
 }
@@ -224,7 +224,7 @@ extern "C" const float* VerdantFormCrownPlace(uint32_t form, uint32_t group, dou
     for (int axis = 0; axis < 3; axis++) {
       placed[axis] = float(place.base[axis]);
       placed[3 + axis] = 0;
-      placed[6 + axis] = float(place.dir[axis]);
+      placed[6 + axis] = float(place.direction[axis]);
       placed[9 + axis] = float(place.side[axis]);
       placed[16 + axis] = float(place.wind[axis]);
     }

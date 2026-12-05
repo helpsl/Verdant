@@ -99,13 +99,13 @@ inline double Hypot(std::initializer_list<double> xs) {
   if (mx == POSITIVE_INFINITY) return POSITIVE_INFINITY;
   if (nan) return NOT_A_NUMBER;
   if (mx == 0) return 0;
-  double sum = 0, comp = 0;
+  double sum = 0, compensation = 0;
   for (const double x : xs) {
     if (std::isnan(x)) continue;
     const double n = std::fabs(x) / mx;
-    const double summand = n * n - comp;
+    const double summand = n * n - compensation;
     const double pre = sum + summand;
-    comp = (pre - sum) - summand;
+    compensation = (pre - sum) - summand;
     sum = pre;
   }
   return std::sqrt(sum) * mx;

@@ -22,12 +22,12 @@ namespace verdant {
 // A set's light field over the plant's growth: snapshots of the foliage's cells, and the
 // intervals between them (a and b: snapshot indices), linearly between.
 struct LightKeys {
-  double ext = 1;
-  int res = 1;
-  double extinction = 0; // extinction
-  Vec3 dir{0, 1, 0};     // to the sun
-  std::vector<Vec3> sky; // the sky's directions
-  double skyF = 0, end = 1;
+  double fieldExtent = 1;
+  int cellsPerSide = 1;
+  double extinction = 0;      // extinction
+  Vec3 sunDirection{0, 1, 0}; // to the sun
+  std::vector<Vec3> sky;      // the sky's directions
+  double skyFraction = 0, end = 1;
   std::vector<std::vector<float>> snaps;
   int last = 0; // the snapshot at the age
   struct Interval {
@@ -41,11 +41,11 @@ struct LightKeys {
 // the age it is built to.
 struct CrownAnchor {
   std::vector<double> times, radius, occlusion;
-  std::vector<Vec3> pos, dir, normal, wind;
+  std::vector<Vec3> position, direction, normal, wind;
   double tipRadius = 0, upTo = 1;
 };
 
-using Lin = std::array<double, 2>; // a + b x
+using LinearInAge = std::array<double, 2>; // a + b x
 
 // Where an instance or organ came from ('N' seed ':' m, 'J' seed ':' i ':' k, 'L' seed ':'
 // i, 'L' seed ':' i 's'): an organ's identity across builds of one plant at different ages
@@ -58,24 +58,24 @@ struct InstTag {
 };
 struct OrganKey {
   InstTag tag;
-  int seq = 0;
+  int placeIndex = 0;
 }; // (seq -1: no '@': a tendril's, 'T' seed ':' i)
 
 struct OrganSheath {
-  Lin length{};
+  LinearInAge length{};
   double radiusScale{};
-  Col col;
+  Color color;
 };
 
 struct Organ {
   // a blade (or frond)
   std::array<Vec3, 2> base{};
-  Vec3 dir{}, side{};
-  Lin len{};
-  double aspect = 0, arch = 0, camber = 0, ruffle = 0, pet = 0;
+  Vec3 direction{}, side{};
+  LinearInAge length{};
+  double aspect = 0, arch = 0, camber = 0, ruffle = 0, petioleRatio = 0;
   Vec3 wind{};
-  double ord = 0, tint = 1;
-  Col col;
+  double order = 0, tint = 1;
+  Color color;
   double light = 1, phase = 0;
   std::optional<Timeline> timeline;
   bool hasDraws = false;
@@ -85,13 +85,13 @@ struct Organ {
   };
   std::optional<Crown> crown;
   std::optional<OrganSheath> sheath;
-  std::optional<Lin> life;
+  std::optional<LinearInAge> life;
   Vec3 radialOffset{};
   bool hasRadiusKeys = false, hasLightKeys = false, hasBend = false;
   std::vector<double> radiusKeys, lightKeys, bend;
-  double furl = 0, wilt = 0, ageF = 0;
+  double furl = 0, wilt = 0, leafAge = 0;
   // a tendril (dir, len, col, wind, ord too)
-  Vec3 pos{}, rad{};
+  Vec3 position{}, radial{};
   double coils = 0, radius = 0, occlusion = 1;
   // a crown frond's layout (each pinna's blade grid: pair, side, sub-pinna, its side, rows, cols)
   std::vector<std::array<int, 6>> layout;
@@ -108,17 +108,17 @@ struct OrganSet {
   OrganKind kind = OrganKind::Blade;
   double years = 1, age = 1;
   bool gpu = false, axis = false;
-  int rows = 0, cols = 0;
+  int rows = 0, columns = 0;
   Params blade; // the leaf settings
   struct Derived {
-    double peakPow = 1, vFoldRad = 0;
-    Col varCol, abaxCol, stipeCol;
+    double peakPow = 1, vFoldAngle = 0;
+    Color variegationColor, abaxialColor, stipeColor;
   };
   Derived derived;
   double coilK = 0, coilRows = 0;
   struct Scene {
     double gravityScale = 1;
-    Vec3 gravDir{0, -1, 0}, upAxis{0, 1, 0};
+    Vec3 gravityDirection{0, -1, 0}, upAxis{0, 1, 0};
     double waterY = 0, floor = 0;
     std::optional<Support> support; // a tendril set's
   };
@@ -129,7 +129,7 @@ struct OrganSet {
   std::vector<double> lightK;
   std::vector<Organ> organs;
   // a linear set: its mesh at x = 1 and each vertex's rate
-  MeshBuf mesh;
+  MeshBuffer mesh;
   std::vector<double> rate;
   // a rosette frond set's layout (as Organ::layout)
   std::vector<std::array<int, 6>> layout;
@@ -146,7 +146,7 @@ struct OrganHooks {
 };
 
 struct TipFrame {
-  Vec3 pos, dir, normal, wind;
+  Vec3 position, direction, normal, wind;
 };
 TipFrame CrownTip(const CrownAnchor& an, double ageFraction);
 const FoliageLight& CrownField(const OrganSet& organSet, double ageFraction);
@@ -156,17 +156,17 @@ double KeyedLight(const OrganSet& organSet, const std::vector<double>& lightKeys
 Vec3 OrganBase(const OrganSet& organSet, const Organ& o, double ageFraction);
 double OrganLight(const OrganSet& organSet, const Organ& o, double ageFraction);
 struct CrownPlace {
-  Vec3 base, dir, side, wind;
+  Vec3 base, direction, side, wind;
 };
 CrownPlace PlaceInCrown(const OrganSet& organSet, const Organ& o, double ageFraction);
 
-Col ColAt(const MeshBuf& m, uint32_t v);
-void EvalOrgan(const OrganSet& organSet, const Organ& o, double ageFraction, MeshBuf& buf, const OrganHooks* hooks = nullptr, int lod = 0);
-void EvalTendril(const OrganSet& organSet, const Organ& o, double ageFraction, MeshBuf& buf);
-void EvalOrganSet(const OrganSet& organSet, double ageFraction, MeshBuf& buf);
-void EvalOrganSetBody(const OrganSet& organSet, double ageFraction, MeshBuf& buf, int lod = 0);
+Color ColAt(const MeshBuffer& m, uint32_t v);
+void EvalOrgan(const OrganSet& organSet, const Organ& o, double ageFraction, MeshBuffer& mesh, const OrganHooks* hooks = nullptr, int lod = 0);
+void EvalTendril(const OrganSet& organSet, const Organ& o, double ageFraction, MeshBuffer& mesh);
+void EvalOrganSet(const OrganSet& organSet, double ageFraction, MeshBuffer& mesh);
+void EvalOrganSetBody(const OrganSet& organSet, double ageFraction, MeshBuffer& mesh, int lod = 0);
 inline constexpr double ORGAN_BOUNDS_PAD = 0.03;
 void OrganSetBounds(const OrganSet& organSet, double ageFraction, Vec3& boundsMin, Vec3& boundsMax);
-void ExpandOrgans(const std::vector<OrganSet>& sets, double yearTime, MeshBuf& buf);
+void ExpandOrgans(const std::vector<OrganSet>& sets, double yearTime, MeshBuffer& mesh);
 
 } // namespace verdant

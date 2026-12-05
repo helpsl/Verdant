@@ -25,38 +25,38 @@ struct ByteWriter {
   void f64(double value) { raw(value); }
   void flag(bool value) { out.push_back(value ? 1 : 0); }
   template <class T>
-  void vec(const std::vector<T>& values) {
+  void vector(const std::vector<T>& values) {
     static_assert(std::is_trivially_copyable_v<T>);
     u32(static_cast<uint32_t>(values.size()));
     const auto* bytes = reinterpret_cast<const uint8_t*>(values.data());
     out.insert(out.end(), bytes, bytes + values.size() * sizeof(T));
   }
   template <class T>
-  void opt(const std::optional<T>& optionalValue) {
+  void optional(const std::optional<T>& optionalValue) {
     flag(optionalValue.has_value());
     if (optionalValue) raw(*optionalValue);
   }
-  void mesh(const MeshBuf& buffer) {
-    vec(buffer.pos);
-    vec(buffer.norm);
-    vec(buffer.uv);
-    vec(buffer.col);
-    vec(buffer.wind);
-    vec(buffer.order);
-    vec(buffer.occlusion);
-    vec(buffer.idx);
+  void mesh(const MeshBuffer& buffer) {
+    vector(buffer.positions);
+    vector(buffer.normals);
+    vector(buffer.uv);
+    vector(buffer.colors);
+    vector(buffer.wind);
+    vector(buffer.order);
+    vector(buffer.occlusion);
+    vector(buffer.indices);
     u32(buffer.count);
-    flag(buffer.hasColK);
-    u32(static_cast<uint32_t>(buffer.colK.size()));
-    for (const auto& k : buffer.colK) vec(k);
+    flag(buffer.hasColorKeys);
+    u32(static_cast<uint32_t>(buffer.colorKeys.size()));
+    for (const auto& k : buffer.colorKeys) vector(k);
     flag(buffer.hasTimelines);
-    vec(buffer.timelines);
+    vector(buffer.timelines);
     flag(buffer.hasOrigins);
-    vec(buffer.origins);
+    vector(buffer.origins);
     flag(buffer.hasCropOffsets);
-    vec(buffer.cropOffsets);
+    vector(buffer.cropOffsets);
     flag(buffer.hasCarRuns);
-    vec(buffer.carRuns);
+    vector(buffer.carRuns);
   }
 };
 
@@ -91,40 +91,40 @@ struct ByteReader {
     return elementCount;
   }
   template <class T>
-  void vec(std::vector<T>& values) {
+  void vector(std::vector<T>& values) {
     const uint32_t elementCount = count(sizeof(T));
     values.resize(elementCount);
     if (elementCount) std::memcpy(values.data(), cursor, elementCount * sizeof(T));
     cursor += elementCount * sizeof(T);
   }
   template <class T>
-  void opt(std::optional<T>& optionalValue) {
+  void optional(std::optional<T>& optionalValue) {
     if (flag())
       optionalValue = raw<T>();
     else
       optionalValue.reset();
   }
-  void mesh(MeshBuf& buffer) {
-    vec(buffer.pos);
-    vec(buffer.norm);
-    vec(buffer.uv);
-    vec(buffer.col);
-    vec(buffer.wind);
-    vec(buffer.order);
-    vec(buffer.occlusion);
-    vec(buffer.idx);
+  void mesh(MeshBuffer& buffer) {
+    vector(buffer.positions);
+    vector(buffer.normals);
+    vector(buffer.uv);
+    vector(buffer.colors);
+    vector(buffer.wind);
+    vector(buffer.order);
+    vector(buffer.occlusion);
+    vector(buffer.indices);
     buffer.count = u32();
-    buffer.hasColK = flag();
-    buffer.colK.resize(count(4));
-    for (auto& k : buffer.colK) vec(k);
+    buffer.hasColorKeys = flag();
+    buffer.colorKeys.resize(count(4));
+    for (auto& k : buffer.colorKeys) vector(k);
     buffer.hasTimelines = flag();
-    vec(buffer.timelines);
+    vector(buffer.timelines);
     buffer.hasOrigins = flag();
-    vec(buffer.origins);
+    vector(buffer.origins);
     buffer.hasCropOffsets = flag();
-    vec(buffer.cropOffsets);
+    vector(buffer.cropOffsets);
     buffer.hasCarRuns = flag();
-    vec(buffer.carRuns);
+    vector(buffer.carRuns);
   }
 };
 

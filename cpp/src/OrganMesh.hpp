@@ -40,7 +40,7 @@ struct DrawSource {
                               Fixed,
                               Template };
   Mode mode = Mode::Live;
-  PRNG* rng = nullptr;
+  PRNG* random = nullptr;
   const std::vector<double>* draws = nullptr;
   size_t drawIndex = 0;
   double fixedValue = 0;
@@ -48,7 +48,7 @@ struct DrawSource {
 
   static DrawSource live(PRNG& stream) {
     DrawSource source;
-    source.rng = &stream;
+    source.random = &stream;
     return source;
   }
   static DrawSource replay(const std::vector<double>& recordedDraws) {
@@ -63,7 +63,7 @@ struct DrawSource {
     source.fixedValue = value;
     return source;
   }
-  static DrawSource tmpl(double phase) {
+  static DrawSource forTemplate(double phase) {
     DrawSource source;
     source.mode = Mode::Template;
     source.fixedValue = phase;
@@ -71,7 +71,7 @@ struct DrawSource {
   }
   double next() {
     if (mode == Mode::Live) {
-      const double draw = rng->next();
+      const double draw = random->next();
       if (log) log->push_back(draw);
       return draw;
     }
@@ -94,15 +94,15 @@ struct DrawSource {
 };
 
 // A leaf organ's context.
-struct LeafCtx {
+struct LeafContext {
   const Params* leafSettings = nullptr;
   double leafFloor = 0;
-  Col abaxCol, baseLeafCol, varCol;
+  Color abaxialColor, baseLeafColor, variegationColor;
   int bladeLod = 0;
-  Vec3 gravDir{0, -1, 0}, upAxis{0, 1, 0};
-  DrawSource* leafRNG = nullptr;
-  MeshBuf* leaves = nullptr;
-  double peakPow = 1, gravityScale = 1, vFoldRad = 0, vernCoil = 0, waterY = 0, leafAgeNow = 1;
+  Vec3 gravityDirection{0, -1, 0}, upAxis{0, 1, 0};
+  DrawSource* leafRandom = nullptr;
+  MeshBuffer* leaves = nullptr;
+  double peakPow = 1, gravityScale = 1, vFoldAngle = 0, vernationCoil = 0, waterY = 0, leafAgeNow = 1;
   // furl: still rolled up; wilt: dead and collapsing; coilRows: the curl a parametric
   // organ's row count is set by. 0: none.
   double furl = 0, wilt = 0, coilRows = 0;
@@ -113,12 +113,12 @@ struct LeafCtx {
   FnRef<void(double, int, int)> onBlade;   // (ruffle phase, rows, cols): recording an organ
   FnRef<void(int, int, int, int)> onPinna; // (pair, side, sub-pinna, its side)
   FnRef<void()> counted;
-  double* bladeLenMax = nullptr; // while a leaf template is made: its longest blade
+  double* bladeLengthMax = nullptr; // while a leaf template is made: its longest blade
 };
 
 // A node of an axis, as a sheath runs down it.
 struct NodeFrame {
-  Vec3 pos, dir, normal;
+  Vec3 position, direction, normal;
   double radius;
   Vec3 wind;
   double occlusion;
@@ -128,26 +128,26 @@ struct NodeFrame {
 struct TendrilScene {
   const std::optional<Support>* support = nullptr;
   double gravityScale = 1;
-  Vec3 gravDir{0, -1, 0}, upAxis{0, 1, 0};
+  Vec3 gravityDirection{0, -1, 0}, upAxis{0, 1, 0};
 };
 
-void PolyTube(MeshBuf& buf, const std::vector<Vec3>& pts, double startRadius, double endRadius, const Col& col, const Vec3& w, double ord,
+void PolyTube(MeshBuffer& mesh, const std::vector<Vec3>& points, double startRadius, double endRadius, const Color& color, const Vec3& w, double order,
               double occlusion, bool windFade = true);
-void LeafTube(MeshBuf& leaves, const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Col& col, const Vec3& w,
-              double ord, double occlusion);
-void FrondMesh(LeafCtx& leafContext, const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double frondLength, const Vec3& windW,
-               double ord, double arch, double colTint);
-void PeltateMesh(LeafCtx& leafContext, const Vec3& baseP, const Vec3& startDir, double len, double radPad, const Vec3& windW,
-                 double ord, double colTint = 1.0);
-void SleeveMesh(MeshBuf& leaves, const Vec3& pos, const Vec3& dir, const Vec3& nrm, double startRadius, double endRadius, double len,
-                double az, double arc, const Col& col, const Vec3& wind, double ord, double occlusion, double grad0 = 0.9,
-                double grad1 = 1.08);
-void SheathMesh(MeshBuf& leaves, const std::vector<NodeFrame>& stemNodes, double sheathLength, double girthScale, double az, const Col& col);
-void BladeMesh(LeafCtx& leafContext, const Vec3& baseP, const Vec3& startDir, const Vec3& sideHint, double len, double maxHalfW,
-               double archAmt, double camberAmt, double ruffleAmt, double petRatio, const Vec3& windW, double ord,
-               double colTint = 1.0);
-void TendrilMesh(MeshBuf& buf, const TendrilScene& sc, Vec3 start, const Vec3& rad, const Vec3& ndDir, double tendrilLength,
-                 double coilsP, double nodeR, const Col& col, const Vec3& wind, double ord, double occlusion);
-void BendMesh(MeshBuf& buf, uint32_t firstVertex, const std::vector<double>& nodeData, const Vec3& up);
+void LeafTube(MeshBuffer& leaves, const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& w,
+              double order, double occlusion);
+void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double frondLength, const Vec3& windW,
+               double order, double arch, double colorTint);
+void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, double length, double padRadius, const Vec3& windW,
+                 double order, double colorTint = 1.0);
+void SleeveMesh(MeshBuffer& leaves, const Vec3& position, const Vec3& direction, const Vec3& normal, double startRadius, double endRadius, double length,
+                double az, double arc, const Color& color, const Vec3& wind, double order, double occlusion, double shadeStart = 0.9,
+                double shadeEnd = 1.08);
+void SheathMesh(MeshBuffer& leaves, const std::vector<NodeFrame>& stemNodes, double sheathLength, double girthScale, double az, const Color& color);
+void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, const Vec3& sideHint, double length, double maxHalfW,
+               double archAmount, double camberAmount, double ruffleAmount, double petioleRatio, const Vec3& windW, double order,
+               double colorTint = 1.0);
+void TendrilMesh(MeshBuffer& mesh, const TendrilScene& sc, Vec3 start, const Vec3& radial, const Vec3& nodeDirection, double tendrilLength,
+                 double coilCount, double nodeR, const Color& color, const Vec3& wind, double order, double occlusion);
+void BendMesh(MeshBuffer& mesh, uint32_t firstVertex, const std::vector<double>& nodeData, const Vec3& up);
 
 } // namespace verdant

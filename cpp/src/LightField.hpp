@@ -19,16 +19,16 @@ inline int Cell(double coordinate, int resolution) { return static_cast<int>(Cla
 // neighbours, and a gradient away from crowding.
 class LightField3D {
 public:
-  LightField3D(double extent, int res = 24) : res(res), ext(extent), grid(static_cast<size_t>(res) * res * res, 0.0f) {}
+  LightField3D(double extent, int resolution = 24) : cellsPerSide(resolution), fieldExtent(extent), grid(static_cast<size_t>(resolution) * resolution * resolution, 0.0f) {}
 
-  std::array<int, 3> coords(const Vec3& point) const {
-    const int resolution = res;
-    return {detail::Cell((point[0] / (2 * ext) + 0.5) * resolution, resolution), detail::Cell((point[1] / (2 * ext) + 0.08) * resolution, resolution),
-            detail::Cell((point[2] / (2 * ext) + 0.5) * resolution, resolution)};
+  std::array<int, 3> cellIndices(const Vec3& point) const {
+    const int resolution = cellsPerSide;
+    return {detail::Cell((point[0] / (2 * fieldExtent) + 0.5) * resolution, resolution), detail::Cell((point[1] / (2 * fieldExtent) + 0.08) * resolution, resolution),
+            detail::Cell((point[2] / (2 * fieldExtent) + 0.5) * resolution, resolution)};
   }
-  void add(const Vec3& point, double amt) {
-    const auto [x, y, z] = coords(point);
-    const int resolution = res;
+  void add(const Vec3& point, double amount) {
+    const auto [x, y, z] = cellIndices(point);
+    const int resolution = cellsPerSide;
     for (int dx = -1; dx <= 1; dx++)
       for (int dy = -1; dy <= 1; dy++)
         for (int dz = -1; dz <= 1; dz++) {
@@ -36,13 +36,13 @@ public:
           if (cellX >= 0 && cellX < resolution && cellY >= 0 && cellY < resolution && cellZ >= 0 && cellZ < resolution) {
             const double weight = (dx == 0 && dy == 0 && dz == 0) ? 1.0 : 0.25;
             float& cell = grid[(static_cast<size_t>(cellZ) * resolution + cellY) * resolution + cellX];
-            cell = static_cast<float>(static_cast<double>(cell) + amt * weight);
+            cell = static_cast<float>(static_cast<double>(cell) + amount * weight);
           }
         }
   }
-  Vec3 avoidGrad(const Vec3& point) const {
-    const auto [x, y, z] = coords(point);
-    const int resolution = res;
+  Vec3 avoidanceGradient(const Vec3& point) const {
+    const auto [x, y, z] = cellIndices(point);
+    const int resolution = cellsPerSide;
     auto valueAt = [&](int cellX, int cellY, int cellZ) -> double {
       const int clampedX = static_cast<int>(Clamp(cellX, 0, resolution - 1)), clampedY = static_cast<int>(Clamp(cellY, 0, resolution - 1)),
                 clampedZ = static_cast<int>(Clamp(cellZ, 0, resolution - 1));
@@ -51,8 +51,8 @@ public:
     return {valueAt(x - 1, y, z) - valueAt(x + 1, y, z), valueAt(x, y - 1, z) - valueAt(x, y + 1, z), valueAt(x, y, z - 1) - valueAt(x, y, z + 1)};
   }
 
-  int res;
-  double ext;
+  int cellsPerSide;
+  double fieldExtent;
   std::vector<float> grid;
 };
 
@@ -61,23 +61,23 @@ public:
 // LightField3D, finer cells.
 class FoliageLight {
 public:
-  FoliageLight(double extent, int res)
-      : res(res), ext(extent), vox((2 * extent) / res), inv(1 / (vox * vox * vox)),
-        lad(static_cast<size_t>(res) * res * res, 0.0f) {}
+  FoliageLight(double extent, int resolution)
+      : cellsPerSide(resolution), fieldExtent(extent), cellSize((2 * extent) / resolution), inverseCellVolume(1 / (cellSize * cellSize * cellSize)),
+        leafAreaDensity(static_cast<size_t>(resolution) * resolution * resolution, 0.0f) {}
 
   Vec3 fc(const Vec3& point) const {
-    const int resolution = res;
-    return {(point[0] / (2 * ext) + 0.5) * resolution, (point[1] / (2 * ext) + 0.08) * resolution, (point[2] / (2 * ext) + 0.5) * resolution};
+    const int resolution = cellsPerSide;
+    return {(point[0] / (2 * fieldExtent) + 0.5) * resolution, (point[1] / (2 * fieldExtent) + 0.08) * resolution, (point[2] / (2 * fieldExtent) + 0.5) * resolution};
   }
   // area (m^2) at p, spread over its cell and the six next to it
   void add(const Vec3& point, double area) {
-    const int resolution = res;
+    const int resolution = cellsPerSide;
     const Vec3 gridPosition = fc(point);
-    const double density = area * inv;
+    const double density = area * inverseCellVolume;
     const int x = detail::Cell(gridPosition[0], resolution), y = detail::Cell(gridPosition[1], resolution), z = detail::Cell(gridPosition[2], resolution);
     auto put = [&](int cellX, int cellY, int cellZ, double weight) {
       if (cellX >= 0 && cellX < resolution && cellY >= 0 && cellY < resolution && cellZ >= 0 && cellZ < resolution) {
-        float& cell = lad[(static_cast<size_t>(cellZ) * resolution + cellY) * resolution + cellX];
+        float& cell = leafAreaDensity[(static_cast<size_t>(cellZ) * resolution + cellY) * resolution + cellX];
         cell = static_cast<float>(static_cast<double>(cell) + density * weight);
       }
     };
@@ -91,21 +91,21 @@ public:
   }
   // leaf area crossed from p toward dir, per m^2 (a leaf area index along the ray),
   // starting a cell out so a shoot isn't shaded by its own leaves
-  double depth(const Vec3& point, const Vec3& dir) const {
-    const int resolution = res;
+  double depth(const Vec3& point, const Vec3& direction) const {
+    const int resolution = cellsPerSide;
     const Vec3 gridPosition = fc(point);
     double sum = 0;
     for (int k = 1; k < 4 * resolution; k++) {
-      const double cellX = js::Floor(gridPosition[0] + dir[0] * k), cellY = js::Floor(gridPosition[1] + dir[1] * k), cellZ = js::Floor(gridPosition[2] + dir[2] * k);
+      const double cellX = js::Floor(gridPosition[0] + direction[0] * k), cellY = js::Floor(gridPosition[1] + direction[1] * k), cellZ = js::Floor(gridPosition[2] + direction[2] * k);
       if (!(cellX >= 0 && cellX < resolution && cellY >= 0 && cellY < resolution && cellZ >= 0 && cellZ < resolution)) break;
-      sum += lad[(static_cast<size_t>(cellZ) * resolution + static_cast<size_t>(cellY)) * resolution + static_cast<size_t>(cellX)];
+      sum += leafAreaDensity[(static_cast<size_t>(cellZ) * resolution + static_cast<size_t>(cellY)) * resolution + static_cast<size_t>(cellX)];
     }
-    return js::Max(0, sum * vox);
+    return js::Max(0, sum * cellSize);
   }
 
-  int res;
-  double ext, vox, inv;
-  std::vector<float> lad;
+  int cellsPerSide;
+  double fieldExtent, cellSize, inverseCellVolume;
+  std::vector<float> leafAreaDensity;
 };
 
 } // namespace verdant

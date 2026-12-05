@@ -22,7 +22,7 @@ inline double JsMod(double a, double b) { return std::fmod(a, b); }
 } // namespace
 
 // playback's intervals
-Grower::Span Grower::dateL(const Node& node) const {
+Grower::Span Grower::dateLineOf(const Node& node) const {
   if (IsUndef(node.shownFormedAt) || IsUndef(node.playbackFormedAt) || !std::isfinite(node.playbackFormedAt)) return {!IsUndef(node.playbackFormedAt) ? node.playbackFormedAt : node.formedAt, 0};
   return {node.shownFormedAt, (node.playbackFormedAt - node.shownFormedAt) / yearsToMaturity};
 }
@@ -32,9 +32,9 @@ Grower::Span Grower::axisI(const Branch& branch) const {
 }
 Grower::Span Grower::bareCut(const Branch& branch, Span interval) {
   if (!(interval[0] < interval[1])) return interval;
-  if (!branch.hasBfGrid) return cutI(interval, {-js::POSITIVE_INFINITY, branch.bareFrom});
-  const std::vector<double>& bareGrid = branch.bfV;
-  const double cellCount = static_cast<double>(bareGrid.size()) - 1, cellWidth = branch.bfA / cellCount;
+  if (!branch.hasBareGrid) return cutI(interval, {-js::POSITIVE_INFINITY, branch.bareFrom});
+  const std::vector<double>& bareGrid = branch.bareGrid;
+  const double cellCount = static_cast<double>(bareGrid.size()) - 1, cellWidth = branch.bareGridAge / cellCount;
   auto bareAt = [&](double atAge) {
     const double gridPosition = Clamp(atAge / cellWidth, 0, cellCount), cell = js::Min(cellCount - 1, js::Floor(gridPosition));
     return Mix(bareGrid[static_cast<size_t>(cell)], bareGrid[static_cast<size_t>(cell) + 1], gridPosition - cell);
@@ -48,11 +48,11 @@ Grower::Span Grower::bareCut(const Branch& branch, Span interval) {
   return interval;
 }
 Grower::Span Grower::leafI(const Branch& branch, const Node& node, bool spur) const {
-  const Span dateLine = dateL(node);
+  const Span dateLine = dateLineOf(node);
   const Span aliveInterval = cutI(formedI(node), axisI(branch));
-  Span foliageInterval = below(-(foliageYrs + dateLine[0]), 1 - dateLine[1]);
+  Span foliageInterval = below(-(foliageYears + dateLine[0]), 1 - dateLine[1]);
   if (branch.early && !IsUndef(branch.renewFrom0)) {
-    const double renewTime = branch.renewFrom0, shownRenewTime = branch.hasTsMap ? branch.tsMap(renewTime) : renewTime;
+    const double renewTime = branch.renewFrom0, shownRenewTime = branch.hasShownTime ? branch.shownTime(renewTime) : renewTime;
     foliageInterval = joinI(foliageInterval, below(shownRenewTime - dateLine[0], (renewTime - shownRenewTime) / yearsToMaturity - dateLine[1]));
   }
   if (spur) foliageInterval = IsUndef(node.spurOff) ? Span{-js::POSITIVE_INFINITY, js::POSITIVE_INFINITY} : joinI(foliageInterval, {-js::POSITIVE_INFINITY, node.spurOff});
@@ -60,26 +60,26 @@ Grower::Span Grower::leafI(const Branch& branch, const Node& node, bool spur) co
 }
 namespace {
 const std::vector<Branch*>* KidsOf(const Branch& branch, int i) {
-  const int crownIndex = !branch.crownIdx.empty() && i < static_cast<int>(branch.crownIdx.size()) ? branch.crownIdx[static_cast<size_t>(i)] : -1;
+  const int crownIndex = !branch.crownIndices.empty() && i < static_cast<int>(branch.crownIndices.size()) ? branch.crownIndices[static_cast<size_t>(i)] : -1;
   if (crownIndex < 0) return nullptr;
   auto found = branch.kidsAt.find(crownIndex);
   return found == branch.kidsAt.end() || found->second.empty() ? nullptr : &found->second;
 }
 } // namespace
-Grower::Span Grower::juvI(const Branch& branch, int i, const Node& node, double juvenileShare) const {
+Grower::Span Grower::juvenileInterval(const Branch& branch, int i, const Node& node, double juvenileShare) const {
   const std::vector<Branch*>* kids = KidsOf(branch, i);
   if (!kids) return NONE;
-  const Span dateLine = dateL(node);
+  const Span dateLine = dateLineOf(node);
   Span interval = cutI(formedI(node), axisI(branch));
-  interval = cutI(interval, below(-(dateLine[0] + juvenileShare * juvYrs), 1 - dateLine[1]));
+  interval = cutI(interval, below(-(dateLine[0] + juvenileShare * juvenileYears), 1 - dateLine[1]));
   for (const Branch* k : *kids) {
-    const Span kidDateLine = dateL(*(k->hasNodesAll ? k->nodesAll : k->nodes)[0]);
+    const Span kidDateLine = dateLineOf(*(k->hasNodesAll ? k->nodesAll : k->nodes)[0]);
     interval = cutI(interval, below(-((1 - juvenileShare) * dateLine[0] + juvenileShare * kidDateLine[0]), 1 - (1 - juvenileShare) * dateLine[1] - juvenileShare * kidDateLine[1]));
   }
   return bareCut(branch, interval);
 }
 Grower::Span Grower::tipI(const Branch& branch, const Node& prevNode, const Node& nextNode, double fraction) const {
-  const Span prevDateLine = dateL(prevNode), nextDateLine = dateL(nextNode);
+  const Span prevDateLine = dateLineOf(prevNode), nextDateLine = dateLineOf(nextNode);
   const double formedTime = formedI(nextNode)[0];
   const double k = 1 - prevDateLine[1] - fraction * (nextDateLine[1] - prevDateLine[1]), reachedAt = k > 1e-12 ? (prevDateLine[0] + fraction * (nextDateLine[0] - prevDateLine[0])) / k : js::POSITIVE_INFINITY;
   return cutI({js::Max(reachedAt, formedI(prevNode)[0]), formedTime}, axisI(branch));
@@ -88,24 +88,24 @@ Grower::Span Grower::beforeKids(const Branch& branch, int i, Span interval) cons
   const std::vector<Branch*>* kids = KidsOf(branch, i);
   if (!kids) return NONE;
   for (const Branch* k : *kids) {
-    const Span kidDateLine = dateL(*(k->hasNodesAll ? k->nodesAll : k->nodes)[0]);
+    const Span kidDateLine = dateLineOf(*(k->hasNodesAll ? k->nodesAll : k->nodes)[0]);
     interval = cutI(interval, below(-kidDateLine[0], 1 - kidDateLine[1]));
   }
   return interval;
 }
-std::optional<Grower::Span> Grower::pbLife(const Span& interval, bool now) const {
+std::optional<Grower::Span> Grower::playbackLife(const Span& interval, bool now) const {
   if (now) return Span{Clamp(interval[0], 0, ageYears), js::POSITIVE_INFINITY};
   const Span life = {js::Max(0, interval[0]), js::Min(interval[1], ageYears)};
   if (life[1] > life[0]) return life;
   return std::nullopt;
 }
 
-double Grower::lightInst(const Vec3& point) {
-  if (pbNow || !instSpan || !hasFoliageAt || !(ageYears > 0)) return lightAt(point);
-  const Span& span = *instSpan; // NOLINT(bugprone-unchecked-optional-access): checked just above
+double Grower::instanceLight(const Vec3& point) {
+  if (shownNow || !instanceSpan || !hasFoliageAt || !(ageYears > 0)) return lightAt(point);
+  const Span& span = *instanceSpan; // NOLINT(bugprone-unchecked-optional-access): checked just above
   const int k = static_cast<int>(Clamp(js::Round((span[0] + js::Min(span[1], ageYears)) / 2 / ageYears * 8), 1, 8));
   if (k == 8) return lightAt(point);
-  auto& field = pbFields[k];
+  auto& field = playbackFields[k];
   if (!field) field = foliageAt(ageYears * k / 8);
   return lightIn(*field, point);
 }
@@ -113,67 +113,67 @@ double Grower::lightInst(const Vec3& point) {
 // the leaf settings
 std::optional<Timeline> Grower::leafLife(double draw) const {
   if (!(draw < leafSettings->abscission)) return std::nullopt;
-  const double fraction = draw / leafSettings->abscission, out = cfg.leafOutTime + LEAF_OUT_STAGGER * fraction, fallTime = cfg.leafFallTime + LEAF_FALL_SPAN * fraction;
+  const double fraction = draw / leafSettings->abscission, out = config.leafOutTime + LEAF_OUT_STAGGER * fraction, fallTime = config.leafFallTime + LEAF_FALL_SPAN * fraction;
   return Timeline{out, out + LEAF_OUT_SPAN, fallTime, fallTime};
 }
-void Grower::useLeafCfg(const Params* settings, bool force) {
+void Grower::useLeafSettings(const Params* settings, bool force) {
   if (leafSettings == settings && !force) return;
   leafSettings = settings;
-  springCol = HexRgb(leafSettings->leafSpringColor.view());
-  summerCol = HexRgb(leafSettings->leafSummerColor.view());
-  autumnCol = HexRgb(leafSettings->leafAutumnColor.view());
-  varCol = HexRgb(leafSettings->variegationColor.view());
-  baseLeafCol = Col::sized(9);
-  const Vec3 aut = vector3::Lerp(summerCol.first(), autumnCol.first(), leafSettings->abscission);
+  springColor = HexRgb(leafSettings->leafSpringColor.view());
+  summerColor = HexRgb(leafSettings->leafSummerColor.view());
+  autumnColor = HexRgb(leafSettings->leafAutumnColor.view());
+  variegationColor = HexRgb(leafSettings->variegationColor.view());
+  baseLeafColor = Color::sized(9);
+  const Vec3 aut = vector3::Lerp(summerColor.first(), autumnColor.first(), leafSettings->abscission);
   for (int k = 0; k < 3; k++) {
-    baseLeafCol[k] = springCol[k];
-    baseLeafCol[3 + k] = summerCol[k];
-    baseLeafCol[6 + k] = aut[k];
+    baseLeafColor[k] = springColor[k];
+    baseLeafColor[3 + k] = summerColor[k];
+    baseLeafColor[6 + k] = aut[k];
   }
-  abaxCol = HexRgb(leafSettings->abaxialColor.view());
+  abaxialColor = HexRgb(leafSettings->abaxialColor.view());
   peakPow = js::Log(0.5) / js::Log(Clamp(leafSettings->laminaPeak, 0.15, 0.85));
-  vFoldRad = Deg2rad(leafSettings->bladeVFold);
-  vernCoil = (1 - age) * (leafSettings->leafComplexity == LeafComplexity::Pinnate ? 2.4 : 0.4);
+  vFoldAngle = Deg2rad(leafSettings->bladeVFold);
+  vernationCoil = (1 - age) * (leafSettings->leafComplexity == LeafComplexity::Pinnate ? 2.4 : 0.4);
 }
-LeafCtx& Grower::bladeX() {
-  LeafCtx& leafContext = bladeContext;
+LeafContext& Grower::bladeX() {
+  LeafContext& leafContext = bladeContext;
   leafContext.leafSettings = leafSettings;
   leafContext.leafFloor = LEAF_FLOOR;
-  leafContext.abaxCol = abaxCol;
-  leafContext.alongSubstrate = fAlong;
-  leafContext.baseLeafCol = baseLeafCol;
+  leafContext.abaxialColor = abaxialColor;
+  leafContext.alongSubstrate = alongFunction;
+  leafContext.baseLeafColor = baseLeafColor;
   leafContext.bladeLod = bladeLod;
-  leafContext.gravDir = gravDir;
-  leafContext.heightOf = fHeight;
-  leafContext.leafRNG = &leafSrc;
+  leafContext.gravityDirection = gravityDirection;
+  leafContext.heightOf = heightFunction;
+  leafContext.leafRandom = &leafSrc;
   leafContext.leaves = leaves;
-  leafContext.liftTo = fLift;
-  leafContext.lightAt = fLight;
+  leafContext.liftTo = liftFunction;
+  leafContext.lightAt = lightFunction;
   leafContext.leafAgeNow = leafAgeNow;
   leafContext.furl = leafFurl;
   leafContext.wilt = leafWilt;
   leafContext.peakPow = peakPow;
   leafContext.gravityScale = gravityScale;
   leafContext.upAxis = upAxis;
-  leafContext.vFoldRad = vFoldRad;
-  leafContext.varCol = varCol;
-  leafContext.vernCoil = vernCoil;
+  leafContext.vFoldAngle = vFoldAngle;
+  leafContext.variegationColor = variegationColor;
+  leafContext.vernationCoil = vernationCoil;
   leafContext.waterY = waterY;
-  leafContext.counted = fCount;
+  leafContext.counted = countFunction;
   return leafContext;
 }
 
 // meshed leaves
 void Grower::emitHeadLeaf(const Vec3& base, const Vec3& rad0, double headFraction, double headRadius, double elong, double wrapRad, double peel,
-                          const Col& col, const Vec3& wind, double occlusion) const {
-  MeshBuf& mesh = *leaves;
+                          const Color& col, const Vec3& wind, double occlusion) const {
+  MeshBuffer& mesh = *leaves;
   const double scale = Mix(0.42, 1.0, headFraction), scaledRadius = headRadius * scale, scaledHeight = headRadius * elong * scale;
   const Vec3 center = vector3::AddS(base, upAxis, scaledHeight), side = vector3::Norm(vector3::Cross(upAxis, rad0));
   const double lam0 = 0.22, lam1 = js::PI * Mix(1.25, 0.9, headFraction), wMax = js::Min(wrapRad, js::PI * 0.98) * 0.5;
   const int rows = 24, cols = 20, stride = cols + 1;
   const uint32_t baseVertex = mesh.count;
-  const Col ribC = color3::Lerp(col, LinRgb(0.94, 0.95, 0.82), 0.4);
-  const Col rimC = color3::Scale(color3::Lerp(col, LinRgb(0.30, 0.52, 0.40), 0.45), 0.92);
+  const Color ribC = color3::Lerp(col, LinRgb(0.94, 0.95, 0.82), 0.4);
+  const Color rimC = color3::Scale(color3::Lerp(col, LinRgb(0.30, 0.52, 0.40), 0.45), 0.92);
   for (int i = 0; i <= rows; i++) {
     const double u = static_cast<double>(i) / rows, lam = Mix(lam0, lam1, u);
     const Vec3 mid = vector3::Add(vector3::Scale(upAxis, -js::Cos(lam)), vector3::Scale(rad0, js::Sin(lam)));
@@ -191,8 +191,8 @@ void Grower::emitHeadLeaf(const Vec3& base, const Vec3& rad0, double headFractio
       const double edge = js::Pow(js::Abs(v), 6) * (0.5 + 0.5 * js::Sin(u * 23 + headFraction * 7)) * headRadius * 0.06 * scale;
       const Vec3 point = vector3::AddS(vector3::Add(vector3::AddS(center, horizontal, scaledRadius), vector3::Scale(upAxis, upComponent * scaledHeight)), nrm,
                                        lift * (1 - 0.5 * v * v) + (rib * 0.012 + vein * 0.006) * scaledRadius + edge);
-      const Col color = color3::Lerp(color3::Lerp(color3::Lerp(col, rimC, js::Pow(js::Abs(v), 3)), ribC, rib), color3::Lerp(col, ribC, 0.55), vein);
-      mesh.vert(point, nrm, static_cast<double>(j) / cols, u, color, {wind[0], Clamp(wind[1] + u * 0.15, 0, 1), wind[2]}, 1, occlusion);
+      const Color color = color3::Lerp(color3::Lerp(color3::Lerp(col, rimC, js::Pow(js::Abs(v), 3)), ribC, rib), color3::Lerp(col, ribC, 0.55), vein);
+      mesh.addVertex(point, nrm, static_cast<double>(j) / cols, u, color, {wind[0], Clamp(wind[1] + u * 0.15, 0, 1), wind[2]}, 1, occlusion);
     }
   }
   for (int i = 0; i < rows; i++)
@@ -204,7 +204,7 @@ void Grower::emitHeadLeaf(const Vec3& base, const Vec3& rad0, double headFractio
 
 void Grower::emitFoliarOrgan(const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double size, const Vec3& windW,
                              double ord, std::optional<double> archOverride, double colTint) {
-  MeshBuf* buf = leaves;
+  MeshBuffer* buf = leaves;
   const std::optional<Timeline> keep = buf->newTimeline;
   const std::optional<Vec3> keepO = buf->newOrigin;
   buf->newTimeline = leafLife(leafSrc.next());
@@ -217,7 +217,7 @@ void Grower::emitFoliarOrganBody(const Vec3& baseP, const Vec3& outDir, const Ve
                                  double ord, std::optional<double> archOverride, double colTint) {
   const double arch = archOverride ? *archOverride : leafSettings->bladeArch;
   if (leafSettings->leafComplexity == LeafComplexity::SpineCluster) {
-    MeshBuf& mesh = *leaves;
+    MeshBuffer& mesh = *leaves;
     const double occlusion = Clamp(lightAt(baseP), 0.22, 1.0);
     const Vec3 radCol = HexRgb(leafSettings->spineColor.view()), cenCol = HexRgb(leafSettings->centralSpineColor.view());
     const double jit = Clamp(leafSettings->spineLengthJitter, 0, 1);
@@ -227,9 +227,9 @@ void Grower::emitFoliarOrganBody(const Vec3& baseP, const Vec3& outDir, const Ve
       const Vec3 sSide = vector3::Norm(vector3::Cross(spD, rad));
       const Vec3 spineNormal = vector3::Norm(vector3::Cross(sSide, spD));
       const uint32_t baseVertex = mesh.count;
-      mesh.vert(vector3::AddS(baseP, sSide, -halfW), spineNormal, 0, 0, col, windW, ord, occlusion);
-      mesh.vert(vector3::AddS(baseP, sSide, halfW), spineNormal, 1, 0, col, windW, ord, occlusion);
-      mesh.vert(vector3::AddS(baseP, spD, len), spineNormal, 0.5, 1, vector3::Scale(col, 0.85), windW, ord, occlusion);
+      mesh.addVertex(vector3::AddS(baseP, sSide, -halfW), spineNormal, 0, 0, col, windW, ord, occlusion);
+      mesh.addVertex(vector3::AddS(baseP, sSide, halfW), spineNormal, 1, 0, col, windW, ord, occlusion);
+      mesh.addVertex(vector3::AddS(baseP, spD, len), spineNormal, 0.5, 1, vector3::Scale(col, 0.85), windW, ord, occlusion);
       mesh.tri(baseVertex, baseVertex + 1, baseVertex + 2);
     };
     if (leafSettings->areoleSize > 0) {
@@ -237,10 +237,10 @@ void Grower::emitFoliarOrganBody(const Vec3& baseP, const Vec3& outDir, const Ve
       const uint32_t baseVertex = mesh.count;
       const Vec3 padC = HexRgb(leafSettings->areoleColor.view());
       const Vec3 padCenter = vector3::AddS(baseP, outDir, padR * 0.15);
-      mesh.vert(padCenter, outDir, 0.5, 0.5, padC, windW, ord, occlusion);
+      mesh.addVertex(padCenter, outDir, 0.5, 0.5, padC, windW, ord, occlusion);
       for (int k = 0; k < 6; k++) {
         const Vec3 rimDirection = vector3::RotAxis(sideHint, outDir, (k / 6.0) * js::PI * 2);
-        mesh.vert(vector3::AddS(baseP, rimDirection, padR), outDir, 0.5, 0.5, padC, windW, ord, occlusion);
+        mesh.addVertex(vector3::AddS(baseP, rimDirection, padR), outDir, 0.5, 0.5, padC, windW, ord, occlusion);
       }
       for (int k = 0; k < 6; k++) mesh.tri(baseVertex, baseVertex + 1 + k, baseVertex + 1 + ((k + 1) % 6));
     }
@@ -273,7 +273,7 @@ void Grower::emitFoliarOrganBody(const Vec3& baseP, const Vec3& outDir, const Ve
     const Vec3 fanP = vector3::AddS(baseP, outDir, petL);
     if (petL > 0.005) {
       const double petR = js::Max(0.002, size * 0.01);
-      LeafTube(*leaves, baseP, fanP, petR, petR * 0.8, color3::Scale(baseLeafCol, 0.8), windW, ord, Clamp(lightAt(baseP), 0.22, 1.0));
+      LeafTube(*leaves, baseP, fanP, petR, petR * 0.8, color3::Scale(baseLeafColor, 0.8), windW, ord, Clamp(lightAt(baseP), 0.22, 1.0));
     }
     const Vec3 fanAxis = vector3::Norm(vector3::Cross(sideHint, outDir));
     for (double k = 0; k < lobes; k++) {
@@ -290,8 +290,8 @@ void Grower::emitFoliarOrganBody(const Vec3& baseP, const Vec3& outDir, const Ve
             leafSettings->petioleRatio, windW, ord, colTint);
 }
 
-void Grower::emitStalk(const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Col& col, const Vec3& wind, double ord,
-                       double occlusion, double archY, const std::optional<Vec3>& ctrl, int segs, MeshBuf& buf) {
+void Grower::emitStalk(const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& col, const Vec3& wind, double ord,
+                       double occlusion, double archY, const std::optional<Vec3>& ctrl, int segs, MeshBuffer& buf) {
   if (vector3::Len(vector3::Sub(end, start)) < 1e-4) return;
   const int sides = 5, stride = sides + 1;
   const uint32_t baseV = buf.count;
@@ -310,7 +310,7 @@ void Grower::emitStalk(const Vec3& start, const Vec3& end, double startRadius, d
     for (int j = 0; j <= sides; j++) {
       const double angle = (static_cast<double>(j) / sides) * js::PI * 2;
       const Vec3 ringNormal = vector3::Add(vector3::Scale(normal, js::Cos(angle)), vector3::Scale(binormal, js::Sin(angle)));
-      buf.vert(vector3::AddS(point, ringNormal, radius), ringNormal, static_cast<double>(j) / sides, t, col, {wind[0], wind[1] * t, wind[2]}, ord, occlusion);
+      buf.addVertex(vector3::AddS(point, ringNormal, radius), ringNormal, static_cast<double>(j) / sides, t, col, {wind[0], wind[1] * t, wind[2]}, ord, occlusion);
     }
   }
   for (int i = 0; i < segs; i++)
@@ -322,11 +322,11 @@ void Grower::emitStalk(const Vec3& start, const Vec3& end, double startRadius, d
 
 // leaf instancing
 namespace {
-double MeshArea(const MeshBuf& mesh) {
+double MeshArea(const MeshBuffer& mesh) {
   double area = 0;
-  for (size_t i = 0; i < mesh.idx.size(); i += 3) {
-    auto vertexAt = [&](uint32_t vertex) { return Vec3{mesh.pos[vertex * 3], mesh.pos[vertex * 3 + 1], mesh.pos[vertex * 3 + 2]}; };
-    const Vec3 first = vertexAt(mesh.idx[i]), second = vertexAt(mesh.idx[i + 1]), third = vertexAt(mesh.idx[i + 2]);
+  for (size_t i = 0; i < mesh.indices.size(); i += 3) {
+    auto vertexAt = [&](uint32_t vertex) { return Vec3{mesh.positions[vertex * 3], mesh.positions[vertex * 3 + 1], mesh.positions[vertex * 3 + 2]}; };
+    const Vec3 first = vertexAt(mesh.indices[i]), second = vertexAt(mesh.indices[i + 1]), third = vertexAt(mesh.indices[i + 2]);
     area += 0.5 * vector3::Len(vector3::Cross(vector3::Sub(second, first), vector3::Sub(third, first)));
   }
   return area;
@@ -337,19 +337,19 @@ double VariantDraw(int variant, uint32_t salt, int i) {
 } // namespace
 
 std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<double> coil) {
-  auto& byC = leafTmplOf[settings];
+  auto& byC = leafTemplateCache[settings];
   auto found = byC.find(coil);
   if (found != byC.end()) return found->second;
   std::vector<int> ids;
-  MeshBuf* keepBuf = leaves;
+  MeshBuffer* keepBuf = leaves;
   const DrawSource keepSrc = leafSrc;
   const double keepCount = leafCount;
   const Params* keepL = leafSettings;
   Params baseSettings = *settings;
   baseSettings.sag = 0;
   baseSettings.normalBias = 0;
-  useLeafCfg(&baseSettings, true);
-  if (coil) vernCoil = *coil;
+  useLeafSettings(&baseSettings, true);
+  if (coil) vernationCoil = *coil;
   const Vec3 templateOrigin = vector3::Scale(upAxis, 1000);
   const int nVar = static_cast<int>(Clamp(js::Round(settings->leafVariants), 1, 16));
   const double outlineJitter = Clamp(js::OrElse(settings->leafOutlineJitter, 0), 0, 1);
@@ -364,50 +364,50 @@ std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<dou
       variantSettings.marginLobeDepth = Clamp(js::OrElse(settings->marginLobeDepth, 0) * (1 + outlineJitter * 0.6 * draw(1)), 0, 0.95);
       variantSettings.marginSerration = js::Max(0, js::OrElse(settings->marginSerration, 0) * (1 + outlineJitter * 0.6 * draw(2)));
       variantSettings.laminaApexShape = Clamp(js::OrElse(settings->laminaApexShape, 0) + outlineJitter * 0.5 * draw(3), 0, 1);
-      useLeafCfg(&variantSettings, true);
-      if (coil) vernCoil = *coil;
+      useLeafSettings(&variantSettings, true);
+      if (coil) vernationCoil = *coil;
     }
     PRNG spineRng(Hash32(0x5917e, variant));
-    leafSrc = settings->leafComplexity == LeafComplexity::SpineCluster ? DrawSource::live(spineRng) : DrawSource::tmpl(phase);
-    std::vector<MeshBuf> lods;
-    bladeLenMaxV = 0;
-    bladeContext.bladeLenMax = &bladeLenMaxV;
+    leafSrc = settings->leafComplexity == LeafComplexity::SpineCluster ? DrawSource::live(spineRng) : DrawSource::forTemplate(phase);
+    std::vector<MeshBuffer> lods;
+    bladeLengthMaxValue = 0;
+    bladeContext.bladeLengthMax = &bladeLengthMaxValue;
     for (int lod = 0; lod < BLADE_LOD_LEVELS; lod++) {
       bladeLod = lod;
-      MeshBuf lodMesh;
+      MeshBuffer lodMesh;
       leaves = &lodMesh;
       emitFoliarOrgan(templateOrigin, {0, 0, 1}, {1, 0, 0}, 1, {0, 0, 0}, 0);
-      for (size_t i = 0; i < lodMesh.pos.size(); i += 3) {
-        lodMesh.pos[i] -= templateOrigin[0];
-        lodMesh.pos[i + 1] -= templateOrigin[1];
-        lodMesh.pos[i + 2] -= templateOrigin[2];
+      for (size_t i = 0; i < lodMesh.positions.size(); i += 3) {
+        lodMesh.positions[i] -= templateOrigin[0];
+        lodMesh.positions[i + 1] -= templateOrigin[1];
+        lodMesh.positions[i + 2] -= templateOrigin[2];
       }
       for (double& value : lodMesh.occlusion) value = 1;
       if (lod > 0) {
         const double k = MeshArea(lods[0]) / js::Max(1e-12, MeshArea(lodMesh));
         if (k > 0.5 && k < 3)
-          for (size_t i = 0; i < lodMesh.pos.size(); i += 3) lodMesh.pos[i] *= k;
+          for (size_t i = 0; i < lodMesh.positions.size(); i += 3) lodMesh.positions[i] *= k;
       }
       leaves = keepBuf;
       lods.push_back(std::move(lodMesh));
     }
     bladeLod = 0;
     const bool compound = settings->leafComplexity == LeafComplexity::Pinnate || settings->leafComplexity == LeafComplexity::Palmate;
-    const double lodSize = compound && bladeLenMaxV > 0 && bladeLenMaxV < 1 ? bladeLenMaxV : UNDEFINED_NUMBER;
-    bladeContext.bladeLenMax = nullptr;
+    const double lodSize = compound && bladeLengthMaxValue > 0 && bladeLengthMaxValue < 1 ? bladeLengthMaxValue : UNDEFINED_NUMBER;
+    bladeContext.bladeLengthMax = nullptr;
     ids.push_back(static_cast<int>(leafSets.size()));
     LeafSet leafSet;
     leafSet.lods = std::move(lods);
     leafSet.bladeLods = true;
     leafSet.lodSize = lodSize;
     leafSets.push_back(std::move(leafSet));
-    if (outlineJitter > 0) useLeafCfg(&baseSettings, true); // cv goes out of scope: back to c0, which derives the same
+    if (outlineJitter > 0) useLeafSettings(&baseSettings, true); // cv goes out of scope: back to c0, which derives the same
   }
   leaves = keepBuf;
   leafSrc = keepSrc;
   leafCount = keepCount;
   leafSettings = nullptr;
-  useLeafCfg(keepL);
+  useLeafSettings(keepL);
   byC[coil] = ids;
   return ids;
 }
@@ -420,20 +420,20 @@ void Grower::addLeafInstance(LeafSet& set, const Vec3& baseP, const Vec3& outDir
   const Vec3 normalAxis = vector3::Norm(vector3::Cross(vector3::Scale(widthAxis, -1), lengthAxis));
   double bxv = 0, byv = 0, curl = 0;
   const double sagRate = gravityScale * leafSettings->sag * 0.42;
-  const Vec3 sideGravity = vector3::Perp(gravDir, lengthAxis);
+  const Vec3 sideGravity = vector3::Perp(gravityDirection, lengthAxis);
   if (sagRate > 0 && vector3::Len(sideGravity) > 1e-4) {
-    const double gravityAngle = js::Acos(Clamp(vector3::Dot(lengthAxis, gravDir), -1, 1));
+    const double gravityAngle = js::Acos(Clamp(vector3::Dot(lengthAxis, gravityDirection), -1, 1));
     curl = gravityAngle - 2 * js::Atan(js::Tan(gravityAngle / 2) * js::Exp(-sagRate * len));
     const Vec3 bendDirection = vector3::Norm(sideGravity);
     bxv = vector3::Dot(bendDirection, widthAxis);
     byv = vector3::Dot(bendDirection, normalAxis);
   }
-  const double occlusion = Clamp(lightInst(baseP), 0.22, 1.0);
-  set.inst.insert(set.inst.end(), {baseP[0], baseP[1], baseP[2], widthAxis[0] * len, widthAxis[1] * len, widthAxis[2] * len, normalAxis[0] * len, normalAxis[1] * len,
-                                   normalAxis[2] * len, lengthAxis[0] * len, lengthAxis[1] * len, lengthAxis[2] * len, bxv, byv, curl, leafSettings->normalBias, 1, ord, occlusion,
-                                   windW[0], windW[1], windW[2]});
-  set.timeline.insert(set.timeline.end(), instLife.begin(), instLife.end());
-  const Span life = instSpan ? *instSpan : Span{0, js::POSITIVE_INFINITY};
+  const double occlusion = Clamp(instanceLight(baseP), 0.22, 1.0);
+  set.instances.insert(set.instances.end(), {baseP[0], baseP[1], baseP[2], widthAxis[0] * len, widthAxis[1] * len, widthAxis[2] * len, normalAxis[0] * len, normalAxis[1] * len,
+                                             normalAxis[2] * len, lengthAxis[0] * len, lengthAxis[1] * len, lengthAxis[2] * len, bxv, byv, curl, leafSettings->normalBias, 1, ord, occlusion,
+                                             windW[0], windW[1], windW[2]});
+  set.timeline.insert(set.timeline.end(), instanceTimeline.begin(), instanceTimeline.end());
+  const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
   set.life.insert(set.life.end(), life.begin(), life.end());
   set.car.push_back(carNow);
   set.instanceCount++;
@@ -442,7 +442,7 @@ void Grower::addLeafInstance(LeafSet& set, const Vec3& baseP, const Vec3& outDir
 std::vector<NodeFrame> Grower::frames(const std::vector<Node*>& nodes) {
   std::vector<NodeFrame> nodeFrames;
   nodeFrames.reserve(nodes.size());
-  for (const Node* node : nodes) nodeFrames.push_back({node->pos, node->dir, node->normal, node->radius, node->wind, node->occlusion});
+  for (const Node* node : nodes) nodeFrames.push_back({node->position, node->direction, node->normal, node->radius, node->wind, node->occlusion});
   return nodeFrames;
 }
 

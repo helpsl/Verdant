@@ -16,8 +16,8 @@ std::optional<Support> BuildSupport(const Params& cfg) {
   Support support{mode, {}, std::nullopt, std::nullopt};
   const double height = js::Max(0.2, cfg.supportHeight), off = cfg.supportOffset, span = js::Max(0.2, cfg.supportSpan);
   const double gap = js::Max(0.05, cfg.supportWireSpacing), post = js::Max(0.004, cfg.supportRadius), wire = 0.003;
-  using K = Support::Kind;
-  auto cap = [&](const Vec3& start, const Vec3& end, double radius, K kind) -> Support::Cap& {
+  using SupportKind = Support::Kind;
+  auto cap = [&](const Vec3& start, const Vec3& end, double radius, SupportKind kind) -> Support::Cap& {
     const Vec3 segment = vector3::Sub(end, start);
     const double len = vector3::Len(segment);
     support.caps.push_back({start, end, radius, kind, len, vector3::Scale(segment, 1 / js::Max(1e-9, len))});
@@ -25,32 +25,32 @@ std::optional<Support> BuildSupport(const Params& cfg) {
   };
   if (mode == SupportMode::Pillar) {
     // an unbounded column (drawn to 4.5 m)
-    Support::Cap& pillar = cap({0.35, -100, 0}, {0.35, 100, 0}, 0.22, K::Post);
+    Support::Cap& pillar = cap({0.35, -100, 0}, {0.35, 100, 0}, 0.22, SupportKind::Post);
     pillar.hasDraw = true;
     pillar.draw0 = {0.35, 0, 0};
     pillar.draw1 = {0.35, 4.5, 0};
   } else if (mode == SupportMode::Stake) {
-    cap({off, 0, 0}, {off, height, 0}, post, K::Post);
+    cap({off, 0, 0}, {off, height, 0}, post, SupportKind::Post);
   } else if (mode == SupportMode::Trellis || mode == SupportMode::Mesh) {
     // two posts in the plane x = supportOffset, wires strung between them; a mesh adds
     // vertical wires (a fence or netting)
     const double startZ = -span / 2, endZ = span / 2;
-    cap({off, 0, startZ}, {off, height, startZ}, post, K::Post);
-    cap({off, 0, endZ}, {off, height, endZ}, post, K::Post);
-    for (double y = js::Min(height, cfg.supportWireStart); y <= height + 1e-6; y += gap) cap({off, y, startZ}, {off, y, endZ}, wire, K::Wire);
+    cap({off, 0, startZ}, {off, height, startZ}, post, SupportKind::Post);
+    cap({off, 0, endZ}, {off, height, endZ}, post, SupportKind::Post);
+    for (double y = js::Min(height, cfg.supportWireStart); y <= height + 1e-6; y += gap) cap({off, y, startZ}, {off, y, endZ}, wire, SupportKind::Wire);
     if (mode == SupportMode::Mesh)
-      for (double z = startZ + gap; z < endZ - 1e-6; z += gap) cap({off, 0, z}, {off, height, z}, wire, K::Wire);
+      for (double z = startZ + gap; z < endZ - 1e-6; z += gap) cap({off, 0, z}, {off, height, z}, wire, SupportKind::Wire);
   } else if (mode == SupportMode::Pergola) {
     // four posts round the plant, a frame on top and rafters across it
     const double halfSpan = span / 2;
     const double corners[4][2] = {{-halfSpan, -halfSpan}, {halfSpan, -halfSpan}, {halfSpan, halfSpan}, {-halfSpan, halfSpan}};
-    for (const auto& corner : corners) cap({corner[0], 0, corner[1]}, {corner[0], height, corner[1]}, post, K::Post);
+    for (const auto& corner : corners) cap({corner[0], 0, corner[1]}, {corner[0], height, corner[1]}, post, SupportKind::Post);
     for (int k = 0; k < 4; k++) {
       const double* startCorner = corners[k];
       const double* endCorner = corners[(k + 1) % 4];
-      cap({startCorner[0], height, startCorner[1]}, {endCorner[0], height, endCorner[1]}, post * 0.8, K::Beam);
+      cap({startCorner[0], height, startCorner[1]}, {endCorner[0], height, endCorner[1]}, post * 0.8, SupportKind::Beam);
     }
-    for (double z = -halfSpan + gap; z < halfSpan - 1e-6; z += gap) cap({-halfSpan, height, z}, {halfSpan, height, z}, post * 0.5, K::Beam);
+    for (double z = -halfSpan + gap; z < halfSpan - 1e-6; z += gap) cap({-halfSpan, height, z}, {halfSpan, height, z}, post * 0.5, SupportKind::Beam);
   } else if (mode == SupportMode::Wall) {
     support.wall = Support::Wall{off, 4.5, 5}; // its face at x = supportOffset
   } else if (mode == SupportMode::Pod) {
@@ -80,10 +80,10 @@ std::optional<Surface> QuerySurface(const Vec3& point, const std::optional<Suppo
   }
   std::optional<Surface> best;
   for (const auto& cap : structure.caps) {
-    const double alongAxis = Clamp(vector3::Dot(vector3::Sub(point, cap.start), cap.axis), 0, cap.len);
+    const double alongAxis = Clamp(vector3::Dot(vector3::Sub(point, cap.start), cap.axis), 0, cap.length);
     const Vec3 nearest = vector3::AddS(cap.start, cap.axis, alongAxis), offset = vector3::Sub(point, nearest);
     const double axisDistance = vector3::Len(offset), dist = axisDistance - cap.radius;
-    if (best && dist >= best->dist) continue;
+    if (best && dist >= best->distance) continue;
     const Vec3 nrm = axisDistance > 1e-6 ? vector3::Scale(offset, 1 / axisDistance) : Vec3{1, 0, 0};
     Surface surface{dist, nrm, vector3::AddS(nearest, nrm, cap.radius)};
     if (cap.kind != Support::Kind::Post) surface.axis = cap.axis;
@@ -93,13 +93,13 @@ std::optional<Surface> QuerySurface(const Vec3& point, const std::optional<Suppo
   return best;
 }
 
-MeshBuf SupportMesh(const std::optional<Support>& support, const Params& cfg) {
-  MeshBuf buf;
+MeshBuffer SupportMesh(const std::optional<Support>& support, const Params& cfg) {
+  MeshBuffer buf;
   const double tilt = Deg2rad(js::OrElse(cfg.substrateTilt, 0));
   if (!support && !(tilt > 0.01)) return buf;
-  const Col wood = HexRgb(cfg.supportColor.view()), metal = LinRgb(0.56, 0.57, 0.59);
+  const Color wood = HexRgb(cfg.supportColor.view()), metal = LinRgb(0.56, 0.57, 0.59);
   const Vec3 noWind = {0, 0, 0};
-  auto tube = [&](const Vec3& start, const Vec3& end, double radius, const Col& col, int sides) {
+  auto tube = [&](const Vec3& start, const Vec3& end, double radius, const Color& col, int sides) {
     const Vec3 axis = vector3::Norm(vector3::Sub(end, start)), normal = InitNormal(axis), binormal = vector3::Cross(axis, normal);
     const uint32_t base = buf.count;
     const std::pair<Vec3, double> ends[2] = {{start, 0}, {end, 1}};
@@ -107,13 +107,13 @@ MeshBuf SupportMesh(const std::optional<Support>& support, const Params& cfg) {
       for (int j = 0; j <= sides; j++) {
         const double angle = (static_cast<double>(j) / sides) * js::PI * 2;
         const Vec3 rimNormal = vector3::Add(vector3::Scale(normal, js::Cos(angle)), vector3::Scale(binormal, js::Sin(angle)));
-        buf.vert(vector3::AddS(p, rimNormal, radius), rimNormal, static_cast<double>(j) / sides, v, col, noWind, 0, 1);
+        buf.addVertex(vector3::AddS(p, rimNormal, radius), rimNormal, static_cast<double>(j) / sides, v, col, noWind, 0, 1);
       }
     for (int j = 0; j < sides; j++) buf.quad(base + j, base + j + 1, base + sides + 1 + j, base + sides + 2 + j);
   };
-  auto face = [&](const std::array<Vec3, 4>& corners, const Vec3& normal, const Col& col) {
+  auto face = [&](const std::array<Vec3, 4>& corners, const Vec3& normal, const Color& col) {
     const uint32_t firstVertex = buf.count;
-    for (const Vec3& corner : corners) buf.vert(corner, normal, 0, 0, col, noWind, 0, 1);
+    for (const Vec3& corner : corners) buf.addVertex(corner, normal, 0, 0, col, noWind, 0, 1);
     buf.quad(firstVertex, firstVertex + 1, firstVertex + 2, firstVertex + 3);
   };
   // an epiphyte's substrate (substrateTilt): a plank of bark under the plant, its face
@@ -121,7 +121,7 @@ MeshBuf SupportMesh(const std::optional<Support>& support, const Params& cfg) {
   if (tilt > 0.01) {
     const Vec3 upAxis = {js::Sin(tilt), js::Cos(tilt), 0}, sideAxisX = {js::Cos(tilt), -js::Sin(tilt), 0}, sideAxisZ = {0, 0, 1};
     const double plankHalfLength = 0.3, plankHalfWidth = 0.11, plankThickness = 0.03;
-    const Col col = HexRgb(cfg.supportColor.view());
+    const Color col = HexRgb(cfg.supportColor.view());
     auto plankPoint = [&](double alongX, double alongZ, double lift) { return vector3::Add(vector3::Add(vector3::Scale(sideAxisX, alongX), vector3::Scale(sideAxisZ, alongZ)), vector3::Scale(upAxis, lift)); };
     face({plankPoint(-plankHalfLength, -plankHalfWidth, -0.004), plankPoint(plankHalfLength, -plankHalfWidth, -0.004), plankPoint(-plankHalfLength, plankHalfWidth, -0.004), plankPoint(plankHalfLength, plankHalfWidth, -0.004)}, upAxis, col);
     face({plankPoint(-plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(-plankHalfLength, -plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, -plankHalfWidth, -plankThickness)}, vector3::Scale(upAxis, -1), col);
@@ -143,7 +143,7 @@ MeshBuf SupportMesh(const std::optional<Support>& support, const Params& cfg) {
   }
   if (support->wall) {
     const double x = support->wall->x, wallHeight = support->wall->height, halfWidth = support->wall->width / 2, thickness = 0.12;
-    const Col col = LinRgb(0.62, 0.58, 0.52);
+    const Color col = LinRgb(0.62, 0.58, 0.52);
     face({Vec3{x, 0, -halfWidth}, Vec3{x, 0, halfWidth}, Vec3{x, wallHeight, -halfWidth}, Vec3{x, wallHeight, halfWidth}}, {-1, 0, 0}, col);
     face({Vec3{x + thickness, 0, halfWidth}, Vec3{x + thickness, 0, -halfWidth}, Vec3{x + thickness, wallHeight, halfWidth}, Vec3{x + thickness, wallHeight, -halfWidth}}, {1, 0, 0}, col);
     face({Vec3{x, wallHeight, -halfWidth}, Vec3{x, wallHeight, halfWidth}, Vec3{x + thickness, wallHeight, -halfWidth}, Vec3{x + thickness, wallHeight, halfWidth}}, {0, 1, 0}, col);

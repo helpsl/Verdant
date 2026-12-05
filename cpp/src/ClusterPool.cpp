@@ -26,7 +26,7 @@ struct Fnv {
     const auto* byteArray = static_cast<const uint8_t*>(data);
     for (size_t i = 0; i < byteCount; i++) hash = (hash ^ byteArray[i]) * 0x100000001b3ull;
   }
-  void num(double value) { bytes(&value, 8); }
+  void number(double value) { bytes(&value, 8); }
 };
 
 struct Kept {
@@ -43,21 +43,21 @@ std::deque<Kept>& KeptPools() {
 constexpr uint32_t POOL_MAGIC = 0x6c6f6f70; // 'pool'
 constexpr uint32_t POOL_FORMAT = 1;
 
-void SerializeSite(ByteWriter& writer, const ClusterTemplate::SiteL& site) {
-  writer.raw(site.pos);
-  writer.raw(site.dir);
+void SerializeSite(ByteWriter& writer, const ClusterTemplate::LocalSite& site) {
+  writer.raw(site.position);
+  writer.raw(site.direction);
   writer.raw(site.wind);
   writer.f64(site.order);
   writer.f64(site.occlusion);
-  writer.opt(site.stem);
+  writer.optional(site.stem);
 }
-void SerializeSite(ByteReader& reader, ClusterTemplate::SiteL& site) {
-  reader.raw(site.pos);
-  reader.raw(site.dir);
+void SerializeSite(ByteReader& reader, ClusterTemplate::LocalSite& site) {
+  reader.raw(site.position);
+  reader.raw(site.direction);
   reader.raw(site.wind);
   site.order = reader.f64();
   site.occlusion = reader.f64();
-  reader.opt(site.stem);
+  reader.optional(site.stem);
 }
 
 } // namespace
@@ -65,22 +65,22 @@ void SerializeSite(ByteReader& reader, ClusterTemplate::SiteL& site) {
 uint64_t ClusterPoolKey(const PlantParams& ref) {
   Fnv hasher;
   auto value = [&](int i, double numberValue, const Str* stringValue) {
-    hasher.num(i);
+    hasher.number(i);
     if (stringValue) {
-      hasher.num(-1);
+      hasher.number(-1);
       hasher.bytes(stringValue->s, stringValue->n);
-      hasher.num(stringValue->n);
+      hasher.number(stringValue->n);
     } else
-      hasher.num(numberValue);
+      hasher.number(numberValue);
   };
   for (int i = 0; i < PARAMS_FIELD_COUNT; i++) {
     const Str* stringValue = nullptr;
     const double numberValue = GetParam(ref.cfg, i, &stringValue);
     value(i, numberValue, stringValue);
   }
-  hasher.num(double(ref.perOrder.size()));
+  hasher.number(double(ref.perOrder.size()));
   for (const ParamOverride& orderOverride : ref.perOrder) {
-    hasher.num(orderOverride.present ? double(orderOverride.sets.size()) : -1);
+    hasher.number(orderOverride.present ? double(orderOverride.sets.size()) : -1);
     for (const ParamOverride::Set& setting : orderOverride.sets) value(setting.field, setting.numberValue, PARAM_FIELDS[setting.field].kind == ParamKind::String && !setting.stringValue.null ? &setting.stringValue : nullptr);
   }
   return hasher.hash;
@@ -120,14 +120,14 @@ void WriteClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint
   for (const ClusterTemplate& clusterTemplate : pool) {
     writer.mesh(clusterTemplate.wood);
     writer.u32(static_cast<uint32_t>(clusterTemplate.levels.size()));
-    for (const MeshBuf& level : clusterTemplate.levels) writer.mesh(level);
+    for (const MeshBuffer& level : clusterTemplate.levels) writer.mesh(level);
     writer.flag(clusterTemplate.needles);
     writer.f64(clusterTemplate.bound);
     writer.f64(clusterTemplate.lodSize);
     writer.f64(clusterTemplate.size);
     writer.f64(clusterTemplate.baseRadius);
-    for (const double component : clusterTemplate.desc) writer.f64(component);
-    writer.raw(clusterTemplate.dir0);
+    for (const double component : clusterTemplate.description) writer.f64(component);
+    writer.raw(clusterTemplate.baseDirection);
     writer.u32(static_cast<uint32_t>(clusterTemplate.sites.size()));
     for (const auto& sitePair : clusterTemplate.sites) {
       SerializeSite(writer, sitePair.site);
@@ -147,14 +147,14 @@ bool ReadClusterPool(std::span<const uint8_t> bytes, std::vector<ClusterTemplate
     const uint32_t levelCount = reader.u32();
     if (!reader.valid || levelCount > 64) return false;
     clusterTemplate.levels.resize(levelCount);
-    for (MeshBuf& level : clusterTemplate.levels) reader.mesh(level);
+    for (MeshBuffer& level : clusterTemplate.levels) reader.mesh(level);
     clusterTemplate.needles = reader.flag();
     clusterTemplate.bound = reader.f64();
     clusterTemplate.lodSize = reader.f64();
     clusterTemplate.size = reader.f64();
     clusterTemplate.baseRadius = reader.f64();
-    for (double& component : clusterTemplate.desc) component = reader.f64();
-    reader.raw(clusterTemplate.dir0);
+    for (double& component : clusterTemplate.description) component = reader.f64();
+    reader.raw(clusterTemplate.baseDirection);
     const uint32_t siteCount = reader.u32();
     if (!reader.valid || size_t(reader.end - reader.cursor) < siteCount) return false;
     clusterTemplate.sites.resize(siteCount);

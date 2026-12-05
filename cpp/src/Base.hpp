@@ -106,15 +106,15 @@ inline Vec3 MulR(const Mat3& rotation, const Vec3& vector) {
 
 // Bishop parallel-transport frames (no Frenet-Serret flips).
 inline Vec3 InitNormal(const Vec3& tangent) {
-  const Vec3 ref = js::Abs(tangent[1]) < 0.92 ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
-  return vector3::Norm(vector3::Cross(ref, tangent));
+  const Vec3 referenceAxis = js::Abs(tangent[1]) < 0.92 ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
+  return vector3::Norm(vector3::Cross(referenceAxis, tangent));
 }
 inline Vec3 Transport(const Vec3& fromTangent, const Vec3& fromNormal, const Vec3& toTangent) {
   const Vec3 axis = vector3::Cross(fromTangent, toTangent);
   const double sine = vector3::Len(axis);
   if (sine < 1e-6) return fromNormal;
-  const double ang = js::Atan2(sine, Clamp(vector3::Dot(fromTangent, toTangent), -1, 1));
-  return vector3::Norm(vector3::Perp(vector3::RotAxis(fromNormal, vector3::Scale(axis, 1 / sine), ang), toTangent));
+  const double angle = js::Atan2(sine, Clamp(vector3::Dot(fromTangent, toTangent), -1, 1));
+  return vector3::Norm(vector3::Perp(vector3::RotAxis(fromNormal, vector3::Scale(axis, 1 / sine), angle), toTangent));
 }
 
 // Colours are linear RGB throughout; parameters are sRGB hex.
@@ -141,7 +141,7 @@ inline double ParseHex2(std::string_view digits) {
 // '#rrggbb'. Only the first '#' is dropped; any length but six digits is mid grey.
 inline Vec3 HexRgb(std::string_view hex) {
   if (hex.empty()) hex = "#808080";
-  char buf[64];
+  char digitBuffer[64];
   size_t length = 0;
   bool dropped = false;
   for (const char character : hex) {
@@ -149,10 +149,10 @@ inline Vec3 HexRgb(std::string_view hex) {
       dropped = true;
       continue;
     }
-    if (length < sizeof buf) buf[length++] = character;
+    if (length < sizeof digitBuffer) digitBuffer[length++] = character;
   }
   if (length != 6) return LinRgb(0.5, 0.5, 0.5);
-  const std::string_view digits(buf, length);
+  const std::string_view digits(digitBuffer, length);
   return LinRgb(detail::ParseHex2(digits.substr(0, 2)) / 255, detail::ParseHex2(digits.substr(2, 2)) / 255,
                 detail::ParseHex2(digits.substr(4, 2)) / 255);
 }

@@ -39,8 +39,8 @@ struct Fnv {
     const auto* byteData = static_cast<const uint8_t*>(data);
     for (size_t i = 0; i < size; i++) hash = (hash ^ byteData[i]) * 0x100000001b3ull;
   }
-  void num(double value) { bytes(&value, 8); }
-  void str(const char* text) { bytes(text, std::strlen(text) + 1); }
+  void number(double value) { bytes(&value, 8); }
+  void string(const char* text) { bytes(text, std::strlen(text) + 1); }
 };
 
 struct Stream {
@@ -50,22 +50,22 @@ struct Stream {
   std::vector<uint32_t> index;
 };
 std::vector<float> F32(const std::vector<double>& values) { return {values.begin(), values.end()}; }
-Stream ToStream(const MeshBuf& mesh) {
+Stream ToStream(const MeshBuffer& mesh) {
   Stream stream;
   stream.vertexCount = mesh.count;
-  stream.position = F32(mesh.pos);
-  stream.normal = F32(mesh.norm);
+  stream.position = F32(mesh.positions);
+  stream.normal = F32(mesh.normals);
   stream.uv = F32(mesh.uv);
-  stream.color = F32(mesh.col);
+  stream.color = F32(mesh.colors);
   stream.wind = F32(mesh.wind);
   stream.order = F32(mesh.order);
   stream.occlusion = F32(mesh.occlusion);
-  stream.index = mesh.idx;
-  if (!mesh.colK.empty()) {
-    stream.color2 = F32(mesh.colK[0]);
+  stream.index = mesh.indices;
+  if (!mesh.colorKeys.empty()) {
+    stream.color2 = F32(mesh.colorKeys[0]);
     stream.hasColor2 = true;
-    if (mesh.colK.size() > 1) {
-      stream.color3 = F32(mesh.colK[1]);
+    if (mesh.colorKeys.size() > 1) {
+      stream.color3 = F32(mesh.colorKeys[1]);
       stream.hasColor3 = true;
     }
   }
@@ -85,13 +85,13 @@ Stream ToStream(const MeshBuf& mesh) {
 }
 void HashStream(Fnv& hasher, const Stream* stream) {
   if (!stream) {
-    hasher.str("null");
+    hasher.string("null");
     return;
   }
-  hasher.num(stream->vertexCount);
+  hasher.number(stream->vertexCount);
   auto arr = [&](const char* k, const std::vector<float>& values, bool has) {
-    hasher.str(k);
-    hasher.num(has ? double(values.size()) : -1);
+    hasher.string(k);
+    hasher.number(has ? double(values.size()) : -1);
     if (has) hasher.bytes(values.data(), values.size() * 4);
   };
   arr("position", stream->position, true);
@@ -106,50 +106,50 @@ void HashStream(Fnv& hasher, const Stream* stream) {
   arr("wind", stream->wind, true);
   arr("order", stream->order, true);
   arr("ao", stream->occlusion, true);
-  hasher.str("index");
-  hasher.num(double(stream->index.size()));
+  hasher.string("index");
+  hasher.number(double(stream->index.size()));
   hasher.bytes(stream->index.data(), stream->index.size() * 4);
 }
 void WriteStream(Tape& tape, const Stream& stream) {
   const size_t fieldCount = 9 + static_cast<int>(stream.hasColor2) + static_cast<int>(stream.hasColor3) + static_cast<int>(stream.hasTimeline) + static_cast<int>(stream.hasOrigin) + static_cast<int>(stream.hasLoad);
-  tape.obj(fieldCount);
-  tape.key("vertexCount");
-  tape.num(stream.vertexCount);
-  tape.key("position");
-  tape.f32(stream.position);
-  tape.key("normal");
-  tape.f32(stream.normal);
-  tape.key("uv");
-  tape.f32(stream.uv);
-  tape.key("color");
-  tape.f32(stream.color);
-  tape.key("wind");
-  tape.f32(stream.wind);
-  tape.key("order");
-  tape.f32(stream.order);
-  tape.key("ao");
-  tape.f32(stream.occlusion);
-  tape.key("index");
-  tape.buf(BufferType::U32, stream.index.data(), stream.index.size());
+  tape.writeObject(fieldCount);
+  tape.writeKey("vertexCount");
+  tape.writeNumber(stream.vertexCount);
+  tape.writeKey("position");
+  tape.writeFloat32Array(stream.position);
+  tape.writeKey("normal");
+  tape.writeFloat32Array(stream.normal);
+  tape.writeKey("uv");
+  tape.writeFloat32Array(stream.uv);
+  tape.writeKey("color");
+  tape.writeFloat32Array(stream.color);
+  tape.writeKey("wind");
+  tape.writeFloat32Array(stream.wind);
+  tape.writeKey("order");
+  tape.writeFloat32Array(stream.order);
+  tape.writeKey("ao");
+  tape.writeFloat32Array(stream.occlusion);
+  tape.writeKey("index");
+  tape.writeTypedArray(BufferType::U32, stream.index.data(), stream.index.size());
   if (stream.hasColor2) {
-    tape.key("color2");
-    tape.f32(stream.color2);
+    tape.writeKey("color2");
+    tape.writeFloat32Array(stream.color2);
   }
   if (stream.hasColor3) {
-    tape.key("color3");
-    tape.f32(stream.color3);
+    tape.writeKey("color3");
+    tape.writeFloat32Array(stream.color3);
   }
   if (stream.hasTimeline) {
-    tape.key("timeline");
-    tape.f32(stream.timeline);
+    tape.writeKey("timeline");
+    tape.writeFloat32Array(stream.timeline);
   }
   if (stream.hasOrigin) {
-    tape.key("origin");
-    tape.f32(stream.origin);
+    tape.writeKey("origin");
+    tape.writeFloat32Array(stream.origin);
   }
   if (stream.hasLoad) {
-    tape.key("loadOffset");
-    tape.f32(stream.loadOffset);
+    tape.writeKey("loadOffset");
+    tape.writeFloat32Array(stream.loadOffset);
   }
 }
 // a box round a stream's vertices and where the full crop moves them
@@ -167,7 +167,7 @@ struct Part {
   const char* material;
   std::vector<std::optional<Stream>> lods;
 };
-struct Templ {
+struct PackTemplate {
   const char* kind{};
   std::vector<Part> parts;
   const char* lodKind{};
@@ -175,29 +175,29 @@ struct Templ {
   double lodSize = UNDEFINED_NUMBER, needleWidth = UNDEFINED_NUMBER;
   const char* timeline = nullptr;
   bool hasCollider = false;
-  const char* colType = "capsule";
-  double colR = 0, colH = 0, colM = 0;
-  Vec3 bmin{}, bmax{};
+  const char* colliderType = "capsule";
+  double colliderRadius = 0, colliderHeight = 0, colliderMass = 0;
+  Vec3 boundsMin{}, boundsMax{};
   uint64_t key = 0;
 };
-void FinishTempl(Templ& templ) {
+void FinishTempl(PackTemplate& templ) {
   Fnv hasher;
-  hasher.str(templ.kind);
-  hasher.str(templ.lodKind);
-  hasher.num(static_cast<double>(templ.hasLodRows));
-  hasher.num(templ.needleWidth);
-  hasher.num(double(templ.parts.size()));
-  hasher.num(templ.lodSize);
-  hasher.str(templ.timeline ? templ.timeline : "-");
-  hasher.num(static_cast<double>(templ.hasCollider));
+  hasher.string(templ.kind);
+  hasher.string(templ.lodKind);
+  hasher.number(static_cast<double>(templ.hasLodRows));
+  hasher.number(templ.needleWidth);
+  hasher.number(double(templ.parts.size()));
+  hasher.number(templ.lodSize);
+  hasher.string(templ.timeline ? templ.timeline : "-");
+  hasher.number(static_cast<double>(templ.hasCollider));
   if (templ.hasCollider) {
-    hasher.num(templ.colR);
-    hasher.num(templ.colH);
-    hasher.num(templ.colM);
+    hasher.number(templ.colliderRadius);
+    hasher.number(templ.colliderHeight);
+    hasher.number(templ.colliderMass);
   }
   for (const Part& part : templ.parts) {
-    hasher.str(part.material);
-    hasher.num(double(part.lods.size()));
+    hasher.string(part.material);
+    hasher.number(double(part.lods.size()));
     for (const auto& lod : part.lods) HashStream(hasher, lod ? &*lod : nullptr);
   }
   templ.key = hasher.hash;
@@ -207,75 +207,75 @@ void FinishTempl(Templ& templ) {
     if (const auto& first = part.lods[0]) StreamBounds(*first, boundsMin, boundsMax);
   }
   if (boundsMin[0] <= boundsMax[0]) {
-    templ.bmin = boundsMin;
-    templ.bmax = boundsMax;
+    templ.boundsMin = boundsMin;
+    templ.boundsMax = boundsMax;
   } else {
-    templ.bmin = {0, 0, 0};
-    templ.bmax = {0, 0, 0};
+    templ.boundsMin = {0, 0, 0};
+    templ.boundsMax = {0, 0, 0};
   }
 }
 void WriteBounds(Tape& tape, const Vec3& boundsMin, const Vec3& boundsMax) {
-  tape.obj(2);
-  tape.key("min");
-  tape.vec3(boundsMin);
-  tape.key("max");
-  tape.vec3(boundsMax);
+  tape.writeObject(2);
+  tape.writeKey("min");
+  tape.writeVec3(boundsMin);
+  tape.writeKey("max");
+  tape.writeVec3(boundsMax);
 }
-void WriteTempl(Tape& tape, const Templ& templ) {
-  tape.obj(4 + static_cast<int>(templ.hasLodRows) + static_cast<int>(!IsUndef(templ.lodSize)) + static_cast<int>(!IsUndef(templ.needleWidth)) + static_cast<int>(templ.timeline != nullptr) + static_cast<int>(templ.hasCollider));
-  tape.key("kind");
-  tape.str(templ.kind);
-  tape.key("parts");
-  tape.arr(templ.parts.size());
+void WriteTempl(Tape& tape, const PackTemplate& templ) {
+  tape.writeObject(4 + static_cast<int>(templ.hasLodRows) + static_cast<int>(!IsUndef(templ.lodSize)) + static_cast<int>(!IsUndef(templ.needleWidth)) + static_cast<int>(templ.timeline != nullptr) + static_cast<int>(templ.hasCollider));
+  tape.writeKey("kind");
+  tape.writeString(templ.kind);
+  tape.writeKey("parts");
+  tape.writeArray(templ.parts.size());
   for (const Part& part : templ.parts) {
-    tape.obj(2);
-    tape.key("material");
-    tape.str(part.material);
-    tape.key("lods");
-    tape.arr(part.lods.size());
+    tape.writeObject(2);
+    tape.writeKey("material");
+    tape.writeString(part.material);
+    tape.writeKey("lods");
+    tape.writeArray(part.lods.size());
     for (const auto& lod : part.lods) {
       if (lod)
         WriteStream(tape, *lod);
       else
-        tape.nul();
+        tape.writeNull();
     }
   }
-  tape.key("lodKind");
-  tape.str(templ.lodKind);
+  tape.writeKey("lodKind");
+  tape.writeString(templ.lodKind);
   if (templ.sizeFirst && !IsUndef(templ.lodSize)) {
-    tape.key("lodSize");
-    tape.num(templ.lodSize);
+    tape.writeKey("lodSize");
+    tape.writeNumber(templ.lodSize);
   }
   if (templ.hasLodRows) {
-    tape.key("lodRows");
-    tape.nums({0, 8, 4, 2, 1});
+    tape.writeKey("lodRows");
+    tape.writeNumbers({0, 8, 4, 2, 1});
   }
   if (!templ.sizeFirst && !IsUndef(templ.lodSize)) {
-    tape.key("lodSize");
-    tape.num(templ.lodSize);
+    tape.writeKey("lodSize");
+    tape.writeNumber(templ.lodSize);
   }
   if (!IsUndef(templ.needleWidth)) {
-    tape.key("needleWidth");
-    tape.num(templ.needleWidth);
+    tape.writeKey("needleWidth");
+    tape.writeNumber(templ.needleWidth);
   }
   if (templ.timeline) {
-    tape.key("timeline");
-    tape.str(templ.timeline);
+    tape.writeKey("timeline");
+    tape.writeString(templ.timeline);
   }
   if (templ.hasCollider) {
-    tape.key("collider");
-    tape.obj(4);
-    tape.key("type");
-    tape.str(templ.colType);
-    tape.key("radius");
-    tape.num(templ.colR);
-    tape.key("height");
-    tape.num(templ.colH);
-    tape.key("massKg");
-    tape.num(templ.colM);
+    tape.writeKey("collider");
+    tape.writeObject(4);
+    tape.writeKey("type");
+    tape.writeString(templ.colliderType);
+    tape.writeKey("radius");
+    tape.writeNumber(templ.colliderRadius);
+    tape.writeKey("height");
+    tape.writeNumber(templ.colliderHeight);
+    tape.writeKey("massKg");
+    tape.writeNumber(templ.colliderMass);
   }
-  tape.key("bounds");
-  WriteBounds(tape, templ.bmin, templ.bmax);
+  tape.writeKey("bounds");
+  WriteBounds(tape, templ.boundsMin, templ.boundsMax);
 }
 
 uint16_t ToHalf(double value) {
@@ -326,7 +326,7 @@ T Get(const std::vector<uint8_t>& buffer, size_t offset) {
 }
 
 struct Row {
-  const std::vector<double>* inst;
+  const std::vector<double>* instances;
   size_t j;
   const std::vector<double>* timeline;
   const std::vector<double>* cropOffsets;
@@ -334,14 +334,14 @@ struct Row {
   const std::vector<double>* anchor;
 };
 // a quantised set as written (for the plant's box) and its tape
-struct QSet {
-  int templ{};
+struct QuantisedSet {
+  int templateIndex{};
   uint32_t count{};
-  std::vector<uint8_t> inst;
-  Vec3 pmin{}, prange{};
-  double cLo{}, cHi{}, swayMax{}, pLo{}, pHi{}, normalUp{};
+  std::vector<uint8_t> instances;
+  Vec3 positionMin{}, positionRange{};
+  double colorMin{}, colorMax{}, swayMax{}, phaseMin{}, phaseMax{}, normalUp{};
   bool hasTimeline = false, timelineStream = false;
-  std::array<double, 4> tmin{}, trange{};
+  std::array<double, 4> timelineMin{}, timelineRange{};
   std::vector<uint8_t> timelineBytes;
   bool hasLife = false;
   std::vector<uint16_t> life;
@@ -353,15 +353,15 @@ struct QSet {
   double loadMax = 0;
   std::vector<int16_t> load;
 };
-QSet QuantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends, double normalUp, double age) {
-  QSet quantised;
-  quantised.templ = templ;
+QuantisedSet QuantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends, double normalUp, double age) {
+  QuantisedSet quantised;
+  quantised.templateIndex = templ;
   const size_t rowCount = rows.size();
   quantised.count = static_cast<uint32_t>(rowCount);
   Vec3 lo3{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, hi3{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   double cLo = js::POSITIVE_INFINITY, cHi = -js::POSITIVE_INFINITY, swayMax = 0, pLo = js::POSITIVE_INFINITY, pHi = -js::POSITIVE_INFINITY, bendMax = 0, loadMax = 0;
   for (const Row& row : rows) {
-    const std::vector<double>& instanceData = *row.inst;
+    const std::vector<double>& instanceData = *row.instances;
     const size_t dataOffset = row.j * STRIDE;
     for (size_t k = 0; k < 3; k++) {
       lo3[k] = js::Min(lo3[k], instanceData[dataOffset + k]);
@@ -374,10 +374,10 @@ QSet QuantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends
     pHi = js::Max(pHi, instanceData[dataOffset + 21]);
   }
   const Vec3 range3 = {hi3[0] - lo3[0], hi3[1] - lo3[1], hi3[2] - lo3[2]};
-  std::vector<uint8_t>& bytes = quantised.inst;
+  std::vector<uint8_t>& bytes = quantised.instances;
   bytes.assign(rowCount * 24, 0);
   for (size_t i = 0; i < rowCount; i++) {
-    const std::vector<double>& instanceData = *rows[i].inst;
+    const std::vector<double>& instanceData = *rows[i].instances;
     const size_t dataOffset = rows[i].j * STRIDE, byteOffset = i * 24;
     for (size_t k = 0; k < 3; k++) Put<uint16_t>(bytes, byteOffset + k * 2, static_cast<uint16_t>(Unorm(instanceData[dataOffset + k], lo3[k], range3[k], 65535)));
     const Vec3 axisX{instanceData[dataOffset + 3], instanceData[dataOffset + 4], instanceData[dataOffset + 5]}, axisY{instanceData[dataOffset + 6], instanceData[dataOffset + 7], instanceData[dataOffset + 8]}, axisZ{instanceData[dataOffset + 9], instanceData[dataOffset + 10], instanceData[dataOffset + 11]};
@@ -429,13 +429,13 @@ QSet QuantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends
     bytes[byteOffset + 22] = static_cast<uint8_t>(js::Min(255, js::Max(0, js::Round(instanceData[dataOffset + 17] * 20))));
     if (bends) bendMax = js::Max(bendMax, instanceData[dataOffset + 14]);
   }
-  quantised.pmin = lo3;
-  quantised.prange = range3;
-  quantised.cLo = cLo;
-  quantised.cHi = cHi;
+  quantised.positionMin = lo3;
+  quantised.positionRange = range3;
+  quantised.colorMin = cLo;
+  quantised.colorMax = cHi;
   quantised.swayMax = swayMax;
-  quantised.pLo = pLo;
-  quantised.pHi = pHi;
+  quantised.phaseMin = pLo;
+  quantised.phaseMax = pHi;
   quantised.normalUp = normalUp;
   if (timed) {
     quantised.hasTimeline = true;
@@ -451,9 +451,9 @@ QSet QuantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends
       for (size_t k = 0; k < 4; k++) {
         const double time = timeAt(0, k);
         const int timeKind = TimeKind(time);
-        quantised.tmin[k] = timeKind == 0 ? TIME_ALWAYS : timeKind == 255 ? TIME_NEVER
-                                                                          : time;
-        quantised.trange[k] = 0;
+        quantised.timelineMin[k] = timeKind == 0 ? TIME_ALWAYS : timeKind == 255 ? TIME_NEVER
+                                                                                 : time;
+        quantised.timelineRange[k] = 0;
       }
     } else {
       std::array<double, 4> tmin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, tmax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
@@ -470,14 +470,14 @@ QSet QuantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends
           tmin[k] = 0;
           tmax[k] = 0;
         }
-      quantised.tmin = tmin;
-      for (size_t k = 0; k < 4; k++) quantised.trange[k] = tmax[k] - tmin[k];
+      quantised.timelineMin = tmin;
+      for (size_t k = 0; k < 4; k++) quantised.timelineRange[k] = tmax[k] - tmin[k];
       quantised.timelineBytes.assign(rowCount * 4, 0);
       for (size_t i = 0; i < rowCount; i++)
         for (size_t k = 0; k < 4; k++) {
           const double time = timeAt(i, k);
           const int timeKind = TimeKind(time);
-          quantised.timelineBytes[i * 4 + k] = static_cast<uint8_t>(timeKind >= 0 ? timeKind : 1 + Unorm(time, tmin[k], quantised.trange[k], 253, k % 2 ? 1 : -1));
+          quantised.timelineBytes[i * 4 + k] = static_cast<uint8_t>(timeKind >= 0 ? timeKind : 1 + Unorm(time, tmin[k], quantised.timelineRange[k], 253, k % 2 ? 1 : -1));
         }
       quantised.timelineStream = true;
     }
@@ -515,7 +515,7 @@ QSet QuantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends
   if (bendMax > 0) {
     quantised.bend.assign(rowCount * 4, 0);
     for (size_t i = 0; i < rowCount; i++) {
-      const std::vector<double>& instanceData = *rows[i].inst;
+      const std::vector<double>& instanceData = *rows[i].instances;
       const size_t dataOffset = rows[i].j * STRIDE;
       Put<int8_t>(quantised.bend, i * 4, static_cast<int8_t>(Snorm(instanceData[dataOffset + 12], 127)));
       Put<int8_t>(quantised.bend, i * 4 + 1, static_cast<int8_t>(Snorm(instanceData[dataOffset + 13], 127)));
@@ -553,12 +553,12 @@ struct PackedTubes {
   uint32_t tubeCount = 0, pointCount = 0;
   std::vector<uint8_t> tubeBytes, pointBytes;
   Vec3 positionMin{}, range{};
-  double age = 0, years = 0, timeMax = 0, radiusMax = 0, swayMax = 0, phLo = 0, phHi = 0;
+  double age = 0, years = 0, timeMax = 0, radiusMax = 0, swayMax = 0, phaseMin = 0, phaseMax = 0;
   bool hasLoad = false;
   std::vector<int16_t> load;
   double loadMax = 0;
-  bool hasAoKeys = false;
-  std::vector<uint8_t> aoKeys;
+  bool hasOcclusionKeys = false;
+  std::vector<uint8_t> occlusionKeys;
 };
 PackedTubes PackTubes(const TubeSet& tubeSet) {
   PackedTubes packed;
@@ -633,9 +633,9 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
     }
   }
   if (tubeSet.hasOcclusionKeys && tubeSet.occlusionKeys.size() == pointCount * 4) {
-    packed.aoKeys.resize(pointCount * 4);
-    for (size_t i = 0; i < packed.aoKeys.size(); i++) packed.aoKeys[i] = static_cast<uint8_t>(Unorm(tubeSet.occlusionKeys[i], 0, 1, 255));
-    packed.hasAoKeys = true;
+    packed.occlusionKeys.resize(pointCount * 4);
+    for (size_t i = 0; i < packed.occlusionKeys.size(); i++) packed.occlusionKeys[i] = static_cast<uint8_t>(Unorm(tubeSet.occlusionKeys[i], 0, 1, 255));
+    packed.hasOcclusionKeys = true;
   }
   packed.tubeCount = static_cast<uint32_t>(tubeCount);
   packed.pointCount = static_cast<uint32_t>(pointCount);
@@ -646,94 +646,94 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
   packed.timeMax = timeMax;
   packed.radiusMax = radiusMax;
   packed.swayMax = swayMax;
-  packed.phLo = phLo;
-  packed.phHi = phHi;
+  packed.phaseMin = phLo;
+  packed.phaseMax = phHi;
   return packed;
 }
 void WriteTubes(Tape& tape, PackedTubes& packed, const TubeSet& tint) {
-  tape.obj(13 + (packed.hasLoad ? 2 : 0) + static_cast<int>(packed.hasAoKeys));
+  tape.writeObject(13 + (packed.hasLoad ? 2 : 0) + static_cast<int>(packed.hasOcclusionKeys));
   if (packed.hasLoad) {
-    tape.key("loadOffset");
-    tape.buf(BufferType::I16, packed.load.data(), packed.load.size());
-    tape.key("loadOffsetMax");
-    tape.num(packed.loadMax);
+    tape.writeKey("loadOffset");
+    tape.writeTypedArray(BufferType::I16, packed.load.data(), packed.load.size());
+    tape.writeKey("loadOffsetMax");
+    tape.writeNumber(packed.loadMax);
   }
-  if (packed.hasAoKeys) {
-    tape.key("aoKeys");
-    tape.buf(BufferType::U8, packed.aoKeys.data(), packed.aoKeys.size());
+  if (packed.hasOcclusionKeys) {
+    tape.writeKey("aoKeys");
+    tape.writeTypedArray(BufferType::U8, packed.occlusionKeys.data(), packed.occlusionKeys.size());
   }
-  tape.key("tubeCount");
-  tape.num(packed.tubeCount);
-  tape.key("pointCount");
-  tape.num(packed.pointCount);
-  tape.key("tubes");
-  tape.buf(BufferType::U8, packed.tubeBytes.data(), packed.tubeBytes.size());
-  tape.key("points");
-  tape.buf(BufferType::U8, packed.pointBytes.data(), packed.pointBytes.size());
-  tape.key("positionMin");
-  tape.vec3(packed.positionMin);
-  tape.key("positionRange");
-  tape.vec3(packed.range);
-  tape.key("age");
-  tape.num(packed.age);
-  tape.key("years");
-  tape.num(packed.years);
-  tape.key("timeMax");
-  tape.num(packed.timeMax);
-  tape.key("radiusMax");
-  tape.num(packed.radiusMax);
-  tape.key("swayMax");
-  tape.num(packed.swayMax);
-  tape.key("phaseRange");
-  tape.nums({packed.phLo, packed.phHi});
-  tape.key("tintColors");
-  tape.arr(4);
-  for (const Vec3& tubeSet : tint.tintColors) tape.vec3(tubeSet);
+  tape.writeKey("tubeCount");
+  tape.writeNumber(packed.tubeCount);
+  tape.writeKey("pointCount");
+  tape.writeNumber(packed.pointCount);
+  tape.writeKey("tubes");
+  tape.writeTypedArray(BufferType::U8, packed.tubeBytes.data(), packed.tubeBytes.size());
+  tape.writeKey("points");
+  tape.writeTypedArray(BufferType::U8, packed.pointBytes.data(), packed.pointBytes.size());
+  tape.writeKey("positionMin");
+  tape.writeVec3(packed.positionMin);
+  tape.writeKey("positionRange");
+  tape.writeVec3(packed.range);
+  tape.writeKey("age");
+  tape.writeNumber(packed.age);
+  tape.writeKey("years");
+  tape.writeNumber(packed.years);
+  tape.writeKey("timeMax");
+  tape.writeNumber(packed.timeMax);
+  tape.writeKey("radiusMax");
+  tape.writeNumber(packed.radiusMax);
+  tape.writeKey("swayMax");
+  tape.writeNumber(packed.swayMax);
+  tape.writeKey("phaseRange");
+  tape.writeNumbers({packed.phaseMin, packed.phaseMax});
+  tape.writeKey("tintColors");
+  tape.writeArray(4);
+  for (const Vec3& tubeSet : tint.tintColors) tape.writeVec3(tubeSet);
 }
 
 void WriteBladeShape(Tape& tape, const OrganSet& organSet) {
   const Params& leafSettings = organSet.blade;
-  tape.obj(20);
-  tape.key("peakPow");
-  tape.num(organSet.derived.peakPow);
-  tape.key("vFoldRad");
-  tape.num(organSet.derived.vFoldRad);
-  tape.key("normalBias");
-  tape.num(leafSettings.normalBias);
-  tape.key("sag");
-  tape.num(leafSettings.sag);
-  tape.key("apexShape");
-  tape.num(leafSettings.laminaApexShape);
-  tape.key("baseShape");
-  tape.num(leafSettings.laminaBaseShape);
-  tape.key("lobes");
-  tape.num(js::Max(0, js::Round(js::OrElse(leafSettings.marginLobes, 0))));
-  tape.key("lobeDepth");
-  tape.num(leafSettings.marginLobeDepth);
-  tape.key("serration");
-  tape.num(leafSettings.marginSerration);
-  tape.key("teeth");
-  tape.num(!IsNull(leafSettings.marginTeeth) ? js::Max(1, leafSettings.marginTeeth) : 10);
-  tape.key("bendDeg");
-  tape.num(js::OrElse(leafSettings.laminaBendDeg, 0));
-  tape.key("variegation");
-  tape.num(leafSettings.variegation);
-  tape.key("variegationColor");
-  tape.nums({organSet.derived.varCol[0], organSet.derived.varCol[1], organSet.derived.varCol[2]});
-  tape.key("coil");
-  tape.num(organSet.coilK);
-  tape.key("gravity");
-  tape.num(organSet.scene.gravityScale);
-  tape.key("gravityDir");
-  tape.vec3(organSet.scene.gravDir);
-  tape.key("up");
-  tape.vec3(organSet.scene.upAxis);
-  tape.key("floor");
-  tape.num(organSet.scene.floor);
-  tape.key("thickness");
-  tape.num(js::Max(0, js::OrElse(leafSettings.laminaThickness, 0)) > 0.002 ? js::Max(0, leafSettings.laminaThickness) : 0);
-  tape.key("abaxialColor");
-  tape.nums({organSet.derived.abaxCol[0], organSet.derived.abaxCol[1], organSet.derived.abaxCol[2]});
+  tape.writeObject(20);
+  tape.writeKey("peakPow");
+  tape.writeNumber(organSet.derived.peakPow);
+  tape.writeKey("vFoldRad");
+  tape.writeNumber(organSet.derived.vFoldAngle);
+  tape.writeKey("normalBias");
+  tape.writeNumber(leafSettings.normalBias);
+  tape.writeKey("sag");
+  tape.writeNumber(leafSettings.sag);
+  tape.writeKey("apexShape");
+  tape.writeNumber(leafSettings.laminaApexShape);
+  tape.writeKey("baseShape");
+  tape.writeNumber(leafSettings.laminaBaseShape);
+  tape.writeKey("lobes");
+  tape.writeNumber(js::Max(0, js::Round(js::OrElse(leafSettings.marginLobes, 0))));
+  tape.writeKey("lobeDepth");
+  tape.writeNumber(leafSettings.marginLobeDepth);
+  tape.writeKey("serration");
+  tape.writeNumber(leafSettings.marginSerration);
+  tape.writeKey("teeth");
+  tape.writeNumber(!IsNull(leafSettings.marginTeeth) ? js::Max(1, leafSettings.marginTeeth) : 10);
+  tape.writeKey("bendDeg");
+  tape.writeNumber(js::OrElse(leafSettings.laminaBendDeg, 0));
+  tape.writeKey("variegation");
+  tape.writeNumber(leafSettings.variegation);
+  tape.writeKey("variegationColor");
+  tape.writeNumbers({organSet.derived.variegationColor[0], organSet.derived.variegationColor[1], organSet.derived.variegationColor[2]});
+  tape.writeKey("coil");
+  tape.writeNumber(organSet.coilK);
+  tape.writeKey("gravity");
+  tape.writeNumber(organSet.scene.gravityScale);
+  tape.writeKey("gravityDir");
+  tape.writeVec3(organSet.scene.gravityDirection);
+  tape.writeKey("up");
+  tape.writeVec3(organSet.scene.upAxis);
+  tape.writeKey("floor");
+  tape.writeNumber(organSet.scene.floor);
+  tape.writeKey("thickness");
+  tape.writeNumber(js::Max(0, js::OrElse(leafSettings.laminaThickness, 0)) > 0.002 ? js::Max(0, leafSettings.laminaThickness) : 0);
+  tape.writeKey("abaxialColor");
+  tape.writeNumbers({organSet.derived.abaxialColor[0], organSet.derived.abaxialColor[1], organSet.derived.abaxialColor[2]});
 }
 } // namespace
 
@@ -742,66 +742,66 @@ void BladeRow(const Organ& organ, float* row) {
   for (size_t k = 0; k < 3; k++) {
     row[k] = float(organ.base[0][k]);
     row[3 + k] = float(organ.base[1][k]);
-    row[6 + k] = float(organ.dir[k]);
+    row[6 + k] = float(organ.direction[k]);
     row[9 + k] = float(organ.side[k]);
     row[20 + k] = float(organ.wind[k]);
   }
-  row[12] = float(organ.len[0]);
-  row[13] = float(organ.len[1]);
+  row[12] = float(organ.length[0]);
+  row[13] = float(organ.length[1]);
   row[14] = float(organ.aspect);
   row[15] = float(organ.arch);
   row[16] = float(organ.camber);
   row[17] = float(organ.ruffle);
-  row[18] = float(organ.pet);
+  row[18] = float(organ.petioleRatio);
   row[19] = float(organ.tint);
   row[23] = float(organ.light);
   row[24] = float(organ.phase);
-  row[25] = float(organ.ord);
+  row[25] = float(organ.order);
   row[26] = organ.timeline ? 1.0f : 0.0f;
   if (organ.timeline)
     for (size_t k = 0; k < 4; k++) row[28 + k] = float((*organ.timeline)[k]);
-  for (size_t k = 0; k < 9; k++) row[32 + k] = float(organ.col[int(organ.col.count >= 9 ? k : k % 3)]);
+  for (size_t k = 0; k < 9; k++) row[32 + k] = float(organ.color[int(organ.color.count >= 9 ? k : k % 3)]);
 }
 void FrondRow(const Organ& organ, float* row) {
   std::fill(row, row + FROND_STRIDE, 0.0f);
   for (size_t k = 0; k < 3; k++) {
     row[k] = float(organ.base[0][k]);
     row[3 + k] = float(organ.base[1][k]);
-    row[6 + k] = float(organ.dir[k]);
+    row[6 + k] = float(organ.direction[k]);
     row[9 + k] = float(organ.side[k]);
     row[16 + k] = float(organ.wind[k]);
   }
-  row[12] = float(organ.len[0]);
-  row[13] = float(organ.len[1]);
+  row[12] = float(organ.length[0]);
+  row[13] = float(organ.length[1]);
   row[14] = float(organ.arch);
   row[15] = float(organ.tint);
   row[19] = float(organ.light);
-  row[20] = float(organ.ageF);
+  row[20] = float(organ.leafAge);
   row[21] = organ.timeline ? 1.0f : 0.0f;
   if (organ.timeline)
     for (size_t k = 0; k < 4; k++) row[24 + k] = float((*organ.timeline)[k]);
-  for (size_t k = 0; k < 9; k++) row[28 + k] = float(organ.col[int(organ.col.count >= 9 ? k : k % 3)]);
+  for (size_t k = 0; k < 9; k++) row[28 + k] = float(organ.color[int(organ.color.count >= 9 ? k : k % 3)]);
 }
 void PackBlade(Tape& tape, const OrganSet& organSet, const std::vector<const Organ*>& organs) {
   const size_t organCount = organs.size();
   std::vector<float> rows(organCount * ORGAN_STRIDE, 0.0f);
   for (size_t i = 0; i < organCount; i++) BladeRow(*organs[i], rows.data() + i * ORGAN_STRIDE);
-  tape.obj(8);
-  tape.key("kind");
-  tape.str("blade");
-  tape.key("material");
-  tape.str("leaves");
-  tape.key("rows");
-  tape.num(organSet.rows);
-  tape.key("cols");
-  tape.num(organSet.cols);
-  tape.key("years");
-  tape.num(organSet.years);
-  tape.key("organCount");
-  tape.num(double(organCount));
-  tape.key("organs");
-  tape.f32(rows);
-  tape.key("blade");
+  tape.writeObject(8);
+  tape.writeKey("kind");
+  tape.writeString("blade");
+  tape.writeKey("material");
+  tape.writeString("leaves");
+  tape.writeKey("rows");
+  tape.writeNumber(organSet.rows);
+  tape.writeKey("cols");
+  tape.writeNumber(organSet.columns);
+  tape.writeKey("years");
+  tape.writeNumber(organSet.years);
+  tape.writeKey("organCount");
+  tape.writeNumber(double(organCount));
+  tape.writeKey("organs");
+  tape.writeFloat32Array(rows);
+  tape.writeKey("blade");
   WriteBladeShape(tape, organSet);
 }
 void PackFrond(Tape& tape, const OrganSet& organSet, const std::vector<const Organ*>& organs, const std::vector<std::array<int, 6>>& layout) {
@@ -821,74 +821,74 @@ void PackFrond(Tape& tape, const OrganSet& organSet, const std::vector<const Org
   for (double segment = 0; segment < nSeg; segment++)
     if (((segment + 0.5) / nSeg - stipe) / js::Max(0.05, 1 - stipe) <= 0) stipeEnd = segment + 1;
   const double compoundOrder = js::Round(js::OrElse(leafSettings.compoundOrder, 1));
-  tape.obj(10);
-  tape.key("kind");
-  tape.str("frond");
-  tape.key("material");
-  tape.str("leaves");
-  tape.key("years");
-  tape.num(organSet.years);
-  tape.key("organCount");
-  tape.num(double(organCount));
-  tape.key("organs");
-  tape.f32(rows);
-  tape.key("drawCount");
-  tape.num(double(drawsPerOrgan));
-  tape.key("draws");
-  tape.f32(draws);
-  tape.key("blade");
+  tape.writeObject(10);
+  tape.writeKey("kind");
+  tape.writeString("frond");
+  tape.writeKey("material");
+  tape.writeString("leaves");
+  tape.writeKey("years");
+  tape.writeNumber(organSet.years);
+  tape.writeKey("organCount");
+  tape.writeNumber(double(organCount));
+  tape.writeKey("organs");
+  tape.writeFloat32Array(rows);
+  tape.writeKey("drawCount");
+  tape.writeNumber(double(drawsPerOrgan));
+  tape.writeKey("draws");
+  tape.writeFloat32Array(draws);
+  tape.writeKey("blade");
   WriteBladeShape(tape, organSet);
-  tape.key("frond");
-  tape.obj(15);
-  tape.key("pairs");
-  tape.num(pairs);
-  tape.key("bipinnate");
-  tape.boolean(compoundOrder >= 2);
-  tape.key("subPairs");
-  tape.num(js::Max(1, js::Round(leafSettings.subPinnaePairs)));
-  tape.key("terminal");
-  tape.boolean(leafSettings.pinnaTerminal);
-  tape.key("pinnaLength");
-  tape.num(leafSettings.pinnaLengthFrac > 0 ? leafSettings.pinnaLengthFrac : (compoundOrder >= 2 ? 0.30 : 0.24));
-  tape.key("angleDeg");
-  tape.num(leafSettings.pinnaAngleDeg);
-  tape.key("apexSweepDeg");
-  tape.num(leafSettings.pinnaApexSweepDeg);
-  tape.key("droopDeg");
-  tape.num(leafSettings.pinnaDroopDeg);
-  tape.key("circinateCoil");
-  tape.num(leafSettings.circinateCoil);
-  tape.key("rachisRadius");
-  tape.num(leafSettings.rachisRadiusFrac);
-  tape.key("aspect");
-  tape.num(leafSettings.laminaAspect);
-  tape.key("stipe");
-  tape.num(stipe);
-  tape.key("segments");
-  tape.num(nSeg);
-  tape.key("stipeEnd");
-  tape.num(stipeEnd);
-  tape.key("stipeColor");
-  tape.nums({organSet.derived.stipeCol[0], organSet.derived.stipeCol[1], organSet.derived.stipeCol[2]});
-  tape.key("blades");
-  tape.arr(layout.size());
+  tape.writeKey("frond");
+  tape.writeObject(15);
+  tape.writeKey("pairs");
+  tape.writeNumber(pairs);
+  tape.writeKey("bipinnate");
+  tape.writeBoolean(compoundOrder >= 2);
+  tape.writeKey("subPairs");
+  tape.writeNumber(js::Max(1, js::Round(leafSettings.subPinnaePairs)));
+  tape.writeKey("terminal");
+  tape.writeBoolean(leafSettings.pinnaTerminal);
+  tape.writeKey("pinnaLength");
+  tape.writeNumber(leafSettings.pinnaLengthFrac > 0 ? leafSettings.pinnaLengthFrac : (compoundOrder >= 2 ? 0.30 : 0.24));
+  tape.writeKey("angleDeg");
+  tape.writeNumber(leafSettings.pinnaAngleDeg);
+  tape.writeKey("apexSweepDeg");
+  tape.writeNumber(leafSettings.pinnaApexSweepDeg);
+  tape.writeKey("droopDeg");
+  tape.writeNumber(leafSettings.pinnaDroopDeg);
+  tape.writeKey("circinateCoil");
+  tape.writeNumber(leafSettings.circinateCoil);
+  tape.writeKey("rachisRadius");
+  tape.writeNumber(leafSettings.rachisRadiusFrac);
+  tape.writeKey("aspect");
+  tape.writeNumber(leafSettings.laminaAspect);
+  tape.writeKey("stipe");
+  tape.writeNumber(stipe);
+  tape.writeKey("segments");
+  tape.writeNumber(nSeg);
+  tape.writeKey("stipeEnd");
+  tape.writeNumber(stipeEnd);
+  tape.writeKey("stipeColor");
+  tape.writeNumbers({organSet.derived.stipeColor[0], organSet.derived.stipeColor[1], organSet.derived.stipeColor[2]});
+  tape.writeKey("blades");
+  tape.writeArray(layout.size());
   for (const auto& blade : layout) {
-    tape.obj(6);
-    tape.key("pinna");
-    tape.num(blade[0]);
-    tape.key("side");
-    tape.num(blade[1]);
-    tape.key("sub");
-    tape.num(blade[2]);
-    tape.key("subSide");
-    tape.num(blade[3]);
-    tape.key("rows");
-    tape.num(blade[4]);
-    tape.key("cols");
-    tape.num(blade[5]);
+    tape.writeObject(6);
+    tape.writeKey("pinna");
+    tape.writeNumber(blade[0]);
+    tape.writeKey("side");
+    tape.writeNumber(blade[1]);
+    tape.writeKey("sub");
+    tape.writeNumber(blade[2]);
+    tape.writeKey("subSide");
+    tape.writeNumber(blade[3]);
+    tape.writeKey("rows");
+    tape.writeNumber(blade[4]);
+    tape.writeKey("cols");
+    tape.writeNumber(blade[5]);
   }
 }
-void WriteMesh(Tape& tape, const MeshBuf& mesh) { WriteStream(tape, ToStream(mesh)); }
+void WriteMesh(Tape& tape, const MeshBuffer& mesh) { WriteStream(tape, ToStream(mesh)); }
 
 namespace {
 
@@ -899,36 +899,36 @@ std::vector<const Organ*> All(const OrganSet& organSet) {
   return organs;
 }
 void PackOrgans(Tape& tape, const Grower& grower) {
-  tape.arr(grower.bladeOrgans.size());
+  tape.writeArray(grower.bladeOrgans.size());
   for (const auto& osp : grower.bladeOrgans) {
     const OrganSet& organSet = *osp;
     if (organSet.kind == OrganKind::Tendril || (organSet.kind == OrganKind::Blade && !organSet.gpu) || organSet.anchor || organSet.axis) {
-      tape.obj(4);
-      tape.key("kind");
-      tape.str("recorded");
-      tape.key("material");
-      tape.str("leaves");
-      tape.key("years");
-      tape.num(organSet.years);
-      tape.key("form");
+      tape.writeObject(4);
+      tape.writeKey("kind");
+      tape.writeString("recorded");
+      tape.writeKey("material");
+      tape.writeString("leaves");
+      tape.writeKey("years");
+      tape.writeNumber(organSet.years);
+      tape.writeKey("form");
       std::vector<uint8_t> bytes;
       WriteOrganSet(organSet, bytes);
-      tape.bufBytes(BufferType::U8, std::move(bytes), 0);
-      tape.bufs.back().count = static_cast<uint32_t>(tape.bufs.back().bytes.size());
+      tape.adoptTypedArray(BufferType::U8, std::move(bytes), 0);
+      tape.buffers.back().count = static_cast<uint32_t>(tape.buffers.back().bytes.size());
     } else if (organSet.kind == OrganKind::Frond)
       PackFrond(tape, organSet, All(organSet), organSet.layout);
     else if (organSet.kind == OrganKind::Linear) {
-      tape.obj(5);
-      tape.key("kind");
-      tape.str("linear");
-      tape.key("material");
-      tape.str("leaves");
-      tape.key("years");
-      tape.num(organSet.years);
-      tape.key("mesh");
+      tape.writeObject(5);
+      tape.writeKey("kind");
+      tape.writeString("linear");
+      tape.writeKey("material");
+      tape.writeString("leaves");
+      tape.writeKey("years");
+      tape.writeNumber(organSet.years);
+      tape.writeKey("mesh");
       WriteStream(tape, ToStream(organSet.mesh));
-      tape.key("rate");
-      tape.f32(organSet.rate);
+      tape.writeKey("rate");
+      tape.writeFloat32Array(organSet.rate);
     } else
       PackBlade(tape, organSet, All(organSet));
   }
@@ -939,62 +939,62 @@ void Material(Tape& tape, const char* name, double roughness, bool doubleSided, 
   const double transmissionFactor = Clamp(js::OrElse(transmission, 0), 0, 1), hairFactor = Clamp(js::OrElse(hairs, 0), 0, 1), bloomFactor = Clamp(js::OrElse(bloom, 0), 0, 1),
                glossFactor = Clamp(js::OrElse(gloss, 0), 0, 1);
   const int nExt = static_cast<int>(transmissionFactor > 0) + static_cast<int>(hairFactor > 0 || bloomFactor > 0) + static_cast<int>(glossFactor > 0);
-  tape.obj(4 + static_cast<int>(nExt > 0));
-  tape.key("name");
-  tape.str(name);
-  tape.key("pbrMetallicRoughness");
-  tape.obj(3);
-  tape.key("baseColorFactor");
-  tape.nums({1, 1, 1, 1});
-  tape.key("metallicFactor");
-  tape.num(0);
-  tape.key("roughnessFactor");
-  tape.num(Clamp(roughness, 0, 1));
-  tape.key("doubleSided");
-  tape.boolean(doubleSided);
-  tape.key("alphaMode");
-  tape.str("OPAQUE");
+  tape.writeObject(4 + static_cast<int>(nExt > 0));
+  tape.writeKey("name");
+  tape.writeString(name);
+  tape.writeKey("pbrMetallicRoughness");
+  tape.writeObject(3);
+  tape.writeKey("baseColorFactor");
+  tape.writeNumbers({1, 1, 1, 1});
+  tape.writeKey("metallicFactor");
+  tape.writeNumber(0);
+  tape.writeKey("roughnessFactor");
+  tape.writeNumber(Clamp(roughness, 0, 1));
+  tape.writeKey("doubleSided");
+  tape.writeBoolean(doubleSided);
+  tape.writeKey("alphaMode");
+  tape.writeString("OPAQUE");
   if (!nExt) return;
-  tape.key("extensions");
-  tape.obj(size_t(nExt));
+  tape.writeKey("extensions");
+  tape.writeObject(size_t(nExt));
   if (transmissionFactor > 0) {
-    tape.key("KHR_materials_diffuse_transmission");
-    tape.obj(2);
-    tape.key("diffuseTransmissionFactor");
-    tape.num(transmissionFactor);
-    tape.key("diffuseTransmissionColorFactor");
-    tape.vec3(transColor);
+    tape.writeKey("KHR_materials_diffuse_transmission");
+    tape.writeObject(2);
+    tape.writeKey("diffuseTransmissionFactor");
+    tape.writeNumber(transmissionFactor);
+    tape.writeKey("diffuseTransmissionColorFactor");
+    tape.writeVec3(transColor);
   }
   if (hairFactor > 0 || bloomFactor > 0) {
     const Vec3 hairC = LinRgb(0.86, 0.88, 0.82), bloomC = LinRgb(0.72, 0.80, 0.88);
-    tape.key("KHR_materials_sheen");
-    tape.obj(2);
-    tape.key("sheenColorFactor");
-    tape.nums({Clamp(hairC[0] * hairFactor + bloomC[0] * bloomFactor * (1 - 0.5 * hairFactor), 0, 1), Clamp(hairC[1] * hairFactor + bloomC[1] * bloomFactor * (1 - 0.5 * hairFactor), 0, 1),
-               Clamp(hairC[2] * hairFactor + bloomC[2] * bloomFactor * (1 - 0.5 * hairFactor), 0, 1)});
-    tape.key("sheenRoughnessFactor");
-    tape.num((hairFactor * 0.55 + bloomFactor * 0.35) / (hairFactor + bloomFactor));
+    tape.writeKey("KHR_materials_sheen");
+    tape.writeObject(2);
+    tape.writeKey("sheenColorFactor");
+    tape.writeNumbers({Clamp(hairC[0] * hairFactor + bloomC[0] * bloomFactor * (1 - 0.5 * hairFactor), 0, 1), Clamp(hairC[1] * hairFactor + bloomC[1] * bloomFactor * (1 - 0.5 * hairFactor), 0, 1),
+                       Clamp(hairC[2] * hairFactor + bloomC[2] * bloomFactor * (1 - 0.5 * hairFactor), 0, 1)});
+    tape.writeKey("sheenRoughnessFactor");
+    tape.writeNumber((hairFactor * 0.55 + bloomFactor * 0.35) / (hairFactor + bloomFactor));
   }
   if (glossFactor > 0) {
-    tape.key("KHR_materials_clearcoat");
-    tape.obj(2);
-    tape.key("clearcoatFactor");
-    tape.num(glossFactor);
-    tape.key("clearcoatRoughnessFactor");
-    tape.num(Mix(0.3, 0.06, glossFactor));
+    tape.writeKey("KHR_materials_clearcoat");
+    tape.writeObject(2);
+    tape.writeKey("clearcoatFactor");
+    tape.writeNumber(glossFactor);
+    tape.writeKey("clearcoatRoughnessFactor");
+    tape.writeNumber(Mix(0.3, 0.06, glossFactor));
   }
 }
 void Materials(Tape& tape, const Params& cfg) {
-  tape.obj(4);
-  tape.key("wood");
+  tape.writeObject(4);
+  tape.writeKey("wood");
   Material(tape, "wood", cfg.woodRoughness, false, 0, {0, 0, 0});
-  tape.key("leaves");
+  tape.writeKey("leaves");
   Material(tape, "leaves", cfg.leafRoughness, cfg.leafTwoSided, cfg.leafTranslucency, HexRgb(cfg.leafSubsurfaceColor.view()), cfg.leafPubescence,
            cfg.leafGlaucousness, cfg.leafCuticleGloss);
-  tape.key("reproductive");
+  tape.writeKey("reproductive");
   Material(tape, "reproductive", cfg.reproRoughness, true, cfg.reproTranslucency, HexRgb(cfg.reproSubsurfaceColor.view()), 0, cfg.reproBloom,
            cfg.reproCuticleGloss);
-  tape.key("support");
+  tape.writeKey("support");
   Material(tape, "support", 0.7, false, 0, {0, 0, 0});
 }
 
@@ -1003,28 +1003,28 @@ void Materials(Tape& tape, const Params& cfg) {
 void WriteMaterials(Tape& tape, const Params& cfg) { Materials(tape, cfg); }
 
 void PackPlant(Tape& tape, Grower& grower) {
-  const Params& cfg = grower.cfg;
+  const Params& cfg = grower.config;
   // the organs' box first
   Vec3 omin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, omax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   for (const auto& organSet : grower.bladeOrgans) OrganSetBounds(*organSet, organSet->age, omin, omax);
-  std::vector<Templ> templs;
+  std::vector<PackTemplate> templs;
   std::map<uint64_t, int> byKey;
   struct Chunk {
-    const std::vector<double>* inst;
+    const std::vector<double>* instances;
     int instanceCount;
     const std::vector<double>* timeline;
     const std::vector<double>* cropOffsets;
     const std::vector<double>* life;
     const std::vector<double>* anchor;
   };
-  struct SetAcc {
-    int templ;
+  struct SetAccumulator {
+    int templateIndex;
     bool timed, bends;
     std::vector<Chunk> chunks;
   };
-  std::vector<SetAcc> sets;
+  std::vector<SetAccumulator> sets;
   std::map<int, size_t> setOf;
-  auto templOf = [&](Templ&& templ) {
+  auto templOf = [&](PackTemplate&& templ) {
     FinishTempl(templ);
     auto existing = byKey.find(templ.key);
     if (existing != byKey.end()) return existing->second;
@@ -1050,11 +1050,11 @@ void PackPlant(Tape& tape, Grower& grower) {
   leafList.insert(leafList.end(), grower.goneLeafSets.begin(), grower.goneLeafSets.end());
   for (const int leafIndex : leafList) {
     const Grower::LeafSet& leafSet = grower.leafSets[size_t(leafIndex)];
-    Templ templ;
+    PackTemplate templ;
     templ.kind = !IsUndef(leafSet.needleW) ? "needles" : "leaf";
     Part part{"leaves", {}};
-    for (const MeshBuf& mesh : leafSet.lods) {
-      if (mesh.idx.empty())
+    for (const MeshBuffer& mesh : leafSet.lods) {
+      if (mesh.indices.empty())
         part.lods.emplace_back(std::nullopt);
       else
         part.lods.emplace_back(ToStream(mesh));
@@ -1066,19 +1066,19 @@ void PackPlant(Tape& tape, Grower& grower) {
     templ.needleWidth = leafSet.needleW;
     templ.timeline = "organ";
     const int id = templOf(std::move(templ));
-    if (leafSet.instanceCount) addTo(id, true, false, {&leafSet.inst, leafSet.instanceCount, opt(leafSet.timeline, true), opt(leafSet.cropOffsets, leafSet.hasCropOffsets), opt(leafSet.life, true), nullptr});
+    if (leafSet.instanceCount) addTo(id, true, false, {&leafSet.instances, leafSet.instanceCount, opt(leafSet.timeline, true), opt(leafSet.cropOffsets, leafSet.hasCropOffsets), opt(leafSet.life, true), nullptr});
     if (leafSet.gone && leafSet.gone->instanceCount) goneRows.push_back({id, &*leafSet.gone});
   }
   for (const Gone& goneRow : goneRows)
-    addTo(goneRow.id, true, false, {&goneRow.gone->inst, goneRow.gone->instanceCount, opt(goneRow.gone->timeline, true), opt(goneRow.gone->cropOffsets, goneRow.gone->hasCropOffsets), opt(goneRow.gone->life, true), nullptr});
+    addTo(goneRow.id, true, false, {&goneRow.gone->instances, goneRow.gone->instanceCount, opt(goneRow.gone->timeline, true), opt(goneRow.gone->cropOffsets, goneRow.gone->hasCropOffsets), opt(goneRow.gone->life, true), nullptr});
   for (const Grower::ClusterSet& clusterSet : grower.clusterSets) {
-    const ClusterTemplate& clusterTemplate = (*grower.clusterCtx->pool)[size_t(clusterSet.tmpl)];
-    Templ templ;
+    const ClusterTemplate& clusterTemplate = (*grower.clusterContext->pool)[size_t(clusterSet.templateIndex)];
+    PackTemplate templ;
     templ.kind = "cluster";
     templ.parts.push_back({"wood", {ToStream(clusterTemplate.wood)}});
     Part leafPart{"leaves", {}};
-    for (const MeshBuf& mesh : clusterTemplate.levels) {
-      if (mesh.idx.empty())
+    for (const MeshBuffer& mesh : clusterTemplate.levels) {
+      if (mesh.indices.empty())
         leafPart.lods.emplace_back(std::nullopt);
       else
         leafPart.lods.emplace_back(ToStream(mesh));
@@ -1089,48 +1089,48 @@ void PackPlant(Tape& tape, Grower& grower) {
     templ.sizeFirst = true;
     templ.hasLodRows = !clusterTemplate.needles;
     const int id = templOf(std::move(templ));
-    addTo(id, false, false, {&clusterSet.inst, clusterSet.instanceCount, nullptr, opt(clusterSet.cropOffsets, clusterSet.hasCropOffsets), opt(clusterSet.life, true), nullptr});
+    addTo(id, false, false, {&clusterSet.instances, clusterSet.instanceCount, nullptr, opt(clusterSet.cropOffsets, clusterSet.hasCropOffsets), opt(clusterSet.life, true), nullptr});
   }
-  for (const int reproIndex : grower.outReproSets) {
-    const Grower::ReproSet& reproSet = grower.reproSets[size_t(reproIndex)];
-    Templ templ;
+  for (const int reproIndex : grower.outReproductionSets) {
+    const Grower::ReproductionSet& reproSet = grower.reproductionSets[size_t(reproIndex)];
+    PackTemplate templ;
     templ.kind = reproSet.kind == 1 ? "fruit" : "flower";
-    templ.parts.push_back({"reproductive", {ToStream(reproSet.tmpl)}});
+    templ.parts.push_back({"reproductive", {ToStream(reproSet.templateMesh)}});
     templ.lodKind = "none";
     templ.timeline = reproSet.kind == 1 ? "fruit" : "organ";
     if (reproSet.hasCollider) {
       templ.hasCollider = true;
-      templ.colR = reproSet.colR;
-      templ.colH = reproSet.colH;
-      templ.colM = reproSet.massKg;
+      templ.colliderRadius = reproSet.colliderRadius;
+      templ.colliderHeight = reproSet.colliderHeight;
+      templ.colliderMass = reproSet.massKg;
     }
     const int id = templOf(std::move(templ));
     bool anyAnchor = false;
     for (const double anchor : reproSet.anchor)
       if (anchor >= 0) anyAnchor = true;
-    addTo(id, true, true, {&reproSet.inst, reproSet.instanceCount, opt(reproSet.timeline, true), opt(reproSet.cropOffsets, reproSet.hasCropOffsets), opt(reproSet.life, true), anyAnchor ? &reproSet.anchor : nullptr});
+    addTo(id, true, true, {&reproSet.instances, reproSet.instanceCount, opt(reproSet.timeline, true), opt(reproSet.cropOffsets, reproSet.hasCropOffsets), opt(reproSet.life, true), anyAnchor ? &reproSet.anchor : nullptr});
   }
   // one set per template and normal up-bias, in the order they first appear
   const double tubeAge = grower.tubes.age;
-  std::vector<QSet> qsets;
-  for (const SetAcc& accumulated : sets) {
+  std::vector<QuantisedSet> qsets;
+  for (const SetAccumulator& accumulated : sets) {
     std::vector<double> ups;
     std::vector<std::vector<Row>> byUp;
     for (const Chunk& chunk : accumulated.chunks)
       for (int j = 0; j < chunk.instanceCount; j++) {
-        const double normalUp = (*chunk.inst)[size_t(j) * STRIDE + 15];
+        const double normalUp = (*chunk.instances)[size_t(j) * STRIDE + 15];
         size_t upIndex = 0;
         while (upIndex < ups.size() && !(ups[upIndex] == normalUp || (std::isnan(ups[upIndex]) && std::isnan(normalUp)))) upIndex++;
         if (upIndex == ups.size()) {
           ups.push_back(normalUp);
           byUp.emplace_back();
         }
-        byUp[upIndex].push_back({chunk.inst, size_t(j), chunk.timeline, chunk.cropOffsets, chunk.life, chunk.anchor});
+        byUp[upIndex].push_back({chunk.instances, size_t(j), chunk.timeline, chunk.cropOffsets, chunk.life, chunk.anchor});
       }
-    for (size_t upIndex = 0; upIndex < ups.size(); upIndex++) qsets.push_back(QuantiseSet(accumulated.templ, byUp[upIndex], accumulated.timed, accumulated.bends, ups[upIndex], tubeAge));
+    for (size_t upIndex = 0; upIndex < ups.size(); upIndex++) qsets.push_back(QuantiseSet(accumulated.templateIndex, byUp[upIndex], accumulated.timed, accumulated.bends, ups[upIndex], tubeAge));
   }
-  const MeshBuf support = SupportMesh(grower.support, cfg);
-  const Stream woodStream = ToStream(grower.wood), leafStream = ToStream(*grower.leaves), reproStream = ToStream(*grower.repro), supportStream = ToStream(support);
+  const MeshBuffer support = SupportMesh(grower.support, cfg);
+  const Stream woodStream = ToStream(grower.wood), leafStream = ToStream(*grower.leaves), reproStream = ToStream(*grower.reproduction), supportStream = ToStream(support);
   PackedTubes packedTubes = PackTubes(grower.tubes);
   // the plant's box
   Vec3 boundsMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, boundsMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
@@ -1148,10 +1148,10 @@ void PackPlant(Tape& tape, Grower& grower) {
     }
   }
   const double age = packedTubes.age;
-  for (const QSet& set : qsets) {
-    const Templ& templ = templs[size_t(set.templ)];
-    const Vec3 center = {(templ.bmin[0] + templ.bmax[0]) / 2, (templ.bmin[1] + templ.bmax[1]) / 2, (templ.bmin[2] + templ.bmax[2]) / 2};
-    const Vec3 halfExtent = {(templ.bmax[0] - templ.bmin[0]) / 2, (templ.bmax[1] - templ.bmin[1]) / 2, (templ.bmax[2] - templ.bmin[2]) / 2};
+  for (const QuantisedSet& set : qsets) {
+    const PackTemplate& templ = templs[size_t(set.templateIndex)];
+    const Vec3 center = {(templ.boundsMin[0] + templ.boundsMax[0]) / 2, (templ.boundsMin[1] + templ.boundsMax[1]) / 2, (templ.boundsMin[2] + templ.boundsMax[2]) / 2};
+    const Vec3 halfExtent = {(templ.boundsMax[0] - templ.boundsMin[0]) / 2, (templ.boundsMax[1] - templ.boundsMin[1]) / 2, (templ.boundsMax[2] - templ.boundsMin[2]) / 2};
     for (uint32_t i = 0; i < set.count; i++) {
       if (set.hasLife && (set.lifeMax != 0.0)) {
         const double birthTime = set.life[i * 2] / 65534.0 * set.lifeMax;
@@ -1159,9 +1159,9 @@ void PackPlant(Tape& tape, Grower& grower) {
         if (birthTime > age || (deathCode != 65535 && deathCode / 65534.0 * set.lifeMax <= age)) continue;
       }
       const size_t byteOffset = size_t(i) * 24;
-      const double scale = FromHalf(Get<uint16_t>(set.inst, byteOffset + 6));
-      double x = Get<int16_t>(set.inst, byteOffset + 8) / 32767.0, y = Get<int16_t>(set.inst, byteOffset + 10) / 32767.0, z = Get<int16_t>(set.inst, byteOffset + 12) / 32767.0,
-             w = Get<int16_t>(set.inst, byteOffset + 14) / 32767.0;
+      const double scale = FromHalf(Get<uint16_t>(set.instances, byteOffset + 6));
+      double x = Get<int16_t>(set.instances, byteOffset + 8) / 32767.0, y = Get<int16_t>(set.instances, byteOffset + 10) / 32767.0, z = Get<int16_t>(set.instances, byteOffset + 12) / 32767.0,
+             w = Get<int16_t>(set.instances, byteOffset + 14) / 32767.0;
       double quaternionLength = js::Hypot({x, y, z, w});
       if (quaternionLength == 0 || std::isnan(quaternionLength)) quaternionLength = 1;
       x /= quaternionLength;
@@ -1172,7 +1172,7 @@ void PackPlant(Tape& tape, Grower& grower) {
                                      {2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)},
                                      {2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)}};
       for (size_t k = 0; k < 3; k++) {
-        const double position = set.pmin[k] + Get<uint16_t>(set.inst, byteOffset + k * 2) / 65535.0 * set.prange[k];
+        const double position = set.positionMin[k] + Get<uint16_t>(set.instances, byteOffset + k * 2) / 65535.0 * set.positionRange[k];
         const double worldCenter = position + scale * (rotation[k][0] * center[0] + rotation[k][1] * center[1] + rotation[k][2] * center[2]);
         const double worldHalfExtent = scale * (js::Abs(rotation[k][0]) * halfExtent[0] + js::Abs(rotation[k][1]) * halfExtent[1] + js::Abs(rotation[k][2]) * halfExtent[2]);
         const double loadOffset = (set.loadMax != 0.0) ? js::Max(-1, set.load[i * 3 + k] / 32767.0) * set.loadMax : 0;
@@ -1191,112 +1191,112 @@ void PackPlant(Tape& tape, Grower& grower) {
   }
 
   // Templates have no ids: an instance set's template is its index. The plant has no key.
-  tape.obj(2);
-  tape.key("templates");
-  tape.arr(templs.size());
-  for (const Templ& templ : templs) WriteTempl(tape, templ);
-  tape.key("plant");
-  tape.obj(11 + (grower.hasCropLoad ? 2 : 0));
-  tape.key("meshes");
-  tape.obj(4);
-  tape.key("wood");
+  tape.writeObject(2);
+  tape.writeKey("templates");
+  tape.writeArray(templs.size());
+  for (const PackTemplate& templ : templs) WriteTempl(tape, templ);
+  tape.writeKey("plant");
+  tape.writeObject(11 + (grower.hasCropLoad ? 2 : 0));
+  tape.writeKey("meshes");
+  tape.writeObject(4);
+  tape.writeKey("wood");
   WriteStream(tape, woodStream);
-  tape.key("leaves");
+  tape.writeKey("leaves");
   WriteStream(tape, leafStream);
-  tape.key("reproductive");
+  tape.writeKey("reproductive");
   WriteStream(tape, reproStream);
-  tape.key("support");
+  tape.writeKey("support");
   WriteStream(tape, supportStream);
-  tape.key("tubes");
+  tape.writeKey("tubes");
   WriteTubes(tape, packedTubes, grower.tubes);
-  tape.key("instanceSets");
-  tape.arr(qsets.size());
-  for (QSet& set : qsets) {
-    tape.obj(9 + (set.hasTimeline ? 2 + static_cast<int>(set.timelineStream) : 0) + (set.hasLife ? 2 : 0) + static_cast<int>(set.hasAnchor) + (set.bendMax > 0 ? 2 : 0) + (set.loadMax > 0 ? 2 : 0));
-    tape.key("template");
-    tape.num(set.templ);
-    tape.key("count");
-    tape.num(set.count);
-    tape.key("instances");
-    tape.buf(BufferType::U8, set.inst.data(), set.inst.size());
-    tape.key("positionMin");
-    tape.vec3(set.pmin);
-    tape.key("positionRange");
-    tape.vec3(set.prange);
-    tape.key("colorRange");
-    tape.nums({set.cLo, set.cHi});
-    tape.key("swayMax");
-    tape.num(set.swayMax);
-    tape.key("phaseRange");
-    tape.nums({set.pLo, set.pHi});
-    tape.key("normalUp");
-    tape.num(set.normalUp);
+  tape.writeKey("instanceSets");
+  tape.writeArray(qsets.size());
+  for (QuantisedSet& set : qsets) {
+    tape.writeObject(9 + (set.hasTimeline ? 2 + static_cast<int>(set.timelineStream) : 0) + (set.hasLife ? 2 : 0) + static_cast<int>(set.hasAnchor) + (set.bendMax > 0 ? 2 : 0) + (set.loadMax > 0 ? 2 : 0));
+    tape.writeKey("template");
+    tape.writeNumber(set.templateIndex);
+    tape.writeKey("count");
+    tape.writeNumber(set.count);
+    tape.writeKey("instances");
+    tape.writeTypedArray(BufferType::U8, set.instances.data(), set.instances.size());
+    tape.writeKey("positionMin");
+    tape.writeVec3(set.positionMin);
+    tape.writeKey("positionRange");
+    tape.writeVec3(set.positionRange);
+    tape.writeKey("colorRange");
+    tape.writeNumbers({set.colorMin, set.colorMax});
+    tape.writeKey("swayMax");
+    tape.writeNumber(set.swayMax);
+    tape.writeKey("phaseRange");
+    tape.writeNumbers({set.phaseMin, set.phaseMax});
+    tape.writeKey("normalUp");
+    tape.writeNumber(set.normalUp);
     if (set.hasTimeline) {
-      tape.key("timelineMin");
-      tape.nums(set.tmin.begin(), set.tmin.end());
-      tape.key("timelineRange");
-      tape.nums(set.trange.begin(), set.trange.end());
+      tape.writeKey("timelineMin");
+      tape.writeNumbers(set.timelineMin.begin(), set.timelineMin.end());
+      tape.writeKey("timelineRange");
+      tape.writeNumbers(set.timelineRange.begin(), set.timelineRange.end());
       if (set.timelineStream) {
-        tape.key("timeline");
-        tape.buf(BufferType::U8, set.timelineBytes.data(), set.timelineBytes.size());
+        tape.writeKey("timeline");
+        tape.writeTypedArray(BufferType::U8, set.timelineBytes.data(), set.timelineBytes.size());
       }
     }
     if (set.hasLife) {
-      tape.key("life");
-      tape.buf(BufferType::U16, set.life.data(), set.life.size());
-      tape.key("lifeMax");
-      tape.num(set.lifeMax);
+      tape.writeKey("life");
+      tape.writeTypedArray(BufferType::U16, set.life.data(), set.life.size());
+      tape.writeKey("lifeMax");
+      tape.writeNumber(set.lifeMax);
     }
     if (set.hasAnchor) {
-      tape.key("anchorTube");
-      tape.buf(BufferType::U32, set.anchor.data(), set.anchor.size());
+      tape.writeKey("anchorTube");
+      tape.writeTypedArray(BufferType::U32, set.anchor.data(), set.anchor.size());
     }
     if (set.bendMax > 0) {
-      tape.key("bend");
-      tape.buf(BufferType::U8, set.bend.data(), set.bend.size());
-      tape.key("bendMax");
-      tape.num(set.bendMax);
+      tape.writeKey("bend");
+      tape.writeTypedArray(BufferType::U8, set.bend.data(), set.bend.size());
+      tape.writeKey("bendMax");
+      tape.writeNumber(set.bendMax);
     }
     if (set.loadMax > 0) {
-      tape.key("loadOffset");
-      tape.buf(BufferType::I16, set.load.data(), set.load.size());
-      tape.key("loadOffsetMax");
-      tape.num(set.loadMax);
+      tape.writeKey("loadOffset");
+      tape.writeTypedArray(BufferType::I16, set.load.data(), set.load.size());
+      tape.writeKey("loadOffsetMax");
+      tape.writeNumber(set.loadMax);
     }
   }
-  tape.key("organSets");
+  tape.writeKey("organSets");
   PackOrgans(tape, grower);
-  tape.key("lightDir");
-  tape.vec3(grower.lightDir);
-  tape.key("season");
-  tape.num(cfg.season);
-  tape.key("seasonKeys");
-  tape.nums(grower.seasonKeys.begin(), grower.seasonKeys.end());
-  tape.key("collider");
-  tape.obj(3);
-  tape.key("type");
-  tape.str(grower.collider.capsule ? "capsule" : "cylinder");
-  tape.key("radius");
-  tape.num(grower.collider.radius);
-  tape.key("height");
-  tape.num(grower.collider.height);
-  tape.key("materials");
+  tape.writeKey("lightDir");
+  tape.writeVec3(grower.lightDirection);
+  tape.writeKey("season");
+  tape.writeNumber(cfg.season);
+  tape.writeKey("seasonKeys");
+  tape.writeNumbers(grower.seasonKeys.begin(), grower.seasonKeys.end());
+  tape.writeKey("collider");
+  tape.writeObject(3);
+  tape.writeKey("type");
+  tape.writeString(grower.collider.capsule ? "capsule" : "cylinder");
+  tape.writeKey("radius");
+  tape.writeNumber(grower.collider.radius);
+  tape.writeKey("height");
+  tape.writeNumber(grower.collider.height);
+  tape.writeKey("materials");
   Materials(tape, cfg);
   if (grower.hasCropLoad) {
-    tape.key("cropLoad");
-    tape.nums(grower.cropLoad.begin(), grower.cropLoad.end());
-    tape.key("cropMassKg");
-    tape.num(grower.cropMassKg);
+    tape.writeKey("cropLoad");
+    tape.writeNumbers(grower.cropLoad.begin(), grower.cropLoad.end());
+    tape.writeKey("cropMassKg");
+    tape.writeNumber(grower.cropMassKg);
   }
-  tape.key("stats");
-  tape.obj(3);
-  tape.key("triangles");
-  tape.num(grower.stats.tris);
-  tape.key("branches");
-  tape.num(grower.stats.branches);
-  tape.key("leaves");
-  tape.num(grower.stats.leaves);
-  tape.key("bounds");
+  tape.writeKey("stats");
+  tape.writeObject(3);
+  tape.writeKey("triangles");
+  tape.writeNumber(grower.stats.tris);
+  tape.writeKey("branches");
+  tape.writeNumber(grower.stats.branches);
+  tape.writeKey("leaves");
+  tape.writeNumber(grower.stats.leaves);
+  tape.writeKey("bounds");
   WriteBounds(tape, boundsMin, boundsMax);
 }
 
