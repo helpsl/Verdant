@@ -12,7 +12,7 @@
 namespace verdant {
 
 namespace detail {
-inline int Cell(double x, int r) { return static_cast<int>(Clamp(js::Floor(x), 0, r - 1)); }
+inline int Cell(double coordinate, int resolution) { return static_cast<int>(Clamp(js::Floor(coordinate), 0, resolution - 1)); }
 } // namespace detail
 
 // Stem occupancy, for space competition: amounts spread over a cell and its 26
@@ -21,34 +21,34 @@ class LightField3D {
 public:
   LightField3D(double extent, int res = 24) : res(res), ext(extent), grid(static_cast<size_t>(res) * res * res, 0.0f) {}
 
-  std::array<int, 3> coords(const Vec3& p) const {
-    const int r = res;
-    return {detail::Cell((p[0] / (2 * ext) + 0.5) * r, r), detail::Cell((p[1] / (2 * ext) + 0.08) * r, r),
-            detail::Cell((p[2] / (2 * ext) + 0.5) * r, r)};
+  std::array<int, 3> coords(const Vec3& point) const {
+    const int resolution = res;
+    return {detail::Cell((point[0] / (2 * ext) + 0.5) * resolution, resolution), detail::Cell((point[1] / (2 * ext) + 0.08) * resolution, resolution),
+            detail::Cell((point[2] / (2 * ext) + 0.5) * resolution, resolution)};
   }
-  void add(const Vec3& p, double amt) {
-    const auto [x, y, z] = coords(p);
-    const int r = res;
+  void add(const Vec3& point, double amt) {
+    const auto [x, y, z] = coords(point);
+    const int resolution = res;
     for (int dx = -1; dx <= 1; dx++)
       for (int dy = -1; dy <= 1; dy++)
         for (int dz = -1; dz <= 1; dz++) {
-          const int ix = x + dx, iy = y + dy, iz = z + dz;
-          if (ix >= 0 && ix < r && iy >= 0 && iy < r && iz >= 0 && iz < r) {
-            const double w = (dx == 0 && dy == 0 && dz == 0) ? 1.0 : 0.25;
-            float& g = grid[(static_cast<size_t>(iz) * r + iy) * r + ix];
-            g = static_cast<float>(static_cast<double>(g) + amt * w);
+          const int cellX = x + dx, cellY = y + dy, cellZ = z + dz;
+          if (cellX >= 0 && cellX < resolution && cellY >= 0 && cellY < resolution && cellZ >= 0 && cellZ < resolution) {
+            const double weight = (dx == 0 && dy == 0 && dz == 0) ? 1.0 : 0.25;
+            float& cell = grid[(static_cast<size_t>(cellZ) * resolution + cellY) * resolution + cellX];
+            cell = static_cast<float>(static_cast<double>(cell) + amt * weight);
           }
         }
   }
-  Vec3 avoidGrad(const Vec3& p) const {
-    const auto [x, y, z] = coords(p);
-    const int r = res;
-    auto at = [&](int ix, int iy, int iz) -> double {
-      const int cx = static_cast<int>(Clamp(ix, 0, r - 1)), cy = static_cast<int>(Clamp(iy, 0, r - 1)),
-                cz = static_cast<int>(Clamp(iz, 0, r - 1));
-      return grid[(static_cast<size_t>(cz) * r + cy) * r + cx];
+  Vec3 avoidGrad(const Vec3& point) const {
+    const auto [x, y, z] = coords(point);
+    const int resolution = res;
+    auto valueAt = [&](int cellX, int cellY, int cellZ) -> double {
+      const int clampedX = static_cast<int>(Clamp(cellX, 0, resolution - 1)), clampedY = static_cast<int>(Clamp(cellY, 0, resolution - 1)),
+                clampedZ = static_cast<int>(Clamp(cellZ, 0, resolution - 1));
+      return grid[(static_cast<size_t>(clampedZ) * resolution + clampedY) * resolution + clampedX];
     };
-    return {at(x - 1, y, z) - at(x + 1, y, z), at(x, y - 1, z) - at(x, y + 1, z), at(x, y, z - 1) - at(x, y, z + 1)};
+    return {valueAt(x - 1, y, z) - valueAt(x + 1, y, z), valueAt(x, y - 1, z) - valueAt(x, y + 1, z), valueAt(x, y, z - 1) - valueAt(x, y, z + 1)};
   }
 
   int res;
@@ -65,20 +65,20 @@ public:
       : res(res), ext(extent), vox((2 * extent) / res), inv(1 / (vox * vox * vox)),
         lad(static_cast<size_t>(res) * res * res, 0.0f) {}
 
-  Vec3 fc(const Vec3& p) const {
-    const int r = res;
-    return {(p[0] / (2 * ext) + 0.5) * r, (p[1] / (2 * ext) + 0.08) * r, (p[2] / (2 * ext) + 0.5) * r};
+  Vec3 fc(const Vec3& point) const {
+    const int resolution = res;
+    return {(point[0] / (2 * ext) + 0.5) * resolution, (point[1] / (2 * ext) + 0.08) * resolution, (point[2] / (2 * ext) + 0.5) * resolution};
   }
   // area (m^2) at p, spread over its cell and the six next to it
-  void add(const Vec3& p, double area) {
-    const int r = res;
-    const Vec3 f = fc(p);
-    const double d = area * inv;
-    const int x = detail::Cell(f[0], r), y = detail::Cell(f[1], r), z = detail::Cell(f[2], r);
-    auto put = [&](int ix, int iy, int iz, double w) {
-      if (ix >= 0 && ix < r && iy >= 0 && iy < r && iz >= 0 && iz < r) {
-        float& c = lad[(static_cast<size_t>(iz) * r + iy) * r + ix];
-        c = static_cast<float>(static_cast<double>(c) + d * w);
+  void add(const Vec3& point, double area) {
+    const int resolution = res;
+    const Vec3 gridPosition = fc(point);
+    const double density = area * inv;
+    const int x = detail::Cell(gridPosition[0], resolution), y = detail::Cell(gridPosition[1], resolution), z = detail::Cell(gridPosition[2], resolution);
+    auto put = [&](int cellX, int cellY, int cellZ, double weight) {
+      if (cellX >= 0 && cellX < resolution && cellY >= 0 && cellY < resolution && cellZ >= 0 && cellZ < resolution) {
+        float& cell = lad[(static_cast<size_t>(cellZ) * resolution + cellY) * resolution + cellX];
+        cell = static_cast<float>(static_cast<double>(cell) + density * weight);
       }
     };
     put(x, y, z, 0.4);
@@ -91,14 +91,14 @@ public:
   }
   // leaf area crossed from p toward dir, per m^2 (a leaf area index along the ray),
   // starting a cell out so a shoot isn't shaded by its own leaves
-  double depth(const Vec3& p, const Vec3& dir) const {
-    const int r = res;
-    const Vec3 f = fc(p);
+  double depth(const Vec3& point, const Vec3& dir) const {
+    const int resolution = res;
+    const Vec3 gridPosition = fc(point);
     double sum = 0;
-    for (int k = 1; k < 4 * r; k++) {
-      const double fx = js::Floor(f[0] + dir[0] * k), fy = js::Floor(f[1] + dir[1] * k), fz = js::Floor(f[2] + dir[2] * k);
-      if (!(fx >= 0 && fx < r && fy >= 0 && fy < r && fz >= 0 && fz < r)) break;
-      sum += lad[(static_cast<size_t>(fz) * r + static_cast<size_t>(fy)) * r + static_cast<size_t>(fx)];
+    for (int k = 1; k < 4 * resolution; k++) {
+      const double cellX = js::Floor(gridPosition[0] + dir[0] * k), cellY = js::Floor(gridPosition[1] + dir[1] * k), cellZ = js::Floor(gridPosition[2] + dir[2] * k);
+      if (!(cellX >= 0 && cellX < resolution && cellY >= 0 && cellY < resolution && cellZ >= 0 && cellZ < resolution)) break;
+      sum += lad[(static_cast<size_t>(cellZ) * resolution + static_cast<size_t>(cellY)) * resolution + static_cast<size_t>(cellX)];
     }
     return js::Max(0, sum * vox);
   }

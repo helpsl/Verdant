@@ -48,7 +48,7 @@ void SerializeSite(ByteWriter& w, const ClusterTemplate::SiteL& s) {
   w.raw(s.dir);
   w.raw(s.wind);
   w.f64(s.order);
-  w.f64(s.ao);
+  w.f64(s.occlusion);
   w.opt(s.stem);
 }
 void SerializeSite(ByteReader& r, ClusterTemplate::SiteL& s) {
@@ -56,7 +56,7 @@ void SerializeSite(ByteReader& r, ClusterTemplate::SiteL& s) {
   r.raw(s.dir);
   r.raw(s.wind);
   s.order = r.f64();
-  s.ao = r.f64();
+  s.occlusion = r.f64();
   r.opt(s.stem);
 }
 
@@ -81,7 +81,7 @@ uint64_t ClusterPoolKey(const PlantParams& ref) {
   h.num(double(ref.perOrder.size()));
   for (const ParamOverride& o : ref.perOrder) {
     h.num(o.present ? double(o.sets.size()) : -1);
-    for (const ParamOverride::Set& st : o.sets) value(st.field, st.v, PARAM_FIELDS[st.field].kind == ParamKind::String && !st.s.null ? &st.s : nullptr);
+    for (const ParamOverride::Set& st : o.sets) value(st.field, st.numberValue, PARAM_FIELDS[st.field].kind == ParamKind::String && !st.stringValue.null ? &st.stringValue : nullptr);
   }
   return h.h;
 }
@@ -125,13 +125,13 @@ void WriteClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint
     w.f64(t.bound);
     w.f64(t.lodSize);
     w.f64(t.size);
-    w.f64(t.r0);
+    w.f64(t.baseRadius);
     for (const double d : t.desc) w.f64(d);
     w.raw(t.dir0);
     w.u32(static_cast<uint32_t>(t.sites.size()));
     for (const auto& s : t.sites) {
       SerializeSite(w, s.site);
-      SerializeSite(w, s.ly);
+      SerializeSite(w, s.lastYear);
     }
   }
 }
@@ -140,31 +140,31 @@ bool ReadClusterPool(std::span<const uint8_t> bytes, std::vector<ClusterTemplate
   ByteReader r{bytes.data(), bytes.data() + bytes.size()};
   if (r.u32() != POOL_MAGIC || r.u32() != POOL_FORMAT) return false;
   const uint32_t count = r.u32();
-  if (!r.ok || count > 4096) return false;
+  if (!r.valid || count > 4096) return false;
   out.assign(count, ClusterTemplate{});
   for (ClusterTemplate& t : out) {
     r.mesh(t.wood);
     const uint32_t nl = r.u32();
-    if (!r.ok || nl > 64) return false;
+    if (!r.valid || nl > 64) return false;
     t.levels.resize(nl);
     for (MeshBuf& m : t.levels) r.mesh(m);
     t.needles = r.flag();
     t.bound = r.f64();
     t.lodSize = r.f64();
     t.size = r.f64();
-    t.r0 = r.f64();
+    t.baseRadius = r.f64();
     for (double& d : t.desc) d = r.f64();
     r.raw(t.dir0);
     const uint32_t ns = r.u32();
-    if (!r.ok || size_t(r.end - r.p) < ns) return false;
+    if (!r.valid || size_t(r.end - r.cursor) < ns) return false;
     t.sites.resize(ns);
     for (auto& s : t.sites) {
       SerializeSite(r, s.site);
-      SerializeSite(r, s.ly);
+      SerializeSite(r, s.lastYear);
     }
-    if (!r.ok) return false;
+    if (!r.valid) return false;
   }
-  return r.ok && r.p == r.end;
+  return r.valid && r.cursor == r.end;
 }
 
 } // namespace verdant

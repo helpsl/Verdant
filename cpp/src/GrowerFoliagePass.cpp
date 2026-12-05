@@ -56,7 +56,7 @@ void Grower::foliarOrgans() {
       os->lightK = ts;
       for (Organ& o : os->organs) {
         o.hasLk = true;
-        o.lk.clear();
+        o.lightKeys.clear();
       }
     }
     for (int k = 0; k <= 16; k++) {
@@ -64,7 +64,7 @@ void Grower::foliarOrgans() {
       if (k != 16) own = foliageAt(ts[static_cast<size_t>(k)] * yearsToMaturity);
       const FoliageLight& fl = own ? *own : foliage;
       for (OrganSet* os : keyedSets)
-        for (Organ& o : os->organs) o.lk.push_back(lightIn(fl, os->kind == OrganKind::Tendril ? o.pos : o.base[0]));
+        for (Organ& o : os->organs) o.lightKeys.push_back(lightIn(fl, os->kind == OrganKind::Tendril ? o.pos : o.base[0]));
     }
   }
   record(recFoliageR, nullptr);
@@ -76,7 +76,7 @@ std::unique_ptr<OrganSet> LeafSetOf(const Grower& g, OrganKind kind, bool stipe)
   auto os = std::make_unique<OrganSet>();
   os->kind = kind;
   os->years = g.yearsToMaturity;
-  os->x = g.age;
+  os->age = g.age;
   os->blade = *g.leafSettings;
   os->derived.peakPow = g.peakPow;
   os->derived.vFoldRad = g.vFoldRad;
@@ -142,7 +142,7 @@ void Grower::basalRosette() {
           auto os = std::make_unique<OrganSet>();
           os->kind = OrganKind::Linear;
           os->years = yearsToMaturity;
-          os->x = age;
+          os->age = age;
           headSet = os.get();
           bladeOrgans.push_back(std::move(os));
         }
@@ -151,7 +151,7 @@ void Grower::basalRosette() {
         for (uint32_t v = 0; v < m1.count; v++) {
           const Vec3 position = {m1.pos[v * 3], m1.pos[v * 3 + 1], m1.pos[v * 3 + 2]};
           headMesh.vert(position, {m1.norm[v * 3], m1.norm[v * 3 + 1], m1.norm[v * 3 + 2]}, m1.uv[v * 2], m1.uv[v * 2 + 1], ColAt(m1, v),
-                        {m1.wind[v * 3], m1.wind[v * 3 + 1], m1.wind[v * 3 + 2]}, m1.order[v], m1.ao[v]);
+                        {m1.wind[v * 3], m1.wind[v * 3 + 1], m1.wind[v * 3 + 2]}, m1.order[v], m1.occlusion[v]);
           for (int j = 0; j < 3; j++) headSet->rate.push_back(m1.pos[v * 3 + j] - m0.pos[v * 3 + j]);
         }
         for (const uint32_t i : m1.idx) headMesh.idx.push_back(b0 + i);
@@ -220,14 +220,14 @@ void Grower::basalRosette() {
       const DrawSource real = leafSrc;
       leafSrc.log = &log;
       MeshBuf* keepBuf = leaves;
-      bx.coilRows = (1 - 0.08) * coilK;
+      bladeContext.coilRows = (1 - 0.08) * coilK;
       MeshBuf tmp;
       if (frondMode == Sets) leaves = &tmp;
       emitFoliarOrgan(baseP, dir, side, sz, wind, 1, archUse, tint);
       if (frondMode == Sets) organTris += static_cast<double>(leaves->idx.size()) / 3;
       leaves = keepBuf;
       leafSrc = real;
-      bx.coilRows = 0;
+      bladeContext.coilRows = 0;
       const Vec3 b0 = baseAt(0), b1 = baseAt(1);
       const double s0 = szAt(0), s1 = szAt(1);
       Organ o;
@@ -243,7 +243,7 @@ void Grower::basalRosette() {
       o.light = lightAt(baseP);
       o.hasDraws = true;
       o.draws.assign(log.begin() + 1, log.end());
-      o.tl = leafLife(log[0]);
+      o.timeline = leafLife(log[0]);
       if (linErr(b0, b1, s0, s1) > 1e-9) Trap(); // parametric organ not linear in age
       std::unique_ptr<OrganSet> osNew = LeafSetOf(*this, OrganKind::Frond, true);
       osNew->coilK = coilK;
@@ -275,9 +275,9 @@ void Grower::basalRosette() {
       std::vector<double> log;
       const DrawSource real = leafSrc;
       leafSrc.log = &log;
-      bx.coilRows = (1 - 0.08) * coilK;
+      bladeContext.coilRows = (1 - 0.08) * coilK;
       auto onBlade = [&](double phase, int segs, int cols) { cap = Cap{phase, segs, cols}; };
-      bx.onBlade = onBlade;
+      bladeContext.onBlade = onBlade;
       MeshBuf* keepBuf = leaves;
       MeshBuf tmp;
       if (organMode == Sets) leaves = &tmp;
@@ -285,8 +285,8 @@ void Grower::basalRosette() {
       if (organMode == Sets) organTris += static_cast<double>(leaves->idx.size()) / 3;
       leaves = keepBuf;
       leafSrc = real;
-      bx.onBlade = {};
-      bx.coilRows = 0;
+      bladeContext.onBlade = {};
+      bladeContext.coilRows = 0;
       if (!cap) cap = Cap{0, 0, 0};
       const Vec3 b0 = baseAt(0), b1 = baseAt(1);
       const double s0 = szAt(0), s1 = szAt(1);
@@ -306,7 +306,7 @@ void Grower::basalRosette() {
       o.col = baseLeafCol;
       o.light = lightAt(baseP);
       o.phase = cap->phase;
-      o.tl = leafLife(log[0]);
+      o.timeline = leafLife(log[0]);
       if (!organGpu) {
         o.hasDraws = true;
         o.draws.assign(log.begin() + 1, log.end());
@@ -347,7 +347,7 @@ void Grower::apicalRosette() {
     std::vector<double> ts = {0.08};
     for (Branch* b : crownStems)
       for (Node* n : b->hasNodesAll ? b->nodesAll : b->nodes) {
-        const double t = n->t / yearsToMaturity;
+        const double t = n->formedAt / yearsToMaturity;
         if (t > 0.08 && t < age - 1e-9) ts.push_back(t);
       }
     ts.push_back(age);
@@ -358,11 +358,11 @@ void Grower::apicalRosette() {
       const int ia = static_cast<int>(keys->snaps.size());
       keys->snaps.push_back(at(ts[i]));
       keys->snaps.push_back(at(ts[i + 1] - js::Min(1e-7, (ts[i + 1] - ts[i]) * 0.01)));
-      keys->iv.push_back({ts[i], ts[i + 1], ia, ia + 1});
+      keys->intervals.push_back({ts[i], ts[i + 1], ia, ia + 1});
     }
     keys->ext = foliage.ext;
     keys->res = foliage.res;
-    keys->k = kExt;
+    keys->extinction = kExt;
     keys->dir = lightDir;
     keys->sky = skyDirs;
     keys->skyF = skyF;
@@ -376,10 +376,10 @@ void Grower::apicalRosette() {
   for (Branch* trunkP : crownStems) {
     Branch& trunk = *trunkP;
     const std::optional<Sucker>& sk = trunk.sucker;
-    const double ownAge = sk ? Clamp(age - sk->e, 0, 1) : age, mulS = Mix(0.38, 1.0, ownAge);
+    const double ownAge = sk ? Clamp(age - sk->emergence, 0, 1) : age, mulS = Mix(0.38, 1.0, ownAge);
     const double effLeafSz = cfg.leafSize * mulS;
     const Node& tip = *trunk.nodes.back();
-    const double count = js::Max(3, js::Round(14 * cfg.leafDensity * (sk ? Mix(0.55, 1, sk->f) : 1)));
+    const double count = js::Max(3, js::Round(14 * cfg.leafDensity * (sk ? Mix(0.55, 1, sk->sizeFraction) : 1)));
     const DrawSource realSrc = leafSrc;
     PRNG skRng(Nz(Hash32(trunk.seed, 0x63726f)));
     if (sk) leafSrc = DrawSource::live(skRng);
@@ -397,15 +397,15 @@ void Grower::apicalRosette() {
     if (crownMode != None) {
       CrownAnchor an;
       for (const Node* n : crownNodes) {
-        an.t.push_back(n->t / yearsToMaturity);
+        an.times.push_back(n->formedAt / yearsToMaturity);
         an.pos.push_back(n->pos);
         an.dir.push_back(n->dir);
         an.normal.push_back(n->normal);
         an.wind.push_back(n->wind);
         an.radius.push_back(n->radius);
-        an.ao.push_back(n->ao);
+        an.occlusion.push_back(n->occlusion);
       }
-      an.r = tip.radius;
+      an.tipRadius = tip.radius;
       an.upTo = age;
       const TipFrame at = CrownTip(an, age);
       double err = 0;
@@ -456,7 +456,7 @@ void Grower::apicalRosette() {
         };
         std::optional<Cap> cap;
         leafSrc.log = &log;
-        bx.coilRows = (1 - 0.08) * crownCoilK;
+        bladeContext.coilRows = (1 - 0.08) * crownCoilK;
         std::vector<std::array<int, 6>> layout;
         std::optional<std::array<int, 4>> pin;
         auto onPinna = [&](int k2, int sg, int sk2, int ss) { pin = std::array<int, 4>{k2, sg, sk2, ss}; };
@@ -464,8 +464,8 @@ void Grower::apicalRosette() {
           if (!cap) cap = Cap{phase, segs, cols};
           if (pin) layout.push_back({(*pin)[0], (*pin)[1], (*pin)[2], (*pin)[3], segs, cols});
         };
-        bx.onPinna = onPinna;
-        bx.onBlade = onBlade;
+        bladeContext.onPinna = onPinna;
+        bladeContext.onBlade = onBlade;
         MeshBuf* keepBuf = leaves;
         MeshBuf tmp;
         if (crownMode == Sets) leaves = &tmp;
@@ -474,10 +474,10 @@ void Grower::apicalRosette() {
         if (crownMode == Sets) organTris += static_cast<double>(leaves->idx.size()) / 3;
         leaves = keepBuf;
         leafSrc = real;
-        bx.onBlade = {};
-        bx.onPinna = {};
-        bx.coilRows = 0;
-        const double sc0 = cSz / mulS, e0 = sk ? sk->e : 0;
+        bladeContext.onBlade = {};
+        bladeContext.onPinna = {};
+        bladeContext.coilRows = 0;
+        const double sc0 = cSz / mulS, e0 = sk ? sk->emergence : 0;
         Organ o;
         o.crown = Organ::Crown{a, pitch};
         o.len = {sc0 * (0.38 - 0.62 * e0), sc0 * 0.62};
@@ -489,12 +489,12 @@ void Grower::apicalRosette() {
         o.light = lightAt(cBase);
         o.hasDraws = true;
         o.draws.assign(log.begin() + 1, log.end());
-        o.tl = leafLife(log[0]);
+        o.timeline = leafLife(log[0]);
         o.furl = leafFurl;
         o.wilt = leafWilt;
         if (sheath)
           o.sheath = OrganSheath{{sheath->sl / mulS * (0.38 - 0.62 * e0), sheath->sl / mulS * 0.62}, sheath->f, sheath->col};
-        if (sk) o.life = Lin{sk->e * yearsToMaturity, js::POSITIVE_INFINITY};
+        if (sk) o.life = Lin{sk->emergence * yearsToMaturity, js::POSITIVE_INFINITY};
         const bool fr = leafSettings->leafComplexity == LeafComplexity::Pinnate;
         if (fr)
           o.layout = layout;
@@ -616,7 +616,7 @@ void Grower::axisFoliage() {
     const Span life = instSpan ? *instSpan : Span{0, js::POSITIVE_INFINITY};
     set.life.insert(set.life.end(), life.begin(), life.end());
     set.car.push_back(carNow);
-    set.n++;
+    set.instanceCount++;
     if (pbNow) leafCount += set.perInst;
   };
   auto emitNeedles = [&](Branch& br, const Params& c, const std::vector<Node*>& nodes, bool shed) {
@@ -635,7 +635,7 @@ void Grower::axisFoliage() {
       bool now = !shed && leafState(br, nd, ageYears) >= 2;
       if (!shed && !now) {
         const double ct = nd.crownT;
-        now = coarse && ageYears < br.bareFrom && nd.t <= ageYears && ct > ageYears && ct != js::POSITIVE_INFINITY && ageYears < nd.t + js::Min(ct - nd.t, juvYrs) * q;
+        now = coarse && ageYears < br.bareFrom && nd.formedAt <= ageYears && ct > ageYears && ct != js::POSITIVE_INFINITY && ageYears < nd.formedAt + js::Min(ct - nd.formedAt, juvYrs) * q;
       }
       std::optional<Span> life;
       const double fs = Clamp((sAt - cum[j - 1]) / js::Max(1e-9, cum[j] - cum[j - 1]), 0, 1);
@@ -687,10 +687,10 @@ void Grower::axisFoliage() {
     std::vector<double> ts;
     for (int k = 0; k <= 16; k++) ts.push_back(0.08 + (age - 0.08) * k / 16);
     for (int k = 0; k <= 16; k++) keys->snaps.push_back(k == 16 ? foliage.lad : foliageAt(ts[static_cast<size_t>(k)] * yearsToMaturity).lad);
-    for (int i = 0; i < 16; i++) keys->iv.push_back({ts[static_cast<size_t>(i)], ts[static_cast<size_t>(i) + 1], i, i + 1});
+    for (int i = 0; i < 16; i++) keys->intervals.push_back({ts[static_cast<size_t>(i)], ts[static_cast<size_t>(i) + 1], i, i + 1});
     keys->ext = foliage.ext;
     keys->res = foliage.res;
-    keys->k = kExt;
+    keys->extinction = kExt;
     keys->dir = lightDir;
     keys->sky = skyDirs;
     keys->skyF = skyF;
@@ -702,8 +702,8 @@ void Grower::axisFoliage() {
   };
   auto keyRk = [&](Organ& o, const Branch& br, const Node& nd, const LightKeys& lt) {
     o.hasRk = true;
-    for (const auto& q : lt.iv) o.rk.push_back(nodeRAt(br, nd, q.t0));
-    o.rk.push_back(nodeRAt(br, nd, lt.end));
+    for (const auto& q : lt.intervals) o.radiusKeys.push_back(nodeRAt(br, nd, q.startAge));
+    o.radiusKeys.push_back(nodeRAt(br, nd, lt.end));
   };
   auto axisLeafOrgan = [&](const Vec3& baseP, const Vec3& outD, const Vec3& side, double lSz, const Vec3& wind, double ord) {
     const Span life = instSpan ? *instSpan : Span{0, js::POSITIVE_INFINITY};
@@ -721,8 +721,8 @@ void Grower::axisFoliage() {
     auto onBlade = [&](double phase, int segs, int cols) {
       if (!cap) cap = Cap{phase, segs, cols};
     };
-    bx.onBlade = onBlade;
-    bx.coilRows = (1 - 0.08) * 0.4;
+    bladeContext.onBlade = onBlade;
+    bladeContext.coilRows = (1 - 0.08) * 0.4;
     MeshBuf* keepBuf = leaves;
     MeshBuf tmp;
     if (!(now && cfg.organsAsMesh)) leaves = &tmp;
@@ -731,8 +731,8 @@ void Grower::axisFoliage() {
     if (now && !cfg.organsAsMesh) organTris += static_cast<double>(leaves->idx.size()) / 3;
     leaves = keepBuf;
     leafSrc = real;
-    bx.onBlade = {};
-    bx.coilRows = 0;
+    bladeContext.onBlade = {};
+    bladeContext.coilRows = 0;
     if (!now) leafCount = keepCount;
     if (!cap) return;
     const double s1 = lSz / leafMulA;
@@ -753,13 +753,13 @@ void Grower::axisFoliage() {
     o.col = baseLeafCol;
     o.light = now ? lightAt(baseP) : lightInst(baseP);
     o.phase = cap->phase;
-    o.tl = leafLife(log[0]);
+    o.timeline = leafLife(log[0]);
     o.life = Lin{life[0], life[1]};
     LightKeys* lt = axisLight();
     if (axisNd && lt && axisNd->nd->radius > 1e-6) {
       const Branch& br = *axisNd->br;
       const Node& nd = *axisNd->nd;
-      o.rv = vector3::Scale(vector3::Sub(baseP, nd.pos), 1 / nd.radius);
+      o.radialOffset = vector3::Scale(vector3::Sub(baseP, nd.pos), 1 / nd.radius);
       o.base = {nd.pos, Vec3{0, 0, 0}};
       keyRk(o, br, nd, *lt);
     }
@@ -828,7 +828,7 @@ void Grower::axisFoliage() {
     const Vec3 p0 = vector3::AddS(nd.pos, rad, nd.radius * 0.85), p1 = vector3::AddS(p0, sd, len);
     const double r = js::Max(0.0012, js::Min(nd.radius * 0.45, len * 0.12));
     MeshBuf gone;
-    PolyTube(pbNow ? wood : gone, {p0, vector3::Lerp(p0, p1, 0.5), p1}, r, r * 0.8, barkCol, nd.wind, br.order + 1, nd.ao, false);
+    PolyTube(pbNow ? wood : gone, {p0, vector3::Lerp(p0, p1, 0.5), p1}, r, r * 0.8, barkCol, nd.wind, br.order + 1, nd.occlusion, false);
     const double n = js::Max(1, js::Round(c.shortShootLeaves));
     const double leafAngle = Deg2rad(c.shortShootLeafAngleDeg);
     const Vec3 ref = InitNormal(sd);
@@ -861,11 +861,11 @@ void Grower::axisFoliage() {
       if (!nodes[i]->isNode) continue;
       size_t nx = i + 1;
       while (nx < nodes.size() && !nodes[nx]->isNode) nx++;
-      if (nx >= nodes.size() || nodes[i]->u > c.nodeSheathExtent) continue;
+      if (nx >= nodes.size() || nodes[i]->axisFraction > c.nodeSheathExtent) continue;
       const Node& nd = *nodes[i];
       const double gap = vector3::Len(vector3::Sub(nodes[nx]->pos, nd.pos));
       SleeveMesh(*leaves, nd.pos, nd.dir, nd.normal, nd.radius * 1.06, nd.radius * 1.22, gap * c.nodeSheathLength, 0, js::PI * 2,
-                 sheathRGB, nd.wind, br.order + 0.3, nd.ao);
+                 sheathRGB, nd.wind, br.order + 0.3, nd.occlusion);
     }
   }
   // tendrils
@@ -879,7 +879,7 @@ void Grower::axisFoliage() {
     const Col col = color3::Scale(baseLeafCol, 0.85);
     const TendrilScene sc{&support, gravityScale, gravDir, upAxis};
     const double ord = br.order + 0.5;
-    auto mesh = [&](MeshBuf& buf) { TendrilMesh(buf, sc, p0, rad, nd.dir, fullLength, c.tendrilCoils, nd.radius, col, nd.wind, ord, nd.ao); };
+    auto mesh = [&](MeshBuf& buf) { TendrilMesh(buf, sc, p0, rad, nd.dir, fullLength, c.tendrilCoils, nd.radius, col, nd.wind, ord, nd.occlusion); };
     if (!axisOrgans) {
       if (now) mesh(*leaves);
       return;
@@ -899,11 +899,11 @@ void Grower::axisFoliage() {
     o.dir = nd.dir;
     o.len = {c.leafSize * lr * 0.38, c.leafSize * lr * 0.62};
     o.coils = c.tendrilCoils;
-    o.r = nd.radius;
+    o.radius = nd.radius;
     o.col = col;
     o.wind = nd.wind;
     o.ord = ord;
-    o.ao = nd.ao;
+    o.occlusion = nd.occlusion;
     o.life = life ? Lin{(*life)[0], (*life)[1]} : Lin{0, js::POSITIVE_INFINITY};
     if (lt && nd.radius > 1e-6) keyRk(o, br, nd, *lt);
     if (!tendrilSet) {
@@ -912,7 +912,7 @@ void Grower::axisFoliage() {
       n->axis = true;
       n->gpu = false;
       n->years = yearsToMaturity;
-      n->x = age;
+      n->age = age;
       n->light = lt;
       n->scene.gravityScale = gravityScale;
       n->scene.gravDir = gravDir;
@@ -999,9 +999,9 @@ void Grower::axisFoliage() {
       sEnd = s0 + vector3::Len(vector3::Sub(nodes[i]->pos, nodes[i - 1]->pos));
       Node& nd = *nodes[i];
       const Node& pv = *nodes[i - 1];
-      if (!(nd.t <= ageYears)) break;
-      const double ct = nd.crownT, span = js::Min(ct - nd.t, juvYrs);
-      const bool segNow = !bareNow && ct > ageYears && ct != js::POSITIVE_INFINITY && ageYears - nd.t < span;
+      if (!(nd.formedAt <= ageYears)) break;
+      const double ct = nd.crownT, span = js::Min(ct - nd.formedAt, juvYrs);
+      const bool segNow = !bareNow && ct > ageYears && ct != js::POSITIVE_INFINITY && ageYears - nd.formedAt < span;
       if (!segNow && !playbackOn) continue;
       const Vec3 seg = vector3::Sub(nd.pos, pv.pos);
       const double sL = sEnd - s0;
@@ -1009,7 +1009,7 @@ void Grower::axisFoliage() {
       const int ii = static_cast<int>(i);
       for (double k = k0; k < k1; k++) {
         const double h = Hash32(br.seed, ii * 4096 + k, 0x6a7576) / 4294967296.0;
-        const bool now = segNow && ageYears < nd.t + span * (0.35 + 0.65 * h);
+        const bool now = segNow && ageYears < nd.formedAt + span * (0.35 + 0.65 * h);
         std::optional<Span> life;
         if (playbackOn) {
           const double segL = vector3::Len(vector3::Sub(nd.pos, pv.pos));
@@ -1035,9 +1035,9 @@ void Grower::axisFoliage() {
           const double cap = js::Max(jt->length, 0.5 * orderSettings(settingsOrder(br) + 1).lengthRatio * br.length);
           const double fK = 0.75 + 0.4 * JsMod(h * 7919, 1), xEnd = now ? ageYears : (*life)[1];
           auto mainAt = [&](double x) {
-            return Clamp(jt->length + juvRate * (x - (now && x == ageYears ? nd.t : dateAt(nd, x))) * 0.5, jt->length, cap) * fK;
+            return Clamp(jt->length + juvRate * (x - (now && x == ageYears ? nd.formedAt : dateAt(nd, x))) * 0.5, jt->length, cap) * fK;
           };
-          const double mainL = playbackOn ? mainAt(xEnd) : Clamp(jt->length + juvRate * (xL - (now ? nd.t : dateAt(nd, xL))) * 0.5, jt->length, cap) * fK;
+          const double mainL = playbackOn ? mainAt(xEnd) : Clamp(jt->length + juvRate * (xL - (now ? nd.formedAt : dateAt(nd, xL))) * 0.5, jt->length, cap) * fK;
           auto reach = [&](double dist) -> std::optional<double> {
             double lo = life ? (*life)[0] : 0, hi = xEnd;
             if (mainAt(lo) >= dist) return lo;
@@ -1123,7 +1123,7 @@ void Grower::axisFoliage() {
     const double divR = Deg2rad(c.divAngle);
     const double leafSz = c.leafSize * leafMulA;
     auto apicalMul = [&](const Node& nd) {
-      return c.leafSizeApical == 1 ? 1 : Mix(1, js::Max(0.05, c.leafSizeApical), Clamp(nd.u / js::Max(1e-6, nodes.back()->u), 0, 1));
+      return c.leafSizeApical == 1 ? 1 : Mix(1, js::Max(0.05, c.leafSizeApical), Clamp(nd.axisFraction / js::Max(1e-6, nodes.back()->axisFraction), 0, 1));
     };
     const auto startI = static_cast<size_t>(js::Max(1, js::Floor(br.nMature * c.foliageStart)));
     std::set<int> childAt;
@@ -1162,7 +1162,7 @@ void Grower::axisFoliage() {
         leafSrc.rng->setState(Nz(Hash32(br.seed, ii, 0x6c6561)));
         spurRNG.setState(Nz(Hash32(br.seed, ii, 0x737072)));
         tendrilRNG.setState(Nz(Hash32(br.seed, ii, 0x74656e)));
-        if (c.dieback > 0.02 && br.order >= effMaxOrd - 1 && nd.u > (1 - c.dieback * 0.85)) continue;
+        if (c.dieback > 0.02 && br.order >= effMaxOrd - 1 && nd.axisFraction > (1 - c.dieback * 0.85)) continue;
         const double cl = c.leafCluster;
         const size_t nb = nd.buds.size();
         std::vector<bool> spur(nb, false);
@@ -1186,7 +1186,7 @@ void Grower::axisFoliage() {
           const double off = nd.radius * (isRibbed ? 1 + cfg.ribDepth * 0.95 : 0.92);
           Vec3 baseP = vector3::AddS(nd.pos, rad, off);
           if (isCladode && !br.isAerial) {
-            const double kk = nd.radius * cladodeK(nd.u / js::Max(1e-6, nodes.back()->u));
+            const double kk = nd.radius * cladodeK(nd.axisFraction / js::Max(1e-6, nodes.back()->axisFraction));
             const Vec3 bV = vector3::Cross(nd.dir, nd.normal);
             const double ca = js::Cos(a), sa = js::Sin(a);
             const std::array<double, 2> pa = padAxes(kk);

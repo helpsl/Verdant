@@ -15,8 +15,8 @@ namespace verdant {
 struct ParamOverride {
   struct Set {
     int field{};
-    double v{};
-    Str s;
+    double numberValue{};
+    Str stringValue;
   };
   bool present = false; // false: a null entry
   std::vector<Set> sets;

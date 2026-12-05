@@ -282,7 +282,7 @@ void SheathMesh(MeshBuf& leaves, const std::vector<NodeFrame>& stemNodes, double
     const Vec3 base = vector3::Lerp(lo.pos, hi.pos, t0), d = vector3::Norm(vector3::Sub(hi.pos, lo.pos));
     const double r0 = Mix(lo.radius, hi.radius, t0) * f, r1 = hi.radius * f * (j == n - 1 ? 1.12 : 1);
     const double g0 = Mix(1.08, 0.9, (left - use * 0) / sl), g1 = Mix(1.08, 0.9, (left - use) / sl);
-    SleeveMesh(leaves, base, d, hi.normal, r0, r1, use, az, js::PI * 1.7, col, hi.wind, 1, hi.ao, g1, g0);
+    SleeveMesh(leaves, base, d, hi.normal, r0, r1, use, az, js::PI * 1.7, col, hi.wind, 1, hi.occlusion, g1, g0);
     left -= use;
   }
 }
@@ -814,20 +814,20 @@ void BendMesh(MeshBuf& buf, uint32_t b0, const std::vector<double>& bd, const Ve
     return o;
   };
   buf.hasLo = true;
-  while (buf.lo.size() < static_cast<size_t>(b0) * 3) buf.lo.push_back(0);
+  while (buf.cropOffsets.size() < static_cast<size_t>(b0) * 3) buf.cropOffsets.push_back(0);
   for (uint32_t i = b0; i < buf.count; i++) {
     const Vec3 p = {buf.pos[3 * i], buf.pos[3 * i + 1], buf.pos[3 * i + 2]};
     const std::optional<Seg> g = seg(p);
     if (!g) {
-      buf.lo.insert(buf.lo.end(), {0, 0, 0});
+      buf.cropOffsets.insert(buf.cropOffsets.end(), {0, 0, 0});
       continue;
     }
     const Vec3 sp = held(p, moved(p, *g, 3)), fp = held(p, moved(p, *g, 15));
     // lo is pushed vertex by vertex: this vertex's three are next
-    if (buf.lo.size() < static_cast<size_t>(3) * i + 3) buf.lo.resize(static_cast<size_t>(3) * i + 3, 0);
+    if (buf.cropOffsets.size() < static_cast<size_t>(3) * i + 3) buf.cropOffsets.resize(static_cast<size_t>(3) * i + 3, 0);
     for (int r = 0; r < 3; r++) {
       buf.pos[3 * i + r] = sp[r];
-      buf.lo[3 * i + r] = fp[r] - sp[r];
+      buf.cropOffsets[3 * i + r] = fp[r] - sp[r];
     }
     if (buf.hasOrg) {
       const Vec3 q = {buf.org[3 * i], buf.org[3 * i + 1], buf.org[3 * i + 2]};

@@ -31,7 +31,7 @@ void Grower::setCar(int32_t car) {
   for (MeshBuf* b : {&wood, leaves, repro}) {
     b->hasCarRuns = true;
     auto& r = b->carRuns;
-    if (!r.empty() && r.back().v == b->count)
+    if (!r.empty() && r.back().firstVertex == b->count)
       r.back().car = car;
     else
       r.push_back({b->count, car});
@@ -81,15 +81,15 @@ void Grower::woodMesh() {
     if (br.parentBr && !br.isAerial && cfg.junctionBlend > 0) {
       const Branch& pb = *br.parentBr;
       const Node& pn = *pb.nodes[br.parentIdx];
-      const double pu = pn.u, pChl = cfg.stemChlorophyll * Clamp(0.35 + pu * 0.65 + pb.order * 0.25, 0, 1);
-      weld = Weld{pn.pos, pn.dir, pn.normal, pn.radius, pn.ao, vector3::Lerp(barkCol, greenStemCol, pChl),
+      const double pu = pn.axisFraction, pChl = cfg.stemChlorophyll * Clamp(0.35 + pu * 0.65 + pb.order * 0.25, 0, 1);
+      weld = Weld{pn.pos, pn.dir, pn.normal, pn.radius, pn.occlusion, vector3::Lerp(barkCol, greenStemCol, pChl),
                   js::Max(1e-4, cfg.junctionBlend * 0.6 * br.nodes[0]->radius)};
     }
     for (size_t i = 0; i < nCount; i++) {
       const Node& nd = *br.nodes[i];
       double rScale = 1.0;
       if ((isRibbed || isCladode) && !br.isAerial && br.order > 0 && i == 0) rScale = 1 - cfg.jointConstriction;
-      if (isCladode && !br.isAerial) rScale *= cladodeK(nd.u / js::Max(1e-6, br.nodes[nCount - 1]->u));
+      if (isCladode && !br.isAerial) rScale *= cladodeK(nd.axisFraction / js::Max(1e-6, br.nodes[nCount - 1]->axisFraction));
       if (br.parentBr && !br.isAerial && cfg.branchCollar > 0) {
         const double t = Clamp(sNode[i] / js::Max(1e-4, 1.5 * br.nodes[0]->radius), 0, 1);
         rScale *= 1 + cfg.branchCollar * (1 - t) * (1 - t);
@@ -98,11 +98,11 @@ void Grower::woodMesh() {
         const Node &prev = *br.nodes[i - 1], &next = *br.nodes[i + 1];
         const double pinchR = nd.radius * js::Max(0.12, 1.0 - cfg.internodeConstriction);
         const double bulgeR = nd.radius * (1.0 + cfg.nodalRingBulge);
-        rings.push_back({vector3::Lerp(prev.pos, nd.pos, 0.88), nd.dir, nd.normal, nd.radius * rScale, Mix(prev.u, nd.u, 0.88), nd.wind, nd.ao, 0, &prev});
-        rings.push_back({nd.pos, nd.dir, nd.normal, (cfg.internodeConstriction > cfg.nodalRingBulge ? pinchR : bulgeR) * rScale, nd.u, nd.wind, nd.ao, 0, &nd});
-        rings.push_back({vector3::Lerp(nd.pos, next.pos, 0.12), nd.dir, nd.normal, nd.radius * rScale, Mix(nd.u, next.u, 0.12), nd.wind, nd.ao, 0, &nd});
+        rings.push_back({vector3::Lerp(prev.pos, nd.pos, 0.88), nd.dir, nd.normal, nd.radius * rScale, Mix(prev.axisFraction, nd.axisFraction, 0.88), nd.wind, nd.occlusion, 0, &prev});
+        rings.push_back({nd.pos, nd.dir, nd.normal, (cfg.internodeConstriction > cfg.nodalRingBulge ? pinchR : bulgeR) * rScale, nd.axisFraction, nd.wind, nd.occlusion, 0, &nd});
+        rings.push_back({vector3::Lerp(nd.pos, next.pos, 0.12), nd.dir, nd.normal, nd.radius * rScale, Mix(nd.axisFraction, next.axisFraction, 0.12), nd.wind, nd.occlusion, 0, &nd});
       } else {
-        rings.push_back({nd.pos, nd.dir, nd.normal, nd.radius * rScale, nd.u, nd.wind, nd.ao, 0, &nd});
+        rings.push_back({nd.pos, nd.dir, nd.normal, nd.radius * rScale, nd.axisFraction, nd.wind, nd.occlusion, 0, &nd});
       }
     }
     const Node& tip = *br.nodes[nCount - 1];
@@ -111,7 +111,7 @@ void Grower::woodMesh() {
     for (int c = 1; c <= 3; c++) {
       const double phi = (c / 3.0) * (js::PI * 0.5);
       rings.push_back({vector3::AddS(tip.pos, tip.dir, js::Sin(phi) * capLen), tip.dir, tip.normal, js::Max(1e-4, tipR * js::Cos(phi)), 1 + c * 0.02,
-                       tip.wind, tip.ao, phi, &tip});
+                       tip.wind, tip.occlusion, phi, &tip});
     }
 
     const double buttK = js::Round(cfg.buttressCount);

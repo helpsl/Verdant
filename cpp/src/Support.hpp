@@ -20,19 +20,19 @@ struct Support {
                               Wire,
                               Beam };
   struct Cap {
-    Vec3 a{}, b{};
-    double r{};
+    Vec3 start{}, end{};
+    double radius{};
     Kind kind{};
     double len{};
-    Vec3 ax{};
+    Vec3 axis{};
     bool hasDraw = false; // drawn between draw0 and draw1 instead of a, b
     Vec3 draw0{}, draw1{};
   };
   struct Wall {
-    double x, h, w;
+    double x, height, width;
   };
   struct Pod {
-    double cy, radius;
+    double centerHeight, radius;
   };
   SupportMode mode{};
   std::vector<Cap> caps;
@@ -51,7 +51,7 @@ struct Surface {
   Vec3 normal{};
   Vec3 closest{};
   std::optional<Vec3> axis;
-  double r = js::NOT_A_NUMBER;
+  double radius = js::NOT_A_NUMBER;
 };
 std::optional<Surface> QuerySurface(const Vec3& p, const std::optional<Support>& support);
 

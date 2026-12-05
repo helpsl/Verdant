@@ -33,11 +33,11 @@ void Grower::roots() {
   if (!rootPlan.empty() || !branches.empty()) {
     for (size_t k = 0; k < rootPlan.size(); k++) {
       const RootPlan& o = rootPlan[k];
-      const double tb = rootT(o.u, !IsUndef(o.nd->t0) ? o.nd->t0 : o.nd->t);
-      if (ageYears <= tb || o.br->death <= ageYears || o.i >= static_cast<int>(o.br->nodes.size()) - 1) continue;
-      const Node* nd = o.nd;
+      const double tb = rootT(o.randomDraw, !IsUndef(o.node->historyFormedAt) ? o.node->historyFormedAt : o.node->formedAt);
+      if (ageYears <= tb || o.branch->death <= ageYears || o.nodeIndex >= static_cast<int>(o.branch->nodes.size()) - 1) continue;
+      const Node* nd = o.node;
       rootOrigins.push_back({nd->pos, std::nullopt, js::Max(0.012, nd->rMat * 0.42), nd->wind, nd, Clamp(lightAt(nd->pos), 0.15, 1), false,
-                             static_cast<double>(Hash32(o.br->seed, o.i, 0x72746b)), Clamp((ageYears - tb) / rootGrowT, 0, 1),
+                             static_cast<double>(Hash32(o.branch->seed, o.nodeIndex, 0x72746b)), Clamp((ageYears - tb) / rootGrowT, 0, 1),
                              Clamp((ageYears - tb) / js::Max(1e-6, yearsToMaturity - tb), 0, 1), tb, static_cast<int>(k)});
     }
   } else {
@@ -77,10 +77,10 @@ void Grower::roots() {
       nd->dir = d;
       nd->normal = n;
       nd->radius = orig.r;
-      nd->u = 0;
+      nd->axisFraction = 0;
       nd->wind = orig.wind;
       nd->windOf = orig.windNode;
-      nd->ao = orig.ao;
+      nd->occlusion = orig.ao;
       nd->tApp = orig.tb;
       rNodes.push_back(nd);
     }
@@ -121,16 +121,16 @@ void Grower::roots() {
       nd->dir = d;
       nd->normal = n;
       nd->radius = orig.r * (anchored ? 1.15 : Mix(1.0, 0.55, u));
-      nd->u = u;
+      nd->axisFraction = u;
       nd->wind = {orig.wind[0] * windF, orig.wind[1], orig.wind[2]};
       nd->windSrc = orig.isEpiphyte ? nullptr : orig.windNode;
       nd->windF = windF;
-      nd->ao = orig.ao;
+      nd->occlusion = orig.ao;
       nd->tApp = part < 1 ? ageYears : orig.tb + rootGrowT * s / segs;
       rNodes.push_back(nd);
       if (anchored) break;
     }
-    for (Node* rn : rNodes) rn->rUn = orig.r * (rn->u > 0 ? Mix(1.0, 0.55, rn->u) : 1);
+    for (Node* rn : rNodes) rn->rUn = orig.r * (rn->axisFraction > 0 ? Mix(1.0, 0.55, rn->axisFraction) : 1);
     if (anchored)
       for (size_t idx = 0; idx < rNodes.size(); idx++)
         rNodes[idx]->radius = orig.r * Mix(0.85, 1.45, static_cast<double>(idx) / js::Max(1, static_cast<double>(rNodes.size()) - 1));
@@ -140,7 +140,7 @@ void Grower::roots() {
     ar->nodes = std::move(rNodes);
     ar->isAerial = true;
     ar->isEpiphyte = orig.isEpiphyte;
-    ar->tb = orig.tb;
+    ar->rootStart = orig.tb;
     ar->parPlan = orig.par;
     ar->thickA = Mix(0.4, 1, orig.thick);
     ar->tAnchor = anchored ? ar->nodes.back()->tApp : js::POSITIVE_INFINITY;
@@ -151,15 +151,15 @@ void Grower::roots() {
 // PASS 2: wood at the age
 Grower::WoodRule Grower::woodRule(const Branch& br, const Node& nd) const {
   const double end = js::Min(yearsToMaturity, !IsUndef(br.death0) ? br.death0 : br.death);
-  const double t = !IsUndef(nd.t0) ? nd.t0 : nd.t;
+  const double t = !IsUndef(nd.historyFormedAt) ? nd.historyFormedAt : nd.formedAt;
   const double c0 = leafAreaMax(br, t), c1 = leafAreaMax(br, end);
   return {&br, end, t, c0, c1, js::Min({br.rTipMat, nd.rMat, meristem == MeristemLayout::ApicalRosette ? js::POSITIVE_INFINITY : freshShootR}), nd.rMat,
           end - t > 1e-9 && c1 - c0 > 1e-12, br.order == 0 && cfg.caudexSwelling > 0.01};
 }
 double Grower::woodRAt(const WoodRule& w, double x) const {
-  const double fTime = x >= w.end ? 1 : Clamp((x - w.t) / js::Max(1e-9, w.end - w.t), 0, 1);
-  const double f = w.byLeaves ? Clamp((leafAreaMax(*w.br, x) - w.c0) / (w.c1 - w.c0), 0, 1) : fTime;
-  const double r0 = w.r0;
+  const double fTime = x >= w.end ? 1 : Clamp((x - w.start) / js::Max(1e-9, w.end - w.start), 0, 1);
+  const double f = w.byLeaves ? Clamp((leafAreaMax(*w.branch, x) - w.startLeafArea) / (w.endLeafArea - w.startLeafArea), 0, 1) : fTime;
+  const double r0 = w.startRadius;
   double r = js::Sqrt(r0 * r0 + (w.rMat * w.rMat - r0 * r0) * f);
   if (w.caudex) r = Mix(r, r0 + (w.rMat - r0) * fTime, Clamp(cfg.caudexSwelling, 0, 1));
   return r * gmR;
@@ -170,7 +170,7 @@ void Grower::woodAtAge() {
   for (Branch* br : branches)
     for (Node* nd : br->nodes) {
       nd->radius = woodR(*br, *nd, ageYears);
-      nd->ao = Clamp(lightAt(nd->pos), 0.15, 1.0);
+      nd->occlusion = Clamp(lightAt(nd->pos), 0.15, 1.0);
     }
   for (Branch* br : branches) {
     if (br->order == 0 || !br->parentBr) continue;

@@ -23,8 +23,8 @@ inline double JsMod(double a, double b) { return std::fmod(a, b); }
 
 // playback's intervals
 Grower::Span Grower::dateL(const Node& nd) const {
-  if (IsUndef(nd.ts) || IsUndef(nd.th) || !std::isfinite(nd.th)) return {!IsUndef(nd.th) ? nd.th : nd.t, 0};
-  return {nd.ts, (nd.th - nd.ts) / yearsToMaturity};
+  if (IsUndef(nd.shownFormedAt) || IsUndef(nd.playbackFormedAt) || !std::isfinite(nd.playbackFormedAt)) return {!IsUndef(nd.playbackFormedAt) ? nd.playbackFormedAt : nd.formedAt, 0};
+  return {nd.shownFormedAt, (nd.playbackFormedAt - nd.shownFormedAt) / yearsToMaturity};
 }
 Grower::Span Grower::axisI(const Branch& br) const {
   const Node& n0 = *(br.hasNodesAll ? br.nodesAll : br.nodes)[0];
@@ -136,7 +136,7 @@ void Grower::useLeafCfg(const Params* c, bool force) {
   vernCoil = (1 - age) * (leafSettings->leafComplexity == LeafComplexity::Pinnate ? 2.4 : 0.4);
 }
 LeafCtx& Grower::bladeX() {
-  LeafCtx& leafContext = bx;
+  LeafCtx& leafContext = bladeContext;
   leafContext.leafSettings = leafSettings;
   leafContext.leafFloor = LEAF_FLOOR;
   leafContext.abaxCol = abaxCol;
@@ -371,7 +371,7 @@ std::vector<int> Grower::leafTemplates(const Params* c, std::optional<double> co
     leafSrc = c->leafComplexity == LeafComplexity::SpineCluster ? DrawSource::live(spineRng) : DrawSource::tmpl(phase);
     std::vector<MeshBuf> lods;
     bladeLenMaxV = 0;
-    bx.bladeLenMax = &bladeLenMaxV;
+    bladeContext.bladeLenMax = &bladeLenMaxV;
     for (int lv = 0; lv < BLADE_LOD_LEVELS; lv++) {
       bladeLod = lv;
       MeshBuf tm;
@@ -382,7 +382,7 @@ std::vector<int> Grower::leafTemplates(const Params* c, std::optional<double> co
         tm.pos[i + 1] -= templateOrigin[1];
         tm.pos[i + 2] -= templateOrigin[2];
       }
-      for (double& a : tm.ao) a = 1;
+      for (double& a : tm.occlusion) a = 1;
       if (lv > 0) {
         const double k = MeshArea(lods[0]) / js::Max(1e-12, MeshArea(tm));
         if (k > 0.5 && k < 3)
@@ -394,7 +394,7 @@ std::vector<int> Grower::leafTemplates(const Params* c, std::optional<double> co
     bladeLod = 0;
     const bool compound = c->leafComplexity == LeafComplexity::Pinnate || c->leafComplexity == LeafComplexity::Palmate;
     const double lodSize = compound && bladeLenMaxV > 0 && bladeLenMaxV < 1 ? bladeLenMaxV : UNDEFINED_NUMBER;
-    bx.bladeLenMax = nullptr;
+    bladeContext.bladeLenMax = nullptr;
     ids.push_back(static_cast<int>(leafSets.size()));
     LeafSet st;
     st.lods = std::move(lods);
@@ -436,13 +436,13 @@ void Grower::addLeafInstance(LeafSet& set, const Vec3& baseP, const Vec3& outDir
   const Span life = instSpan ? *instSpan : Span{0, js::POSITIVE_INFINITY};
   set.life.insert(set.life.end(), life.begin(), life.end());
   set.car.push_back(carNow);
-  set.n++;
+  set.instanceCount++;
 }
 
 std::vector<NodeFrame> Grower::frames(const std::vector<Node*>& nodes) {
   std::vector<NodeFrame> nodeFrames;
   nodeFrames.reserve(nodes.size());
-  for (const Node* n : nodes) nodeFrames.push_back({n->pos, n->dir, n->normal, n->radius, n->wind, n->ao});
+  for (const Node* n : nodes) nodeFrames.push_back({n->pos, n->dir, n->normal, n->radius, n->wind, n->occlusion});
   return nodeFrames;
 }
 

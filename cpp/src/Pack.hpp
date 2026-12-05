@@ -37,7 +37,7 @@ void WriteMaterials(Tape& tape, const Params& cfg);
 void WriteOrganSet(const OrganSet& os, std::vector<uint8_t>& out);
 // os.light points into light.
 struct LoadedForm {
-  OrganSet os;
+  OrganSet organSet;
   std::optional<LightKeys> light;
 };
 [[nodiscard]] bool ReadOrganSet(std::span<const uint8_t> bytes, LoadedForm& f);

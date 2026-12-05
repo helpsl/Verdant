@@ -78,7 +78,7 @@ struct ReproPass {
     Vec3 wind;
     double order, ao;
   };
-  static Sock sockOf(const Site& s) { return {s.pos, s.dir, std::nullopt, s.wind, s.order, s.ao}; }
+  static Sock sockOf(const Site& s) { return {s.pos, s.dir, std::nullopt, s.wind, s.order, s.occlusion}; }
   struct OrganVar {
     int v = 0;
     double petal = 0;
@@ -180,8 +180,8 @@ struct ReproPass {
   void instanceInto(Grower::ReproSet& st, int name, int kind, const Vec3& pos, const Vec3& axisX, const Vec3& axisY, const Vec3& axisZ,
                     const Timeline& bend, const Timeline& tl, const Sock& sock) {
     if (!st.tmpl.count) return;
-    const Vec3 sw = siteAnchor ? Vec3{js::Min(1, siteAnchor->w[0] + siteAnchor->k * vector3::Len(vector3::Sub(pos, siteAnchor->p))), sock.wind[1],
-                                      siteAnchor->w[2]}
+    const Vec3 sw = siteAnchor ? Vec3{js::Min(1, siteAnchor->wind[0] + siteAnchor->swayPerMetre * vector3::Len(vector3::Sub(pos, siteAnchor->position))), sock.wind[1],
+                                      siteAnchor->wind[2]}
                                : sock.wind;
     const Timeline t = shifted(tl);
     if (t[3] <= 0 || t[0] >= 1) return;
@@ -195,7 +195,7 @@ struct ReproPass {
       const double k = vector3::Len(axisZ);
       if (st.massKg > 0) g.loads.push_back({pos, st.massKg * k * k * k, g.carNow, t});
     }
-    st.n++;
+    st.instanceCount++;
   }
   static std::array<Vec3, 3> petalFrame(const Vec3& dir, const Vec3& side, double k) {
     const Vec3 z = vector3::Norm(dir), x = vector3::Norm(vector3::Perp(side, z));
@@ -710,9 +710,9 @@ struct ReproPass {
       const double pedR0 = Clamp(cfg.fruitScale * 0.25, 0.0015, 0.005);
       if (!site.hasCulm && !isRest)
         stalk(site.pos, headP, pedR0, pedR0 * 0.8, type == InflorescenceType::Strobilus ? HexRgb(cfg.barkColor.view()) : stalkC, site.wind,
-              site.order, site.ao, 0.06);
+              site.order, site.occlusion, 0.06);
       const Vec3 uD = vector3::Norm(vector3::Add(vector3::Scale(pedD, 0.42), vector3::Scale(g.gravDir, g.sensedGravity * cfg.fruitGrav * 0.88)));
-      emitUnit({headP, uD, sr, site.wind, site.order, site.ao}, type == InflorescenceType::Strobilus ? 0 : bloom,
+      emitUnit({headP, uD, sr, site.wind, site.order, site.occlusion}, type == InflorescenceType::Strobilus ? 0 : bloom,
                type == InflorescenceType::Strobilus ? js::Max(0.5, fruit) : fruit, ripe);
       return;
     }
@@ -726,13 +726,13 @@ struct ReproPass {
         const Grower::Stem& st = *site.stem;
         const Vec3 ctrl = vector3::AddS(st.pos, st.dir, neck * 0.7);
         headP = vector3::AddS(ctrl, pedD, neck * 0.6);
-        stalk(st.pos, headP, st.r, js::Max(st.r, capR * 0.12), stalkC, site.wind, site.order, site.ao, 0, ctrl, 10);
+        stalk(st.pos, headP, st.radius, js::Max(st.radius, capR * 0.12), stalkC, site.wind, site.order, site.occlusion, 0, ctrl, 10);
       } else if (!site.hasCulm)
-        stalk(site.pos, headP, 0.005 * sc, 0.004 * sc, stalkC, site.wind, site.order, site.ao);
+        stalk(site.pos, headP, 0.005 * sc, 0.004 * sc, stalkC, site.wind, site.order, site.occlusion);
       if (hasCap)
-        emitSphereAxis(headP, pedD, capR, capR * 0.4, HexRgb(cfg.discColor.view()), site.wind, site.order, site.ao, 5, 16);
+        emitSphereAxis(headP, pedD, capR, capR * 0.4, HexRgb(cfg.discColor.view()), site.wind, site.order, site.occlusion, 5, 16);
       else
-        emitSphere(headP, 0.055 * sc, 0.026 * sc, HexRgb(cfg.discColor.view()), site.wind, site.order, site.ao);
+        emitSphere(headP, 0.055 * sc, 0.026 * sc, HexRgb(cfg.discColor.view()), site.wind, site.order, site.occlusion);
       const Vec3 rayRgb = HexRgb(cfg.rayColor.view());
       const double nRays = js::Max(3, js::Round(cfg.rayCount));
       const double rayL = hasCap ? capR * cfg.rayLengthRatio : 0.12 * sc;
@@ -749,14 +749,14 @@ struct ReproPass {
     }
     if (type == InflorescenceType::Umbel) {
       const Vec3 apex = vector3::AddS(site.pos, pedD, cfg.peduncleLen);
-      stalk(site.pos, apex, 0.006, 0.004, stalkC, site.wind, site.order, site.ao);
+      stalk(site.pos, apex, 0.006, 0.004, stalkC, site.wind, site.order, site.occlusion);
       const double nU = js::Max(4, js::Round(cfg.unitsPerTier)), rL = js::Max(0.06, cfg.peduncleLen * 0.45);
       for (double k = 0; k < nU; k++) {
         const Vec3 rad = vector3::RotAxis(sr, pedD, (k / nU) * js::PI * 2);
         const Vec3 rD = vector3::Norm(vector3::Add(vector3::Scale(pedD, 0.55), vector3::Scale(rad, 0.84)));
         const Vec3 tip = vector3::AddS(apex, rD, rL);
-        stalk(apex, tip, 0.003, 0.002, stalkC, site.wind, site.order, site.ao, 0.05);
-        emitUnit({tip, rD, vector3::Norm(vector3::Cross(pedD, rad)), site.wind, site.order, site.ao}, bloom, fruit, ripe, 0.82);
+        stalk(apex, tip, 0.003, 0.002, stalkC, site.wind, site.order, site.occlusion, 0.05);
+        emitUnit({tip, rD, vector3::Norm(vector3::Cross(pedD, rad)), site.wind, site.order, site.occlusion}, bloom, fruit, ripe, 0.82);
       }
       return;
     }
@@ -786,7 +786,7 @@ struct ReproPass {
     const double pedR = js::Max(0.0025, cfg.fruitScale * 0.07);
     for (int s = 0; s < steps; s++)
       stalk(pts[size_t(s)], pts[size_t(s) + 1], Mix(bR, bR * 0.45, static_cast<double>(s) / steps),
-            Mix(bR, bR * 0.45, static_cast<double>(s + 1) / steps), stalkC, site.wind, site.order, site.ao, 0);
+            Mix(bR, bR * 0.45, static_cast<double>(s + 1) / steps), stalkC, site.wind, site.order, site.occlusion, 0);
     struct Smp {
       Vec3 p, d, n;
     };
@@ -814,12 +814,12 @@ struct ReproPass {
           const double az = t * (full ? 1.15 : js::PI * 0.8) + (full ? (k / perT) * arc : (k / js::Max(1, perT - 1) - 0.5) * arc);
           const Vec3 rad = vector3::RotAxis(sp.n, sp.d, az);
           const Vec3 oD = vector3::Norm(vector3::Add(vector3::Scale(rad, cfg.unitSplay), vector3::Scale(sp.d, cfg.unitAlong)));
-          emitUnit({vector3::AddS(sp.p, rad, bR * 1.05), oD, vector3::Norm(vector3::Cross(sp.d, rad)), site.wind, site.order, site.ao}, bloom,
+          emitUnit({vector3::AddS(sp.p, rad, bR * 1.05), oD, vector3::Norm(vector3::Cross(sp.d, rad)), site.wind, site.order, site.occlusion}, bloom,
                    js::Max(0.35, fruit), ripe, Mix(1.06, 0.78, t / js::Max(1, tiers)));
         }
       }
       const Smp tip = sample(1);
-      emitTermOrgan(tip.p, tip.d, totL * 0.35, cfg.terminalOrgan, site.wind, site.order, site.ao);
+      emitTermOrgan(tip.p, tip.d, totL * 0.35, cfg.terminalOrgan, site.wind, site.order, site.occlusion);
     } else if (type == InflorescenceType::Panicle) {
       for (double t = 0; t < tiers; t++) {
         const double u = Mix(0.16, 0.94, tiers > 1 ? t / (tiers - 1) : 0.5), env = Mix(1, 0.24, js::Pow(u, 0.85));
@@ -829,13 +829,13 @@ struct ReproPass {
           const Vec3 rad = vector3::RotAxis(sp.n, sp.d, t * 1.618 + (k / rU) * js::PI * 2);
           const Vec3 lD = vector3::Norm(vector3::Add(vector3::Scale(rad, 0.85), vector3::Scale(sp.d, 0.52)));
           const Vec3 subP = vector3::AddS(sp.p, lD, lL);
-          stalk(sp.p, subP, pedR, pedR * 0.8, stalkC, site.wind, site.order, site.ao, 0);
+          stalk(sp.p, subP, pedR, pedR * 0.8, stalkC, site.wind, site.order, site.occlusion, 0);
           const Vec3 bD = vector3::Norm(vector3::Add(vector3::Scale(lD, 0.35), vector3::Scale(g.gravDir, g.sensedGravity * cfg.fruitGrav * 0.85)));
-          emitUnit({subP, bD, vector3::Norm(vector3::Cross(sp.d, rad)), site.wind, site.order, site.ao}, bloom, js::Max(0.4, fruit), ripe, Mix(1.05, 0.82, u));
+          emitUnit({subP, bD, vector3::Norm(vector3::Cross(sp.d, rad)), site.wind, site.order, site.occlusion}, bloom, js::Max(0.4, fruit), ripe, Mix(1.05, 0.82, u));
         }
       }
       const Smp tip = sample(1);
-      emitUnit({tip.p, tip.d, tip.n, site.wind, site.order, site.ao}, bloom, js::Max(0.4, fruit), ripe, 0.85);
+      emitUnit({tip.p, tip.d, tip.n, site.wind, site.order, site.occlusion}, bloom, js::Max(0.4, fruit), ripe, 0.85);
     } else if (type == InflorescenceType::Raceme) {
       const double cnt = spikelets ? 44 : js::Max(4, tiers * 2);
       for (double k = 0; k < cnt; k++) {
@@ -848,7 +848,7 @@ struct ReproPass {
           const double brL = totL * 0.16 * (1 - u) * JsMod(k * 0.618034, 1);
           const Vec3 sP = vector3::AddS(sp.p, rad, brL);
           const Vec3 sD = vector3::Norm(vector3::Add(vector3::Scale(rad, 0.3), vector3::Scale(sp.d, 0.95)));
-          if (brL > 0.004) stalk(sp.p, sP, 0.0012, 0.001, stalkC, site.wind, site.order, site.ao, 0);
+          if (brL > 0.004) stalk(sp.p, sP, 0.0012, 0.001, stalkC, site.wind, site.order, site.occlusion, 0);
           const auto frame = petalFrame(sD, vector3::Norm(vector3::Cross(sp.d, rad)), sL);
           auto build = [&]() {
             const Vec3 sc0 = HexRgb(cfg.spikeletColor.view());
@@ -858,14 +858,14 @@ struct ReproPass {
           organInstance(Spikelet, 0, 1, build, sP, frame[0], frame[1], frame[2], NO_BEND, spikeletTimeline, ss, false);
         } else {
           const Vec3 subP = vector3::AddS(sp.p, oD, 0.04);
-          stalk(sp.p, subP, 0.0025, 0.002, stalkC, site.wind, site.order, site.ao, 0);
+          stalk(sp.p, subP, 0.0025, 0.002, stalkC, site.wind, site.order, site.occlusion, 0);
           const Vec3 fD = vector3::Norm(vector3::Add(oD, vector3::Scale(g.gravDir, g.sensedGravity * cfg.fruitGrav * 0.85)));
-          emitUnit({subP, fD, vector3::Norm(vector3::Cross(sp.d, rad)), site.wind, site.order, site.ao}, bloom, fruit, ripe, Mix(1, 0.72, u));
+          emitUnit({subP, fD, vector3::Norm(vector3::Cross(sp.d, rad)), site.wind, site.order, site.occlusion}, bloom, fruit, ripe, Mix(1, 0.72, u));
         }
       }
       if (cfg.terminalOrgan != TerminalOrgan::None) {
         const Smp tip = sample(1);
-        emitTermOrgan(tip.p, tip.d, totL * 0.32, cfg.terminalOrgan, site.wind, site.order, site.ao);
+        emitTermOrgan(tip.p, tip.d, totL * 0.32, cfg.terminalOrgan, site.wind, site.order, site.occlusion);
       }
     }
   }
@@ -884,8 +884,8 @@ struct ReproPass {
     return bi;
   }
   Site lastYearSite(const Site& st) const {
-    if (st.ly) return *st.ly; // a site on a cluster: its template's
-    const Node* nd = st.nd;
+    if (st.lastYear) return *st.lastYear; // a site on a cluster: its template's
+    const Node* nd = st.node;
     const std::vector<Node*>* axisNodes = st.axisN;
     if (!nd || !axisNodes || axisNodes->empty() || st.hasCulm) return st;
     auto indexOf = [&](const Node* q) {
@@ -894,9 +894,9 @@ struct ReproPass {
       return -1;
     };
     const Node* p = nullptr;
-    if (nd->t - (*axisNodes)[0]->t >= 1.5)
+    if (nd->formedAt - (*axisNodes)[0]->formedAt >= 1.5)
       for (const Node* q : *axisNodes)
-        if (q->t <= nd->t - 0.5 && q->t >= nd->t - 1.5 && (!p || js::Abs(q->t - nd->t + 1) < js::Abs(p->t - nd->t + 1))) p = q;
+        if (q->formedAt <= nd->formedAt - 0.5 && q->formedAt >= nd->formedAt - 1.5 && (!p || js::Abs(q->formedAt - nd->formedAt + 1) < js::Abs(p->formedAt - nd->formedAt + 1))) p = q;
     if (!p) {
       const int i = indexOf(nd);
       p = i > 0 ? (*axisNodes)[size_t(i) - 1] : nullptr;
@@ -914,21 +914,21 @@ struct ReproPass {
     o.pos = at(st.pos);
     o.dir = vector3::Norm(turn(st.dir));
     o.wind = p->wind;
-    o.ao = p->ao;
-    if (st.stem) o.stem = Grower::Stem{at(st.stem->pos), vector3::Norm(turn(st.stem->dir)), st.stem->r * k};
+    o.occlusion = p->occlusion;
+    if (st.stem) o.stem = Grower::Stem{at(st.stem->pos), vector3::Norm(turn(st.stem->dir)), st.stem->radius * k};
     return o;
   }
   // what a site rides on: the node of its axis nearest it, or for a site on a twig
   // cluster the node the cluster grows from, moved as the cluster's base is
   std::map<const Branch*, int32_t> clusterCars;
   int32_t siteCarrier(const Site& st) {
-    const Branch* br = st.br;
+    const Branch* br = st.branch;
     if (!br) return -1;
     if (br->inCluster && g.hasPlaced) {
       const Branch* root = br->clusterRoot;
       if (!root->parentBr) return -1;
       auto it = clusterCars.find(root);
-      if (it == clusterCars.end()) it = clusterCars.emplace(root, g.carAt(root->parentBr->nodes[size_t(root->parentIdx)], root->cluster->p0)).first; // NOLINT(bugprone-unchecked-optional-access): every cluster root has its cluster (cutClusters)
+      if (it == clusterCars.end()) it = clusterCars.emplace(root, g.carAt(root->parentBr->nodes[size_t(root->parentIdx)], root->cluster->base)).first; // NOLINT(bugprone-unchecked-optional-access): every cluster root has its cluster (cutClusters)
       return it->second;
     }
     const Node* best = nullptr;
@@ -1001,8 +1001,8 @@ void ReproPass::run() {
         s.dir = vector3::Norm(vector3::Add(vector3::Scale(rad, 0.9), vector3::Scale(nd->dir, 0.15)));
         s.wind = nd->wind;
         s.order = 1;
-        s.ao = nd->ao;
-        s.nd = nd;
+        s.occlusion = nd->occlusion;
+        s.node = nd;
         s.axisN = &trunk.nodes;
         add(s);
       }
@@ -1013,8 +1013,8 @@ void ReproPass::run() {
       s.dir = vector3::Norm(vector3::Add(tip->dir, vector3::Scale(rad, 0.35)));
       s.wind = tip->wind;
       s.order = 1;
-      s.ao = tip->ao;
-      s.nd = tip;
+      s.occlusion = tip->occlusion;
+      s.node = tip;
       s.axisN = &trunk.nodes;
       add(s);
     }
@@ -1040,7 +1040,7 @@ void ReproPass::run() {
       Branch& br = *brp;
       const std::vector<Node*>& matureNodes = br.nodesM; // the mature plant's
       auto push = [&](Site s) {
-        s.br = brp;
+        s.branch = brp;
         s.axisN = &br.nodesM;
         add(s);
       };
@@ -1056,8 +1056,8 @@ void ReproPass::run() {
             s.dir = rad;
             s.wind = nd->wind;
             s.order = 0.8;
-            s.ao = nd->ao;
-            s.nd = nd;
+            s.occlusion = nd->occlusion;
+            s.node = nd;
             push(s);
           }
       } else if (cfg.inflPos == InflPos::Axillary) {
@@ -1071,8 +1071,8 @@ void ReproPass::run() {
             s.dir = vector3::Norm(vector3::Add(vector3::Scale(rad, 0.75), vector3::Scale(nd->dir, 0.25)));
             s.wind = nd->wind;
             s.order = br.order + 0.8;
-            s.ao = nd->ao;
-            s.nd = nd;
+            s.occlusion = nd->occlusion;
+            s.node = nd;
             push(s);
           }
       } else if (br.order >= js::Max(0, tgtOrd - 1) && (reproRNG.next() < cfg.apexFlowerProb || recOn)) {
@@ -1083,8 +1083,8 @@ void ReproPass::run() {
           s.dir = nd->dir;
           s.wind = nd->wind;
           s.order = br.order + 0.8;
-          s.ao = nd->ao;
-          s.nd = nd;
+          s.occlusion = nd->occlusion;
+          s.node = nd;
           push(s);
           continue;
         }
@@ -1102,8 +1102,8 @@ void ReproPass::run() {
           s.dir = fd;
           s.wind = nd->wind;
           s.order = br.order + 0.8;
-          s.ao = nd->ao;
-          s.nd = nd;
+          s.occlusion = nd->occlusion;
+          s.node = nd;
           s.stem = Grower::Stem{nd->pos, nd->dir, nd->radius};
           push(s);
         } else {
@@ -1117,8 +1117,8 @@ void ReproPass::run() {
             s.dir = vector3::Norm(vector3::Add(vector3::Scale(nd->dir, js::Cos(phi)), vector3::Scale(rad, js::Sin(phi))));
             s.wind = nd->wind;
             s.order = br.order + 0.8;
-            s.ao = nd->ao;
-            s.nd = nd;
+            s.occlusion = nd->occlusion;
+            s.node = nd;
             push(s);
           }
         }
@@ -1130,16 +1130,16 @@ void ReproPass::run() {
       const std::set<const Branch*> shownC(branches.begin(), branches.end());
       for (Site* stp : sites) {
         const Site& st = *stp;
-        const Branch* br = st.br;
+        const Branch* br = st.branch;
         if (!br || !br->inCluster || !shownC.contains(br)) continue;
         const std::vector<Node*>& matureNodes = br->nodesM;
         const int bi = nearestIn(matureNodes, st.pos);
-        if (matureNodes[size_t(bi)]->t > ageYears && bi != static_cast<int>(matureNodes.size()) - 1) continue;
+        if (matureNodes[size_t(bi)]->formedAt > ageYears && bi != static_cast<int>(matureNodes.size()) - 1) continue;
         const Node* tipN = br->nodes.back();
-        if (matureNodes[size_t(bi)]->t > ageYears) {
+        if (matureNodes[size_t(bi)]->formedAt > ageYears) {
           Site s = st;
           s.pos = vector3::Add(tipN->pos, vector3::Sub(st.pos, matureNodes[size_t(bi)]->pos));
-          s.ao = tipN->ao;
+          s.occlusion = tipN->occlusion;
           store.push_back(s);
           cands.push_back(&store.back());
         } else
@@ -1153,18 +1153,18 @@ void ReproPass::run() {
       size_t w0 = 0;
       for (size_t k = 0; k < sites.size(); k++) {
         Site& st = *sites[k];
-        const Branch* br = st.br;
+        const Branch* br = st.branch;
         if (!br || !shownA.contains(br)) continue;
         const std::vector<Node*>& matureNodes = br->nodesM;
         const std::vector<Node*>& shownNodes = br->nodes;
         const int bi = nearestIn(matureNodes, st.pos);
-        if (matureNodes[size_t(bi)]->t > ageYears && bi != static_cast<int>(matureNodes.size()) - 1) continue;
-        st.hA = matureNodes[size_t(bi)]->t > ageYears ? g.heightOf(vector3::Add(shownNodes.back()->pos, vector3::Sub(st.pos, matureNodes[size_t(bi)]->pos))) : g.heightOf(st.pos);
+        if (matureNodes[size_t(bi)]->formedAt > ageYears && bi != static_cast<int>(matureNodes.size()) - 1) continue;
+        st.shownHeight = matureNodes[size_t(bi)]->formedAt > ageYears ? g.heightOf(vector3::Add(shownNodes.back()->pos, vector3::Sub(st.pos, matureNodes[size_t(bi)]->pos))) : g.heightOf(st.pos);
         sites[w0++] = &st;
       }
       sites.resize(w0);
     }
-    auto siteH = [&](const Site& st) { return !IsUndef(st.hA) ? st.hA : g.heightOf(st.pos); };
+    auto siteH = [&](const Site& st) { return !IsUndef(st.shownHeight) ? st.shownHeight : g.heightOf(st.pos); };
     if (cfg.inflHeightMin > 0 && !sites.empty()) {
       double h0 = js::POSITIVE_INFINITY, h1 = -js::POSITIVE_INFINITY;
       for (const Site* st : sites) {
@@ -1227,25 +1227,25 @@ void ReproPass::run() {
     size_t w = 0;
     for (size_t k = 0; k < sites.size(); k++) {
       Site& st = *sites[k];
-      Branch* br = st.br;
+      Branch* br = st.branch;
       if (!br || !shownSet.contains(br)) continue;
       const std::vector<Node*>& matureNodes = br->nodesM;
       const int bi = nearestIn(matureNodes, st.pos);
-      if (matureNodes[size_t(bi)]->t > ageYears) {
+      if (matureNodes[size_t(bi)]->formedAt > ageYears) {
         if (bi != static_cast<int>(matureNodes.size()) - 1) continue;
         const Node* tipN = br->nodes.back();
         st.pos = vector3::Add(tipN->pos, vector3::Sub(st.pos, matureNodes[size_t(bi)]->pos));
-        st.ao = tipN->ao;
+        st.occlusion = tipN->occlusion;
       }
       const int m = nOn[{br->seed, bi}]++;
-      st.ph = Hash32(br->seed, bi, m, 0x7068) / 4294967296.0 * 2 - 1;
+      st.phenologyOffset = Hash32(br->seed, bi, m, 0x7068) / 4294967296.0 * 2 - 1;
       st.hasUid = true;
       st.uid = Hash32(br->seed, bi, m, 0x756e);
       st.key = Hash32(br->seed, bi, m, 0x666b) / 4294967296.0;
       const bool apex = bi == static_cast<int>(matureNodes.size()) - 1 && !br->inCluster && br->tubeI >= 0;
       st.appear = js::Max(apex ? g.axisI(*br)[0] : g.formedI(*matureNodes[size_t(bi)])[0], (0.45 + 0.25 * st.key) * yearsToMaturity);
       if (apex) st.anchorTube = br->tubeI;
-      st.bi = bi;
+      st.matureNodeIndex = bi;
       sites[w++] = &st;
     }
     sites.resize(w);
@@ -1276,7 +1276,7 @@ void ReproPass::run() {
       s.dir = vector3::Norm(vector3::Sub(p1, p0));
       s.wind = w;
       s.order = 1.5;
-      s.ao = 0.95;
+      s.occlusion = 0.95;
       s.hasCulm = true;
       s.appear = (0.45 + 0.25 * onKey) * yearsToMaturity;
       add(s);
@@ -1295,18 +1295,18 @@ void ReproPass::run() {
     }
     sites.resize(w);
   }
-  for (Site* c : candPtrs) g.siteCands.push_back({c->br->clusterRoot, *c, lastYearSite(*c)});
+  for (Site* c : candPtrs) g.siteCands.push_back({c->branch->clusterRoot, *c, lastYearSite(*c)});
   // A site on a twig that a cluster replaced goes on the nearest of that cluster's
   // template's sites (not yet taken), in the cluster's frame: so it hangs from wood that
   // is drawn. A template without one drops it.
   if (g.hasPlaced)
     for (Site* sp : sites) {
       Site& site = *sp;
-      const Branch* root = site.br && site.br->inCluster ? site.br->clusterRoot : nullptr;
+      const Branch* root = site.branch && site.branch->inCluster ? site.branch->clusterRoot : nullptr;
       auto it = root ? g.clusterInst.find(root) : g.clusterInst.end();
       if (it == g.clusterInst.end()) continue;
       Grower::ClusterInst& inst = it->second;
-      const auto& cands = inst.t->sites;
+      const auto& cands = inst.clusterTemplate->sites;
       const Vec3 q = inst.local(site.pos);
       int best = -1;
       double bd = js::POSITIVE_INFINITY;
@@ -1325,27 +1325,27 @@ void ReproPass::run() {
       }
       inst.used.insert(best);
       g.clusterDiag.sitesMoved++;
-      g.clusterDiag.siteMove.push_back(bd * inst.sc);
+      g.clusterDiag.siteMove.push_back(bd * inst.scale);
       const Vec3 w = inst.wind0;
       auto put = [&](Site& o, const ClusterTemplate::SiteL& c) {
         o.pos = inst.world(c.pos);
         o.dir = vector3::Norm(inst.dir(c.dir));
         o.wind = {w[0], c.wind[1], w[2]};
         o.order = c.order;
-        o.ao = c.ao;
-        if (c.stem) o.stem = Grower::Stem{inst.world(c.stem->pos), vector3::Norm(inst.dir(c.stem->dir)), c.stem->r * inst.sc};
+        o.occlusion = c.occlusion;
+        if (c.stem) o.stem = Grower::Stem{inst.world(c.stem->pos), vector3::Norm(inst.dir(c.stem->dir)), c.stem->radius * inst.scale};
       };
       put(site, cands[size_t(best)].site);
-      site.nd = nullptr;
+      site.node = nullptr;
       site.axisN = nullptr;
       store.push_back(Site{});
-      put(store.back(), cands[size_t(best)].ly);
-      site.ly = &store.back();
+      put(store.back(), cands[size_t(best)].lastYear);
+      site.lastYear = &store.back();
     }
   PRNG phRNG(Hash32(cfg.seed, 0x7068656e));
   for (size_t siteIdx = 0; siteIdx < sites.size(); siteIdx++) {
     const Site& site = *sites[siteIdx];
-    const double dph = cfg.phenologySpread > 0 ? (!IsUndef(site.ph) ? site.ph : phRNG.nextSigned()) * cfg.phenologySpread : 0;
+    const double dph = cfg.phenologySpread > 0 ? (!IsUndef(site.phenologyOffset) ? site.phenologyOffset : phRNG.nextSigned()) * cfg.phenologySpread : 0;
     if (site.drop) continue;
     g.repro->anchor = MeshBuf::Anchor{site.pos, site.wind, 0.6};
     g.wood.anchor = g.repro->anchor;
@@ -1353,7 +1353,7 @@ void ReproPass::run() {
     siteSeed = site.hasUid ? site.uid : Hash32(cfg.seed, static_cast<double>(siteIdx), 0x756e);
     unitSerial = 0;
     organSerial = 0;
-    const double anchorT = site.anchorTube >= 0 && !site.ly ? site.anchorTube : -1;
+    const double anchorT = site.anchorTube >= 0 && !site.lastYear ? site.anchorTube : -1;
     for (const double cyc : cycles) {
       siteShift = plantYear.spread(dph) + cyc;
       const Timeline st = shifted(stalkTimeline);

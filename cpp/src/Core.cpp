@@ -64,8 +64,8 @@ extern "C" VerdantDecodeError VerdantGenerate(const double* params, uint32_t n) 
   hooks.onClusterPool = onPool;
   {
     verdant::Plant plant(plantParams, &hooks);
-    plant.g->grow();
-    verdant::PackPlant(*gTape, *plant.g);
+    plant.grower->grow();
+    verdant::PackPlant(*gTape, *plant.grower);
   }
   return VerdantDecodeErrorNone;
 }
@@ -133,7 +133,7 @@ extern "C" int VerdantFormEvaluate(uint32_t h, double x) {
   FormSlot* s = FormAt(h);
   if (!s) return 0;
   verdant::MeshBuf b;
-  verdant::EvalOrganSet(s->f.os, x, b);
+  verdant::EvalOrganSet(s->f.organSet, x, b);
   gTape = std::make_unique<verdant::Tape>();
   verdant::WriteMesh(*gTape, b);
   return 1;
@@ -143,7 +143,7 @@ extern "C" int VerdantFormAxis(uint32_t h) {
   gTape.reset();
   FormSlot* s = FormAt(h);
   if (!s) return 0;
-  const verdant::OrganSet& os = s->f.os;
+  const verdant::OrganSet& os = s->f.organSet;
   if (os.kind != verdant::OrganKind::Blade || !os.axis || !os.gpu || os.anchor || os.organs.empty()) return 0;
   std::vector<const verdant::Organ*> all;
   for (const verdant::Organ& o : os.organs) {
@@ -159,7 +159,7 @@ extern "C" const float* VerdantFormAxisPlace(uint32_t h, double x, uint32_t* n) 
   *n = 0;
   FormSlot* s = FormAt(h);
   if (!s) return nullptr;
-  const verdant::OrganSet& os = s->f.os;
+  const verdant::OrganSet& os = s->f.organSet;
   const double t = x * os.years;
   constexpr int S = verdant::ORGAN_STRIDE;
   s->rows.resize(os.organs.size() * S);
@@ -187,7 +187,7 @@ extern "C" int VerdantFormCrown(uint32_t h) {
   gTape.reset();
   FormSlot* s = FormAt(h);
   if (!s) return 0;
-  const verdant::OrganSet& os = s->f.os;
+  const verdant::OrganSet& os = s->f.organSet;
   s->groups.clear();
   if (os.kind != verdant::OrganKind::Frond || !os.anchor || os.organs.empty()) return 0;
   for (const verdant::Organ& o : os.organs)
@@ -211,7 +211,7 @@ extern "C" int VerdantFormCrown(uint32_t h) {
 extern "C" const float* VerdantFormCrownPlace(uint32_t form, uint32_t group, double ageFraction) {
   FormSlot* slot = FormAt(form);
   if (!slot || group >= slot->groups.size()) return nullptr;
-  const verdant::OrganSet& organSet = slot->f.os;
+  const verdant::OrganSet& organSet = slot->f.organSet;
   const auto& fronds = slot->groups[group];
   slot->rows.assign(fronds.size() * verdant::CROWN_PLACE_STRIDE, 0.0f);
   float frondRow[verdant::FROND_STRIDE];

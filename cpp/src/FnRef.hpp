@@ -18,9 +18,9 @@ public:
     requires(!std::is_same_v<std::remove_cv_t<F>, FnRef>)
   FnRef(F& f)                                                      // NOLINT: implicit from any callable lvalue
       : callable(const_cast<void*>(static_cast<const void*>(&f))), // NOLINT(cppcoreguidelines-pro-type-const-cast): erased; invoke restores F, const or not
-        invoke([](void* o, A... a) -> R { return (*static_cast<F*>(o))(std::forward<A>(a)...); }) {}
+        invoke([](void* target, A... args) -> R { return (*static_cast<F*>(target))(std::forward<A>(args)...); }) {}
   explicit operator bool() const { return invoke != nullptr; }
-  R operator()(A... a) const { return invoke(callable, std::forward<A>(a)...); }
+  R operator()(A... args) const { return invoke(callable, std::forward<A>(args)...); }
 
 private:
   void* callable = nullptr;

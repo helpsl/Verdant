@@ -65,14 +65,14 @@ std::optional<Surface> QuerySurface(const Vec3& p, const std::optional<Support>&
   if (structure.wall) {
     // the wall as drawn: a face h tall and w wide, 0.12 thick; past its top or ends the
     // nearest point is on its edge (shoots don't cling to the air above it)
-    const double wx = structure.wall->x, cy = Clamp(p[1], 0, structure.wall->h), cz = Clamp(p[2], -structure.wall->w / 2, structure.wall->w / 2);
+    const double wx = structure.wall->x, cy = Clamp(p[1], 0, structure.wall->height), cz = Clamp(p[2], -structure.wall->width / 2, structure.wall->width / 2);
     if (cy == p[1] && cz == p[2]) return Surface{wx - p[0], {-1, 0, 0}, {wx, p[1], p[2]}};
     const Vec3 c = {Clamp(p[0], wx, wx + 0.12), cy, cz}, v = vector3::Sub(p, c);
     const double d = vector3::Len(v);
     return Surface{d, d > 1e-6 ? vector3::Scale(v, 1 / d) : Vec3{0, 1, 0}, c};
   }
   if (structure.pod) {
-    const double cy = structure.pod->cy, podRadius = structure.pod->radius;
+    const double cy = structure.pod->centerHeight, podRadius = structure.pod->radius;
     const Vec3 v = {p[0], p[1] - cy, p[2]};
     const double d = js::OrElse(vector3::Len(v), 1e-5);
     const Vec3 n = vector3::Scale(v, -1 / d);
@@ -80,14 +80,14 @@ std::optional<Surface> QuerySurface(const Vec3& p, const std::optional<Support>&
   }
   std::optional<Surface> best;
   for (const auto& c : structure.caps) {
-    const double t = Clamp(vector3::Dot(vector3::Sub(p, c.a), c.ax), 0, c.len);
-    const Vec3 q = vector3::AddS(c.a, c.ax, t), v = vector3::Sub(p, q);
-    const double d = vector3::Len(v), dist = d - c.r;
+    const double t = Clamp(vector3::Dot(vector3::Sub(p, c.start), c.axis), 0, c.len);
+    const Vec3 q = vector3::AddS(c.start, c.axis, t), v = vector3::Sub(p, q);
+    const double d = vector3::Len(v), dist = d - c.radius;
     if (best && dist >= best->dist) continue;
     const Vec3 nrm = d > 1e-6 ? vector3::Scale(v, 1 / d) : Vec3{1, 0, 0};
-    Surface s{dist, nrm, vector3::AddS(q, nrm, c.r)};
-    if (c.kind != Support::Kind::Post) s.axis = c.ax;
-    s.r = c.r;
+    Surface s{dist, nrm, vector3::AddS(q, nrm, c.radius)};
+    if (c.kind != Support::Kind::Post) s.axis = c.axis;
+    s.radius = c.radius;
     best = s;
   }
   return best;
@@ -139,10 +139,10 @@ MeshBuf SupportMesh(const std::optional<Support>& support, const Params& cfg) {
   if (!support) return buf;
   for (const auto& c : support->caps) {
     const bool w = c.kind == Support::Kind::Wire;
-    tube(c.hasDraw ? c.draw0 : c.a, c.hasDraw ? c.draw1 : c.b, c.r, w ? metal : wood, w ? 4 : 8);
+    tube(c.hasDraw ? c.draw0 : c.start, c.hasDraw ? c.draw1 : c.end, c.radius, w ? metal : wood, w ? 4 : 8);
   }
   if (support->wall) {
-    const double x = support->wall->x, h = support->wall->h, z = support->wall->w / 2, t = 0.12;
+    const double x = support->wall->x, h = support->wall->height, z = support->wall->width / 2, t = 0.12;
     const Col col = LinRgb(0.62, 0.58, 0.52);
     face({Vec3{x, 0, -z}, Vec3{x, 0, z}, Vec3{x, h, -z}, Vec3{x, h, z}}, {-1, 0, 0}, col);
     face({Vec3{x + t, 0, z}, Vec3{x + t, 0, -z}, Vec3{x + t, h, z}, Vec3{x + t, h, -z}}, {1, 0, 0}, col);

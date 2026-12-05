@@ -42,49 +42,49 @@ struct DrawSource {
   Mode mode = Mode::Live;
   PRNG* rng = nullptr;
   const std::vector<double>* draws = nullptr;
-  size_t di = 0;
+  size_t drawIndex = 0;
   double fixedValue = 0;
   std::vector<double>* log = nullptr; // a live source's draws, kept (an organ's record)
 
-  static DrawSource live(PRNG& r) {
-    DrawSource d;
-    d.rng = &r;
-    return d;
+  static DrawSource live(PRNG& stream) {
+    DrawSource source;
+    source.rng = &stream;
+    return source;
   }
-  static DrawSource replay(const std::vector<double>& v) {
-    DrawSource d;
-    d.mode = Mode::Replay;
-    d.draws = &v;
-    return d;
+  static DrawSource replay(const std::vector<double>& recordedDraws) {
+    DrawSource source;
+    source.mode = Mode::Replay;
+    source.draws = &recordedDraws;
+    return source;
   }
-  static DrawSource fixed(double v) {
-    DrawSource d;
-    d.mode = Mode::Fixed;
-    d.fixedValue = v;
-    return d;
+  static DrawSource fixed(double value) {
+    DrawSource source;
+    source.mode = Mode::Fixed;
+    source.fixedValue = value;
+    return source;
   }
   static DrawSource tmpl(double phase) {
-    DrawSource d;
-    d.mode = Mode::Template;
-    d.fixedValue = phase;
-    return d;
+    DrawSource source;
+    source.mode = Mode::Template;
+    source.fixedValue = phase;
+    return source;
   }
   double next() {
     if (mode == Mode::Live) {
-      const double v = rng->next();
-      if (log) log->push_back(v);
-      return v;
+      const double draw = rng->next();
+      if (log) log->push_back(draw);
+      return draw;
     }
     if (mode == Mode::Template) return 1;
     if (mode == Mode::Replay) {
-      if (di >= draws->size()) Trap(); // more draws than the build made
-      return (*draws)[di++];
+      if (drawIndex >= draws->size()) Trap(); // more draws than the build made
+      return (*draws)[drawIndex++];
     }
     Trap(); // a fixed source has range() only
   }
-  double range(double a, double b) {
+  double range(double low, double high) {
     if (mode == Mode::Fixed || mode == Mode::Template) return fixedValue;
-    return a + (b - a) * next();
+    return low + (high - low) * next();
   }
   double nextSigned() {
     if (mode == Mode::Fixed) Trap();
@@ -121,7 +121,7 @@ struct NodeFrame {
   Vec3 pos, dir, normal;
   double radius;
   Vec3 wind;
-  double ao;
+  double occlusion;
 };
 
 // What a tendril reads of the scene.

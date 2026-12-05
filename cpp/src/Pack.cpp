@@ -59,7 +59,7 @@ Stream ToStream(const MeshBuf& m) {
   s.color = F32(m.col);
   s.wind = F32(m.wind);
   s.order = F32(m.order);
-  s.ao = F32(m.ao);
+  s.ao = F32(m.occlusion);
   s.index = m.idx;
   if (!m.colK.empty()) {
     s.color2 = F32(m.colK[0]);
@@ -70,7 +70,7 @@ Stream ToStream(const MeshBuf& m) {
     }
   }
   if (m.hasTl) {
-    s.timeline = F32(m.tl);
+    s.timeline = F32(m.timelines);
     s.hasTimeline = true;
   }
   if (m.hasOrg) {
@@ -78,7 +78,7 @@ Stream ToStream(const MeshBuf& m) {
     s.hasOrigin = true;
   }
   if (m.hasLo) {
-    s.loadOffset = F32(m.lo);
+    s.loadOffset = F32(m.cropOffsets);
     s.hasLoad = true;
   }
   return s;
@@ -624,10 +624,10 @@ PackedTubes PackTubes(const TubeSet& ct) {
   }
   if (ct.hasLo) {
     double m = 0;
-    for (const float v : ct.lo) m = js::Max(m, js::Abs(v));
+    for (const float v : ct.cropOffsets) m = js::Max(m, js::Abs(v));
     if (m > 0) {
-      packed.load.resize(ct.lo.size());
-      for (size_t i = 0; i < ct.lo.size(); i++) packed.load[i] = static_cast<int16_t>(Snorm(ct.lo[i] / m, 32767));
+      packed.load.resize(ct.cropOffsets.size());
+      for (size_t i = 0; i < ct.cropOffsets.size(); i++) packed.load[i] = static_cast<int16_t>(Snorm(ct.cropOffsets[i] / m, 32767));
       packed.hasLoad = true;
       packed.loadMax = m;
     }
@@ -757,10 +757,10 @@ void BladeRow(const Organ& o, float* a) {
   a[23] = float(o.light);
   a[24] = float(o.phase);
   a[25] = float(o.ord);
-  a[26] = o.tl ? 1.0f : 0.0f;
-  if (o.tl)
-    for (size_t k = 0; k < 4; k++) a[28 + k] = float((*o.tl)[k]);
-  for (size_t k = 0; k < 9; k++) a[32 + k] = float(o.col[int(o.col.n >= 9 ? k : k % 3)]);
+  a[26] = o.timeline ? 1.0f : 0.0f;
+  if (o.timeline)
+    for (size_t k = 0; k < 4; k++) a[28 + k] = float((*o.timeline)[k]);
+  for (size_t k = 0; k < 9; k++) a[32 + k] = float(o.col[int(o.col.count >= 9 ? k : k % 3)]);
 }
 void FrondRow(const Organ& o, float* a) {
   std::fill(a, a + FROND_STRIDE, 0.0f);
@@ -777,10 +777,10 @@ void FrondRow(const Organ& o, float* a) {
   a[15] = float(o.tint);
   a[19] = float(o.light);
   a[20] = float(o.ageF);
-  a[21] = o.tl ? 1.0f : 0.0f;
-  if (o.tl)
-    for (size_t k = 0; k < 4; k++) a[24 + k] = float((*o.tl)[k]);
-  for (size_t k = 0; k < 9; k++) a[28 + k] = float(o.col[int(o.col.n >= 9 ? k : k % 3)]);
+  a[21] = o.timeline ? 1.0f : 0.0f;
+  if (o.timeline)
+    for (size_t k = 0; k < 4; k++) a[24 + k] = float((*o.timeline)[k]);
+  for (size_t k = 0; k < 9; k++) a[28 + k] = float(o.col[int(o.col.count >= 9 ? k : k % 3)]);
 }
 void PackBlade(Tape& tape, const OrganSet& os, const std::vector<const Organ*>& organs) {
   const size_t n = organs.size();
@@ -1006,7 +1006,7 @@ void PackPlant(Tape& tape, Grower& g) {
   const Params& cfg = g.cfg;
   // the organs' box first
   Vec3 omin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, omax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
-  for (const auto& os : g.bladeOrgans) OrganSetBounds(*os, os->x, omin, omax);
+  for (const auto& os : g.bladeOrgans) OrganSetBounds(*os, os->age, omin, omax);
   std::vector<Templ> templs;
   std::map<uint64_t, int> byKey;
   struct Chunk {
@@ -1066,11 +1066,11 @@ void PackPlant(Tape& tape, Grower& g) {
     t.needleWidth = st.needleW;
     t.timeline = "organ";
     const int id = templOf(std::move(t));
-    if (st.n) addTo(id, true, false, {&st.inst, st.n, opt(st.timeline, true), opt(st.lo, st.hasLo), opt(st.life, true), nullptr});
-    if (st.gone && st.gone->n) goneRows.push_back({id, &*st.gone});
+    if (st.instanceCount) addTo(id, true, false, {&st.inst, st.instanceCount, opt(st.timeline, true), opt(st.cropOffsets, st.hasLo), opt(st.life, true), nullptr});
+    if (st.gone && st.gone->instanceCount) goneRows.push_back({id, &*st.gone});
   }
   for (const Gone& gr : goneRows)
-    addTo(gr.id, true, false, {&gr.g->inst, gr.g->n, opt(gr.g->timeline, true), opt(gr.g->lo, gr.g->hasLo), opt(gr.g->life, true), nullptr});
+    addTo(gr.id, true, false, {&gr.g->inst, gr.g->instanceCount, opt(gr.g->timeline, true), opt(gr.g->cropOffsets, gr.g->hasLo), opt(gr.g->life, true), nullptr});
   for (const Grower::ClusterSet& st : g.clusterSets) {
     const ClusterTemplate& tp = (*g.clusterCtx->pool)[size_t(st.tmpl)];
     Templ t;
@@ -1089,7 +1089,7 @@ void PackPlant(Tape& tape, Grower& g) {
     t.sizeFirst = true;
     t.hasLodRows = !tp.needles;
     const int id = templOf(std::move(t));
-    addTo(id, false, false, {&st.inst, st.n, nullptr, opt(st.lo, st.hasLo), opt(st.life, true), nullptr});
+    addTo(id, false, false, {&st.inst, st.instanceCount, nullptr, opt(st.cropOffsets, st.hasLo), opt(st.life, true), nullptr});
   }
   for (const int ri : g.outReproSets) {
     const Grower::ReproSet& st = g.reproSets[size_t(ri)];
@@ -1108,7 +1108,7 @@ void PackPlant(Tape& tape, Grower& g) {
     bool anyAnchor = false;
     for (const double a : st.anchor)
       if (a >= 0) anyAnchor = true;
-    addTo(id, true, true, {&st.inst, st.n, opt(st.timeline, true), opt(st.lo, st.hasLo), opt(st.life, true), anyAnchor ? &st.anchor : nullptr});
+    addTo(id, true, true, {&st.inst, st.instanceCount, opt(st.timeline, true), opt(st.cropOffsets, st.hasLo), opt(st.life, true), anyAnchor ? &st.anchor : nullptr});
   }
   // one set per template and normal up-bias, in the order they first appear
   const double tubeAge = g.tubes.age;

@@ -24,15 +24,15 @@ public:
   }
   double next() {
     streamState += 0x6D2B79F5;
-    uint32_t t = state32();
-    t = static_cast<uint32_t>(js::Imul(static_cast<int32_t>(t ^ (t >> 15)), static_cast<int32_t>(t | 1)));
-    t ^= t + static_cast<uint32_t>(js::Imul(static_cast<int32_t>(t ^ (t >> 7)), static_cast<int32_t>(t | 61)));
-    return static_cast<double>(t ^ (t >> 14)) / 4294967296.0;
+    uint32_t bits = state32();
+    bits = static_cast<uint32_t>(js::Imul(static_cast<int32_t>(bits ^ (bits >> 15)), static_cast<int32_t>(bits | 1)));
+    bits ^= bits + static_cast<uint32_t>(js::Imul(static_cast<int32_t>(bits ^ (bits >> 7)), static_cast<int32_t>(bits | 61)));
+    return static_cast<double>(bits ^ (bits >> 14)) / 4294967296.0;
   }
-  double range(double a, double b) { return a + (b - a) * next(); }
+  double range(double low, double high) { return low + (high - low) * next(); }
   double nextSigned() { return next() * 2 - 1; }
   double state() const { return streamState; }
-  void setState(double s) { streamState = s; }
+  void setState(double savedState) { streamState = savedState; }
 
 private:
   uint32_t state32() const {
@@ -45,25 +45,25 @@ private:
 
 // Seeds for independent streams. Each argument is taken modulo 2^32.
 namespace detail {
-inline uint32_t HashStep(uint32_t h, double x) {
-  h = static_cast<uint32_t>(js::Imul(static_cast<int32_t>(h ^ js::ToUint32(x)), 0x01000193));
-  h ^= h >> 15;
-  h = static_cast<uint32_t>(js::Imul(static_cast<int32_t>(h), 0x2c1b3c6d));
-  h ^= h >> 12;
-  return h;
+inline uint32_t HashStep(uint32_t hash, double value) {
+  hash = static_cast<uint32_t>(js::Imul(static_cast<int32_t>(hash ^ js::ToUint32(value)), 0x01000193));
+  hash ^= hash >> 15;
+  hash = static_cast<uint32_t>(js::Imul(static_cast<int32_t>(hash), 0x2c1b3c6d));
+  hash ^= hash >> 12;
+  return hash;
 }
 } // namespace detail
 
 template <typename... Xs>
-inline uint32_t Hash32(Xs... xs) {
-  uint32_t h = 0x811c9dc5;
-  ((h = detail::HashStep(h, static_cast<double>(xs))), ...);
-  return h ? h : 1;
+inline uint32_t Hash32(Xs... values) {
+  uint32_t hash = 0x811c9dc5;
+  ((hash = detail::HashStep(hash, static_cast<double>(values))), ...);
+  return hash ? hash : 1;
 }
 
-inline double Clamp(double v, double a, double b) { return js::Max(a, js::Min(b, v)); }
+inline double Clamp(double value, double low, double high) { return js::Max(low, js::Min(high, value)); }
 inline double Mix(double a, double b, double t) { return a + (b - a) * t; }
-inline double Deg2rad(double d) { return d * js::PI / 180; }
+inline double Deg2rad(double degrees) { return degrees * js::PI / 180; }
 
 using Vec3 = std::array<double, 3>;
 using Mat3 = std::array<double, 9>; // row-major
@@ -71,9 +71,9 @@ using Mat3 = std::array<double, 9>; // row-major
 namespace vector3 {
 inline Vec3 Add(const Vec3& a, const Vec3& b) { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }
 inline Vec3 Sub(const Vec3& a, const Vec3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
-inline Vec3 Scale(const Vec3& a, double s) { return {a[0] * s, a[1] * s, a[2] * s}; }
-inline Vec3 AddS(const Vec3& a, const Vec3& b, double s) {
-  return {a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s};
+inline Vec3 Scale(const Vec3& a, double factor) { return {a[0] * factor, a[1] * factor, a[2] * factor}; }
+inline Vec3 AddS(const Vec3& a, const Vec3& b, double factor) {
+  return {a[0] + b[0] * factor, a[1] + b[1] * factor, a[2] + b[2] * factor};
 }
 inline double Dot(const Vec3& a, const Vec3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 inline Vec3 Cross(const Vec3& a, const Vec3& b) {
@@ -81,60 +81,60 @@ inline Vec3 Cross(const Vec3& a, const Vec3& b) {
 }
 inline double Len(const Vec3& a) { return js::Hypot(a[0], a[1], a[2]); }
 inline Vec3 Norm(const Vec3& a) {
-  const double l = js::Hypot(a[0], a[1], a[2]);
-  return l > 1e-7 ? Vec3{a[0] / l, a[1] / l, a[2] / l} : Vec3{0, 1, 0};
+  const double length = js::Hypot(a[0], a[1], a[2]);
+  return length > 1e-7 ? Vec3{a[0] / length, a[1] / length, a[2] / length} : Vec3{0, 1, 0};
 }
 inline Vec3 Lerp(const Vec3& a, const Vec3& b, double t) {
   return {Mix(a[0], b[0], t), Mix(a[1], b[1], t), Mix(a[2], b[2], t)};
 }
-inline Vec3 Perp(const Vec3& d, const Vec3& t) {
-  const double k = Dot(d, t);
-  return {d[0] - t[0] * k, d[1] - t[1] * k, d[2] - t[2] * k};
+inline Vec3 Perp(const Vec3& direction, const Vec3& tangent) {
+  const double projection = Dot(direction, tangent);
+  return {direction[0] - tangent[0] * projection, direction[1] - tangent[1] * projection, direction[2] - tangent[2] * projection};
 }
-inline Vec3 RotAxis(const Vec3& v, const Vec3& axis, double ang) {
-  const double c = js::Cos(ang), s = js::Sin(ang), d = Dot(axis, v);
-  const Vec3 cr = Cross(axis, v);
-  return {v[0] * c + cr[0] * s + axis[0] * d * (1 - c), v[1] * c + cr[1] * s + axis[1] * d * (1 - c),
-          v[2] * c + cr[2] * s + axis[2] * d * (1 - c)};
+inline Vec3 RotAxis(const Vec3& direction, const Vec3& axis, double ang) {
+  const double cosine = js::Cos(ang), sine = js::Sin(ang), axialPart = Dot(axis, direction);
+  const Vec3 crossed = Cross(axis, direction);
+  return {direction[0] * cosine + crossed[0] * sine + axis[0] * axialPart * (1 - cosine), direction[1] * cosine + crossed[1] * sine + axis[1] * axialPart * (1 - cosine),
+          direction[2] * cosine + crossed[2] * sine + axis[2] * axialPart * (1 - cosine)};
 }
 } // namespace vector3
 
-inline Vec3 MulR(const Mat3& rotation, const Vec3& v) {
-  return {rotation[0] * v[0] + rotation[1] * v[1] + rotation[2] * v[2], rotation[3] * v[0] + rotation[4] * v[1] + rotation[5] * v[2],
-          rotation[6] * v[0] + rotation[7] * v[1] + rotation[8] * v[2]};
+inline Vec3 MulR(const Mat3& rotation, const Vec3& vector) {
+  return {rotation[0] * vector[0] + rotation[1] * vector[1] + rotation[2] * vector[2], rotation[3] * vector[0] + rotation[4] * vector[1] + rotation[5] * vector[2],
+          rotation[6] * vector[0] + rotation[7] * vector[1] + rotation[8] * vector[2]};
 }
 
 // Bishop parallel-transport frames (no Frenet-Serret flips).
-inline Vec3 InitNormal(const Vec3& d) {
-  const Vec3 ref = js::Abs(d[1]) < 0.92 ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
-  return vector3::Norm(vector3::Cross(ref, d));
+inline Vec3 InitNormal(const Vec3& tangent) {
+  const Vec3 ref = js::Abs(tangent[1]) < 0.92 ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
+  return vector3::Norm(vector3::Cross(ref, tangent));
 }
-inline Vec3 Transport(const Vec3& d0, const Vec3& n0, const Vec3& d1) {
-  const Vec3 ax = vector3::Cross(d0, d1);
-  const double s = vector3::Len(ax);
-  if (s < 1e-6) return n0;
-  const double ang = js::Atan2(s, Clamp(vector3::Dot(d0, d1), -1, 1));
-  return vector3::Norm(vector3::Perp(vector3::RotAxis(n0, vector3::Scale(ax, 1 / s), ang), d1));
+inline Vec3 Transport(const Vec3& fromTangent, const Vec3& fromNormal, const Vec3& toTangent) {
+  const Vec3 axis = vector3::Cross(fromTangent, toTangent);
+  const double sine = vector3::Len(axis);
+  if (sine < 1e-6) return fromNormal;
+  const double ang = js::Atan2(sine, Clamp(vector3::Dot(fromTangent, toTangent), -1, 1));
+  return vector3::Norm(vector3::Perp(vector3::RotAxis(fromNormal, vector3::Scale(axis, 1 / sine), ang), toTangent));
 }
 
 // Colours are linear RGB throughout; parameters are sRGB hex.
-inline double SrgbLin(double c) { return c <= 0.04045 ? c / 12.92 : js::Pow((c + 0.055) / 1.055, 2.4); }
+inline double SrgbLin(double channel) { return channel <= 0.04045 ? channel / 12.92 : js::Pow((channel + 0.055) / 1.055, 2.4); }
 inline Vec3 LinRgb(double r, double g, double b) { return {SrgbLin(r), SrgbLin(g), SrgbLin(b)}; }
 
 namespace detail {
 // The value of the leading hex digits, as parseInt(s, 16): NaN if there are none.
-inline double ParseHex2(std::string_view s) {
-  double v = 0;
-  int n = 0;
-  for (const char ch : s) {
-    const int d = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10
-                                                  : ch >= 'A' && ch <= 'F'   ? ch - 'A' + 10
-                                                                             : -1;
-    if (d < 0) break;
-    v = v * 16 + d;
-    n++;
+inline double ParseHex2(std::string_view digits) {
+  double value = 0;
+  int digitCount = 0;
+  for (const char character : digits) {
+    const int digit = character >= '0' && character <= '9' ? character - '0' : character >= 'a' && character <= 'f' ? character - 'a' + 10
+                                                                           : character >= 'A' && character <= 'F'   ? character - 'A' + 10
+                                                                                                                    : -1;
+    if (digit < 0) break;
+    value = value * 16 + digit;
+    digitCount++;
   }
-  return n ? v : js::NOT_A_NUMBER;
+  return digitCount ? value : js::NOT_A_NUMBER;
 }
 } // namespace detail
 
@@ -142,19 +142,19 @@ inline double ParseHex2(std::string_view s) {
 inline Vec3 HexRgb(std::string_view hex) {
   if (hex.empty()) hex = "#808080";
   char buf[64];
-  size_t n = 0;
+  size_t length = 0;
   bool dropped = false;
-  for (const char ch : hex) {
-    if (ch == '#' && !dropped) {
+  for (const char character : hex) {
+    if (character == '#' && !dropped) {
       dropped = true;
       continue;
     }
-    if (n < sizeof buf) buf[n++] = ch;
+    if (length < sizeof buf) buf[length++] = character;
   }
-  if (n != 6) return LinRgb(0.5, 0.5, 0.5);
-  const std::string_view h(buf, n);
-  return LinRgb(detail::ParseHex2(h.substr(0, 2)) / 255, detail::ParseHex2(h.substr(2, 2)) / 255,
-                detail::ParseHex2(h.substr(4, 2)) / 255);
+  if (length != 6) return LinRgb(0.5, 0.5, 0.5);
+  const std::string_view digits(buf, length);
+  return LinRgb(detail::ParseHex2(digits.substr(0, 2)) / 255, detail::ParseHex2(digits.substr(2, 2)) / 255,
+                detail::ParseHex2(digits.substr(4, 2)) / 255);
 }
 
 } // namespace verdant

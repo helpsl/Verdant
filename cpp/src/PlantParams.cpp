@@ -93,10 +93,10 @@ DecodeError DecodeParams(std::span<const double> buf, PlantParams& out) {
         if (!(f >= 0 && f < PARAMS_FIELD_COUNT) || f != js::Floor(f)) return DecodeError::Field;
         ParamOverride::Set set{static_cast<int>(f), v, {}};
         if (IsStr(set.field)) {
-          if (const Str* st = strAt(v)) set.s = *st;
+          if (const Str* st = strAt(v)) set.stringValue = *st;
         }
         Params probe; // check the value fits now, not at each order
-        if (!SetParam(probe, set.field, v, IsStr(set.field) ? &set.s : nullptr)) return DecodeError::Value;
+        if (!SetParam(probe, set.field, v, IsStr(set.field) ? &set.stringValue : nullptr)) return DecodeError::Value;
         o.sets.push_back(set);
       }
     }
@@ -113,7 +113,7 @@ Params OrderSettings(const PlantParams& pp, int k) {
     const ParamOverride& o = pp.perOrder[j];
     if (!o.present) continue;
     for (const auto& s : o.sets) {
-      SetParam(c, s.field, s.v, IsStr(s.field) ? &s.s : nullptr);
+      SetParam(c, s.field, s.numberValue, IsStr(s.field) ? &s.stringValue : nullptr);
       if (s.field == GRAVITROPISM_FIELD) setGravTrop = true;
     }
   }

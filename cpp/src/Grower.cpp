@@ -13,7 +13,7 @@
 namespace verdant {
 
 Grower::Grower(const PlantParams& pp, const GrowHooks* hooks, const ClusterCtx* clusterCtx)
-    : pp(pp),
+    : plantParams(pp),
       cfg(pp.cfg),
       hooks(hooks),
       clusterCtx(clusterCtx),
@@ -123,9 +123,9 @@ std::array<double, 2> Grower::padAxes(double r) {
 }
 
 int Grower::leafState(const Branch& br, const Node& nd, double yearTime) const {
-  if (!(nd.t <= yearTime) || yearTime >= br.bareFrom) return 0;
-  if (nd.t >= br.renewFrom) return 2;
-  const double a = yearTime - nd.t;
+  if (!(nd.formedAt <= yearTime) || yearTime >= br.bareFrom) return 0;
+  if (nd.formedAt >= br.renewFrom) return 2;
+  const double a = yearTime - nd.formedAt;
   return a < foliageYrs ? 2 : (IsUndef(nd.spurOff) || yearTime < nd.spurOff) ? 1
                                                                              : 0;
 }
@@ -219,7 +219,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
   const double ds = internode / stepsPerNode;
   const double segsD = js::Max(2, js::Round(length / ds));
   const int segs = static_cast<int>(segsD);
-  br->ds = ds;
+  br->stepLength = ds;
   br->nMature = segs + 1;
   br->internode = internode;
   twigSp = js::Min(twigSp, internode);
@@ -282,9 +282,9 @@ Branch* Grower::growBranch(const AxisArgs& a) {
     nd->dir = d;
     nd->normal = n;
     nd->radius = baseR;
-    nd->u = 0;
+    nd->axisFraction = 0;
     nd->wind = {baseWind, order * 0.18, phase};
-    nd->ao = 1.0;
+    nd->occlusion = 1.0;
     br->nodes.push_back(nd);
   }
 
@@ -407,7 +407,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
       p = vector3::AddS(sNow->closest, sNow->normal, baseR + js::Min(0.025, c.climbContactGap));
       supported = true;
       supN = sNow->normal;
-      supR = js::OrElse(sNow->r, js::POSITIVE_INFINITY);
+      supR = js::OrElse(sNow->radius, js::POSITIVE_INFINITY);
       freeFrom = sArc;
       const double dn = vector3::Dot(d, sNow->normal);
       if (dn < 0) {
@@ -428,9 +428,9 @@ Branch* Grower::growBranch(const AxisArgs& a) {
       nd->dir = d;
       nd->normal = n;
       nd->radius = baseR * (1 - 0.55 * u);
-      nd->u = u;
+      nd->axisFraction = u;
       nd->wind = {wSway, Clamp(order * 0.25 + u * 0.35, 0, 1), phase + phLag * u};
-      nd->ao = 1;
+      nd->occlusion = 1;
       nd->stemA = stemA;
       nd->isNode = isNode;
       if (isNode) {
@@ -496,7 +496,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
     for (size_t k = 1; k < br->nodes.size(); k++) {
       const Node& nd = *br->nodes[k];
       const int ki = static_cast<int>(k);
-      if (!nd.isNode || nd.u < c.spawnStart) continue;
+      if (!nd.isNode || nd.axisFraction < c.spawnStart) continue;
       if (!growingEarly && order > 0 && c.shadeTol < 1 && lightAt(nd.pos) < (1 - c.shadeTol) * 0.32) continue;
       if (rng.next() > c.budBreakProb) continue;
       for (size_t w = 0; w < nd.buds.size(); w++) {
@@ -506,7 +506,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
         const double insAng = Deg2rad(cc.insertionAngle + rng.nextSigned() * cc.insertionJitter);
         const Vec3 chD = vector3::Norm(vector3::Add(vector3::Scale(nd.dir, js::Cos(insAng)), vector3::Scale(rad, js::Sin(insAng))));
         if (c.windFlagging > 0.05 && vector3::Dot(chD, windDir) < -0.15 && rng.next() < c.windFlagging * 0.85) continue;
-        const double lenWeight = Mix(js::Max(0.03, 1.05 - nd.u * c.lateralLengthTaper), 0.45 + js::Sin(nd.u * js::PI) * 0.65, c.acrotony);
+        const double lenWeight = Mix(js::Max(0.03, 1.05 - nd.axisFraction * c.lateralLengthTaper), 0.45 + js::Sin(nd.axisFraction * js::PI) * 0.65, c.acrotony);
         const double chLen = length * cc.lengthRatio * lenWeight * rng.range(cc.lateralLengthMin, cc.lateralLengthMax);
         const double nComp = js::Max(1, js::Round(c.branchComplement));
         for (int j = 0; j < nComp; j++) {
@@ -528,7 +528,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
     for (size_t k = 1; k < br->nodes.size(); k++) {
       const Node& nd = *br->nodes[k];
       const int ki = static_cast<int>(k);
-      if (!nd.isNode || nd.u < c.earlyShootStart || nd.u >= c.spawnStart) continue;
+      if (!nd.isNode || nd.axisFraction < c.earlyShootStart || nd.axisFraction >= c.spawnStart) continue;
       auto hq = [&](double w, double salt) { return Hash32(seed, ki * 64 + w, salt) / 4294967296.0; };
       if (hq(0, 0x657262) > c.budBreakProb) continue;
       for (size_t w = 0; w < nd.buds.size(); w++) {
@@ -536,7 +536,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
         const Vec3 rad = vector3::RotAxis(nd.normal, nd.dir, nd.buds[w] + (hq(wd, 0x65617a) * 2 - 1) * Deg2rad(c.azimuthJitter));
         const double insAng = Deg2rad(cc.insertionAngle + (hq(wd, 0x65696e) * 2 - 1) * cc.insertionJitter);
         const Vec3 chD = vector3::Norm(vector3::Add(vector3::Scale(nd.dir, js::Cos(insAng)), vector3::Scale(rad, js::Sin(insAng))));
-        const double lenWeight = Mix(js::Max(0.03, 1.05 - nd.u * c.lateralLengthTaper), 0.45 + js::Sin(nd.u * js::PI) * 0.65, c.acrotony);
+        const double lenWeight = Mix(js::Max(0.03, 1.05 - nd.axisFraction * c.lateralLengthTaper), 0.45 + js::Sin(nd.axisFraction * js::PI) * 0.65, c.acrotony);
         const double chLen = js::Min(length * cc.lengthRatio * lenWeight * Mix(cc.lateralLengthMin, cc.lateralLengthMax, hq(wd, 0x656c6e)),
                                      js::Max(0.3, 1.2 * heightOf(nd.pos)));
         queueEarly(br, ki, {order + 1, nd.pos, chD, chD, chLen, nd.radius * 0.65, br, ki, nd.wind[0], static_cast<double>(Hash32(seed, ki, wd, 0x656172)), std::nullopt, std::nullopt});

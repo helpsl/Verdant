@@ -71,31 +71,31 @@ struct In {
 
 template <class IO, class C>
 void SerializeCol(IO& io, C& c) {
-  io.raw(c.v);
-  io.raw(c.n);
+  io.raw(c.values);
+  io.raw(c.count);
 }
 template <class IO, class S>
 void SerializeSheath(IO& io, S& s) {
-  io.raw(s.sl);
-  io.raw(s.f);
+  io.raw(s.length);
+  io.raw(s.radiusScale);
   SerializeCol(io, s.col);
 }
 template <class IO, class K>
 void SerializeOrganKey(IO& io, K& k) {
   io.raw(k.tag.kind);
-  io.raw(k.tag.n);
+  io.raw(k.tag.count);
   io.flag(k.tag.spur);
-  io.raw(k.tag.v);
+  io.raw(k.tag.values);
   io.raw(k.seq);
 }
 template <class IO, class C>
 void SerializeCap(IO& io, C& c) {
-  io.raw(c.a);
-  io.raw(c.b);
-  io.raw(c.r);
+  io.raw(c.start);
+  io.raw(c.end);
+  io.raw(c.radius);
   io.raw(c.kind);
   io.raw(c.len);
-  io.raw(c.ax);
+  io.raw(c.axis);
   io.flag(c.hasDraw);
   io.raw(c.draw0);
   io.raw(c.draw1);
@@ -116,15 +116,15 @@ void SerializeParams(Out& io, const Params& p) {
 }
 void SerializeParams(In& io, Params& p) {
   if (io.r.u32() != static_cast<uint32_t>(PARAMS_FIELD_COUNT)) {
-    io.r.ok = false;
+    io.r.valid = false;
     return;
   }
-  for (int i = 0; i < PARAMS_FIELD_COUNT && io.r.ok; i++) {
+  for (int i = 0; i < PARAMS_FIELD_COUNT && io.r.valid; i++) {
     const double v = io.r.f64();
     Str s;
     const bool hasStr = io.r.flag();
     if (hasStr) s = io.r.raw<Str>();
-    if (io.r.ok && !SetParam(p, i, v, hasStr ? &s : nullptr)) io.r.ok = false;
+    if (io.r.valid && !SetParam(p, i, v, hasStr ? &s : nullptr)) io.r.valid = false;
   }
   p.leafyWhenYoung = io.r.flag();
 }
@@ -146,18 +146,18 @@ void SerializeOrgan(IO& io, O& o) {
   SerializeCol(io, o.col);
   io.raw(o.light);
   io.raw(o.phase);
-  io.opt(o.tl);
+  io.opt(o.timeline);
   io.flag(o.hasDraws);
   io.vec(o.draws);
   io.opt(o.crown);
   io.optBy(o.sheath, [&](auto& s) { SerializeSheath(io, s); });
   io.opt(o.life);
-  io.raw(o.rv);
+  io.raw(o.radialOffset);
   io.flag(o.hasRk);
   io.flag(o.hasLk);
   io.flag(o.hasBend);
-  io.vec(o.rk);
-  io.vec(o.lk);
+  io.vec(o.radiusKeys);
+  io.vec(o.lightKeys);
   io.vec(o.bend);
   io.raw(o.furl);
   io.raw(o.wilt);
@@ -165,8 +165,8 @@ void SerializeOrgan(IO& io, O& o) {
   io.raw(o.pos);
   io.raw(o.rad);
   io.raw(o.coils);
-  io.raw(o.r);
-  io.raw(o.ao);
+  io.raw(o.radius);
+  io.raw(o.occlusion);
   io.vec(o.layout);
   io.raw(o.car);
   io.optBy(o.key, [&](auto& k) { SerializeOrganKey(io, k); });
@@ -183,14 +183,14 @@ void SerializeScene(IO& io, S& s) {
 
 template <class IO, class A>
 void SerializeAnchor(IO& io, A& a) {
-  io.vec(a.t);
+  io.vec(a.times);
   io.vec(a.radius);
-  io.vec(a.ao);
+  io.vec(a.occlusion);
   io.vec(a.pos);
   io.vec(a.dir);
   io.vec(a.normal);
   io.vec(a.wind);
-  io.raw(a.r);
+  io.raw(a.tipRadius);
   io.raw(a.upTo);
 }
 
@@ -198,20 +198,20 @@ template <class IO, class L>
 void SerializeLightHead(IO& io, L& l) {
   io.raw(l.ext);
   io.raw(l.res);
-  io.raw(l.k);
+  io.raw(l.extinction);
   io.raw(l.dir);
   io.vec(l.sky);
   io.raw(l.skyF);
   io.raw(l.end);
   io.raw(l.last);
-  io.vec(l.iv);
+  io.vec(l.intervals);
 }
 
 template <class IO, class OS>
 void SerializeHead(IO& io, OS& os) {
   io.raw(os.kind);
   io.raw(os.years);
-  io.raw(os.x);
+  io.raw(os.age);
   io.flag(os.gpu);
   io.flag(os.axis);
   io.raw(os.rows);
@@ -264,7 +264,7 @@ bool ReadOrganSet(std::span<const uint8_t> bytes, LoadedForm& f) {
   ByteReader r{bytes.data(), bytes.data() + bytes.size()};
   In io{r};
   if (r.u32() != FORM_MAGIC || r.u32() != FORM_FORMAT) return false;
-  OrganSet& os = f.os;
+  OrganSet& os = f.organSet;
   SerializeHead(io, os);
   if (static_cast<uint8_t>(os.kind) > static_cast<uint8_t>(OrganKind::Tendril)) return false;
   if (r.flag()) {
@@ -288,15 +288,15 @@ bool ReadOrganSet(std::span<const uint8_t> bytes, LoadedForm& f) {
   r.mesh(os.mesh);
   os.organs.resize(r.count(64));
   for (Organ& o : os.organs) SerializeOrgan(io, o);
-  if (!r.ok || r.p != r.end) return false;
+  if (!r.valid || r.cursor != r.end) return false;
   os.light = f.light ? &*f.light : nullptr;
   // the light field's snapshot and interval indices must stay inside it
   if (f.light) {
     const LightKeys& lightKeys = *f.light;
     const int ns = static_cast<int>(lightKeys.snaps.size());
     if (lightKeys.last < 0 || (ns && lightKeys.last >= ns) || lightKeys.res < 1) return false;
-    for (const auto& iv : lightKeys.iv)
-      if (iv.a < 0 || iv.b < 0 || iv.a >= ns || iv.b >= ns) return false;
+    for (const auto& iv : lightKeys.intervals)
+      if (iv.fromSnapshot < 0 || iv.toSnapshot < 0 || iv.fromSnapshot >= ns || iv.toSnapshot >= ns) return false;
   }
   return true;
 }

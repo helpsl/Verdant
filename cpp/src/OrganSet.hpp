@@ -24,25 +24,25 @@ namespace verdant {
 struct LightKeys {
   double ext = 1;
   int res = 1;
-  double k = 0;          // extinction
+  double extinction = 0; // extinction
   Vec3 dir{0, 1, 0};     // to the sun
   std::vector<Vec3> sky; // the sky's directions
   double skyF = 0, end = 1;
   std::vector<std::vector<float>> snaps;
   int last = 0; // the snapshot at the age
   struct Interval {
-    double t0, t1;
-    int a, b;
+    double startAge, endAge;
+    int fromSnapshot, toSnapshot;
   };
-  std::vector<Interval> iv;
+  std::vector<Interval> intervals;
 };
 
 // A crown's trunk, every node it will grow (time, frame, radius, ao), its tip's radius and
 // the age it is built to.
 struct CrownAnchor {
-  std::vector<double> t, radius, ao;
+  std::vector<double> times, radius, occlusion;
   std::vector<Vec3> pos, dir, normal, wind;
-  double r = 0, upTo = 1;
+  double tipRadius = 0, upTo = 1;
 };
 
 using Lin = std::array<double, 2>; // a + b x
@@ -52,9 +52,9 @@ using Lin = std::array<double, 2>; // a + b x
 // (its key: the tag '@' the placements under it before it).
 struct InstTag {
   char kind = 0;
-  uint8_t n = 0; // numbers in v
+  uint8_t count = 0; // numbers in v
   bool spur = false;
-  std::array<double, 3> v{};
+  std::array<double, 3> values{};
 };
 struct OrganKey {
   InstTag tag;
@@ -62,8 +62,8 @@ struct OrganKey {
 }; // (seq -1: no '@': a tendril's, 'T' seed ':' i)
 
 struct OrganSheath {
-  Lin sl{};
-  double f{};
+  Lin length{};
+  double radiusScale{};
   Col col;
 };
 
@@ -77,22 +77,22 @@ struct Organ {
   double ord = 0, tint = 1;
   Col col;
   double light = 1, phase = 0;
-  std::optional<Timeline> tl;
+  std::optional<Timeline> timeline;
   bool hasDraws = false;
   std::vector<double> draws;
   struct Crown {
-    double az, pitch;
+    double azimuth, pitch;
   };
   std::optional<Crown> crown;
   std::optional<OrganSheath> sheath;
   std::optional<Lin> life;
-  Vec3 rv{};
+  Vec3 radialOffset{};
   bool hasRk = false, hasLk = false, hasBend = false;
-  std::vector<double> rk, lk, bend;
+  std::vector<double> radiusKeys, lightKeys, bend;
   double furl = 0, wilt = 0, ageF = 0;
   // a tendril (dir, len, col, wind, ord too)
   Vec3 pos{}, rad{};
-  double coils = 0, r = 0, ao = 1;
+  double coils = 0, radius = 0, occlusion = 1;
   // a crown frond's layout (each pinna's blade grid: pair, side, sub-pinna, its side, rows, cols)
   std::vector<std::array<int, 6>> layout;
   int32_t car = -1;            // its carrier (Grower::carOf); -1: none
@@ -106,7 +106,7 @@ enum class OrganKind : uint8_t { Blade,
 
 struct OrganSet {
   OrganKind kind = OrganKind::Blade;
-  double years = 1, x = 1;
+  double years = 1, age = 1;
   bool gpu = false, axis = false;
   int rows = 0, cols = 0;
   Params blade; // the leaf settings

@@ -97,16 +97,16 @@ FoliageLight Grower::fieldShown(double x) {
     branches.push_back(br);
     if (br->hasNodesAll) br->nodes = br->nodesAll;
     for (Node* nd : br->nodes) {
-      keepT.push_back(nd->t);
-      if (!IsUndef(nd->ts)) nd->t = blend(!IsUndef(nd->t0) ? nd->t0 : nd->t, nd->ts);
+      keepT.push_back(nd->formedAt);
+      if (!IsUndef(nd->shownFormedAt)) nd->formedAt = blend(!IsUndef(nd->historyFormedAt) ? nd->historyFormedAt : nd->formedAt, nd->shownFormedAt);
     }
-    br->birth = br->nodes[0]->t;
+    br->birth = br->nodes[0]->formedAt;
   }
   FoliageLight fl = foliageAt(x);
   size_t q = 0;
   for (size_t k = 0; k < all.size(); k++) {
     Branch* br = all[k];
-    for (Node* nd : br->nodes) nd->t = keepT[q++];
+    for (Node* nd : br->nodes) nd->formedAt = keepT[q++];
     br->nodes = keepN[k].first;
     br->birth = keepN[k].second;
   }
@@ -175,7 +175,7 @@ std::vector<Branch*> Grower::cutClusters() {
     for (const Branch* b : sub)
       for (const Node* nd : b->nodes) {
         c = vector3::Add(c, nd->pos);
-        light += nd->ao;
+        light += nd->occlusion;
         n++;
       }
     c = vector3::Sub(vector3::Scale(c, 1 / n), p0);
@@ -193,21 +193,21 @@ std::vector<Branch*> Grower::cutClusters() {
 RecMark Grower::recMark(bool wood) const {
   RecMark m;
   if (wood) {
-    m.v = this->wood.count;
-    m.i = this->wood.idx.size();
+    m.vertexCount = this->wood.count;
+    m.indexCount = this->wood.idx.size();
   } else {
-    m.v = leaves->count;
-    m.i = leaves->idx.size();
-    m.s = leafSetCounts();
+    m.vertexCount = leaves->count;
+    m.indexCount = leaves->idx.size();
+    m.leafSetSizes = leafSetCounts();
   }
   return m;
 }
 void Grower::record(Recorder& r, Branch* br) const {
   if (!recOn) return;
   const RecMark now = recMark(r.wood);
-  if (r.cur) (r.wood ? r.cur->recW : r.cur->recF).push_back({r.at, now});
+  if (r.cur) (r.wood ? r.cur->recW : r.cur->recF).push_back({r.startMark, now});
   r.cur = br;
-  if (br) r.at = now;
+  if (br) r.startMark = now;
 }
 
 void Grower::clustersAndTubes() {
@@ -231,8 +231,8 @@ TubeSet Grower::collectTubes() {
     return js::Max(0, den > 1e-9 ? s * yearsToMaturity / den : date);
   };
   auto appear = [&](const Node& nd) {
-    const double date = !IsUndef(nd.t0) ? nd.t0 : nd.t;
-    return shownAt(date, !IsUndef(nd.ts) ? nd.ts : date);
+    const double date = !IsUndef(nd.historyFormedAt) ? nd.historyFormedAt : nd.formedAt;
+    return shownAt(date, !IsUndef(nd.shownFormedAt) ? nd.shownFormedAt : date);
   };
   std::map<const Branch*, size_t> idx;
   std::vector<double> tubeRecords, pointRecords;
@@ -265,8 +265,8 @@ TubeSet Grower::collectTubes() {
   const Vec3 barkCol = HexRgb(cfg.barkColor.view());
   auto tintOf = [&](const Branch& br, const Node& nd) -> double {
     if (br.isAerial) return br.isEpiphyte ? 1 : 1.0 / 3;
-    const bool dead = cfg.dieback > 0.02 && br.order >= effMaxOrd - 1 && nd.u > (1 - cfg.dieback * 0.85);
-    return dead ? 0 : (1 + orderSettings(settingsOrder(br)).stemChlorophyll * Clamp(0.35 + nd.u * 0.65 + br.order * 0.25, 0, 1)) / 3;
+    const bool dead = cfg.dieback > 0.02 && br.order >= effMaxOrd - 1 && nd.axisFraction > (1 - cfg.dieback * 0.85);
+    return dead ? 0 : (1 + orderSettings(settingsOrder(br)).stemChlorophyll * Clamp(0.35 + nd.axisFraction * 0.65 + br.order * 0.25, 0, 1)) / 3;
   };
   auto point = [&](Node* nd, const double* keys, double tint, double ao) {
     tubePointNode.push_back(nd);
@@ -326,7 +326,7 @@ TubeSet Grower::collectTubes() {
         for (size_t q = 0; q < xs.size(); q++) rs[q] = rAt(br, static_cast<int>(i), xs[q], w);
         FitKeys(xs, rs, keys);
       }
-      point(nd, keys, tintOf(br, *nd), aoIn ? *aoIn : nodes[std::min(i, nLive > 0 ? nLive - 1 : 0)]->ao);
+      point(nd, keys, tintOf(br, *nd), aoIn ? *aoIn : nodes[std::min(i, nLive > 0 ? nLive - 1 : 0)]->occlusion);
       if (a > xEnd) break;
     }
     idx[&br] = tubeRecords.size() / TUBE_STRIDE;
@@ -338,12 +338,12 @@ TubeSet Grower::collectTubes() {
     const RootPlan* par = ar->parPlan >= 0 ? &rootPlan[ar->parPlan] : nullptr;
     double parT = -1;
     if (par) {
-      auto it = idx.find(par->br);
-      if (it == idx.end() || par->i >= tubeRecords[it->second * TUBE_STRIDE + 1]) continue;
+      auto it = idx.find(par->branch);
+      if (it == idx.end() || par->nodeIndex >= tubeRecords[it->second * TUBE_STRIDE + 1]) continue;
       parT = static_cast<double>(it->second);
     }
     const auto first = static_cast<double>(pointRecords.size()) / TUBE_POINT_STRIDE;
-    auto thick = [&](double x) { return Mix(0.4, 1, Clamp((x - ar->tb) / js::Max(1e-6, yearsToMaturity - ar->tb), 0, 1)); };
+    auto thick = [&](double x) { return Mix(0.4, 1, Clamp((x - ar->rootStart) / js::Max(1e-6, yearsToMaturity - ar->rootStart), 0, 1)); };
     for (Node* nd : ar->nodes) {
       const double a = js::Min(ageYears, nd->tApp), k = 1 / ar->thickA, un = nd->rUn * k, pil = nd->radius * k;
       const double tn = ageYears > a ? a + js::Round((js::Max(a, ar->tAnchor) - a) / (ageYears - a) * 255) / 255 * (ageYears - a) : a;
@@ -358,9 +358,9 @@ TubeSet Grower::collectTubes() {
         keys[q] = ks[q][0];
         keys[TUBE_KEYS + q] = ks[q][1];
       }
-      point(nd, keys, tintOf(*ar, *nd), nd->ao);
+      point(nd, keys, tintOf(*ar, *nd), nd->occlusion);
     }
-    tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(ar->nodes.size()), par ? parT : -1, par ? static_cast<double>(par->i) : 0,
+    tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(ar->nodes.size()), par ? parT : -1, par ? static_cast<double>(par->nodeIndex) : 0,
                                            par ? tubeRecords[static_cast<size_t>(parT) * TUBE_STRIDE + 4] : js::POSITIVE_INFINITY, static_cast<double>(ar->order), TUBE_CAP_NONE,
                                            TUBE_CAP_ROUND});
   }
