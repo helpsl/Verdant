@@ -47,7 +47,9 @@ enum Name { Flower,
             FruitRest,
             Spathe,
             Ray,
-            Spikelet };
+            Spikelet,
+            Disc,
+            TerminalBud };
 
 double MeshVolume(const MeshBuffer& mesh) {
   const auto& positions = mesh.positions;
@@ -591,6 +593,17 @@ struct ReproductionPass {
     }
   }
 
+  // a rachis's terminal organ: instances of the first one built, scaled by size
+  double terminalSize = 0;
+  void terminalInstance(const Vec3& position, const Vec3& direction, double size, TerminalOrgan mode, const Sock& sock) {
+    if (mode == TerminalOrgan::None || !(size > 0)) return;
+    if (!findSet(TerminalBud, 0)) terminalSize = size;
+    const double scale = size / terminalSize;
+    const Vec3 side = InitialNormal(direction), binormal = vector3::Cross(direction, side);
+    auto build = [&]() { emitTermOrgan({0, 0, 0}, {0, 0, 1}, terminalSize, mode, {0, 0, 0}, 0, 1); };
+    organInstance(TerminalBud, 0, 0, build, position, vector3::Scale(side, scale), vector3::Scale(binormal, scale), vector3::Scale(direction, scale), NO_BEND, stalkTimeline, sock, false);
+  }
+
   void emitUnit(const Sock& sock, double bloom, double fruit, double ripe, double scale = 1, bool asTemplate = false) {
     (void)ripe;
     if (!asTemplate && config.fruitSet < 1) {
@@ -757,10 +770,13 @@ struct ReproductionPass {
         stalk(stem.position, headPosition, stem.radius, js::Max(stem.radius, capitulumRadius * 0.12), stalkColor, site.wind, site.order, site.occlusion, 0, controlPoint, 10);
       } else if (!site.hasCulm)
         stalk(site.position, headPosition, 0.005 * headScale, 0.004 * headScale, stalkColor, site.wind, site.order, site.occlusion);
-      if (hasCap)
-        emitSphereAxis(headPosition, peduncleDirection, capitulumRadius, capitulumRadius * 0.4, HexRgb(config.discColor.view()), site.wind, site.order, site.occlusion, 5, 16);
-      else
-        emitSphere(headPosition, 0.055 * headScale, 0.026 * headScale, HexRgb(config.discColor.view()), site.wind, site.order, site.occlusion);
+      {
+        const double discRadius = hasCap ? capitulumRadius : 0.055 * headScale, discDepth = hasCap ? 0.4 : 0.026 / 0.055;
+        const Vec3 discSide = InitialNormal(peduncleDirection), discBinormal = vector3::Cross(peduncleDirection, discSide);
+        auto build = [&]() { emitSphereAxis({0, 0, 0}, {0, 0, 1}, 1, discDepth, HexRgb(config.discColor.view()), {0, 0, 0}, 0, 1, hasCap ? 5 : 4, hasCap ? 16 : 6); };
+        organInstance(Disc, hasCap ? 0 : 1, 0, build, headPosition, vector3::Scale(discSide, discRadius), vector3::Scale(discBinormal, discRadius), vector3::Scale(peduncleDirection, discRadius),
+                      NO_BEND, stalkTimeline, siteSock, false);
+      }
       const Vec3 rayRgb = HexRgb(config.rayColor.view());
       const double rayCount = js::Max(3, js::Round(config.rayCount));
       const double rayLength = hasCap ? capitulumRadius * config.rayLengthRatio : 0.12 * headScale;
@@ -858,7 +874,7 @@ struct ReproductionPass {
         }
       }
       const RachisSample tip = sample(1);
-      emitTermOrgan(tip.position, tip.direction, rachisLength * 0.35, config.terminalOrgan, site.wind, site.order, site.occlusion);
+      terminalInstance(tip.position, tip.direction, rachisLength * 0.35, config.terminalOrgan, siteSock);
     } else if (type == InflorescenceType::Panicle) {
       const double clusterSize = Clamp(js::Round(config.panicleClusterSize), 1, 40), clusterPedicel = js::Max(0.008, config.petalLength * 0.8);
       for (double tier = 0; tier < tiers; tier++) {
@@ -1320,7 +1336,8 @@ void ReproductionPass::run() {
       const Vec3 targetUp = grower.waterY > 0.05 ? Vec3{0, 1, 0} : grower.upAxis;
       const Vec3 culmTop = vector3::Add(culmBase, vector3::Add(vector3::Scale(targetUp, culmHeight), vector3::Scale(radial, culmHeight * lean)));
       const double phase = siteRandom.range(0, 6.28);
-      const Vec3 wind = {js::Min(1, 0.6 * vector3::Len(vector3::Sub(culmTop, culmBase))), 0.48, phase};
+      // (the culm's top sways as its stalk does there, so the head stays on it)
+      const Vec3 wind = {0.6 * vector3::Len(vector3::Sub(culmTop, culmBase)), 0.48, phase};
       const double onKey = Hash32(config.seed, culm, 0x636c6d) / 4294967296.0;
       if (onKey >= flowerOn) continue;
       reproduction().anchor = MeshBuffer::Anchor{culmBase, {0, 0.48, phase}, 0.6};
