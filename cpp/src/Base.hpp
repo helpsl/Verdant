@@ -14,7 +14,7 @@ namespace verdant {
 
 // A broken invariant: the core has no recovery from one. std::abort is a trap in the wasm
 // module (src/platform/Wasm.cpp) and the platform's abort in a native build.
-[[noreturn]] inline void trap() { std::abort(); }
+[[noreturn]] inline void Trap() { std::abort(); }
 
 // ---------------------------------------------------------------------------------
 // PRNG (mulberry32), as `class PRNG`.
@@ -24,14 +24,14 @@ namespace verdant {
 // draws however long a stream runs (past 2^53 the sum rounds, in both).
 class PRNG {
 public:
-  explicit PRNG(double seed) : s_(js::toUint32(seed)) {
+  explicit PRNG(double seed) : s_(js::ToUint32(seed)) {
     if (s_ == 0) s_ = 1;
   }
   double next() {
     s_ += 0x6D2B79F5;
     uint32_t t = state32();
-    t = static_cast<uint32_t>(js::imul(static_cast<int32_t>(t ^ (t >> 15)), static_cast<int32_t>(t | 1)));
-    t ^= t + static_cast<uint32_t>(js::imul(static_cast<int32_t>(t ^ (t >> 7)), static_cast<int32_t>(t | 61)));
+    t = static_cast<uint32_t>(js::Imul(static_cast<int32_t>(t ^ (t >> 15)), static_cast<int32_t>(t | 1)));
+    t ^= t + static_cast<uint32_t>(js::Imul(static_cast<int32_t>(t ^ (t >> 7)), static_cast<int32_t>(t | 61)));
     return static_cast<double>(t ^ (t >> 14)) / 4294967296.0;
   }
   double range(double a, double b) { return a + (b - a) * next(); }
@@ -43,7 +43,7 @@ private:
   uint32_t state32() const {
     // Below 2^53 the double is an exact integer: its low 32 bits are ToUint32.
     if (s_ < 9007199254740992.0) return static_cast<uint32_t>(static_cast<uint64_t>(s_));
-    return js::toUint32(s_);
+    return js::ToUint32(s_);
   }
   double s_;
 };
@@ -51,27 +51,27 @@ private:
 // ---------------------------------------------------------------------------------
 // hash32(...xs): seeds for independent streams. Each argument is taken as `x >>> 0`.
 namespace detail {
-inline uint32_t hashStep(uint32_t h, double x) {
-  h = static_cast<uint32_t>(js::imul(static_cast<int32_t>(h ^ js::toUint32(x)), 0x01000193));
+inline uint32_t HashStep(uint32_t h, double x) {
+  h = static_cast<uint32_t>(js::Imul(static_cast<int32_t>(h ^ js::ToUint32(x)), 0x01000193));
   h ^= h >> 15;
-  h = static_cast<uint32_t>(js::imul(static_cast<int32_t>(h), 0x2c1b3c6d));
+  h = static_cast<uint32_t>(js::Imul(static_cast<int32_t>(h), 0x2c1b3c6d));
   h ^= h >> 12;
   return h;
 }
 } // namespace detail
 
 template <typename... Xs>
-inline uint32_t hash32(Xs... xs) {
+inline uint32_t Hash32(Xs... xs) {
   uint32_t h = 0x811c9dc5;
-  ((h = detail::hashStep(h, static_cast<double>(xs))), ...);
+  ((h = detail::HashStep(h, static_cast<double>(xs))), ...);
   return h ? h : 1;
 }
 
 // ---------------------------------------------------------------------------------
 // Scalars
-inline double clamp(double v, double a, double b) { return js::max(a, js::min(b, v)); }
-inline double mix(double a, double b, double t) { return a + (b - a) * t; }
-inline double deg2rad(double d) { return d * js::PI / 180; }
+inline double Clamp(double v, double a, double b) { return js::Max(a, js::Min(b, v)); }
+inline double Mix(double a, double b, double t) { return a + (b - a) * t; }
+inline double Deg2rad(double d) { return d * js::PI / 180; }
 
 // ---------------------------------------------------------------------------------
 // Vectors: the V3 helpers on fixed three-number vectors. (Keyed colours, which the
@@ -80,62 +80,62 @@ using Vec3 = std::array<double, 3>;
 using Mat3 = std::array<double, 9>; // rows
 
 namespace V3 {
-inline Vec3 add(const Vec3& a, const Vec3& b) { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }
-inline Vec3 sub(const Vec3& a, const Vec3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
-inline Vec3 scale(const Vec3& a, double s) { return {a[0] * s, a[1] * s, a[2] * s}; }
-inline Vec3 addS(const Vec3& a, const Vec3& b, double s) {
+inline Vec3 Add(const Vec3& a, const Vec3& b) { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }
+inline Vec3 Sub(const Vec3& a, const Vec3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+inline Vec3 Scale(const Vec3& a, double s) { return {a[0] * s, a[1] * s, a[2] * s}; }
+inline Vec3 AddS(const Vec3& a, const Vec3& b, double s) {
   return {a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s};
 }
-inline double dot(const Vec3& a, const Vec3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-inline Vec3 cross(const Vec3& a, const Vec3& b) {
+inline double Dot(const Vec3& a, const Vec3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+inline Vec3 Cross(const Vec3& a, const Vec3& b) {
   return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
 }
-inline double len(const Vec3& a) { return js::hypot(a[0], a[1], a[2]); }
-inline Vec3 norm(const Vec3& a) {
-  const double l = js::hypot(a[0], a[1], a[2]);
+inline double Len(const Vec3& a) { return js::Hypot(a[0], a[1], a[2]); }
+inline Vec3 Norm(const Vec3& a) {
+  const double l = js::Hypot(a[0], a[1], a[2]);
   return l > 1e-7 ? Vec3{a[0] / l, a[1] / l, a[2] / l} : Vec3{0, 1, 0};
 }
-inline Vec3 lerp(const Vec3& a, const Vec3& b, double t) {
-  return {mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)};
+inline Vec3 Lerp(const Vec3& a, const Vec3& b, double t) {
+  return {Mix(a[0], b[0], t), Mix(a[1], b[1], t), Mix(a[2], b[2], t)};
 }
-inline Vec3 perp(const Vec3& d, const Vec3& t) {
-  const double k = dot(d, t);
+inline Vec3 Perp(const Vec3& d, const Vec3& t) {
+  const double k = Dot(d, t);
   return {d[0] - t[0] * k, d[1] - t[1] * k, d[2] - t[2] * k};
 }
-inline Vec3 rotAxis(const Vec3& v, const Vec3& axis, double ang) {
-  const double c = js::cos(ang), s = js::sin(ang), d = dot(axis, v);
-  const Vec3 cr = cross(axis, v);
+inline Vec3 RotAxis(const Vec3& v, const Vec3& axis, double ang) {
+  const double c = js::Cos(ang), s = js::Sin(ang), d = Dot(axis, v);
+  const Vec3 cr = Cross(axis, v);
   return {v[0] * c + cr[0] * s + axis[0] * d * (1 - c), v[1] * c + cr[1] * s + axis[1] * d * (1 - c),
           v[2] * c + cr[2] * s + axis[2] * d * (1 - c)};
 }
 } // namespace V3
 
-inline Vec3 mulR(const Mat3& R, const Vec3& v) {
+inline Vec3 MulR(const Mat3& R, const Vec3& v) {
   return {R[0] * v[0] + R[1] * v[1] + R[2] * v[2], R[3] * v[0] + R[4] * v[1] + R[5] * v[2],
           R[6] * v[0] + R[7] * v[1] + R[8] * v[2]};
 }
 
 // Bishop parallel-transport frames (no Frenet-Serret flips).
-inline Vec3 initNormal(const Vec3& d) {
-  const Vec3 ref = js::abs(d[1]) < 0.92 ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
-  return V3::norm(V3::cross(ref, d));
+inline Vec3 InitNormal(const Vec3& d) {
+  const Vec3 ref = js::Abs(d[1]) < 0.92 ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
+  return V3::Norm(V3::Cross(ref, d));
 }
-inline Vec3 transport(const Vec3& d0, const Vec3& n0, const Vec3& d1) {
-  const Vec3 ax = V3::cross(d0, d1);
-  const double s = V3::len(ax);
+inline Vec3 Transport(const Vec3& d0, const Vec3& n0, const Vec3& d1) {
+  const Vec3 ax = V3::Cross(d0, d1);
+  const double s = V3::Len(ax);
   if (s < 1e-6) return n0;
-  const double ang = js::atan2(s, clamp(V3::dot(d0, d1), -1, 1));
-  return V3::norm(V3::perp(V3::rotAxis(n0, V3::scale(ax, 1 / s), ang), d1));
+  const double ang = js::Atan2(s, Clamp(V3::Dot(d0, d1), -1, 1));
+  return V3::Norm(V3::Perp(V3::RotAxis(n0, V3::Scale(ax, 1 / s), ang), d1));
 }
 
 // ---------------------------------------------------------------------------------
 // Colours: linear RGB throughout; parameters are sRGB hex.
-inline double srgbLin(double c) { return c <= 0.04045 ? c / 12.92 : js::pow((c + 0.055) / 1.055, 2.4); }
-inline Vec3 linRgb(double r, double g, double b) { return {srgbLin(r), srgbLin(g), srgbLin(b)}; }
+inline double SrgbLin(double c) { return c <= 0.04045 ? c / 12.92 : js::Pow((c + 0.055) / 1.055, 2.4); }
+inline Vec3 LinRgb(double r, double g, double b) { return {SrgbLin(r), SrgbLin(g), SrgbLin(b)}; }
 
 namespace detail {
 // parseInt(s, 16) on two characters: the leading hex digits, NaN if there are none.
-inline double parseHex2(std::string_view s) {
+inline double ParseHex2(std::string_view s) {
   double v = 0;
   int n = 0;
   for (char ch : s) {
@@ -151,7 +151,7 @@ inline double parseHex2(std::string_view s) {
 } // namespace detail
 
 // hexRgb('#rrggbb'): an empty string is '#808080'; a length other than six is mid grey.
-inline Vec3 hexRgb(std::string_view hex) {
+inline Vec3 HexRgb(std::string_view hex) {
   if (hex.empty()) hex = "#808080";
   // .replace('#', '') drops the first '#' only
   char buf[64];
@@ -164,10 +164,10 @@ inline Vec3 hexRgb(std::string_view hex) {
     }
     if (n < sizeof buf) buf[n++] = ch;
   }
-  if (n != 6) return linRgb(0.5, 0.5, 0.5);
+  if (n != 6) return LinRgb(0.5, 0.5, 0.5);
   const std::string_view h(buf, n);
-  return linRgb(detail::parseHex2(h.substr(0, 2)) / 255, detail::parseHex2(h.substr(2, 2)) / 255,
-                detail::parseHex2(h.substr(4, 2)) / 255);
+  return LinRgb(detail::ParseHex2(h.substr(0, 2)) / 255, detail::ParseHex2(h.substr(2, 2)) / 255,
+                detail::ParseHex2(h.substr(4, 2)) / 255);
 }
 
 } // namespace verdant

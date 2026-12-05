@@ -35,7 +35,7 @@
 namespace verdant {
 
 inline constexpr double UNDEFINED_NUMBER = js::NaN;
-inline bool isUndef(double v) { return std::isnan(v); }
+inline bool IsUndef(double v) { return std::isnan(v); }
 
 struct Branch;
 struct Node;
@@ -98,7 +98,7 @@ inline constexpr int TUBE_CAP_NONE = 0, TUBE_CAP_FLAT = 1, TUBE_CAP_ROUND = 2;
 inline constexpr double TUBE_KEY_TRY = 0.05;
 inline constexpr int TUBE_KEY_SAMPLES = 16;
 // TUBE_KEYS keys through samples (xs ascending, rs); out: the times, then the radii
-void fitKeys(const std::vector<double>& xs, const std::vector<double>& rs, double* out);
+void FitKeys(const std::vector<double>& xs, const std::vector<double>& rs, double* out);
 
 struct Node {
   Vec3 pos, dir, normal;
@@ -157,7 +157,7 @@ struct Branch {
   // carried (LAc), the pipe model's, playback's
   bool hasTsMap = false;
   double tsB = 0, tsT0 = 0, tsK = 0, tsLate = 0;
-  double tsMap(double T) const { return T >= tsLate || !std::isfinite(T) ? T : js::min(T, tsB + js::max(0, T - tsT0) * tsK); }
+  double tsMap(double T) const { return T >= tsLate || !std::isfinite(T) ? T : js::Min(T, tsB + js::Max(0, T - tsT0) * tsK); }
   double renewFrom0 = UNDEFINED_NUMBER, death0 = UNDEFINED_NUMBER, deathX = UNDEFINED_NUMBER;
   int8_t canLeaf = -1;
   bool lostShoots = false;
@@ -462,15 +462,15 @@ public:
   double lightInst(const Vec3& p);
   // playback's intervals
   static Span below(double c0, double c1) {
-    if (js::abs(c1) < 1e-12) return c0 < 0 ? Span{-js::Infinity, js::Infinity} : Span{js::Infinity, -js::Infinity};
+    if (js::Abs(c1) < 1e-12) return c0 < 0 ? Span{-js::Infinity, js::Infinity} : Span{js::Infinity, -js::Infinity};
     return c1 > 0 ? Span{-js::Infinity, -c0 / c1} : Span{-c0 / c1, js::Infinity};
   }
-  static Span cutI(const Span& a, const Span& b) { return {js::max(a[0], b[0]), js::min(a[1], b[1])}; }
+  static Span cutI(const Span& a, const Span& b) { return {js::Max(a[0], b[0]), js::Min(a[1], b[1])}; }
   static constexpr Span NONE = {js::Infinity, -js::Infinity};
   static Span joinI(const Span& a, const Span& b) {
     if (!(a[0] < a[1])) return b;
     if (!(b[0] < b[1])) return a;
-    if (a[0] <= b[1] && b[0] <= a[1]) return {js::min(a[0], b[0]), js::max(a[1], b[1])};
+    if (a[0] <= b[1] && b[0] <= a[1]) return {js::Min(a[0], b[0]), js::Max(a[1], b[1])};
     return a[0] < b[0] ? a : b;
   }
   Span dateL(const Node& nd) const;
@@ -489,7 +489,7 @@ public:
   Span tipI(const Branch& br, const Node& pv, const Node& nd, double fs) const;
   Span beforeKids(const Branch& br, int i, Span I) const;
   std::optional<Span> pbLife(const Span& I, bool now) const;
-  double pbR(const Branch& br, const Node& nd, const Span& l) const { return woodR(br, nd, (l[0] + js::min(l[1], A)) / 2); }
+  double pbR(const Branch& br, const Node& nd, const Span& l) const { return woodR(br, nd, (l[0] + js::Min(l[1], A)) / 2); }
   // the organ meshes
   void emitHeadLeaf(const Vec3& base, const Vec3& rad0, double t, double R, double elong, double wrapRad, double peel,
                     const Col& col, const Vec3& wind, double ao);
@@ -558,16 +558,16 @@ public:
   std::vector<SiteCand> siteCands;
 
   // ---- growPlant's closures ----
-  double ginv(double u) const { return -js::log(1 - js::pow(u, 1 / GROWTH_CURVE_POWER) * (1 - js::exp(-GROWTH_CURVE_RATE))) / GROWTH_CURVE_RATE; }
+  double ginv(double u) const { return -js::Log(1 - js::Pow(u, 1 / GROWTH_CURVE_POWER) * (1 - js::Exp(-GROWTH_CURVE_RATE))) / GROWTH_CURVE_RATE; }
   double cladodeK(double u) const;
   std::array<double, 2> padAxes(double r);
-  double heightOf(const Vec3& p) const { return V3::dot(p, upAxis); }
-  Vec3 liftTo(const Vec3& p, double floor) const { return V3::addS(p, upAxis, floor - heightOf(p)); }
-  Vec3 alongSubstrate(const Vec3& d, double lift) const { return V3::norm(V3::addS(d, upAxis, lift - V3::dot(d, upAxis))); }
+  double heightOf(const Vec3& p) const { return V3::Dot(p, upAxis); }
+  Vec3 liftTo(const Vec3& p, double floor) const { return V3::AddS(p, upAxis, floor - heightOf(p)); }
+  Vec3 alongSubstrate(const Vec3& d, double lift) const { return V3::Norm(V3::AddS(d, upAxis, lift - V3::Dot(d, upAxis))); }
   int leafState(const Branch& br, const Node& nd, double T) const;
   double lightIn(const FoliageLight& fl, const Vec3& p) const;
   double lightAt(const Vec3& p) const { return lightIn(foliage, p); }
-  const Params& OC(double k) const { return orderCfgs[static_cast<size_t>(clamp(js::floor(k), 0, static_cast<double>(orderCfgs.size()) - 1))]; }
+  const Params& OC(double k) const { return orderCfgs[static_cast<size_t>(Clamp(js::Floor(k), 0, static_cast<double>(orderCfgs.size()) - 1))]; }
   static int SO(const Branch& br) { return br.cfgOrder; }
   // T: NaN (null) while growing
   std::vector<double> nodeLeafAreas(const Branch& br, double T = js::NaN, double mul = 1, bool young = false) const;
@@ -583,7 +583,7 @@ public:
   void pipeRadii(FnRef<std::vector<double>(const Branch&)> LAof);
   double shownAtX(double T, double s) const {
     const double den = Y - T + s;
-    return js::max(0, den > 1e-9 ? s * Y / den : T);
+    return js::Max(0, den > 1e-9 ? s * Y / den : T);
   }
   void playbackPrep();
   // PASS 1A's closures
@@ -637,11 +637,11 @@ struct ClusterTemplate {
   };
   std::vector<SitePair> sites;
 };
-std::array<double, 8> clusterDesc(const ClusterDesc& c);
+std::array<double, 8> DescribeCluster(const ClusterDesc& c);
 // a leaf template's vertex (position, normal) bent along its length (th: the curl)
-std::array<double, 6> bendLeafVertex(double px, double py, double pz, double nx, double ny, double nz, double bx, double by, double th);
+std::array<double, 6> BendLeafVertex(double px, double py, double pz, double nx, double ny, double nz, double bx, double by, double th);
 // The pool: count of the reference tree's clusters spread over their descriptions
-std::vector<ClusterTemplate> bakeClusterPool(const Grower& ref, int count);
+std::vector<ClusterTemplate> BakeClusterPool(const Grower& ref, int count);
 // A plant as generatePlant grows it: a tree cut into twig clusters first grows its
 // reference tree (CLUSTER_REF_SEED, its age rounded to clusterAgeStep, season 0) and bakes
 // the pool from it (or takes it from the last few pools: clusterPools); then the plant
@@ -661,19 +661,19 @@ struct Plant {
 // ---- the last few cluster pools (src/ClusterPool.cpp; the JavaScript's clusterPools) ----
 inline constexpr int CLUSTER_POOLS_KEPT = 3;
 // a pool's key: the reference tree's parameters, hashed (FNV-1a 64 over every field)
-uint64_t clusterPoolKey(const PlantParams& ref);
+uint64_t ClusterPoolKey(const PlantParams& ref);
 // the pool kept under key (made the newest), or null
-const std::vector<ClusterTemplate>* findClusterPool(uint64_t key);
+const std::vector<ClusterTemplate>* FindClusterPool(uint64_t key);
 // keeps a pool (the oldest past CLUSTER_POOLS_KEPT let go); returns it where kept
-const std::vector<ClusterTemplate>* keepClusterPool(uint64_t key, std::vector<ClusterTemplate>&& pool);
-void clearClusterPools();
+const std::vector<ClusterTemplate>* KeepClusterPool(uint64_t key, std::vector<ClusterTemplate>&& pool);
+void ClearClusterPools();
 // a pool as bytes (for a host to keep) and back; false: not a pool of this build
-void writeClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint8_t>& out);
-[[nodiscard]] bool readClusterPool(std::span<const uint8_t> bytes, std::vector<ClusterTemplate>& out);
+void WriteClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint8_t>& out);
+[[nodiscard]] bool ReadClusterPool(std::span<const uint8_t> bytes, std::vector<ClusterTemplate>& out);
 
 // One leaf instance (I from o) of template t into out; frame (optional) maps the placed
 // positions and normals into a cluster's frame; T from to: its timeline
-void expandLeafInstance(MeshBuf& out, const MeshBuf& t, const std::vector<double>& I, size_t o, const ClusterDesc* frame,
+void ExpandLeafInstance(MeshBuf& out, const MeshBuf& t, const std::vector<double>& I, size_t o, const ClusterDesc* frame,
                         const std::vector<double>* T, size_t to);
 
 } // namespace verdant

@@ -38,11 +38,11 @@ struct Col {
   double& operator[](int i) { return v[i]; }
   Vec3 first() const { return {v[0], v[1], v[2]}; }
   void push(double x) {
-    if (n >= v.size()) trap();
+    if (n >= v.size()) Trap();
     v[n++] = x;
   }
   static Col sized(int n) {
-    if (n > 3 * MAX_KEYS || n < 3) trap();
+    if (n > 3 * MAX_KEYS || n < 3) Trap();
     Col c;
     c.n = static_cast<uint8_t>(n);
     return c;
@@ -51,7 +51,7 @@ struct Col {
 
 // keyed(f, a, b): element-wise over the longer, the shorter (a plain colour) repeating
 template <typename F>
-inline Col keyed(F f, const Col& a, const Col& b) {
+inline Col CombineKeyed(F f, const Col& a, const Col& b) {
   const int n = a.n > b.n ? a.n : b.n;
   Col o = Col::sized(n);
   for (int i = 0; i < n; i++) o[i] = f(a[a.n == n ? i : i % 3], b[b.n == n ? i : i % 3]);
@@ -60,23 +60,23 @@ inline Col keyed(F f, const Col& a, const Col& b) {
 
 // V3.add, scale, addS, lerp on colours (vectors use Base.hpp's)
 namespace C3 {
-inline Col add(const Col& a, const Col& b) {
+inline Col Add(const Col& a, const Col& b) {
   if (a.n == 3 && b.n == 3) return Col(a[0] + b[0], a[1] + b[1], a[2] + b[2]);
-  return keyed([](double x, double y) { return x + y; }, a, b);
+  return CombineKeyed([](double x, double y) { return x + y; }, a, b);
 }
-inline Col scale(const Col& a, double s) {
+inline Col Scale(const Col& a, double s) {
   if (a.n == 3) return Col(a[0] * s, a[1] * s, a[2] * s);
   Col o = Col::sized(a.n);
   for (int i = 0; i < a.n; i++) o[i] = a[i] * s;
   return o;
 }
-inline Col addS(const Col& a, const Col& b, double s) {
+inline Col AddS(const Col& a, const Col& b, double s) {
   if (a.n == 3 && b.n == 3) return Col(a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s);
-  return keyed([s](double x, double y) { return x + y * s; }, a, b);
+  return CombineKeyed([s](double x, double y) { return x + y * s; }, a, b);
 }
-inline Col lerp(const Col& a, const Col& b, double t) {
-  if (a.n == 3 && b.n == 3) return Col(mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t));
-  return keyed([t](double x, double y) { return mix(x, y, t); }, a, b);
+inline Col Lerp(const Col& a, const Col& b, double t) {
+  if (a.n == 3 && b.n == 3) return Col(Mix(a[0], b[0], t), Mix(a[1], b[1], t), Mix(a[2], b[2], t));
+  return CombineKeyed([t](double x, double y) { return Mix(x, y, t); }, a, b);
 }
 } // namespace C3
 
@@ -124,12 +124,12 @@ struct MeshBuf {
   uint32_t vert(const Vec3& p, const Vec3& n, double u, double v, const Col& c, Vec3 w, double ord, double ao) {
     if (anchor) {
       const Anchor& a = *anchor;
-      w = {js::min(1, a.w[0] + a.k * js::hypot(p[0] - a.p[0], p[1] - a.p[1], p[2] - a.p[2])), w[1], a.w[2]};
+      w = {js::Min(1, a.w[0] + a.k * js::Hypot(p[0] - a.p[0], p[1] - a.p[1], p[2] - a.p[2])), w[1], a.w[2]};
     }
     pos.insert(pos.end(), {p[0], p[1], p[2]});
     norm.insert(norm.end(), {n[0], n[1], n[2]});
     uv.insert(uv.end(), {u, v});
-    col.insert(col.end(), {clamp(c[0], 0, 1), clamp(c[1], 0, 1), clamp(c[2], 0, 1)});
+    col.insert(col.end(), {Clamp(c[0], 0, 1), Clamp(c[1], 0, 1), Clamp(c[2], 0, 1)});
     if (c.n > 3 || hasColK) pushKeys(c);
     if (tlNow || hasTl) {
       if (!hasTl) {
@@ -162,10 +162,10 @@ struct MeshBuf {
       colK.assign(K - 1, std::vector<double>(col.begin(), col.end() - 3));
     }
     // keyed colours of different key counts in one mesh: the JavaScript throws
-    if (K > 1 && K != static_cast<int>(colK.size()) + 1) trap();
+    if (K > 1 && K != static_cast<int>(colK.size()) + 1) Trap();
     for (size_t k = 0; k < colK.size(); k++) {
       const int o = K > 1 ? 3 * static_cast<int>(k + 1) : 0;
-      colK[k].insert(colK[k].end(), {clamp(c[o], 0, 1), clamp(c[o + 1], 0, 1), clamp(c[o + 2], 0, 1)});
+      colK[k].insert(colK[k].end(), {Clamp(c[o], 0, 1), Clamp(c[o + 1], 0, 1), Clamp(c[o + 2], 0, 1)});
     }
   }
 

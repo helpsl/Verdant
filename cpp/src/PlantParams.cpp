@@ -28,7 +28,7 @@ struct Reader {
 };
 
 // The strings come last in the packed form: find them first.
-bool readStrings(std::span<const double> buf, size_t at, std::vector<Str>& out) {
+bool ReadStrings(std::span<const double> buf, size_t at, std::vector<Str>& out) {
   Reader r{buf, at};
   const double count = r.next();
   if (!r.ok || !(count >= 0) || count > 100000) return false;
@@ -47,11 +47,11 @@ bool readStrings(std::span<const double> buf, size_t at, std::vector<Str>& out) 
   return r.i == buf.size();
 }
 
-bool isStr(int field) { return PARAM_FIELDS[field].kind == ParamKind::String; }
+bool IsStr(int field) { return PARAM_FIELDS[field].kind == ParamKind::String; }
 
 } // namespace
 
-DecodeError decodeParams(std::span<const double> buf, PlantParams& out) {
+DecodeError DecodeParams(std::span<const double> buf, PlantParams& out) {
   Reader r{buf};
   if (buf.size() < 2) return DecodeError::Short;
   if (static_cast<uint32_t>(r.next()) != PARAMS_FIELD_HASH) return DecodeError::Hash;
@@ -69,7 +69,7 @@ DecodeError decodeParams(std::span<const double> buf, PlantParams& out) {
   }
   if (!s.ok) return DecodeError::Short;
   std::vector<Str> strs;
-  if (!readStrings(buf, s.i, strs)) return DecodeError::Short;
+  if (!ReadStrings(buf, s.i, strs)) return DecodeError::Short;
   auto strAt = [&](double v) -> const Str* {
     if (std::isnan(v)) return nullptr;
     const size_t i = static_cast<size_t>(v);
@@ -79,7 +79,7 @@ DecodeError decodeParams(std::span<const double> buf, PlantParams& out) {
   out = PlantParams{};
   for (int i = 0; i < PARAMS_FIELD_COUNT; i++) {
     const double v = r.next();
-    if (!setParam(out.cfg, i, v, isStr(i) ? strAt(v) : nullptr)) return DecodeError::Value;
+    if (!SetParam(out.cfg, i, v, IsStr(i) ? strAt(v) : nullptr)) return DecodeError::Value;
   }
   const int P2 = static_cast<int>(r.next());
   for (int k = 0; k < P2; k++) {
@@ -89,13 +89,13 @@ DecodeError decodeParams(std::span<const double> buf, PlantParams& out) {
       o.present = true;
       for (int j = 0; j < static_cast<int>(m); j++) {
         const double f = r.next(), v = r.next();
-        if (!(f >= 0 && f < PARAMS_FIELD_COUNT) || f != js::floor(f)) return DecodeError::Field;
+        if (!(f >= 0 && f < PARAMS_FIELD_COUNT) || f != js::Floor(f)) return DecodeError::Field;
         ParamOverride::Set set{static_cast<int>(f), v, {}};
-        if (isStr(set.field)) {
+        if (IsStr(set.field)) {
           if (const Str* st = strAt(v)) set.s = *st;
         }
         Params probe; // check the value fits now, not at each order
-        if (!setParam(probe, set.field, v, isStr(set.field) ? &set.s : nullptr)) return DecodeError::Value;
+        if (!SetParam(probe, set.field, v, IsStr(set.field) ? &set.s : nullptr)) return DecodeError::Value;
         o.sets.push_back(set);
       }
     }
@@ -104,15 +104,15 @@ DecodeError decodeParams(std::span<const double> buf, PlantParams& out) {
   return r.ok ? DecodeError::None : DecodeError::Short;
 }
 
-Params orderSettings(const PlantParams& pp, int k) {
+Params OrderSettings(const PlantParams& pp, int k) {
   Params c = pp.cfg;
-  static const int gravTrop = paramIndex("gravTrop");
+  static const int gravTrop = ParamIndex("gravTrop");
   bool setGravTrop = false;
   for (int j = 0; j <= k && j < static_cast<int>(pp.perOrder.size()); j++) {
     const ParamOverride& o = pp.perOrder[j];
     if (!o.present) continue;
     for (const auto& s : o.sets) {
-      setParam(c, s.field, s.v, isStr(s.field) ? &s.s : nullptr);
+      SetParam(c, s.field, s.v, IsStr(s.field) ? &s.s : nullptr);
       if (s.field == gravTrop) setGravTrop = true;
     }
   }
@@ -123,11 +123,11 @@ Params orderSettings(const PlantParams& pp, int k) {
   }
   // a negative nutation means auto (null). (The old keys noiseAmp and noiseWavelength
   // aren't parameters any more: the packer refuses them.)
-  if (!isNull(c.nutationDegPerM) && c.nutationDegPerM < 0) c.nutationDegPerM = NULL_NUMBER;
+  if (!IsNull(c.nutationDegPerM) && c.nutationDegPerM < 0) c.nutationDegPerM = NULL_NUMBER;
   return c;
 }
 
-int paramIndex(const char* name) {
+int ParamIndex(const char* name) {
   for (int i = 0; i < PARAMS_FIELD_COUNT; i++) {
     if (std::strcmp(PARAM_FIELDS[i].name, name) == 0) return i;
   }

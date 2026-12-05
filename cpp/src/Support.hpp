@@ -42,7 +42,7 @@ struct Support {
 };
 
 // null (no support) when supportMode is none
-std::optional<Support> buildSupport(const Params& cfg);
+std::optional<Support> BuildSupport(const Params& cfg);
 
 // The nearest support surface to p: distance (negative inside), outward normal, the
 // closest surface point, and for a wire or beam its axis (climbers run along it). r is
@@ -54,11 +54,11 @@ struct Surface {
   std::optional<Vec3> axis;
   double r = js::NaN;
 };
-std::optional<Surface> querySurface(const Vec3& p, const std::optional<Support>& S);
+std::optional<Surface> QuerySurface(const Vec3& p, const std::optional<Support>& S);
 
 // The support as a mesh of its own: posts, beams and wires as tubes, the wall as a slab,
 // and an epiphyte's substrate plank (substrateTilt). Static: no wind.
-MeshBuf supportMesh(const std::optional<Support>& S, const Params& cfg);
+MeshBuf SupportMesh(const std::optional<Support>& S, const Params& cfg);
 
 // ---------------------------------------------------------------------------------
 // The plant's year: the old stages (stalk 0, bud 0.08, full bloom 0.34, wilted 0.60,
@@ -72,6 +72,6 @@ struct PlantYear {
   double stageAt(double t) const;
   double spread(double dph) const { return dph / rate; }
 };
-PlantYear plantYear(const Params& cfg);
+PlantYear ComputePlantYear(const Params& cfg);
 
 } // namespace verdant

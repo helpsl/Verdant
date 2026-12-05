@@ -50,6 +50,6 @@ extern "C" __attribute__((import_module("env"), import_name("VerdantOnPass"))) v
 extern "C" __attribute__((import_module("env"), import_name("VerdantOnClusterPool"))) void VerdantOnClusterPool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len);
 
 namespace verdant::host {
-void pass(const char* name, uint32_t len, double fraction) { VerdantOnPass(name, len, fraction); }
-void pool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len) { VerdantOnClusterPool(keyLo, keyHi, bytes, len); }
+void OnPass(const char* name, uint32_t len, double fraction) { VerdantOnPass(name, len, fraction); }
+void OnClusterPool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len) { VerdantOnClusterPool(keyLo, keyHi, bytes, len); }
 } // namespace verdant::host

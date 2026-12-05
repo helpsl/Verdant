@@ -14,7 +14,7 @@ namespace verdant {
 
 namespace detail {
 // clamp(Math.floor(x), 0, r - 1) as an index
-inline int cell(double x, int r) { return static_cast<int>(clamp(js::floor(x), 0, r - 1)); }
+inline int Cell(double x, int r) { return static_cast<int>(Clamp(js::Floor(x), 0, r - 1)); }
 } // namespace detail
 
 // Stem occupancy, for space competition: amounts spread over a cell and its 26
@@ -25,8 +25,8 @@ public:
 
   std::array<int, 3> coords(const Vec3& p) const {
     const int r = res;
-    return {detail::cell((p[0] / (2 * ext) + 0.5) * r, r), detail::cell((p[1] / (2 * ext) + 0.08) * r, r),
-            detail::cell((p[2] / (2 * ext) + 0.5) * r, r)};
+    return {detail::Cell((p[0] / (2 * ext) + 0.5) * r, r), detail::Cell((p[1] / (2 * ext) + 0.08) * r, r),
+            detail::Cell((p[2] / (2 * ext) + 0.5) * r, r)};
   }
   void add(const Vec3& p, double amt) {
     const auto [x, y, z] = coords(p);
@@ -46,8 +46,8 @@ public:
     const auto [x, y, z] = coords(p);
     const int r = res;
     auto at = [&](int ix, int iy, int iz) -> double {
-      const int cx = static_cast<int>(clamp(ix, 0, r - 1)), cy = static_cast<int>(clamp(iy, 0, r - 1)),
-                cz = static_cast<int>(clamp(iz, 0, r - 1));
+      const int cx = static_cast<int>(Clamp(ix, 0, r - 1)), cy = static_cast<int>(Clamp(iy, 0, r - 1)),
+                cz = static_cast<int>(Clamp(iz, 0, r - 1));
       return grid[(static_cast<size_t>(cz) * r + cy) * r + cx];
     };
     return {at(x - 1, y, z) - at(x + 1, y, z), at(x, y - 1, z) - at(x, y + 1, z), at(x, y, z - 1) - at(x, y, z + 1)};
@@ -76,7 +76,7 @@ public:
     const int r = res;
     const Vec3 f = fc(p);
     const double d = area * inv;
-    const int x = detail::cell(f[0], r), y = detail::cell(f[1], r), z = detail::cell(f[2], r);
+    const int x = detail::Cell(f[0], r), y = detail::Cell(f[1], r), z = detail::Cell(f[2], r);
     auto put = [&](int ix, int iy, int iz, double w) {
       if (ix >= 0 && ix < r && iy >= 0 && iy < r && iz >= 0 && iz < r) {
         float& c = lad[(static_cast<size_t>(iz) * r + iy) * r + ix];
@@ -98,11 +98,11 @@ public:
     const Vec3 f = fc(p);
     double sum = 0;
     for (int k = 1; k < 4 * r; k++) {
-      const double fx = js::floor(f[0] + dir[0] * k), fy = js::floor(f[1] + dir[1] * k), fz = js::floor(f[2] + dir[2] * k);
+      const double fx = js::Floor(f[0] + dir[0] * k), fy = js::Floor(f[1] + dir[1] * k), fz = js::Floor(f[2] + dir[2] * k);
       if (!(fx >= 0 && fx < r && fy >= 0 && fy < r && fz >= 0 && fz < r)) break;
       sum += lad[(static_cast<size_t>(fz) * r + static_cast<size_t>(fy)) * r + static_cast<size_t>(fx)];
     }
-    return js::max(0, sum * vox);
+    return js::Max(0, sum * vox);
   }
 
   int res;

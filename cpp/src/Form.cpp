@@ -22,12 +22,12 @@ constexpr uint32_t FORM_FORMAT = 2;
 // bytes, which differ build to build, and the form's bytes must be the plant's alone.)
 
 template <class T>
-void vecs(ByteWriter& w, const std::vector<std::vector<T>>& v) {
+void SerializeVectors(ByteWriter& w, const std::vector<std::vector<T>>& v) {
   w.u32(static_cast<uint32_t>(v.size()));
   for (const auto& e : v) w.vec(e);
 }
 template <class T>
-void vecs(ByteReader& r, std::vector<std::vector<T>>& v) {
+void SerializeVectors(ByteReader& r, std::vector<std::vector<T>>& v) {
   v.resize(r.count(4));
   for (auto& e : v) r.vec(e);
 }
@@ -69,18 +69,18 @@ struct In {
 };
 
 template <class IO, class C>
-void col(IO& io, C& c) {
+void SerializeCol(IO& io, C& c) {
   io.raw(c.v);
   io.raw(c.n);
 }
 template <class IO, class S>
-void sheath(IO& io, S& s) {
+void SerializeSheath(IO& io, S& s) {
   io.raw(s.sl);
   io.raw(s.f);
-  col(io, s.col);
+  SerializeCol(io, s.col);
 }
 template <class IO, class K>
-void organKey(IO& io, K& k) {
+void SerializeOrganKey(IO& io, K& k) {
   io.raw(k.tag.kind);
   io.raw(k.tag.n);
   io.flag(k.tag.spur);
@@ -88,7 +88,7 @@ void organKey(IO& io, K& k) {
   io.raw(k.seq);
 }
 template <class IO, class C>
-void cap(IO& io, C& c) {
+void SerializeCap(IO& io, C& c) {
   io.raw(c.a);
   io.raw(c.b);
   io.raw(c.r);
@@ -102,18 +102,18 @@ void cap(IO& io, C& c) {
 
 // The leaf settings: each field's packed value (and a string's Str, which has no padding),
 // as the parameters' own getter and setter read them, then the values derived per order.
-void params(Out& io, const Params& p) {
+void SerializeParams(Out& io, const Params& p) {
   io.w.u32(static_cast<uint32_t>(PARAMS_FIELD_COUNT));
   for (int i = 0; i < PARAMS_FIELD_COUNT; i++) {
     const Str* s = nullptr;
-    const double v = getParam(p, i, &s);
+    const double v = GetParam(p, i, &s);
     io.w.f64(v);
     io.w.flag(s != nullptr);
     if (s) io.w.raw(*s);
   }
   io.w.flag(p.leafyWhenYoung);
 }
-void params(In& io, Params& p) {
+void SerializeParams(In& io, Params& p) {
   if (io.r.u32() != static_cast<uint32_t>(PARAMS_FIELD_COUNT)) {
     io.r.ok = false;
     return;
@@ -123,13 +123,13 @@ void params(In& io, Params& p) {
     Str s;
     const bool hasStr = io.r.flag();
     if (hasStr) s = io.r.raw<Str>();
-    if (io.r.ok && !setParam(p, i, v, hasStr ? &s : nullptr)) io.r.ok = false;
+    if (io.r.ok && !SetParam(p, i, v, hasStr ? &s : nullptr)) io.r.ok = false;
   }
   p.leafyWhenYoung = io.r.flag();
 }
 
 template <class IO, class O>
-void organ(IO& io, O& o) {
+void SerializeOrgan(IO& io, O& o) {
   io.raw(o.base);
   io.raw(o.dir);
   io.raw(o.side);
@@ -142,14 +142,14 @@ void organ(IO& io, O& o) {
   io.raw(o.wind);
   io.raw(o.ord);
   io.raw(o.tint);
-  col(io, o.col);
+  SerializeCol(io, o.col);
   io.raw(o.light);
   io.raw(o.phase);
   io.opt(o.tl);
   io.flag(o.hasDraws);
   io.vec(o.draws);
   io.opt(o.crown);
-  io.optBy(o.sheath, [&](auto& s) { sheath(io, s); });
+  io.optBy(o.sheath, [&](auto& s) { SerializeSheath(io, s); });
   io.opt(o.life);
   io.raw(o.rv);
   io.flag(o.hasRk);
@@ -168,11 +168,11 @@ void organ(IO& io, O& o) {
   io.raw(o.ao);
   io.vec(o.layout);
   io.raw(o.car);
-  io.optBy(o.key, [&](auto& k) { organKey(io, k); });
+  io.optBy(o.key, [&](auto& k) { SerializeOrganKey(io, k); });
 }
 
 template <class IO, class S>
-void scene(IO& io, S& s) {
+void SerializeScene(IO& io, S& s) {
   io.raw(s.s_g);
   io.raw(s.gravDir);
   io.raw(s.upAxis);
@@ -181,7 +181,7 @@ void scene(IO& io, S& s) {
 }
 
 template <class IO, class A>
-void anchor(IO& io, A& a) {
+void SerializeAnchor(IO& io, A& a) {
   io.vec(a.t);
   io.vec(a.radius);
   io.vec(a.ao);
@@ -194,7 +194,7 @@ void anchor(IO& io, A& a) {
 }
 
 template <class IO, class L>
-void lightHead(IO& io, L& l) {
+void SerializeLightHead(IO& io, L& l) {
   io.raw(l.ext);
   io.raw(l.res);
   io.raw(l.k);
@@ -207,7 +207,7 @@ void lightHead(IO& io, L& l) {
 }
 
 template <class IO, class OS>
-void head(IO& io, OS& os) {
+void SerializeHead(IO& io, OS& os) {
   io.raw(os.kind);
   io.raw(os.years);
   io.raw(os.x);
@@ -215,15 +215,15 @@ void head(IO& io, OS& os) {
   io.flag(os.axis);
   io.raw(os.rows);
   io.raw(os.cols);
-  params(io, os.blade);
+  SerializeParams(io, os.blade);
   io.raw(os.derived.peakPow);
   io.raw(os.derived.vFoldRad);
-  col(io, os.derived.varCol);
-  col(io, os.derived.abaxCol);
-  col(io, os.derived.stipeCol);
+  SerializeCol(io, os.derived.varCol);
+  SerializeCol(io, os.derived.abaxCol);
+  SerializeCol(io, os.derived.stipeCol);
   io.raw(os.coilK);
   io.raw(os.coilRows);
-  scene(io, os.scene);
+  SerializeScene(io, os.scene);
   io.flag(os.hasLightK);
   io.vec(os.lightK);
   io.vec(os.rate);
@@ -232,61 +232,61 @@ void head(IO& io, OS& os) {
 
 } // namespace
 
-void writeOrganSet(const OrganSet& os, std::vector<uint8_t>& out) {
+void WriteOrganSet(const OrganSet& os, std::vector<uint8_t>& out) {
   ByteWriter w{out};
   Out io{w};
   w.u32(FORM_MAGIC);
   w.u32(FORM_FORMAT);
-  head(io, os);
+  SerializeHead(io, os);
   const auto& S = os.scene.S;
   w.flag(S.has_value());
   if (S) {
     w.raw(S->mode);
     w.u32(static_cast<uint32_t>(S->caps.size()));
-    for (const Support::Cap& c : S->caps) cap(io, c);
+    for (const Support::Cap& c : S->caps) SerializeCap(io, c);
     w.opt(S->wall);
     w.opt(S->pod);
   }
   w.flag(os.anchor.has_value());
-  if (os.anchor) anchor(io, *os.anchor);
+  if (os.anchor) SerializeAnchor(io, *os.anchor);
   w.flag(os.light != nullptr);
   if (os.light) {
-    lightHead(io, *os.light);
-    vecs(w, os.light->snaps);
+    SerializeLightHead(io, *os.light);
+    SerializeVectors(w, os.light->snaps);
   }
   w.mesh(os.mesh);
   w.u32(static_cast<uint32_t>(os.organs.size()));
-  for (const Organ& o : os.organs) organ(io, o);
+  for (const Organ& o : os.organs) SerializeOrgan(io, o);
 }
 
-bool readOrganSet(std::span<const uint8_t> bytes, LoadedForm& f) {
+bool ReadOrganSet(std::span<const uint8_t> bytes, LoadedForm& f) {
   ByteReader r{bytes.data(), bytes.data() + bytes.size()};
   In io{r};
   if (r.u32() != FORM_MAGIC || r.u32() != FORM_FORMAT) return false;
   OrganSet& os = f.os;
-  head(io, os);
+  SerializeHead(io, os);
   if (static_cast<uint8_t>(os.kind) > static_cast<uint8_t>(OrganKind::tendril)) return false;
   if (r.flag()) {
     Support S;
     r.raw(S.mode);
     S.caps.resize(r.count(1));
-    for (Support::Cap& c : S.caps) cap(io, c);
+    for (Support::Cap& c : S.caps) SerializeCap(io, c);
     r.opt(S.wall);
     r.opt(S.pod);
     os.scene.S = std::move(S);
   }
   if (r.flag()) {
     os.anchor.emplace();
-    anchor(io, *os.anchor);
+    SerializeAnchor(io, *os.anchor);
   }
   if (r.flag()) {
     f.light.emplace();
-    lightHead(io, *f.light);
-    vecs(r, f.light->snaps);
+    SerializeLightHead(io, *f.light);
+    SerializeVectors(r, f.light->snaps);
   }
   r.mesh(os.mesh);
   os.organs.resize(r.count(64));
-  for (Organ& o : os.organs) organ(io, o);
+  for (Organ& o : os.organs) SerializeOrgan(io, o);
   if (!r.ok || r.p != r.end) return false;
   os.light = f.light ? &*f.light : nullptr;
   // the light field's snapshot and interval indices stay inside it

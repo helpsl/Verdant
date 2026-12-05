@@ -46,24 +46,24 @@ std::unique_ptr<verdant::Tape> gTape;
 // bytes: VerdantAdoptPool takes them back, in this library or another).
 namespace {
 struct Hooks {
-  void pass(const char* name, double f) const { verdant::host::pass(name, static_cast<uint32_t>(std::strlen(name)), f); }
+  void pass(const char* name, double f) const { verdant::host::OnPass(name, static_cast<uint32_t>(std::strlen(name)), f); }
   void pool(uint64_t key, const std::vector<verdant::ClusterTemplate>& pool) const {
     std::vector<uint8_t> bytes;
-    verdant::writeClusterPool(pool, bytes);
-    verdant::host::pool(static_cast<uint32_t>(key), static_cast<uint32_t>(key >> 32), bytes.data(), static_cast<uint32_t>(bytes.size()));
+    verdant::WriteClusterPool(pool, bytes);
+    verdant::host::OnClusterPool(static_cast<uint32_t>(key), static_cast<uint32_t>(key >> 32), bytes.data(), static_cast<uint32_t>(bytes.size()));
   }
 };
 } // namespace
 
 namespace {
-VerdantDecodeError asCEnum(verdant::DecodeError error) { return static_cast<VerdantDecodeError>(error); }
+VerdantDecodeError AsCEnum(verdant::DecodeError error) { return static_cast<VerdantDecodeError>(error); }
 } // namespace
 
 extern "C" VerdantDecodeError VerdantGenerate(const double* params, uint32_t n) {
   gTape.reset();
   verdant::PlantParams plantParams;
-  const verdant::DecodeError decodeError = verdant::decodeParams({params, n}, plantParams);
-  if (decodeError != verdant::DecodeError::None) return asCEnum(decodeError);
+  const verdant::DecodeError decodeError = verdant::DecodeParams({params, n}, plantParams);
+  if (decodeError != verdant::DecodeError::None) return AsCEnum(decodeError);
   gTape = std::make_unique<verdant::Tape>();
   const Hooks h;
   auto onPass = [&h](const char* name, double f) { h.pass(name, f); };
@@ -74,7 +74,7 @@ extern "C" VerdantDecodeError VerdantGenerate(const double* params, uint32_t n) 
   {
     verdant::Plant plant(plantParams, &hooks);
     plant.g->grow();
-    verdant::packPlant(*gTape, *plant.g);
+    verdant::PackPlant(*gTape, *plant.g);
   }
   return VerdantDecodeErrorNone;
 }
@@ -82,14 +82,14 @@ extern "C" VerdantDecodeError VerdantGenerate(const double* params, uint32_t n) 
 // (bytes of another layout). One already kept stays as it is.
 extern "C" int VerdantAdoptPool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len) {
   const uint64_t key = (uint64_t(keyHi) << 32) | keyLo;
-  if (verdant::findClusterPool(key)) return 1;
+  if (verdant::FindClusterPool(key)) return 1;
   std::vector<verdant::ClusterTemplate> pool;
-  if (!verdant::readClusterPool({bytes, len}, pool)) return 0;
-  verdant::keepClusterPool(key, std::move(pool));
+  if (!verdant::ReadClusterPool({bytes, len}, pool)) return 0;
+  verdant::KeepClusterPool(key, std::move(pool));
   return 1;
 }
 // the pools kept let go (a test's fresh start)
-extern "C" void VerdantClearPools() { verdant::clearClusterPools(); }
+extern "C" void VerdantClearPools() { verdant::ClearClusterPools(); }
 extern "C" const double* VerdantTapeOps(uint32_t* n) {
   *n = gTape ? static_cast<uint32_t>(gTape->ops.size()) : 0;
   return gTape ? gTape->ops.data() : nullptr;
@@ -115,12 +115,12 @@ struct FormSlot {
   std::vector<std::vector<const verdant::Organ*>> groups; // VerdantFormCrown's
   std::vector<float> rows;                                // the last place's
 };
-std::vector<std::unique_ptr<FormSlot>>& forms() {
+std::vector<std::unique_ptr<FormSlot>>& Forms() {
   static std::vector<std::unique_ptr<FormSlot>> v;
   return v;
 }
-FormSlot* formAt(uint32_t h) {
-  auto& F = forms();
+FormSlot* FormAt(uint32_t h) {
+  auto& F = Forms();
   return h && h <= F.size() ? F[h - 1].get() : nullptr;
 }
 } // namespace
@@ -128,8 +128,8 @@ FormSlot* formAt(uint32_t h) {
 // A form's bytes taken: its handle (0: not read, bytes of another build)
 extern "C" uint32_t VerdantFormLoad(const uint8_t* bytes, uint32_t len) {
   auto slot = std::make_unique<FormSlot>();
-  if (!verdant::readOrganSet({bytes, len}, slot->f)) return 0;
-  auto& F = forms();
+  if (!verdant::ReadOrganSet({bytes, len}, slot->f)) return 0;
+  auto& F = Forms();
   for (size_t i = 0; i < F.size(); i++)
     if (!F[i]) {
       F[i] = std::move(slot);
@@ -139,17 +139,17 @@ extern "C" uint32_t VerdantFormLoad(const uint8_t* bytes, uint32_t len) {
   return static_cast<uint32_t>(F.size());
 }
 extern "C" void VerdantFormFree(uint32_t h) {
-  if (formAt(h)) forms()[h - 1].reset();
+  if (FormAt(h)) Forms()[h - 1].reset();
 }
 // its mesh at the age fraction x (evalOrganSet), on the tape as a MeshStream; 0: no form
 extern "C" int VerdantFormEvaluate(uint32_t h, double x) {
   gTape.reset();
-  FormSlot* s = formAt(h);
+  FormSlot* s = FormAt(h);
   if (!s) return 0;
   verdant::MeshBuf b;
-  verdant::evalOrganSet(s->f.os, x, b);
+  verdant::EvalOrganSet(s->f.os, x, b);
   gTape = std::make_unique<verdant::Tape>();
-  verdant::writeMesh(*gTape, b);
+  verdant::WriteMesh(*gTape, b);
   return 1;
 }
 // Leaves on axes the page's organ shader can draw (a blade set on axes, none bending,
@@ -157,7 +157,7 @@ extern "C" int VerdantFormEvaluate(uint32_t h, double x) {
 // 0 (no tape).
 extern "C" int VerdantFormAxis(uint32_t h) {
   gTape.reset();
-  FormSlot* s = formAt(h);
+  FormSlot* s = FormAt(h);
   if (!s) return 0;
   const verdant::OrganSet& os = s->f.os;
   if (os.kind != verdant::OrganKind::blade || !os.axis || !os.gpu || os.anchor || os.organs.empty()) return 0;
@@ -167,7 +167,7 @@ extern "C" int VerdantFormAxis(uint32_t h) {
     all.push_back(&o);
   }
   gTape = std::make_unique<verdant::Tape>();
-  verdant::packBlade(*gTape, os, all);
+  verdant::PackBlade(*gTape, os, all);
   return 1;
 }
 // Those living at x (their life), each its row (bladeRow) with its base from its node's
@@ -175,7 +175,7 @@ extern "C" int VerdantFormAxis(uint32_t h) {
 // (organLight): the rows, *n of them.
 extern "C" const float* VerdantFormAxisPlace(uint32_t h, double x, uint32_t* n) {
   *n = 0;
-  FormSlot* s = formAt(h);
+  FormSlot* s = FormAt(h);
   if (!s) return nullptr;
   const verdant::OrganSet& os = s->f.os;
   const double t = x * os.years;
@@ -185,15 +185,15 @@ extern "C" const float* VerdantFormAxisPlace(uint32_t h, double x, uint32_t* n) 
   for (const verdant::Organ& o : os.organs) {
     if (o.life && !((*o.life)[0] <= t && t < (*o.life)[1])) continue;
     float* r = s->rows.data() + size_t(m) * S;
-    verdant::bladeRow(o, r);
+    verdant::BladeRow(o, r);
     if (o.hasRk) {
-      const verdant::Vec3 b = verdant::organBase(os, o, x);
+      const verdant::Vec3 b = verdant::OrganBase(os, o, x);
       for (int k = 0; k < 3; k++) {
         r[k] = float(b[k]);
         r[3 + k] = 0;
       }
     }
-    r[23] = float(verdant::organLight(os, o, x));
+    r[23] = float(verdant::OrganLight(os, o, x));
     m++;
   }
   *n = m;
@@ -204,7 +204,7 @@ extern "C" const float* VerdantFormAxisPlace(uint32_t h, double x, uint32_t* n) 
 // per layout (its pinnae's grids and draw count, in first-seen order), 1; else 0.
 extern "C" int VerdantFormCrown(uint32_t h) {
   gTape.reset();
-  FormSlot* s = formAt(h);
+  FormSlot* s = FormAt(h);
   if (!s) return 0;
   const verdant::OrganSet& os = s->f.os;
   s->groups.clear();
@@ -223,13 +223,13 @@ extern "C" int VerdantFormCrown(uint32_t h) {
   }
   gTape = std::make_unique<verdant::Tape>();
   gTape->arr(s->groups.size());
-  for (const auto& g : s->groups) verdant::packFrond(*gTape, os, g, g[0]->layout);
+  for (const auto& g : s->groups) verdant::PackFrond(*gTape, os, g, g[0]->layout);
   return 1;
 }
 // The fronds of the form's group placed at ageFraction: each verdant::CROWN_PLACE_STRIDE floats (base, 3 zeros,
 // dir, side, len, arch, tint, wind, light; crownPlace and organLight), in the group's order. Null: no group g.
 extern "C" const float* VerdantFormCrownPlace(uint32_t form, uint32_t group, double ageFraction) {
-  FormSlot* slot = formAt(form);
+  FormSlot* slot = FormAt(form);
   if (!slot || group >= slot->groups.size()) return nullptr;
   const verdant::OrganSet& organSet = slot->f.os;
   const auto& fronds = slot->groups[group];
@@ -238,9 +238,9 @@ extern "C" const float* VerdantFormCrownPlace(uint32_t form, uint32_t group, dou
   for (size_t index = 0; index < fronds.size(); index++) {
     const verdant::Organ& frond = *fronds[index];
     float* placed = slot->rows.data() + (index * verdant::CROWN_PLACE_STRIDE);
-    verdant::frondRow(frond, frondRow);
+    verdant::FrondRow(frond, frondRow);
     std::copy_n(frondRow, verdant::CROWN_PLACE_STRIDE, placed);
-    const verdant::CrownPlace place = verdant::crownPlace(organSet, frond, ageFraction);
+    const verdant::CrownPlace place = verdant::PlaceInCrown(organSet, frond, ageFraction);
     for (int axis = 0; axis < 3; axis++) {
       placed[axis] = float(place.base[axis]);
       placed[3 + axis] = 0;
@@ -248,7 +248,7 @@ extern "C" const float* VerdantFormCrownPlace(uint32_t form, uint32_t group, dou
       placed[9 + axis] = float(place.side[axis]);
       placed[16 + axis] = float(place.wind[axis]);
     }
-    placed[19] = float(verdant::organLight(organSet, frond, ageFraction));
+    placed[19] = float(verdant::OrganLight(organSet, frond, ageFraction));
   }
   return slot->rows.data();
 }
@@ -256,9 +256,9 @@ extern "C" const float* VerdantFormCrownPlace(uint32_t form, uint32_t group, dou
 extern "C" VerdantDecodeError VerdantMaterials(const double* params, uint32_t n) {
   gTape.reset();
   verdant::PlantParams plantParams;
-  const verdant::DecodeError decodeError = verdant::decodeParams({params, n}, plantParams);
-  if (decodeError != verdant::DecodeError::None) return asCEnum(decodeError);
+  const verdant::DecodeError decodeError = verdant::DecodeParams({params, n}, plantParams);
+  if (decodeError != verdant::DecodeError::None) return AsCEnum(decodeError);
   gTape = std::make_unique<verdant::Tape>();
-  verdant::writeMaterials(*gTape, plantParams.cfg);
+  verdant::WriteMaterials(*gTape, plantParams.cfg);
   return VerdantDecodeErrorNone;
 }

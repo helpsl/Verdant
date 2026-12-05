@@ -89,13 +89,13 @@ public:
   // parameter field i of p, as the flat form has it (null where unset; an enum its name)
   void param(const Params& p, int i) {
     const Str* s = nullptr;
-    const double v = getParam(p, i, &s);
+    const double v = GetParam(p, i, &s);
     switch (PARAM_FIELDS[i].kind) {
     case ParamKind::Number:
       num(v);
       break;
     case ParamKind::NullableNumber:
-      if (isNull(v))
+      if (IsNull(v))
         nul();
       else
         num(v);
@@ -104,7 +104,7 @@ public:
       boolean(v == 1);
       break;
     case ParamKind::NullableBoolean:
-      if (v < 0 || isNull(v))
+      if (v < 0 || IsNull(v))
         nul();
       else
         boolean(v == 1);
@@ -125,7 +125,7 @@ public:
     obj(n);
     for (size_t k = 0; k < n; k++) {
       key(names[k]);
-      param(p, paramIndex(names[k]));
+      param(p, ParamIndex(names[k]));
     }
   }
 

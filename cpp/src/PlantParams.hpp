@@ -29,14 +29,14 @@ struct PlantParams {
 };
 
 // Decodes the packed form into out. Returns what went wrong, if anything.
-[[nodiscard]] DecodeError decodeParams(std::span<const double> buf, PlantParams& out);
+[[nodiscard]] DecodeError DecodeParams(std::span<const double> buf, PlantParams& out);
 
 // The values order k grows with, before the generator derives the ones left null: the
 // flat parameters, perOrder[0..k] on top (each entry holds for its order and the orders
 // above), and for a lateral (k > 0) the LATERAL rules where perOrder doesn't set them.
-Params orderSettings(const PlantParams& pp, int k);
+Params OrderSettings(const PlantParams& pp, int k);
 
 // The field index of a name (for tests and tools), or -1.
-int paramIndex(const char* name);
+int ParamIndex(const char* name);
 
 } // namespace verdant

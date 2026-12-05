@@ -50,41 +50,41 @@ struct Stream {
   bool hasColor2 = false, hasColor3 = false, hasTimeline = false, hasOrigin = false, hasLoad = false;
   std::vector<uint32_t> index;
 };
-std::vector<float> f32(const std::vector<double>& v) { return std::vector<float>(v.begin(), v.end()); }
-Stream stream(const MeshBuf& m) {
+std::vector<float> F32(const std::vector<double>& v) { return std::vector<float>(v.begin(), v.end()); }
+Stream ToStream(const MeshBuf& m) {
   Stream s;
   s.vertexCount = m.count;
-  s.position = f32(m.pos);
-  s.normal = f32(m.norm);
-  s.uv = f32(m.uv);
-  s.color = f32(m.col);
-  s.wind = f32(m.wind);
-  s.order = f32(m.order);
-  s.ao = f32(m.ao);
+  s.position = F32(m.pos);
+  s.normal = F32(m.norm);
+  s.uv = F32(m.uv);
+  s.color = F32(m.col);
+  s.wind = F32(m.wind);
+  s.order = F32(m.order);
+  s.ao = F32(m.ao);
   s.index = m.idx;
   if (!m.colK.empty()) {
-    s.color2 = f32(m.colK[0]);
+    s.color2 = F32(m.colK[0]);
     s.hasColor2 = true;
     if (m.colK.size() > 1) {
-      s.color3 = f32(m.colK[1]);
+      s.color3 = F32(m.colK[1]);
       s.hasColor3 = true;
     }
   }
   if (m.hasTl) {
-    s.timeline = f32(m.tl);
+    s.timeline = F32(m.tl);
     s.hasTimeline = true;
   }
   if (m.hasOrg) {
-    s.origin = f32(m.org);
+    s.origin = F32(m.org);
     s.hasOrigin = true;
   }
   if (m.hasLo) {
-    s.loadOffset = f32(m.lo);
+    s.loadOffset = F32(m.lo);
     s.hasLoad = true;
   }
   return s;
 }
-void hashStream(Fnv& h, const Stream* s) {
+void HashStream(Fnv& h, const Stream* s) {
   if (!s) {
     h.str("null");
     return;
@@ -111,7 +111,7 @@ void hashStream(Fnv& h, const Stream* s) {
   h.num(double(s->index.size()));
   h.bytes(s->index.data(), s->index.size() * 4);
 }
-void writeStream(Tape& T, const Stream& s) {
+void WriteStream(Tape& T, const Stream& s) {
   size_t n = 9 + s.hasColor2 + s.hasColor3 + s.hasTimeline + s.hasOrigin + s.hasLoad;
   T.obj(n);
   T.key("vertexCount");
@@ -154,13 +154,13 @@ void writeStream(Tape& T, const Stream& s) {
   }
 }
 // a box round a stream's vertices and where the full crop moves them
-void streamBounds(const Stream& s, Vec3& lo, Vec3& hi) {
+void StreamBounds(const Stream& s, Vec3& lo, Vec3& hi) {
   const auto& p = s.position;
   for (size_t i = 0; i < p.size(); i += 3)
     for (size_t k = 0; k < 3; k++) {
       const double v = p[i + k], w = s.hasLoad ? v + double(s.loadOffset[i + k]) : v;
-      lo[k] = js::min({lo[k], v, w});
-      hi[k] = js::max({hi[k], v, w});
+      lo[k] = js::Min({lo[k], v, w});
+      hi[k] = js::Max({hi[k], v, w});
     }
 }
 
@@ -182,7 +182,7 @@ struct Templ {
   Vec3 bmin{}, bmax{};
   uint64_t key = 0;
 };
-void finishTempl(Templ& t) {
+void FinishTempl(Templ& t) {
   Fnv h;
   h.str(t.kind);
   h.str(t.lodKind);
@@ -200,12 +200,12 @@ void finishTempl(Templ& t) {
   for (const Part& p : t.parts) {
     h.str(p.material);
     h.num(double(p.lods.size()));
-    for (const auto& s : p.lods) hashStream(h, s ? &*s : nullptr);
+    for (const auto& s : p.lods) HashStream(h, s ? &*s : nullptr);
   }
   t.key = h.h;
   Vec3 lo{js::Infinity, js::Infinity, js::Infinity}, hi{-js::Infinity, -js::Infinity, -js::Infinity};
   for (const Part& p : t.parts)
-    if (!p.lods.empty() && p.lods[0]) streamBounds(*p.lods[0], lo, hi);
+    if (!p.lods.empty() && p.lods[0]) StreamBounds(*p.lods[0], lo, hi);
   if (lo[0] <= hi[0]) {
     t.bmin = lo;
     t.bmax = hi;
@@ -214,15 +214,15 @@ void finishTempl(Templ& t) {
     t.bmax = {0, 0, 0};
   }
 }
-void writeBounds(Tape& T, const Vec3& a, const Vec3& b) {
+void WriteBounds(Tape& T, const Vec3& a, const Vec3& b) {
   T.obj(2);
   T.key("min");
   T.vec3(a);
   T.key("max");
   T.vec3(b);
 }
-void writeTempl(Tape& T, const Templ& t) {
-  T.obj(4 + t.hasLodRows + !isUndef(t.lodSize) + !isUndef(t.needleWidth) + (t.timeline != nullptr) + t.hasCollider);
+void WriteTempl(Tape& T, const Templ& t) {
+  T.obj(4 + t.hasLodRows + !IsUndef(t.lodSize) + !IsUndef(t.needleWidth) + (t.timeline != nullptr) + t.hasCollider);
   T.key("kind");
   T.str(t.kind);
   T.key("parts");
@@ -235,14 +235,14 @@ void writeTempl(Tape& T, const Templ& t) {
     T.arr(p.lods.size());
     for (const auto& s : p.lods) {
       if (s)
-        writeStream(T, *s);
+        WriteStream(T, *s);
       else
         T.nul();
     }
   }
   T.key("lodKind");
   T.str(t.lodKind);
-  if (t.sizeFirst && !isUndef(t.lodSize)) {
+  if (t.sizeFirst && !IsUndef(t.lodSize)) {
     T.key("lodSize");
     T.num(t.lodSize);
   }
@@ -250,11 +250,11 @@ void writeTempl(Tape& T, const Templ& t) {
     T.key("lodRows");
     T.nums({0, 8, 4, 2, 1});
   }
-  if (!t.sizeFirst && !isUndef(t.lodSize)) {
+  if (!t.sizeFirst && !IsUndef(t.lodSize)) {
     T.key("lodSize");
     T.num(t.lodSize);
   }
-  if (!isUndef(t.needleWidth)) {
+  if (!IsUndef(t.needleWidth)) {
     T.key("needleWidth");
     T.num(t.needleWidth);
   }
@@ -275,11 +275,11 @@ void writeTempl(Tape& T, const Templ& t) {
     T.num(t.colM);
   }
   T.key("bounds");
-  writeBounds(T, t.bmin, t.bmax);
+  WriteBounds(T, t.bmin, t.bmax);
 }
 
 // ---- quantised instance sets ----
-uint16_t toHalf(double v) {
+uint16_t ToHalf(double v) {
   const float f = static_cast<float>(v);
   uint32_t x;
   std::memcpy(&x, &f, 4);
@@ -300,27 +300,27 @@ uint16_t toHalf(double v) {
   if (rest > 0x1000 || (rest == 0x1000 && (r & 1))) r++;
   return static_cast<uint16_t>(sign | r);
 }
-double fromHalf(uint16_t h) {
+double FromHalf(uint16_t h) {
   const int e = (h >> 10) & 0x1f, m = h & 0x3ff;
   const double sg = (h & 0x8000) ? -1 : 1;
   return sg * (e == 0 ? m * std::ldexp(1.0, -24) : e == 31 ? (m ? js::NaN : js::Infinity)
                                                            : (1 + m / 1024.0) * std::ldexp(1.0, e - 15));
 }
-double unorm(double v, double lo, double span, double max, int dir = 0) {
+double Unorm(double v, double lo, double span, double max, int dir = 0) {
   if (!(span > 0)) return 0;
-  const double t = js::min(1, js::max(0, (v - lo) / span)) * max;
-  return dir < 0 ? js::floor(t + 1e-9) : dir > 0 ? js::ceil(t - 1e-9)
-                                                 : js::round(t);
+  const double t = js::Min(1, js::Max(0, (v - lo) / span)) * max;
+  return dir < 0 ? js::Floor(t + 1e-9) : dir > 0 ? js::Ceil(t - 1e-9)
+                                                 : js::Round(t);
 }
-double snorm(double v, double max) { return js::round(js::min(1, js::max(-1, v)) * max); }
+double Snorm(double v, double max) { return js::Round(js::Min(1, js::Max(-1, v)) * max); }
 constexpr double ALWAYS_AT = -1, NEVER_AT = 1e6;
-int timeKind(double v) { return v <= ALWAYS_AT ? 0 : v >= NEVER_AT ? 255
+int TimeKind(double v) { return v <= ALWAYS_AT ? 0 : v >= NEVER_AT ? 255
                                                                    : -1; }
 
 template <class T>
-void put(std::vector<uint8_t>& b, size_t at, T v) { std::memcpy(b.data() + at, &v, sizeof(T)); }
+void Put(std::vector<uint8_t>& b, size_t at, T v) { std::memcpy(b.data() + at, &v, sizeof(T)); }
 template <class T>
-T get(const std::vector<uint8_t>& b, size_t at) {
+T Get(const std::vector<uint8_t>& b, size_t at) {
   T v;
   std::memcpy(&v, b.data() + at, sizeof(T));
   return v;
@@ -354,7 +354,7 @@ struct QSet {
   double loadMax = 0;
   std::vector<int16_t> load;
 };
-QSet quantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends, double normalUp, double age) {
+QSet QuantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends, double normalUp, double age) {
   QSet S;
   S.templ = templ;
   const size_t n = rows.size();
@@ -365,14 +365,14 @@ QSet quantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends
     const std::vector<double>& I = *r.inst;
     const size_t o = r.j * STRIDE;
     for (size_t k = 0; k < 3; k++) {
-      lo3[k] = js::min(lo3[k], I[o + k]);
-      hi3[k] = js::max(hi3[k], I[o + k]);
+      lo3[k] = js::Min(lo3[k], I[o + k]);
+      hi3[k] = js::Max(hi3[k], I[o + k]);
     }
-    cLo = js::min(cLo, I[o + 16]);
-    cHi = js::max(cHi, I[o + 16]);
-    swayMax = js::max(swayMax, I[o + 19]);
-    pLo = js::min(pLo, I[o + 21]);
-    pHi = js::max(pHi, I[o + 21]);
+    cLo = js::Min(cLo, I[o + 16]);
+    cHi = js::Max(cHi, I[o + 16]);
+    swayMax = js::Max(swayMax, I[o + 19]);
+    pLo = js::Min(pLo, I[o + 21]);
+    pHi = js::Max(pHi, I[o + 21]);
   }
   const Vec3 range3 = {hi3[0] - lo3[0], hi3[1] - lo3[1], hi3[2] - lo3[2]};
   std::vector<uint8_t>& bytes = S.inst;
@@ -380,55 +380,55 @@ QSet quantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends
   for (size_t i = 0; i < n; i++) {
     const std::vector<double>& I = *rows[i].inst;
     const size_t o = rows[i].j * STRIDE, b = i * 24;
-    for (size_t k = 0; k < 3; k++) put<uint16_t>(bytes, b + k * 2, static_cast<uint16_t>(unorm(I[o + k], lo3[k], range3[k], 65535)));
+    for (size_t k = 0; k < 3; k++) Put<uint16_t>(bytes, b + k * 2, static_cast<uint16_t>(Unorm(I[o + k], lo3[k], range3[k], 65535)));
     const Vec3 X{I[o + 3], I[o + 4], I[o + 5]}, Y{I[o + 6], I[o + 7], I[o + 8]}, Z{I[o + 9], I[o + 10], I[o + 11]};
-    const double s = js::hypot(Z[0], Z[1], Z[2]);
-    if (!(s > 1e-12) && js::hypot({X[0], X[1], X[2], Y[0], Y[1], Y[2]}) <= 1e-12)
-      put<int16_t>(bytes, b + 14, 32767);
+    const double s = js::Hypot(Z[0], Z[1], Z[2]);
+    if (!(s > 1e-12) && js::Hypot({X[0], X[1], X[2], Y[0], Y[1], Y[2]}) <= 1e-12)
+      Put<int16_t>(bytes, b + 14, 32767);
     else {
-      put<uint16_t>(bytes, b + 6, toHalf(s));
+      Put<uint16_t>(bytes, b + 6, ToHalf(s));
       const double m00 = X[0] / s, m10 = X[1] / s, m20 = X[2] / s, m01 = Y[0] / s, m11 = Y[1] / s, m21 = Y[2] / s, m02 = Z[0] / s, m12 = Z[1] / s,
                    m22 = Z[2] / s;
       double qx, qy, qz, qw;
       const double tr = m00 + m11 + m22;
       if (tr > 0) {
-        const double t = js::sqrt(tr + 1) * 2;
+        const double t = js::Sqrt(tr + 1) * 2;
         qw = t / 4;
         qx = (m21 - m12) / t;
         qy = (m02 - m20) / t;
         qz = (m10 - m01) / t;
       } else if (m00 > m11 && m00 > m22) {
-        const double t = js::sqrt(1 + m00 - m11 - m22) * 2;
+        const double t = js::Sqrt(1 + m00 - m11 - m22) * 2;
         qw = (m21 - m12) / t;
         qx = t / 4;
         qy = (m01 + m10) / t;
         qz = (m02 + m20) / t;
       } else if (m11 > m22) {
-        const double t = js::sqrt(1 + m11 - m00 - m22) * 2;
+        const double t = js::Sqrt(1 + m11 - m00 - m22) * 2;
         qw = (m02 - m20) / t;
         qx = (m01 + m10) / t;
         qy = t / 4;
         qz = (m12 + m21) / t;
       } else {
-        const double t = js::sqrt(1 + m22 - m00 - m11) * 2;
+        const double t = js::Sqrt(1 + m22 - m00 - m11) * 2;
         qw = (m10 - m01) / t;
         qx = (m02 + m20) / t;
         qy = (m12 + m21) / t;
         qz = t / 4;
       }
-      const double ql = js::hypot({qx, qy, qz, qw}) * (qw < 0 ? -1 : 1);
-      put<int16_t>(bytes, b + 8, static_cast<int16_t>(snorm(qx / ql, 32767)));
-      put<int16_t>(bytes, b + 10, static_cast<int16_t>(snorm(qy / ql, 32767)));
-      put<int16_t>(bytes, b + 12, static_cast<int16_t>(snorm(qz / ql, 32767)));
-      put<int16_t>(bytes, b + 14, static_cast<int16_t>(snorm(qw / ql, 32767)));
+      const double ql = js::Hypot({qx, qy, qz, qw}) * (qw < 0 ? -1 : 1);
+      Put<int16_t>(bytes, b + 8, static_cast<int16_t>(Snorm(qx / ql, 32767)));
+      Put<int16_t>(bytes, b + 10, static_cast<int16_t>(Snorm(qy / ql, 32767)));
+      Put<int16_t>(bytes, b + 12, static_cast<int16_t>(Snorm(qz / ql, 32767)));
+      Put<int16_t>(bytes, b + 14, static_cast<int16_t>(Snorm(qw / ql, 32767)));
     }
-    bytes[b + 16] = static_cast<uint8_t>(unorm(I[o + 18], 0, 1, 255));
-    bytes[b + 17] = static_cast<uint8_t>(unorm(I[o + 16], cLo, cHi - cLo, 255));
-    bytes[b + 18] = static_cast<uint8_t>(unorm(I[o + 19], 0, swayMax, 255));
-    bytes[b + 19] = static_cast<uint8_t>(unorm(I[o + 20], 0, 1, 255));
-    put<uint16_t>(bytes, b + 20, static_cast<uint16_t>(unorm(I[o + 21], pLo, pHi - pLo, 65535)));
-    bytes[b + 22] = static_cast<uint8_t>(js::min(255, js::max(0, js::round(I[o + 17] * 20))));
-    if (bends) bendMax = js::max(bendMax, I[o + 14]);
+    bytes[b + 16] = static_cast<uint8_t>(Unorm(I[o + 18], 0, 1, 255));
+    bytes[b + 17] = static_cast<uint8_t>(Unorm(I[o + 16], cLo, cHi - cLo, 255));
+    bytes[b + 18] = static_cast<uint8_t>(Unorm(I[o + 19], 0, swayMax, 255));
+    bytes[b + 19] = static_cast<uint8_t>(Unorm(I[o + 20], 0, 1, 255));
+    Put<uint16_t>(bytes, b + 20, static_cast<uint16_t>(Unorm(I[o + 21], pLo, pHi - pLo, 65535)));
+    bytes[b + 22] = static_cast<uint8_t>(js::Min(255, js::Max(0, js::Round(I[o + 17] * 20))));
+    if (bends) bendMax = js::Max(bendMax, I[o + 14]);
   }
   S.pmin = lo3;
   S.prange = range3;
@@ -451,7 +451,7 @@ QSet quantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends
     if (same) {
       for (size_t k = 0; k < 4; k++) {
         const double v = at(0, k);
-        const int c = timeKind(v);
+        const int c = TimeKind(v);
         S.tmin[k] = c == 0 ? TIME_ALWAYS : c == 255 ? TIME_NEVER
                                                        : v;
         S.trange[k] = 0;
@@ -461,9 +461,9 @@ QSet quantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends
       for (size_t i = 0; i < n; i++)
         for (size_t k = 0; k < 4; k++) {
           const double v = at(i, k);
-          if (timeKind(v) < 0) {
-            tmin[k] = js::min(tmin[k], v);
-            tmax[k] = js::max(tmax[k], v);
+          if (TimeKind(v) < 0) {
+            tmin[k] = js::Min(tmin[k], v);
+            tmax[k] = js::Max(tmax[k], v);
           }
         }
       for (size_t k = 0; k < 4; k++)
@@ -477,8 +477,8 @@ QSet quantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends
       for (size_t i = 0; i < n; i++)
         for (size_t k = 0; k < 4; k++) {
           const double v = at(i, k);
-          const int c = timeKind(v);
-          S.t8[i * 4 + k] = static_cast<uint8_t>(c >= 0 ? c : 1 + unorm(v, tmin[k], S.trange[k], 253, k % 2 ? 1 : -1));
+          const int c = TimeKind(v);
+          S.t8[i * 4 + k] = static_cast<uint8_t>(c >= 0 ? c : 1 + Unorm(v, tmin[k], S.trange[k], 253, k % 2 ? 1 : -1));
         }
       S.timelineStream = true;
     }
@@ -496,8 +496,8 @@ QSet quantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends
     S.life.assign(n * 2, 0);
     for (size_t i = 0; i < n; i++) {
       const auto l = lifeOf(i);
-      S.life[i * 2] = static_cast<uint16_t>(js::min(65534, unorm(l[0], 0, age, 65534, -1)));
-      S.life[i * 2 + 1] = static_cast<uint16_t>(std::isfinite(l[1]) ? js::min(65534, unorm(l[1], 0, age, 65534, 1)) : 65535);
+      S.life[i * 2] = static_cast<uint16_t>(js::Min(65534, Unorm(l[0], 0, age, 65534, -1)));
+      S.life[i * 2 + 1] = static_cast<uint16_t>(std::isfinite(l[1]) ? js::Min(65534, Unorm(l[1], 0, age, 65534, 1)) : 65535);
     }
     S.hasLife = true;
     S.lifeMax = age;
@@ -518,20 +518,20 @@ QSet quantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends
     for (size_t i = 0; i < n; i++) {
       const std::vector<double>& I = *rows[i].inst;
       const size_t o = rows[i].j * STRIDE;
-      put<int8_t>(S.bend, i * 4, static_cast<int8_t>(snorm(I[o + 12], 127)));
-      put<int8_t>(S.bend, i * 4 + 1, static_cast<int8_t>(snorm(I[o + 13], 127)));
-      put<uint16_t>(S.bend, i * 4 + 2, static_cast<uint16_t>(unorm(I[o + 14], 0, bendMax, 65535)));
+      Put<int8_t>(S.bend, i * 4, static_cast<int8_t>(Snorm(I[o + 12], 127)));
+      Put<int8_t>(S.bend, i * 4 + 1, static_cast<int8_t>(Snorm(I[o + 13], 127)));
+      Put<uint16_t>(S.bend, i * 4 + 2, static_cast<uint16_t>(Unorm(I[o + 14], 0, bendMax, 65535)));
     }
     S.bendMax = bendMax;
   }
   for (const Row& r : rows)
     if (r.lo)
-      for (size_t k = 0; k < 3; k++) loadMax = js::max(loadMax, js::abs((*r.lo)[r.j * 3 + k]));
+      for (size_t k = 0; k < 3; k++) loadMax = js::Max(loadMax, js::Abs((*r.lo)[r.j * 3 + k]));
   if (loadMax > 0) {
     S.load.assign(n * 3, 0);
     for (size_t i = 0; i < n; i++)
       if (rows[i].lo)
-        for (size_t k = 0; k < 3; k++) S.load[i * 3 + k] = static_cast<int16_t>(snorm((*rows[i].lo)[rows[i].j * 3 + k] / loadMax, 32767));
+        for (size_t k = 0; k < 3; k++) S.load[i * 3 + k] = static_cast<int16_t>(Snorm((*rows[i].lo)[rows[i].j * 3 + k] / loadMax, 32767));
     S.loadMax = loadMax;
   }
   return S;
@@ -540,16 +540,16 @@ QSet quantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends
 // ---- tubes ----
 constexpr int TP_R = 6 + TUBE_KEYS, TP_AO = 6 + 2 * TUBE_KEYS, TUBE_POINT_BYTES = 28;
 constexpr int TUBE_RADIUS_AT[TUBE_KEYS] = {17, 18, 19, 20, 21, 27};
-std::array<int, 2> octEncode(double x, double y, double z) {
-  double l = js::abs(x) + js::abs(y) + js::abs(z);
+std::array<int, 2> OctEncode(double x, double y, double z) {
+  double l = js::Abs(x) + js::Abs(y) + js::Abs(z);
   if (l == 0 || std::isnan(l)) l = 1;
   double u = x / l, v = y / l;
   if (z < 0) {
     const double ou = u;
-    u = (1 - js::abs(v)) * (ou < 0 ? -1 : 1);
-    v = (1 - js::abs(ou)) * (v < 0 ? -1 : 1);
+    u = (1 - js::Abs(v)) * (ou < 0 ? -1 : 1);
+    v = (1 - js::Abs(ou)) * (v < 0 ? -1 : 1);
   }
-  return {static_cast<int>(snorm(u, 127)), static_cast<int>(snorm(v, 127))};
+  return {static_cast<int>(Snorm(u, 127)), static_cast<int>(Snorm(v, 127))};
 }
 struct PackedTubes {
   uint32_t nt = 0, np = 0;
@@ -562,7 +562,7 @@ struct PackedTubes {
   bool hasAoKeys = false;
   std::vector<uint8_t> aoKeys;
 };
-PackedTubes packTubes(const TubeSet& ct) {
+PackedTubes PackTubes(const TubeSet& ct) {
   PackedTubes R;
   const std::vector<float>&T = ct.tubes, &P = ct.points;
   const size_t nt = T.size() / TUBE_STRIDE, np = P.size() / TUBE_POINT_STRIDE;
@@ -572,14 +572,14 @@ PackedTubes packTubes(const TubeSet& ct) {
   for (size_t i = 0; i < np; i++) {
     const size_t o = i * TUBE_POINT_STRIDE;
     for (size_t k = 0; k < 3; k++) {
-      lo[k] = js::min(lo[k], P[o + k]);
-      hi[k] = js::max(hi[k], P[o + k]);
+      lo[k] = js::Min(lo[k], P[o + k]);
+      hi[k] = js::Max(hi[k], P[o + k]);
     }
-    timeMax = js::max(timeMax, P[o + 6]);
-    for (size_t k = 0; k < TUBE_KEYS; k++) radiusMax = js::max(radiusMax, P[o + TP_R + k]);
-    swayMax = js::max(swayMax, P[o + TP_AO + 2]);
-    phLo = js::min(phLo, P[o + TP_AO + 4]);
-    phHi = js::max(phHi, P[o + TP_AO + 4]);
+    timeMax = js::Max(timeMax, P[o + 6]);
+    for (size_t k = 0; k < TUBE_KEYS; k++) radiusMax = js::Max(radiusMax, P[o + TP_R + k]);
+    swayMax = js::Max(swayMax, P[o + TP_AO + 2]);
+    phLo = js::Min(phLo, P[o + TP_AO + 4]);
+    phHi = js::Max(phHi, P[o + TP_AO + 4]);
   }
   if (!np) {
     lo = {0, 0, 0};
@@ -592,51 +592,51 @@ PackedTubes packTubes(const TubeSet& ct) {
   for (size_t i = 0; i < nt; i++) {
     const size_t o = i * TUBE_STRIDE, b = i * 16;
     const double death = T[o + 4];
-    put<uint32_t>(R.tb, b, static_cast<uint32_t>(T[o]));
-    put<uint16_t>(R.tb, b + 4, static_cast<uint16_t>(T[o + 1]));
-    put<uint32_t>(R.tb, b + 6, T[o + 2] < 0 ? 0xffffffffu : static_cast<uint32_t>(T[o + 2]));
-    put<uint16_t>(R.tb, b + 10, static_cast<uint16_t>(T[o + 3]));
-    put<uint16_t>(R.tb, b + 12, static_cast<uint16_t>(death > age ? 65535 : unorm(death, 0, age, 65534, -1)));
+    Put<uint32_t>(R.tb, b, static_cast<uint32_t>(T[o]));
+    Put<uint16_t>(R.tb, b + 4, static_cast<uint16_t>(T[o + 1]));
+    Put<uint32_t>(R.tb, b + 6, T[o + 2] < 0 ? 0xffffffffu : static_cast<uint32_t>(T[o + 2]));
+    Put<uint16_t>(R.tb, b + 10, static_cast<uint16_t>(T[o + 3]));
+    Put<uint16_t>(R.tb, b + 12, static_cast<uint16_t>(death > age ? 65535 : Unorm(death, 0, age, 65534, -1)));
     R.tb[b + 14] = static_cast<uint8_t>(T[o + 5]);
     R.tb[b + 15] = static_cast<uint8_t>((static_cast<int>(T[o + 6]) & 3) | ((static_cast<int>(T[o + 7]) & 3) << 2));
-    const double end = js::min(age, death);
+    const double end = js::Min(age, death);
     const size_t first = static_cast<size_t>(T[o]), count = static_cast<size_t>(T[o + 1]);
     for (size_t j = first; j < first + count; j++) {
       const size_t q = j * TUBE_POINT_STRIDE, c = j * TUBE_POINT_BYTES;
-      for (size_t k = 0; k < 3; k++) put<uint16_t>(R.pb, c + k * 2, static_cast<uint16_t>(unorm(P[q + k], lo[k], range[k], 65535)));
-      const auto nn = octEncode(P[q + 3], P[q + 4], P[q + 5]);
-      put<int8_t>(R.pb, c + 6, static_cast<int8_t>(nn[0]));
-      put<int8_t>(R.pb, c + 7, static_cast<int8_t>(nn[1]));
-      const double f0 = unorm(P[q + 6], 0, timeMax, 65535), t0 = f0 / 65535 * timeMax;
-      put<uint16_t>(R.pb, c + 8, static_cast<uint16_t>(f0));
+      for (size_t k = 0; k < 3; k++) Put<uint16_t>(R.pb, c + k * 2, static_cast<uint16_t>(Unorm(P[q + k], lo[k], range[k], 65535)));
+      const auto nn = OctEncode(P[q + 3], P[q + 4], P[q + 5]);
+      Put<int8_t>(R.pb, c + 6, static_cast<int8_t>(nn[0]));
+      Put<int8_t>(R.pb, c + 7, static_cast<int8_t>(nn[1]));
+      const double f0 = Unorm(P[q + 6], 0, timeMax, 65535), t0 = f0 / 65535 * timeMax;
+      Put<uint16_t>(R.pb, c + 8, static_cast<uint16_t>(f0));
       double rTop = 0;
-      for (size_t k = 0; k < TUBE_KEYS; k++) rTop = js::max(rTop, P[q + TP_R + k]);
-      const double rl = radiusMax > 0 ? js::min(65535, js::ceil(rTop / radiusMax * 65535)) : 0, rlv = rl / 65535 * radiusMax;
-      put<uint16_t>(R.pb, c + 10, static_cast<uint16_t>(rl));
-      for (size_t k = 1; k < TUBE_KEYS; k++) R.pb[c + 11 + k] = static_cast<uint8_t>(unorm(P[q + 6 + k], t0, js::max(0, end - t0), 255));
+      for (size_t k = 0; k < TUBE_KEYS; k++) rTop = js::Max(rTop, P[q + TP_R + k]);
+      const double rl = radiusMax > 0 ? js::Min(65535, js::Ceil(rTop / radiusMax * 65535)) : 0, rlv = rl / 65535 * radiusMax;
+      Put<uint16_t>(R.pb, c + 10, static_cast<uint16_t>(rl));
+      for (size_t k = 1; k < TUBE_KEYS; k++) R.pb[c + 11 + k] = static_cast<uint8_t>(Unorm(P[q + 6 + k], t0, js::Max(0, end - t0), 255));
       for (size_t k = 0; k < TUBE_KEYS; k++)
         R.pb[c + size_t(TUBE_RADIUS_AT[k])] =
-            static_cast<uint8_t>(rlv > 0 ? js::round(js::sqrt(js::min(1, js::max(0, P[q + TP_R + k] / rlv))) * 255) : 0);
-      R.pb[c + 22] = static_cast<uint8_t>(unorm(P[q + TP_AO], 0, 1, 255));
-      R.pb[c + 23] = static_cast<uint8_t>(unorm(P[q + TP_AO + 1], 0, 1, 255));
-      R.pb[c + 24] = static_cast<uint8_t>(unorm(P[q + TP_AO + 2], 0, swayMax, 255));
-      R.pb[c + 25] = static_cast<uint8_t>(unorm(P[q + TP_AO + 3], 0, 1, 255));
-      R.pb[c + 26] = static_cast<uint8_t>(unorm(P[q + TP_AO + 4], phLo, phHi - phLo, 255));
+            static_cast<uint8_t>(rlv > 0 ? js::Round(js::Sqrt(js::Min(1, js::Max(0, P[q + TP_R + k] / rlv))) * 255) : 0);
+      R.pb[c + 22] = static_cast<uint8_t>(Unorm(P[q + TP_AO], 0, 1, 255));
+      R.pb[c + 23] = static_cast<uint8_t>(Unorm(P[q + TP_AO + 1], 0, 1, 255));
+      R.pb[c + 24] = static_cast<uint8_t>(Unorm(P[q + TP_AO + 2], 0, swayMax, 255));
+      R.pb[c + 25] = static_cast<uint8_t>(Unorm(P[q + TP_AO + 3], 0, 1, 255));
+      R.pb[c + 26] = static_cast<uint8_t>(Unorm(P[q + TP_AO + 4], phLo, phHi - phLo, 255));
     }
   }
   if (ct.hasLo) {
     double m = 0;
-    for (float v : ct.lo) m = js::max(m, js::abs(v));
+    for (float v : ct.lo) m = js::Max(m, js::Abs(v));
     if (m > 0) {
       R.load.resize(ct.lo.size());
-      for (size_t i = 0; i < ct.lo.size(); i++) R.load[i] = static_cast<int16_t>(snorm(ct.lo[i] / m, 32767));
+      for (size_t i = 0; i < ct.lo.size(); i++) R.load[i] = static_cast<int16_t>(Snorm(ct.lo[i] / m, 32767));
       R.hasLoad = true;
       R.loadMax = m;
     }
   }
   if (ct.hasAoK && ct.aoK.size() == np * 4) {
     R.aoKeys.resize(np * 4);
-    for (size_t i = 0; i < R.aoKeys.size(); i++) R.aoKeys[i] = static_cast<uint8_t>(unorm(ct.aoK[i], 0, 1, 255));
+    for (size_t i = 0; i < R.aoKeys.size(); i++) R.aoKeys[i] = static_cast<uint8_t>(Unorm(ct.aoK[i], 0, 1, 255));
     R.hasAoKeys = true;
   }
   R.nt = static_cast<uint32_t>(nt);
@@ -652,7 +652,7 @@ PackedTubes packTubes(const TubeSet& ct) {
   R.phHi = phHi;
   return R;
 }
-void writeTubes(Tape& T, PackedTubes& R, const TubeSet& ct) {
+void WriteTubes(Tape& T, PackedTubes& R, const TubeSet& ct) {
   T.obj(13 + (R.hasLoad ? 2 : 0) + R.hasAoKeys);
   if (R.hasLoad) {
     T.key("loadOffset");
@@ -694,7 +694,7 @@ void writeTubes(Tape& T, PackedTubes& R, const TubeSet& ct) {
 }
 
 // ---- organ sets ----
-void writeBladeShape(Tape& T, const OrganSet& os) {
+void WriteBladeShape(Tape& T, const OrganSet& os) {
   const Params& L = os.blade;
   T.obj(20);
   T.key("peakPow");
@@ -710,15 +710,15 @@ void writeBladeShape(Tape& T, const OrganSet& os) {
   T.key("baseShape");
   T.num(L.laminaBaseShape);
   T.key("lobes");
-  T.num(js::max(0, js::round(js::orElse(L.marginLobes, 0))));
+  T.num(js::Max(0, js::Round(js::OrElse(L.marginLobes, 0))));
   T.key("lobeDepth");
   T.num(L.marginLobeDepth);
   T.key("serration");
   T.num(L.marginSerration);
   T.key("teeth");
-  T.num(!isNull(L.marginTeeth) ? js::max(1, L.marginTeeth) : 10);
+  T.num(!IsNull(L.marginTeeth) ? js::Max(1, L.marginTeeth) : 10);
   T.key("bendDeg");
-  T.num(js::orElse(L.laminaBendDeg, 0));
+  T.num(js::OrElse(L.laminaBendDeg, 0));
   T.key("variegation");
   T.num(L.variegation);
   T.key("variegationColor");
@@ -734,13 +734,13 @@ void writeBladeShape(Tape& T, const OrganSet& os) {
   T.key("floor");
   T.num(os.scene.floor);
   T.key("thickness");
-  T.num(js::max(0, js::orElse(L.laminaThickness, 0)) > 0.002 ? js::max(0, L.laminaThickness) : 0);
+  T.num(js::Max(0, js::OrElse(L.laminaThickness, 0)) > 0.002 ? js::Max(0, L.laminaThickness) : 0);
   T.key("abaxialColor");
   T.nums({os.derived.abaxCol[0], os.derived.abaxCol[1], os.derived.abaxCol[2]});
 }
 } // namespace
 
-void bladeRow(const Organ& o, float* a) {
+void BladeRow(const Organ& o, float* a) {
   std::fill(a, a + ORGAN_STRIDE, 0.0f);
   for (size_t k = 0; k < 3; k++) {
     a[k] = float(o.base[0][k]);
@@ -765,7 +765,7 @@ void bladeRow(const Organ& o, float* a) {
     for (size_t k = 0; k < 4; k++) a[28 + k] = float((*o.tl)[k]);
   for (size_t k = 0; k < 9; k++) a[32 + k] = float(o.col[int(o.col.n >= 9 ? k : k % 3)]);
 }
-void frondRow(const Organ& o, float* a) {
+void FrondRow(const Organ& o, float* a) {
   std::fill(a, a + FROND_STRIDE, 0.0f);
   for (size_t k = 0; k < 3; k++) {
     a[k] = float(o.base[0][k]);
@@ -785,10 +785,10 @@ void frondRow(const Organ& o, float* a) {
     for (size_t k = 0; k < 4; k++) a[24 + k] = float((*o.tl)[k]);
   for (size_t k = 0; k < 9; k++) a[28 + k] = float(o.col[int(o.col.n >= 9 ? k : k % 3)]);
 }
-void packBlade(Tape& T, const OrganSet& os, const std::vector<const Organ*>& organs) {
+void PackBlade(Tape& T, const OrganSet& os, const std::vector<const Organ*>& organs) {
   const size_t n = organs.size();
   std::vector<float> a(n * ORGAN_STRIDE, 0.0f);
-  for (size_t i = 0; i < n; i++) bladeRow(*organs[i], a.data() + i * ORGAN_STRIDE);
+  for (size_t i = 0; i < n; i++) BladeRow(*organs[i], a.data() + i * ORGAN_STRIDE);
   T.obj(8);
   T.key("kind");
   T.str("blade");
@@ -805,9 +805,9 @@ void packBlade(Tape& T, const OrganSet& os, const std::vector<const Organ*>& org
   T.key("organs");
   T.f32(a);
   T.key("blade");
-  writeBladeShape(T, os);
+  WriteBladeShape(T, os);
 }
-void packFrond(Tape& T, const OrganSet& os, const std::vector<const Organ*>& organs, const std::vector<std::array<int, 6>>& layout) {
+void PackFrond(Tape& T, const OrganSet& os, const std::vector<const Organ*>& organs, const std::vector<std::array<int, 6>>& layout) {
   const size_t n = organs.size();
   const Params& L = os.blade;
   std::vector<float> a(n * FROND_STRIDE, 0.0f);
@@ -815,15 +815,15 @@ void packFrond(Tape& T, const OrganSet& os, const std::vector<const Organ*>& org
   std::vector<float> draws(n * D, 0.0f);
   for (size_t i = 0; i < n; i++) {
     const Organ& o = *organs[i];
-    frondRow(o, a.data() + i * FROND_STRIDE);
+    FrondRow(o, a.data() + i * FROND_STRIDE);
     for (size_t k = 0; k < D && k < o.draws.size(); k++) draws[i * D + k] = float(o.draws[k]);
   }
-  const double pairs = js::min(60, js::max(1, js::round(L.pinnaePairs))), stipe = js::min(0.8, js::max(0, L.petioleRatio));
-  const double nSeg = js::max(pairs + 2, js::ceil(pairs / js::max(0.2, 1 - stipe)));
+  const double pairs = js::Min(60, js::Max(1, js::Round(L.pinnaePairs))), stipe = js::Min(0.8, js::Max(0, L.petioleRatio));
+  const double nSeg = js::Max(pairs + 2, js::Ceil(pairs / js::Max(0.2, 1 - stipe)));
   double stipeEnd = 0;
   for (double si = 0; si < nSeg; si++)
-    if (((si + 0.5) / nSeg - stipe) / js::max(0.05, 1 - stipe) <= 0) stipeEnd = si + 1;
-  const double co = js::round(js::orElse(L.compoundOrder, 1));
+    if (((si + 0.5) / nSeg - stipe) / js::Max(0.05, 1 - stipe) <= 0) stipeEnd = si + 1;
+  const double co = js::Round(js::OrElse(L.compoundOrder, 1));
   T.obj(10);
   T.key("kind");
   T.str("frond");
@@ -840,7 +840,7 @@ void packFrond(Tape& T, const OrganSet& os, const std::vector<const Organ*>& org
   T.key("draws");
   T.f32(draws);
   T.key("blade");
-  writeBladeShape(T, os);
+  WriteBladeShape(T, os);
   T.key("frond");
   T.obj(15);
   T.key("pairs");
@@ -848,7 +848,7 @@ void packFrond(Tape& T, const OrganSet& os, const std::vector<const Organ*>& org
   T.key("bipinnate");
   T.boolean(co >= 2);
   T.key("subPairs");
-  T.num(js::max(1, js::round(L.subPinnaePairs)));
+  T.num(js::Max(1, js::Round(L.subPinnaePairs)));
   T.key("terminal");
   T.boolean(L.pinnaTerminal);
   T.key("pinnaLength");
@@ -891,16 +891,16 @@ void packFrond(Tape& T, const OrganSet& os, const std::vector<const Organ*>& org
     T.num(e[5]);
   }
 }
-void writeMesh(Tape& T, const MeshBuf& m) { writeStream(T, stream(m)); }
+void WriteMesh(Tape& T, const MeshBuf& m) { WriteStream(T, ToStream(m)); }
 
 namespace {
 
-std::vector<const Organ*> all(const OrganSet& os) {
+std::vector<const Organ*> All(const OrganSet& os) {
   std::vector<const Organ*> v;
   for (const Organ& o : os.organs) v.push_back(&o);
   return v;
 }
-void packOrgans(Tape& T, const Grower& g) {
+void PackOrgans(Tape& T, const Grower& g) {
   T.arr(g.bladeOrgans.size());
   for (const auto& osp : g.bladeOrgans) {
     const OrganSet& os = *osp;
@@ -914,11 +914,11 @@ void packOrgans(Tape& T, const Grower& g) {
       T.num(os.years);
       T.key("form");
       std::vector<uint8_t> bytes;
-      writeOrganSet(os, bytes);
+      WriteOrganSet(os, bytes);
       T.bufBytes(BufferType::U8, std::move(bytes), 0);
       T.bufs.back().count = static_cast<uint32_t>(T.bufs.back().bytes.size());
     } else if (os.kind == OrganKind::frond)
-      packFrond(T, os, all(os), os.layout);
+      PackFrond(T, os, All(os), os.layout);
     else if (os.kind == OrganKind::linear) {
       T.obj(5);
       T.key("kind");
@@ -928,19 +928,19 @@ void packOrgans(Tape& T, const Grower& g) {
       T.key("years");
       T.num(os.years);
       T.key("mesh");
-      writeStream(T, stream(os.mesh));
+      WriteStream(T, ToStream(os.mesh));
       T.key("rate");
       T.f32(os.rate);
     } else
-      packBlade(T, os, all(os));
+      PackBlade(T, os, All(os));
   }
 }
 
 // ---- materials (plantMaterials) ----
-void material(Tape& T, const char* name, double roughness, bool doubleSided, double transmission, const Vec3& transColor, double hairs = 0,
+void Material(Tape& T, const char* name, double roughness, bool doubleSided, double transmission, const Vec3& transColor, double hairs = 0,
               double bloom = 0, double gloss = 0) {
-  const double t = clamp(js::orElse(transmission, 0), 0, 1), h = clamp(js::orElse(hairs, 0), 0, 1), b = clamp(js::orElse(bloom, 0), 0, 1),
-               gl = clamp(js::orElse(gloss, 0), 0, 1);
+  const double t = Clamp(js::OrElse(transmission, 0), 0, 1), h = Clamp(js::OrElse(hairs, 0), 0, 1), b = Clamp(js::OrElse(bloom, 0), 0, 1),
+               gl = Clamp(js::OrElse(gloss, 0), 0, 1);
   const int nExt = (t > 0) + (h > 0 || b > 0) + (gl > 0);
   T.obj(4 + (nExt > 0));
   T.key("name");
@@ -952,7 +952,7 @@ void material(Tape& T, const char* name, double roughness, bool doubleSided, dou
   T.key("metallicFactor");
   T.num(0);
   T.key("roughnessFactor");
-  T.num(clamp(roughness, 0, 1));
+  T.num(Clamp(roughness, 0, 1));
   T.key("doubleSided");
   T.boolean(doubleSided);
   T.key("alphaMode");
@@ -969,12 +969,12 @@ void material(Tape& T, const char* name, double roughness, bool doubleSided, dou
     T.vec3(transColor);
   }
   if (h > 0 || b > 0) {
-    const Vec3 hairC = linRgb(0.86, 0.88, 0.82), bloomC = linRgb(0.72, 0.80, 0.88);
+    const Vec3 hairC = LinRgb(0.86, 0.88, 0.82), bloomC = LinRgb(0.72, 0.80, 0.88);
     T.key("KHR_materials_sheen");
     T.obj(2);
     T.key("sheenColorFactor");
-    T.nums({clamp(hairC[0] * h + bloomC[0] * b * (1 - 0.5 * h), 0, 1), clamp(hairC[1] * h + bloomC[1] * b * (1 - 0.5 * h), 0, 1),
-            clamp(hairC[2] * h + bloomC[2] * b * (1 - 0.5 * h), 0, 1)});
+    T.nums({Clamp(hairC[0] * h + bloomC[0] * b * (1 - 0.5 * h), 0, 1), Clamp(hairC[1] * h + bloomC[1] * b * (1 - 0.5 * h), 0, 1),
+            Clamp(hairC[2] * h + bloomC[2] * b * (1 - 0.5 * h), 0, 1)});
     T.key("sheenRoughnessFactor");
     T.num((h * 0.55 + b * 0.35) / (h + b));
   }
@@ -984,32 +984,32 @@ void material(Tape& T, const char* name, double roughness, bool doubleSided, dou
     T.key("clearcoatFactor");
     T.num(gl);
     T.key("clearcoatRoughnessFactor");
-    T.num(mix(0.3, 0.06, gl));
+    T.num(Mix(0.3, 0.06, gl));
   }
 }
-void materials(Tape& T, const Params& cfg) {
+void Materials(Tape& T, const Params& cfg) {
   T.obj(4);
   T.key("wood");
-  material(T, "wood", cfg.woodRoughness, false, 0, {0, 0, 0});
+  Material(T, "wood", cfg.woodRoughness, false, 0, {0, 0, 0});
   T.key("leaves");
-  material(T, "leaves", cfg.leafRoughness, cfg.leafTwoSided, cfg.leafTranslucency, hexRgb(cfg.leafSubsurfaceColor.view()), cfg.leafPubescence,
+  Material(T, "leaves", cfg.leafRoughness, cfg.leafTwoSided, cfg.leafTranslucency, HexRgb(cfg.leafSubsurfaceColor.view()), cfg.leafPubescence,
            cfg.leafGlaucousness, cfg.leafCuticleGloss);
   T.key("reproductive");
-  material(T, "reproductive", cfg.reproRoughness, true, cfg.reproTranslucency, hexRgb(cfg.reproSubsurfaceColor.view()), 0, cfg.reproBloom,
+  Material(T, "reproductive", cfg.reproRoughness, true, cfg.reproTranslucency, HexRgb(cfg.reproSubsurfaceColor.view()), 0, cfg.reproBloom,
            cfg.reproCuticleGloss);
   T.key("support");
-  material(T, "support", 0.7, false, 0, {0, 0, 0});
+  Material(T, "support", 0.7, false, 0, {0, 0, 0});
 }
 
 } // namespace
 
-void writeMaterials(Tape& T, const Params& cfg) { materials(T, cfg); }
+void WriteMaterials(Tape& T, const Params& cfg) { Materials(T, cfg); }
 
-void packPlant(Tape& T, Grower& g) {
+void PackPlant(Tape& T, Grower& g) {
   const Params& cfg = g.cfg;
   // (the organs' box first)
   Vec3 omin{js::Infinity, js::Infinity, js::Infinity}, omax{-js::Infinity, -js::Infinity, -js::Infinity};
-  for (const auto& os : g.bladeOrgans) organSetBounds(*os, os->x, omin, omax);
+  for (const auto& os : g.bladeOrgans) OrganSetBounds(*os, os->x, omin, omax);
   std::vector<Templ> templs;
   std::map<uint64_t, int> byKey;
   struct Chunk {
@@ -1028,7 +1028,7 @@ void packPlant(Tape& T, Grower& g) {
   std::vector<SetAcc> sets;
   std::map<int, size_t> setOf;
   auto templOf = [&](Templ&& t) {
-    finishTempl(t);
+    FinishTempl(t);
     auto it = byKey.find(t.key);
     if (it != byKey.end()) return it->second;
     templs.push_back(std::move(t));
@@ -1054,13 +1054,13 @@ void packPlant(Tape& T, Grower& g) {
   for (int li : leafList) {
     const Grower::LeafSet& st = g.leafSets[size_t(li)];
     Templ t;
-    t.kind = !isUndef(st.needleW) ? "needles" : "leaf";
+    t.kind = !IsUndef(st.needleW) ? "needles" : "leaf";
     Part p{"leaves", {}};
     for (const MeshBuf& m : st.lods) {
       if (m.idx.empty())
         p.lods.push_back(std::nullopt);
       else
-        p.lods.push_back(stream(m));
+        p.lods.push_back(ToStream(m));
     }
     t.parts.push_back(std::move(p));
     t.lodKind = st.bladeLods ? "rows" : "needles";
@@ -1079,13 +1079,13 @@ void packPlant(Tape& T, Grower& g) {
     const ClusterTemplate& tp = (*g.clusterCtx->pool)[size_t(st.tmpl)];
     Templ t;
     t.kind = "cluster";
-    t.parts.push_back({"wood", {stream(tp.wood)}});
+    t.parts.push_back({"wood", {ToStream(tp.wood)}});
     Part lv{"leaves", {}};
     for (const MeshBuf& m : tp.levels) {
       if (m.idx.empty())
         lv.lods.push_back(std::nullopt);
       else
-        lv.lods.push_back(stream(m));
+        lv.lods.push_back(ToStream(m));
     }
     t.parts.push_back(std::move(lv));
     t.lodKind = tp.needles ? "needles" : "rows";
@@ -1100,7 +1100,7 @@ void packPlant(Tape& T, Grower& g) {
     const Grower::ReproSet& st = g.reproSets[size_t(ri)];
     Templ t;
     t.kind = st.kind == 1 ? "fruit" : "flower";
-    t.parts.push_back({"reproductive", {stream(st.tmpl)}});
+    t.parts.push_back({"reproductive", {ToStream(st.tmpl)}});
     t.lodKind = "none";
     t.timeline = st.kind == 1 ? "fruit" : "organ";
     if (st.hasCollider) {
@@ -1132,24 +1132,24 @@ void packPlant(Tape& T, Grower& g) {
         }
         byUp[u].push_back({c.inst, size_t(j), c.tl, c.lo, c.life, c.anchor});
       }
-    for (size_t u = 0; u < ups.size(); u++) qsets.push_back(quantiseSet(s.templ, byUp[u], s.timed, s.bends, ups[u], tubeAge));
+    for (size_t u = 0; u < ups.size(); u++) qsets.push_back(QuantiseSet(s.templ, byUp[u], s.timed, s.bends, ups[u], tubeAge));
   }
   // the meshes, tubes
-  const MeshBuf support = supportMesh(g.SUP, cfg);
-  const Stream mw = stream(g.wood), ml = stream(*g.leaves), mr = stream(*g.repro), ms = stream(support);
-  PackedTubes pt = packTubes(g.tubes);
+  const MeshBuf support = SupportMesh(g.SUP, cfg);
+  const Stream mw = ToStream(g.wood), ml = ToStream(*g.leaves), mr = ToStream(*g.repro), ms = ToStream(support);
+  PackedTubes pt = PackTubes(g.tubes);
   // the plant's box
   Vec3 lo{js::Infinity, js::Infinity, js::Infinity}, hi{-js::Infinity, -js::Infinity, -js::Infinity};
-  for (const Stream* s : {&mw, &ml, &mr, &ms}) streamBounds(*s, lo, hi);
+  for (const Stream* s : {&mw, &ml, &mr, &ms}) StreamBounds(*s, lo, hi);
   if (pt.np) {
     for (uint32_t j = 0; j < pt.np; j++) {
       const size_t c = size_t(j) * TUBE_POINT_BYTES;
-      const double r = get<uint16_t>(pt.pb, c + 10) / 65535.0 * pt.radiusMax;
+      const double r = Get<uint16_t>(pt.pb, c + 10) / 65535.0 * pt.radiusMax;
       for (size_t k = 0; k < 3; k++) {
-        const double v = pt.lo[k] + get<uint16_t>(pt.pb, c + k * 2) / 65535.0 * pt.range[k];
-        const double w = pt.hasLoad ? v + js::max(-1, pt.load[j * 3 + k] / 32767.0) * pt.loadMax : v;
-        lo[k] = js::min({lo[k], v - r, w - r});
-        hi[k] = js::max({hi[k], v + r, w + r});
+        const double v = pt.lo[k] + Get<uint16_t>(pt.pb, c + k * 2) / 65535.0 * pt.range[k];
+        const double w = pt.hasLoad ? v + js::Max(-1, pt.load[j * 3 + k] / 32767.0) * pt.loadMax : v;
+        lo[k] = js::Min({lo[k], v - r, w - r});
+        hi[k] = js::Max({hi[k], v + r, w + r});
       }
     }
   }
@@ -1165,10 +1165,10 @@ void packPlant(Tape& T, Grower& g) {
         if (a > age || (gg != 65535 && gg / 65534.0 * set.lifeMax <= age)) continue;
       }
       const size_t o = size_t(i) * 24;
-      const double s = fromHalf(get<uint16_t>(set.inst, o + 6));
-      double x = get<int16_t>(set.inst, o + 8) / 32767.0, y = get<int16_t>(set.inst, o + 10) / 32767.0, z = get<int16_t>(set.inst, o + 12) / 32767.0,
-             w = get<int16_t>(set.inst, o + 14) / 32767.0;
-      double ql = js::hypot({x, y, z, w});
+      const double s = FromHalf(Get<uint16_t>(set.inst, o + 6));
+      double x = Get<int16_t>(set.inst, o + 8) / 32767.0, y = Get<int16_t>(set.inst, o + 10) / 32767.0, z = Get<int16_t>(set.inst, o + 12) / 32767.0,
+             w = Get<int16_t>(set.inst, o + 14) / 32767.0;
+      double ql = js::Hypot({x, y, z, w});
       if (ql == 0 || std::isnan(ql)) ql = 1;
       x /= ql;
       y /= ql;
@@ -1178,18 +1178,18 @@ void packPlant(Tape& T, Grower& g) {
                               {2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)},
                               {2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)}};
       for (size_t k = 0; k < 3; k++) {
-        const double p = set.pmin[k] + get<uint16_t>(set.inst, o + k * 2) / 65535.0 * set.prange[k];
+        const double p = set.pmin[k] + Get<uint16_t>(set.inst, o + k * 2) / 65535.0 * set.prange[k];
         const double cw = p + s * (R[k][0] * c[0] + R[k][1] * c[1] + R[k][2] * c[2]);
-        const double hw = s * (js::abs(R[k][0]) * h[0] + js::abs(R[k][1]) * h[1] + js::abs(R[k][2]) * h[2]);
-        const double dl = set.loadMax ? js::max(-1, set.load[i * 3 + k] / 32767.0) * set.loadMax : 0;
-        lo[k] = js::min({lo[k], cw - hw, cw + dl - hw});
-        hi[k] = js::max({hi[k], cw + hw, cw + dl + hw});
+        const double hw = s * (js::Abs(R[k][0]) * h[0] + js::Abs(R[k][1]) * h[1] + js::Abs(R[k][2]) * h[2]);
+        const double dl = set.loadMax ? js::Max(-1, set.load[i * 3 + k] / 32767.0) * set.loadMax : 0;
+        lo[k] = js::Min({lo[k], cw - hw, cw + dl - hw});
+        hi[k] = js::Max({hi[k], cw + hw, cw + dl + hw});
       }
     }
   }
   for (size_t k = 0; k < 3; k++) {
-    lo[k] = js::min(lo[k], omin[k]);
-    hi[k] = js::max(hi[k], omax[k]);
+    lo[k] = js::Min(lo[k], omin[k]);
+    hi[k] = js::Max(hi[k], omax[k]);
   }
   if (!(lo[0] <= hi[0])) {
     lo = {0, 0, 0};
@@ -1201,21 +1201,21 @@ void packPlant(Tape& T, Grower& g) {
   T.obj(2);
   T.key("templates");
   T.arr(templs.size());
-  for (const Templ& t : templs) writeTempl(T, t);
+  for (const Templ& t : templs) WriteTempl(T, t);
   T.key("plant");
   T.obj(11 + (g.hasCropLoad ? 2 : 0));
   T.key("meshes");
   T.obj(4);
   T.key("wood");
-  writeStream(T, mw);
+  WriteStream(T, mw);
   T.key("leaves");
-  writeStream(T, ml);
+  WriteStream(T, ml);
   T.key("reproductive");
-  writeStream(T, mr);
+  WriteStream(T, mr);
   T.key("support");
-  writeStream(T, ms);
+  WriteStream(T, ms);
   T.key("tubes");
-  writeTubes(T, pt, g.tubes);
+  WriteTubes(T, pt, g.tubes);
   T.key("instanceSets");
   T.arr(qsets.size());
   for (QSet& set : qsets) {
@@ -1272,7 +1272,7 @@ void packPlant(Tape& T, Grower& g) {
     }
   }
   T.key("organSets");
-  packOrgans(T, g);
+  PackOrgans(T, g);
   T.key("lightDir");
   T.vec3(g.lightDir);
   T.key("season");
@@ -1288,7 +1288,7 @@ void packPlant(Tape& T, Grower& g) {
   T.key("height");
   T.num(g.collider.height);
   T.key("materials");
-  materials(T, cfg);
+  Materials(T, cfg);
   if (g.hasCropLoad) {
     T.key("cropLoad");
     T.nums(g.cropLoad.begin(), g.cropLoad.end());
@@ -1304,7 +1304,7 @@ void packPlant(Tape& T, Grower& g) {
   T.key("leaves");
   T.num(g.stats.leaves);
   T.key("bounds");
-  writeBounds(T, lo, hi);
+  WriteBounds(T, lo, hi);
 }
 
 } // namespace verdant

@@ -19,12 +19,12 @@
 namespace verdant {
 
 // bladeIsOpen: no closure, tears or holes; bladeIsFlat: an open simple blade on a flat stalk
-inline bool bladeIsOpen(const Params& L) {
-  return !(js::orElse(L.laminaClosure, 0) > 0.12) && !(js::round(js::orElse(L.laminaTears, 0)) > 0) &&
-         !(js::round(js::orElse(L.laminaHoles, 0)) > 0);
+inline bool BladeIsOpen(const Params& L) {
+  return !(js::OrElse(L.laminaClosure, 0) > 0.12) && !(js::Round(js::OrElse(L.laminaTears, 0)) > 0) &&
+         !(js::Round(js::OrElse(L.laminaHoles, 0)) > 0);
 }
-inline bool bladeIsFlat(const Params& L) {
-  return L.leafComplexity == LeafComplexity::Simple && !(L.petioleInsertion > 0.32) && bladeIsOpen(L) &&
+inline bool BladeIsFlat(const Params& L) {
+  return L.leafComplexity == LeafComplexity::Simple && !(L.petioleInsertion > 0.32) && BladeIsOpen(L) &&
          !(L.petioleThickness > 0 && L.petioleRatio > 0.01) && !(L.midribRadius > 0);
 }
 
@@ -79,17 +79,17 @@ struct DrawSource {
     }
     if (mode == Mode::tmpl) return 1;
     if (mode == Mode::replay) {
-      if (di >= draws->size()) trap(); // more draws than the build made
+      if (di >= draws->size()) Trap(); // more draws than the build made
       return (*draws)[di++];
     }
-    trap(); // a fixed source has range() only
+    Trap(); // a fixed source has range() only
   }
   double range(double a, double b) {
     if (mode == Mode::fixed || mode == Mode::tmpl) return fixedValue;
     return a + (b - a) * next();
   }
   double nextSigned() {
-    if (mode == Mode::fixed) trap();
+    if (mode == Mode::fixed) Trap();
     if (mode == Mode::tmpl) return 0;
     return next() * 2 - 1;
   }
@@ -133,24 +133,24 @@ struct TendrilScene {
   Vec3 gravDir{0, -1, 0}, upAxis{0, 1, 0};
 };
 
-void polyTube(MeshBuf& buf, const std::vector<Vec3>& pts, double r0, double r1, const Col& col, const Vec3& w, double ord,
+void PolyTube(MeshBuf& buf, const std::vector<Vec3>& pts, double r0, double r1, const Col& col, const Vec3& w, double ord,
               double ao, bool windFade = true);
-void leafTube(MeshBuf& leaves, const Vec3& p0, const Vec3& p1, double r0, double r1, const Col& col, const Vec3& w,
+void LeafTube(MeshBuf& leaves, const Vec3& p0, const Vec3& p1, double r0, double r1, const Col& col, const Vec3& w,
               double ord, double ao);
-void frondMesh(LeafCtx& X, const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double sz, const Vec3& windW,
+void FrondMesh(LeafCtx& X, const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double sz, const Vec3& windW,
                double ord, double arch, double colTint);
-void peltateMesh(LeafCtx& X, const Vec3& baseP, const Vec3& startDir, double len, double radPad, const Vec3& windW,
+void PeltateMesh(LeafCtx& X, const Vec3& baseP, const Vec3& startDir, double len, double radPad, const Vec3& windW,
                  double ord, double colTint = 1.0);
-void sleeveMesh(MeshBuf& leaves, const Vec3& pos, const Vec3& dir, const Vec3& nrm, double r0, double r1, double len,
+void SleeveMesh(MeshBuf& leaves, const Vec3& pos, const Vec3& dir, const Vec3& nrm, double r0, double r1, double len,
                 double az, double arc, const Col& col, const Vec3& wind, double ord, double ao, double grad0 = 0.9,
                 double grad1 = 1.08);
-void sheathMesh(MeshBuf& leaves, const std::vector<NodeFrame>& N, double sl, double f, double az, const Col& col);
-void bladeMesh(LeafCtx& X, const Vec3& baseP, const Vec3& startDir, const Vec3& sideHint, double len, double maxHalfW,
+void SheathMesh(MeshBuf& leaves, const std::vector<NodeFrame>& N, double sl, double f, double az, const Col& col);
+void BladeMesh(LeafCtx& X, const Vec3& baseP, const Vec3& startDir, const Vec3& sideHint, double len, double maxHalfW,
                double archAmt, double camberAmt, double ruffleAmt, double petRatio, const Vec3& windW, double ord,
                double colTint = 1.0);
 // p0 is taken by value: the JavaScript lifts its first point off the ground in place.
-void tendrilMesh(MeshBuf& buf, const TendrilScene& sc, Vec3 p0, const Vec3& rad, const Vec3& ndDir, double L0,
+void TendrilMesh(MeshBuf& buf, const TendrilScene& sc, Vec3 p0, const Vec3& rad, const Vec3& ndDir, double L0,
                  double coilsP, double nodeR, const Col& col, const Vec3& wind, double ord, double ao);
-void bendMesh(MeshBuf& buf, uint32_t b0, const std::vector<double>& bd, const Vec3& up);
+void BendMesh(MeshBuf& buf, uint32_t b0, const std::vector<double>& bd, const Vec3& up);
 
 } // namespace verdant

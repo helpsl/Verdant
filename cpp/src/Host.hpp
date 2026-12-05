@@ -8,8 +8,8 @@
 namespace verdant::host {
 
 // A pass as it starts: its name and the build's fraction done.
-void pass(const char* name, uint32_t len, double fraction);
+void OnPass(const char* name, uint32_t len, double fraction);
 // A twig-cluster pool baked: its key as two halves and its bytes (VerdantAdoptPool takes them back).
-void pool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len);
+void OnClusterPool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len);
 
 } // namespace verdant::host

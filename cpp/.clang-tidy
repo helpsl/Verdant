@@ -72,9 +72,9 @@ Checks: >
   -readability-simplify-boolean-expr,
   -readability-uppercase-literal-suffix
 CheckOptions:
-  # Naming, the same in C++ and JavaScript: types and enum members PascalCase; functions,
-  # variables, parameters and members camelCase; constants UPPER_SNAKE; namespaces lower.
-  # The runtime's own entry points (_initialize, __cxa_*) keep the names the runtime calls.
+  # Naming, the same in C++ and JavaScript: types, enum members and free functions PascalCase;
+  # methods, variables, parameters and members camelCase; constants UPPER_SNAKE.
+  # The runtime's own entry points (_initialize, __cxa_*) keep the names it calls.
   readability-identifier-naming.NamespaceCase: lower_case
   readability-identifier-naming.ClassCase: CamelCase
   readability-identifier-naming.StructCase: CamelCase
@@ -85,7 +85,7 @@ CheckOptions:
   readability-identifier-naming.TemplateParameterCase: CamelCase
   readability-identifier-naming.EnumConstantCase: CamelCase
   readability-identifier-naming.ScopedEnumConstantCase: CamelCase
-  readability-identifier-naming.FunctionCase: camelBack
+  readability-identifier-naming.FunctionCase: CamelCase
   readability-identifier-naming.FunctionIgnoredRegexp: '^_.*'
   readability-identifier-naming.MethodCase: camelBack
   readability-identifier-naming.VariableCase: camelBack

@@ -147,25 +147,25 @@ struct OrganHooks {
 struct TipFrame {
   Vec3 pos, dir, normal, wind;
 };
-TipFrame crownTip(const CrownAnchor& an, double x);
-const FoliageLight& crownField(const OrganSet& os, double x);
-double lightThrough(const LightKeys& lf, const FoliageLight& fl, const Vec3& p);
-std::vector<NodeFrame> crownTrunk(const CrownAnchor& an, double x);
-double keyedLight(const OrganSet& os, const std::vector<double>& lk, double x);
-Vec3 organBase(const OrganSet& os, const Organ& o, double x);
-double organLight(const OrganSet& os, const Organ& o, double x);
+TipFrame CrownTip(const CrownAnchor& an, double x);
+const FoliageLight& CrownField(const OrganSet& os, double x);
+double LightThrough(const LightKeys& lf, const FoliageLight& fl, const Vec3& p);
+std::vector<NodeFrame> CrownTrunk(const CrownAnchor& an, double x);
+double KeyedLight(const OrganSet& os, const std::vector<double>& lk, double x);
+Vec3 OrganBase(const OrganSet& os, const Organ& o, double x);
+double OrganLight(const OrganSet& os, const Organ& o, double x);
 struct CrownPlace {
   Vec3 base, dir, side, wind;
 };
-CrownPlace crownPlace(const OrganSet& os, const Organ& o, double x);
+CrownPlace PlaceInCrown(const OrganSet& os, const Organ& o, double x);
 
-Col colAt(const MeshBuf& m, uint32_t v);
-void evalOrgan(const OrganSet& os, const Organ& o, double x, MeshBuf& buf, const OrganHooks* hooks = nullptr, int lod = 0);
-void evalTendril(const OrganSet& os, const Organ& o, double x, MeshBuf& buf);
-void evalOrganSet(const OrganSet& os, double x, MeshBuf& buf);
-void evalOrganSetBody(const OrganSet& os, double x, MeshBuf& buf, int lod = 0);
+Col ColAt(const MeshBuf& m, uint32_t v);
+void EvalOrgan(const OrganSet& os, const Organ& o, double x, MeshBuf& buf, const OrganHooks* hooks = nullptr, int lod = 0);
+void EvalTendril(const OrganSet& os, const Organ& o, double x, MeshBuf& buf);
+void EvalOrganSet(const OrganSet& os, double x, MeshBuf& buf);
+void EvalOrganSetBody(const OrganSet& os, double x, MeshBuf& buf, int lod = 0);
 inline constexpr double ORGAN_BOUNDS_PAD = 0.03;
-void organSetBounds(const OrganSet& os, double x, Vec3& lo, Vec3& hi);
-void expandOrgans(const std::vector<OrganSet>& sets, double t, MeshBuf& buf);
+void OrganSetBounds(const OrganSet& os, double x, Vec3& lo, Vec3& hi);
+void ExpandOrgans(const std::vector<OrganSet>& sets, double t, MeshBuf& buf);
 
 } // namespace verdant

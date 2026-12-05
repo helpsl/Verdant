@@ -26,11 +26,11 @@ constexpr double CROP_SET_MAX = 0.5, CROP_SET_YEARS = 3;
 constexpr int LEAF_INST_STRIDE = 22;
 
 // T then a turn d (its axis and angle) about x: the turn applied first
-Rigid turnAbout(const Rigid& T, const Vec3& d, const Vec3& x) {
-  const double a = V3::len(d);
+Rigid TurnAbout(const Rigid& T, const Vec3& d, const Vec3& x) {
+  const double a = V3::Len(d);
   if (a < 1e-12) return T;
-  const Vec3 k = V3::scale(d, 1 / a);
-  const double c = js::cos(a), sn = js::sin(a), v = 1 - c;
+  const Vec3 k = V3::Scale(d, 1 / a);
+  const double c = js::Cos(a), sn = js::Sin(a), v = 1 - c;
   const Mat3 Rd = {c + k[0] * k[0] * v, k[0] * k[1] * v - k[2] * sn, k[0] * k[2] * v + k[1] * sn,
                    k[1] * k[0] * v + k[2] * sn, c + k[1] * k[1] * v, k[1] * k[2] * v - k[0] * sn,
                    k[2] * k[0] * v - k[1] * sn, k[2] * k[1] * v + k[0] * sn, c + k[2] * k[2] * v};
@@ -39,8 +39,8 @@ Rigid turnAbout(const Rigid& T, const Vec3& d, const Vec3& x) {
   for (int r = 0; r < 3; r++)
     for (int q = 0; q < 3; q++)
       out.R[size_t(r * 3 + q)] = R[size_t(r * 3)] * Rd[size_t(q)] + R[size_t(r * 3 + 1)] * Rd[size_t(3 + q)] + R[size_t(r * 3 + 2)] * Rd[size_t(6 + q)];
-  const Vec3 xr = V3::sub(x, mulR(Rd, x));
-  out.t = V3::add(mulR(R, xr), T.t);
+  const Vec3 xr = V3::Sub(x, MulR(Rd, x));
+  out.t = V3::Add(MulR(R, xr), T.t);
   return out;
 }
 
@@ -64,12 +64,12 @@ void Grower::cropBend() {
   std::map<const void*, Q> at;
   for (const Load& L : loads) {
     const Car& c = cars[size_t(L.car)];
-    const Vec3 F = V3::scale(gravDir, L.m * cfg.gravity);
+    const Vec3 F = V3::Scale(gravDir, L.m * cfg.gravity);
     const void* key = c.hasAt ? static_cast<const void*>(c.nd) : c.nd ? static_cast<const void*>(c.nd)
                                                                       : static_cast<const void*>(c.br);
     Q& q = at[key];
-    q.A = V3::add(q.A, V3::cross(L.p, F));
-    q.B = V3::add(q.B, F);
+    q.A = V3::Add(q.A, V3::Cross(L.p, F));
+    q.B = V3::Add(q.B, F);
   }
   // each axis's sums from each node out (the fruit beyond it, on it and on its axes)
   struct Sums {
@@ -86,22 +86,22 @@ void Grower::cropBend() {
       if (!live.count(ch.branch)) continue;
       auto it = sums.find(ch.branch);
       if (it == sums.end()) continue;
-      const int i = js::min(n - 1, ch.nodeIdx);
+      const int i = js::Min(n - 1, ch.nodeIdx);
       Q& q = kids[i];
-      q.A = V3::add(q.A, it->second.A[0]);
-      q.B = V3::add(q.B, it->second.B[0]);
+      q.A = V3::Add(q.A, it->second.A[0]);
+      q.B = V3::Add(q.B, it->second.B[0]);
     }
     Vec3 sA{}, sB{};
     for (int i = n - 1; i >= 0; i--) {
       auto qi = at.find(br->nodes[size_t(i)]);
       auto ki = kids.find(i);
       if (qi != at.end()) {
-        sA = V3::add(sA, qi->second.A);
-        sB = V3::add(sB, qi->second.B);
+        sA = V3::Add(sA, qi->second.A);
+        sB = V3::Add(sB, qi->second.B);
       }
       if (ki != kids.end()) {
-        sA = V3::add(sA, ki->second.A);
-        sB = V3::add(sB, ki->second.B);
+        sA = V3::Add(sA, ki->second.A);
+        sB = V3::Add(sB, ki->second.B);
       }
       S.A[size_t(i)] = sA;
       S.B[size_t(i)] = sB;
@@ -110,14 +110,14 @@ void Grower::cropBend() {
   }
   // the share of each segment's turn the past crops set in its wood
   auto setShare = [&](const Node* nd) {
-    const double n = js::max(0, A - js::max(js::orElse(nd->t, 0), 0.45 * Y));
-    return CROP_SET_MAX * (1 - js::exp(-n / CROP_SET_YEARS));
+    const double n = js::Max(0, A - js::Max(js::OrElse(nd->t, 0), 0.45 * Y));
+    return CROP_SET_MAX * (1 - js::Exp(-n / CROP_SET_YEARS));
   };
   const Rigid ID;
   double maxTurn = 0;
   for (Branch* br : branches) {
     const Params& c = OC(SO(*br));
-    const double E = js::max(1e6, c.stemModulusGPa * 1e9 * gmE);
+    const double E = js::Max(1e6, c.stemModulusGPa * 1e9 * gmE);
     const Sums& S = sums[br];
     Vec3 Om{};
     Rigid TF = ID, TS = ID;
@@ -140,17 +140,17 @@ void Grower::cropBend() {
       nd->lbOm = Om;
       if (i + 1 >= br->nodes.size()) break;
       // (the segment to the next node carries what is beyond it: from that node on)
-      const Vec3 x = nd->pos, M = V3::sub(S.A[i + 1], V3::cross(x, S.B[i + 1]));
-      const Vec3 Mp = V3::sub(M, V3::scale(nd->dir, V3::dot(M, nd->dir))); // (twist left out)
-      const double r = js::max(1e-4, nd->radius), segL = V3::len(V3::sub(br->nodes[i + 1]->pos, x));
-      Vec3 d = V3::scale(Mp, segL / (E * js::PI * r * r * r * r / 4));
-      const double now = V3::len(Om), dl = V3::len(d);
-      if (now + dl > 0.6) d = V3::scale(d, js::max(0, 0.6 - now) / js::max(1e-12, dl));
-      Om = V3::add(Om, d);
+      const Vec3 x = nd->pos, M = V3::Sub(S.A[i + 1], V3::Cross(x, S.B[i + 1]));
+      const Vec3 Mp = V3::Sub(M, V3::Scale(nd->dir, V3::Dot(M, nd->dir))); // (twist left out)
+      const double r = js::Max(1e-4, nd->radius), segL = V3::Len(V3::Sub(br->nodes[i + 1]->pos, x));
+      Vec3 d = V3::Scale(Mp, segL / (E * js::PI * r * r * r * r / 4));
+      const double now = V3::Len(Om), dl = V3::Len(d);
+      if (now + dl > 0.6) d = V3::Scale(d, js::Max(0, 0.6 - now) / js::Max(1e-12, dl));
+      Om = V3::Add(Om, d);
       const double sh = setShare(nd);
-      TS = turnAbout(TS, V3::scale(d, sh), x);
-      TF = turnAbout(TF, V3::scale(d, 1 + sh), x);
-      maxTurn = js::max(maxTurn, V3::len(Om));
+      TS = TurnAbout(TS, V3::Scale(d, sh), x);
+      TF = TurnAbout(TF, V3::Scale(d, 1 + sh), x);
+      maxTurn = js::Max(maxTurn, V3::Len(Om));
     }
   }
   hasLoadBend = true;
@@ -172,13 +172,13 @@ void Grower::cropBend() {
     std::optional<Seg> best;
     double bd = js::Infinity;
     int bj = -1;
-    const int j0 = js::max(0, i0), j1 = js::min(nN - 1, i1);
+    const int j0 = js::Max(0, i0), j1 = js::Min(nN - 1, i1);
     for (int j = j0; j < j1; j++) {
       const Vec3& x = N[size_t(j)]->pos;
       const Vec3& y = N[size_t(j + 1)]->pos;
       const double e0 = y[0] - x[0], e1 = y[1] - x[1], e2 = y[2] - x[2];
       const double ee = e0 * e0 + e1 * e1 + e2 * e2, q0 = p[0] - x[0], q1 = p[1] - x[1], q2 = p[2] - x[2];
-      const double u = ee > 0 ? clamp((q0 * e0 + q1 * e1 + q2 * e2) / ee, 0, 1) : 0;
+      const double u = ee > 0 ? Clamp((q0 * e0 + q1 * e1 + q2 * e2) / ee, 0, 1) : 0;
       const double r0 = q0 - e0 * u, r1 = q1 - e1 * u, r2 = q2 - e2 * u, dd = r0 * r0 + r1 * r1 + r2 * r2;
       if (dd < bd) {
         bd = dd;
@@ -211,7 +211,7 @@ void Grower::cropBend() {
   // (stops where its path meets the ground, or the floor)
   auto held = [&](const Vec3& p, const Vec3& to, double floor) -> Vec3 {
     const double hp = heightOf(p), ht = heightOf(to);
-    return ht < floor && hp >= floor ? V3::add(p, V3::scale(V3::sub(to, p), (hp - floor) / (hp - ht))) : to;
+    return ht < floor && hp >= floor ? V3::Add(p, V3::Scale(V3::Sub(to, p), (hp - floor) / (hp - ht))) : to;
   };
   struct Bend {
     Vec3 s, lo;
@@ -281,7 +281,7 @@ void Grower::cropBend() {
       const Vec3 p{P[o], P[o + 1], P[o + 2]}, n{P[o + 3], P[o + 4], P[o + 5]};
       const Vec3 sp = held(p, apply(nd->ls, p), 0), fp = held(p, apply(nd->lb, p), 0);
       const Mat3& R = nd->ls.R;
-      const Vec3 rn = V3::norm({R[0] * n[0] + R[1] * n[1] + R[2] * n[2], R[3] * n[0] + R[4] * n[1] + R[5] * n[2], R[6] * n[0] + R[7] * n[1] + R[8] * n[2]});
+      const Vec3 rn = V3::Norm({R[0] * n[0] + R[1] * n[1] + R[2] * n[2], R[3] * n[0] + R[4] * n[1] + R[5] * n[2], R[6] * n[0] + R[7] * n[1] + R[8] * n[2]});
       for (size_t a = 0; a < 3; a++) {
         P[o + a] = static_cast<float>(sp[a]);
         P[o + 3 + a] = static_cast<float>(rn[a]);
@@ -304,8 +304,8 @@ void Grower::cropBend() {
     if (tp)
       for (size_t i = 0; i < tp->size(); i += 3)
         for (size_t a = 0; a < 3; a++) {
-          lo3[a] = js::min(lo3[a], (*tp)[i + a]);
-          hi3[a] = js::max(hi3[a], (*tp)[i + a]);
+          lo3[a] = js::Min(lo3[a], (*tp)[i + a]);
+          hi3[a] = js::Max(hi3[a], (*tp)[i + a]);
         }
     for (int j = 0; j < n; j++) {
       const size_t o = size_t(j) * LEAF_INST_STRIDE;
@@ -314,8 +314,8 @@ void Grower::cropBend() {
       if (tp && !tp->empty()) {
         const double hx = heightOf({inst[o + 3], inst[o + 4], inst[o + 5]}), hy = heightOf({inst[o + 6], inst[o + 7], inst[o + 8]}),
                      hz = heightOf({inst[o + 9], inst[o + 10], inst[o + 11]});
-        const double reach = js::min(hx * lo3[0], hx * hi3[0]) + js::min(hy * lo3[1], hy * hi3[1]) + js::min(hz * lo3[2], hz * hi3[2]);
-        floor = clamp(-reach, 0, js::max(0, heightOf(pj)));
+        const double reach = js::Min(hx * lo3[0], hx * hi3[0]) + js::Min(hy * lo3[1], hy * hi3[1]) + js::Min(hz * lo3[2], hz * hi3[2]);
+        floor = Clamp(-reach, 0, js::Max(0, heightOf(pj)));
       }
       // (one gone by the age isn't bent: nor does it move the carrier search)
       if (car.empty() || (!life.empty() && life[size_t(2 * j + 1)] <= A)) continue;
@@ -358,12 +358,12 @@ void Grower::cropBend() {
       if (o.car < 0) continue;
       const Car& car = cars[size_t(o.car)];
       if (!car.br || car.hasAt || (o.life && (*o.life)[1] <= A)) continue;
-      const Vec3 p = os.kind == OrganKind::tendril ? o.pos : o.hasRk ? organBase(os, o, age)
+      const Vec3 p = os.kind == OrganKind::tendril ? o.pos : o.hasRk ? OrganBase(os, o, age)
                                                                      : o.base[0];
       const auto seg = onBranch(car.br, p);
       if (!seg || !seg->a->hasLb) continue;
       const std::vector<Node*>& N = car.br->nodes;
-      const int j0 = js::max(0, seg->j - 2), j1 = js::min(static_cast<int>(N.size()) - 1, seg->j + 3);
+      const int j0 = js::Max(0, seg->j - 2), j1 = js::Min(static_cast<int>(N.size()) - 1, seg->j + 3);
       o.bend.clear();
       o.hasBend = true;
       for (int j = j0; j <= j1; j++) nodeBend(N[size_t(j)], o.bend);
@@ -377,8 +377,8 @@ namespace verdant {
 
 namespace {
 // a fruit's size at phase ph of the year from its timeline (reproStage's 'fruit')
-double fruitSize(const Timeline& T, double ph) {
-  auto ramp = [&](double a, double b) { return b > a ? clamp((ph - a) / (b - a), 0, 1) : (ph >= a ? 1.0 : 0.0); };
+double FruitSize(const Timeline& T, double ph) {
+  auto ramp = [&](double a, double b) { return b > a ? Clamp((ph - a) / (b - a), 0, 1) : (ph >= a ? 1.0 : 0.0); };
   return ph >= T[3] ? 0 : ramp(T[0], T[1]);
 }
 } // namespace
@@ -388,27 +388,27 @@ void Grower::finish() {
   // a simple trunk or bounding collider
   double maxY = 0.5, maxR = 0.2;
   for (size_t i = 0; i < wood.pos.size(); i += 3) {
-    maxY = js::max(maxY, wood.pos[i + 1]);
-    maxR = js::max(maxR, js::hypot(wood.pos[i], wood.pos[i + 2]));
+    maxY = js::Max(maxY, wood.pos[i + 1]);
+    maxR = js::Max(maxR, js::Hypot(wood.pos[i], wood.pos[i + 2]));
   }
   for (const ClusterSet& st : clusterSets) {
     const ClusterTemplate& t = (*clusterCtx->pool)[size_t(st.tmpl)];
     for (int j = 0; j < st.n; j++) {
       const size_t o = size_t(j) * LEAF_INST_STRIDE;
       const std::vector<double>& I = st.inst;
-      const double sc = js::hypot(I[o + 3], I[o + 4], I[o + 5]) * t.bound;
-      maxY = js::max(maxY, I[o + 1] + sc);
-      maxR = js::max(maxR, js::hypot(I[o], I[o + 2]) + sc);
+      const double sc = js::Hypot(I[o + 3], I[o + 4], I[o + 5]) * t.bound;
+      maxY = js::Max(maxY, I[o + 1] + sc);
+      maxR = js::Max(maxR, js::Hypot(I[o], I[o + 2]) + sc);
     }
   }
   if (wood.count == 0)
     for (size_t i = 0; i < leaves->pos.size(); i += 3) {
-      maxY = js::max(maxY, leaves->pos[i + 1]);
-      maxR = js::max(maxR, js::hypot(leaves->pos[i], leaves->pos[i + 2]));
+      maxY = js::Max(maxY, leaves->pos[i + 1]);
+      maxR = js::Max(maxR, js::Hypot(leaves->pos[i], leaves->pos[i + 2]));
     }
   const bool isTrunkCap = !branches.empty() && cfg.stemCount == 1 && effProst < 0.2;
-  collider = isTrunkCap ? Collider{true, js::max(0.12, effR * 1.15), js::min(maxY, effH * 0.85)}
-                        : Collider{false, js::max(0.25, maxR * 0.85), maxY};
+  collider = isTrunkCap ? Collider{true, js::Max(0.12, effR * 1.15), js::Min(maxY, effH * 0.85)}
+                        : Collider{false, js::Max(0.25, maxR * 0.85), maxY};
 
   // Playback: the instances gone by the age move apart (st.gone), so the set itself is
   // the plant at the age
@@ -488,7 +488,7 @@ void Grower::finish() {
       const double ph = k / 64.0;
       double w = 0;
       for (const Load& L : loads) {
-        const double sz = fruitSize(L.tl, ph);
+        const double sz = FruitSize(L.tl, ph);
         w += L.m * sz * sz * sz;
       }
       cropLoad.push_back(total > 0 ? w / total : 0);

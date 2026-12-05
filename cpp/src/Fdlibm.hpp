@@ -8,26 +8,26 @@
 
 namespace verdant::fdlibm {
 
-double acos(double x);
-double acosh(double x);
-double asin(double x);
-double asinh(double x);
-double atan(double x);
-double atanh(double x);
-double atan2(double y, double x);
-double cbrt(double x);
-double cos(double x);
-double cosh(double x);
-double exp(double x);
-double expm1(double x);
-double log(double x);
-double log1p(double x);
-double log2(double x);
-double log10(double x);
-double pow(double x, double y);
-double sin(double x);
-double sinh(double x);
-double tan(double x);
-double tanh(double x);
+double Acos(double x);
+double Acosh(double x);
+double Asin(double x);
+double Asinh(double x);
+double Atan(double x);
+double Atanh(double x);
+double Atan2(double y, double x);
+double Cbrt(double x);
+double Cos(double x);
+double Cosh(double x);
+double Exp(double x);
+double Expm1(double x);
+double Log(double x);
+double Log1p(double x);
+double Log2(double x);
+double Log10(double x);
+double Pow(double x, double y);
+double Sin(double x);
+double Sinh(double x);
+double Tan(double x);
+double Tanh(double x);
 
 } // namespace verdant::fdlibm

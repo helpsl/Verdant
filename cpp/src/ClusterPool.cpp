@@ -35,7 +35,7 @@ struct Kept {
   std::unique_ptr<std::vector<ClusterTemplate>> pool;
 };
 // (oldest first)
-std::deque<Kept>& kept() {
+std::deque<Kept>& KeptPools() {
   static std::deque<Kept> k;
   return k;
 }
@@ -45,7 +45,7 @@ std::deque<Kept>& kept() {
 constexpr uint32_t POOL_MAGIC = 0x6c6f6f70; // 'pool'
 constexpr uint32_t POOL_FORMAT = 1;
 
-void site(ByteWriter& w, const ClusterTemplate::SiteL& s) {
+void SerializeSite(ByteWriter& w, const ClusterTemplate::SiteL& s) {
   w.raw(s.pos);
   w.raw(s.dir);
   w.raw(s.wind);
@@ -53,7 +53,7 @@ void site(ByteWriter& w, const ClusterTemplate::SiteL& s) {
   w.f64(s.ao);
   w.opt(s.stem);
 }
-void site(ByteReader& r, ClusterTemplate::SiteL& s) {
+void SerializeSite(ByteReader& r, ClusterTemplate::SiteL& s) {
   r.raw(s.pos);
   r.raw(s.dir);
   r.raw(s.wind);
@@ -64,7 +64,7 @@ void site(ByteReader& r, ClusterTemplate::SiteL& s) {
 
 } // namespace
 
-uint64_t clusterPoolKey(const PlantParams& ref) {
+uint64_t ClusterPoolKey(const PlantParams& ref) {
   Fnv h;
   auto value = [&](int i, double v, const Str* s) {
     h.num(i);
@@ -77,7 +77,7 @@ uint64_t clusterPoolKey(const PlantParams& ref) {
   };
   for (int i = 0; i < PARAMS_FIELD_COUNT; i++) {
     const Str* s = nullptr;
-    const double v = getParam(ref.cfg, i, &s);
+    const double v = GetParam(ref.cfg, i, &s);
     value(i, v, s);
   }
   h.num(double(ref.perOrder.size()));
@@ -88,8 +88,8 @@ uint64_t clusterPoolKey(const PlantParams& ref) {
   return h.h;
 }
 
-const std::vector<ClusterTemplate>* findClusterPool(uint64_t key) {
-  auto& K = kept();
+const std::vector<ClusterTemplate>* FindClusterPool(uint64_t key) {
+  auto& K = KeptPools();
   for (size_t i = 0; i < K.size(); i++)
     if (K[i].key == key) {
       Kept k = std::move(K[i]);
@@ -100,8 +100,8 @@ const std::vector<ClusterTemplate>* findClusterPool(uint64_t key) {
   return nullptr;
 }
 
-const std::vector<ClusterTemplate>* keepClusterPool(uint64_t key, std::vector<ClusterTemplate>&& pool) {
-  auto& K = kept();
+const std::vector<ClusterTemplate>* KeepClusterPool(uint64_t key, std::vector<ClusterTemplate>&& pool) {
+  auto& K = KeptPools();
   for (size_t i = 0; i < K.size(); i++)
     if (K[i].key == key) {
       K.erase(K.begin() + static_cast<std::ptrdiff_t>(i));
@@ -112,9 +112,9 @@ const std::vector<ClusterTemplate>* keepClusterPool(uint64_t key, std::vector<Cl
   return K.back().pool.get();
 }
 
-void clearClusterPools() { kept().clear(); }
+void ClearClusterPools() { KeptPools().clear(); }
 
-void writeClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint8_t>& out) {
+void WriteClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint8_t>& out) {
   ByteWriter w{out};
   w.u32(POOL_MAGIC);
   w.u32(POOL_FORMAT);
@@ -132,13 +132,13 @@ void writeClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint
     w.raw(t.dir0);
     w.u32(static_cast<uint32_t>(t.sites.size()));
     for (const auto& s : t.sites) {
-      site(w, s.site);
-      site(w, s.ly);
+      SerializeSite(w, s.site);
+      SerializeSite(w, s.ly);
     }
   }
 }
 
-bool readClusterPool(std::span<const uint8_t> bytes, std::vector<ClusterTemplate>& out) {
+bool ReadClusterPool(std::span<const uint8_t> bytes, std::vector<ClusterTemplate>& out) {
   ByteReader r{bytes.data(), bytes.data() + bytes.size()};
   if (r.u32() != POOL_MAGIC || r.u32() != POOL_FORMAT) return false;
   const uint32_t count = r.u32();
@@ -161,8 +161,8 @@ bool readClusterPool(std::span<const uint8_t> bytes, std::vector<ClusterTemplate
     if (!r.ok || size_t(r.end - r.p) < ns) return false;
     t.sites.resize(ns);
     for (auto& s : t.sites) {
-      site(r, s.site);
-      site(r, s.ly);
+      SerializeSite(r, s.site);
+      SerializeSite(r, s.ly);
     }
     if (!r.ok) return false;
   }
