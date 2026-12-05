@@ -126,7 +126,7 @@ void WriteClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint
     w.f64(t.lodSize);
     w.f64(t.size);
     w.f64(t.r0);
-    for (double const d : t.desc) w.f64(d);
+    for (const double d : t.desc) w.f64(d);
     w.raw(t.dir0);
     w.u32(static_cast<uint32_t>(t.sites.size()));
     for (const auto& s : t.sites) {

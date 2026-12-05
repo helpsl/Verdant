@@ -289,7 +289,7 @@ TubeSet Grower::collectTubes() {
     if (br.parentBr) death = js::Min(death, tubeRecords[idx[br.parentBr] * TUBE_STRIDE + 4]);
     const auto first = static_cast<double>(pointRecords.size() / TUBE_POINT_STRIDE);
     std::optional<double> aoIn;
-    if (live.contains(&br) == 0u)
+    if (static_cast<unsigned int>(live.contains(&br)) == 0u)
       aoIn = br.parentBr ? pointRecords[(static_cast<size_t>(tubeRecords[idx[br.parentBr] * TUBE_STRIDE]) + br.parentIdx) * TUBE_POINT_STRIDE + 6 + 2 * TUBE_KEYS] : 1;
     const double xEnd = js::Max(appear(*nodes[0]), js::Min(ageYears, death));
     makeCap(br, appear(*nodes[0]), xEnd);

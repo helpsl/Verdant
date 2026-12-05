@@ -194,7 +194,7 @@ std::vector<ClusterTemplate> BakeClusterPool(const Grower& ref, int count) {
     picked.push_back(best);
     for (size_t i = 0; i < descriptions.size(); i++) minD[i] = js::Min(minD[i], DescDist(descriptions[i], descriptions[best]));
   }
-  for (size_t const i : picked) pool.push_back(BakeCluster(ref, roots[i]));
+  for (const size_t i : picked) pool.push_back(BakeCluster(ref, roots[i]));
   return pool;
 }
 

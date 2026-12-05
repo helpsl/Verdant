@@ -450,14 +450,14 @@ void Grower::finish() {
       goneLeafSets.push_back(int(i));
   }
   instTris = 0;
-  for (int const i : outLeafSets) instTris += (double(leafSets[size_t(i)].lods[0].idx.size()) / 3) * leafSets[size_t(i)].n;
+  for (const int i : outLeafSets) instTris += (double(leafSets[size_t(i)].lods[0].idx.size()) / 3) * leafSets[size_t(i)].n;
   for (size_t i = 0; i < reproSets.size(); i++)
     if (reproSets[i].n > 0 && reproSets[i].tmpl.count > 0) outReproSets.push_back(int(i));
   for (const ClusterSet& st : clusterSets) {
     const ClusterTemplate& t = (*clusterCtx->pool)[size_t(st.tmpl)];
     instTris += (double(t.wood.idx.size() + t.levels[0].idx.size()) / 3) * st.n;
   }
-  for (int const i : outReproSets) instTris += (double(reproSets[size_t(i)].tmpl.idx.size()) / 3) * reproSets[size_t(i)].n;
+  for (const int i : outReproSets) instTris += (double(reproSets[size_t(i)].tmpl.idx.size()) / 3) * reproSets[size_t(i)].n;
   // the crop's weight over the year (64 steps, 0 .. 1 of its full mass): each fruit's mass
   // grows as its size cubed and goes when it falls
   if (hasLoadBend) {
@@ -466,7 +466,7 @@ void Grower::finish() {
       b->lo.resize(std::max(b->lo.size(), size_t(b->count) * 3), 0.0);
       b->hasLo = true;
     }
-    for (int const i : outLeafSets) {
+    for (const int i : outLeafSets) {
       LeafSet& st = leafSets[size_t(i)];
       st.lo.resize(std::max(st.lo.size(), size_t(st.n) * 3), 0.0);
       st.hasLo = true;
@@ -475,7 +475,7 @@ void Grower::finish() {
       st.lo.resize(std::max(st.lo.size(), size_t(st.n) * 3), 0.0);
       st.hasLo = true;
     }
-    for (int const i : outReproSets) {
+    for (const int i : outReproSets) {
       ReproSet& st = reproSets[size_t(i)];
       st.lo.resize(std::max(st.lo.size(), size_t(st.n) * 3), 0.0);
       st.hasLo = true;

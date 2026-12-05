@@ -129,7 +129,7 @@ private:
   std::map<const char*, size_t> literalOffsets;
   void strRef(const char* s, size_t n, bool literal) {
     // literals interned by address: keys repeat for every organ
-    size_t off;
+    size_t off = 0;
     auto it = literal ? literalOffsets.find(s) : literalOffsets.end();
     if (it != literalOffsets.end())
       off = it->second;

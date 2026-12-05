@@ -289,9 +289,8 @@ Branch* Grower::growBranch(const AxisArgs& a) {
   }
 
   int i = 0;
-  bool stopped = false;
   double freeFrom = 0;
-  for (; i < segs && !stopped; i++) {
+  for (; i < segs; i++) {
     const double u = (i + 1) / segsD;
     const double sArc = i * ds;
 
@@ -392,7 +391,6 @@ Branch* Grower::growBranch(const AxisArgs& a) {
     double supR = js::POSITIVE_INFINITY;
     if (heightOf(p) < floorY && (order > 0 || effProst > 0.05 || flop > 0)) {
       if (growingEarly && effProst <= 0.05 && i > 2) {
-        stopped = true;
         break;
       }
       p = liftTo(p, floorY);
@@ -461,12 +459,11 @@ Branch* Grower::growBranch(const AxisArgs& a) {
         std::optional<Vec3> chN;
         if (isPad) chN = vector3::RotAxis(Transport(d, n, chD), chD, (Hash32(seed, i + 1, 200 + f) / 4294967296.0 - 0.5) * 0.7);
         const double chLen = length * rng.range(c.forkLengthMin, c.forkLengthMax);
-        AxisArgs const args{order + 1, p, chD, chD, chLen, baseR * 0.68, br, i + 1, wSway, static_cast<double>(Hash32(seed, i + 1, 100 + f)), chN,
+        const AxisArgs args{order + 1, p, chD, chD, chLen, baseR * 0.68, br, i + 1, wSway, static_cast<double>(Hash32(seed, i + 1, 100 + f)), chN,
                             c.forkContinuesAxis ? std::optional<int>(so) : std::nullopt};
         queueAxis(br, i + 1, args);
       }
-      stopped = true; // the apex is spent
-      break;
+      break; // the apex is spent
     }
 
     // Node deflection

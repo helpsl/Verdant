@@ -1,5 +1,7 @@
 // The pipe model, playbackPrep and PASS 1A: dating, the shade checkpoints and shedding,
 // the mature wood, the cut back to the age.
+#include <math.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -38,7 +40,7 @@ void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf) {
     for (size_t i = br.nodes.size(); i-- > 0;) {
       for (const Child& ch : br.children)
         if (ch.nodeIdx == static_cast<int>(i)) pipeSum += useLeafPipes ? ch.branch->pipeS0 : js::Pow(ch.branch->nodes[0]->radius, pipeP);
-      double r;
+      double r = NAN;
       if (useLeafPipes) {
         leafA += leafAreas[i];
         const double rL = js::Sqrt(cfg.woodAreaPerLeafArea * leafA / js::PI);
@@ -324,7 +326,7 @@ void Grower::shed() {
   // Dating: a growth front moves out along every path from the base
   std::map<const Branch*, std::vector<double>> tipDistances;
   for (size_t bi = branches.size(); bi-- > 0;) {
-    Branch const& br = *branches[bi];
+    const Branch& br = *branches[bi];
     const std::vector<Node*>& nodes = br.nodes;
     if (br.early) continue;
     std::vector<double> h(nodes.size(), 0.0);

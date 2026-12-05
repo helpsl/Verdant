@@ -470,7 +470,7 @@ public:
     return below(t[0], t[1] - 1);
   }
   Span axisI(const Branch& br) const;
-  Span bareCut(const Branch& br, Span interval) const;
+  static Span bareCut(const Branch& br, Span interval);
   Span leafI(const Branch& br, const Node& nd, bool spur) const;
   Span juvI(const Branch& br, int i, const Node& nd, double q) const;
   double dateAt(const Node& nd, double x) const {
@@ -488,12 +488,12 @@ public:
                        std::optional<double> archOverride = std::nullopt, double colTint = 1.0);
   void emitFoliarOrganBody(const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double sz, const Vec3& windW,
                            double ord, std::optional<double> archOverride, double colTint);
-  void emitStalk(const Vec3& p0, const Vec3& p1, double r0, double r1, const Col& col, const Vec3& w, double ord, double ao,
-                 double archY, const std::optional<Vec3>& ctrl, int segs, MeshBuf& buf);
+  static void emitStalk(const Vec3& p0, const Vec3& p1, double r0, double r1, const Col& col, const Vec3& w, double ord, double ao,
+                        double archY, const std::optional<Vec3>& ctrl, int segs, MeshBuf& buf);
   std::vector<int> leafTemplates(const Params* c, std::optional<double> coil = std::nullopt);
   void addLeafInstance(LeafSet& set, const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double len,
                        const Vec3& windW, double ord);
-  std::vector<NodeFrame> frames(const std::vector<Node*>& nodes) const;
+  static std::vector<NodeFrame> frames(const std::vector<Node*>& nodes);
   void basalRosette();
   void apicalRosette();
   void axisFoliage();
@@ -547,7 +547,7 @@ public:
   bool hasSiteCands = false;
   std::vector<SiteCand> siteCands;
 
-  double ginv(double u) const { return -js::Log(1 - js::Pow(u, 1 / GROWTH_CURVE_POWER) * (1 - js::Exp(-GROWTH_CURVE_RATE))) / GROWTH_CURVE_RATE; }
+  static double ginv(double u) { return -js::Log(1 - js::Pow(u, 1 / GROWTH_CURVE_POWER) * (1 - js::Exp(-GROWTH_CURVE_RATE))) / GROWTH_CURVE_RATE; }
   double cladodeK(double u) const;
   std::array<double, 2> padAxes(double r);
   double heightOf(const Vec3& p) const { return vector3::Dot(p, upAxis); }

@@ -30,7 +30,7 @@ Grower::Span Grower::axisI(const Branch& br) const {
   const Node& n0 = *(br.hasNodesAll ? br.nodesAll : br.nodes)[0];
   return cutI(formedI(n0), {-js::POSITIVE_INFINITY, !IsUndef(br.deathX) ? br.deathX : js::POSITIVE_INFINITY});
 }
-Grower::Span Grower::bareCut(const Branch& br, Span interval) const {
+Grower::Span Grower::bareCut(const Branch& br, Span interval) {
   if (!(interval[0] < interval[1])) return interval;
   if (!br.hasBfGrid) return cutI(interval, {-js::POSITIVE_INFINITY, br.bareFrom});
   const std::vector<double>& v = br.bfV;
@@ -434,7 +434,7 @@ void Grower::addLeafInstance(LeafSet& set, const Vec3& baseP, const Vec3& outDir
   set.n++;
 }
 
-std::vector<NodeFrame> Grower::frames(const std::vector<Node*>& nodes) const {
+std::vector<NodeFrame> Grower::frames(const std::vector<Node*>& nodes) {
   std::vector<NodeFrame> nodeFrames;
   nodeFrames.reserve(nodes.size());
   for (const Node* n : nodes) nodeFrames.push_back({n->pos, n->dir, n->normal, n->radius, n->wind, n->ao});

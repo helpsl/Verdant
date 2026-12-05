@@ -1,6 +1,8 @@
 // PASS 4: foliar organs. Rosettes (basal, with head leaves, and apical crowns, as
 // parametric organs), then the leaves on the axes: needles, juvenile stand-ins, spurs, node
 // sheaths, tendrils, with growth playback's years.
+#include <math.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -152,7 +154,7 @@ void Grower::basalRosette() {
                         {m1.wind[v * 3], m1.wind[v * 3 + 1], m1.wind[v * 3 + 2]}, m1.order[v], m1.ao[v]);
           for (int j = 0; j < 3; j++) headSet->rate.push_back(m1.pos[v * 3 + j] - m0.pos[v * 3 + j]);
         }
-        for (uint32_t const i : m1.idx) headMesh.idx.push_back(b0 + i);
+        for (const uint32_t i : m1.idx) headMesh.idx.push_back(b0 + i);
         organTris += m1.idx.size() / 3;
       } else
         head(headR);
@@ -165,7 +167,7 @@ void Grower::basalRosette() {
       return vector3::AddS(vector3::Scale(rad, rOff), upAxis, 0.01 + (1 - frac) * heading * eS * 0.12);
     };
     const Vec3 baseP = baseAt(age);
-    double pitch, archUse, szF, tint = 1.0;
+    double pitch = NAN, archUse = NAN, szF = NAN, tint = 1.0;
     if (heading > 0.05) {
       const bool isWrapper = frac > 0.78;
       pitch = isWrapper ? Mix(0.85, 1.25, (frac - 0.78) / 0.22) : Mix(0.45, 1.08, frac / 0.78);
@@ -491,7 +493,7 @@ void Grower::apicalRosette() {
         o.furl = leafFurl;
         o.wilt = leafWilt;
         if (sheath)
-          o.sheath = Organ::Sheath{{sheath->sl / mulS * (0.38 - 0.62 * e0), sheath->sl / mulS * 0.62}, sheath->f, sheath->col};
+          o.sheath = OrganSheath{{sheath->sl / mulS * (0.38 - 0.62 * e0), sheath->sl / mulS * 0.62}, sheath->f, sheath->col};
         if (sk) o.life = Lin{sk->e * yearsToMaturity, js::POSITIVE_INFINITY};
         const bool fr = leafSettings->leafComplexity == LeafComplexity::Pinnate;
         if (fr)
@@ -591,7 +593,7 @@ void Grower::axisFoliage() {
       return tm;
     };
     LeafSet st;
-    for (int const e : NEEDLE_LOD_STEPS) st.lods.push_back(spikes(e));
+    for (const int e : NEEDLE_LOD_STEPS) st.lods.push_back(spikes(e));
     st.needleW = 2 * hw * segLen;
     st.perInst = static_cast<int>(sites * fas);
     const int id = static_cast<int>(leafSets.size());
@@ -627,7 +629,7 @@ void Grower::axisFoliage() {
     for (double m = 0; m < n; m++) {
       const double sAt = s0 + m * step;
       while (j < nodes.size() - 1 && cum[j] < sAt) j++;
-      Node const& nd = *nodes[j];
+      const Node& nd = *nodes[j];
       const double q = 0.35 + 0.65 * (Hash32(br.seed, m, 0x6a756e) / 4294967296.0);
       const bool coarse = br.internode >= twigSp * 1.5;
       bool now = !shed && leafState(br, nd, ageYears) >= 2;
@@ -996,7 +998,7 @@ void Grower::axisFoliage() {
     for (auto i = static_cast<size_t>(js::Max(1, startI)); i < nodes.size(); i++, s0 = sEnd) {
       sEnd = s0 + vector3::Len(vector3::Sub(nodes[i]->pos, nodes[i - 1]->pos));
       Node& nd = *nodes[i];
-      Node const& pv = *nodes[i - 1];
+      const Node& pv = *nodes[i - 1];
       if (!(nd.t <= ageYears)) break;
       const double ct = nd.crownT, span = js::Min(ct - nd.t, juvYrs);
       const bool segNow = !bareNow && ct > ageYears && ct != js::POSITIVE_INFINITY && ageYears - nd.t < span;
@@ -1096,14 +1098,14 @@ void Grower::axisFoliage() {
   };
   record(recFoliageR, nullptr);
   // the axes at the age, then (playback) those shed before it, with all their nodes
-  std::set<const Branch*> const liveAxes(branches.begin(), branches.end());
+  const std::set<const Branch*> liveAxes(branches.begin(), branches.end());
   std::vector<Branch*> axes = branches;
   if (playbackOn && hasTubeAxes)
     for (Branch* br : tubeAxes)
       if (!liveAxes.contains(br) && !IsUndef(br->deathX)) axes.push_back(br);
   for (Branch* brp : axes) {
     Branch& br = *brp;
-    const bool shed = liveAxes.contains(brp) == 0u;
+    const bool shed = static_cast<unsigned int>(liveAxes.contains(brp)) == 0u;
     const std::vector<Node*>& nodes = shed ? br.nodesAll : br.nodes;
     if (!shed) record(recFoliageR, &br);
     setCar(shed ? -1 : carOf(&br));

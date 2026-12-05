@@ -2,6 +2,8 @@
 // with per-vertex timelines; every flower, fruit, cone, ray, spathe and spikelet as an
 // instance of its template, on the plant's year; the sites they are borne at, the same at
 // every age.
+#include <math.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -345,7 +347,7 @@ struct ReproPass {
   }
 
   void emitPetal(const Vec3& p0, const Vec3& dir, const Vec3& side, double len, double hw, const Col& c0, const Col& c1,
-                 const Vec3& w, double ord, double ao, double cup = 0.14, double apex = 0, double curl = 0) {
+                 const Vec3& w, double ord, double ao, double cup = 0.14, double apex = 0, double curl = 0) const {
     MeshBuf& rp = repro();
     const Vec3 up = vector3::Norm(vector3::Cross(side, dir));
     const uint32_t baseV = rp.count;
@@ -387,7 +389,7 @@ struct ReproPass {
     }
   }
   void emitSphereAxis(const Vec3& ctr, const Vec3& ax, double rx, double ry, const Col& col, const Vec3& w, double ord, double ao,
-                      int st = 4, int sl = 6) {
+                      int st = 4, int sl = 6) const {
     MeshBuf& rp = repro();
     const Vec3 e1 = vector3::Norm(vector3::Perp(js::Abs(ax[1]) < 0.9 ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, ax)), e2 = vector3::Cross(e1, ax);
     const int stride = sl + 1;
@@ -408,7 +410,7 @@ struct ReproPass {
       }
   }
   void emitSphere(const Vec3& ctr, double rx, double ry, const Col& col, const Vec3& w, double ord, double ao, int st = 4,
-                  int sl = 6) {
+                  int sl = 6) const {
     MeshBuf& rp = repro();
     const int stride = sl + 1;
     const uint32_t baseV = rp.count;
@@ -962,7 +964,7 @@ void ReproPass::run() {
   stalkTimeline = {yr(0), yr(0.08), fallT, fallT};
   double tMax = -js::POSITIVE_INFINITY, tMin = js::POSITIVE_INFINITY;
   for (const Timeline* t : {&flowerTimeline, &fruitTimeline, &coneTimeline, &spikeletTimeline, &stalkTimeline})
-    for (double const v : *t) {
+    for (const double v : *t) {
       tMax = js::Max(tMax, v);
       tMin = js::Min(tMin, v);
     }
@@ -1256,7 +1258,7 @@ void ReproPass::run() {
       const double rb = cfg.crownRadius * reproRNG.range(0.05, 0.55);
       const Vec3 radSub = vector3::Add(vector3::Scale(g.sideAxisX, js::Cos(a)), vector3::Scale(g.sideAxisZ, js::Sin(a)));
       const Vec3 p0 = vector3::AddS(vector3::Scale(radSub, rb), g.upAxis, 0.01);
-      double baseH;
+      double baseH = NAN;
       if (g.waterY > 0.05) {
         baseH = g.waterY + (cfg.buoyancy <= 0.2 ? g.effLeafSz * reproRNG.range(0.6, 0.95) : 0.36 + reproRNG.range(0, 0.18));
       } else
@@ -1311,7 +1313,7 @@ void ReproPass::run() {
       int best = -1;
       double bd = js::POSITIVE_INFINITY;
       for (size_t i = 0; i < cands.size(); i++)
-        if (inst.used.contains(static_cast<int>(i)) == 0u) {
+        if (static_cast<unsigned int>(inst.used.contains(static_cast<int>(i))) == 0u) {
           const double d = vector3::Len(vector3::Sub(cands[i].site.pos, q));
           if (d < bd) {
             bd = d;

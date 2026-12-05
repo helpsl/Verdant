@@ -61,6 +61,12 @@ struct OrganKey {
   int seq = 0;
 }; // (seq -1: no '@': a tendril's, 'T' seed ':' i)
 
+struct OrganSheath {
+  Lin sl{};
+  double f{};
+  Col col;
+};
+
 struct Organ {
   // a blade (or frond)
   std::array<Vec3, 2> base{};
@@ -78,12 +84,7 @@ struct Organ {
     double az, pitch;
   };
   std::optional<Crown> crown;
-  struct Sheath {
-    Lin sl{};
-    double f{};
-    Col col;
-  };
-  std::optional<Sheath> sheath;
+  std::optional<OrganSheath> sheath;
   std::optional<Lin> life;
   Vec3 rv{};
   bool hasRk = false, hasLk = false, hasBend = false;

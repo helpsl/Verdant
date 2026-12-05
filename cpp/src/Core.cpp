@@ -36,8 +36,8 @@ std::unique_ptr<verdant::Tape> gTape;
 
 namespace {
 struct Hooks {
-  void pass(const char* name, double f) const { verdant::host::OnPass(name, static_cast<uint32_t>(std::strlen(name)), f); }
-  void pool(uint64_t key, const std::vector<verdant::ClusterTemplate>& pool) const {
+  static void pass(const char* name, double f) { verdant::host::OnPass(name, static_cast<uint32_t>(std::strlen(name)), f); }
+  static void pool(uint64_t key, const std::vector<verdant::ClusterTemplate>& pool) {
     std::vector<uint8_t> bytes;
     verdant::WriteClusterPool(pool, bytes);
     verdant::host::OnClusterPool(static_cast<uint32_t>(key), static_cast<uint32_t>(key >> 32), bytes.data(), static_cast<uint32_t>(bytes.size()));

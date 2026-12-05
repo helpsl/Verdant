@@ -5,6 +5,8 @@
 // the receiver already holds.
 #include "Pack.hpp"
 
+#include <math.h>
+
 #include "Base.hpp"
 #include "Grower.hpp"
 #include "JsMath.hpp"
@@ -110,7 +112,7 @@ void HashStream(Fnv& h, const Stream* s) {
   h.bytes(s->index.data(), s->index.size() * 4);
 }
 void WriteStream(Tape& tape, const Stream& s) {
-  size_t const n = 9 + static_cast<int>(s.hasColor2) + static_cast<int>(s.hasColor3) + static_cast<int>(s.hasTimeline) + static_cast<int>(s.hasOrigin) + static_cast<int>(s.hasLoad);
+  const size_t n = 9 + static_cast<int>(s.hasColor2) + static_cast<int>(s.hasColor3) + static_cast<int>(s.hasTimeline) + static_cast<int>(s.hasOrigin) + static_cast<int>(s.hasLoad);
   tape.obj(n);
   tape.key("vertexCount");
   tape.num(s.vertexCount);
@@ -277,7 +279,7 @@ void WriteTempl(Tape& tape, const Templ& t) {
 
 uint16_t ToHalf(double v) {
   const auto f = static_cast<float>(v);
-  uint32_t x;
+  uint32_t x = 0;
   std::memcpy(&x, &f, 4);
   const uint32_t sign = (x >> 16) & 0x8000, e = (x >> 23) & 0xff, m = x & 0x7fffff;
   if (e == 0xff) return static_cast<uint16_t>(sign | 0x7c00 | (m ? 0x200 : 0));
@@ -385,7 +387,7 @@ QSet QuantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends
       Put<uint16_t>(bytes, b + 6, ToHalf(s));
       const double m00 = axisX[0] / s, m10 = axisX[1] / s, m20 = axisX[2] / s, m01 = axisY[0] / s, m11 = axisY[1] / s, m21 = axisY[2] / s, m02 = axisZ[0] / s, m12 = axisZ[1] / s,
                    m22 = axisZ[2] / s;
-      double qx, qy, qz, qw;
+      double qx = NAN, qy = NAN, qz = NAN, qw = NAN;
       const double tr = m00 + m11 + m22;
       if (tr > 0) {
         const double t = js::Sqrt(tr + 1) * 2;
@@ -621,7 +623,7 @@ PackedTubes PackTubes(const TubeSet& ct) {
   }
   if (ct.hasLo) {
     double m = 0;
-    for (float const v : ct.lo) m = js::Max(m, js::Abs(v));
+    for (const float v : ct.lo) m = js::Max(m, js::Abs(v));
     if (m > 0) {
       packed.load.resize(ct.lo.size());
       for (size_t i = 0; i < ct.lo.size(); i++) packed.load[i] = static_cast<int16_t>(Snorm(ct.lo[i] / m, 32767));
@@ -1045,7 +1047,7 @@ void PackPlant(Tape& tape, Grower& g) {
   std::vector<Gone> goneRows;
   std::vector<int> leafList = g.outLeafSets;
   leafList.insert(leafList.end(), g.goneLeafSets.begin(), g.goneLeafSets.end());
-  for (int const li : leafList) {
+  for (const int li : leafList) {
     const Grower::LeafSet& st = g.leafSets[size_t(li)];
     Templ t;
     t.kind = !IsUndef(st.needleW) ? "needles" : "leaf";
@@ -1088,7 +1090,7 @@ void PackPlant(Tape& tape, Grower& g) {
     const int id = templOf(std::move(t));
     addTo(id, false, false, {&st.inst, st.n, nullptr, opt(st.lo, st.hasLo), opt(st.life, true), nullptr});
   }
-  for (int const ri : g.outReproSets) {
+  for (const int ri : g.outReproSets) {
     const Grower::ReproSet& st = g.reproSets[size_t(ri)];
     Templ t;
     t.kind = st.kind == 1 ? "fruit" : "flower";
@@ -1103,7 +1105,7 @@ void PackPlant(Tape& tape, Grower& g) {
     }
     const int id = templOf(std::move(t));
     bool anyAnchor = false;
-    for (double const a : st.anchor)
+    for (const double a : st.anchor)
       if (a >= 0) anyAnchor = true;
     addTo(id, true, true, {&st.inst, st.n, opt(st.timeline, true), opt(st.lo, st.hasLo), opt(st.life, true), anyAnchor ? &st.anchor : nullptr});
   }
