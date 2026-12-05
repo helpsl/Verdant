@@ -1,7 +1,6 @@
-// Twig clusters (src/verdant-core.js: clusterDesc ... placeClusters, generatePlant): a
-// tree's small twigs and their foliage are cut into clusters; a reference tree of the
-// same settings bakes a pool of them into their own frames, and a plant grown with the
-// pool draws each of its clusters as an instance of the nearest template.
+// Twig clusters: a tree's small twigs and their foliage are cut into clusters; a reference
+// tree of the same settings bakes a pool of them into their own frames, and a plant grown
+// with the pool draws each of its clusters as an instance of the nearest template.
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -93,7 +92,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
     }
   }
   t.needles = nNeedle > nBlade;
-  for (int level = 0; level < 5; level++) { // (BLADE_LOD_ROWS, NEEDLE_LOD_STEPS: 5 each)
+  for (int level = 0; level < 5; level++) { // BLADE_LOD_ROWS, NEEDLE_LOD_STEPS: 5 each
     MeshBuf m;
     for (const Branch* b : c.sub) copyRanges(m, *referenceTree.leaves, b->recF);
     for (const Run& r : runs) {
@@ -151,7 +150,7 @@ void ExpandLeafInstance(MeshBuf& out, const MeshBuf& t, const std::vector<double
   const std::optional<Timeline> keepTl = out.tlNow;
   if (timelines && !timelines->empty()) out.tlNow = Timeline{(*timelines)[to], (*timelines)[to + 1], (*timelines)[to + 2], (*timelines)[to + 3]};
   const double bx = instances[o + 12], by = instances[o + 13], th = instances[o + 14], nb = instances[o + 15];
-  const double frInv = frame ? 1 / frame->size : 0; // the cluster frame's, when there is one
+  const double frInv = frame ? 1 / frame->size : 0;
   for (uint32_t v = 0; v < t.count; v++) {
     const auto q = BendLeafVertex(t.pos[v * 3], t.pos[v * 3 + 1], t.pos[v * 3 + 2], t.norm[v * 3], t.norm[v * 3 + 1], t.norm[v * 3 + 2], bx, by, th);
     Vec3 wp, wn0;
@@ -250,11 +249,11 @@ void Grower::placeClusters() {
     clusterDiag.tilt.push_back(js::Acos(Clamp(vector3::Dot(dl, t.dir0), -1, 1)) * 180 / js::PI);
     clusterDiag.lean.push_back(js::Acos(Clamp(vector3::Dot(ci.up, c.up), -1, 1)) * 180 / js::PI);
   }
-  // (in the pool's order)
+  // in the pool's order
   for (size_t i = 0; i < pool.size(); i++)
     if (setOf[i] >= 0) clusterSets.push_back(std::move(sets[size_t(setOf[i])]));
   hasPlaced = true;
-  // (growth playback: a cluster shows from its root axis's start until the axis is shed)
+  // growth playback: a cluster shows from its root axis's start until the axis is shed
   for (ClusterSet& st : clusterSets) {
     for (const Branch* br : st.roots) {
       const Span interval = axisI(*br);
@@ -304,7 +303,7 @@ Plant::Plant(const PlantParams& pp, const GrowHooks* hooks) : pp(pp) {
     pool = KeepClusterPool(key, std::move(baked));
     if (hooks && hooks->onClusterPool) hooks->onClusterPool(key, *pool);
   }
-  // (a reference tree too small to cut has no clusters to give: the plant stays whole)
+  // a reference tree too small to cut has no clusters to give: the plant stays whole
   ctx.pool = pool;
   g = std::make_unique<Grower>(this->pp, hooks, pool->empty() ? nullptr : &ctx);
 }

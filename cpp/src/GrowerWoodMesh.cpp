@@ -1,5 +1,5 @@
-// growPlant's PASS 3: the stem tube sweep with fluted normals, buttresses, nodal rings and
-// dome caps (src/verdant-core.js lines 3025-3167); setCar.
+// PASS 3: the stem tube sweep with fluted normals, buttresses, nodal rings and dome caps;
+// setCar.
 #include "Base.hpp"
 #include "Grower.hpp"
 #include "JsMath.hpp"

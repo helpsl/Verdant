@@ -1,5 +1,4 @@
-// growPlant's PASS 1B (aerial roots), PASS 2 (wood at the age) and PASS 2B (wind sway)
-// (src/verdant-core.js lines 2647-2842), line for line.
+// PASS 1B (aerial roots), PASS 2 (wood at the age) and PASS 2B (wind sway).
 #include "Base.hpp"
 #include "Grower.hpp"
 #include "JsMath.hpp"
@@ -13,7 +12,7 @@
 
 namespace verdant {
 
-// ---- PASS 1B: AERIAL ROOTS (PROP ROOTS AT 1G, FLOATING VELAMEN AT 0G) ----
+// PASS 1B: aerial roots (prop roots at 1 g, floating velamen at 0 g)
 void Grower::roots() {
   pass("aerial roots", 0.58);
   auto rootT = [&](double u, double tNode) { return js::Max(tNode + 0.05 * yearsToMaturity, yearsToMaturity * (0.35 + 0.35 * u)); };
@@ -24,7 +23,7 @@ void Grower::roots() {
     std::optional<Vec3> dir;
     double r;
     Vec3 wind;
-    const Node* windNode; // (the node whose wind it is: a prop root's)
+    const Node* windNode; // a prop root's: the node whose wind it shares
     double ao;
     bool isEpiphyte;
     double seed, grow, thick, tb;
@@ -149,7 +148,7 @@ void Grower::roots() {
   }
 }
 
-// ---- PASS 2: WOOD AT THE AGE ----
+// PASS 2: wood at the age
 Grower::WoodRule Grower::woodRule(const Branch& br, const Node& nd) const {
   const double end = js::Min(yearsToMaturity, !IsUndef(br.death0) ? br.death0 : br.death);
   const double t = !IsUndef(nd.t0) ? nd.t0 : nd.t;
@@ -180,7 +179,7 @@ void Grower::woodAtAge() {
   }
 }
 
-// ---- PASS 2B: WIND SWAY FROM BEAM MECHANICS ----
+// PASS 2B: wind sway from beam mechanics
 void Grower::windSway() {
   pass("wind mechanics", 0.62);
   const double q = 0.5 * 1.2 * cfg.windRefSpeed * cfg.windRefSpeed;
@@ -264,7 +263,7 @@ void Grower::windSway() {
   }
   for (Branch* ar : aerialRoots)
     for (Node* rn : ar->nodes) {
-      if (rn->windOf) rn->wind = rn->windOf->wind; // (the same array in the JavaScript)
+      if (rn->windOf) rn->wind = rn->windOf->wind;
       if (rn->windSrc) rn->wind[0] = rn->windSrc->wind[0] * rn->windF;
     }
 }

@@ -1,4 +1,4 @@
-// growPlant's setup and PASS 1 (src/verdant-core.js lines 1428-2106), line for line.
+// Grower's setup and PASS 1, the skeleton.
 #include "Grower.hpp"
 #include "Base.hpp"
 #include "JsMath.hpp"
@@ -23,7 +23,7 @@ Grower::Grower(const PlantParams& pp, const GrowHooks* hooks, const ClusterCtx* 
       reproRNG(js::ToUint32(js::ToInt32(cfg.seed) ^ 0x91E42B)),
       lightField(1, 24),
       foliage(1, 12) {
-  // Environment vectors & normalized gravity scale (cleanly vanishes at 0g)
+  // gravity in Earth gravities, so its effects vanish at 0 g
   gravityScale = Clamp(cfg.gravity / 9.81, 0, 2);
   const double gK = js::Max(0, js::OrElse(cfg.gravSenseHalfG, 0));
   sensedGravity = gK > 0 ? gravityScale * (1 + gK) / (gravityScale + gK) : gravityScale;
@@ -70,8 +70,7 @@ Grower::Grower(const PlantParams& pp, const GrowHooks* hooks, const ClusterCtx* 
 
   maxBranches = static_cast<int>(js::Max(1, js::Round(cfg.maxBranches)));
 
-  // ---- PER-ORDER PARAMETERS: AUTO gives what a key is when neither the preset nor
-  // perOrder sets it (null) ----
+  // per-order parameters: AUTO gives a key that neither the preset nor perOrder sets
   for (int k = 0; k <= maxOrders + 1; k++) {
     Params c = OrderSettings(pp, k);
     c.leafyWhenYoung = c.bearsLeaves != 0;
@@ -163,7 +162,7 @@ std::vector<double> Grower::nodeLeafAreas(const Branch& br, double yearTime, dou
   return areas;
 }
 
-// ---- PASS 1: SKELETON TOPOLOGY + TROPISMS + LIGHT-FIELD + THIGMOTROPISM ----
+// PASS 1: skeleton topology, tropisms, the light field, thigmotropism
 void Grower::queueEarly(Branch* parent, int nodeIdx, const AxisArgs& args) {
   if (earlyQueue.size() < maxBranches * 0.5) earlyQueue.push_back({parent, nodeIdx, args});
 }
@@ -177,7 +176,7 @@ void Grower::queueAxis(Branch* parent, int nodeIdx, const AxisArgs& args) {
 void Grower::growEarly() {
   growingEarly = true;
   for (size_t q = 0; q < earlyQueue.size(); q++) {
-    const QueuedAxis t = earlyQueue[q]; // (a copy: growing it may queue more)
+    const QueuedAxis t = earlyQueue[q]; // a copy: growing it may queue more
     Branch* ch = growBranch(t.args);
     if (ch) {
       earlyCount++;
@@ -288,7 +287,6 @@ Branch* Grower::growBranch(const AxisArgs& a) {
     br->nodes.push_back(nd);
   }
 
-  // extend(Infinity)
   int i = 0;
   bool stopped = false;
   double freeFrom = 0;
@@ -489,7 +487,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
     }
   }
 
-  // finish(): this axis's mature leaves now shade what grows after it
+  // this axis's mature leaves now shade what grows after it
   br->leafAreas = nodeLeafAreas(*br);
   br->hasLA = true;
   const double om = Clamp(c.clumpingIndex, 0.05, 1);

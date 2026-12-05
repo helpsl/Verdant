@@ -1,6 +1,5 @@
-// growPlant's pipe model, playbackPrep and PASS 1A (src/verdant-core.js lines 2108-2646),
-// line for line: dating, the shade checkpoints and shedding, the mature wood, the cut back
-// to the age.
+// The pipe model, playbackPrep and PASS 1A: dating, the shade checkpoints and shedding,
+// the mature wood, the cut back to the age.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -19,7 +18,7 @@
 
 namespace verdant {
 
-// ---- THE PIPE MODEL (DA VINCI'S VASCULAR RULE), FOR THE MATURE PLANT ----
+// the pipe model (da Vinci's rule), for the mature plant
 void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf) {
   auto pipeEnd = [&](const Branch& br) { return js::Min(br.death, yearsToMaturity); };
   const bool useLeafPipes = cfg.pipeModel == PipeModel::LeafArea;
@@ -312,7 +311,7 @@ FoliageLight Grower::foliageAt(double yearTime) {
   return fl;
 }
 
-// ---- PASS 1A: SELF-SHADING SHED, THEN CUT BACK TO THE AGE ----
+// PASS 1A: self-shading shed, then the cut back to the age
 void Grower::shed() {
   pass("shading history", 0.18);
   auto ownKidsEmpty = [](const Branch& x) {
@@ -370,7 +369,7 @@ void Grower::shed() {
       if (!ch.branch->early) self(self, *ch.branch, nodes[ch.nodeIdx]->d);
   };
   {
-    const std::vector<Branch*> roots = branches; // (dateAxis does not change the list)
+    const std::vector<Branch*> roots = branches; // dateAxis does not change the list
     for (Branch* br : roots)
       if (!br->parentBr) dateAxis(dateAxis, *br, 0);
   }
@@ -620,7 +619,7 @@ void Grower::shed() {
   tubeAxes = branches;
   if (!clusterRecord) playbackPrep();
 
-  // The plant at age A: axes born and not yet dead, each cut back to what had grown
+  // the plant at the age: axes born and not yet dead, each cut back to what had grown
   auto shown = [&](const Branch& br) { return (ageYears - br.birth > 1e-6 || br.nodes.back()->t <= ageYears) && br.death > ageYears; };
   for (Branch* br : branches) {
     if (!shown(*br)) continue;

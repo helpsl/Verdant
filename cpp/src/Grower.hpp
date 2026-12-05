@@ -1,11 +1,8 @@
-// growPlant (src/verdant-core.js), split at its passes into member functions of Grower,
-// whose members are growPlant's locals: a closure there is a method here, a `let` a
-// member. Nodes and axes are shared objects in the JavaScript (an axis's nodes and
-// nodesAll hold the same nodes; children point at axes), so they live in arenas and are
-// referred to by pointer.
+// Grower grows a plant in passes, one member function each; its members are the state the
+// passes share. Nodes and axes are shared (an axis's nodes and nodesAll hold the same nodes;
+// children point at axes), so they live in arenas and are referred to by pointer.
 //
-// Undefined numbers: a node or axis field the JavaScript leaves undefined until a pass sets
-// it is NaN here (UNDEFINED_NUMBER), which compares and computes as undefined does (false, NaN).
+// A node or axis field no pass has set yet is NaN (UNDEFINED_NUMBER): comparisons with it are false.
 #pragma once
 
 #include <algorithm>
@@ -39,7 +36,7 @@ inline bool IsUndef(double v) { return std::isnan(v); }
 
 struct Branch;
 struct Node;
-// a rigid motion p -> R p + t
+// a rigid motion p -> rotation p + t
 struct Rigid {
   Mat3 rotation{1, 0, 0, 0, 1, 0, 0, 0, 1};
   Vec3 t{};
@@ -65,7 +62,7 @@ struct RecRange {
   RecMark from, to;
 };
 struct ClusterTemplate;
-// clusterCtx: none; record (the reference tree); a pool (clusters replaced by its templates)
+// record: this grower is the reference tree; pool: its clusters are replaced by the pool's templates
 struct ClusterCtx {
   bool record = false;
   const std::vector<ClusterTemplate>* pool = nullptr;
@@ -107,17 +104,16 @@ struct Node {
   double ao = 1;
   double stemA = UNDEFINED_NUMBER;
   bool isNode = false;
-  bool hasBuds = false; // buds: the bud azimuths at a node (null elsewhere)
+  bool hasBuds = false; // only at a node: buds holds its bud azimuths
   std::vector<double> buds;
   bool supported = false;
   std::optional<Vec3> supN;
   double supR = js::POSITIVE_INFINITY;
-  // dates (PASS 1A on): formed (t; t0 the history's, th playback's, ts shown), path
-  // distance d, crown time, spurs shed; the mature radius
+  // set from PASS 1A on: formed at t (t0 in the history, th in playback, ts as shown), path
+  // distance d, crown time, spurs shed (spurOff), the mature radius
   double t = UNDEFINED_NUMBER, spurOff = UNDEFINED_NUMBER, d = UNDEFINED_NUMBER, ts = UNDEFINED_NUMBER, th = UNDEFINED_NUMBER, t0 = UNDEFINED_NUMBER, crownT = UNDEFINED_NUMBER, rMat = UNDEFINED_NUMBER;
   // an aerial root's: when it reached here, its radius before thickening, and the node it
-  // hangs from, whose sway it follows by windF (windSrc; windOf: its first node shares
-  // that node's wind)
+  // hangs from (windSrc), whose sway it follows by windF; its first node shares windOf's wind
   double tApp = UNDEFINED_NUMBER, rUn = UNDEFINED_NUMBER, windF = UNDEFINED_NUMBER;
   const Node* windSrc = nullptr;
   const Node* windOf = nullptr;
@@ -153,8 +149,8 @@ struct Branch {
   std::optional<Sucker> sucker;
   double renewFrom = UNDEFINED_NUMBER;
   bool isAerial = false, inCluster = false;
-  // PASS 1A: shown dates (tsMap), leaf areas at a time (LAt) and carried, the most it
-  // carried (LAc), the pipe model's, playback's
+  // from PASS 1A on: shown dates (tsMap), leaf areas at a time and carried, the pipe
+  // model's, playback's
   bool hasTsMap = false;
   double tsB = 0, tsT0 = 0, tsK = 0, tsLate = 0;
   double tsMap(double yearTime) const { return yearTime >= tsLate || !std::isfinite(yearTime) ? yearTime : js::Min(yearTime, tsB + js::Max(0, yearTime - tsT0) * tsK); }
@@ -176,7 +172,7 @@ struct Branch {
   // an aerial root's
   bool isEpiphyte = false;
   double tb = 0, thickA = 1, tAnchor = js::POSITIVE_INFINITY;
-  int parPlan = -1; // its origin in rootPlan (par), or -1
+  int parPlan = -1; // its origin's index in rootPlan, or -1
   // twig clusters
   Branch* clusterRoot = nullptr;
   std::optional<ClusterDesc> cluster;
@@ -211,8 +207,7 @@ struct QueuedAxis {
 
 struct GrowHooks {
   FnRef<void(const char*, double)> onPass;
-  // a pool just baked (the JavaScript's onClusterPool): a host can keep it, for a module
-  // that replaces this one (adoptClusterPool)
+  // a pool just baked: a host can keep it and hand it to another module (adoptPool)
   FnRef<void(uint64_t, const std::vector<ClusterTemplate>&)> onClusterPool;
 };
 
@@ -233,21 +228,21 @@ public:
   void cropBend();         // PASS 6: the crop's weight
   void finish();           // the taproot, the collider, the instances gone by the age, the crop's year
   void grow();             // every pass, in order
-  // ---- twig clusters placed (a pool's plant): each cluster an instance of its nearest
-  // template, in its frame (local, world, dir), scaled by sc
+  // twig clusters placed (a pool's plant): each cluster an instance of its nearest template,
+  // in its frame, scaled by sc
   void placeClusters();
   struct ClusterInst {
     const ClusterTemplate* t = nullptr;
     double sc = 1;
     Vec3 wind0{}, p0{}, right{}, up{}, heading{};
-    std::set<int> used; // (the template's sites taken)
+    std::set<int> used; // the template's sites taken
     Vec3 local(const Vec3& p) const;
     Vec3 world(const Vec3& q) const;
     Vec3 dir(const Vec3& q) const;
   };
   std::map<const Branch*, ClusterInst> clusterInst;
   struct ClusterSet {
-    int tmpl = 0; // (into the pool)
+    int tmpl = 0; // index into the pool
     std::vector<double> inst, life, lo;
     std::vector<int32_t> car;
     bool hasLo = false;
@@ -278,17 +273,15 @@ public:
   double cropMaxTurn = 0;
   bool hasLoadBend = false;
 
-  // ---- inputs ----
   const PlantParams& pp;
   Params cfg;
   const GrowHooks* hooks;
   const ClusterCtx* clusterCtx;
-  bool clusterRecord; // clusterCtx.record: the cluster reference tree
+  bool clusterRecord; // growing the cluster reference tree
   void pass(const char* name, double fraction) {
     if (hooks && hooks->onPass) hooks->onPass(name, fraction);
   }
 
-  // ---- arenas ----
   std::vector<std::unique_ptr<Node>> nodePool;
   std::vector<std::unique_ptr<Branch>> branchPool;
   Node* newNode() {
@@ -300,7 +293,6 @@ public:
     return branchPool.back().get();
   }
 
-  // ---- growPlant's locals ----
   PRNG rng, leafRNG, reproRNG;
   MeshBuf wood, leavesOwn, reproOwn;
   MeshBuf* leaves = &leavesOwn; // redirected only while leaf templates are built
@@ -354,21 +346,20 @@ public:
   // PASS 1B's
   std::vector<Branch*> aerialRoots;
   double rootGrowT = 0;
-  // the fields at A k / 8 (fieldAtK), made as needed
+  // the fields at age k / 8 (fieldAtK), made as needed
   std::array<std::optional<FoliageLight>, 8> shownFields;
   // the cluster cut, the recorders, the tubes
   bool hasClusterRoots = false;
   std::vector<Branch*> clusterRoots;
   bool recOn = false;
   struct Recorder {
-    bool wood; // recW (wood) or recF (foliage)
+    bool wood; // records into recW, else recF
     Branch* cur = nullptr;
     RecMark at;
   };
   Recorder recWoodR{true}, recFoliageR{false};
   std::vector<Node*> tubePointNode;
   TubeSet tubes;
-  // cars
   std::vector<Car> cars;
   std::map<const void*, int32_t> carIds;
   int32_t carNow = -1;
@@ -380,12 +371,12 @@ public:
   }
   void setCar(int32_t car);
 
-  // ---- PASS 4: foliage ----
+  // PASS 4: foliage
   // a leaf kind's template (lods[0]) and its instances (LEAF_INST_STRIDE a leaf)
   struct LeafSet {
     std::vector<MeshBuf> lods;
-    bool bladeLods = false;            // lodRows: BLADE_LOD_ROWS (a blade's)
-    double lodSize = UNDEFINED_NUMBER; // (a compound leaf's longest leaflet; undefined: none)
+    bool bladeLods = false;            // lods use BLADE_LOD_ROWS (a blade's)
+    double lodSize = UNDEFINED_NUMBER; // a compound leaf's longest leaflet
     double needleW = UNDEFINED_NUMBER; // a needle shoot's
     int perInst = 0;                   // a needle shoot's needles
     std::vector<double> inst, timeline, life;
@@ -426,7 +417,7 @@ public:
   std::optional<Span> instSpan;
   bool pbNow = true;
   int bladeLod = 0;
-  DrawSource leafSrc; // the leaf stream as drawn (the JavaScript's leafRNG variable)
+  DrawSource leafSrc; // where leaf draws come from: leafRNG live, a replay, or a fixed value
   double bladeLenMaxV = 0;
   std::map<const Params*, std::map<std::optional<double>, std::vector<int>>> leafTmplOf;
   // bladeX's closures
@@ -455,7 +446,7 @@ public:
   FLift fLift{this};
   FAlong fAlong{this};
   FCount fCount{this};
-  LeafCtx bx; // onBlade, onPinna, coilRows and bladeLenMax set directly, as the JavaScript's
+  LeafCtx bx; // bladeX() fills it but for onBlade, onPinna, coilRows and bladeLenMax, which callers set
   LeafCtx& bladeX();
   void useLeafCfg(const Params* c, bool force = false);
   std::optional<Timeline> leafLife(double r) const;
@@ -507,9 +498,8 @@ public:
   void apicalRosette();
   void axisFoliage();
 
-  // ---- PASS 5: flowers and fruit ----
-  // an instance set of a flower or fruit part's template (the JavaScript's organSets, in
-  // their insertion order; name: which part, var its variant)
+  // PASS 5: flowers and fruit
+  // an instance set of a flower or fruit part's template (name: which part, var: its variant)
   struct ReproSet {
     int name = 0, var = 0;
     int kind = 0; // 0 flower, 1 fruit
@@ -547,9 +537,9 @@ public:
     double key = UNDEFINED_NUMBER, appear = UNDEFINED_NUMBER, ph = UNDEFINED_NUMBER, hA = UNDEFINED_NUMBER;
     uint32_t uid = 0;
     int anchorTube = -1, bi = -1, tagK = -1;
-    const Site* ly = nullptr; // (a site moved onto a cluster's template: its last year's place; PASS 5's own store)
+    const Site* ly = nullptr; // a site moved onto a cluster's template: its place last year
   };
-  // the reference tree's candidate sites on its clusters (siteCands)
+  // the reference tree's candidate sites on its clusters
   struct SiteCand {
     Branch* root;
     Site site, ly;
@@ -557,7 +547,6 @@ public:
   bool hasSiteCands = false;
   std::vector<SiteCand> siteCands;
 
-  // ---- growPlant's closures ----
   double ginv(double u) const { return -js::Log(1 - js::Pow(u, 1 / GROWTH_CURVE_POWER) * (1 - js::Exp(-GROWTH_CURVE_RATE))) / GROWTH_CURVE_RATE; }
   double cladodeK(double u) const;
   std::array<double, 2> padAxes(double r);
@@ -569,7 +558,7 @@ public:
   double lightAt(const Vec3& p) const { return lightIn(foliage, p); }
   const Params& orderSettings(double k) const { return orderCfgs[static_cast<size_t>(Clamp(js::Floor(k), 0, static_cast<double>(orderCfgs.size()) - 1))]; }
   static int settingsOrder(const Branch& br) { return br.cfgOrder; }
-  // T: NaN (null) while growing
+  // yearTime: NaN while growing
   std::vector<double> nodeLeafAreas(const Branch& br, double yearTime = js::NOT_A_NUMBER, double mul = 1, bool young = false) const;
 
   size_t pendingAxes() const { return growingEarly ? 0 : branches.size() + growQueue.size() - growNext; }
@@ -579,14 +568,14 @@ public:
   void growQueued();
   Branch* growBranch(const AxisArgs& a);
 
-  // the pipe model; LAof: an axis's leaf areas
+  // the pipe model
   void pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf);
   double shownAtX(double yearTime, double s) const {
     const double den = yearsToMaturity - yearTime + s;
     return js::Max(0, den > 1e-9 ? s * yearsToMaturity / den : yearTime);
   }
   void playbackPrep();
-  // PASS 1A's closures
+  // PASS 1A's
   void shownDates(Branch& br);
   void earlyBare();
   void setCrownT();
@@ -594,7 +583,7 @@ public:
   void deposit(FoliageLight& fl, double yearTime, double mul);
   double leafAreaMax(const Branch& br, double t) const;
   FoliageLight foliageAt(double yearTime);
-  // PASS 2's: a node's radius at age x (woodRule, woodRAt)
+  // PASS 2's: a node's radius at age x
   struct WoodRule {
     const Branch* br;
     double end, t, c0, c1, r0, rMat;
@@ -617,13 +606,13 @@ public:
   TubeSet collectTubes();
 };
 
-// A twig cluster baked into its frame (bakeCluster): origin at its base, X right, Y up, Z
+// A twig cluster baked into its frame (BakeCluster): origin at its base, X right, Y up, Z
 // its heading, 1 its size. Its wood, its foliage at each level of detail, its flower and
 // fruit sites (each with last year's place), and its description for the match.
 struct ClusterTemplate {
   MeshBuf wood;
   std::vector<MeshBuf> levels;
-  bool needles = false; // lodKind: 'needles' (else 'rows')
+  bool needles = false; // levels are needle shoots, else blade rows
   double bound = 0, lodSize = 0, size = 0, r0 = 0;
   std::array<double, 8> desc{};
   Vec3 dir0{};
@@ -642,12 +631,11 @@ std::array<double, 8> DescribeCluster(const ClusterDesc& c);
 std::array<double, 6> BendLeafVertex(double px, double py, double pz, double nx, double ny, double nz, double bx, double by, double th);
 // The pool: count of the reference tree's clusters spread over their descriptions
 std::vector<ClusterTemplate> BakeClusterPool(const Grower& ref, int count);
-// A plant as generatePlant grows it: a tree cut into twig clusters first grows its
-// reference tree (CLUSTER_REF_SEED, its age rounded to clusterAgeStep, season 0) and bakes
-// the pool from it (or takes it from the last few pools: clusterPools); then the plant
-// itself, its clusters drawn from the pool. (Not movable: the grower keeps the parameters
-// and the pool by address. A pool stays while a Plant uses it: keep no other Plant across
-// one's making.) g->grow() grows it.
+// A plant: a tree cut into twig clusters first grows its reference tree (CLUSTER_REF_SEED,
+// its age rounded to clusterAgeStep, season 0) and bakes the pool from it, or takes a kept
+// one; then the plant itself, its clusters drawn from the pool. g->grow() grows it.
+// Not movable: the grower keeps the parameters and the pool by address. A pool stays
+// while a Plant uses it: keep no other Plant alive while one is made.
 struct Plant {
   Plant(const PlantParams& pp, const GrowHooks* hooks);
   Plant(const Plant&) = delete;
@@ -658,11 +646,11 @@ struct Plant {
   std::unique_ptr<Grower> g;
 };
 
-// ---- the last few cluster pools (src/ClusterPool.cpp; the JavaScript's clusterPools) ----
+// The last few cluster pools (ClusterPool.cpp)
 inline constexpr int CLUSTER_POOLS_KEPT = 3;
 // a pool's key: the reference tree's parameters, hashed (FNV-1a 64 over every field)
 uint64_t ClusterPoolKey(const PlantParams& ref);
-// the pool kept under key (made the newest), or null
+// the pool kept under key (made the newest), or nullptr
 const std::vector<ClusterTemplate>* FindClusterPool(uint64_t key);
 // keeps a pool (the oldest past CLUSTER_POOLS_KEPT let go); returns it where kept
 const std::vector<ClusterTemplate>* KeepClusterPool(uint64_t key, std::vector<ClusterTemplate>&& pool);
@@ -671,8 +659,8 @@ void ClearClusterPools();
 void WriteClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint8_t>& out);
 [[nodiscard]] bool ReadClusterPool(std::span<const uint8_t> bytes, std::vector<ClusterTemplate>& out);
 
-// One leaf instance (I from o) of template t into out; frame (optional) maps the placed
-// positions and normals into a cluster's frame; T from to: its timeline
+// One leaf instance (instances from o) of template t into out; frame (optional) maps the
+// placed positions and normals into a cluster's frame; its timeline is timelines from to
 void ExpandLeafInstance(MeshBuf& out, const MeshBuf& t, const std::vector<double>& instances, size_t o, const ClusterDesc* frame,
                         const std::vector<double>* timelines, size_t to);
 

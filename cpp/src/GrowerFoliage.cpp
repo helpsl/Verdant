@@ -1,6 +1,5 @@
-// growPlant's PASS 4, the helpers: playback's intervals, the leaf settings (useLeafCfg),
-// meshed leaves (emitFoliarOrgan, head leaves), leaf templates and instances
-// (src/verdant-core.js lines 3169-3570), line for line. The pass: GrowerFoliagePass.cpp.
+// PASS 4's helpers: playback's intervals, the leaf settings, meshed leaves, leaf templates
+// and instances. The pass itself is in GrowerFoliagePass.cpp.
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -22,7 +21,7 @@ constexpr double LEAF_FALL_SPAN = 0.35, LEAF_OUT_STAGGER = 0.03, LEAF_OUT_SPAN =
 inline double JsMod(double a, double b) { return std::fmod(a, b); }
 } // namespace
 
-// ---- playback's intervals ----
+// playback's intervals
 Grower::Span Grower::dateL(const Node& nd) const {
   if (IsUndef(nd.ts) || IsUndef(nd.th) || !std::isfinite(nd.th)) return {!IsUndef(nd.th) ? nd.th : nd.t, 0};
   return {nd.ts, (nd.th - nd.ts) / yearsToMaturity};
@@ -108,7 +107,7 @@ double Grower::lightInst(const Vec3& p) {
   return lightIn(*pbFields[k], p);
 }
 
-// ---- the leaf settings ----
+// the leaf settings
 std::optional<Timeline> Grower::leafLife(double r) const {
   if (!(r < leafSettings->abscission)) return std::nullopt;
   const double u = r / leafSettings->abscission, out = cfg.leafOutTime + LEAF_OUT_STAGGER * u, g = cfg.leafFallTime + LEAF_FALL_SPAN * u;
@@ -161,7 +160,7 @@ LeafCtx& Grower::bladeX() {
   return leafContext;
 }
 
-// ---- meshed leaves ----
+// meshed leaves
 void Grower::emitHeadLeaf(const Vec3& base, const Vec3& rad0, double t, double headRadius, double elong, double wrapRad, double peel,
                           const Col& col, const Vec3& wind, double ao) {
   MeshBuf& lv = *leaves;
@@ -318,7 +317,7 @@ void Grower::emitStalk(const Vec3& p0, const Vec3& p1, double r0, double r1, con
     }
 }
 
-// ---- leaf instancing ----
+// leaf instancing
 static double MeshArea(const MeshBuf& m) {
   double a = 0;
   for (size_t i = 0; i < m.idx.size(); i += 3) {
@@ -397,7 +396,7 @@ std::vector<int> Grower::leafTemplates(const Params* c, std::optional<double> co
     st.bladeLods = true;
     st.lodSize = lodSize;
     leafSets.push_back(std::move(st));
-    if (oj > 0) useLeafCfg(&c0, true); // (cv goes out of scope: L back on c0, which derives the same)
+    if (oj > 0) useLeafCfg(&c0, true); // cv goes out of scope: back to c0, which derives the same
   }
   leaves = keepBuf;
   leafSrc = keepSrc;

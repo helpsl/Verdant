@@ -1,7 +1,7 @@
-// growPlant's PASS 5: flowers and fruit. The inflorescence scaffolds (stalks, rachis,
-// culms) as mesh with per-vertex timelines; every flower, fruit, cone, ray, spathe and
-// spikelet as an instance of its template, on the plant's year; the sites they are borne
-// at, the same at every age (src/verdant-core.js lines 4451-5481), line for line.
+// PASS 5: flowers and fruit. The inflorescence scaffolds (stalks, rachis, culms) as mesh
+// with per-vertex timelines; every flower, fruit, cone, ray, spathe and spikelet as an
+// instance of its template, on the plant's year; the sites they are borne at, the same at
+// every age.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -870,7 +870,7 @@ struct ReproPass {
     }
   }
 
-  // ---- the sites ----
+  // the sites
   static int nearestIn(const std::vector<Node*>& nodes, const Vec3& p) {
     int bi = 0;
     double bd = js::POSITIVE_INFINITY;
@@ -884,7 +884,7 @@ struct ReproPass {
     return bi;
   }
   Site lastYearSite(const Site& st) const {
-    if (st.ly) return *st.ly; // (a site on a cluster: its template's)
+    if (st.ly) return *st.ly; // a site on a cluster: its template's
     const Node* nd = st.nd;
     const std::vector<Node*>* axisNodes = st.axisN;
     if (!nd || !axisNodes || axisNodes->empty() || st.hasCulm) return st;
@@ -979,8 +979,7 @@ void ReproPass::run() {
   PRNG& reproRNG = g.reproRNG;
   const double flowerOn = Clamp((age - 0.45) / 0.25, 0, 1);
   if (!(cfg.inflorescenceType != InflorescenceType::None && flowerOn > 0)) return;
-  // (sites are shared objects in the JavaScript: the candidates keep the very sites the
-  // later steps move and key)
+  // the candidates point at the very sites later steps move and key, so they must not relocate
   std::deque<Site> store;
   std::vector<Site*> candPtrs;
   std::vector<Site*> sites;
@@ -1039,7 +1038,7 @@ void ReproPass::run() {
     auto nS = [&]() { return static_cast<double>(sites.size()); };
     for (Branch* brp : g.matureList) {
       Branch& br = *brp;
-      const std::vector<Node*>& matureNodes = br.nodesM; // (the mature plant's: the JavaScript swaps them in)
+      const std::vector<Node*>& matureNodes = br.nodesM; // the mature plant's
       auto push = [&](Site s) {
         s.br = brp;
         s.axisN = &br.nodesM;

@@ -1,8 +1,7 @@
-// growPlant PASS 6 (src/verdant-core.js, THE CROP'S WEIGHT): every hanging fruit at full
-// size pulls down with m g at its place; each segment bends by its moment over the
-// beam's stiffness and every point beyond turns with it. The set past crops left is
-// built into the shape; the further move under the full crop is kept (lo) for the live
-// bend.
+// PASS 6, the crop's weight, and finish(). Every hanging fruit at full size pulls down with
+// m g at its place; each segment bends by its moment over the beam's stiffness and every
+// point beyond turns with it. The set past crops left is built into the shape; the further
+// move under the full crop is kept (lo) for the live bend.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -25,7 +24,7 @@ namespace {
 constexpr double CROP_SET_MAX = 0.5, CROP_SET_YEARS = 3;
 constexpr int LEAF_INST_STRIDE = 22;
 
-// T then a turn d (its axis and angle) about x: the turn applied first
+// motion after a turn d (axis times angle, radians) about x
 Rigid TurnAbout(const Rigid& motion, const Vec3& d, const Vec3& x) {
   const double a = vector3::Len(d);
   if (a < 1e-12) return motion;
@@ -49,7 +48,7 @@ struct Seg {
   const Node* a = nullptr;
   const Node* b = nullptr;
   double u = 0;
-  int j = -1; // (-1: none, the JavaScript's undefined)
+  int j = -1; // -1: none
   bool edge = false;
 };
 
@@ -139,9 +138,9 @@ void Grower::cropBend() {
       nd->ls = permanentMotion;
       nd->lbOm = summedTurn;
       if (i + 1 >= br->nodes.size()) break;
-      // (the segment to the next node carries what is beyond it: from that node on)
+      // the segment to the next node carries everything from that node on
       const Vec3 x = nd->pos, moment = vector3::Sub(axisSums.moments[i + 1], vector3::Cross(x, axisSums.forces[i + 1]));
-      const Vec3 bendingMoment = vector3::Sub(moment, vector3::Scale(nd->dir, vector3::Dot(moment, nd->dir))); // (twist left out)
+      const Vec3 bendingMoment = vector3::Sub(moment, vector3::Scale(nd->dir, vector3::Dot(moment, nd->dir))); // twist left out
       const double r = js::Max(1e-4, nd->radius), segL = vector3::Len(vector3::Sub(br->nodes[i + 1]->pos, x));
       Vec3 d = vector3::Scale(bendingMoment, segL / (elasticModulus * js::PI * r * r * r * r / 4));
       const double now = vector3::Len(summedTurn), dl = vector3::Len(d);
@@ -192,8 +191,8 @@ void Grower::cropBend() {
     }
     return best;
   };
-  // (foliage on a branch: looked for first near the last one's segment, and along the
-  // whole branch when that lands on the window's edge)
+  // foliage on a branch: looked for first near the last one's segment, and along the whole
+  // branch when that lands on the window's edge
   std::map<const Branch*, int> lastSeg;
   auto onBranch = [&](const Branch* br, const Vec3& p) -> std::optional<Seg> {
     auto h = lastSeg.find(br);
@@ -208,7 +207,7 @@ void Grower::cropBend() {
     }
     return seg;
   };
-  // (stops where its path meets the ground, or the floor)
+  // stops where its path meets the ground, or the floor
   auto held = [&](const Vec3& p, const Vec3& to, double floor) -> Vec3 {
     const double hp = heightOf(p), ht = heightOf(to);
     return ht < floor && hp >= floor ? vector3::Add(p, vector3::Scale(vector3::Sub(to, p), (hp - floor) / (hp - ht))) : to;
@@ -317,7 +316,7 @@ void Grower::cropBend() {
         const double reach = js::Min(hx * lo3[0], hx * hi3[0]) + js::Min(hy * lo3[1], hy * hi3[1]) + js::Min(hz * lo3[2], hz * hi3[2]);
         floor = Clamp(-reach, 0, js::Max(0, heightOf(pj)));
       }
-      // (one gone by the age isn't bent: nor does it move the carrier search)
+      // one gone by the age isn't bent, nor does it move the carrier search
       if (car.empty() || (!life.empty() && life[size_t(2 * j + 1)] <= ageYears)) continue;
       const auto m = bendOf(car[size_t(j)], pj, floor);
       if (m)
@@ -335,12 +334,12 @@ void Grower::cropBend() {
     bendSet(&st.tmpl, st.n, st.inst, st.life, st.car, st.lo);
     st.hasLo = true;
   }
-  for (ClusterSet& st : clusterSets) { // (a cluster template has no pos of its own: no floor)
+  for (ClusterSet& st : clusterSets) { // a cluster template has no pos of its own: no floor
     bendSet(nullptr, st.n, st.inst, st.life, st.car, st.lo);
     st.hasLo = true;
   }
   // axis organs (leaves, tendrils; not one gone by the age): their base's segment and its
-  // nodes' transforms round it (bendMesh)
+  // nodes' transforms round it, for BendMesh
   auto nodeBend = [](const Node* nd, std::vector<double>& out) {
     out.insert(out.end(), nd->pos.begin(), nd->pos.end());
     if (nd->hasLb) {
@@ -376,7 +375,7 @@ void Grower::cropBend() {
 namespace verdant {
 
 namespace {
-// a fruit's size at phase ph of the year from its timeline (reproStage's 'fruit')
+// a fruit's size (0..1) at phase ph of the year, from its timeline
 double FruitSize(const Timeline& timeline, double ph) {
   auto ramp = [&](double a, double b) { return b > a ? Clamp((ph - a) / (b - a), 0, 1) : (ph >= a ? 1.0 : 0.0); };
   return ph >= timeline[3] ? 0 : ramp(timeline[0], timeline[1]);
@@ -462,7 +461,7 @@ void Grower::finish() {
   // the crop's weight over the year (64 steps, 0 .. 1 of its full mass): each fruit's mass
   // grows as its size cubed and goes when it falls
   if (hasLoadBend) {
-    // (kept from the bend; vertices and instances added since move with nothing)
+    // kept from the bend; vertices and instances added since don't move
     for (MeshBuf* b : {&wood, leaves, repro}) {
       b->lo.resize(std::max(b->lo.size(), size_t(b->count) * 3), 0.0);
       b->hasLo = true;

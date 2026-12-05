@@ -1,7 +1,6 @@
-// growPlant's PASS 4: generalized foliar organs. Rosettes (basal, with head leaves, and
-// apical crowns, as parametric organs), then the leaves on the axes: needles, juvenile
-// stand-ins, spurs, node sheaths, tendrils, with growth playback's years
-// (src/verdant-core.js lines 3570-4449), line for line.
+// PASS 4: foliar organs. Rosettes (basal, with head leaves, and apical crowns, as
+// parametric organs), then the leaves on the axes: needles, juvenile stand-ins, spurs, node
+// sheaths, tendrils, with growth playback's years.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -91,7 +90,7 @@ static std::unique_ptr<OrganSet> LeafSetOf(const Grower& g, OrganKind kind, bool
   return os;
 }
 
-// ---- basal rosettes and tussocks (with head leaves) ----
+// basal rosettes and tussocks (with head leaves)
 void Grower::basalRosette() {
   const bool tussock = meristem == MeristemLayout::CaespitoseTussock;
   const double count = js::Round((tussock ? 44 : 26) * cfg.leafDensity);
@@ -114,7 +113,7 @@ void Grower::basalRosette() {
   auto headRAt = [&](double x) { return cfg.leafSize * Mix(0.38, 1.0, x) * 0.27; };
   OrganSet* headSet = nullptr;
   const double coilK = leafSettings->leafComplexity == LeafComplexity::Pinnate ? 2.4 : 0.4;
-  std::map<std::vector<int>, OrganSet*> organSetsBy; // (the JavaScript's string keys)
+  std::map<std::vector<int>, OrganSet*> organSetsBy;
   for (double k = 0; k < count; k++) {
     const double frac = k / js::Max(1, count - 1);
     const double a = k * divR + leafSrc.nextSigned() * 0.12;
@@ -331,7 +330,7 @@ void Grower::basalRosette() {
   }
 }
 
-// ---- apical rosettes: each stem's crown (the plant's, its suckers') ----
+// apical rosettes: each stem's crown (the plant's, its suckers')
 void Grower::apicalRosette() {
   std::vector<Branch*> crownStems;
   for (Branch* b : branches)
@@ -525,7 +524,7 @@ void Grower::apicalRosette() {
   }
 }
 
-// ---- leaves on the axes ----
+// leaves on the axes
 void Grower::axisFoliage() {
   const Vec3 barkCol = HexRgb(cfg.barkColor.view());
   const Vec3 greenStemCol = HexRgb(cfg.stemGreenColor.view());
@@ -543,7 +542,7 @@ void Grower::axisFoliage() {
     const double pr = l ? pbR(parent, pn, *l) : pn.radius;
     return vector3::Len(radial) < pr * (isRibbed ? 1 + cfg.ribDepth : 1.02) && js::Abs(vector3::Dot(rel, pn.dir)) < pr * 3;
   };
-  // ---- needles ----
+  // needles
   PRNG needleRNG(js::ToUint32(js::ToInt32(cfg.seed) ^ 0x2545F491));
   std::map<const Params*, std::map<std::pair<int, double>, int>> needleTmplOf;
   auto needleTemplate = [&](const Params& c, double segLen, int rb, double mul) -> int {
@@ -661,7 +660,7 @@ void Grower::axisFoliage() {
       pbNow = true;
     }
   };
-  // ---- a leaf on an axis: an instance where its template fits, else a mesh or an organ ----
+  // a leaf on an axis: an instance where its template fits, else a mesh or an organ
   struct AxisNd {
     Branch* br;
     Node* nd;
@@ -817,7 +816,7 @@ void Grower::axisFoliage() {
       emitFoliarOrgan(baseP, outD, side, lSz, wind, ord);
     }
   };
-  // ---- spurs ----
+  // spurs
   PRNG spurRNG(js::ToUint32(js::ToInt32(cfg.seed) ^ 0x3C6EF372));
   auto emitShortShoot = [&](Branch& br, const Params& c, const Node& nd, double budAz, double leafSz) {
     const Vec3 rad = vector3::RotAxis(nd.normal, nd.dir, budAz);
@@ -846,7 +845,7 @@ void Grower::axisFoliage() {
     }
     leafSrc = keep;
   };
-  // ---- node sheaths ----
+  // node sheaths
   const Vec3 sheathRGB = HexRgb(cfg.sheathColor.view());
   for (Branch* brp : branches) {
     Branch& br = *brp;
@@ -867,7 +866,7 @@ void Grower::axisFoliage() {
                  sheathRGB, nd.wind, br.order + 0.3, nd.ao);
     }
   }
-  // ---- tendrils ----
+  // tendrils
   PRNG tendrilRNG(js::ToUint32(js::ToInt32(cfg.seed) ^ 0x7E4D2C11));
   OrganSet* tendrilSet = nullptr;
   auto emitTendril = [&](Branch& br, const Params& c, const Node& nd, double az, double leafSz, const std::optional<Span>& life,
@@ -923,7 +922,7 @@ void Grower::axisFoliage() {
     if (carNow >= 0) o.car = carNow;
     tendrilSet->organs.push_back(std::move(o));
   };
-  // ---- juvenile foliage ----
+  // juvenile foliage
   twigSp = js::Max(0.01, twigSp);
   struct JuvTwig {
     double length, r;

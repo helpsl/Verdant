@@ -1,5 +1,4 @@
-// growPlant's twig-cluster cut, recorders and tubes (src/verdant-core.js lines 2843-3024;
-// fitKeys, fieldShown), line for line.
+// The twig-cluster cut, the recorders, and the wood as tubes.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -120,7 +119,7 @@ const FoliageLight& Grower::fieldAtK(int k) {
   return *shownFields[k];
 }
 
-// ---- TWIG CLUSTERS: THE CUT ----
+// twig clusters: the cut
 std::vector<Branch*> Grower::cutClusters() {
   const std::set<const Branch*> live(branches.begin(), branches.end());
   auto arc = [](const Branch& br) {
@@ -223,7 +222,7 @@ void Grower::clustersAndTubes() {
     tubes = collectTubes();
 }
 
-// ---- TUBES: THE WOOD AS CURVES (PlantOutput.tubes) ----
+// tubes: the wood as curves (PlantOutput.tubes)
 TubeSet Grower::collectTubes() {
   auto shownAt = [&](double date, double s) {
     const double den = yearsToMaturity - date + s;
@@ -333,7 +332,6 @@ TubeSet Grower::collectTubes() {
     tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(pointRecords.size() / TUBE_POINT_STRIDE) - first, br.parentBr ? static_cast<double>(idx[br.parentBr]) : -1,
                                            br.parentBr ? static_cast<double>(br.parentIdx) : 0, death, static_cast<double>(br.order), TUBE_CAP_NONE, TUBE_CAP_ROUND});
   }
-  // aerial roots
   for (Branch* ar : aerialRoots) {
     const RootPlan* par = ar->parPlan >= 0 ? &rootPlan[ar->parPlan] : nullptr;
     double parT = -1;
