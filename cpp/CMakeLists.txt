@@ -124,7 +124,7 @@ set_source_files_properties(${v8_ieee754_SOURCE_DIR}/ieee754.cc PROPERTIES
 
 option(VERDANT_CLANG_TIDY "Run clang-tidy (cpp/.clang-tidy) on the core as it compiles" OFF)
 if(VERDANT_CLANG_TIDY)
-  find_program(VERDANT_CLANG_TIDY_PROGRAM NAMES clang-tidy clang-tidy-18 REQUIRED)
+  find_program(VERDANT_CLANG_TIDY_PROGRAM NAMES clang-tidy-18 clang-tidy REQUIRED)
   set_target_properties(verdant PROPERTIES CXX_CLANG_TIDY ${VERDANT_CLANG_TIDY_PROGRAM})
   # V8's file keeps V8's style.
   set_source_files_properties(${v8_ieee754_SOURCE_DIR}/ieee754.cc PROPERTIES SKIP_LINTING ON)

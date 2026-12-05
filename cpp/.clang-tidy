@@ -5,8 +5,8 @@
 # Off, and why. First the checks whose fixes would change the plant's bits (test/golden.json):
 #  - modernize-use-std-numbers: replaces fdlibm calls like exp(1) with std::numbers
 #    constants, which aren't always the same double.
-#  - cert-flp30-c: an integer counter visits different values than the float ones some
-#    loops step with.
+#  - cert-flp30-c, clang-analyzer-security.FloatLoopCounter: an integer counter visits
+#    different values than the float ones some loops step with.
 #  - readability-simplify-boolean-expr: rewrites !(x >= 0) and the like, which are there
 #    to take NaN one way.
 #  - performance-enum-size: enum sizes are part of the forms' and pools' bytes.
@@ -21,6 +21,11 @@
 #    readability-function-size: the growth passes are long by nature and use the maths'
 #    short names.
 #  - bugprone-easily-swappable-parameters: vectors and scalars in maths signatures.
+#  - bugprone-implicit-widening-of-multiplication-result, bugprone-misplaced-widening-cast:
+#    index arithmetic on small ints; a cast on every 3 * i would bury it.
+#  - cppcoreguidelines-prefer-member-initializer: Grower's constructor computes in the
+#    order the model reads, not the members' declaration order.
+#  - clang-analyzer-optin.performance.Padding: members are grouped by meaning.
 #  - modernize-use-trailing-return-type: a style.
 #  - modernize-avoid-c-arrays, cppcoreguidelines-avoid-c-arrays: small fixed scratch arrays.
 #  - modernize-use-nodiscard: applied by hand where a result must not be dropped.
@@ -36,11 +41,15 @@ Checks: >
   -*,
   bugprone-*,
   -bugprone-easily-swappable-parameters,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-misplaced-widening-cast,
   -bugprone-switch-missing-default-case,
   cert-*,
   -cert-err58-cpp,
   -cert-flp30-c,
   clang-analyzer-*,
+  -clang-analyzer-optin.performance.Padding,
+  -clang-analyzer-security.FloatLoopCounter,
   cppcoreguidelines-*,
   -cppcoreguidelines-avoid-c-arrays,
   -cppcoreguidelines-avoid-const-or-ref-data-members,
@@ -49,6 +58,7 @@ Checks: >
   -cppcoreguidelines-pro-bounds-*,
   -cppcoreguidelines-pro-type-reinterpret-cast,
   -cppcoreguidelines-pro-type-union-access,
+  -cppcoreguidelines-prefer-member-initializer,
   misc-*,
   -misc-no-recursion,
   -misc-non-private-member-variables-in-classes,
