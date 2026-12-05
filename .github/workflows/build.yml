@@ -41,6 +41,8 @@ jobs:
         run: |
           (cd cpp && cmake --preset native && cmake --build --preset native)
           node cpp/test/Native.mjs
+      - name: Format (cpp/.clang-format)
+        run: cmake --build cpp/build/native --target format-check
       - name: The page, as one file
         run: |
           mkdir -p site

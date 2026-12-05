@@ -22,9 +22,9 @@
 #include <vector>
 
 #include "Base.hpp"
-#include "LightField.hpp"
 #include "FnRef.hpp"
 #include "JsMath.hpp"
+#include "LightField.hpp"
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
 #include "OrganSet.hpp"
@@ -384,10 +384,10 @@ public:
   // a leaf kind's template (lods[0]) and its instances (LEAF_INST_STRIDE a leaf)
   struct LeafSet {
     std::vector<MeshBuf> lods;
-    bool bladeLods = false;  // lodRows: BLADE_LOD_ROWS (a blade's)
+    bool bladeLods = false;            // lodRows: BLADE_LOD_ROWS (a blade's)
     double lodSize = UNDEFINED_NUMBER; // (a compound leaf's longest leaflet; undefined: none)
     double needleW = UNDEFINED_NUMBER; // a needle shoot's
-    int perInst = 0;         // a needle shoot's needles
+    int perInst = 0;                   // a needle shoot's needles
     std::vector<double> inst, timeline, life;
     std::vector<int32_t> car;
     int n = 0;

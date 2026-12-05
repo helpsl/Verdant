@@ -9,9 +9,9 @@
 #include <vector>
 
 #include "Base.hpp"
-#include "LightField.hpp"
 #include "FnRef.hpp"
 #include "JsMath.hpp"
+#include "LightField.hpp"
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
 #include "Params.hpp"

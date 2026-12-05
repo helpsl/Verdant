@@ -11,10 +11,10 @@
 #include <vector>
 
 #include "Base.hpp"
-#include "LightField.hpp"
 #include "FnRef.hpp"
 #include "Grower.hpp"
 #include "JsMath.hpp"
+#include "LightField.hpp"
 #include "Params.hpp"
 
 namespace verdant {
@@ -31,7 +31,7 @@ void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> LAof) {
     const double tipR = !IsNull(tipFrac) ? R0 * tipFrac
                                          : (useLeafPipes ? 0.003
                                                          : (br.order == 0 && meristem == MeristemLayout::ApicalRosette ? br.baseR * 0.58
-                                                                                                                        : tipRBase * js::Pow(0.78, br.order)));
+                                                                                                                       : tipRBase * js::Pow(0.78, br.order)));
     double pipeSum = js::Pow(tipR, pipeP);
     std::vector<double> LA;
     if (useLeafPipes) LA = LAof(br);

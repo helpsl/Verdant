@@ -11,11 +11,11 @@
 #include <utility>
 #include <vector>
 
+#include "ByteStream.hpp"
 #include "Grower.hpp"
 #include "Mesh.hpp"
 #include "Params.hpp"
 #include "PlantParams.hpp"
-#include "ByteStream.hpp"
 
 namespace verdant {
 

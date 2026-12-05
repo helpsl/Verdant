@@ -453,7 +453,7 @@ QSet QuantiseSet(int templ, const std::vector<Row>& rows, bool timed, bool bends
         const double v = at(0, k);
         const int c = TimeKind(v);
         S.tmin[k] = c == 0 ? TIME_ALWAYS : c == 255 ? TIME_NEVER
-                                                       : v;
+                                                    : v;
         S.trange[k] = 0;
       }
     } else {

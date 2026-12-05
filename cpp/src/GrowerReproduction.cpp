@@ -782,7 +782,7 @@ struct ReproPass {
       norms.push_back(rn);
     }
     const double bR = type == InflorescenceType::TieredWhorl ? 0.028
-                                                              : (type == InflorescenceType::Panicle ? js::Max(0.007, cfg.fruitScale * 0.16) : 0.007);
+                                                             : (type == InflorescenceType::Panicle ? js::Max(0.007, cfg.fruitScale * 0.16) : 0.007);
     const double pedR = js::Max(0.0025, cfg.fruitScale * 0.07);
     for (int s = 0; s < steps; s++)
       stalk(pts[size_t(s)], pts[size_t(s) + 1], Mix(bR, bR * 0.45, static_cast<double>(s) / steps),

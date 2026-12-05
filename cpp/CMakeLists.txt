@@ -122,6 +122,24 @@ set_source_files_properties(${VERDANT_SOURCES} PROPERTIES COMPILE_OPTIONS
 set_source_files_properties(${v8_ieee754_SOURCE_DIR}/ieee754.cc PROPERTIES
   COMPILE_OPTIONS "" COMPILE_DEFINITIONS "V8_CC_MSVC=$<CXX_COMPILER_ID:MSVC>")
 
+option(VERDANT_CLANG_TIDY "Run clang-tidy (cpp/.clang-tidy) on the core as it compiles" OFF)
+if(VERDANT_CLANG_TIDY)
+  find_program(VERDANT_CLANG_TIDY_PROGRAM NAMES clang-tidy clang-tidy-18 REQUIRED)
+  set_target_properties(verdant PROPERTIES CXX_CLANG_TIDY ${VERDANT_CLANG_TIDY_PROGRAM})
+  # V8's file keeps V8's style.
+  set_source_files_properties(${v8_ieee754_SOURCE_DIR}/ieee754.cc PROPERTIES SKIP_LINTING ON)
+endif()
+
+find_program(VERDANT_CLANG_FORMAT NAMES clang-format-18 clang-format)
+if(VERDANT_CLANG_FORMAT)
+  file(GLOB_RECURSE VERDANT_FORMATTED CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/*.h ${CMAKE_CURRENT_SOURCE_DIR}/include/*.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/*.c)
+  add_custom_target(format COMMAND ${VERDANT_CLANG_FORMAT} -i ${VERDANT_FORMATTED} VERBATIM)
+  add_custom_target(format-check COMMAND ${VERDANT_CLANG_FORMAT} --dry-run --Werror ${VERDANT_FORMATTED} VERBATIM)
+endif()
+
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
   # Exports: the C interface and nothing else.
   if(VERDANT_SHARED)

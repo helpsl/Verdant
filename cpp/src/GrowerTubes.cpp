@@ -11,9 +11,9 @@
 #include <vector>
 
 #include "Base.hpp"
-#include "LightField.hpp"
 #include "Grower.hpp"
 #include "JsMath.hpp"
+#include "LightField.hpp"
 
 namespace verdant {
 

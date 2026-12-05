@@ -51,6 +51,8 @@ cmake --preset native && cmake --build --preset native   # the native library an
 node cpp/test/Golden.mjs                     # every preset against its recorded hashes
 node cpp/test/Golden.mjs --write [presets]   # record the hashes of a deliberate change
 node cpp/test/Native.mjs [verdant-check]     # a native build against the module, every preset
+cmake --build --preset native --target format         # clang-format the core (format-check: CI's check)
+cmake --preset native -DVERDANT_CLANG_TIDY=ON         # clang-tidy (cpp/.clang-tidy) as the core compiles
 ```
 
 Nothing built or generated is in the repository. The build generates `Params.hpp`,

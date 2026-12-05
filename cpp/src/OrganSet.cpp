@@ -1,8 +1,8 @@
 // Parametric organs' evaluation (src/verdant-core.js lines 1127-1394), line for line.
 #include "OrganSet.hpp"
 #include "Base.hpp"
-#include "LightField.hpp"
 #include "JsMath.hpp"
+#include "LightField.hpp"
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
 #include <cstddef>
