@@ -728,7 +728,7 @@ void BladeMesh(LeafContext& leafContext, const Vec3& baseP, const Vec3& startDir
   if (leafContext.counted) leafContext.counted();
 }
 
-// A tendril from p0 on its node's stem (rad out from it, ndDir along it): a short arc, then
+// A tendril from p0 on its node's stem (radial out from it, nodeDirection along it): a short arc, then
 // coils; a support within reach is grasped. nodeR, the stem's radius, caps its girth.
 void TendrilMesh(MeshBuffer& buf, const TendrilScene& scene, Vec3 start, const Vec3& rad, const Vec3& ndDir, double tendrilLength, double coilsP,
                  double nodeR, const Color& col, const Vec3& wind, double ord, double occlusion) {

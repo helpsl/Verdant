@@ -69,7 +69,7 @@ struct ClusterContext {
 };
 
 // What a part rides on, for the crop's bend: a node, an axis (each part its nearest node),
-// or a cluster's base (a node, and the point it stands at). Interned: MeshBuf's runs and
+// or a cluster's base (a node, and the point it stands at). Interned: MeshBuffer's runs and
 // instance sets keep ids (-1: none).
 struct Carrier {
   const Node* node = nullptr;
@@ -113,7 +113,7 @@ struct Node {
   // distance d, crown time, spurs shed (spurOff), the mature radius
   double formedAt = UNDEFINED_NUMBER, spurOff = UNDEFINED_NUMBER, pathDistance = UNDEFINED_NUMBER, shownFormedAt = UNDEFINED_NUMBER, playbackFormedAt = UNDEFINED_NUMBER, historyFormedAt = UNDEFINED_NUMBER, crownT = UNDEFINED_NUMBER, matureRadius = UNDEFINED_NUMBER;
   // an aerial root's: when it reached here, its radius before thickening, and the node it
-  // hangs from (windSrc), whose sway it follows by windF; its first node shares windOf's wind
+  // hangs from (windSrc), whose sway it follows by windShare; its first node shares windOf's wind
   double arrivalTime = UNDEFINED_NUMBER, rUn = UNDEFINED_NUMBER, windShare = UNDEFINED_NUMBER;
   const Node* windSrc = nullptr;
   const Node* windOf = nullptr;
@@ -149,7 +149,7 @@ struct Branch {
   std::optional<Sucker> sucker;
   double renewFrom = UNDEFINED_NUMBER;
   bool isAerial = false, inCluster = false;
-  // from PASS 1A on: shown dates (tsMap), leaf areas at a time and carried, the pipe
+  // from PASS 1A on: shown dates (shownTime), leaf areas at a time and carried, the pipe
   // model's, playback's
   bool hasShownTime = false;
   double shownBirth = 0, ownBirth = 0, shownRate = 0, shownMapEnd = 0;
@@ -168,7 +168,7 @@ struct Branch {
   std::vector<double> bareGrid;
   bool hasNodesAll = false, hasMatureNodes = false;
   std::vector<Node*> nodesAll, matureNodes;
-  std::vector<int> matureChildNodes; // each child's nodeIdx
+  std::vector<int> matureChildNodes; // each child's nodeIndex
   // an aerial root's
   bool isEpiphyte = false;
   double rootStart = 0, thickA = 1, tAnchor = js::POSITIVE_INFINITY;
@@ -261,7 +261,7 @@ public:
     bool capsule = false;
     double radius = 0, height = 0;
   } collider;
-  std::vector<int> outLeafSets, goneLeafSets, outReproductionSets; // (indices into leafSets, reproSets)
+  std::vector<int> outLeafSets, goneLeafSets, outReproductionSets; // (indices into leafSets, reproductionSets)
   double instanceTriangles = 0;
   bool hasCropLoad = false;
   std::vector<double> cropLoad;
@@ -353,7 +353,7 @@ public:
   std::vector<Branch*> clusterRoots;
   bool recording = false;
   struct Recorder {
-    bool wood; // records into recW, else recF
+    bool wood; // records into woodRanges, else foliageRanges
     Branch* currentBranch = nullptr;
     RecordMark startMark;
   };
@@ -417,7 +417,7 @@ public:
   std::optional<Span> instanceSpan;
   bool shownNow = true;
   int bladeLod = 0;
-  DrawSource leafSrc; // where leaf draws come from: leafRNG live, a replay, or a fixed value
+  DrawSource leafSrc; // where leaf draws come from: leafRandom live, a replay, or a fixed value
   double bladeLengthMaxValue = 0;
   std::map<const Params*, std::map<std::optional<double>, std::vector<int>>> leafTemplateCache;
   // bladeX's closures
@@ -446,7 +446,7 @@ public:
   LiftFunction liftFunction{this};
   AlongSubstrateFunction alongFunction{this};
   LeafCounter countFunction{this};
-  LeafContext bladeContext; // bladeX() fills it but for onBlade, onPinna, coilRows and bladeLenMax, which callers set
+  LeafContext bladeContext; // bladeX() fills it but for onBlade, onPinna, coilRows and bladeLengthMax, which callers set
   LeafContext& bladeX();
   void useLeafSettings(const Params* settings, bool force = false);
   std::optional<Timeline> leafLife(double draw) const;

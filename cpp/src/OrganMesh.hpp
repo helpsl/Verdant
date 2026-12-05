@@ -1,5 +1,5 @@
 // Organ meshes. Free functions: the grower and the parametric organs' evaluator both run
-// them, each with its own LeafCtx.
+// them, each with its own LeafContext.
 #pragma once
 
 #include <cstddef>
@@ -110,7 +110,7 @@ struct LeafContext {
   FnRef<double(const Vec3&)> lightAt;
   FnRef<Vec3(const Vec3&, double)> liftTo;
   FnRef<Vec3(const Vec3&, double)> alongSubstrate;
-  FnRef<void(double, int, int)> onBlade;   // (ruffle phase, rows, cols): recording an organ
+  FnRef<void(double, int, int)> onBlade;   // (ruffle phase, rows, columns): recording an organ
   FnRef<void(int, int, int, int)> onPinna; // (pair, side, sub-pinna, its side)
   FnRef<void()> counted;
   double* bladeLengthMax = nullptr; // while a leaf template is made: its longest blade

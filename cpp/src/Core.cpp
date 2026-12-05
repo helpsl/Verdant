@@ -207,7 +207,7 @@ extern "C" int VerdantFormCrown(uint32_t handle) {
   for (const auto& group : slot->groups) verdant::PackFrond(*gTape, organSet, group, group[0]->layout);
   return 1;
 }
-// Each row: base, 3 zeros, dir, side, len, arch, tint, wind, light.
+// Each row: base, 3 zeros, direction, side, length, arch, tint, wind, light.
 extern "C" const float* VerdantFormCrownPlace(uint32_t form, uint32_t group, double ageFraction) {
   FormSlot* slot = FormAt(form);
   if (!slot || group >= slot->groups.size()) return nullptr;

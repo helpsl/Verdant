@@ -149,7 +149,7 @@ struct MeshBuffer {
     return count++;
   }
 
-  // the further keys of a keyed colour (the first is in col); the buffer takes keys at its
+  // the further keys of a keyed colour (the first is in colors); the buffer takes keys at its
   // first keyed colour, and every vertex before has the same colour in each
   void pushKeys(const Color& color) {
     const int keyCount = color.count / 3;

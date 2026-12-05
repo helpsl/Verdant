@@ -61,7 +61,7 @@ MeshBuffer SupportMesh(const std::optional<Support>& support, const Params& conf
 
 // The plant's year: the stages (stalk 0, bud 0.08, full bloom 0.34, wilted 0.60,
 // ripe 0.82) put on the year by the growth dates, piecewise. yr(stage) is a stage's time
-// in this year's cycle, stageAt(t) its inverse, spread(dph) a site's own offset
+// in this year's cycle, stageAt(t) its inverse, spread(stageOffset) a site's own offset
 // (phenologySpread, in stages) as a time shift.
 struct PlantYear {
   double bloomT, ripeT, rate;

@@ -89,7 +89,7 @@ public:
     put(x, y, z - 1, 0.1);
     put(x, y, z + 1, 0.1);
   }
-  // leaf area crossed from p toward dir, per m^2 (a leaf area index along the ray),
+  // leaf area crossed from p toward direction, per m^2 (a leaf area index along the ray),
   // starting a cell out so a shoot isn't shaded by its own leaves
   double depth(const Vec3& point, const Vec3& direction) const {
     const int resolution = cellsPerSide;

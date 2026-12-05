@@ -1,4 +1,4 @@
-// The pipe model, playbackPrep and PASS 1A: dating, the shade checkpoints and shedding,
+// The pipe model, preparePlayback and PASS 1A: dating, the shade checkpoints and shedding,
 // the mature wood, the cut back to the age.
 #include <algorithm>
 #include <array>

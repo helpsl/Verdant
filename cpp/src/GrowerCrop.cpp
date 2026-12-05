@@ -334,7 +334,7 @@ void Grower::cropBend() {
     bendSet(&reproSet.templateMesh, reproSet.instanceCount, reproSet.instances, reproSet.life, reproSet.car, reproSet.cropOffsets);
     reproSet.hasCropOffsets = true;
   }
-  for (ClusterSet& clusterSet : clusterSets) { // a cluster template has no pos of its own: no floor
+  for (ClusterSet& clusterSet : clusterSets) { // a cluster template has no position of its own: no floor
     bendSet(nullptr, clusterSet.instanceCount, clusterSet.instances, clusterSet.life, clusterSet.car, clusterSet.cropOffsets);
     clusterSet.hasCropOffsets = true;
   }

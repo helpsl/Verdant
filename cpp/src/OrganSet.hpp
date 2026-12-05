@@ -59,7 +59,7 @@ struct InstTag {
 struct OrganKey {
   InstTag tag;
   int placeIndex = 0;
-}; // (seq -1: no '@': a tendril's, 'T' seed ':' i)
+}; // (placeIndex -1: no '@': a tendril's, 'T' seed ':' i)
 
 struct OrganSheath {
   LinearInAge length{};
@@ -90,10 +90,10 @@ struct Organ {
   bool hasRadiusKeys = false, hasLightKeys = false, hasBend = false;
   std::vector<double> radiusKeys, lightKeys, bend;
   double furl = 0, wilt = 0, leafAge = 0;
-  // a tendril (dir, len, col, wind, ord too)
+  // a tendril (direction, length, color, wind, order too)
   Vec3 position{}, radial{};
   double coils = 0, radius = 0, occlusion = 1;
-  // a crown frond's layout (each pinna's blade grid: pair, side, sub-pinna, its side, rows, cols)
+  // a crown frond's layout (each pinna's blade grid: pair, side, sub-pinna, its side, rows, columns)
   std::vector<std::array<int, 6>> layout;
   int32_t car = -1;            // its carrier (Grower::carOf); -1: none
   std::optional<OrganKey> key; // an axis leaf's
