@@ -86,6 +86,8 @@ export interface FlatParams {
   stemCount: number;
   /** Radius (m) of the ring the basal stems rise from. Default 0.16. */
   crownRadius: number;
+  /** Basal stems along a planted row this long (m); 0 = the ring. Default 0. */
+  stemRowLength: number;
   /** Basal Spread. Range 0 .. 78. Default 2. */
   basalSpread: number;
   /** Acrotony (Bush ↔ Tree). Range 0 .. 1. Default 0.82. */
@@ -232,6 +234,10 @@ export interface FlatParams {
   petalColor: HexColor;
   /** Peduncle length (m). Default 0.16. */
   peduncleLen: number;
+  /** A ground rosette's scape height (x leaf size); null = auto. Default null. */
+  scapeHeightRatio: number | null;
+  /** A ground rosette's scape base radius (m). Default 0.012. */
+  scapeRadius: number;
   /** Peduncle Gravitropism at 1 g. Range -1 .. 1. Default 0.45. */
   peduncleGrav: number;
   /** Whorl / Cluster Tiers. Range 1 .. 8. Default 4. */
@@ -411,6 +417,18 @@ export interface FlatParams {
   suckerSpacing: number;
   /** A sucker's lean out from vertical (degrees). Default 12. */
   suckerLeanDeg: number;
+  /** Stolons (runners) from a basal rosette, each rooting a daughter rosette (0..12). Default 0. */
+  stolonCount: number;
+  /** A stolon's run to its daughter rosette (m). Default 0.5. */
+  stolonLength: number;
+  /** The first stolon's emergence (fraction of the time to maturity). Default 0.3. */
+  stolonEmergence: number;
+  /** Between successive stolons (fraction of the time to maturity). Default 0.1. */
+  stolonInterval: number;
+  /** A stolon's radius (m). Default 0.002. */
+  stolonRadius: number;
+  /** A stolon's colour (#rrggbb). Default '#9a5a44'. */
+  stolonColor: string;
   /** Colour: senescent. Default "#8a6b3d". */
   senescentColor: HexColor;
   /** Colour: stipe. Default "#6b5a3a". */
@@ -575,6 +593,16 @@ export interface FlatParams {
   spineWidth: number;
   /** Areole Felt Pad (of spine length). Range 0 .. 0.5. Default 0. */
   areoleSize: number;
+  /** Stipular spines: a pair at each node, either side of the leaf (0: none). Range 0 .. 0.12. Default 0. */
+  stipularSpineLength: number;
+  /** Stipular Spine Angle to the Stem. Range 10 .. 90. Default 60. */
+  stipularSpineAngleDeg: number;
+  /** Prickles (outgrowths of the bark) per metre of stem (0: none). Range 0 .. 200. Default 0. */
+  prickleDensity: number;
+  /** Prickle Length. Range 0.001 .. 0.03. Default 0.006. */
+  prickleLength: number;
+  /** Prickle Angle to the Stem's Tip (over 90: hooked back). Range 30 .. 160. Default 110. */
+  prickleAngleDeg: number;
   /** Flowering Asynchrony (Phenology Spread). Range 0 .. 0.5. Default 0. */
   phenologySpread: number;
   /** Sub-Pinnae (Bipinnate). Range 1 .. 12. Default 5. */
@@ -583,6 +611,8 @@ export interface FlatParams {
   subunitCount: number;
   /** Capitulum Ray Florets. Range 3 .. 60. Default 12. */
   rayCount: number;
+  /** Ray floret series (1 single .. many: a double head). Default 1. */
+  rayWhorls: number;
   /** Capitulum Disc Radius (m, null = from Leaves). Range 0.005 .. 0.25. null: derived (auto). Default null. */
   capitulumRadius: number | null;
   /** Ray Length (x Disc Radius). Range 0.2 .. 4. Default 2.2. */
@@ -621,6 +651,8 @@ export interface FlatParams {
   centralSpineColor: HexColor;
   /** Colour: areole. Default "#9a917f". */
   areoleColor: HexColor;
+  /** Colour: spines and prickles on the stem. Default "#b8a98a". */
+  armatureColor: HexColor;
   /** Colour: calyx. Default "#387529". */
   calyxColor: HexColor;
   /** Colour: stalk. Default "#477a33". */

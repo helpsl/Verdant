@@ -145,7 +145,7 @@ export interface VerdantSupport {
 export interface VerdantGrowth {
   /** Years To Maturity. Range 1 .. 200. Default 1. */
   yearsToMaturity: number;
-  /** Foliage Seasons. Range 0.5 .. 12. Years of growth that keep leaves. Default 3. */
+  /** Foliage Seasons (leaf longevity). Range 0.5 .. 40. Years of growth that keep leaves. Default 3. */
   foliageSeasons: number;
   /** How long, as at most this fraction of yearsToMaturity, a young plant's coarse axes carry stand-in leaves (0..1). Default 0.15. */
   juvenileFoliage01: number;
@@ -180,10 +180,12 @@ export interface VerdantGrowth {
 export interface VerdantHabit {
   /** Meristem Layout. BranchingAxes, BasalRosette, ApicalRosette, CaespitoseTussock. Default "BranchingAxes". */
   meristemLayout: VerdantMeristemLayout;
-  /** Basal Stems. Range 1 .. 12. Default 1. */
+  /** Basal Stems (a hedgerow's plants, when in a row). Range 1 .. 60. Default 1. */
   basalStemCount: number;
   /** Radius (m) of the ring the basal stems rise from. Default 0.16. */
   basalCrownRadiusM: number;
+  /** A planted row: the basal stems stand evenly along a row this long (m) instead of in the ring (a hedgerow's). 0 = the ring. Range 0 .. 30. Default 0. */
+  stemRowLengthM: number;
   /** Basal Spread. Range 0 .. 78. Default 2. */
   basalSpreadAngleDeg: number;
   /** Prostrate Conformance at 1 g. Range 0 .. 1. Default 0. */
@@ -285,6 +287,18 @@ export interface VerdantRosette {
   suckerSpacingRatio: number;
   /** A sucker's lean out from the stem (degrees from vertical) as it emerges. Range 0 .. 45. Default 12. */
   suckerLeanDeg: number;
+  /** Stolons (runners): a basal rosette's stems creeping out over the ground, each rooting a daughter rosette at its tip once fully run (a strawberry's). Range 0 .. 12. Default 0. */
+  stolonCount: number;
+  /** A stolon's run from the crown to its daughter rosette (m). Range 0.05 .. 2. Default 0.5. */
+  stolonLengthM: number;
+  /** The first stolon's emergence, as a fraction of the time to maturity; each runs out over the next quarter of it, then roots its daughter. Range 0 .. 0.95. Default 0.3. */
+  stolonEmergence01: number;
+  /** Time between successive stolons' emergence, as a fraction of the time to maturity. Range 0 .. 0.5. Default 0.1. */
+  stolonInterval01: number;
+  /** A stolon's radius (m). Range 0.0005 .. 0.01. Default 0.002. */
+  stolonRadiusM: number;
+  /** A stolon's colour. Default [0.3231, 0.1022, 0.0578]. */
+  stolonColor: VerdantRgb;
   /** Share (0..1) of leaves that float on the water surface. Default 0. */
   floatingLeaves01: number;
   /** Head Leaves: fraction closing into a head. Range 0 .. 0.9. Default 0. */
@@ -319,6 +333,10 @@ export interface VerdantInflorescence {
   minHeight01: number;
   /** Peduncle length (m). Default 0.16. */
   peduncleLengthM: number;
+  /** A ground rosette's scape (its leafless flowering stem) height, × leaf size. null = auto (about 1.1). Range 0.1 .. 3. Default null. */
+  scapeHeightRatio: number | null;
+  /** A ground rosette's scape radius at its base (m). Range 0.0005 .. 0.03. Default 0.012. */
+  scapeRadiusM: number;
   /** Peduncle Gravitropism at 1 g: -1 up .. 1 down. Range -1 .. 1. Default 0.45. */
   peduncleGravitropism: number;
   /** Whorl / Cluster Tiers. Range 1 .. 8. Default 4. */
@@ -382,6 +400,8 @@ export interface VerdantFlower {
   petalCurl01: number;
   /** Capitulum Ray Florets. Range 3 .. 60. Default 12. */
   rayFloretCount: number;
+  /** Ray floret series: 1 a single ring; more, a double head whose inner series are shorter and cupped up over the disc (a decorative dahlia's). Range 1 .. 12. Default 1. */
+  rayWhorlCount: number;
   /** Capitulum Disc Radius (m, null = from Leaves). Range 0.005 .. 0.25. Default null. */
   capitulumRadiusM: number | null;
   /** Ray Length (× disc radius). Range 0.2 .. 4. Default 2.2. */
@@ -553,6 +573,7 @@ export interface VerdantOrderParams {
   needles: VerdantNeedles;
   shortShoots: VerdantShortShoots;
   spines: VerdantSpines;
+  armature: VerdantArmature;
 }
 
 /** Growth responses to gravity, light and load. */
@@ -793,6 +814,23 @@ export interface VerdantSpines {
   centralColor: VerdantRgb;
   /** Colour: areole. Default [0.3231, 0.2831, 0.2122]. */
   areoleColor: VerdantRgb;
+}
+
+/** The stem's armature: stipular spines in pairs at the nodes (acacias), prickles from the
+ * bark along it (roses, brambles). */
+export interface VerdantArmature {
+  /** Stipular spines: a pair at each node, either side of the leaf (0: none). Range 0 .. 0.12. Default 0. */
+  stipularSpineLengthM: number;
+  /** Stipular Spine Angle to the Stem. Range 10 .. 90. Default 60. */
+  stipularSpineAngleDeg: number;
+  /** Prickles per metre of stem (0: none). Range 0 .. 200. Default 0. */
+  pricklesPerM: number;
+  /** Prickle Length. Range 0.001 .. 0.03. Default 0.006. */
+  prickleLengthM: number;
+  /** Prickle Angle to the Stem's Tip (over 90: hooked back). Range 30 .. 160. Default 110. */
+  prickleAngleDeg: number;
+  /** Colour: spines and prickles on the stem. Default [0.4793, 0.3968, 0.2542]. */
+  color: VerdantRgb;
 }
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends VerdantRgb ? T[K] : T[K] extends object | null ? DeepPartial<T[K]> : T[K] };

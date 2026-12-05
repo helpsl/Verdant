@@ -24,6 +24,8 @@ namespace {
 constexpr int LEAF_INST_STRIDE = 22;
 constexpr double CLUSTER_SCALE_MIN = 0.8, CLUSTER_SCALE_MAX = 1.25;
 constexpr double CLUSTER_REF_SEED = 0x5EEDC1;
+constexpr int CLUSTER_LEVELS = 5; // BLADE_LOD_ROWS, NEEDLE_LOD_STEPS: 5 each
+constexpr double CLUSTER_LEVEL_TRIANGLE_BUDGET = 40000;
 
 Vec3 Sl3(const std::vector<double>& values, uint32_t vertex) { return {values[vertex * 3], values[vertex * 3 + 1], values[vertex * 3 + 2]}; }
 
@@ -92,14 +94,23 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
     }
   }
   clusterTemplate.needles = needleCount > bladeCount;
-  for (int level = 0; level < 5; level++) { // BLADE_LOD_ROWS, NEEDLE_LOD_STEPS: 5 each
+  auto lodMeshOf = [](const Run& run, int level) {
+    for (int lod = std::min(level, static_cast<int>(run.leafSet->lods.size()) - 1); lod >= 0; lod--)
+      if (!run.leafSet->lods[size_t(lod)].indices.empty()) return &run.leafSet->lods[size_t(lod)];
+    return run.leafSet->lods.data();
+  };
+  // the finest level whose leaves fit the budget (fine compound leaves would fill memory)
+  int finestLevel = 0;
+  for (; finestLevel < CLUSTER_LEVELS - 1; finestLevel++) {
+    double triangles = 0;
+    for (const Run& run : runs) triangles += static_cast<double>(run.end - run.first) * static_cast<double>(lodMeshOf(run, finestLevel)->indices.size() / 3);
+    if (triangles <= CLUSTER_LEVEL_TRIANGLE_BUDGET) break;
+  }
+  for (int level = 0; level < CLUSTER_LEVELS; level++) {
     MeshBuffer mesh;
     for (const Branch* branch : cluster.branches) copyRanges(mesh, *referenceTree.leaves, branch->foliageRanges);
     for (const Run& run : runs) {
-      const MeshBuffer* lodMesh = nullptr;
-      for (int lod = std::min(level, static_cast<int>(run.leafSet->lods.size()) - 1); lod >= 0 && !lodMesh; lod--)
-        if (!run.leafSet->lods[size_t(lod)].indices.empty()) lodMesh = &run.leafSet->lods[size_t(lod)];
-      if (!lodMesh) lodMesh = run.leafSet->lods.data();
+      const MeshBuffer* lodMesh = lodMeshOf(run, std::max(level, finestLevel));
       for (size_t j = run.first; j < run.end; j++) ExpandLeafInstance(mesh, *lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, &run.leafSet->timeline, j * 4);
     }
     clusterTemplate.levels.push_back(std::move(mesh));

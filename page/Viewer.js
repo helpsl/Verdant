@@ -1546,8 +1546,10 @@ function buildLines(lightDir, collider) {
     const c = i === 0 ? [0.22, 0.30, 0.42] : [0.13, 0.18, 0.26];
     seg([i, 0, -6], [i, 0, 6], c); seg([-6, 0, i], [6, 0, i], c);
   }
-  const lo = [0, Math.max(1.5, cam.targetY), 0];
-  seg(lo, V3.addS(lo, lightDir, 2.2), [1.0, 0.86, 0.25]);
+  if (state.showLightDirection) {
+    const lo = [0, Math.max(1.5, cam.targetY), 0];
+    seg(lo, V3.addS(lo, lightDir, 2.2), [1.0, 0.86, 0.25]);
+  }
 
   const circle = (cx, y, cz, r, c, segs = 24) => {
     for (let i = 0; i < segs; i++) {
@@ -1756,7 +1758,8 @@ const PRESET_LIST = [
   ['monstera', 'Monstera (Moss Pole)'], ['birch', 'Birch'], ['pine', 'Scots Pine'], ['rose', 'Dog Rose'],
   ['tomato', 'Tomato (Staked)'], ['bean', 'Runner Bean'], ['ivy', 'Ivy (Wall)'], ['sunflower', 'Sunflower'], ['tulip', 'Tulip'],
   ['opuntia', 'Prickly Pear'], ['echeveria', 'Echeveria'], ['dragon', 'Dragon Tree'], ['poplar', 'Lombardy Poplar'],
-  ['maple', 'Japanese Maple'], ['araucaria', 'Monkey Puzzle'], ['maize', 'Maize'], ['kelp', 'Bull Kelp'], ['acacia', 'Umbrella Thorn']
+  ['maple', 'Japanese Maple'], ['araucaria', 'Monkey Puzzle'], ['maize', 'Maize'], ['kelp', 'Bull Kelp'], ['acacia', 'Umbrella Thorn'], ['strawberry', 'Strawberry'], ['agave', 'Agave (Mast)'],
+  ['dahlia', 'Dahlia'], ['hedgerow', 'Hawthorn Hedgerow'], ['bonsai', 'Bonsai (Trident Maple)']
 ];
 
 // the surface sliders change only how the plant is drawn: no rebuild
@@ -1786,7 +1789,7 @@ const SECTIONS = [
       { type: 'range', k: 'ontogenyAge', lbl: 'Ontogeny Age', min: 0.08, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'check', k: 'playbackGrowth', lbl: 'Time Plays One Plant Back (off: rebuild at each age)' },
       { type: 'range', k: 'yearsToMaturity', lbl: 'Years To Maturity', min: 1, max: 200, step: 1, fmt: v => v.toFixed(0) + ' yr' },
-      { type: 'range', k: 'foliageSeasons', lbl: 'Foliage Seasons', min: 0.5, max: 12, step: 0.5, fmt: v => v.toFixed(1) + ' yr' }
+      { type: 'range', k: 'foliageSeasons', lbl: 'Foliage Seasons', min: 0.5, max: 40, step: 0.5, fmt: v => v.toFixed(1) + ' yr' }
     ]
   },
   {
@@ -1799,6 +1802,8 @@ const SECTIONS = [
       { type: 'range', k: 'sag', lbl: 'Self-Weight Sag at 1 g', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'leafDroopDeg', lbl: 'Leaf Droop at 1 g', min: 0, max: 120, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'peduncleGrav', lbl: 'Peduncle Gravitropism at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'scapeHeightRatio', lbl: 'Scape Height (x Leaf Size; null = Auto)', min: 0.1, max: 3, step: 0.05, fmt: v => v == null ? 'auto' : v.toFixed(2) },
+      { type: 'range', k: 'scapeRadius', lbl: 'Scape Radius (m)', min: 0.0005, max: 0.03, step: 0.0005, fmt: v => v.toFixed(4) },
       { type: 'range', k: 'fruitGrav', lbl: 'Fruit Gravitropism at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'prostrate', lbl: 'Prostrate Conformance at 1 g', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'selfSupportLength', lbl: 'Self-Support Length (m beyond a support, 0 = any)', min: 0, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
@@ -1818,7 +1823,8 @@ const SECTIONS = [
       { type: 'range', k: 'divAngle', lbl: 'Divergence Angle', min: 30, max: 180, step: 0.5, fmt: v => v.toFixed(1) + '°' },
       { type: 'range', k: 'apical', lbl: 'Apical Dominance', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'orders', lbl: 'Branch Orders', min: 1, max: 8, step: 1, fmt: v => Math.round(v) },
-      { type: 'range', k: 'stemCount', lbl: 'Basal Stems', min: 1, max: 12, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'stemCount', lbl: 'Basal Stems', min: 1, max: 60, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'stemRowLength', lbl: 'Stems Planted in a Row (m; 0 = Ring)', min: 0, max: 30, step: 0.1, fmt: v => v.toFixed(1) },
       { type: 'range', k: 'basalSpread', lbl: 'Basal Spread', min: 0, max: 78, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'acrotony', lbl: 'Acrotony (Bush ↔ Tree)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'pipeExp', lbl: 'Pipe Model Exponent', min: 1.8, max: 3.0, step: 0.05, fmt: v => v.toFixed(2) },
@@ -1910,6 +1916,11 @@ const SECTIONS = [
       { type: 'range', k: 'suckerInterval', lbl: 'Between Suckers (x Time to Maturity)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'suckerSpacing', lbl: 'Sucker Spacing (x Stem Radius)', min: 0.5, max: 6, step: 0.1, fmt: v => v.toFixed(1) },
       { type: 'range', k: 'suckerLeanDeg', lbl: 'Sucker Lean (deg)', min: 0, max: 45, step: 1, fmt: v => v.toFixed(0) },
+      { type: 'range', k: 'stolonCount', lbl: 'Stolons (Runners)', min: 0, max: 12, step: 1, fmt: v => v.toFixed(0) },
+      { type: 'range', k: 'stolonLength', lbl: 'Stolon Length (m)', min: 0.05, max: 2, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'stolonEmergence', lbl: 'First Stolon Emerges (x Time to Maturity)', min: 0, max: 0.95, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'stolonInterval', lbl: 'Between Stolons (x Time to Maturity)', min: 0, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'stolonRadius', lbl: 'Stolon Radius (m)', min: 0.0005, max: 0.01, step: 0.0005, fmt: v => v.toFixed(4) },
       { type: 'range', k: 'pitcherHood', lbl: 'Pitcher Hood (x Mouth Width)', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'pitcherWing', lbl: 'Pitcher Wing (x Tube Radius)', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'pitcherLip', lbl: 'Pitcher Lip Roll (x Mouth Radius)', min: 0, max: 0.4, step: 0.01, fmt: v => v.toFixed(2) },
@@ -1936,6 +1947,11 @@ const SECTIONS = [
       { type: 'range', k: 'spineLengthJitter', lbl: 'Spine Length Variation', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'spineWidth', lbl: 'Spine Base Width (of length)', min: 0.01, max: 0.2, step: 0.005, fmt: v => v.toFixed(3) },
       { type: 'range', k: 'areoleSize', lbl: 'Areole Felt Pad (of spine length)', min: 0, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'stipularSpineLength', lbl: 'Stipular Spines (a pair a node; 0 none)', min: 0, max: 0.12, step: 0.002, fmt: v => v > 0 ? (v * 100).toFixed(1) + ' cm' : 'none' },
+      { type: 'range', k: 'stipularSpineAngleDeg', lbl: 'Stipular Spine Angle to the Stem', min: 10, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'prickleDensity', lbl: 'Prickles per Metre of Stem (0 none)', min: 0, max: 200, step: 1, fmt: v => Math.round(v) + ' /m' },
+      { type: 'range', k: 'prickleLength', lbl: 'Prickle Length', min: 0.001, max: 0.03, step: 0.0005, fmt: v => (v * 1000).toFixed(1) + ' mm' },
+      { type: 'range', k: 'prickleAngleDeg', lbl: 'Prickle Angle to the Stem Tip (over 90° hooked)', min: 30, max: 160, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'bladeArch', lbl: 'Blade Arch', min: -2.2, max: 1.8, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'bladeVFold', lbl: 'Blade V-Fold', min: 0, max: 65, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'laminaCamber', lbl: 'Lamina Camber (U-Cup)', min: -0.8, max: 1.2, step: 0.05, fmt: v => v.toFixed(2) },
@@ -2008,6 +2024,7 @@ const SECTIONS = [
       { type: 'range', k: 'apexFlowerAngleDeg', lbl: 'Apex Flower Ring Angle', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'apexFlowerProb', lbl: 'Apex Flowering Chance', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'rayCount', lbl: 'Capitulum Ray Florets', min: 3, max: 60, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'rayWhorls', lbl: 'Ray Floret Series (Double Heads)', min: 1, max: 12, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'capitulumRadius', lbl: 'Capitulum Disc Radius (m, null = from Leaves)', min: 0.005, max: 0.25, step: 0.001, fmt: v => v == null ? 'default' : v.toFixed(3) },
       { type: 'range', k: 'rayLengthRatio', lbl: 'Ray Length (x Disc Radius)', min: 0.2, max: 4, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'subunitCount', lbl: 'Drupelets / Subunits', min: 4, max: 200, step: 1, fmt: v => Math.round(v) },
@@ -2059,6 +2076,8 @@ const SECTIONS = [
       { type: 'colors', lbl: 'Stalks & Radial Spines', k0: 'stalkColor', k1: 'spineColor' },
       { type: 'colors', lbl: 'Dead Leaves & Fern Stipe', k0: 'senescentColor', k1: 'stipeColor' },
       { type: 'colors', lbl: 'Central Spines & Areole Felt', k0: 'centralSpineColor', k1: 'areoleColor' },
+      { type: 'colors', lbl: 'Stem Spines & Prickles', k0: 'armatureColor' },
+      { type: 'colors', lbl: 'Stolons', k0: 'stolonColor' },
       { type: 'colors', lbl: 'Spikelets & Ripe Spikelets', k0: 'spikeletColor', k1: 'spikeletRipeColor' },
       { type: 'colors', lbl: 'Bracts & Petals', k0: 'bractColor', k1: 'petalColor' }
     ]
@@ -2072,7 +2091,8 @@ const SECTIONS = [
   {
     title: 'Engine Inspection & Debug', items: [
       { type: 'select', k: 'debugMode', lbl: 'Shading Mode', regen: false, num: true, opts: [['0', 'Lit Botanical Shading'], ['1', 'World Normals'], ['2', 'Wind Weight Heatmap'], ['3', 'Canopy Light / Voxel AO'], ['4', 'Branch Hierarchy Order']] },
-      { type: 'check', k: 'showCollider', lbl: 'Show Collider Proxy' }
+      { type: 'check', k: 'showCollider', lbl: 'Show Collider Proxy' },
+      { type: 'check', k: 'showLightDirection', lbl: 'Show Light Direction' }
     ]
   }
 ];
@@ -2126,6 +2146,8 @@ rule('pinnaePairs', lcIs('pinnate', 'palmate'), 'Only for compound (pinnate or p
 rule('compoundOrder pinnaTerminal pinnaLengthFrac pinnaAngleDeg pinnaApexSweepDeg pinnaDroopDeg rachisRadiusFrac subPinnaePairs', lcIs('pinnate'), 'Only for pinnate leaves');
 rule('palmateSpreadDeg', lcIs('palmate'), 'Only for palmate leaves');
 rule('spineCount spineSpreadDeg centralSpineCount centralSpineSpreadDeg centralSpineLength spineLengthJitter spineWidth areoleSize', lcIs('spine_cluster'), 'Only for spine clusters');
+rule('stipularSpineAngleDeg', (s) => s.stipularSpineLength > 0, 'No stipular spines');
+rule('prickleLength prickleAngleDeg', (s) => s.prickleDensity > 0, 'No prickles');
 rule('laminaAspect laminaPeak laminaThickness laminaClosure petioleRatio petioleThickness petioleInsertion marginSerration laminaHoles marginLobes'
   + ' bladeArch bladeVFold laminaCamber marginRuffle laminaApexShape laminaBaseShape laminaTears laminaBendDeg', blades, 'No leaf blades (needles or spines)');
 rule('laminaAspect', (s) => blades(s) || lcIs('needle')(s), 'No leaf blades or needles (spines)');   // (a needle's width)
@@ -2135,6 +2157,9 @@ rule('marginRuffleCycles', both(blades, pos('marginRuffle')), 'No margin ruffle'
 rule('marginTeeth', both(blades, pos('marginSerration', 0.01)), 'No serration');
 rule('laminaTearDepth laminaTearDroop laminaTearGap', both(blades, pos('laminaTears')), 'No leaf tears');
 rule('midribRadius', blades, 'No leaf blades (needles or spines)');
+rule('stolonLength stolonEmergence stolonInterval stolonRadius', (s) => s.stolonCount > 0, 'No stolons');
+rule('stolonCount', (s) => s.meristemLayout === 'basal_rosette', 'Only for a basal rosette');
+rule('scapeHeightRatio scapeRadius', (s) => s.meristemLayout === 'basal_rosette' || s.meristemLayout === 'caespitose_tussock', 'Only for a ground rosette');
 rule('furledLeaves deadLeafCollapse suckerCount suckerEmergence suckerInterval suckerSpacing suckerLeanDeg', (s) => s.meristemLayout === 'apical_rosette', 'Only for an apical rosette (a crown on a trunk)');
 rule('tendrilLength tendrilCoils', pos('tendrilProb'), 'No tendrils');
 rule('pitcherHood pitcherWing pitcherLip pitcherMouthSlope', both(blades, pos('laminaClosure', 0.12)), 'Only for closed (pitcher) leaves');
@@ -2142,10 +2167,10 @@ rule('headElongation headWrapDeg headPeel headBlanch', pos('headLeaves'), 'No he
 rule('complementSpreadDeg', pos('branchComplement'), 'No branch complement');
 rule('shortShootLeaves shortShootLengthFrac shortShootAngleDeg shortShootLeafAngleDeg', pos('shortShootFraction'), 'No short shoots');
 rule('inflHeightBias inflHeightMin floralSymmetry corollaTubeWidth labellumScale petalCount petalLength corollaWhorls petalApexShape petalCurl corollaFusion spatheWrap'
-  + ' terminalOrgan peduncleGrav whorlTiers unitsPerTier phenologySpread bloomTime floweringTime ripeTime fruitFallTime flowersPerApex apexFlowerTiltDeg apexFlowerAngleDeg apexFlowerProb rayCount capitulumRadius rayLengthRatio'
+  + ' terminalOrgan peduncleGrav whorlTiers unitsPerTier phenologySpread bloomTime floweringTime ripeTime fruitFallTime flowersPerApex apexFlowerTiltDeg apexFlowerAngleDeg apexFlowerProb rayCount rayWhorls capitulumRadius rayLengthRatio'
   + ' subunitCount fruitAggregation fruitScale fruitElongation fruitDensity fruitSet fruitPeak fruitTaper fruitBluntness fruitPolarIndent fruitRibCount fruitRibDepth fruitFlatness fruitLoment fruitGrav fruitCurve reproRoughness reproTranslucency',
   flowers, 'No flowers (Inflorescence None)');
-rule('rayCount capitulumRadius rayLengthRatio', both(flowers, isSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
+rule('rayCount rayWhorls capitulumRadius rayLengthRatio', both(flowers, isSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
 rule('flowersPerApex apexFlowerProb', both(flowers, isSet('inflPos', 'terminal')), 'Only for terminal flowers');
 rule('apexFlowerTiltDeg', both(flowers, (s) => s.inflPos === 'terminal' && Math.round(s.flowersPerApex) <= 1), 'Only for one terminal flower per apex');
 rule('apexFlowerAngleDeg', both(flowers, (s) => s.inflPos === 'terminal' && Math.round(s.flowersPerApex) > 1), 'Only for several flowers per apex');
@@ -2186,6 +2211,7 @@ function buildDrawer() {
     activePreset = btn.dataset.preset;
     Object.assign(state, DEFAULTS, PRESETS[activePreset]);
     cam.dist = state.camDist; cam.targetY = state.camTargetY;
+    cam.yaw = state.supportMode === 'wall' ? -Math.abs(cam.yaw) : Math.abs(cam.yaw);   // a wall's face is towards -x
     pSec.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('active', b === btn));
     timeFromState(); syncUI(); regenerate();
   }));
@@ -2279,7 +2305,7 @@ function buildDrawer() {
             } else {
               if (typeof v !== 'object' || Array.isArray(v) || v == null) throw new Error('expected an object');
               const flat = paramsToFlat(v);   // throws on an unknown field or value
-              const keep = { camDist: state.camDist, camTargetY: state.camTargetY, debugMode: state.debugMode, showCollider: state.showCollider };
+              const keep = { camDist: state.camDist, camTargetY: state.camTargetY, debugMode: state.debugMode, showCollider: state.showCollider, showLightDirection: state.showLightDirection };
               Object.assign(state, DEFAULTS, keep, flat);
               if (flat.camDist != null) cam.dist = flat.camDist;
               if (flat.camTargetY != null) cam.targetY = flat.camTargetY;
@@ -2312,7 +2338,7 @@ function updateGravBadge() {
 }
 
 // the keys that differ from DEFAULTS, viewer keys left out
-const VIEW_KEYS = new Set(['camDist', 'camTargetY', 'debugMode', 'showCollider', 'playbackGrowth']);
+const VIEW_KEYS = new Set(['camDist', 'camTargetY', 'debugMode', 'showCollider', 'showLightDirection', 'playbackGrowth']);
 function presetDiff() {
   const out = {};
   for (const k of Object.keys(state)) {

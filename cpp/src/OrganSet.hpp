@@ -93,6 +93,8 @@ struct Organ {
   // a tendril (direction, length, color, wind, order too)
   Vec3 position{}, radial{};
   double coils = 0, radius = 0, occlusion = 1;
+  // a stolon (position, radial, side, length, radius, color too): its run when grown out
+  double fullRun = 0;
   // a crown frond's layout (each pinna's blade grid: pair, side, sub-pinna, its side, rows, columns)
   std::vector<std::array<int, 6>> layout;
   int32_t car = -1;            // its carrier (Grower::carOf); -1: none
@@ -102,7 +104,8 @@ struct Organ {
 enum class OrganKind : uint8_t { Blade,
                                  Frond,
                                  Linear,
-                                 Tendril };
+                                 Tendril,
+                                 Stolon };
 
 struct OrganSet {
   OrganKind kind = OrganKind::Blade;
@@ -163,6 +166,7 @@ CrownPlace PlaceInCrown(const OrganSet& organSet, const Organ& o, double ageFrac
 Color ColAt(const MeshBuffer& m, uint32_t v);
 void EvalOrgan(const OrganSet& organSet, const Organ& o, double ageFraction, MeshBuffer& mesh, const OrganHooks* hooks = nullptr, int lod = 0);
 void EvalTendril(const OrganSet& organSet, const Organ& o, double ageFraction, MeshBuffer& mesh);
+void EvalStolon(const OrganSet& organSet, const Organ& organ, double ageFraction, MeshBuffer& mesh);
 void EvalOrganSet(const OrganSet& organSet, double ageFraction, MeshBuffer& mesh);
 void EvalOrganSetBody(const OrganSet& organSet, double ageFraction, MeshBuffer& outputMesh, int lod = 0);
 inline constexpr double ORGAN_BOUNDS_PAD = 0.03;

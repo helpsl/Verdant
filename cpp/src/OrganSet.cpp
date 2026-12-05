@@ -223,6 +223,12 @@ void EvalTendril(const OrganSet& organSet, const Organ& organ, double ageFractio
   if (organ.hasBend) BendMesh(mesh, firstVertex, organ.bend, organSet.scene.upAxis);
 }
 
+// a stolon runs out at its linear rate until its full run
+void EvalStolon(const OrganSet& organSet, const Organ& organ, double ageFraction, MeshBuffer& mesh) {
+  const double run = js::Min(organ.fullRun, organ.length[0] + organ.length[1] * ageFraction);
+  StolonMesh(mesh, organ.position, organ.radial, organ.side, organSet.scene.upAxis, run, organ.fullRun, organ.radius, organ.color, organ.wind, organ.occlusion);
+}
+
 void EvalOrganSet(const OrganSet& organSet, double ageFraction, MeshBuffer& mesh) {
   EvalOrganSetBody(organSet, ageFraction, mesh);
   if (mesh.hasCropOffsets)
@@ -245,6 +251,11 @@ void EvalOrganSetBody(const OrganSet& organSet, double ageFraction, MeshBuffer& 
     for (const Organ& organ : organSet.organs)
       if ((*organ.life)[0] <= yearTime && yearTime < (*organ.life)[1]) // NOLINT(bugprone-unchecked-optional-access): a tendril always has its life
         EvalTendril(organSet, organ, ageFraction, outputMesh);
+    return;
+  }
+  if (organSet.kind == OrganKind::Stolon) {
+    for (const Organ& organ : organSet.organs)
+      if ((*organ.life)[0] <= yearTime) EvalStolon(organSet, organ, ageFraction, outputMesh); // NOLINT(bugprone-unchecked-optional-access): a stolon always has its life
     return;
   }
   if (organSet.kind == OrganKind::Blade || organSet.kind == OrganKind::Frond) {

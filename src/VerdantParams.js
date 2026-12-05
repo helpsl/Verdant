@@ -22,7 +22,7 @@ const DEFAULTS = {
   supportRadius: 0.025, supportColor: '#8a7356', ontogenyAge: 1.0, yearsToMaturity: 1, foliageSeasons: 3,
   waterLevel: 0.0, buoyancy: 0.0, fluidCurrent: 0.0, substrateTilt: 0,
   meristemLayout: 'branching_axes', habit: 'sympodial', phyllo: 'spiral',
-  divAngle: 137.5, apical: 0.35, orders: 3, stemCount: 1, crownRadius: 0.16,
+  divAngle: 137.5, apical: 0.35, orders: 3, stemCount: 1, crownRadius: 0.16, stemRowLength: 0,
   basalSpread: 2, acrotony: 0.82, pipeExp: 2.25, shadeTol: 0.30, spaceComp: 0.75,
   crossSectionMode: 'circular', ribCount: 10, ribDepth: 0.0, stemChlorophyll: 0.0,
   caudexSwelling: 0.0, caudexPeak: 0.45, buttressCount: 0, buttressReach: 0.0,
@@ -42,13 +42,13 @@ const DEFAULTS = {
   bloomTime: 0.25, floweringTime: 0.06, ripeTime: 0.55, fruitFallTime: null, leafOutTime: 0.1, leafAutumnTime: 0.42, leafFallTime: 0.65,
   petalCount: 5, petalLength: 0.074, corollaWhorls: 1, corollaFusion: 0.0, floralSymmetry: 'actinomorphic',
   spatheWrap: 0.0, petalColor: '#fae8ee',
-  peduncleLen: 0.16, peduncleGrav: 0.45, whorlTiers: 4, unitsPerTier: 6,
+  peduncleLen: 0.16, peduncleGrav: 0.45, scapeHeightRatio: null, scapeRadius: 0.012, whorlTiers: 4, unitsPerTier: 6,
   fruitAggregation: 'simple', fruitScale: 0.045, fruitElongation: 1.1, fruitDensity: 1000, fruitSet: 1, fruitPeak: 0.50,
   leafVariants: 4, leafOutlineJitter: 0, flowerVariants: 1, petalJitter: 0, fruitVariants: 1, fruitAsymmetry: 0,
   fruitTaper: 0.10, fruitPolarIndent: 0.0, fruitRibCount: 0, fruitRibDepth: 0.0,
   fruitFlatness: 0.0, fruitLoment: 0.0, fruitGrav: 0.50, fruitCurve: 0.0,
   fruitImmatureColor: '#3d8229', fruitMatureColor: '#dc2626', bractColor: '#5c152e',
-  subterranean: 'none', debugMode: 0, showCollider: false,
+  subterranean: 'none', debugMode: 0, showCollider: false, showLightDirection: false,
   // perOrder[k] overrides any key for order k and up. null = automatic (AUTO in cpp/src/Grower.cpp).
   perOrder: [], maxBranches: 240,
   // Twig clusters: subtrees whose axes total at most clusterSizeRatio of the main axis become
@@ -63,14 +63,16 @@ const DEFAULTS = {
   pinnaLengthFrac: null, pinnaTerminal: false, pinnaAngleDeg: 59.8, pinnaApexSweepDeg: 0, pinnaDroopDeg: 0, circinateCoil: 0, rachisRadiusFrac: 0.008,
   rosetteYoungFraction: 0, rosetteDeadFraction: 0, crownDroopDeg: null, senescentColor: '#8a6b3d', stipeColor: '#6b5a3a',
   branchComplement: 1, complementSpreadDeg: 60, distichousPlane: 'random', lateralLengthTaper: 0.6,
-  marginRuffleCycles: null, marginTeeth: null, laminaApexShape: 0, laminaBaseShape: 0, laminaTears: 0, cladodeWidth: 1.45, cladodeThickness: 0.42, cladodeProfile: 0, laminaHoles: 0, laminaHoleSize: 0.5, laminaHolePosition: 0.5, laminaTearDepth: 0.85, laminaTearDroop: 0.3, laminaTearGap: 0, laminaBendDeg: 0, inflHeightBias: null, skyLightFraction: 0, marginLobes: 0, marginLobeDepth: 0.5, padSinusDeg: null, corollaCup: 0, petalApexShape: 0, floatingLeafFraction: 0, rosetteInnerDeg: null, rosetteOuterDeg: null, unitArcDeg: 360, unitSplay: 0.86, unitAlong: 0.48, tendrilProb: 0, tendrilLength: 0.6, tendrilCoils: 4, nodeSheathLength: 0, nodeSheathExtent: 1, leafSheathLength: 0, sheathColor: '#b8a46a', midribRadius: 0, midribColor: null, furledLeaves: 0, deadLeafCollapse: 0, suckerCount: 0, suckerEmergence: 0.4, suckerInterval: 0.2, suckerSpacing: 2.2, suckerLeanDeg: 12, pitcherHood: 0, pitcherWing: 0, pitcherLip: 0, aerialRootSpread: null, labellumScale: null, labellumColor: null, corollaTubeWidth: 1, fruitBluntness: null, petalCurl: 0, pitcherMouthSlope: 0, leafSizeApical: 1, inflHeightMin: 0,
+  marginRuffleCycles: null, marginTeeth: null, laminaApexShape: 0, laminaBaseShape: 0, laminaTears: 0, cladodeWidth: 1.45, cladodeThickness: 0.42, cladodeProfile: 0, laminaHoles: 0, laminaHoleSize: 0.5, laminaHolePosition: 0.5, laminaTearDepth: 0.85, laminaTearDroop: 0.3, laminaTearGap: 0, laminaBendDeg: 0, inflHeightBias: null, skyLightFraction: 0, marginLobes: 0, marginLobeDepth: 0.5, padSinusDeg: null, corollaCup: 0, petalApexShape: 0, floatingLeafFraction: 0, rosetteInnerDeg: null, rosetteOuterDeg: null, unitArcDeg: 360, unitSplay: 0.86, unitAlong: 0.48, tendrilProb: 0, tendrilLength: 0.6, tendrilCoils: 4, nodeSheathLength: 0, nodeSheathExtent: 1, leafSheathLength: 0, sheathColor: '#b8a46a', midribRadius: 0, midribColor: null, furledLeaves: 0, deadLeafCollapse: 0, suckerCount: 0, suckerEmergence: 0.4, suckerInterval: 0.2, suckerSpacing: 2.2, suckerLeanDeg: 12, stolonCount: 0, stolonLength: 0.5, stolonEmergence: 0.3, stolonInterval: 0.1, stolonRadius: 0.002, stolonColor: '#9a5a44', pitcherHood: 0, pitcherWing: 0, pitcherLip: 0, aerialRootSpread: null, labellumScale: null, labellumColor: null, corollaTubeWidth: 1, fruitBluntness: null, petalCurl: 0, pitcherMouthSlope: 0, leafSizeApical: 1, inflHeightMin: 0,
   lightExtinction: 0.5, headLeaves: 0, headElongation: 1, headWrapDeg: 160, headPeel: 0.3, headBlanch: 0.6, pipeModel: 'leaf_area', woodAreaPerLeafArea: 0.0002, disusedPipesPerYear: 0.13,
   needlesPerM: 600, needleAngleDeg: 55, fascicleSize: 1, needleSegmentLength: 0.05,
   // Nilson's clumping index Omega (0-1): 1 = leaves spread at random; conifer shoots ~0.4-0.6.
   clumpingIndex: 1,
   shortShootFraction: 0, shortShootLeaves: 5, shortShootLengthFrac: 0.2, shortShootAngleDeg: 50, shortShootLeafAngleDeg: 60,
   spineCount: 5, spineSpreadDeg: 49.46, centralSpineCount: 0, centralSpineSpreadDeg: 20, centralSpineLength: 1.6,
-  spineLengthJitter: 0.0, spineWidth: 0.067, areoleSize: 0.0, phenologySpread: 0.0, subPinnaePairs: 5, subunitCount: 22, rayCount: 12, capitulumRadius: null, rayLengthRatio: 2.2,
+  spineLengthJitter: 0.0, spineWidth: 0.067, areoleSize: 0.0,
+  stipularSpineLength: 0, stipularSpineAngleDeg: 60, prickleDensity: 0, prickleLength: 0.006, prickleAngleDeg: 110, armatureColor: '#b8a98a',
+  phenologySpread: 0.0, subPinnaePairs: 5, subunitCount: 22, rayCount: 12, rayWhorls: 1, capitulumRadius: null, rayLengthRatio: 2.2,
   palmateSpreadDeg: 65.89, maxInflorescences: null, flowersPerApex: 1, apexFlowerAngleDeg: 55, apexFlowerTiltDeg: 0, apexFlowerProb: 0.48,
   barkColor: '#573d2b', deadBarkColor: '#757066', stemGreenColor: '#387a38', velamenColor: '#9ead8f',
   leafSpringColor: '#479e38', leafSummerColor: '#29702b', leafAutumnColor: '#d1611c', variegationColor: '#dbe6a3',
@@ -81,7 +83,7 @@ const DEFAULTS = {
 };
 
 // page-only keys, excluded from the plant key
-const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
+const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider', 'showLightDirection'];
 
 // Keys whose flat value is order 0's; higher orders derive theirs unless perOrder sets them.
 const LATERAL = {
@@ -147,6 +149,7 @@ const PARAM_TABLE = [
   ['meristemLayout', 'habit.meristemLayout', 'e:VerdantMeristemLayout'],
   ['stemCount', 'habit.basalStemCount', 'n'],
   ['crownRadius', 'habit.basalCrownRadiusM', 'n'],
+  ['stemRowLength', 'habit.stemRowLengthM', 'n'],
   ['basalSpread', 'habit.basalSpreadAngleDeg', 'n'],
   ['prostrate', 'habit.prostrate01', 'n'],
   ['subterranean', 'habit.subterraneanOrgan', 'e:VerdantSubterraneanOrgan'],
@@ -188,6 +191,12 @@ const PARAM_TABLE = [
   ['suckerEmergence', 'rosette.suckerEmergence01', 'n'],
   ['suckerInterval', 'rosette.suckerInterval01', 'n'],
   ['suckerSpacing', 'rosette.suckerSpacingRatio', 'n'],
+  ['stolonCount', 'rosette.stolonCount', 'n'],
+  ['stolonLength', 'rosette.stolonLengthM', 'n'],
+  ['stolonEmergence', 'rosette.stolonEmergence01', 'n'],
+  ['stolonInterval', 'rosette.stolonInterval01', 'n'],
+  ['stolonRadius', 'rosette.stolonRadiusM', 'n'],
+  ['stolonColor', 'rosette.stolonColor', 'c'],
   ['suckerLeanDeg', 'rosette.suckerLeanDeg', 'n'],
   ['floatingLeafFraction', 'rosette.floatingLeaves01', 'n'],
   ['headLeaves', 'rosette.headLeaves01', 'n'],
@@ -204,6 +213,8 @@ const PARAM_TABLE = [
   ['inflHeightBias', 'inflorescence.heightBias', 'n'],
   ['inflHeightMin', 'inflorescence.minHeight01', 'n'],
   ['peduncleLen', 'inflorescence.peduncleLengthM', 'n'],
+  ['scapeHeightRatio', 'inflorescence.scapeHeightRatio', 'n'],
+  ['scapeRadius', 'inflorescence.scapeRadiusM', 'n'],
   ['peduncleGrav', 'inflorescence.peduncleGravitropism', 'n'],
   ['whorlTiers', 'inflorescence.tierCount', 'n'],
   ['unitsPerTier', 'inflorescence.unitsPerTier', 'n'],
@@ -232,6 +243,7 @@ const PARAM_TABLE = [
   ['petalApexShape', 'flower.petalApexRoundness01', 'n'],
   ['petalCurl', 'flower.petalCurl01', 'n'],
   ['rayCount', 'flower.rayFloretCount', 'n'],
+  ['rayWhorls', 'flower.rayWhorlCount', 'n'],
   ['capitulumRadius', 'flower.capitulumRadiusM', 'n'],
   ['rayLengthRatio', 'flower.rayLengthRatio', 'n'],
   ['petalColor', 'flower.petalColor', 'c'],
@@ -426,7 +438,13 @@ const PARAM_TABLE = [
   ['areoleSize', 'orders.spines.areoleRatio', 'n'],
   ['spineColor', 'orders.spines.radialColor', 'c'],
   ['centralSpineColor', 'orders.spines.centralColor', 'c'],
-  ['areoleColor', 'orders.spines.areoleColor', 'c'],];
+  ['areoleColor', 'orders.spines.areoleColor', 'c'],
+  ['stipularSpineLength', 'orders.armature.stipularSpineLengthM', 'n'],
+  ['stipularSpineAngleDeg', 'orders.armature.stipularSpineAngleDeg', 'n'],
+  ['prickleDensity', 'orders.armature.pricklesPerM', 'n'],
+  ['prickleLength', 'orders.armature.prickleLengthM', 'n'],
+  ['prickleAngleDeg', 'orders.armature.prickleAngleDeg', 'n'],
+  ['armatureColor', 'orders.armature.color', 'c'],];
 
 const ENUMS = {
   VerdantBranchingHabit: ['Monopodial', 'Sympodial', 'Dichotomous'],
@@ -448,7 +466,7 @@ const ENUMS = {
 
 // Page state, not plant parameters: presets carry the camera framing as `view`
 const VIEW_KEYS = { camDist: 'distanceM', camTargetY: 'targetHeightM' };
-const PAGE_KEYS = ['debugMode', 'showCollider'];
+const PAGE_KEYS = ['debugMode', 'showCollider', 'showLightDirection'];
 
 const paramRows = new Map(PARAM_TABLE.map(([flat, path, kindName, wide]) => [flat, { flat, path, kind: kindName.split(':')[0], members: ENUMS[kindName.split(':')[1]], wide: wide === 'plant',
   order: path.startsWith('orders.'), parts: (path.startsWith('orders.') ? path.slice(7) : path).split('.') }]));

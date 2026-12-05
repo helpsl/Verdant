@@ -36,6 +36,8 @@ std::array<double, 6> BendLeafVertex(double positionX, double positionY, double 
 namespace {
 inline double JsMod(double a, double b) { return std::fmod(a, b); }
 inline uint32_t Nz(uint32_t hash) { return hash ? hash : 1; }
+// a double capitulum's inner ray series: fewer, shorter, cupped up (radians at the innermost)
+constexpr double RAY_SERIES_THINNING = 0.35, RAY_SERIES_SHORTENING = 0.6, RAY_SERIES_CUP = 1.25;
 double VariantDraw(int variant, uint32_t salt, int i) { return Hash32(0x5eed5eed, salt, variant, i) / 4294967296.0 * 2 - 1; }
 constexpr Timeline NO_BEND = {0, 0, 0, 0};
 enum Name { Flower,
@@ -734,13 +736,21 @@ struct ReproductionPass {
       const double rayCount = js::Max(3, js::Round(config.rayCount));
       const double rayLength = hasCap ? capitulumRadius * config.rayLengthRatio : 0.12 * headScale;
       const double rayWidth = hasCap ? js::Min(capitulumRadius * 0.5, (2 * js::PI * capitulumRadius / rayCount) * 1.4) : 0.028 * headScale;
-      for (double ray = 0; ray < rayCount; ray++) {
-        const Vec3 radial = vector3::RotAxis(side, peduncleDirection, (ray / rayCount) * js::PI * 2);
-        const auto frame = petalFrame(radial, vector3::Norm(vector3::Cross(peduncleDirection, radial)), rayLength);
-        auto build = [&]() {
-          emitPetal({0, 0, 0}, {0, 0, 1}, {1, 0, 0}, 1, rayWidth / rayLength, rayRgb, vector3::Lerp(rayRgb, {1, 1, 0.5}, 0.3), {0, 0, 0}, 0, 1);
-        };
-        organInstance(Ray, 0, 0, build, vector3::AddScaled(headPosition, radial, 0.044 * headScale), frame[0], frame[1], frame[2], NO_BEND, flowerTimeline, siteSock, false);
+      // a double head: each inner series fewer, shorter, set further in and cupped up over the disc
+      const double series = Clamp(js::Round(config.rayWhorls), 1, 12);
+      for (double whorl = 0; whorl < series; whorl++) {
+        const double inward = whorl / series, whorlCount = js::Max(3, js::Round(rayCount * (1 - RAY_SERIES_THINNING * inward)));
+        const double whorlLength = rayLength * (1 - RAY_SERIES_SHORTENING * inward), cup = inward * RAY_SERIES_CUP;
+        for (double ray = 0; ray < whorlCount; ray++) {
+          const Vec3 radial = vector3::RotAxis(side, peduncleDirection, (ray / whorlCount + whorl * 0.38) * js::PI * 2);
+          const Vec3 rayDirection = vector3::Norm(vector3::Add(vector3::Scale(radial, js::Cos(cup)), vector3::Scale(peduncleDirection, js::Sin(cup))));
+          const auto frame = petalFrame(rayDirection, vector3::Norm(vector3::Cross(peduncleDirection, radial)), whorlLength);
+          auto build = [&]() {
+            emitPetal({0, 0, 0}, {0, 0, 1}, {1, 0, 0}, 1, rayWidth / rayLength, rayRgb, vector3::Lerp(rayRgb, {1, 1, 0.5}, 0.3), {0, 0, 0}, 0, 1);
+          };
+          const Vec3 rayBase = vector3::AddScaled(vector3::AddScaled(headPosition, radial, 0.044 * headScale * (1 - inward)), peduncleDirection, hasCap ? capitulumRadius * 0.3 * inward : 0);
+          organInstance(Ray, 0, 0, build, rayBase, frame[0], frame[1], frame[2], NO_BEND, flowerTimeline, siteSock, false);
+        }
       }
       return;
     }
@@ -778,9 +788,11 @@ struct ReproductionPass {
       directions.push_back(rachisDirection);
       normals.push_back(rachisNormal);
     }
+    // a panicle on a scape takes its girth from the scape's
+    const double scapeGirth = type == InflorescenceType::Panicle && site.hasCulm ? config.scapeRadius : 0;
     const double rachisRadius = type == InflorescenceType::TieredWhorl ? 0.028
-                                                                       : (type == InflorescenceType::Panicle ? js::Max(0.007, config.fruitScale * 0.16) : 0.007);
-    const double pedicelRadius = js::Max(0.0025, config.fruitScale * 0.07);
+                                                                       : (type == InflorescenceType::Panicle ? js::Max({0.007, config.fruitScale * 0.16, scapeGirth * 0.5}) : 0.007);
+    const double pedicelRadius = js::Max({0.0025, config.fruitScale * 0.07, scapeGirth * 0.15});
     for (int s = 0; s < steps; s++)
       stalk(points[size_t(s)], points[size_t(s) + 1], Mix(rachisRadius, rachisRadius * 0.45, static_cast<double>(s) / steps),
             Mix(rachisRadius, rachisRadius * 0.45, static_cast<double>(s + 1) / steps), stalkColor, site.wind, site.order, site.occlusion, 0);
@@ -1256,8 +1268,10 @@ void ReproductionPass::run() {
       double culmHeight = NAN;
       if (grower.waterY > 0.05) {
         culmHeight = grower.waterY + (config.buoyancy <= 0.2 ? grower.effectiveLeafSize * siteRandom.range(0.6, 0.95) : 0.36 + siteRandom.range(0, 0.18));
-      } else
-        culmHeight = grower.effectiveLeafSize * siteRandom.range(0.95, 1.32);
+      } else {
+        const double heightDraw = siteRandom.range(0.95, 1.32);
+        culmHeight = grower.effectiveLeafSize * (IsNull(config.scapeHeightRatio) ? heightDraw : config.scapeHeightRatio * heightDraw / 1.135);
+      }
       const double lean = culms > 1 ? siteRandom.range(0.14, 0.34) : 0.08;
       const Vec3 targetUp = grower.waterY > 0.05 ? Vec3{0, 1, 0} : grower.upAxis;
       const Vec3 culmTop = vector3::Add(culmBase, vector3::Add(vector3::Scale(targetUp, culmHeight), vector3::Scale(radial, culmHeight * lean)));
@@ -1266,7 +1280,7 @@ void ReproductionPass::run() {
       const double onKey = Hash32(config.seed, culm, 0x636c6d) / 4294967296.0;
       if (onKey >= flowerOn) continue;
       reproduction().anchor = MeshBuffer::Anchor{culmBase, {0, 0.48, phase}, 0.6};
-      Grower::emitStalk(culmBase, culmTop, 0.012, 0.006, vector3::Lerp(HexRgb(config.stalkColor.view()), {1, 1, 1}, 0.08), wind, 1.2, 0.92, 0.12, std::nullopt, 5, reproduction());
+      Grower::emitStalk(culmBase, culmTop, config.scapeRadius, config.scapeRadius * 0.5, vector3::Lerp(HexRgb(config.stalkColor.view()), {1, 1, 1}, 0.08), wind, 1.2, 0.92, 0.12, std::nullopt, 5, reproduction());
       reproduction().anchor.reset();
       Site site;
       site.position = culmTop;

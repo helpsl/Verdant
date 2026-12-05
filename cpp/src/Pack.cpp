@@ -902,7 +902,8 @@ void PackOrgans(Tape& tape, const Grower& grower) {
   tape.writeArray(grower.bladeOrgans.size());
   for (const auto& organSetEntry : grower.bladeOrgans) {
     const OrganSet& organSet = *organSetEntry;
-    if (organSet.kind == OrganKind::Tendril || (organSet.kind == OrganKind::Blade && !organSet.gpu) || organSet.anchor || organSet.axis) {
+    const bool hasLives = std::ranges::any_of(organSet.organs, [](const Organ& organ) { return organ.life.has_value(); });
+    if (organSet.kind == OrganKind::Tendril || organSet.kind == OrganKind::Stolon || hasLives || (organSet.kind == OrganKind::Blade && !organSet.gpu) || organSet.anchor || organSet.axis) {
       tape.writeObject(4);
       tape.writeKey("kind");
       tape.writeString("recorded");

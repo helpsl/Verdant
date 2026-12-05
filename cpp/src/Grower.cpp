@@ -13,6 +13,11 @@
 
 namespace verdant {
 
+namespace {
+// a row-planted stem's stray off the row's line, as a share of the basal ring's offset
+constexpr double ROW_STRAY = 0.25;
+} // namespace
+
 Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, const ClusterContext* inputClusterContext)
     : plantParams(inputParams),
       config(inputParams.cfg),
@@ -64,7 +69,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
   meshBladeLod = IsNull(config.bladeLod) ? 0 : static_cast<int>(Clamp(js::Round(config.bladeLod), 0, BLADE_LOD_LEVELS - 1));
   bladeLod = meshBladeLod;
   isGroundRosette = meristem == MeristemLayout::BasalRosette || meristem == MeristemLayout::CaespitoseTussock;
-  fieldExtent = isGroundRosette ? js::Max(0.4, config.leafSize * 1.7 + config.crownRadius)
+  fieldExtent = isGroundRosette ? js::Max(0.4, config.leafSize * 1.7 + config.crownRadius + (config.stolonCount > 0 ? config.stolonLength * 1.3 : 0))
                                 : js::Max({0.6, config.trunkHeight * 1.7, config.leafSize * 2.0});
   lightField = LightField3D(fieldExtent, 24);
   foliageResolution = static_cast<int>(Clamp(js::Round((2 * fieldExtent) / js::Max(1e-3, config.leafSize * 0.8)), 12, 64));
@@ -558,7 +563,9 @@ void Grower::skeleton() {
       const double azimuth = (s / stems) * js::PI * 2 + random.nextSigned() * 0.22;
       const double stemOffset = stems > 1 ? config.crownRadius * js::Sqrt(random.range(0.15, 1.0)) : 0;
       const Vec3 substrateRadial = vector3::Add(vector3::Scale(sideAxisX, js::Cos(azimuth)), vector3::Scale(sideAxisZ, js::Sin(azimuth)));
-      const Vec3 stemBase = vector3::AddScaled(vector3::Scale(substrateRadial, stemOffset), upAxis, effectiveProstration > 0.1 ? trunkRadius * 1.15 : 0);
+      // a planted row: evenly along it, a little off its line
+      const Vec3 rowPlace = vector3::Add(vector3::Scale(sideAxisX, ((s + 0.5) / stems - 0.5) * config.stemRowLength), vector3::Scale(substrateRadial, stemOffset * ROW_STRAY));
+      const Vec3 stemBase = vector3::AddScaled(config.stemRowLength > 0 ? rowPlace : vector3::Scale(substrateRadial, stemOffset), upAxis, effectiveProstration > 0.1 ? trunkRadius * 1.15 : 0);
       const double tilt = Mix(stems > 1 ? spreadAngle * random.range(0.45, 1.05) : spreadAngle, js::PI * 0.48, effectiveProstration);
       const Vec3 stemDirection = vector3::Norm(vector3::Add(vector3::Scale(upAxis, js::Cos(tilt)), vector3::Scale(substrateRadial, js::Sin(tilt))));
       const double stemLength = effectiveHeight * (stems > 1 ? random.range(0.75, 1.15) : 1.0);
