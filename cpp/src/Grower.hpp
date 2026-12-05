@@ -93,6 +93,9 @@ inline constexpr int TUBE_STRIDE = 8, TUBE_POINT_STRIDE = 6 + 2 * TUBE_KEYS + 5;
 inline constexpr int TUBE_AO_K[4] = {1, 2, 4, 6};
 inline constexpr int TUBE_CAP_NONE = 0, TUBE_CAP_FLAT = 1, TUBE_CAP_ROUND = 2;
 inline constexpr double TUBE_KEY_TRY = 0.05;
+inline constexpr double TRUNK_FLARE_FADE = 4.5;
+// a plant this long to mature has woody, structural roots; quicker ones, fibrous
+inline constexpr double WOODY_MATURITY_YEARS = 3; // the root flare is gone by 1/4.5 of the trunk's length
 inline constexpr int TUBE_KEY_SAMPLES = 16;
 // TUBE_KEYS keys through the samples (times ascending); out: the times, then the radii
 void FitKeys(const std::vector<double>& times, const std::vector<double>& radii, double* out);
@@ -216,9 +219,10 @@ public:
   Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, const ClusterContext* inputClusterContext = nullptr);
 
   // the passes, in order
-  void skeleton();         // PASS 1
-  void shed();             // PASS 1A
-  void roots();            // PASS 1B
+  void skeleton(); // PASS 1
+  void shed();     // PASS 1A
+  void roots();    // PASS 1B
+  void lateralRoots();
   void woodAtAge();        // PASS 2
   void windSway();         // PASS 2B
   void clustersAndTubes(); // the cluster cut, the tubes
@@ -345,6 +349,7 @@ public:
   static constexpr int PB_GRID = 24;
   // PASS 1B's
   std::vector<Branch*> aerialRoots;
+  std::map<const Branch*, std::vector<Vec3>> lateralRootBearings; // per woody stem, each main lateral root's horizontal direction from it
   double rootGrowTime = 0;
   // the fields at age k / 8 (shownField), made as needed
   std::array<std::optional<FoliageLight>, 8> shownFields;
@@ -378,6 +383,7 @@ public:
     bool bladeLods = false;                // lods use BLADE_LOD_ROWS (a blade's)
     double lodSize = UNDEFINED_NUMBER;     // a compound leaf's longest leaflet
     double needleWidth = UNDEFINED_NUMBER; // a needle shoot's
+    bool isWood = false;                   // spines, knots: drawn as wood
     int needlesPerInstance = 0;            // a needle shoot's needles
     std::vector<double> instances, timeline, life;
     std::vector<int32_t> car;
@@ -571,6 +577,9 @@ public:
 
   // the pipe model
   void pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf);
+  double rootFlare(double axisFraction) const;
+  double trunkSwelling(double axisFraction) const;
+  bool isSwellingTrunk(const Branch& branch) const;
   double shownAtX(double yearTime, double shownDate) const {
     const double denominator = yearsToMaturity - yearTime + shownDate;
     return js::Max(0, denominator > 1e-9 ? shownDate * yearsToMaturity / denominator : yearTime);

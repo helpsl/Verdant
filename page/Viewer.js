@@ -1862,6 +1862,9 @@ const SECTIONS = [
       { type: 'range', k: 'nodalRingBulge', lbl: 'Nodal Ring Bulge (Culm)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'internodeConstriction', lbl: 'Internode Constriction', min: 0, max: 0.85, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'aerialRootDensity', lbl: 'Aerial Root Density', min: 0, max: 3.5, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'lateralRootCount', lbl: 'Lateral Roots', min: -1, max: 24, step: 1, fmt: v => (v < 0 ? 'Auto' : Math.round(v)) },
+      { type: 'range', k: 'lateralRootLength', lbl: 'Lateral Root Reach (m)', min: -0.05, max: 20, step: 0.05, fmt: v => (v < 0 ? 'Auto' : v.toFixed(2)) },
+      { type: 'range', k: 'lateralRootDipDeg', lbl: 'Lateral Root Dip (deg)', min: -1, max: 80, step: 1, fmt: v => (v < 0 ? 'Auto' : v.toFixed(0)) },
       { type: 'range', k: 'aerialRootSpread', lbl: 'Aerial Roots Far Out on Limbs (null = First Found)', min: 0, max: 1, step: 0.05, fmt: v => v == null ? 'first found' : v.toFixed(2) },
       { type: 'range', k: 'stemChlorophyll', lbl: 'Stem Chlorophyll', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'nutationDegPerM', lbl: 'Nutation Imprint (°/m, left = auto)', min: -1, max: 60, step: 1, fmt: v => (v < 0 ? 'auto' : Math.round(v) + '°/m') },
@@ -1869,6 +1872,9 @@ const SECTIONS = [
       { type: 'range', k: 'nodeDeflectionDeg', lbl: 'Node Deflection (Zig-Zag)', min: 0, max: 40, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'junctionBlend', lbl: 'Junction Weld (Shading Blend)', min: 0, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'branchCollar', lbl: 'Branch Collar Swelling', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'knotSize', lbl: 'Knots of Shed Branches', min: 0, max: 1.5, step: 0.05, fmt: v => (v > 0 ? v.toFixed(2) : 'none') },
+      { type: 'range', k: 'burlDensity', lbl: 'Burls (per m of Trunk and Limbs)', min: 0, max: 4, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'burlSize', lbl: 'Burl Size (x Stem Radius)', min: 0.1, max: 1.2, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'jointConstriction', lbl: 'Joint Constriction (Ribbed/Cladode)', min: 0, max: 0.8, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'radiusSmoothing', lbl: 'Radius Smoothing at Junctions', min: 0, max: 4, step: 0.1, fmt: v => v.toFixed(1) },
       { type: 'range', k: 'stemModulusGPa', lbl: 'Stem Stiffness E (Wind Sway)', min: 0.2, max: 20, step: 0.1, fmt: v => v.toFixed(1) + ' GPa' },
@@ -2018,6 +2024,7 @@ const SECTIONS = [
       { type: 'range', k: 'fruitFallTime', lbl: 'Fruit Falls (null = a Quarter Year after Ripe)', min: 0, max: 2.5, step: 0.01, fmt: v => v == null ? 'default' : v.toFixed(2) },
       { type: 'range', k: 'whorlTiers', lbl: 'Whorl / Cluster Tiers', min: 1, max: 8, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'unitsPerTier', lbl: 'Units Per Tier', min: 1, max: 12, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'panicleClusterSize', lbl: 'Flowers per Branch-Tip Cluster', min: 1, max: 40, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'phenologySpread', lbl: 'Flowering Asynchrony (Phenology Spread)', min: 0, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'flowersPerApex', lbl: 'Flowers per Apex (Terminal)', min: 1, max: 24, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'apexFlowerTiltDeg', lbl: 'Lone Apex Flower Tilt (deg)', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
@@ -2025,6 +2032,8 @@ const SECTIONS = [
       { type: 'range', k: 'apexFlowerProb', lbl: 'Apex Flowering Chance', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'rayCount', lbl: 'Capitulum Ray Florets', min: 3, max: 60, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'rayWhorls', lbl: 'Ray Floret Series (Double Heads)', min: 1, max: 12, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'rayWidthRatio', lbl: 'Ray Floret Width', min: 0.2, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'rayInnerCupDeg', lbl: 'Inner Ray Series Cup (deg)', min: 0, max: 170, step: 1, fmt: v => v.toFixed(0) },
       { type: 'range', k: 'capitulumRadius', lbl: 'Capitulum Disc Radius (m, null = from Leaves)', min: 0.005, max: 0.25, step: 0.001, fmt: v => v == null ? 'default' : v.toFixed(3) },
       { type: 'range', k: 'rayLengthRatio', lbl: 'Ray Length (x Disc Radius)', min: 0.2, max: 4, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'subunitCount', lbl: 'Drupelets / Subunits', min: 4, max: 200, step: 1, fmt: v => Math.round(v) },
@@ -2140,6 +2149,8 @@ rule('cladodeWidth cladodeThickness cladodeProfile', (s) => anyOrder(s, 'crossSe
 rule('ribCount ribDepth', (s) => anyOrder(s, 'crossSectionMode', x => x === 'ribbed'), 'Only for ribbed stems');
 rule('caudexPeak', pos('caudexSwelling', 0.01), 'No caudex swelling');
 rule('buttressReach', pos('buttressCount'), 'No buttresses');
+rule('burlSize', pos('burlDensity'), 'No burls');
+rule('lateralRootLength lateralRootDipDeg', (s) => s.lateralRootCount !== 0, 'No lateral roots');
 rule('aerialRootSpread', pos('aerialRootDensity', 0.02), 'No aerial roots');
 rule('needlesPerM needleAngleDeg fascicleSize needleSegmentLength', lcIs('needle'), 'Only for needle foliage');
 rule('pinnaePairs', lcIs('pinnate', 'palmate'), 'Only for compound (pinnate or palmate) leaves');
@@ -2167,10 +2178,11 @@ rule('headElongation headWrapDeg headPeel headBlanch', pos('headLeaves'), 'No he
 rule('complementSpreadDeg', pos('branchComplement'), 'No branch complement');
 rule('shortShootLeaves shortShootLengthFrac shortShootAngleDeg shortShootLeafAngleDeg', pos('shortShootFraction'), 'No short shoots');
 rule('inflHeightBias inflHeightMin floralSymmetry corollaTubeWidth labellumScale petalCount petalLength corollaWhorls petalApexShape petalCurl corollaFusion spatheWrap'
-  + ' terminalOrgan peduncleGrav whorlTiers unitsPerTier phenologySpread bloomTime floweringTime ripeTime fruitFallTime flowersPerApex apexFlowerTiltDeg apexFlowerAngleDeg apexFlowerProb rayCount rayWhorls capitulumRadius rayLengthRatio'
+  + ' terminalOrgan peduncleGrav whorlTiers unitsPerTier panicleClusterSize phenologySpread bloomTime floweringTime ripeTime fruitFallTime flowersPerApex apexFlowerTiltDeg apexFlowerAngleDeg apexFlowerProb rayCount rayWhorls rayWidthRatio rayInnerCupDeg capitulumRadius rayLengthRatio'
   + ' subunitCount fruitAggregation fruitScale fruitElongation fruitDensity fruitSet fruitPeak fruitTaper fruitBluntness fruitPolarIndent fruitRibCount fruitRibDepth fruitFlatness fruitLoment fruitGrav fruitCurve reproRoughness reproTranslucency',
   flowers, 'No flowers (Inflorescence None)');
-rule('rayCount rayWhorls capitulumRadius rayLengthRatio', both(flowers, isSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
+rule('rayCount rayWhorls rayWidthRatio rayInnerCupDeg capitulumRadius rayLengthRatio', both(flowers, isSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
+rule('panicleClusterSize', both(flowers, isSet('inflorescenceType', 'panicle')), 'Only for a panicle');
 rule('flowersPerApex apexFlowerProb', both(flowers, isSet('inflPos', 'terminal')), 'Only for terminal flowers');
 rule('apexFlowerTiltDeg', both(flowers, (s) => s.inflPos === 'terminal' && Math.round(s.flowersPerApex) <= 1), 'Only for one terminal flower per apex');
 rule('apexFlowerAngleDeg', both(flowers, (s) => s.inflPos === 'terminal' && Math.round(s.flowersPerApex) > 1), 'Only for several flowers per apex');

@@ -12,11 +12,18 @@
 
 namespace verdant {
 
+namespace {
+// a lateral root's segments, and its tip's radius as a share of its base's
+constexpr int LATERAL_ROOT_SEGMENTS = 18;
+constexpr double LATERAL_ROOT_TIP_SHARE = 0.12;
+} // namespace
+
 // PASS 1B: aerial roots (prop roots at 1 g, floating velamen at 0 g)
 void Grower::roots() {
   pass("aerial roots", 0.58);
   auto rootStartTime = [&](double draw, double nodeTime) { return js::Max(nodeTime + 0.05 * yearsToMaturity, yearsToMaturity * (0.35 + 0.35 * draw)); };
   rootGrowTime = js::Max(js::Min(1, yearsToMaturity), 0.1 * yearsToMaturity);
+  lateralRoots();
   if (!(config.aerialRootDensity > 0.02)) return;
   struct Origin {
     Vec3 position;
@@ -145,6 +152,103 @@ void Grower::roots() {
     aerialRoot->thicknessScale = Mix(0.4, 1, origin.thick);
     aerialRoot->anchoredAt = anchored ? aerialRoot->nodes.back()->arrivalTime : js::POSITIVE_INFINITY;
     aerialRoots.push_back(aerialRoot);
+  }
+}
+
+// Roots from each stem's base, or a rosette's: a woody plant's structural laterals, their
+// shoulders above the soil (its nebari), then on under it; a herb's or grass's many fibrous
+// roots, thinner and steeper; each wandering and forking twice into thinner ones
+void Grower::lateralRoots() {
+  std::vector<const Branch*> stems;
+  double plantHeight = 0;
+  for (const Branch* branch : branches) {
+    if (!branch->parentBranch && !branch->isAerial && !branch->nodes.empty()) stems.push_back(branch);
+    for (const Node* node : branch->nodes) plantHeight = js::Max(plantHeight, heightOf(node->position));
+  }
+  if (plantHeight <= 0) plantHeight = effectiveLeafSize;
+  const bool woody = meristem == MeristemLayout::BranchingAxes && yearsToMaturity >= WOODY_MATURITY_YEARS && config.crossSectionMode == CrossSectionMode::Circular;
+  const bool rosette = stems.empty();
+  auto orAuto = [](double value, double automatic) { return IsNull(value) || value < 0 ? automatic : value; };
+  const double count = Clamp(js::Round(orAuto(config.lateralRootCount, woody ? 6 : (rosette ? 12 : 8))), 0, 24);
+  if (count < 1) return;
+  const double reach = js::Max(0.02, orAuto(config.lateralRootLength, Clamp(plantHeight * (woody ? 0.45 : 0.35), 0.05, woody ? 12 : 1.5)));
+  const double dip = DegreesToRadians(Clamp(orAuto(config.lateralRootDipDeg, woody ? 12 : 45), 0, 80));
+  const double ageShare = Clamp(ageYears / yearsToMaturity, 0, 1);
+  PRNG rootRandom(js::OrElse(Hash32(config.seed, 0x6c7274), 1));
+  struct Start {
+    Vec3 position, direction;
+    double radius, length, arrival;
+    int rank;
+  };
+  std::vector<Start> starts;
+  const size_t stemCount = rosette ? 1 : stems.size();
+  const double perStem = js::Max(2, js::Round(count / js::Sqrt(static_cast<double>(stemCount))));
+  for (size_t stem = 0; stem < stemCount; stem++) {
+    const Vec3 collar = rosette ? Vec3{0, 0, 0} : stems[stem]->nodes[0]->position;
+    const double collarRadius = rosette ? Clamp(effectiveLeafSize * 0.02, 0.003, 0.05) : woodRadius(*stems[stem], *stems[stem]->nodes[0], ageYears);
+    for (double k = 0; k < perStem; k++) {
+      const double azimuth = (k / perStem) * js::PI * 2 + rootRandom.nextSigned() * 0.35;
+      const Vec3 radial = vector3::Add(vector3::Scale(sideAxisX, js::Cos(azimuth)), vector3::Scale(sideAxisZ, js::Sin(azimuth)));
+      const double rootReach = reach * rootRandom.range(0.7, 1.2) * Mix(0.3, 1, ageShare);
+      if (woody) {
+        lateralRootBearings[stems[stem]].push_back(radial);
+        const Vec3 shoulder = vector3::AddScaled(vector3::AddScaled(collar, radial, collarRadius * 0.25), upAxis, collarRadius * 0.3);
+        starts.push_back({shoulder, vector3::Norm(vector3::AddScaled(radial, upAxis, -0.45)), collarRadius * rootRandom.range(0.26, 0.36), rootReach, 0, 0});
+      } else {
+        const Vec3 base = vector3::AddScaled(vector3::AddScaled(collar, radial, collarRadius * 0.5), upAxis, -collarRadius * 0.3);
+        starts.push_back({base, vector3::Norm(vector3::AddScaled(vector3::Scale(radial, js::Cos(dip)), upAxis, -js::Sin(dip))), collarRadius * rootRandom.range(0.12, 0.2), rootReach, 0, 0});
+      }
+    }
+  }
+  for (size_t startIndex = 0; startIndex < starts.size(); startIndex++) {
+    const Start start = starts[startIndex];
+    Vec3 position = start.position, direction = start.direction, normal = InitialNormal(direction);
+    const double segmentLength = start.length / LATERAL_ROOT_SEGMENTS;
+    std::vector<Node*> rootNodes;
+    for (int segment = 0; segment <= LATERAL_ROOT_SEGMENTS; segment++) {
+      const double fraction = static_cast<double>(segment) / LATERAL_ROOT_SEGMENTS;
+      if (segment > 0) {
+        // run at a depth that grows with the dip along the root, wandering about it
+        const double targetHeight = -(start.radius * 0.4 + js::Sin(dip) * start.length * fraction);
+        const Vec3 horizontal = vector3::Norm(vector3::AddScaled(direction, upAxis, -vector3::Dot(direction, upAxis)));
+        const Vec3 desired = vector3::Norm(vector3::AddScaled(horizontal, upAxis, Clamp((targetHeight - heightOf(position)) * 6, -1, 0.6)));
+        const Vec3 binormal = vector3::Cross(direction, normal);
+        const double wanderNormal = rootRandom.nextSigned() * 0.35, wanderBinormal = rootRandom.nextSigned() * 0.35; // drawn apart: argument order is unspecified
+        const Vec3 force = vector3::Add(vector3::Scale(vector3::Perp(desired, direction), 1.6), vector3::Add(vector3::Scale(normal, wanderNormal), vector3::Scale(binormal, wanderBinormal)));
+        const double forceMagnitude = vector3::Len(force);
+        if (forceMagnitude > 1e-5) {
+          const double bendAngle = js::Min(0.45, forceMagnitude);
+          const Vec3 nextDirection = vector3::Norm(vector3::Add(vector3::Scale(direction, js::Cos(bendAngle)), vector3::Scale(vector3::Scale(force, 1 / forceMagnitude), js::Sin(bendAngle))));
+          normal = Transport(direction, normal, nextDirection);
+          direction = nextDirection;
+        }
+        position = vector3::AddScaled(position, direction, segmentLength);
+      }
+      Node* node = newNode();
+      node->position = position;
+      node->direction = direction;
+      node->normal = normal;
+      node->radius = start.radius * Mix(1, LATERAL_ROOT_TIP_SHARE, js::Pow(fraction, 0.5));
+      node->unthickenedRadius = node->radius;
+      node->axisFraction = fraction;
+      node->wind = {0, 0, 0};
+      node->occlusion = 0.6;
+      node->arrivalTime = Mix(start.arrival, ageYears, fraction);
+      rootNodes.push_back(node);
+      if (start.rank < 2 && (segment == LATERAL_ROOT_SEGMENTS / 3 || segment == 2 * LATERAL_ROOT_SEGMENTS / 3)) {
+        const double side = rootRandom.next() < 0.5 ? -1 : 1, turn = side * rootRandom.range(0.5, 0.9);
+        starts.push_back({position, vector3::Norm(vector3::RotAxis(direction, upAxis, turn)), node->radius * 0.6, start.length * (1 - fraction) * 0.75, node->arrivalTime, start.rank + 1});
+      }
+    }
+    Branch* root = newBranch();
+    root->order = 1;
+    root->settingsOrder = 1;
+    root->nodes = std::move(rootNodes);
+    root->isAerial = true;
+    root->rootStart = 0;
+    root->thicknessScale = Mix(0.4, 1, ageShare);
+    root->anchoredAt = js::POSITIVE_INFINITY;
+    aerialRoots.push_back(root);
   }
 }
 

@@ -1053,7 +1053,7 @@ void PackPlant(Tape& tape, Grower& grower) {
     const Grower::LeafSet& leafSet = grower.leafSets[size_t(leafIndex)];
     PackTemplate packTemplate;
     packTemplate.kind = !IsUndef(leafSet.needleWidth) ? "needles" : "leaf";
-    Part part{"leaves", {}};
+    Part part{leafSet.isWood ? "wood" : "leaves", {}};
     for (const MeshBuffer& mesh : leafSet.lods) {
       if (mesh.indices.empty())
         part.lods.emplace_back(std::nullopt);

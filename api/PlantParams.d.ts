@@ -237,6 +237,12 @@ export interface VerdantWood {
   junctionWeld: number;
   /** Branch Collar Swelling. Range 0 .. 1. Default 0. */
   branchCollar01: number;
+  /** Knots: where a branch was shed, a rounded stub of its wood left on the stem, grown over (occluded) as the stem thickens on; × the shed branch's base radius, 0 = none. Range 0 .. 1.5. Default 0. */
+  knotSizeRatio: number;
+  /** Burls: rounded, lumpy outgrowths of the wood on the trunk and main limbs, per metre of them. Range 0 .. 4. Default 0. */
+  burlsPerM: number;
+  /** Burl size, × the stem's radius where it grows. Range 0.1 .. 1.2. Default 0.45. */
+  burlSizeRatio: number;
   /** Joint Constriction (ribbed and cladode stems). Range 0 .. 0.8. Default 0.42. */
   jointConstriction01: number;
   /** Radius Smoothing at Junctions. Range 0 .. 4. Default 1. */
@@ -253,6 +259,12 @@ export interface VerdantWood {
 export interface VerdantRoots {
   /** Aerial Root Density. Range 0 .. 3.5. Default 0. */
   aerialRootDensity: number;
+  /** Lateral roots from each stem's base: a woody plant's thick structural roots, their shoulders flaring above the soil (a bonsai's nebari) before they run on under it; a herb's or grass's fibrous roots, thin and steeper. Each forks. 0 = none; -1 = auto by habit (6 woody, 8 herbaceous, 12 rosette). Range -1 .. 24. Default -1. */
+  lateralRootCount: number;
+  /** A lateral root's reach at maturity (m); -1 = auto from plant height. Range -1 .. 20. Default -1. */
+  lateralRootLengthM: number;
+  /** How steeply lateral roots dip below the soil surface (degrees); -1 = auto (12 woody, 45 fibrous). Range -1 .. 80. Default -1. */
+  lateralRootDipDeg: number;
   /** Aerial Roots Far Out on Limbs (null = First Found). Range 0 .. 1. Default null. */
   aerialRootSpread01: number | null;
   /** Colour: velamen. Default [0.3419, 0.4179, 0.2747]. */
@@ -343,6 +355,8 @@ export interface VerdantInflorescence {
   tierCount: number;
   /** Units Per Tier. Range 1 .. 12. Default 6. */
   unitsPerTier: number;
+  /** Panicle: flowers in the umbellate cluster at each side branch's tip (an agave's); 1 = one flower. Range 1 .. 40. Default 1. */
+  flowersPerCluster: number;
   /** Arc (degrees, 30..360) a tier's units spread over round the axis. Default 360. */
   unitArcDeg: number;
   /** How far a tier's units point outward (with unitAlong). Default 0.86. */
@@ -402,6 +416,10 @@ export interface VerdantFlower {
   rayFloretCount: number;
   /** Ray floret series: 1 a single ring; more, a double head whose inner series are shorter and cupped up over the disc (a decorative dahlia's). Range 1 .. 12. Default 1. */
   rayWhorlCount: number;
+  /** Ray floret (ligule) width, × the width that fills the disc's rim; ray florets take the petal apex roundness and curl too (quilled rays: curl 1). Range 0.2 .. 3. Default 1. */
+  rayWidthRatio: number;
+  /** How far the innermost ray series cups up over the disc (degrees; a ball head's close over it). Range 0 .. 170. Default 72. */
+  rayInnerCupDeg: number;
   /** Capitulum Disc Radius (m, null = from Leaves). Range 0.005 .. 0.25. Default null. */
   capitulumRadiusM: number | null;
   /** Ray Length (× disc radius). Range 0.2 .. 4. Default 2.2. */

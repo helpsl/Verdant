@@ -36,6 +36,41 @@ constexpr int ARMATURE_LOD_SIDES[3] = {6, 4, 3};
 constexpr double STOLON_RUN_SPAN = 0.2, DAUGHTER_LEAF_SHARE = 0.35, DAUGHTER_LEAF_SCALE = 0.75;
 // a stipule's azimuth either side of its bud
 constexpr double STIPULE_AZIMUTH_OFFSET = 0.7;
+// knots and burls: sides per LOD; a knot's stub grown over on this scale (years)
+constexpr int LUMP_LOD_SIDES[3] = {10, 7, 5};
+constexpr double KNOT_OCCLUSION_YEARS = 8;
+constexpr double KNOT_DARKENING = 0.35;  // the stub's end grain, darker than the bark
+constexpr double KNOT_MAX_SHARE = 0.45;  // a knot at most this share of the stem's radius
+constexpr double BURL_ALONG_STEM = 1.35; // burls spread along the grain
+constexpr double BURL_SEAT = 0.9;        // a burl's centre, × the stem's radius out from its axis
+
+struct LumpRing {
+  double height, radius;
+  Color color;
+};
+
+// a lump of wood about +z: rings at heights, rippled around (normals from the profile's slope)
+MeshBuffer LumpMesh(const std::vector<LumpRing>& profile, int sides, double ripple) {
+  MeshBuffer mesh;
+  for (size_t r = 0; r < profile.size(); r++) {
+    const LumpRing &before = profile[r > 0 ? r - 1 : r], &after = profile[r + 1 < profile.size() ? r + 1 : r];
+    const double slope = (after.radius - before.radius) / js::Max(1e-9, after.height - before.height);
+    const double u = static_cast<double>(r) / static_cast<double>(profile.size() - 1);
+    for (int j = 0; j <= sides; j++) {
+      const double theta = static_cast<double>(j) / sides * js::PI * 2;
+      const double radius = profile[r].radius * (1 + ripple * (js::Cos(3 * theta + 0.7) * js::Sin(js::PI * 2 * u + 1.9) * 0.7 + js::Cos(5 * theta + 2.3) * 0.3));
+      mesh.addVertex({js::Cos(theta) * radius, js::Sin(theta) * radius, profile[r].height}, vector3::Norm({js::Cos(theta), js::Sin(theta), -slope}), static_cast<double>(j) / sides, u,
+                     profile[r].color, {0, 0, 0}, 0, 1);
+    }
+  }
+  const auto stride = static_cast<uint32_t>(sides + 1);
+  for (uint32_t r = 0; r + 1 < profile.size(); r++)
+    for (uint32_t j = 0; j < static_cast<uint32_t>(sides); j++) {
+      const uint32_t lower = r * stride + j, upper = lower + stride;
+      mesh.quad(lower, lower + 1, upper, upper + 1);
+    }
+  return mesh;
+}
 inline uint32_t Nz(uint32_t hash) { return hash ? hash : 1; }
 } // namespace
 
@@ -743,6 +778,7 @@ void Grower::axisFoliage() {
       return coneMesh;
     };
     LeafSet leafSet;
+    leafSet.isWood = true;
     for (const int sides : ARMATURE_LOD_SIDES) leafSet.lods.push_back(cone(sides));
     leafSet.needleWidth = 2 * baseRadius * (kind == Armature::Prickle ? settings.prickleLength : settings.stipularSpineLength);
     const int id = static_cast<int>(leafSets.size());
@@ -813,6 +849,115 @@ void Grower::axisFoliage() {
           const Vec3 position = vector3::AddScaled(vector3::Lerp(previousNode.position, node.position, t), radial, radius * 0.9);
           pushArmature(set, position, outward(direction, radial, angle), radial, length, node.wind, order, Clamp(node.occlusion, 0.22, 1.0));
         }
+      }
+    }
+    instanceSpan.reset();
+  };
+  // knots (where a branch was shed, its stub grown over) and burls: lumps of wood on the bark
+  enum class WoodLump { Knot,
+                        Burl };
+  std::array<int, 2> lumpTemplates{-1, -1};
+  std::array<double, 2> lumpSizeSum{0, 0};
+  auto lumpSet = [&](WoodLump kind) -> LeafSet& {
+    int& id = lumpTemplates[static_cast<size_t>(kind)];
+    if (id < 0) {
+      const Color barkColor = HexRgb(config.barkColor.view());
+      LeafSet leafSet;
+      leafSet.isWood = true;
+      for (size_t lod = 0; lod < std::size(LUMP_LOD_SIDES); lod++) {
+        std::vector<LumpRing> profile;
+        if (kind == WoodLump::Knot) {
+          // from inside the stem out to a domed stub: a fillet where it meets the bark
+          const std::vector<double> heights = lod == 0 ? std::vector<double>{0, 0.35, 0.55, 0.7, 0.82, 0.92, 1} : std::vector<double>{0, 0.55, 0.8, 1};
+          for (const double u : heights) {
+            const double dome = u > 0.65 ? js::Sqrt(js::Max(0, 1 - js::Pow((u - 0.65) / 0.35, 2))) : 1, fillet = u < 0.55 ? 0.5 * js::Pow(1 - u / 0.55, 2) : 0;
+            profile.push_back({u, js::Max(1e-4, (1 + fillet) * dome), color3::Scale(barkColor, 1 - KNOT_DARKENING * Clamp((u - 0.75) / 0.25, 0, 1))});
+          }
+        } else {
+          const int rings = lod == 0 ? 6 : 4;
+          for (int ring = 0; ring <= rings; ring++) {
+            const double height = -1 + 2.0 * ring / rings;
+            profile.push_back({height, js::Max(1e-4, js::Sqrt(js::Max(0, 1 - height * height))), color3::Scale(barkColor, 0.85)});
+          }
+        }
+        leafSet.lods.push_back(LumpMesh(profile, LUMP_LOD_SIDES[lod], kind == WoodLump::Knot ? 0.06 : 0.22));
+      }
+      id = static_cast<int>(leafSets.size());
+      leafSets.push_back(std::move(leafSet));
+    }
+    return leafSets[static_cast<size_t>(id)];
+  };
+  auto pushLump = [&](WoodLump kind, const Vec3& position, const Vec3& frameX, const Vec3& frameY, const Vec3& frameZ, const Node& node, double order) {
+    LeafSet& set = lumpSet(kind);
+    set.instances.insert(set.instances.end(), {position[0], position[1], position[2], frameX[0], frameX[1], frameX[2], frameY[0], frameY[1], frameY[2], frameZ[0], frameZ[1], frameZ[2], 0, 0, 0, 0, 1,
+                                               order, Clamp(node.occlusion, 0.22, 1.0), node.wind[0], node.wind[1], node.wind[2]});
+    set.timeline.insert(set.timeline.end(), ALWAYS.begin(), ALWAYS.end());
+    const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
+    set.life.insert(set.life.end(), life.begin(), life.end());
+    set.car.push_back(carNow);
+    set.instanceCount++;
+    lumpSizeSum[static_cast<size_t>(kind)] += 2 * vector3::Len(frameX);
+    set.needleWidth = lumpSizeSum[static_cast<size_t>(kind)] / set.instanceCount;
+  };
+  // the branches each axis has shed by the age
+  std::map<const Branch*, std::vector<const Branch*>> shedFrom;
+  if (config.knotSize > 0 && hasTubeAxes && !recording) {
+    const std::set<const Branch*> live(branches.begin(), branches.end());
+    for (const Branch* axis : tubeAxes) {
+      const Branch* parent = axis->parentBranch;
+      if (parent && !live.contains(axis) && axis->birth < ageYears && axis->death <= ageYears && axis->death < parent->death &&
+          axis->parentIndex < static_cast<int>((parent->hasNodesAll ? parent->nodesAll : parent->nodes).size()))
+        shedFrom[parent].push_back(axis);
+    }
+  }
+  auto emitWoodLumps = [&](const Branch& branch, const std::vector<Node*>& nodes, bool shed) {
+    if (recording || branch.isAerial) return;
+    const double order = branch.order + 0.5;
+    auto found = shedFrom.find(&branch);
+    if (found != shedFrom.end()) {
+      for (const Branch* shedAxis : found->second) {
+        if (static_cast<size_t>(shedAxis->parentIndex) >= nodes.size()) continue;
+        const Node& node = *nodes[static_cast<size_t>(shedAxis->parentIndex)];
+        if (playbackOn) {
+          const double shedAt = !IsUndef(shedAxis->deathX) ? shedAxis->deathX : shedAxis->death;
+          instanceSpan = playbackLife(intersectIntervals({shedAt, js::POSITIVE_INFINITY}, axisInterval(branch)), !shed);
+          if (!instanceSpan) continue;
+        } else if (shed) {
+          continue;
+        }
+        const Vec3 shedDirection = shedAxis->nodes[0]->direction;
+        const Vec3 outward = vector3::Sub(shedDirection, vector3::Scale(node.direction, vector3::Dot(shedDirection, node.direction)));
+        if (vector3::Len(outward) < 1e-6) continue;
+        const double radius = instanceSpan ? playbackRadius(branch, node, *instanceSpan) : node.radius;
+        const double knotRadius = js::Min(config.knotSize * shedAxis->nodes[0]->radius, radius * KNOT_MAX_SHARE);
+        if (knotRadius < 1e-4) continue;
+        tagInstances('K', {branch.seed, shedAxis->seed});
+        const Vec3 axis = vector3::Norm(vector3::Add(vector3::Norm(outward), vector3::Scale(shedDirection, 0.6)));
+        const Vec3 across = vector3::Norm(vector3::Cross(axis, node.direction)), along = vector3::Cross(across, axis);
+        const double stub = knotRadius * (0.3 + 0.9 * js::Exp(-(ageYears - shedAxis->death) / KNOT_OCCLUSION_YEARS));
+        pushLump(WoodLump::Knot, vector3::AddScaled(node.position, axis, radius * 0.5), vector3::Scale(along, knotRadius * 1.15), vector3::Scale(across, knotRadius),
+                 vector3::Scale(axis, radius * 0.5 + stub), node, order);
+      }
+    }
+    if (config.burlDensity > 0 && branch.order <= 1 && nodes.size() > 1) {
+      std::vector<double> nodeDistances{0};
+      for (size_t i = 1; i < nodes.size(); i++) nodeDistances.push_back(nodeDistances[i - 1] + vector3::Len(vector3::Sub(nodes[i]->position, nodes[i - 1]->position)));
+      const int burlCount = static_cast<int>(js::Floor(config.burlDensity * nodeDistances.back() + Hash32(branch.seed, 0x6275726c) / 4294967296.0));
+      for (int burl = 0; burl < burlCount; burl++) {
+        const double distance = Hash32(branch.seed, burl, 0x62757231) / 4294967296.0 * nodeDistances.back() * 0.85;
+        size_t i = 1;
+        while (i + 1 < nodeDistances.size() && nodeDistances[i] < distance) i++;
+        const Node &previous = *nodes[i - 1], &node = *nodes[i];
+        if (!armatureLife(branch, node, shed)) continue;
+        tagInstances('K', {branch.seed, double(burl), 1});
+        const double t = Clamp((distance - nodeDistances[i - 1]) / js::Max(1e-9, nodeDistances[i] - nodeDistances[i - 1]), 0, 1);
+        const Vec3 stemDirection = vector3::Norm(vector3::Lerp(previous.direction, node.direction, t));
+        const Vec3 radial = vector3::RotAxis(vector3::Perp(previous.normal, stemDirection), stemDirection, Hash32(branch.seed, burl, 0x62757232) / 4294967296.0 * js::PI * 2);
+        const double stemRadius = instanceSpan ? Mix(playbackRadius(branch, previous, *instanceSpan), playbackRadius(branch, node, *instanceSpan), t) : Mix(previous.radius, node.radius, t);
+        const double burlRadius = Clamp(config.burlSize, 0.1, 1.2) * stemRadius;
+        const Vec3 across = vector3::Norm(vector3::Cross(radial, stemDirection)), along = vector3::Cross(across, radial);
+        pushLump(WoodLump::Burl, vector3::AddScaled(vector3::Lerp(previous.position, node.position, t), radial, stemRadius * BURL_SEAT), vector3::Scale(along, burlRadius * BURL_ALONG_STEM),
+                 vector3::Scale(across, burlRadius), vector3::Scale(radial, burlRadius), node, order);
       }
     }
     instanceSpan.reset();
@@ -1267,6 +1412,7 @@ void Grower::axisFoliage() {
     if (skipCluster(branch)) continue;
     const Params& settings = orderSettings(settingsOrder(branch));
     emitArmature(branch, settings, nodes, shed);
+    emitWoodLumps(branch, nodes, shed);
     if (!settings.leafyWhenYoung) continue;
     useLeafSettings(&settings);
     if (settings.leafComplexity == LeafComplexity::Needle) {

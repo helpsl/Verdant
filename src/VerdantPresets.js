@@ -387,7 +387,7 @@ const PRESET_PARAMS = {
     'orders[0].leaf.springColor': rgb('#7f9e98'), 'orders[0].leaf.summerColor': rgb('#7a9a95'), 'orders[0].leaf.abaxialColor': rgb('#8eaaa4'),
     'rosette.innerLeafAngleDeg': 12, 'rosette.outerLeafAngleDeg': 70, 'rosette.deadLeaves01': 0.08,
     'inflorescence.scapeHeightRatio': 4.5, 'inflorescence.scapeRadiusM': 0.07,   // the mast
-    'inflorescence.layout': 'Panicle', 'inflorescence.tierCount': 14, 'inflorescence.unitsPerTier': 7,   // candelabra of flowering side branches
+    'inflorescence.layout': 'Panicle', 'inflorescence.tierCount': 14, 'inflorescence.unitsPerTier': 7, 'inflorescence.flowersPerCluster': 18,   // candelabra of side branches, each tipped by a dense flower cluster
     'inflorescence.peduncleLengthM': 2.2, 'inflorescence.peduncleGravitropism': -0.6, 'fruit.gravitropism': -0.3,
     'growth.yearsToMaturity': 25, 'environment.season01': 0.4, 'growth.bloomTimeYears': 0.4, 'growth.floweringTimeYears': 0.15, 'growth.ripeTimeYears': 0.8,
     'flower.petalCount': 6, 'flower.petalLengthM': 0.045, 'flower.corollaFusion01': 0.5, 'flower.petalColor': rgb('#e8c43a'), 'flower.centerColor': rgb('#c9a028'),
@@ -697,7 +697,7 @@ const PRESET_PARAMS = {
   dahlia: fromPaths({
     'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.35, 'material.reproductiveRoughness01': 0.55,
     // Decorative dahlia: a bushy herbaceous plant from tubers, hollow stems branching in opposite pairs,
-    // pinnate leaves, long stalks each holding up a big double head of many series of ray florets
+    // pinnate leaves, long stalks each holding up a ball head of many series of quilled ray florets
     'wood.disusedPipesPerYear': 0, 'wood.woodAreaPerLeafArea': 0.0001, 'orders[0].tipRadiusRatio': 0.4, 'orders[0].stemChlorophyll01': 0.85,
     'seed': 47120, 'growth.yearsToMaturity': 1, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].phyllotaxis': 'Decussate', 'orders[0].apicalDominance01': 0.5,
     'habit.basalStemCount': 3, 'habit.basalCrownRadiusM': 0.06, 'habit.basalSpreadAngleDeg': 12, 'orderCount': 3, 'maxAxes': 400,
@@ -710,7 +710,8 @@ const PRESET_PARAMS = {
     'orders[0].leaf.summerColor': rgb('#3e6a2c'), 'orders[0].leaf.sizeAtTipRatio': 0.5, 'orders[0].leaf.abscission01': 0.0,
     'inflorescence.layout': 'Capitulum', 'inflorescence.position': 'Terminal', 'inflorescence.apexFlowerProb01': 1, 'inflorescence.apexFlowerTiltDeg': 25, 'inflorescence.peduncleLengthM': 0.25, 'inflorescence.peduncleGravitropism': -0.3,
     'environment.season01': 0.6, 'growth.bloomTimeYears': 0.55, 'growth.floweringTimeYears': 0.25, 'growth.ripeTimeYears': 0.85,
-    'flower.capitulumRadiusM': 0.03, 'flower.rayFloretCount': 16, 'flower.rayWhorlCount': 8, 'flower.rayLengthRatio': 2.4,   // a double head about 18 cm across
+    'flower.capitulumRadiusM': 0.025, 'flower.rayFloretCount': 18, 'flower.rayWhorlCount': 10, 'flower.rayLengthRatio': 1.6,   // a ball head about 10 cm across:
+    'flower.rayWidthRatio': 1.6, 'flower.petalApexRoundness01': 1, 'flower.petalCurl01': 0.6, 'flower.rayInnerCupDeg': 150,    // broad rounded rays rolled into tubes, inner series closed over the disc
     'flower.discColor': rgb('#b8862e'), 'flower.rayColor': rgb('#c2185b'),
     'view.distanceM': 3, 'view.targetHeightM': 0.75,
   }),
@@ -741,13 +742,14 @@ const PRESET_PARAMS = {
     // A large trident maple bonsai (Acer buergerianum), about a metre: an old dwarfed tree, root
     // bound, its trunk short, thick at the flared base and quickly tapering with movement in it,
     // a low broad crown of short-jointed twigs and small three-lobed leaves
-    'seed': 18823, 'growth.yearsToMaturity': 60, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].phyllotaxis': 'Decussate', 'orders[0].apicalDominance01': 0.25,
-    'wood.woodAreaPerLeafArea': 0.0004, 'wood.disusedPipesPerYear': 0.08, 'wood.barkColor': rgb('#857565'), 'wood.rootFlareRatio': 2.2, 'material.woodRoughness01': 0.75,
-    'orders[0].lengthM': 0.9, 'orders[0].radiusScaleM': 0.2, 'orders[0].tipRadiusRatio': 0.005, 'orders[0].nutationDegPerM': 60, 'orders[0].nutationWavelengthM': 0.25,
+    'seed': 18823, 'growth.yearsToMaturity': 60, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].phyllotaxis': 'Decussate', 'orders[0].apicalDominance01': 0.5,
+    'wood.woodAreaPerLeafArea': 0.003, 'wood.disusedPipesPerYear': 0.03, 'wood.barkColor': rgb('#857565'), 'wood.rootFlareRatio': 1.4, 'wood.knotSizeRatio': 0.6, 'wood.burlsPerM': 0.8, 'wood.burlSizeRatio': 0.35, 'material.woodRoughness01': 0.75,
+    'roots.lateralRootCount': 7, 'roots.lateralRootLengthM': 0.55, 'roots.lateralRootDipDeg': 6,   // nebari: root shoulders spreading over the soil
+    'orders[0].lengthM': 0.9, 'orders[0].radiusScaleM': 0.2, 'orders[0].tipRadiusRatio': 0.005, 'orders[0].nutationDegPerM': 110, 'orders[0].nutationWavelengthM': 0.45,
     'orders[0].acrotony01': 0.3, 'orders[0].tropism.gravitropism': -0.3, 'orders[0].tropism.selfWeightSag': 0.2, 'orders[0].tropism.phototropism': 0.35,
     'orders[0].branchingStart01': 0.2, 'orders[0].insertionAngleDeg': 80, 'orders[0].internodeLengthM': 0.07, 'orderCount': 5, 'maxAxes': 5000,
-    'orders[1].lengthRatio': 0.85, 'orders[1].insertionAngleDeg': 60, 'orders[1].tropism.gravitropism': 0.3, 'orders[1].tropism.phototropism': 0.1, 'orders[1].internodeLengthM': 0.04, 'orders[1].budBreakProb01': 0.6,
-    'orders[2].lengthRatio': 0.5, 'orders[2].internodeLengthM': 0.025, 'orders[2].budBreakProb01': 0.6,
+    'orders[1].lengthRatio': 0.6, 'orders[1].insertionAngleDeg': 45, 'orders[1].tropism.gravitropism': -0.1, 'orders[1].tropism.phototropism': 0.1, 'orders[1].internodeLengthM': 0.04, 'orders[1].budBreakProb01': 0.6,
+    'orders[2].lengthRatio': 0.5, 'orders[2].tropism.gravitropism': -0.3, 'orders[2].insertionAngleDeg': 40, 'orders[2].internodeLengthM': 0.025, 'orders[2].budBreakProb01': 0.6,
     'orders[3].lengthRatio': 0.5, 'orders[3].internodeLengthM': 0.018,
     'orders[4].lengthRatio': 0.45, 'orders[4].internodeLengthM': 0.012,
     'orders[0].leaf.sizeM': 0.03, 'orders[0].leaf.laminaAspect': 0.9, 'orders[0].leaf.marginLobeCount': 3, 'orders[0].leaf.marginLobeDepth01': 0.35, 'orders[0].leaf.petioleLengthRatio': 0.35,

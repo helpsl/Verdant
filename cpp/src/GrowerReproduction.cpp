@@ -36,8 +36,10 @@ std::array<double, 6> BendLeafVertex(double positionX, double positionY, double 
 namespace {
 inline double JsMod(double a, double b) { return std::fmod(a, b); }
 inline uint32_t Nz(uint32_t hash) { return hash ? hash : 1; }
-// a double capitulum's inner ray series: fewer, shorter, cupped up (radians at the innermost)
-constexpr double RAY_SERIES_THINNING = 0.35, RAY_SERIES_SHORTENING = 0.6, RAY_SERIES_CUP = 1.25;
+// a double capitulum's inner ray series: fewer, and shorter
+constexpr double RAY_SERIES_THINNING = 0.35, RAY_SERIES_SHORTENING = 0.6;
+// a panicle branch tip's umbellate cluster: its outer pedicels' spread from the branch (radians)
+constexpr double CLUSTER_SPREAD = 1.1, GOLDEN_ANGLE = 2.39996;
 double VariantDraw(int variant, uint32_t salt, int i) { return Hash32(0x5eed5eed, salt, variant, i) / 4294967296.0 * 2 - 1; }
 constexpr Timeline NO_BEND = {0, 0, 0, 0};
 enum Name { Flower,
@@ -735,18 +737,19 @@ struct ReproductionPass {
       const Vec3 rayRgb = HexRgb(config.rayColor.view());
       const double rayCount = js::Max(3, js::Round(config.rayCount));
       const double rayLength = hasCap ? capitulumRadius * config.rayLengthRatio : 0.12 * headScale;
-      const double rayWidth = hasCap ? js::Min(capitulumRadius * 0.5, (2 * js::PI * capitulumRadius / rayCount) * 1.4) : 0.028 * headScale;
+      const double rayWidth = (hasCap ? js::Min(capitulumRadius * 0.5, (2 * js::PI * capitulumRadius / rayCount) * 1.4) : 0.028 * headScale) * Clamp(config.rayWidthRatio, 0.2, 3);
       // a double head: each inner series fewer, shorter, set further in and cupped up over the disc
       const double series = Clamp(js::Round(config.rayWhorls), 1, 12);
       for (double whorl = 0; whorl < series; whorl++) {
         const double inward = whorl / series, whorlCount = js::Max(3, js::Round(rayCount * (1 - RAY_SERIES_THINNING * inward)));
-        const double whorlLength = rayLength * (1 - RAY_SERIES_SHORTENING * inward), cup = inward * RAY_SERIES_CUP;
+        const double whorlLength = rayLength * (1 - RAY_SERIES_SHORTENING * inward), cup = inward * DegreesToRadians(Clamp(config.rayInnerCupDeg, 0, 170));
         for (double ray = 0; ray < whorlCount; ray++) {
           const Vec3 radial = vector3::RotAxis(side, peduncleDirection, (ray / whorlCount + whorl * 0.38) * js::PI * 2);
           const Vec3 rayDirection = vector3::Norm(vector3::Add(vector3::Scale(radial, js::Cos(cup)), vector3::Scale(peduncleDirection, js::Sin(cup))));
           const auto frame = petalFrame(rayDirection, vector3::Norm(vector3::Cross(peduncleDirection, radial)), whorlLength);
           auto build = [&]() {
-            emitPetal({0, 0, 0}, {0, 0, 1}, {1, 0, 0}, 1, rayWidth / rayLength, rayRgb, vector3::Lerp(rayRgb, {1, 1, 0.5}, 0.3), {0, 0, 0}, 0, 1);
+            emitPetal({0, 0, 0}, {0, 0, 1}, {1, 0, 0}, 1, rayWidth / rayLength, rayRgb, vector3::Lerp(rayRgb, {1, 1, 0.5}, 0.3), {0, 0, 0}, 0, 1, 0.14,
+                      Clamp(js::OrElse(config.petalApexShape, 0), 0, 1), Clamp(js::OrElse(config.petalCurl, 0), 0, 1));
           };
           const Vec3 rayBase = vector3::AddScaled(vector3::AddScaled(headPosition, radial, 0.044 * headScale * (1 - inward)), peduncleDirection, hasCap ? capitulumRadius * 0.3 * inward : 0);
           organInstance(Ray, 0, 0, build, rayBase, frame[0], frame[1], frame[2], NO_BEND, flowerTimeline, siteSock, false);
@@ -830,6 +833,7 @@ struct ReproductionPass {
       const RachisSample tip = sample(1);
       emitTermOrgan(tip.position, tip.direction, rachisLength * 0.35, config.terminalOrgan, site.wind, site.order, site.occlusion);
     } else if (type == InflorescenceType::Panicle) {
+      const double clusterSize = Clamp(js::Round(config.panicleClusterSize), 1, 40), clusterPedicel = js::Max(0.008, config.petalLength * 0.8);
       for (double tier = 0; tier < tiers; tier++) {
         const double u = Mix(0.16, 0.94, tiers > 1 ? tier / (tiers - 1) : 0.5), envelope = Mix(1, 0.24, js::Pow(u, 0.85));
         const RachisSample samplePoint = sample(u);
@@ -840,7 +844,20 @@ struct ReproductionPass {
           const Vec3 stalkEnd = vector3::AddScaled(samplePoint.position, lateralDirection, lateralLength);
           stalk(samplePoint.position, stalkEnd, pedicelRadius, pedicelRadius * 0.8, stalkColor, site.wind, site.order, site.occlusion, 0);
           const Vec3 unitDirection = vector3::Norm(vector3::Add(vector3::Scale(lateralDirection, 0.35), vector3::Scale(grower.gravityDirection, grower.sensedGravity * config.fruitGrav * 0.85)));
-          emitUnit({stalkEnd, unitDirection, vector3::Norm(vector3::Cross(samplePoint.direction, radial)), site.wind, site.order, site.occlusion}, bloom, js::Max(0.4, fruit), ripe, Mix(1.05, 0.82, u));
+          const Vec3 side = vector3::Norm(vector3::Cross(samplePoint.direction, radial));
+          if (clusterSize <= 1) {
+            emitUnit({stalkEnd, unitDirection, side, site.wind, site.order, site.occlusion}, bloom, js::Max(0.4, fruit), ripe, Mix(1.05, 0.82, u));
+            continue;
+          }
+          // an umbellate cluster: pedicels fanned out from the branch's tip, the outer ones the most spread
+          for (double flower = 0; flower < clusterSize; flower++) {
+            const double spread = js::Sqrt((flower + 0.5) / clusterSize) * CLUSTER_SPREAD, azimuth = flower * GOLDEN_ANGLE;
+            const Vec3 around = vector3::RotAxis(side, unitDirection, azimuth);
+            const Vec3 pedicelDirection = vector3::Norm(vector3::Add(vector3::Scale(unitDirection, js::Cos(spread)), vector3::Scale(around, js::Sin(spread))));
+            const Vec3 flowerBase = vector3::AddScaled(stalkEnd, pedicelDirection, clusterPedicel);
+            stalk(stalkEnd, flowerBase, pedicelRadius * 0.5, pedicelRadius * 0.4, stalkColor, site.wind, site.order, site.occlusion, 0);
+            emitUnit({flowerBase, pedicelDirection, around, site.wind, site.order, site.occlusion}, bloom, js::Max(0.4, fruit), ripe, Mix(1.05, 0.82, u));
+          }
         }
       }
       const RachisSample tip = sample(1);

@@ -72,13 +72,19 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
     const Grower::LeafSet* leafSet;
     size_t first, end;
   };
-  std::vector<Run> runs;
+  std::vector<Run> runs, woodRuns;
   for (const Branch* branch : cluster.branches)
     for (const RecordRange& range : branch->foliageRanges)
       for (size_t k = 0; k < range.until.leafSetSizes.size(); k++) {
         const size_t first = (k < range.from.leafSetSizes.size() ? range.from.leafSetSizes[k] : 0) / LEAF_INST_STRIDE, end = range.until.leafSetSizes[k] / LEAF_INST_STRIDE;
-        if (end > first) runs.push_back({&referenceTree.leafSets[k], first, end});
+        const Grower::LeafSet& leafSet = referenceTree.leafSets[k];
+        if (end > first) (leafSet.isWood ? woodRuns : runs).push_back({&leafSet, first, end});
       }
+  // spines and prickles go with the wood, at its one level
+  for (const Run& run : woodRuns) {
+    const MeshBuffer& lodMesh = run.leafSet->lods[std::min<size_t>(1, run.leafSet->lods.size() - 1)];
+    for (size_t j = run.first; j < run.end; j++) ExpandLeafInstance(clusterTemplate.wood, lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, nullptr, 0);
+  }
   double bladeCount = 0, needleCount = 0, sizeSum = 0;
   for (const Run& run : runs) {
     const auto instanceCount = static_cast<double>(run.end - run.first);
