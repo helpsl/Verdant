@@ -60,9 +60,9 @@ Nothing built or generated is in the repository. The build generates `Params.hpp
 (it needs node), and the page and the type checks read them there: build the module before
 opening the page or running `tools/typecheck.sh`. `.github/workflows/build.yml` builds and
 checks every platform (the module; Windows, macOS, Linux x64 and arm64 against it; Android)
-and deploys the page, as one file, to GitHub Pages from `main`. A tag `v1.2.3` makes a
-GitHub release of the npm package and a zip of each platform's library and headers, and
-publishes the package to npm when the repository has an `NPM_TOKEN` secret.
+and deploys the page, as one file, to GitHub Pages from `main`. Publishing a GitHub release
+(tag `v1.2.3`) attaches the npm package and a zip of each platform's library and headers to
+it, and publishes the package to npm when the repository has an `NPM_TOKEN` secret.
 
 Third-party code is fetched with FetchContent, pinned by SHA-256, at configure time: V8's
 `ieee754.cc` and LICENSE (`cpp/third_party/v8` has the stand-ins for the V8 headers it
