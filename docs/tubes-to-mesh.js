@@ -1,4 +1,4 @@
-// tubes-to-mesh.js: a Verdant TubeSet (api/verdant.d.ts, API 10) as a triangle mesh, on the
+// tubes-to-mesh.js: a Verdant TubeSet (api/Verdant.d.ts, API 10) as a triangle mesh, on the
 // CPU, at a growth time. A reference for engines: one that has no GPU tube pass, or wants a
 // mesh to keep or bake, ports this. It is not part of Verdant's API (the API exports tubes
 // only) and has no dependencies. Its geometry is the reference shader's (index.html,
@@ -19,7 +19,7 @@
 (function (root) {
   const TAU = Math.PI * 2;
 
-  // ---- decoding the records (the tables in api/verdant.d.ts, TubeSet) ----
+  // ---- decoding the records (the tables in api/Verdant.d.ts, TubeSet) ----
   function reader(set) {
     const tv = new DataView(set.tubes.buffer, set.tubes.byteOffset, set.tubes.byteLength);
     const pv = new DataView(set.points.buffer, set.points.byteOffset, set.points.byteLength);

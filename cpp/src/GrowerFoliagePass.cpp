@@ -1,0 +1,1254 @@
+// PASS 4: foliar organs. Rosettes (basal, with head leaves, and apical crowns, as
+// parametric organs), then the leaves on the axes: needles, juvenile stand-ins, spurs, node
+// sheaths, tendrils, with growth playback's years.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <utility>
+#include <vector>
+
+#include "Base.hpp"
+#include "FnRef.hpp"
+#include "Grower.hpp"
+#include "JsMath.hpp"
+#include "LightField.hpp"
+#include "Mesh.hpp"
+#include "OrganMesh.hpp"
+#include "OrganSet.hpp"
+#include "Params.hpp"
+
+namespace verdant {
+
+namespace {
+inline double JsMod(double a, double b) { return std::fmod(a, b); }
+constexpr int NEEDLE_LOD_STEPS[5] = {1, 2, 4, 8, 16};
+inline uint32_t Nz(uint32_t hash) { return hash ? hash : 1; }
+} // namespace
+
+void Grower::foliarOrgans() {
+  pass("foliage", 0.77);
+  leafSource = DrawSource::live(leafRandom);
+  playbackOn = !clusterRecord;
+  axisOrgans = playbackOn;
+  useLeafSettings(&orderSettings(0));
+  if (meristem == MeristemLayout::BasalRosette || meristem == MeristemLayout::CaespitoseTussock)
+    basalRosette();
+  else if (meristem == MeristemLayout::ApicalRosette && !branches.empty())
+    apicalRosette();
+  else
+    axisFoliage();
+  // axis organs on a plant whose light field is too fine to keep: each its own light at
+  // the field's 17 times, linearly between
+  std::vector<OrganSet*> keyedSets;
+  for (auto& organSet : bladeOrgans)
+    if (organSet->axis && !organSet->light && !organSet->organs.empty()) keyedSets.push_back(organSet.get());
+  if (!keyedSets.empty() && hasFoliageAt && age > 0.08 + 1e-9) {
+    std::vector<double> keyTimes;
+    for (int k = 0; k <= 16; k++) keyTimes.push_back(0.08 + (age - 0.08) * k / 16);
+    for (OrganSet* organSet : keyedSets) {
+      organSet->hasLightKeyTimes = true;
+      organSet->lightKeyTimes = keyTimes;
+      for (Organ& organ : organSet->organs) {
+        organ.hasLightKeys = true;
+        organ.lightKeys.clear();
+      }
+    }
+    for (int k = 0; k <= 16; k++) {
+      std::optional<FoliageLight> own;
+      if (k != 16) own = foliageAt(keyTimes[static_cast<size_t>(k)] * yearsToMaturity);
+      const FoliageLight& keyField = own ? *own : foliage;
+      for (OrganSet* organSet : keyedSets)
+        for (Organ& organ : organSet->organs) organ.lightKeys.push_back(lightIn(keyField, organSet->kind == OrganKind::Tendril ? organ.position : organ.base[0]));
+    }
+  }
+  record(foliageRecorder, nullptr);
+  setCar(-1);
+}
+
+namespace {
+std::unique_ptr<OrganSet> LeafSetOf(const Grower& grower, OrganKind kind, bool stipe) {
+  auto organSet = std::make_unique<OrganSet>();
+  organSet->kind = kind;
+  organSet->years = grower.yearsToMaturity;
+  organSet->age = grower.age;
+  organSet->blade = *grower.leafSettings;
+  organSet->derived.peakPow = grower.peakPow;
+  organSet->derived.vFoldAngle = grower.vFoldAngle;
+  organSet->derived.variegationColor = grower.variegationColor;
+  organSet->derived.abaxialColor = grower.abaxialColor;
+  if (stipe) organSet->derived.stipeColor = HexRgb(grower.leafSettings->stipeColor.view());
+  organSet->scene.gravityScale = grower.gravityScale;
+  organSet->scene.gravityDirection = grower.gravityDirection;
+  organSet->scene.upAxis = grower.upAxis;
+  organSet->scene.waterY = grower.waterY;
+  organSet->scene.floor = Grower::LEAF_FLOOR;
+  return organSet;
+}
+} // namespace
+
+// basal rosettes and tussocks (with head leaves)
+void Grower::basalRosette() {
+  const bool tussock = meristem == MeristemLayout::CaespitoseTussock;
+  const double count = js::Round((tussock ? 44 : 26) * config.leafDensity);
+  const double divergenceAngle = DegreesToRadians(config.divAngle);
+  const double heading = Clamp(config.rosetteHeading, 0, 1);
+  const double headLeafFraction = !tussock ? Clamp(config.headLeaves, 0, 0.9) : 0;
+  const double headLeafRadius = effectiveLeafSize * 0.27;
+  const Vec3 blanchColor = LinRgb(0.88, 0.92, 0.66);
+  const double rosetteWindPhase = (Hash32(config.seed, 0x77696e64) / 4294967296.0) * js::PI * 2;
+  const bool organsOn = !clusterRecord;
+  enum Mode { None,
+              Mesh,
+              Sets };
+  const Mode organMode = organsOn && leafSettings->leafComplexity == LeafComplexity::Simple ? (config.organsAsMesh ? Mesh : Sets) : None;
+  const bool organGpu = BladeIsFlat(*leafSettings) && !(waterY > 0.02);
+  const Mode frondMode = organsOn && leafSettings->leafComplexity == LeafComplexity::Pinnate && BladeIsOpen(*leafSettings) && !(leafSettings->midribRadius > 0)
+                             ? (config.organsAsMesh ? Mesh : Sets)
+                             : None;
+  const Mode headMode = organsOn ? (config.organsAsMesh ? Mesh : Sets) : None;
+  auto headLeafRadiusAt = [&](double atAge) { return config.leafSize * Mix(0.38, 1.0, atAge) * 0.27; };
+  OrganSet* headSet = nullptr;
+  const double initialCoil = leafSettings->leafComplexity == LeafComplexity::Pinnate ? 2.4 : 0.4;
+  std::map<std::vector<int>, OrganSet*> organSetsBy;
+  for (double k = 0; k < count; k++) {
+    const double fraction = k / js::Max(1, count - 1);
+    const double azimuth = k * divergenceAngle + leafSource.nextSigned() * 0.12;
+    const Vec3 radial = vector3::Add(vector3::Scale(sideAxisX, js::Cos(azimuth)), vector3::Scale(sideAxisZ, js::Sin(azimuth)));
+    if (fraction < headLeafFraction) {
+      const double headFraction = fraction / headLeafFraction;
+      const Vec3 headBase = vector3::AddScaled(vector3::Scale(radial, config.crownRadius * 0.2), upAxis, 0.01);
+      const Color headColor = color3::Lerp(baseLeafColor, blanchColor, Clamp(config.headBlanch, 0, 1) * (1 - 0.6 * headFraction));
+      const Vec3 headWind = {0, 0, rosetteWindPhase + 0 * leafSource.next()};
+      const double headOcclusion = Clamp(lightAt(headBase), 0.3, 1) * Mix(0.75, 1, headFraction);
+      auto head = [&](double headRadius) {
+        emitHeadLeaf(headBase, radial, headFraction, headRadius, js::Max(0.3, config.headElongation), DegreesToRadians(config.headWrapDeg), config.headPeel, headColor, headWind, headOcclusion);
+      };
+      if (headMode == Sets) {
+        if (js::Abs(headLeafRadiusAt(age) - headLeafRadius) > 1e-12) Trap(); // head leaf size not linear in age
+        MeshBuffer* keepBuffer = leaves;
+        MeshBuffer youngMesh, matureMesh;
+        leaves = &youngMesh;
+        head(headLeafRadiusAt(0));
+        leaves = &matureMesh;
+        head(headLeafRadiusAt(1));
+        leaves = keepBuffer;
+        if (!headSet) {
+          auto organSet = std::make_unique<OrganSet>();
+          organSet->kind = OrganKind::Linear;
+          organSet->years = yearsToMaturity;
+          organSet->age = age;
+          headSet = organSet.get();
+          bladeOrgans.push_back(std::move(organSet));
+        }
+        MeshBuffer& headMesh = headSet->mesh;
+        const uint32_t firstVertex = headMesh.count;
+        for (uint32_t vertex = 0; vertex < matureMesh.count; vertex++) {
+          const Vec3 position = {matureMesh.positions[vertex * 3], matureMesh.positions[vertex * 3 + 1], matureMesh.positions[vertex * 3 + 2]};
+          headMesh.addVertex(position, {matureMesh.normals[vertex * 3], matureMesh.normals[vertex * 3 + 1], matureMesh.normals[vertex * 3 + 2]}, matureMesh.uv[vertex * 2], matureMesh.uv[vertex * 2 + 1], ColAt(matureMesh, vertex),
+                             {matureMesh.wind[vertex * 3], matureMesh.wind[vertex * 3 + 1], matureMesh.wind[vertex * 3 + 2]}, matureMesh.order[vertex], matureMesh.occlusion[vertex]);
+          for (int j = 0; j < 3; j++) headSet->rate.push_back(matureMesh.positions[vertex * 3 + j] - youngMesh.positions[vertex * 3 + j]);
+        }
+        for (const uint32_t i : matureMesh.indices) headMesh.indices.push_back(firstVertex + i);
+        organTris += static_cast<double>(matureMesh.indices.size()) / 3;
+      } else
+        head(headLeafRadius);
+      continue;
+    }
+    const Vec3 side = vector3::Norm(vector3::Cross(upAxis, radial));
+    auto baseAt = [&](double atAge) {
+      const double leafSize = config.leafSize * Mix(0.38, 1.0, atAge), headRadius = leafSize * 0.27;
+      const double crownOffset = config.crownRadius * js::Sqrt(fraction) * (heading > 0.3 ? 0.35 : 1.0) + (headLeafFraction > 0 ? headRadius * 0.55 : 0);
+      return vector3::AddScaled(vector3::Scale(radial, crownOffset), upAxis, 0.01 + (1 - fraction) * heading * leafSize * 0.12);
+    };
+    const Vec3 basePoint = baseAt(age);
+    double pitch = NAN, archUse = NAN, sizeFactor = NAN, tint = 1.0;
+    if (heading > 0.05) {
+      const bool isWrapper = fraction > 0.78;
+      pitch = isWrapper ? Mix(0.85, 1.25, (fraction - 0.78) / 0.22) : Mix(0.45, 1.08, fraction / 0.78);
+      archUse = isWrapper ? Mix(-0.4, config.bladeArch + 0.4, (fraction - 0.78) / 0.22)
+                          : Mix(-2.25, -1.35, fraction / 0.78) * heading + config.bladeArch * (1 - heading);
+      sizeFactor = Mix(0.58, 1.08, js::Pow(fraction, 0.55));
+      tint = Mix(1.22, 0.88, fraction);
+    } else if (headLeafFraction > 0) {
+      const double outerFraction = (fraction - headLeafFraction) / (1 - headLeafFraction);
+      pitch = Mix(!IsNull(config.rosetteInnerDeg) ? DegreesToRadians(config.rosetteInnerDeg) : 1.18,
+                  !IsNull(config.rosetteOuterDeg) ? DegreesToRadians(config.rosetteOuterDeg) : 1.5, outerFraction);
+      archUse = config.bladeArch * Mix(0.6, 1.2, outerFraction);
+      sizeFactor = Mix(0.75, 1.05, outerFraction);
+    } else {
+      const double innerPitch = !IsNull(config.rosetteInnerDeg) ? DegreesToRadians(config.rosetteInnerDeg) : (tussock ? 0.12 : 0.32);
+      const double outerPitch = !IsNull(config.rosetteOuterDeg) ? DegreesToRadians(config.rosetteOuterDeg) : (tussock ? 0.78 : 1.28);
+      pitch = Mix(innerPitch, outerPitch, fraction);
+      archUse = config.bladeArch * Mix(0.6, 1.15, fraction);
+      sizeFactor = Mix(0.55, 1.1, js::Sin(fraction * js::PI * 0.75 + 0.3));
+    }
+    const double youngFraction = Clamp(config.rosetteYoungFraction, 0, 0.9), deadFraction = Clamp(config.rosetteDeadFraction, 0, 0.9);
+    const double leafAge = youngFraction > 0 && fraction < youngFraction ? fraction / youngFraction : 1;
+    const bool isDead = deadFraction > 0 && fraction > 1 - deadFraction;
+    auto sizeAt = [&](double atAge) {
+      double leafSize = config.leafSize * Mix(0.38, 1.0, atAge) * sizeFactor;
+      if (leafAge < 1) leafSize *= Mix(0.25, 1, leafAge);
+      return leafSize;
+    };
+    const double size = sizeAt(age);
+    if (leafAge < 1) {
+      pitch *= Mix(0.35, 1, leafAge);
+      tint *= 1.1;
+    }
+    if (isDead) {
+      pitch = js::Min(1.5, pitch * 1.18);
+      archUse *= 1.6;
+    }
+    const Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale(radial, js::Sin(pitch)), vector3::Scale(upAxis, js::Cos(pitch))));
+    const Color keepColor = baseLeafColor;
+    if (isDead) baseLeafColor = color3::Lerp(baseLeafColor, HexRgb(config.senescentColor.view()), 0.85);
+    leafAgeNow = leafAge;
+    const Vec3 wind = {0, 0.05, rosetteWindPhase + leafSource.nextSigned() * 0.35};
+    auto linearError = [&](const Vec3& startBase, const Vec3& endBase, double startSize, double endSize) {
+      double error = 0;
+      for (int i = 0; i < 3; i++) error = js::Max(error, js::Abs(startBase[i] + (endBase[i] - startBase[i]) * age - basePoint[i]));
+      return js::Max(error, js::Abs(startSize + (endSize - startSize) * age - size));
+    };
+    if (frondMode != None) {
+      std::vector<double> log;
+      const DrawSource real = leafSource;
+      leafSource.log = &log;
+      MeshBuffer* keepBuffer = leaves;
+      bladeContext.coilRows = (1 - 0.08) * initialCoil;
+      MeshBuffer throwawayMesh;
+      if (frondMode == Sets) leaves = &throwawayMesh;
+      emitFoliarOrgan(basePoint, direction, side, size, wind, 1, archUse, tint);
+      if (frondMode == Sets) organTris += static_cast<double>(leaves->indices.size()) / 3;
+      leaves = keepBuffer;
+      leafSource = real;
+      bladeContext.coilRows = 0;
+      const Vec3 startBase = baseAt(0), endBase = baseAt(1);
+      const double startSize = sizeAt(0), endSize = sizeAt(1);
+      Organ organ;
+      organ.base = {startBase, vector3::Sub(endBase, startBase)};
+      organ.length = {startSize, endSize - startSize};
+      organ.direction = direction;
+      organ.side = side;
+      organ.arch = archUse;
+      organ.tint = tint;
+      organ.wind = wind;
+      organ.leafAge = leafAge;
+      organ.color = baseLeafColor;
+      organ.light = lightAt(basePoint);
+      organ.hasDraws = true;
+      organ.draws.assign(log.begin() + 1, log.end());
+      organ.timeline = leafLife(log[0]);
+      if (linearError(startBase, endBase, startSize, endSize) > 1e-9) Trap(); // parametric organ not linear in age
+      std::unique_ptr<OrganSet> newSet = LeafSetOf(*this, OrganKind::Frond, true);
+      newSet->initialCoil = initialCoil;
+      newSet->coilRows = (1 - 0.08) * initialCoil;
+      std::vector<std::array<int, 6>> layout;
+      std::array<int, 4> currentPinna{};
+      auto onPinna = [&](int pinnaPair, int pinnaSide, int subPinna, int subSide) { currentPinna = {pinnaPair, pinnaSide, subPinna, subSide}; };
+      auto onBlade = [&](double, int rows, int columns) { layout.push_back({currentPinna[0], currentPinna[1], currentPinna[2], currentPinna[3], rows, columns}); };
+      OrganHooks organHooks;
+      organHooks.onPinna = onPinna;
+      organHooks.onBlade = onBlade;
+      MeshBuffer scratch;
+      EvalOrgan(*newSet, organ, 1, scratch, &organHooks);
+      std::vector<int> key = {1};
+      for (const auto& row : layout) key.insert(key.end(), row.begin(), row.end());
+      OrganSet*& organSet = organSetsBy[key];
+      if (!organSet) {
+        newSet->layout = layout;
+        organSet = newSet.get();
+        bladeOrgans.push_back(std::move(newSet));
+      }
+      organSet->organs.push_back(std::move(organ));
+    } else if (organMode != None) {
+      struct Cap {
+        double phase;
+        int rows, columns;
+      };
+      std::optional<Cap> cap;
+      std::vector<double> log;
+      const DrawSource real = leafSource;
+      leafSource.log = &log;
+      bladeContext.coilRows = (1 - 0.08) * initialCoil;
+      auto onBlade = [&](double phase, int rows, int columns) { cap = Cap{phase, rows, columns}; };
+      bladeContext.onBlade = onBlade;
+      MeshBuffer* keepBuffer = leaves;
+      MeshBuffer throwawayMesh;
+      if (organMode == Sets) leaves = &throwawayMesh;
+      emitFoliarOrgan(basePoint, direction, side, size, wind, 1, archUse, tint);
+      if (organMode == Sets) organTris += static_cast<double>(leaves->indices.size()) / 3;
+      leaves = keepBuffer;
+      leafSource = real;
+      bladeContext.onBlade = {};
+      bladeContext.coilRows = 0;
+      if (!cap) cap = Cap{0, 0, 0};
+      const Vec3 startBase = baseAt(0), endBase = baseAt(1);
+      const double startSize = sizeAt(0), endSize = sizeAt(1);
+      Organ organ;
+      organ.base = {startBase, vector3::Sub(endBase, startBase)};
+      organ.length = {startSize, endSize - startSize};
+      organ.direction = direction;
+      organ.side = side;
+      organ.aspect = leafSettings->laminaAspect;
+      organ.arch = archUse;
+      organ.camber = leafSettings->laminaCamber;
+      organ.ruffle = leafSettings->marginRuffle;
+      organ.petioleRatio = leafSettings->petioleRatio;
+      organ.wind = wind;
+      organ.order = 1;
+      organ.tint = tint;
+      organ.color = baseLeafColor;
+      organ.light = lightAt(basePoint);
+      organ.phase = cap->phase;
+      organ.timeline = leafLife(log[0]);
+      if (!organGpu) {
+        organ.hasDraws = true;
+        organ.draws.assign(log.begin() + 1, log.end());
+      }
+      if (linearError(startBase, endBase, startSize, endSize) > 1e-9) Trap();
+      const std::vector<int> key = organGpu ? std::vector<int>{0, cap->rows, cap->columns} : std::vector<int>{2};
+      OrganSet*& organSet = organSetsBy[key];
+      if (!organSet) {
+        std::unique_ptr<OrganSet> newSet = LeafSetOf(*this, OrganKind::Blade, false);
+        newSet->gpu = organGpu;
+        newSet->rows = organGpu ? cap->rows : 0;
+        newSet->columns = organGpu ? cap->columns : 0;
+        newSet->initialCoil = initialCoil;
+        newSet->coilRows = (1 - 0.08) * initialCoil;
+        organSet = newSet.get();
+        bladeOrgans.push_back(std::move(newSet));
+      }
+      organSet->organs.push_back(std::move(organ));
+    } else
+      emitFoliarOrgan(basePoint, direction, side, size, wind, 1, archUse, tint);
+    leafAgeNow = 1;
+    baseLeafColor = keepColor;
+  }
+}
+
+// apical rosettes: each stem's crown (the plant's, its suckers')
+void Grower::apicalRosette() {
+  std::vector<Branch*> crownStems;
+  for (Branch* branch : branches)
+    if (branch == branches[0] || (branch->sucker && !branch->parentBranch)) crownStems.push_back(branch);
+  LightKeys* crownLightKeys = nullptr;
+  auto crownLight = [&]() -> LightKeys* {
+    if (crownLightKeys) return crownLightKeys;
+    auto densityAt = [&](double atAge) {
+      if (hasFoliageAt && atAge < age - 1e-12) return foliageAt(atAge * yearsToMaturity).leafAreaDensity;
+      return foliage.leafAreaDensity;
+    };
+    std::vector<double> keyTimes = {0.08};
+    for (Branch* crownStem : crownStems)
+      for (Node* node : crownStem->hasNodesAll ? crownStem->nodesAll : crownStem->nodes) {
+        const double formedAge = node->formedAt / yearsToMaturity;
+        if (formedAge > 0.08 && formedAge < age - 1e-9) keyTimes.push_back(formedAge);
+      }
+    keyTimes.push_back(age);
+    std::sort(keyTimes.begin(), keyTimes.end(), [](double a, double b) { return a < b; });
+    keyTimes.erase(std::unique(keyTimes.begin(), keyTimes.end()), keyTimes.end());
+    auto keys = std::make_unique<LightKeys>();
+    for (size_t i = 0; i + 1 < keyTimes.size(); i++) {
+      const int snapIndex = static_cast<int>(keys->snaps.size());
+      keys->snaps.push_back(densityAt(keyTimes[i]));
+      keys->snaps.push_back(densityAt(keyTimes[i + 1] - js::Min(1e-7, (keyTimes[i + 1] - keyTimes[i]) * 0.01)));
+      keys->intervals.push_back({keyTimes[i], keyTimes[i + 1], snapIndex, snapIndex + 1});
+    }
+    keys->fieldExtent = foliage.fieldExtent;
+    keys->cellsPerSide = foliage.cellsPerSide;
+    keys->extinction = lightExtinction;
+    keys->sunDirection = lightDirection;
+    keys->sky = skyDirections;
+    keys->skyFraction = skyFraction;
+    keys->end = age;
+    keys->last = static_cast<int>(keys->snaps.size());
+    keys->snaps.push_back(foliage.leafAreaDensity);
+    crownLightKeys = keys.get();
+    lightKeysOwn.push_back(std::move(keys));
+    return crownLightKeys;
+  };
+  for (Branch* trunkPointer : crownStems) {
+    Branch& trunk = *trunkPointer;
+    const std::optional<Sucker>& sucker = trunk.sucker;
+    const double ownAge = sucker ? Clamp(age - sucker->emergence, 0, 1) : age, sizeScale = Mix(0.38, 1.0, ownAge);
+    const double trunkLeafSize = config.leafSize * sizeScale;
+    const Node& tip = *trunk.nodes.back();
+    const double count = js::Max(3, js::Round(14 * config.leafDensity * (sucker ? Mix(0.55, 1, sucker->sizeFraction) : 1)));
+    const DrawSource realLeafSource = leafSource;
+    PRNG suckerRandom(Nz(Hash32(trunk.seed, 0x63726f)));
+    if (sucker) leafSource = DrawSource::live(suckerRandom);
+    const double divergenceAngle = DegreesToRadians(config.divAngle);
+    const double droopMax = !IsNull(config.crownDroopDeg) ? DegreesToRadians(Clamp(config.crownDroopDeg, 20, 170)) : 1.32;
+    const double deadFraction = Clamp(config.rosetteDeadFraction, 0, 0.9);
+    const bool crownOn = !clusterRecord && (leafSettings->leafComplexity == LeafComplexity::Simple ||
+                                            (leafSettings->leafComplexity == LeafComplexity::Pinnate && BladeIsOpen(*leafSettings)));
+    enum Mode { None,
+                Mesh,
+                Sets };
+    const Mode crownMode = crownOn ? (config.organsAsMesh ? Mesh : Sets) : None;
+    const std::vector<Node*>& crownNodes = trunk.hasNodesAll ? trunk.nodesAll : trunk.nodes;
+    std::optional<CrownAnchor> anchor;
+    if (crownMode != None) {
+      CrownAnchor crownAnchor;
+      for (const Node* node : crownNodes) {
+        crownAnchor.times.push_back(node->formedAt / yearsToMaturity);
+        crownAnchor.position.push_back(node->position);
+        crownAnchor.direction.push_back(node->direction);
+        crownAnchor.normal.push_back(node->normal);
+        crownAnchor.wind.push_back(node->wind);
+        crownAnchor.radius.push_back(node->radius);
+        crownAnchor.occlusion.push_back(node->occlusion);
+      }
+      crownAnchor.tipRadius = tip.radius;
+      crownAnchor.upTo = age;
+      const TipFrame tipFrame = CrownTip(crownAnchor, age);
+      double error = 0;
+      for (int i = 0; i < 3; i++) error = js::Max(error, js::Abs(tipFrame.position[i] - tip.position[i]));
+      error = js::Max(error, js::Max(vector3::Len(vector3::Sub(tipFrame.direction, tip.direction)), vector3::Len(vector3::Sub(tipFrame.normal, tip.normal))));
+      if (error > 1e-12) Trap(); // crown anchor is not the trunk tip
+      anchor = std::move(crownAnchor);
+    }
+    std::map<int, OrganSet*> crownSetsBy;
+    const double crownInitialCoil = leafSettings->leafComplexity == LeafComplexity::Pinnate ? 2.4 : 0.4;
+    for (double k = 0; k < count; k++) {
+      const double fraction = k / js::Max(1, count - 1);
+      const bool isDead = deadFraction > 0 && fraction > 1 - deadFraction;
+      const double azimuth = k * divergenceAngle;
+      const Vec3 radial = vector3::RotAxis(tip.normal, tip.direction, azimuth);
+      const Vec3 side = vector3::Norm(vector3::Cross(tip.direction, radial));
+      const bool furled = k < js::Round(js::OrElse(config.furledLeaves, 0)) && leafSettings->leafComplexity == LeafComplexity::Simple;
+      const double collapse = isDead ? Clamp(js::OrElse(config.deadLeafCollapse, 0), 0, 1) : 0;
+      double pitch = isDead ? Mix(droopMax, js::Max(droopMax, 2.75), (fraction - (1 - deadFraction)) / deadFraction)
+                            : Mix(0.28, droopMax, deadFraction > 0 ? fraction / (1 - deadFraction) : fraction);
+      if (furled) pitch = 0.05 + 0.03 * k;
+      if (collapse > 0) pitch = Mix(pitch, 2.85, collapse);
+      const Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale(tip.direction, js::Cos(pitch)), vector3::Scale(radial, js::Sin(pitch))));
+      struct Sheath {
+        double length, radiusScale;
+        Color color;
+      };
+      std::optional<Sheath> sheath;
+      if (config.leafSheathLength > 0) {
+        const double sheathLength = trunkLeafSize * config.leafSheathLength * Mix(0.6, 1, fraction), radiusScale = Mix(1.04, 1.18, fraction);
+        const Color sheathColor = color3::Scale(color3::Lerp(HexRgb(config.sheathColor.view()), baseLeafColor, 0.35), 0.86 + 0.26 * JsMod(k * 0.618034, 1));
+        sheath = Sheath{sheathLength, radiusScale, sheathColor};
+        if (crownMode == None) SheathMesh(*leaves, frames(trunk.nodes), sheathLength, radiusScale, azimuth, sheathColor);
+      }
+      const Color keepColor = baseLeafColor;
+      if (isDead) baseLeafColor = color3::Lerp(baseLeafColor, HexRgb(config.senescentColor.view()), 0.85);
+      const Vec3 leafBase = vector3::AddScaled(tip.position, radial, tip.radius * 0.5);
+      const double leafSize = trunkLeafSize * Mix(0.72, 1.05, fraction);
+      const double leafArch = furled ? 0 : config.bladeArch * Mix(0.65, 1.2, fraction) * (isDead ? 0.3 * (1 - collapse) : 1);
+      leafFurl = furled ? 1 : 0;
+      leafWilt = collapse;
+      if (crownMode != None) {
+        std::vector<double> log;
+        const DrawSource real = leafSource;
+        struct Cap {
+          double phase;
+          int rows, columns;
+        };
+        std::optional<Cap> cap;
+        leafSource.log = &log;
+        bladeContext.coilRows = (1 - 0.08) * crownInitialCoil;
+        std::vector<std::array<int, 6>> layout;
+        std::optional<std::array<int, 4>> currentPinna;
+        auto onPinna = [&](int pinnaPair, int pinnaSide, int subPinna, int subSide) { currentPinna = std::array<int, 4>{pinnaPair, pinnaSide, subPinna, subSide}; };
+        auto onBlade = [&](double phase, int rows, int columns) {
+          if (!cap) cap = Cap{phase, rows, columns};
+          if (currentPinna) layout.push_back({(*currentPinna)[0], (*currentPinna)[1], (*currentPinna)[2], (*currentPinna)[3], rows, columns});
+        };
+        bladeContext.onPinna = onPinna;
+        bladeContext.onBlade = onBlade;
+        MeshBuffer* keepBuffer = leaves;
+        MeshBuffer throwawayMesh;
+        if (crownMode == Sets) leaves = &throwawayMesh;
+        if (sheath) SheathMesh(*leaves, frames(trunk.nodes), sheath->length, sheath->radiusScale, azimuth, sheath->color);
+        emitFoliarOrgan(leafBase, direction, side, leafSize, tip.wind, 1, leafArch);
+        if (crownMode == Sets) organTris += static_cast<double>(leaves->indices.size()) / 3;
+        leaves = keepBuffer;
+        leafSource = real;
+        bladeContext.onBlade = {};
+        bladeContext.onPinna = {};
+        bladeContext.coilRows = 0;
+        const double fullSize = leafSize / sizeScale, emergence = sucker ? sucker->emergence : 0;
+        Organ organ;
+        organ.crown = Organ::Crown{azimuth, pitch};
+        organ.length = {fullSize * (0.38 - 0.62 * emergence), fullSize * 0.62};
+        organ.arch = leafArch;
+        organ.tint = 1;
+        organ.order = 1;
+        organ.leafAge = 1;
+        organ.color = baseLeafColor;
+        organ.light = lightAt(leafBase);
+        organ.hasDraws = true;
+        organ.draws.assign(log.begin() + 1, log.end());
+        organ.timeline = leafLife(log[0]);
+        organ.furl = leafFurl;
+        organ.wilt = leafWilt;
+        if (sheath)
+          organ.sheath = OrganSheath{{sheath->length / sizeScale * (0.38 - 0.62 * emergence), sheath->length / sizeScale * 0.62}, sheath->radiusScale, sheath->color};
+        if (sucker) organ.life = LinearInAge{sucker->emergence * yearsToMaturity, js::POSITIVE_INFINITY};
+        const bool isFrond = leafSettings->leafComplexity == LeafComplexity::Pinnate;
+        if (isFrond)
+          organ.layout = layout;
+        else {
+          organ.aspect = leafSettings->laminaAspect;
+          organ.camber = leafSettings->laminaCamber;
+          organ.ruffle = leafSettings->marginRuffle;
+          organ.petioleRatio = leafSettings->petioleRatio;
+          organ.phase = cap ? cap->phase : 0;
+        }
+        OrganSet*& organSet = crownSetsBy[isFrond ? 1 : 0];
+        if (!organSet) {
+          std::unique_ptr<OrganSet> newSet = LeafSetOf(*this, isFrond ? OrganKind::Frond : OrganKind::Blade, true);
+          newSet->anchor = anchor;
+          newSet->light = crownLight();
+          newSet->initialCoil = crownInitialCoil;
+          newSet->coilRows = (1 - 0.08) * crownInitialCoil;
+          organSet = newSet.get();
+          bladeOrgans.push_back(std::move(newSet));
+        }
+        organSet->organs.push_back(std::move(organ));
+      } else
+        emitFoliarOrgan(leafBase, direction, side, leafSize, tip.wind, 1, leafArch);
+      leafFurl = 0;
+      leafWilt = 0;
+      baseLeafColor = keepColor;
+    }
+    leafSource = realLeafSource;
+  }
+}
+
+// leaves on the axes
+void Grower::axisFoliage() {
+  const Vec3 barkColor = HexRgb(config.barkColor.view());
+  const Vec3 greenStemColor = HexRgb(config.stemGreenColor.view());
+  const bool isRibbed = config.crossSectionMode == CrossSectionMode::Ribbed;
+  const bool isCladode = config.crossSectionMode == CrossSectionMode::CladodeFlat;
+  const bool isPinnateNow = false;
+  (void)isPinnateNow;
+  auto nodesOf = [](const Branch& branch) -> const std::vector<Node*>& { return branch.hasNodesAll ? branch.nodesAll : branch.nodes; };
+  auto inParent = [&](const Branch& branch, const Vec3& point, const std::optional<Span>& life) {
+    if (!branch.parentBranch) return false;
+    const Branch& parent = *branch.parentBranch;
+    const Node& parentNode = *(branch.parentIndex < static_cast<int>(parent.nodes.size()) ? parent.nodes : parent.nodesAll)[static_cast<size_t>(branch.parentIndex)];
+    const Vec3 offset = vector3::Sub(point, parentNode.position);
+    const Vec3 radial = vector3::Sub(offset, vector3::Scale(parentNode.direction, vector3::Dot(offset, parentNode.direction)));
+    const double parentRadius = life ? playbackRadius(parent, parentNode, *life) : parentNode.radius;
+    return vector3::Len(radial) < parentRadius * (isRibbed ? 1 + config.ribDepth : 1.02) && js::Abs(vector3::Dot(offset, parentNode.direction)) < parentRadius * 3;
+  };
+  // needles
+  PRNG needleRandom(js::ToUint32(js::ToInt32(config.seed) ^ 0x2545F491));
+  std::map<const Params*, std::map<std::pair<int, double>, int>> needleTemplateCache;
+  auto needleTemplate = [&](const Params& settings, double segmentLength, int radiusBin, double sizeScale) -> int {
+    auto& key = needleTemplateCache[&settings];
+    auto found = key.find({radiusBin, sizeScale});
+    if (found != key.end()) return found->second;
+    const double stemRadius = 0.0015 * js::Pow(2, radiusBin / 2.0) / segmentLength;
+    const double needleLength = settings.leafSize * sizeScale / segmentLength, halfWidth = needleLength * js::Max(0.02, settings.laminaAspect) * 0.5;
+    const double sites = js::Max(1, js::Round(settings.needlesPerM * segmentLength / js::Max(1, js::Round(settings.fascicleSize))));
+    const double fascicleSize = js::Max(1, js::Round(settings.fascicleSize));
+    const double needleAngle = DegreesToRadians(settings.needleAngleDeg);
+    PRNG templateRandom(js::ToUint32(static_cast<double>(0x2545F491 ^ js::Imul(radiusBin + 64, static_cast<int32_t>(0x9E3779B1u)))));
+    const Color baseColor = color3::Scale(baseLeafColor, 0.78), tipColor = color3::Scale(baseLeafColor, 1.08);
+    struct Needle {
+      Vec3 base, tip, widthAxis, depthAxis;
+    };
+    std::vector<Needle> needles;
+    for (double k = 0; k < sites; k++) {
+      const double z = (k + 0.5) / sites, azimuth = k * 2.39996;
+      for (double fascicleIndex = 0; fascicleIndex < fascicleSize; fascicleIndex++) {
+        const double needleAzimuth = azimuth + (fascicleSize > 1 ? (fascicleIndex / fascicleSize) * js::PI * 2 : 0);
+        const Vec3 radial = {js::Cos(needleAzimuth), js::Sin(needleAzimuth), 0};
+        const double tilt = needleAngle + (fascicleSize > 1 ? 0.12 * js::Sin(fascicleIndex * 2.1) : 0) + templateRandom.nextSigned() * 0.12;
+        const Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale({0, 0, 1}, js::Cos(tilt)), vector3::Scale(radial, js::Sin(tilt))));
+        const double length = needleLength * (1 + templateRandom.nextSigned() * 0.12);
+        const Vec3 base = vector3::AddScaled({0, 0, z}, radial, stemRadius * 0.9), tipPoint = vector3::AddScaled(base, direction, length);
+        needles.push_back({base, tipPoint, vector3::Norm(vector3::Cross(direction, radial)), vector3::Norm(vector3::Cross(direction, vector3::Norm(vector3::Cross(direction, radial))))});
+      }
+    }
+    auto spikes = [&](int every) {
+      MeshBuffer lodMesh;
+      const double spikeWidth = halfWidth * every;
+      for (size_t q = 0; q < needles.size(); q += static_cast<size_t>(every)) {
+        const Needle& needle = needles[q];
+        const Vec3 ring[4] = {vector3::AddScaled(needle.base, needle.widthAxis, spikeWidth), vector3::AddScaled(needle.base, needle.depthAxis, spikeWidth * 0.7), vector3::AddScaled(needle.base, needle.widthAxis, -spikeWidth),
+                              vector3::AddScaled(needle.base, needle.depthAxis, -spikeWidth * 0.7)};
+        for (int corner = 0; corner < 4; corner++) {
+          const Vec3 edgeStart = ring[corner], edgeEnd = ring[(corner + 1) % 4];
+          const Vec3 normal = vector3::Norm(vector3::Cross(vector3::Sub(edgeEnd, edgeStart), vector3::Sub(needle.tip, edgeStart)));
+          const uint32_t firstVertex = lodMesh.addVertex(edgeStart, normal, 0, 0, baseColor, {0, 0, 0}, 0, 1);
+          lodMesh.addVertex(edgeEnd, normal, 1, 0, baseColor, {0, 0, 0}, 0, 1);
+          lodMesh.addVertex(needle.tip, normal, 0.5, 1, tipColor, {0, 0.15, 0}, 0, 1);
+          lodMesh.tri(firstVertex, firstVertex + 1, firstVertex + 2);
+        }
+      }
+      return lodMesh;
+    };
+    LeafSet leafSet;
+    for (const int lodStep : NEEDLE_LOD_STEPS) leafSet.lods.push_back(spikes(lodStep));
+    leafSet.needleWidth = 2 * halfWidth * segmentLength;
+    leafSet.needlesPerInstance = static_cast<int>(sites * fascicleSize);
+    const int id = static_cast<int>(leafSets.size());
+    leafSets.push_back(std::move(leafSet));
+    key[{radiusBin, sizeScale}] = id;
+    return id;
+  };
+  auto pushNeedles = [&](const Params& settings, double segmentLength, const Vec3& position, const Vec3& direction, const Vec3& referenceNormal, double radius, const Vec3& wind,
+                         double order) {
+    const int radiusBin = static_cast<int>(Clamp(js::Round(2 * js::Log2(js::Max(radius, 0.0015) / 0.0015)), 0, 16));
+    const double sizeScale = shownNow || !instanceSpan ? leafAgeScale : js::Round(Mix(0.38, 1, Clamp((*instanceSpan)[0] / yearsToMaturity, 0.08, 1)) * 20) / 20;
+    LeafSet& set = leafSets[static_cast<size_t>(needleTemplate(settings, segmentLength, radiusBin, sizeScale))];
+    const Vec3 frameX = vector3::Norm(vector3::RotAxis(vector3::Perp(referenceNormal, direction), direction, needleRandom.range(0, 6.28)));
+    const Vec3 frameY = vector3::Cross(direction, frameX);
+    const double occlusion = Clamp(instanceLight(position), 0.22, 1.0);
+    const double normalBias = leafSettings->normalBias * 0.5, tint = 1 + needleRandom.nextSigned() * 0.08;
+    set.instances.insert(set.instances.end(), {position[0], position[1], position[2], frameX[0] * segmentLength, frameX[1] * segmentLength, frameX[2] * segmentLength, frameY[0] * segmentLength, frameY[1] * segmentLength, frameY[2] * segmentLength,
+                                               direction[0] * segmentLength, direction[1] * segmentLength, direction[2] * segmentLength, 0, 0, 0, normalBias, tint, order, occlusion, wind[0], wind[1], wind[2]});
+    set.timeline.insert(set.timeline.end(), instanceTimeline.begin(), instanceTimeline.end());
+    const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
+    set.life.insert(set.life.end(), life.begin(), life.end());
+    set.car.push_back(carNow);
+    set.instanceCount++;
+    if (shownNow) leafCount += set.needlesPerInstance;
+  };
+  auto emitNeedles = [&](Branch& branch, const Params& settings, const std::vector<Node*>& nodes, bool shed) {
+    const double segmentLength = js::Max(0.005, settings.needleSegmentLength);
+    std::vector<double> cumulativeLength = {0};
+    for (size_t i = 1; i < nodes.size(); i++) cumulativeLength.push_back(cumulativeLength[i - 1] + vector3::Len(vector3::Sub(nodes[i]->position, nodes[i - 1]->position)));
+    const double total = cumulativeLength.back(), startDistance = branch.length * settings.foliageStart, step = segmentLength;
+    const double segmentCount = js::Max(0, js::Floor((total - startDistance) / segmentLength) + 1);
+    size_t j = 1;
+    for (double segment = 0; segment < segmentCount; segment++) {
+      const double sampleDistance = startDistance + segment * step;
+      while (j < nodes.size() - 1 && cumulativeLength[j] < sampleDistance) j++;
+      const Node& node = *nodes[j];
+      const double juvenileFraction = 0.35 + 0.65 * (Hash32(branch.seed, segment, 0x6a756e) / 4294967296.0);
+      const bool coarse = branch.internode >= shortestInternode * 1.5;
+      bool now = !shed && leafState(branch, node, ageYears) >= 2;
+      if (!shed && !now) {
+        const double crownTime = node.crownTime;
+        now = coarse && ageYears < branch.bareFrom && node.formedAt <= ageYears && crownTime > ageYears && crownTime != js::POSITIVE_INFINITY && ageYears < node.formedAt + js::Min(crownTime - node.formedAt, juvenileYears) * juvenileFraction;
+      }
+      std::optional<Span> life;
+      const double segmentFraction = Clamp((sampleDistance - cumulativeLength[j - 1]) / js::Max(1e-9, cumulativeLength[j] - cumulativeLength[j - 1]), 0, 1);
+      if (playbackOn) {
+        const Span tip = tipInterval(branch, *nodes[j - 1], node, segmentFraction);
+        const Span young = bareCut(branch, coarse ? joinIntervals(tip, beforeKids(branch, static_cast<int>(j), tip)) : tip);
+        life = playbackLife(joinIntervals(joinIntervals(young, leafingInterval(branch, node, false)), coarse ? juvenileInterval(branch, static_cast<int>(j), node, juvenileFraction) : NONE), now);
+        if (!life) continue;
+      } else if (!now)
+        continue;
+      needleRandom.setState(Nz(Hash32(branch.seed, segment, 0x6e6564)));
+      tagInstances('N', {branch.seed, segment});
+      const Node &previousNode = *nodes[j - 1], &nextNode = *nodes[j];
+      const double t = segmentFraction;
+      const Vec3 position = vector3::Lerp(previousNode.position, nextNode.position, t), direction = vector3::Norm(vector3::Lerp(previousNode.direction, nextNode.direction, t));
+      if (settings.dieback > 0.02 && branch.order >= effectiveMaxOrder - 1 && sampleDistance / branch.length > (1 - settings.dieback * 0.85)) continue;
+      const std::optional<Timeline> timeline = leafLife(needleRandom.next());
+      instanceTimeline = timeline ? *timeline : ALWAYS;
+      instanceSpan = life;
+      shownNow = now;
+      const double radius = now ? Mix(previousNode.radius, nextNode.radius, t) : Mix(playbackRadius(branch, previousNode, *life), playbackRadius(branch, nextNode, *life), t);
+      pushNeedles(settings, segmentLength, position, direction, previousNode.normal, radius, previousNode.wind, branch.order + 0.5);
+      instanceSpan.reset();
+      shownNow = true;
+    }
+  };
+  // a leaf on an axis: an instance where its template fits, else a mesh or an organ
+  struct AxisNode {
+    Branch* branch;
+    Node* node;
+  };
+  std::optional<AxisNode> axisNode;
+  std::map<const Params*, std::map<std::vector<int>, OrganSet*>> axisSetsBy;
+  auto nodeRadiusAt = [&](const Branch& branch, const Node& node, double atAge) {
+    double radius = woodRadius(branch, node, atAge * yearsToMaturity);
+    if (branch.order != 0 && branch.parentBranch) {
+      const Node& parentNode = *nodesOf(*branch.parentBranch)[static_cast<size_t>(branch.parentIndex)];
+      radius = js::Min(radius, woodRadius(*branch.parentBranch, parentNode, atAge * yearsToMaturity) * orderSettings(settingsOrder(branch)).junctionCap);
+    }
+    return radius;
+  };
+  bool axisLightDone = false;
+  LightKeys* axisLightKeys = nullptr;
+  auto axisLight = [&]() -> LightKeys* {
+    if (axisLightDone) return axisLightKeys;
+    axisLightDone = true;
+    if (!hasFoliageAt || foliage.cellsPerSide > 32 || age <= 0.08 + 1e-9) return axisLightKeys = nullptr;
+    auto keys = std::make_unique<LightKeys>();
+    std::vector<double> keyTimes;
+    for (int k = 0; k <= 16; k++) keyTimes.push_back(0.08 + (age - 0.08) * k / 16);
+    for (int k = 0; k <= 16; k++) keys->snaps.push_back(k == 16 ? foliage.leafAreaDensity : foliageAt(keyTimes[static_cast<size_t>(k)] * yearsToMaturity).leafAreaDensity);
+    for (int i = 0; i < 16; i++) keys->intervals.push_back({keyTimes[static_cast<size_t>(i)], keyTimes[static_cast<size_t>(i) + 1], i, i + 1});
+    keys->fieldExtent = foliage.fieldExtent;
+    keys->cellsPerSide = foliage.cellsPerSide;
+    keys->extinction = lightExtinction;
+    keys->sunDirection = lightDirection;
+    keys->sky = skyDirections;
+    keys->skyFraction = skyFraction;
+    keys->end = age;
+    keys->last = 16;
+    axisLightKeys = keys.get();
+    lightKeysOwn.push_back(std::move(keys));
+    return axisLightKeys;
+  };
+  auto addRadiusKeys = [&](Organ& organ, const Branch& branch, const Node& node, const LightKeys& lightKeys) {
+    organ.hasRadiusKeys = true;
+    for (const auto& interval : lightKeys.intervals) organ.radiusKeys.push_back(nodeRadiusAt(branch, node, interval.startAge));
+    organ.radiusKeys.push_back(nodeRadiusAt(branch, node, lightKeys.end));
+  };
+  auto axisLeafOrgan = [&](const Vec3& basePoint, const Vec3& outDirection, const Vec3& side, double leafSize, const Vec3& wind, double order) {
+    const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
+    const bool now = shownNow;
+    std::vector<double> log;
+    const DrawSource real = leafSource;
+    PRNG fork = *real.random;
+    leafSource = DrawSource::live(now ? *real.random : fork);
+    leafSource.log = &log;
+    struct Cap {
+      double phase;
+      int rows, columns;
+    };
+    std::optional<Cap> cap;
+    auto onBlade = [&](double phase, int rows, int columns) {
+      if (!cap) cap = Cap{phase, rows, columns};
+    };
+    bladeContext.onBlade = onBlade;
+    bladeContext.coilRows = (1 - 0.08) * 0.4;
+    MeshBuffer* keepBuffer = leaves;
+    MeshBuffer throwawayMesh;
+    if (!(now && config.organsAsMesh)) leaves = &throwawayMesh;
+    const double keepCount = leafCount;
+    emitFoliarOrgan(basePoint, outDirection, side, leafSize, wind, order);
+    if (now && !config.organsAsMesh) organTris += static_cast<double>(leaves->indices.size()) / 3;
+    leaves = keepBuffer;
+    leafSource = real;
+    bladeContext.onBlade = {};
+    bladeContext.coilRows = 0;
+    if (!now) leafCount = keepCount;
+    if (!cap) return;
+    const double fullSize = leafSize / leafAgeScale;
+    Organ organ;
+    organ.key = OrganKey{instanceTag, nextPlaceIndex++};
+    organ.base = {basePoint, Vec3{0, 0, 0}};
+    organ.length = {fullSize * 0.38, fullSize * 0.62};
+    organ.direction = outDirection;
+    organ.side = side;
+    organ.aspect = leafSettings->laminaAspect;
+    organ.arch = leafSettings->bladeArch;
+    organ.camber = leafSettings->laminaCamber;
+    organ.ruffle = leafSettings->marginRuffle;
+    organ.petioleRatio = leafSettings->petioleRatio;
+    organ.wind = wind;
+    organ.order = order;
+    organ.tint = 1;
+    organ.color = baseLeafColor;
+    organ.light = now ? lightAt(basePoint) : instanceLight(basePoint);
+    organ.phase = cap->phase;
+    organ.timeline = leafLife(log[0]);
+    organ.life = LinearInAge{life[0], life[1]};
+    LightKeys* lightKeys = axisLight();
+    if (axisNode && lightKeys && axisNode->node->radius > 1e-6) {
+      const Branch& branch = *axisNode->branch;
+      const Node& node = *axisNode->node;
+      organ.radialOffset = vector3::Scale(vector3::Sub(basePoint, node.position), 1 / node.radius);
+      organ.base = {node.position, Vec3{0, 0, 0}};
+      addRadiusKeys(organ, branch, node, *lightKeys);
+    }
+    const bool gpu = BladeIsFlat(*leafSettings) && !(waterY > 0.02);
+    if (!gpu) {
+      organ.hasDraws = true;
+      organ.draws.assign(log.begin() + 1, log.end());
+    }
+    const std::vector<int> setKey = gpu ? std::vector<int>{cap->rows, cap->columns} : std::vector<int>{-1};
+    OrganSet*& organSet = axisSetsBy[leafSettings][setKey];
+    if (!organSet) {
+      std::unique_ptr<OrganSet> newSet = LeafSetOf(*this, OrganKind::Blade, false);
+      newSet->gpu = gpu;
+      newSet->axis = true;
+      newSet->rows = gpu ? cap->rows : 0;
+      newSet->columns = gpu ? cap->columns : 0;
+      newSet->light = axisLight();
+      newSet->initialCoil = 0.4;
+      newSet->coilRows = (1 - 0.08) * 0.4;
+      organSet = newSet.get();
+      bladeOrgans.push_back(std::move(newSet));
+    }
+    if (carNow >= 0) organ.car = carNow;
+    organSet->organs.push_back(std::move(organ));
+  };
+  auto canInstanceLeaf = [](const Params& settings) {
+    const bool kind = settings.leafComplexity == LeafComplexity::Simple ? settings.petioleInsertion <= 0.32
+                                                                        : settings.leafComplexity == LeafComplexity::Pinnate ||
+                                                                              settings.leafComplexity == LeafComplexity::Palmate ||
+                                                                              settings.leafComplexity == LeafComplexity::SpineCluster;
+    return kind && js::OrElse(settings.laminaClosure, 0) <= 0.12 && !(js::OrElse(settings.laminaThickness, 0) > 0.002);
+  };
+  auto placeLeaf = [&](const Params& settings, const Vec3& basePoint, const Vec3& outDirection, const Vec3& side, double leafSize, const Vec3& wind,
+                       double order) {
+    const double shownSize = shownNow || !instanceSpan
+                                 ? leafSize
+                                 : leafSize * Mix(0.38, 1, Clamp(((*instanceSpan)[0] + (*instanceSpan)[1]) / 2 / yearsToMaturity, 0.08, 1)) / leafAgeScale;
+    const bool clear = heightOf(basePoint) > shownSize * 1.1 + LEAF_FLOOR && !(waterY > 0.02 && basePoint[1] < waterY + shownSize * 1.1);
+    if (canInstanceLeaf(settings) && clear) {
+      const std::optional<Timeline> timeline = leafLife(leafSource.next());
+      instanceTimeline = timeline ? *timeline : ALWAYS;
+      const double phase = leafSource.range(0, js::PI * 2);
+      std::optional<double> coil;
+      if (!shownNow && instanceSpan) {
+        const double k = js::Round((1 - Clamp((*instanceSpan)[0] / yearsToMaturity, 0.08, 1)) * (settings.leafComplexity == LeafComplexity::Pinnate ? 2.4 : 0.4) * 10) / 10;
+        if (js::Abs(k - vernationCoil) > 0.05) coil = k;
+      }
+      const std::vector<int> ids = leafTemplates(&settings, coil);
+      const auto idCount = static_cast<double>(ids.size());
+      const auto variant = static_cast<size_t>(js::Min(idCount - 1, js::Floor((phase / (js::PI * 2)) * idCount)));
+      addLeafInstance(leafSets[static_cast<size_t>(ids[variant])], basePoint, outDirection, side, leafSize, wind, order);
+      if (shownNow) leafCount++;
+    } else if (axisOrgans && settings.leafComplexity == LeafComplexity::Simple) {
+      axisLeafOrgan(basePoint, outDirection, side, leafSize, wind, order);
+    } else if (shownNow) {
+      emitFoliarOrgan(basePoint, outDirection, side, leafSize, wind, order);
+    }
+  };
+  // spurs
+  PRNG spurRandom(js::ToUint32(js::ToInt32(config.seed) ^ 0x3C6EF372));
+  auto emitShortShoot = [&](Branch& branch, const Params& settings, const Node& node, double budAzimuth, double leafSize) {
+    const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budAzimuth);
+    const double shootAngle = DegreesToRadians(settings.shortShootAngleDeg) + spurRandom.nextSigned() * 0.15;
+    const Vec3 shootDirection = vector3::Norm(vector3::Add(vector3::Scale(radial, js::Sin(shootAngle)), vector3::Scale(node.direction, js::Cos(shootAngle))));
+    const double shootLength = leafSize * settings.shortShootLengthFrac * spurRandom.range(0.7, 1.3);
+    const Vec3 shootBase = vector3::AddScaled(node.position, radial, node.radius * 0.85), shootTip = vector3::AddScaled(shootBase, shootDirection, shootLength);
+    const double radius = js::Max(0.0012, js::Min(node.radius * 0.45, shootLength * 0.12));
+    MeshBuffer gone;
+    PolyTube(shownNow ? wood : gone, {shootBase, vector3::Lerp(shootBase, shootTip, 0.5), shootTip}, radius, radius * 0.8, barkColor, node.wind, branch.order + 1, node.occlusion, false);
+    const double shootLeafCount = js::Max(1, js::Round(settings.shortShootLeaves));
+    const double leafAngle = DegreesToRadians(settings.shortShootLeafAngleDeg);
+    const Vec3 referenceNormal = InitialNormal(shootDirection);
+    const double startAzimuth = spurRandom.range(0, 6.28);
+    const DrawSource keep = leafSource;
+    leafSource = DrawSource::live(spurRandom);
+    for (double leafIndex = 0; leafIndex < shootLeafCount; leafIndex++) {
+      const Vec3 leafRadial = vector3::RotAxis(referenceNormal, shootDirection, startAzimuth + leafIndex * 2.39996 + spurRandom.nextSigned() * 0.25);
+      const double t = shootLeafCount > 1 ? leafIndex / (shootLeafCount - 1) : 1;
+      const Vec3 basePoint = vector3::AddScaled(vector3::AddScaled(shootBase, shootDirection, shootLength * (0.2 + 0.8 * t)), leafRadial, radius);
+      const double outAngle = Clamp(leafAngle * Mix(1.35, 0.55, t), 0.1, 2.6);
+      const Vec3 outDirection = vector3::Norm(vector3::Add(vector3::Scale(shootDirection, js::Cos(outAngle)), vector3::Scale(leafRadial, js::Sin(outAngle))));
+      const Vec3 side = vector3::Norm(vector3::Cross(shootDirection, leafRadial));
+      const double jitteredLeafSize = leafSize * spurRandom.range(0.78, 1.18);
+      placeLeaf(settings, basePoint, outDirection, side, jitteredLeafSize, node.wind, branch.order + 0.5);
+    }
+    leafSource = keep;
+  };
+  // node sheaths
+  const Vec3 sheathRGB = HexRgb(config.sheathColor.view());
+  for (Branch* branchPointer : branches) {
+    Branch& branch = *branchPointer;
+    record(foliageRecorder, &branch);
+    setCar(carOf(&branch));
+    if (skipCluster(branch)) continue;
+    const Params& settings = orderSettings(settingsOrder(branch));
+    if (!(settings.nodeSheathLength > 0)) continue;
+    const std::vector<Node*>& nodes = branch.nodes;
+    for (size_t i = 0; i < nodes.size(); i++) {
+      if (!nodes[i]->isNode) continue;
+      size_t nextIndex = i + 1;
+      while (nextIndex < nodes.size() && !nodes[nextIndex]->isNode) nextIndex++;
+      if (nextIndex >= nodes.size() || nodes[i]->axisFraction > settings.nodeSheathExtent) continue;
+      const Node& node = *nodes[i];
+      const double gap = vector3::Len(vector3::Sub(nodes[nextIndex]->position, node.position));
+      SleeveMesh(*leaves, node.position, node.direction, node.normal, node.radius * 1.06, node.radius * 1.22, gap * settings.nodeSheathLength, 0, js::PI * 2,
+                 sheathRGB, node.wind, branch.order + 0.3, node.occlusion);
+    }
+  }
+  // tendrils
+  PRNG tendrilRandom(js::ToUint32(js::ToInt32(config.seed) ^ 0x7E4D2C11));
+  OrganSet* tendrilSet = nullptr;
+  auto emitTendril = [&](Branch& branch, const Params& settings, const Node& node, double azimuth, double leafSize, const std::optional<Span>& life,
+                         bool now, const InstTag& key) {
+    const Vec3 radial = vector3::RotAxis(node.normal, node.direction, azimuth);
+    const Vec3 base = vector3::AddScaled(node.position, radial, node.radius * 0.9);
+    const double lengthRatio = settings.tendrilLength * tendrilRandom.range(0.8, 1.2), fullLength = leafSize * lengthRatio;
+    const Color color = color3::Scale(baseLeafColor, 0.85);
+    const TendrilScene scene{&support, gravityScale, gravityDirection, upAxis};
+    const double order = branch.order + 0.5;
+    auto mesh = [&](MeshBuffer& targetMesh) { TendrilMesh(targetMesh, scene, base, radial, node.direction, fullLength, settings.tendrilCoils, node.radius, color, node.wind, order, node.occlusion); };
+    if (!axisOrgans) {
+      if (now) mesh(*leaves);
+      return;
+    }
+    if (now && config.organsAsMesh)
+      mesh(*leaves);
+    else if (now) {
+      MeshBuffer scratchMesh;
+      mesh(scratchMesh);
+      organTris += static_cast<double>(scratchMesh.indices.size()) / 3;
+    }
+    LightKeys* lightKeys = axisLight();
+    Organ organ;
+    organ.key = OrganKey{key, -1};
+    organ.position = node.position;
+    organ.radial = radial;
+    organ.direction = node.direction;
+    organ.length = {settings.leafSize * lengthRatio * 0.38, settings.leafSize * lengthRatio * 0.62};
+    organ.coils = settings.tendrilCoils;
+    organ.radius = node.radius;
+    organ.color = color;
+    organ.wind = node.wind;
+    organ.order = order;
+    organ.occlusion = node.occlusion;
+    organ.life = life ? LinearInAge{(*life)[0], (*life)[1]} : LinearInAge{0, js::POSITIVE_INFINITY};
+    if (lightKeys && node.radius > 1e-6) addRadiusKeys(organ, branch, node, *lightKeys);
+    if (!tendrilSet) {
+      auto newSet = std::make_unique<OrganSet>();
+      newSet->kind = OrganKind::Tendril;
+      newSet->axis = true;
+      newSet->gpu = false;
+      newSet->years = yearsToMaturity;
+      newSet->age = age;
+      newSet->light = lightKeys;
+      newSet->scene.gravityScale = gravityScale;
+      newSet->scene.gravityDirection = gravityDirection;
+      newSet->scene.upAxis = upAxis;
+      newSet->scene.support = support;
+      tendrilSet = newSet.get();
+      bladeOrgans.push_back(std::move(newSet));
+    }
+    if (carNow >= 0) organ.car = carNow;
+    tendrilSet->organs.push_back(std::move(organ));
+  };
+  // juvenile foliage
+  shortestInternode = js::Max(0.01, shortestInternode);
+  struct JuvenileTwig {
+    double length, radius;
+  };
+  std::optional<JuvenileTwig> juvenileTwig;
+  {
+    double twigCount = 0, totalLength = 0, totalRadius = 0;
+    for (const Branch* branch : matureList) {
+      if (branch->order < 1 || branch->isAerial || !branch->matureChildNodes.empty() || branch->matureNodes.size() < 2) continue;
+      const std::vector<Node*>& nodes = branch->matureNodes;
+      for (size_t i = 1; i < nodes.size(); i++) totalLength += vector3::Len(vector3::Sub(nodes[i]->position, nodes[i - 1]->position));
+      totalRadius += nodes[0]->radius;
+      twigCount++;
+    }
+    if ((twigCount != 0.0) && totalLength / twigCount >= shortestInternode * 2) juvenileTwig = JuvenileTwig{totalLength / twigCount, totalRadius / twigCount};
+  }
+  const double juvenileRate = !branches.empty() ? branches[0]->length / yearsToMaturity : 0;
+  using SpanAt = FnRef<std::optional<Span>(double)>;
+  auto standIn = [&](const Params& settings, Branch& branch, const Vec3& base, const Vec3& direction, const Vec3& referenceNormal, double length, double radius,
+                     const Vec3& wind, double seed, double startAzimuth, double whorlSize, double leafSize, double randomDraw, bool isNeedle,
+                     const Vec3& color, SpanAt spanAt) {
+    const Vec3 tip = vector3::AddScaled(base, direction, length);
+    if (heightOf(tip) < LEAF_FLOOR + radius * 2) return;
+    const double arch = length * 0.08, gold = 2.39996;
+    MeshBuffer gone;
+    emitStalk(base, tip, radius, radius * 0.5, color, wind, branch.order + 1, Clamp(lightAt(base), 0.22, 1.0), 0.08, std::nullopt, 4, shownNow ? wood : gone);
+    auto pointAt = [&](double t) { return vector3::Add(vector3::Lerp(base, tip, t), {0, 2 * t * (1 - t) * arch, 0}); };
+    if (isNeedle) {
+      const double segmentLength = js::Max(0.005, settings.needleSegmentLength), segmentCount = js::Floor(length / segmentLength);
+      for (double q = 0; q < segmentCount; q++) {
+        needleRandom.setState(Nz(Hash32(branch.seed, seed + q, 0x6a746e)));
+        const std::optional<Timeline> timeline = leafLife(needleRandom.next());
+        instanceTimeline = timeline ? *timeline : ALWAYS;
+        const double alongTwig = (q + 0.5) / segmentCount;
+        if (spanAt) {
+          instanceSpan = spanAt(alongTwig);
+          if (!instanceSpan) continue;
+        }
+        const Vec3 segmentDirection = vector3::Norm(vector3::Sub(pointAt(js::Min(1, alongTwig + 0.05)), pointAt(js::Max(0, alongTwig - 0.05))));
+        pushNeedles(settings, segmentLength, pointAt(alongTwig), segmentDirection, referenceNormal, radius * 0.7, wind, branch.order + 1.5);
+      }
+      return;
+    }
+    const double whorlCount = js::Max(1, js::Round(length / shortestInternode));
+    for (double q = 0; q < whorlCount; q++) {
+      const Vec3 whorlPoint = pointAt((q + 0.6) / whorlCount);
+      if (spanAt) {
+        instanceSpan = spanAt((q + 0.6) / whorlCount);
+        if (!instanceSpan) continue;
+      }
+      for (double j = 0; j < whorlSize; j++) {
+        const Vec3 radial = vector3::RotAxis(referenceNormal, direction, startAzimuth + q * gold + (j * 2 * js::PI) / whorlSize);
+        const Vec3 outward = vector3::Norm(vector3::Add(vector3::Scale(radial, 0.78), vector3::Scale(direction, 0.55)));
+        placeLeaf(settings, vector3::AddScaled(whorlPoint, radial, radius * 0.5), outward, vector3::Norm(vector3::Cross(direction, radial)),
+                  leafSize * (0.78 + 0.4 * JsMod(randomDraw * 7919 + q * 0.29 + j * 0.37, 1)), wind, branch.order + 1.5);
+      }
+    }
+  };
+  auto emitJuvenile = [&](Branch& branch, const Params& settings, int startIndex, const std::vector<Node*>& nodes, bool shed) {
+    if (!(branch.internode >= shortestInternode * 1.5) || (!playbackOn && ageYears >= branch.bareFrom)) return;
+    const bool bareNow = shed || ageYears >= branch.bareFrom;
+    const double leafSize = settings.leafSize * leafAgeScale, gold = 2.39996;
+    const bool isNeedle = settings.leafComplexity == LeafComplexity::Needle;
+    if (isNeedle && !juvenileTwig) return;
+    const std::optional<JuvenileTwig>& twig = juvenileTwig;
+    const Vec3 twigColor = vector3::Lerp(barkColor, greenStemColor, orderSettings(settingsOrder(branch) + 1).stemChlorophyll);
+    const double shortShootFraction = Clamp(settings.shortShootFraction, 0, 1);
+    const double perBud = js::Max(1, settings.leafCluster * (1 - shortShootFraction) + shortShootFraction * js::Max(1, js::Round(settings.shortShootLeaves)));
+    const double twigSpacing = twig ? twig->length * 0.8 : shortestInternode;
+    double segmentStart = 0, segmentEnd = 0;
+    for (auto i = static_cast<size_t>(js::Max(1, startIndex)); i < nodes.size(); i++, segmentStart = segmentEnd) {
+      segmentEnd = segmentStart + vector3::Len(vector3::Sub(nodes[i]->position, nodes[i - 1]->position));
+      Node& node = *nodes[i];
+      const Node& previousNode = *nodes[i - 1];
+      if (!(node.formedAt <= ageYears)) break;
+      const double crownTime = node.crownTime, span = js::Min(crownTime - node.formedAt, juvenileYears);
+      const bool segmentLeafyNow = !bareNow && crownTime > ageYears && crownTime != js::POSITIVE_INFINITY && ageYears - node.formedAt < span;
+      if (!segmentLeafyNow && !playbackOn) continue;
+      const Vec3 segmentVector = vector3::Sub(node.position, previousNode.position);
+      const double segmentLength = segmentEnd - segmentStart;
+      const double startTwig = js::Ceil(segmentStart / twigSpacing - 0.5), endTwig = js::Ceil(segmentEnd / twigSpacing - 0.5);
+      const int nodeIndex = static_cast<int>(i);
+      for (double k = startTwig; k < endTwig; k++) {
+        const double randomDraw = Hash32(branch.seed, nodeIndex * 4096 + k, 0x6a7576) / 4294967296.0;
+        const bool now = segmentLeafyNow && ageYears < node.formedAt + span * (0.35 + 0.65 * randomDraw);
+        std::optional<Span> life;
+        if (playbackOn) {
+          const double chordLength = vector3::Len(vector3::Sub(node.position, previousNode.position));
+          const Span tip = bareCut(branch, beforeKids(branch, nodeIndex, tipInterval(branch, previousNode, node, Clamp(((k + 0.5) * twigSpacing - segmentStart) / js::Max(1e-9, chordLength), 0, 1))));
+          life = playbackLife(joinIntervals(tip, juvenileInterval(branch, nodeIndex, node, 0.35 + 0.65 * randomDraw)), now);
+          if (!life) continue;
+        } else if (!now)
+          continue;
+        const double shownAge = now ? ageYears : ((*life)[0] + (*life)[1]) / 2;
+        instanceSpan = life;
+        shownNow = now;
+        tagInstances('J', {branch.seed, double(nodeIndex), k});
+        leafSource.random->setState(Nz(Hash32(branch.seed, nodeIndex * 4096 + k, 0x6a6c66)));
+        const double segmentFraction = Clamp(((k + 0.5) * twigSpacing - segmentStart) / js::Max(1e-9, segmentLength), 0, 1);
+        const Vec3 point = vector3::Lerp(previousNode.position, node.position, segmentFraction), segmentDirection = vector3::Norm(segmentVector);
+        const double azimuth = (nodeIndex * 7 + k) * gold;
+        const Vec3 leafRadial = vector3::RotAxis(node.normal, segmentDirection, azimuth);
+        const Vec3 basePoint =
+            vector3::AddScaled(point, leafRadial, (now ? Mix(previousNode.radius, node.radius, segmentFraction) : Mix(playbackRadius(branch, previousNode, *life), playbackRadius(branch, node, *life), segmentFraction)) * 0.92);
+        const Vec3 outDirection = vector3::Norm(vector3::Add(vector3::Scale(leafRadial, 0.78), vector3::Scale(segmentDirection, 0.55)));
+        const double whorlSize = js::Floor(perBud) + (JsMod(randomDraw * 104729, 1) < JsMod(perBud, 1) ? 1 : 0);
+        if (twig) {
+          const double cap = js::Max(twig->length, 0.5 * orderSettings(settingsOrder(branch) + 1).lengthRatio * branch.length);
+          const double lengthScale = 0.75 + 0.4 * JsMod(randomDraw * 7919, 1), xEnd = now ? ageYears : (*life)[1];
+          auto mainAt = [&](double atAge) {
+            return Clamp(twig->length + juvenileRate * (atAge - (now && atAge == ageYears ? node.formedAt : dateAt(node, atAge))) * 0.5, twig->length, cap) * lengthScale;
+          };
+          const double mainLength = playbackOn ? mainAt(xEnd) : Clamp(twig->length + juvenileRate * (shownAge - (now ? node.formedAt : dateAt(node, shownAge))) * 0.5, twig->length, cap) * lengthScale;
+          auto reach = [&](double distance) -> std::optional<double> {
+            double low = life ? (*life)[0] : 0, high = xEnd;
+            if (mainAt(low) >= distance) return low;
+            if (mainAt(high) < distance - 1e-9) return std::nullopt;
+            for (int iteration = 0; iteration < 24; iteration++) {
+              const double midpoint = (low + high) / 2;
+              if (mainAt(midpoint) >= distance)
+                high = midpoint;
+              else
+                low = midpoint;
+            }
+            return high;
+          };
+          auto spanFrom = [&](double distance) -> std::optional<Span> {
+            if (!playbackOn || !life) return std::nullopt;
+            const std::optional<double> reachedAge = reach(distance);
+            if (!reachedAge) return std::nullopt;
+            if (*reachedAge < (*life)[1]) return Span{js::Max((*life)[0], *reachedAge), (*life)[1]};
+            return std::nullopt;
+          };
+          const std::optional<Span> keepSpan = instanceSpan;
+          const double sideCount = js::Floor(mainLength / (twig->length * 0.8)) - 1;
+          const double mainRadius = js::Min(twig->radius * js::Sqrt(1 + js::Max(0, sideCount)), (now ? node.radius : playbackRadius(branch, node, *life)) * 0.5);
+          const Vec3 referenceNormal = vector3::Norm(vector3::Perp(node.normal, outDirection));
+          const double clusterSize = js::Max(1, js::Round(settings.leafCluster));
+          auto mainSpan = [&](double alongMain) { return spanFrom(alongMain * mainLength); };
+          SpanAt mainSpanAt;
+          if (playbackOn) mainSpanAt = mainSpan;
+          standIn(settings, branch, basePoint, outDirection, referenceNormal, mainLength, mainRadius, node.wind, (nodeIndex * 4096 + k) * 64, azimuth, clusterSize, leafSize, randomDraw, isNeedle, twigColor, mainSpanAt);
+          for (double q = 0; q < sideCount; q++) {
+            const double alongMain = (q + 1) / (sideCount + 1);
+            const Vec3 sideBase = vector3::AddScaled(basePoint, outDirection, mainLength * alongMain);
+            const double sideAzimuth = azimuth + (q + 1) * gold * 1.3;
+            const Vec3 radial = vector3::RotAxis(referenceNormal, outDirection, sideAzimuth);
+            const Vec3 sideDirection = vector3::Norm(vector3::Add(vector3::Scale(radial, 0.75), vector3::Scale(outDirection, 0.65)));
+            const std::optional<Span> sideSpan = playbackOn ? spanFrom(js::Min(mainLength, mainLength * alongMain + twig->length * 0.8)) : std::nullopt;
+            if (playbackOn && !sideSpan) continue;
+            auto sideAt = [&](double) { return sideSpan; };
+            SpanAt sideSpanAt;
+            if (sideSpan) sideSpanAt = sideAt;
+            standIn(settings, branch, sideBase, sideDirection, vector3::Norm(vector3::Perp(referenceNormal, sideDirection)), twig->length * (0.7 + 0.4 * JsMod(randomDraw * 104729 + q * 0.31, 1)), twig->radius,
+                    node.wind, (nodeIndex * 4096 + k) * 64 + 8 * (q + 1), sideAzimuth, clusterSize, leafSize * 0.95, randomDraw, isNeedle, twigColor, sideSpanAt);
+          }
+          instanceSpan = keepSpan;
+          continue;
+        }
+        for (double j = 0; j < whorlSize; j++) {
+          const Vec3 radial = (j != 0.0) ? vector3::RotAxis(node.normal, segmentDirection, azimuth + (j * 2 * js::PI) / whorlSize) : leafRadial;
+          const Vec3 outward = (j != 0.0) ? vector3::Norm(vector3::Add(vector3::Scale(radial, 0.78), vector3::Scale(segmentDirection, 0.55))) : outDirection;
+          const Vec3 side = vector3::Norm(vector3::Cross(segmentDirection, radial));
+          placeLeaf(settings, (j != 0.0) ? vector3::AddScaled(basePoint, outward, leafSize * 0.08) : basePoint, outward, side, leafSize * (0.78 + 0.4 * JsMod(randomDraw * 7919 + j * 0.37, 1)),
+                    node.wind, branch.order + 0.5);
+        }
+      }
+    }
+    instanceSpan.reset();
+    shownNow = true;
+  };
+  record(foliageRecorder, nullptr);
+  // the axes at the age, then (playback) those shed before it, with all their nodes
+  const std::set<const Branch*> liveAxes(branches.begin(), branches.end());
+  std::vector<Branch*> axes = branches;
+  if (playbackOn && hasTubeAxes)
+    for (Branch* branch : tubeAxes)
+      if (!liveAxes.contains(branch) && !IsUndef(branch->deathX)) axes.push_back(branch);
+  for (Branch* branchPointer : axes) {
+    Branch& branch = *branchPointer;
+    const bool shed = static_cast<unsigned int>(liveAxes.contains(branchPointer)) == 0u;
+    const std::vector<Node*>& nodes = shed ? branch.nodesAll : branch.nodes;
+    if (!shed) record(foliageRecorder, &branch);
+    setCar(shed ? -1 : carOf(&branch));
+    if (skipCluster(branch)) continue;
+    const Params& settings = orderSettings(settingsOrder(branch));
+    if (!settings.leafyWhenYoung) continue;
+    useLeafSettings(&settings);
+    if (settings.leafComplexity == LeafComplexity::Needle) {
+      emitNeedles(branch, settings, nodes, shed);
+      emitJuvenile(branch, settings, 0, nodes, shed);
+      continue;
+    }
+    if (settings.leafComplexity != LeafComplexity::SpineCluster && !isRibbed)
+      emitJuvenile(branch, settings, static_cast<int>(js::Floor(branch.matureNodeCount * settings.foliageStart)), nodes, shed);
+    const double divergenceAngle = DegreesToRadians(settings.divAngle);
+    const double leafSize = settings.leafSize * leafAgeScale;
+    auto apicalScale = [&](const Node& node) {
+      return settings.leafSizeApical == 1 ? 1 : Mix(1, js::Max(0.05, settings.leafSizeApical), Clamp(node.axisFraction / js::Max(1e-6, nodes.back()->axisFraction), 0, 1));
+    };
+    const auto startIndex = static_cast<size_t>(js::Max(1, js::Floor(branch.matureNodeCount * settings.foliageStart)));
+    std::set<int> childAt;
+    for (const Child& child : branch.children) childAt.insert(child.nodeIndex);
+    for (size_t i = startIndex; i < nodes.size(); i++) {
+      Node& node = *nodes[i];
+      if (!node.isNode) continue;
+      const int nodeIndex = static_cast<int>(i);
+      const int leafStage = shed ? 0 : leafState(branch, node, ageYears);
+      const Span leafInterval = playbackOn ? leafingInterval(branch, node, false) : NONE, spurInterval = playbackOn ? leafingInterval(branch, node, true) : NONE;
+      Span kidInterval = NONE;
+      if (playbackOn) {
+        auto found = branch.kidsAt.find(nodeIndex);
+        if (found != branch.kidsAt.end())
+          for (const Branch* kidBranch : found->second) kidInterval = joinIntervals(kidInterval, axisInterval(*kidBranch));
+      }
+      struct Piece {
+        double start, end;
+        bool kid;
+      };
+      std::vector<Piece> pieces;
+      if (!(kidInterval[0] < kidInterval[1]))
+        pieces = {{-js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, false}};
+      else
+        pieces = {{-js::POSITIVE_INFINITY, kidInterval[0], false}, {kidInterval[0], kidInterval[1], true}, {kidInterval[1], js::POSITIVE_INFINITY, false}};
+      const double radiusNow = node.radius;
+      for (const Piece& piece : pieces) {
+        const bool here = !shed && ageYears >= piece.start && ageYears < piece.end;
+        if (!playbackOn && !here) continue;
+        const bool kid = here ? childAt.contains(nodeIndex) : piece.kid, leafNow = here && leafStage == 2, spurNow = here && leafStage >= 1;
+        const std::optional<Span> leafSpan = playbackOn ? playbackLife(intersectIntervals(leafInterval, {piece.start, piece.end}), leafNow) : std::nullopt;
+        const std::optional<Span> spurSpan = playbackOn ? playbackLife(intersectIntervals(spurInterval, {piece.start, piece.end}), spurNow) : std::nullopt;
+        const bool showLeaves = playbackOn ? leafSpan.has_value() : leafNow, showSpurs = playbackOn ? spurSpan.has_value() : spurNow;
+        if (!showLeaves && !showSpurs) continue;
+        tagInstances('L', {branch.seed, double(nodeIndex)});
+        leafSource.random->setState(Nz(Hash32(branch.seed, nodeIndex, 0x6c6561)));
+        spurRandom.setState(Nz(Hash32(branch.seed, nodeIndex, 0x737072)));
+        tendrilRandom.setState(Nz(Hash32(branch.seed, nodeIndex, 0x74656e)));
+        if (settings.dieback > 0.02 && branch.order >= effectiveMaxOrder - 1 && node.axisFraction > (1 - settings.dieback * 0.85)) continue;
+        const double clusterSize = settings.leafCluster;
+        const size_t budCount = node.buds.size();
+        std::vector<bool> spur(budCount, false);
+        if (settings.shortShootFraction > 0 && !kid)
+          for (size_t bud = 0; bud < budCount; bud++) spur[bud] = spurRandom.next() < settings.shortShootFraction;
+        instanceSpan = leafSpan;
+        shownNow = leafNow;
+        if (!shownNow && leafSpan) node.radius = playbackRadius(branch, node, *leafSpan);
+        const auto budTotal = static_cast<double>(budCount);
+        for (double k = 0; k < budTotal * clusterSize; k++) {
+          const auto bud = static_cast<size_t>(js::Floor(k / clusterSize));
+          const double clusterSlot = JsMod(k, clusterSize);
+          if (spur[bud] || !showLeaves) continue;
+          const double spread = budCount == 1 ? divergenceAngle : (js::PI * 2) / (budTotal * clusterSize);
+          double azimuth = node.buds[bud] + clusterSlot * spread + leafSource.nextSigned() * 0.2;
+          if (isRibbed) {
+            const double ribIndex = js::Round((azimuth / (js::PI * 2)) * config.ribCount);
+            azimuth = (ribIndex / config.ribCount) * js::PI * 2;
+          }
+          Vec3 radial = vector3::RotAxis(node.normal, node.direction, azimuth);
+          const double off = node.radius * (isRibbed ? 1 + config.ribDepth * 0.95 : 0.92);
+          Vec3 basePoint = vector3::AddScaled(node.position, radial, off);
+          if (isCladode && !branch.isAerial) {
+            const double padRadius = node.radius * cladodeScale(node.axisFraction / js::Max(1e-6, nodes.back()->axisFraction));
+            const Vec3 binormal = vector3::Cross(node.direction, node.normal);
+            const double cosAzimuth = js::Cos(azimuth), sinAzimuth = js::Sin(azimuth);
+            const std::array<double, 2> padSemiAxes = padAxes(padRadius);
+            basePoint = vector3::Add(node.position, vector3::Add(vector3::Scale(node.normal, cosAzimuth * padSemiAxes[0]), vector3::Scale(binormal, sinAzimuth * padSemiAxes[1])));
+            radial = vector3::Norm(vector3::Add(vector3::Scale(node.normal, cosAzimuth / padSemiAxes[0]), vector3::Scale(binormal, sinAzimuth / padSemiAxes[1])));
+          }
+          Vec3 outDirection = isRibbed || isCladode ? radial : vector3::Norm(vector3::Add(vector3::Scale(radial, 0.78), vector3::Scale(node.direction, 0.55)));
+          if (effectiveProstration > 0.2) outDirection = vector3::Norm(vector3::Lerp(outDirection, vector3::Norm({radial[0] * 0.45, 1, radial[2] * 0.45}), effectiveProstration * 0.85));
+          if (settings.leafDroopDeg > 0 && gravityScale > 0 && !isRibbed) {
+            const Vec3 turnAxis = vector3::Cross(outDirection, {0, -1, 0});
+            const double axisLength = vector3::Len(turnAxis);
+            if (axisLength > 1e-4)
+              outDirection = vector3::Norm(vector3::RotAxis(outDirection, vector3::Scale(turnAxis, 1 / axisLength),
+                                                            js::Min(DegreesToRadians(settings.leafDroopDeg) * js::Min(1, gravityScale), js::Acos(Clamp(-outDirection[1], -1, 1)))));
+          }
+          if (settings.leafAngleJitterDeg > 0) {
+            const Vec3 turnAxis = vector3::Cross(outDirection, {0, 1, 0});
+            const double axisLength = vector3::Len(turnAxis);
+            if (axisLength > 1e-4) outDirection = vector3::Norm(vector3::RotAxis(outDirection, vector3::Scale(turnAxis, 1 / axisLength), DegreesToRadians(settings.leafAngleJitterDeg) * leafSource.nextSigned()));
+          }
+          Vec3 side = vector3::Norm(vector3::Cross(effectiveProstration > 0.2 ? Vec3{0, 1, 0} : node.direction, radial));
+          const double nominalLeafSize = leafSize;
+          if (node.supportNormal && node.supportRadius < nominalLeafSize) {
+            const double into = vector3::Dot(outDirection, *node.supportNormal);
+            if (into < 0.3) {
+              outDirection = vector3::Norm(vector3::AddScaled(outDirection, *node.supportNormal, 0.3 - into));
+              side = vector3::Norm(vector3::Perp(side, outDirection));
+            }
+          }
+          if (node.supportNormal && !isRibbed && !isCladode && !(node.supportRadius < nominalLeafSize)) {
+            const Vec3 supportNormal = *node.supportNormal, tangent = vector3::Perp(radial, supportNormal);
+            const double tangentLength = vector3::Len(tangent);
+            Vec3 along = vector3::Norm(vector3::Add(tangentLength > 1e-3 ? vector3::Scale(tangent, 0.8 / tangentLength) : vector3::Scale(node.direction, 0.8), vector3::Scale(node.direction, 0.4)));
+            const Vec3 downslope = vector3::Perp({0, -1, 0}, supportNormal);
+            const double downslopeLength = vector3::Len(downslope);
+            if (settings.leafDroopDeg > 0 && gravityScale > 0 && downslopeLength > 1e-3)
+              along = vector3::Norm(vector3::Lerp(along, vector3::Scale(downslope, 1 / downslopeLength), Clamp(settings.leafDroopDeg / 180 * js::Min(1, gravityScale), 0, 1)));
+            outDirection = vector3::Norm(vector3::AddScaled(along, supportNormal, 0.3));
+            side = vector3::Norm(vector3::Cross(supportNormal, outDirection));
+            basePoint = vector3::AddScaled(node.position, supportNormal, node.radius * 0.92);
+          }
+          const double jitteredLeafSize = leafSize * leafSource.range(0.78, 1.18) * apicalScale(node);
+          if (inParent(branch, basePoint, shownNow ? std::nullopt : leafSpan)) continue;
+          axisNode = AxisNode{&branch, &node};
+          placeLeaf(settings, basePoint, outDirection, side, jitteredLeafSize, node.wind, branch.order + 0.5);
+          axisNode.reset();
+        }
+        tagInstances('L', {branch.seed, double(nodeIndex)}, true);
+        instanceSpan = spurSpan;
+        shownNow = spurNow;
+        node.radius = !shownNow && spurSpan ? playbackRadius(branch, node, *spurSpan) : radiusNow;
+        if (showSpurs)
+          for (size_t bud = 0; bud < budCount; bud++)
+            if (spur[bud]) emitShortShoot(branch, settings, node, node.buds[bud], leafSize * apicalScale(node));
+        node.radius = radiusNow;
+        instanceSpan.reset();
+        shownNow = true;
+        if ((leafNow || (axisOrgans && leafSpan)) && settings.tendrilProb > 0 && budCount > 0 && tendrilRandom.next() < settings.tendrilProb)
+          emitTendril(branch, settings, node, node.buds[0] + js::PI, leafSize, leafSpan, leafNow, InstTag{'T', 2, false, {branch.seed, double(nodeIndex), 0}});
+      }
+    }
+  }
+}
+
+} // namespace verdant

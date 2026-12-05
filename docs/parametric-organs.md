@@ -200,7 +200,7 @@ every tendril vertex is the build's, crop moves included (up to 12 cm).
 Pumpkin and grape now mesh no leaves at all: every leaf and tendril on them is an organ
 or an instance.
 
-## Output (api/verdant.d.ts)
+## Output (api/Verdant.d.ts)
 
 `PlantOutput.organSets: OrganSet[]`. Each set has `kind: 'blade'`, `rows` and `cols`
 (the grid: (rows + 1) × cols vertices), `years`, `blade` (the shape all its organs share:
@@ -209,18 +209,19 @@ The organs are not in `meshes.leaves`. Cells of no area (the blade's ends) are i
 grid, so drawing the grid draws a few more triangles than the mesh did (lettuce 26,612
 against 26,440).
 
-`VerdantCore.expandLeafInstances(res)` (the kept form, every tool's full foliage) adds
-the organs at the build's age after the meshed leaves, so tools and hashes see the same
-leaves as before.
+A build with `organsAsMesh` (the tools': glTF, pictures) puts the organs at the build's
+age into the leaf mesh instead.
 
 API 13 adds `kind: 'recorded'` (`RecordedOrganSet`): `form` is the core's organ set as
-it is, for `VerdantCore.evalOrganSet(form, x, buf)` (or a port of the core's leaf code).
+it is. Since API 17 it is the module's bytes (cpp/src/Form.cpp), which the module
+evaluates: `VerdantWasm`'s `form(bytes).evaluate(x)` (`VerdantFormEvaluate`).
 
 ## Evaluators
 
-- **JS reference:** `VerdantCore.evalOrgan(set, organ, x, buf)` and `expandOrgans(res, t)`
-  (core form). It is the same `bladeMesh` code with the inputs evaluated at x.
-- **GLSL (the page):** `VS_ORGAN` in page/viewer.js. There is one instanced draw per set
+- **The core:** `evalOrgan(set, organ, x, buf)` and `expandOrgans` (cpp/src/OrganSet.cpp;
+  until API 17 the JavaScript core's). It is the same `bladeMesh` code with the inputs
+  evaluated at x.
+- **GLSL (the page):** `VS_ORGAN` in page/Viewer.js. There is one instanced draw per set
   (the grid's triangles, `gl_InstanceID` the organ). The organs live in an RGBA32F texture,
   11 texels an organ. Each vertex walks its blade's frames from the base to its row,
   step for step as `bladeMesh`. The JS evaluator takes about 100 ms a frame on lettuce;
@@ -238,16 +239,16 @@ it is, for `VerdantCore.evalOrganSet(form, x, buf)` (or a port of the core's lea
   landed: in playback, the full-age plant's (pumpkin's tendrils coiled where its vines
   had not yet grown). A crown of fronds too slow for that (palm, 150 to 450 ms) is drawn by
   `VS_FROND` while its time moves (`uploadCrownFronds` in the page): its organs packed
-  by `VerdantOutput.packFrond`, fronds of one layout in one draw, and each frond's row
-  (base, direction, side, sway and light) rewritten from `VerdantCore.crownPlace` and
-  `organLight` when the time moves. Each frond is lit at its base there, not pinna by
+  by the module (`VerdantFormCrown`), fronds of one layout in one draw, and each frond's row
+  (base, direction, side, sway and light) rewritten from the core's `crownPlace` and
+  `organLight` (`VerdantFormCrownPlace`) when the time moves. Each frond is lit at its base there, not pinna by
   pinna as the core lights it, so the exact CPU mesh is drawn whenever the time is the
   one it was evaluated at. (The frond's own inputs, its draws and length over x, are the
   build's; a crown frond keeps no sway of its own: its trunk tip's, at x.) Headless
   (SwiftShader, a software GPU) the frond shader is slow, palm 200 ms and fern 440 ms a
   frame; on a GPU it is the fern's path. Leaves on axes (a recorded blade set, laminae
   VS_ORGAN draws, none bending under a crop) are drawn by VS_ORGAN at every time
-  (`uploadAxisBlades`): packed by `VerdantOutput.packBlade`, and when the time moves the
+  (`uploadAxisBlades`): packed by the module (`VerdantFormAxis`), and when the time moves the
   organs living then written to the first rows, each base from its node's radius keys
   (`organBase`) and its keyed light (`organLight`), that many instances drawn. Exact:
   pumpkin at 0.6 and 1 against the CPU mesh, 16 and 35 pixels of 134,400 differ; played
@@ -255,6 +256,10 @@ it is, for `VerdantCore.evalOrganSet(form, x, buf)` (or a port of the core's lea
   Tendrils (no shader) stay on the CPU.
 
 ## Checks
+
+(The checks named here ran against the JavaScript core, removed at API 17; those tools
+are in the history before it. The C++ core matched it bit for bit, and `cpp/test/Golden.mjs`
+now holds every preset to that output.)
 
 - **Exactness (JS):** the build at age a with `organsAsMesh` (organs also meshed) against
   the build at a without, plus `expandOrgans(full-age build, a × years)`. Positions are

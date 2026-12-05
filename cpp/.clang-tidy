@@ -1,0 +1,114 @@
+# The C++ core's static checks (clang-tidy 18). Run with the build:
+#   cmake --preset native -DVERDANT_CLANG_TIDY=ON && cmake --build --preset native
+# Every warning is an error: the core is kept clean of everything enabled here.
+#
+# Off, and why. First the checks whose fixes would change the plant's bits (test/golden.json):
+#  - modernize-use-std-numbers: replaces fdlibm calls like exp(1) with std::numbers
+#    constants, which aren't always the same double.
+#  - cert-flp30-c, clang-analyzer-security.FloatLoopCounter: an integer counter visits
+#    different values than the float ones some loops step with.
+#  - readability-simplify-boolean-expr: rewrites !(x >= 0) and the like, which are there
+#    to take NaN one way.
+#  - performance-enum-size: enum sizes are part of the forms' and pools' bytes.
+# Then the ones that are style, or wrong for this code:
+#  - bugprone-switch-missing-default-case: a default hides -Wswitch's unhandled enum cases.
+#  - readability-braces-around-statements, readability-isolate-declaration,
+#    readability-avoid-nested-conditional-operator, readability-uppercase-literal-suffix:
+#    the format keeps one-line guards, a, b declared together and ternary chains.
+#  - readability-magic-numbers, cppcoreguidelines-avoid-magic-numbers: the generator is
+#    made of botanical constants; naming each would hide them.
+#  - readability-identifier-length, readability-function-cognitive-complexity,
+#    readability-function-size: the growth passes are long by nature and use the maths'
+#    short names.
+#  - bugprone-easily-swappable-parameters: vectors and scalars in maths signatures.
+#  - bugprone-implicit-widening-of-multiplication-result, bugprone-misplaced-widening-cast:
+#    index arithmetic on small ints; a cast on every 3 * i would bury it.
+#  - cppcoreguidelines-prefer-member-initializer: Grower's constructor computes in the
+#    order the model reads, not the members' declaration order.
+#  - clang-analyzer-optin.performance.Padding: members are grouped by meaning.
+#  - modernize-use-trailing-return-type: a style.
+#  - modernize-avoid-c-arrays, cppcoreguidelines-avoid-c-arrays: small fixed scratch arrays.
+#  - modernize-use-nodiscard: applied by hand where a result must not be dropped.
+#  - cppcoreguidelines-pro-bounds-*, cppcoreguidelines-pro-type-reinterpret-cast,
+#    cppcoreguidelines-pro-type-union-access: the byte (de)serialisers and the C interface
+#    work on raw bytes by design; their readers check the bounds.
+#  - cppcoreguidelines-avoid-const-or-ref-data-members: context structs hold references.
+#  - cppcoreguidelines-non-private-member-variables-in-classes,
+#    misc-non-private-member-variables-in-classes: plain data structs.
+#  - misc-no-recursion: the branch walks are recursive.
+#  - cert-err58-cpp: static tables with constexpr-able constructors.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-misplaced-widening-cast,
+  -bugprone-switch-missing-default-case,
+  cert-*,
+  -cert-err58-cpp,
+  -cert-flp30-c,
+  clang-analyzer-*,
+  -clang-analyzer-optin.performance.Padding,
+  -clang-analyzer-security.FloatLoopCounter,
+  cppcoreguidelines-*,
+  -cppcoreguidelines-avoid-c-arrays,
+  -cppcoreguidelines-avoid-const-or-ref-data-members,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -cppcoreguidelines-non-private-member-variables-in-classes,
+  -cppcoreguidelines-pro-bounds-*,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-pro-type-union-access,
+  -cppcoreguidelines-prefer-member-initializer,
+  misc-*,
+  -misc-no-recursion,
+  -misc-non-private-member-variables-in-classes,
+  modernize-*,
+  -modernize-avoid-c-arrays,
+  -modernize-use-nodiscard,
+  -modernize-use-std-numbers,
+  -modernize-use-trailing-return-type,
+  performance-*,
+  -performance-enum-size,
+  portability-*,
+  readability-*,
+  -readability-avoid-nested-conditional-operator,
+  -readability-braces-around-statements,
+  -readability-function-cognitive-complexity,
+  -readability-function-size,
+  -readability-identifier-length,
+  -readability-isolate-declaration,
+  -readability-magic-numbers,
+  -readability-simplify-boolean-expr,
+  -readability-uppercase-literal-suffix
+CheckOptions:
+  # Naming, the same in C++ and JavaScript: types, enum members and free functions PascalCase;
+  # methods, variables, parameters and members camelCase; constants UPPER_SNAKE.
+  # The runtime's own entry points (_initialize, __cxa_*) keep the names it calls.
+  readability-identifier-naming.NamespaceCase: lower_case
+  readability-identifier-naming.ClassCase: CamelCase
+  readability-identifier-naming.StructCase: CamelCase
+  readability-identifier-naming.UnionCase: CamelCase
+  readability-identifier-naming.EnumCase: CamelCase
+  readability-identifier-naming.TypeAliasCase: CamelCase
+  readability-identifier-naming.TypedefCase: CamelCase
+  readability-identifier-naming.TemplateParameterCase: CamelCase
+  readability-identifier-naming.EnumConstantCase: CamelCase
+  readability-identifier-naming.ScopedEnumConstantCase: CamelCase
+  readability-identifier-naming.FunctionCase: CamelCase
+  readability-identifier-naming.FunctionIgnoredRegexp: '^_.*'
+  readability-identifier-naming.MethodCase: camelBack
+  readability-identifier-naming.VariableCase: camelBack
+  readability-identifier-naming.ParameterCase: camelBack
+  readability-identifier-naming.MemberCase: camelBack
+  readability-identifier-naming.LocalConstantCase: camelBack
+  readability-identifier-naming.ConstexprVariableCase: UPPER_CASE
+  readability-identifier-naming.GlobalConstantCase: UPPER_CASE
+  readability-identifier-naming.StaticConstantCase: UPPER_CASE
+  readability-identifier-naming.ClassConstantCase: UPPER_CASE
+  readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
+  readability-implicit-bool-conversion.AllowPointerConditions: true
+  readability-implicit-bool-conversion.AllowIntegerConditions: true
+  misc-include-cleaner.IgnoreHeaders: 'Params\.hpp'
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*/cpp/src/[A-Za-z/]+\.hpp'
+FormatStyle: file
