@@ -1,6 +1,6 @@
 # Verdant botanical prototype
 
-A procedural plant generator that runs in the browser (pure WebGL2, no dependencies). 34 example species, from oak and spruce to tulip, monstera and a 0 g orbital plant, are
+A procedural plant generator that runs in the browser (pure WebGL2, no dependencies). 41 example species, from oak and spruce to tulip, monstera and a 0 g orbital plant, are
 parameter sets for one general growth model: node-based branching, tropisms (gravity, light,
 touch), shading and shedding, the pipe model for wood, growth through age, and wind.
 

@@ -31,8 +31,8 @@ const M4 = {
 const NEEDLE_LOD_STEPS = [1, 2, 4, 8, 16];
 // a leaf is drawn at the coarsest level whose rows are no more than this many pixels apart
 const BLADE_LOD_PX = 4;
-const state = { ...DEFAULTS, ...PRESETS.oak, playbackGrowth: true };
-let activePreset = 'oak';
+const state = { ...DEFAULTS, ...PRESETS.apple, playbackGrowth: true };
+let activePreset = 'apple';
 
 // Leaves' colour over the year (PlantOutput.seasonKeys): spring, summer, autumn keys
 const SEASON_GLSL = `
@@ -1747,15 +1747,16 @@ function applyPlant(plant, playback = false, tubesOk = true) {
 }
 
 const PRESET_LIST = [
-  ['oak', 'Oak'], ['spruce', 'Spruce'], ['willow', 'Willow'], ['bush', 'Shrub'],
+  ['apple', 'Apple'], ['oak', 'Oak'], ['spruce', 'Spruce'], ['willow', 'Willow'], ['bush', 'Shrub'],
   ['fern', 'Fern'], ['palm', 'Palm'], ['cactus', 'Cactus'], ['grass', 'Grass'],
   ['orbital', '0g Vine'], ['lettuce', 'Lettuce'], ['cabbage', 'Cabbage'], ['chilli', 'Chilli'],
   ['banana', 'Banana'], ['pumpkin', 'Pumpkin'], ['grape', 'Grape'],
   ['aloe', 'Aloe'], ['pitcher', 'Pitcher'], ['baobab', 'Baobab'],
   ['banyan', 'Banyan'], ['bamboo', 'Bamboo'], ['lotus', 'Lotus'], ['orchid', 'Orchid'],
-  ['monstera', 'Monstera (Moss Pole)'], ['birch', 'Birch'], ['pine', 'Scots Pine'], ['apple', 'Apple'], ['rose', 'Dog Rose'],
+  ['monstera', 'Monstera (Moss Pole)'], ['birch', 'Birch'], ['pine', 'Scots Pine'], ['rose', 'Dog Rose'],
   ['tomato', 'Tomato (Staked)'], ['bean', 'Runner Bean'], ['ivy', 'Ivy (Wall)'], ['sunflower', 'Sunflower'], ['tulip', 'Tulip'],
-  ['opuntia', 'Prickly Pear'], ['echeveria', 'Echeveria']
+  ['opuntia', 'Prickly Pear'], ['echeveria', 'Echeveria'], ['dragon', 'Dragon Tree'], ['poplar', 'Lombardy Poplar'],
+  ['maple', 'Japanese Maple'], ['araucaria', 'Monkey Puzzle'], ['maize', 'Maize'], ['kelp', 'Bull Kelp'], ['acacia', 'Umbrella Thorn']
 ];
 
 // the surface sliders change only how the plant is drawn: no rebuild

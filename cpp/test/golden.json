@@ -1,13 +1,23 @@
 {
+ "acacia": {
+  "output": "dbce6faaebf2bb075f707312f5748076",
+  "forms": "d0bca111f8628137adc4c16f123496dc",
+  "materials": "95c4043c5c17f927a5521000b7e30dfb"
+ },
  "aloe": {
   "output": "60326eeb4e68cf3b9f84120f9510af18",
   "forms": "d0bca111f8628137adc4c16f123496dc",
   "materials": "389173cd70c583aeaeabc50c6e8b1a87"
  },
  "apple": {
-  "output": "41da0b39e92b57c25adcbcef82b92afc",
-  "forms": "01f08fc32dddc522de98a0a6c9bf0ae1",
+  "output": "d2447e453a47cd7ba36a7d80a07f6be5",
+  "forms": "3189268ce73de3f2daf50ef49c74cd0f",
   "materials": "044c587976f1617708a53781eb840c45"
+ },
+ "araucaria": {
+  "output": "335460601bb4fa8845390c9734e7f600",
+  "forms": "d0bca111f8628137adc4c16f123496dc",
+  "materials": "4b439f8b289746eab18843cc6c3ddd6c"
  },
  "bamboo": {
   "output": "4471bba200f7e5d71502a4799e514051",
@@ -35,7 +45,7 @@
   "materials": "a8c641800c59185911de8c9ad0cb8a8d"
  },
  "birch": {
-  "output": "0e735ca23c6bc675fb5705930d523c57",
+  "output": "38aabe5faa168aebbbada1e247448ee7",
   "forms": "d0bca111f8628137adc4c16f123496dc",
   "materials": "5fa400fb8cd1891194e18d1030103a36"
  },
@@ -59,6 +69,11 @@
   "forms": "d0bca111f8628137adc4c16f123496dc",
   "materials": "02afa4f67f2754cee6cb4bfe75e6eef6"
  },
+ "dragon": {
+  "output": "66d603b6a6fe7e61c402e4141f66ec1a",
+  "forms": "d0bca111f8628137adc4c16f123496dc",
+  "materials": "093b2a6cbf001049a769c6e5477f9948"
+ },
  "echeveria": {
   "output": "8a34888e006b7566ef0cbff295f2da12",
   "forms": "d0bca111f8628137adc4c16f123496dc",
@@ -70,7 +85,7 @@
   "materials": "45505ab37fcc9a31b4755b7be26c2a59"
  },
  "grape": {
-  "output": "694d51b5546bbd3917158a5fd3d72255",
+  "output": "a1cbb2fd9dce2d958099b3da7b82ea38",
   "forms": "27e0505a68cb93beb6c3a24033b71120",
   "materials": "19a37a59b966e94e8a7a930826679325"
  },
@@ -84,6 +99,11 @@
   "forms": "d0bca111f8628137adc4c16f123496dc",
   "materials": "e196f772e812784429329779007496da"
  },
+ "kelp": {
+  "output": "d3469c5b31c89ea04f8c72ca30e2e205",
+  "forms": "24404c4c28a97e242e6b9ccf11ac9d36",
+  "materials": "2e3cd93b0aee8b333f4d0e12f29f35ab"
+ },
  "lettuce": {
   "output": "81649488d8f18a72fe31e88691533c7d",
   "forms": "d0bca111f8628137adc4c16f123496dc",
@@ -93,6 +113,16 @@
   "output": "11b45c5656dda2bc4ec4dc8ceb450ef2",
   "forms": "fbb4ced06179cbb7f0e77b10f1e48287",
   "materials": "2b70a3f176b328960c80510f68b5970a"
+ },
+ "maize": {
+  "output": "4440f1ef49fa7197581d88ffbe20f880",
+  "forms": "67b6e5ab6ef20f093af9ea30e65cfdad",
+  "materials": "d0d9f4278df147af374483bf13dcb0f4"
+ },
+ "maple": {
+  "output": "b2d11993c20fcf30db5f56bc1fec8af6",
+  "forms": "d0bca111f8628137adc4c16f123496dc",
+  "materials": "41b99aaedf0b6035fa8feb4e6509474b"
  },
  "monstera": {
   "output": "0add42ea6969c87d0c50a3431ed5b5d7",
@@ -133,6 +163,11 @@
   "output": "f31fa445c1419ce761b3bd02c6ae467b",
   "forms": "4ff3f6aa06dd7d4b6bdff72547536969",
   "materials": "b3bc9597b8a9e30cd14810d98d2136cd"
+ },
+ "poplar": {
+  "output": "7d406b456b23e0dafb530d0c22604a56",
+  "forms": "5f33aa1763f07f138829ac1839abcf06",
+  "materials": "283cb8f48b169dca4fd1bbcc1fb53ce2"
  },
  "pumpkin": {
   "output": "69eeaf1bc7a045f0e73b8d12dee33266",
