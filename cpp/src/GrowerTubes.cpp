@@ -87,7 +87,7 @@ FoliageLight Grower::fieldShown(double atAge) {
   const std::vector<Branch*> live = branches;
   const std::vector<Branch*>& all = hasTubeAxes ? tubeAxes : live;
   std::vector<std::pair<std::vector<Node*>, double>> keptNodes;
-  std::vector<double> keepT;
+  std::vector<double> keptFormedDates;
   keptNodes.reserve(all.size());
   for (const Branch* branch : all) keptNodes.emplace_back(branch->nodes, branch->birth);
   const double blendWeight = 1 - atAge / yearsToMaturity;
@@ -97,7 +97,7 @@ FoliageLight Grower::fieldShown(double atAge) {
     branches.push_back(branch);
     if (branch->hasNodesAll) branch->nodes = branch->nodesAll;
     for (Node* node : branch->nodes) {
-      keepT.push_back(node->formedAt);
+      keptFormedDates.push_back(node->formedAt);
       if (!IsUndef(node->shownFormedAt)) node->formedAt = blend(!IsUndef(node->historyFormedAt) ? node->historyFormedAt : node->formedAt, node->shownFormedAt);
     }
     branch->birth = branch->nodes[0]->formedAt;
@@ -106,7 +106,7 @@ FoliageLight Grower::fieldShown(double atAge) {
   size_t keptIndex = 0;
   for (size_t k = 0; k < all.size(); k++) {
     Branch* branch = all[k];
-    for (Node* node : branch->nodes) node->formedAt = keepT[keptIndex++];
+    for (Node* node : branch->nodes) node->formedAt = keptFormedDates[keptIndex++];
     branch->nodes = keptNodes[k].first;
     branch->birth = keptNodes[k].second;
   }
@@ -114,7 +114,7 @@ FoliageLight Grower::fieldShown(double atAge) {
   return field;
 }
 
-const FoliageLight& Grower::fieldAtK(int k) {
+const FoliageLight& Grower::shownField(int k) {
   if (k >= 8) return foliage;
   auto& field = shownFields[k];
   if (!field) field = fieldShown(ageYears * k / 8);
@@ -243,8 +243,8 @@ TubeSet Grower::collectTubes() {
   };
   std::map<const Branch*, CapGrid> capGrid;
   auto nodesOf = [](const Branch& branch) -> const std::vector<Node*>& { return branch.hasNodesAll ? branch.nodesAll : branch.nodes; };
-  auto rAt = [&](const Branch& branch, int i, double atAge, const WoodRule& rule) {
-    const double radius = woodRAt(rule, atAge);
+  auto radiusAt = [&](const Branch& branch, int i, double atAge, const WoodRule& rule) {
+    const double radius = woodRuleRadius(rule, atAge);
     auto found = capGrid.find(&branch);
     if (found == capGrid.end()) return radius;
     const CapGrid& grid = found->second;
@@ -257,7 +257,7 @@ TubeSet Grower::collectTubes() {
     const double k = orderSettings(settingsOrder(branch)).junctionCap;
     std::vector<double> capRadii(CAP_GRID + 1);
     const WoodRule parentRule = woodRule(*branch.parentBranch, *nodesOf(*branch.parentBranch)[branch.parentIndex]);
-    for (int cell = 0; cell <= CAP_GRID; cell++) capRadii[cell] = rAt(*branch.parentBranch, branch.parentIndex, start + (end - start) * cell / CAP_GRID, parentRule) * k;
+    for (int cell = 0; cell <= CAP_GRID; cell++) capRadii[cell] = radiusAt(*branch.parentBranch, branch.parentIndex, start + (end - start) * cell / CAP_GRID, parentRule) * k;
     capGrid[&branch] = {start, end, std::move(capRadii)};
   };
   constexpr int S = TUBE_KEY_SAMPLES, LA_TIMES = 20;
@@ -304,7 +304,7 @@ TubeSet Grower::collectTubes() {
       double keys[2 * TUBE_KEYS];
       const WoodRule rule = woodRule(branch, *node);
       if (appearTime > xEnd) {
-        const double radius = rAt(branch, static_cast<int>(i), xEnd, rule);
+        const double radius = radiusAt(branch, static_cast<int>(i), xEnd, rule);
         for (int k = 0; k < TUBE_KEYS; k++) {
           keys[k] = appearTime;
           keys[TUBE_KEYS + k] = radius;
@@ -323,14 +323,14 @@ TubeSet Grower::collectTubes() {
           for (double& time : times) time = appearTime + js::Round((time - appearTime) / (xEnd - appearTime) * 255) / 255 * (xEnd - appearTime);
         std::sort(times.begin(), times.end(), [](double a, double b) { return a < b; });
         radii.resize(times.size());
-        for (size_t sample = 0; sample < times.size(); sample++) radii[sample] = rAt(branch, static_cast<int>(i), times[sample], rule);
+        for (size_t sample = 0; sample < times.size(); sample++) radii[sample] = radiusAt(branch, static_cast<int>(i), times[sample], rule);
         FitKeys(times, radii, keys);
       }
       point(node, keys, tintOf(branch, *node), inheritedOcclusion ? *inheritedOcclusion : nodes[std::min(i, liveNodeCount > 0 ? liveNodeCount - 1 : 0)]->occlusion);
       if (appearTime > xEnd) break;
     }
     tubeIndex[&branch] = tubeRecords.size() / TUBE_STRIDE;
-    branch.tubeI = static_cast<int>(tubeRecords.size() / TUBE_STRIDE);
+    branch.tubeIndex = static_cast<int>(tubeRecords.size() / TUBE_STRIDE);
     tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(pointRecords.size()) / TUBE_POINT_STRIDE - first, branch.parentBranch ? static_cast<double>(tubeIndex[branch.parentBranch]) : -1,
                                            branch.parentBranch ? static_cast<double>(branch.parentIndex) : 0, death, static_cast<double>(branch.order), TUBE_CAP_NONE, TUBE_CAP_ROUND});
   }
@@ -345,8 +345,8 @@ TubeSet Grower::collectTubes() {
     const auto first = static_cast<double>(pointRecords.size()) / TUBE_POINT_STRIDE;
     auto thick = [&](double atAge) { return Mix(0.4, 1, Clamp((atAge - aerialRoot->rootStart) / js::Max(1e-6, yearsToMaturity - aerialRoot->rootStart), 0, 1)); };
     for (Node* node : aerialRoot->nodes) {
-      const double appearTime = js::Min(ageYears, node->arrivalTime), k = 1 / aerialRoot->thickA, thinRadius = node->rUn * k, pillarRadius = node->radius * k;
-      const double anchorTime = ageYears > appearTime ? appearTime + js::Round((js::Max(appearTime, aerialRoot->tAnchor) - appearTime) / (ageYears - appearTime) * 255) / 255 * (ageYears - appearTime) : appearTime;
+      const double appearTime = js::Min(ageYears, node->arrivalTime), k = 1 / aerialRoot->thicknessScale, thinRadius = node->unthickenedRadius * k, pillarRadius = node->radius * k;
+      const double anchorTime = ageYears > appearTime ? appearTime + js::Round((js::Max(appearTime, aerialRoot->anchoredAt) - appearTime) / (ageYears - appearTime) * 255) / 255 * (ageYears - appearTime) : appearTime;
       std::vector<std::array<double, 2>> radiusKeys;
       if (anchorTime < ageYears)
         radiusKeys = {{appearTime, (anchorTime > appearTime ? thinRadius : pillarRadius) * thick(appearTime)}, {anchorTime, thinRadius * thick(anchorTime)}, {anchorTime, pillarRadius * thick(anchorTime)}, {ageYears, node->radius}};
@@ -370,7 +370,7 @@ TubeSet Grower::collectTubes() {
     out.hasOcclusionKeys = true;
     out.occlusionKeys.assign(pointCount * 4, 0.0f);
     for (int fieldIndex = 0; fieldIndex < 4; fieldIndex++) {
-      const FoliageLight& field = fieldAtK(TUBE_AO_K[fieldIndex]);
+      const FoliageLight& field = shownField(TUBE_AO_K[fieldIndex]);
       for (size_t j = 0; j < pointCount; j++) {
         const size_t offset = j * TUBE_POINT_STRIDE;
         out.occlusionKeys[j * 4 + fieldIndex] = static_cast<float>(Clamp(lightIn(field, {pointRecords[offset], pointRecords[offset + 1], pointRecords[offset + 2]}), 0.15, 1.0));

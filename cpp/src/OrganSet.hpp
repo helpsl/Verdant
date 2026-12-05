@@ -115,7 +115,7 @@ struct OrganSet {
     Color variegationColor, abaxialColor, stipeColor;
   };
   Derived derived;
-  double coilK = 0, coilRows = 0;
+  double initialCoil = 0, coilRows = 0;
   struct Scene {
     double gravityScale = 1;
     Vec3 gravityDirection{0, -1, 0}, upAxis{0, 1, 0};
@@ -125,8 +125,8 @@ struct OrganSet {
   Scene scene;
   std::optional<CrownAnchor> anchor;
   const LightKeys* light = nullptr; // owned by the plant (crowns share one)
-  bool hasLightK = false;
-  std::vector<double> lightK;
+  bool hasLightKeyTimes = false;
+  std::vector<double> lightKeyTimes;
   std::vector<Organ> organs;
   // a linear set: its mesh at x = 1 and each vertex's rate
   MeshBuffer mesh;

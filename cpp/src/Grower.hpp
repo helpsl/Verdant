@@ -102,7 +102,7 @@ struct Node {
   double radius = 0, axisFraction = 0;
   Vec3 wind{};
   double occlusion = 1;
-  double stemA = UNDEFINED_NUMBER;
+  double stemArea = UNDEFINED_NUMBER;
   bool isNode = false;
   bool hasBuds = false; // only at a node: buds holds its bud azimuths
   std::vector<double> buds;
@@ -111,12 +111,12 @@ struct Node {
   double supportRadius = js::POSITIVE_INFINITY;
   // set from PASS 1A on: formed at t (t0 in the history, th in playback, ts as shown), path
   // distance d, crown time, spurs shed (spurOff), the mature radius
-  double formedAt = UNDEFINED_NUMBER, spurOff = UNDEFINED_NUMBER, pathDistance = UNDEFINED_NUMBER, shownFormedAt = UNDEFINED_NUMBER, playbackFormedAt = UNDEFINED_NUMBER, historyFormedAt = UNDEFINED_NUMBER, crownT = UNDEFINED_NUMBER, matureRadius = UNDEFINED_NUMBER;
+  double formedAt = UNDEFINED_NUMBER, spurOff = UNDEFINED_NUMBER, pathDistance = UNDEFINED_NUMBER, shownFormedAt = UNDEFINED_NUMBER, playbackFormedAt = UNDEFINED_NUMBER, historyFormedAt = UNDEFINED_NUMBER, crownTime = UNDEFINED_NUMBER, matureRadius = UNDEFINED_NUMBER;
   // an aerial root's: when it reached here, its radius before thickening, and the node it
-  // hangs from (windSrc), whose sway it follows by windShare; its first node shares windOf's wind
-  double arrivalTime = UNDEFINED_NUMBER, rUn = UNDEFINED_NUMBER, windShare = UNDEFINED_NUMBER;
-  const Node* windSrc = nullptr;
-  const Node* windOf = nullptr;
+  // hangs from (windSource), whose sway it follows by windShare; its first node shares sharedWindNode's wind
+  double arrivalTime = UNDEFINED_NUMBER, unthickenedRadius = UNDEFINED_NUMBER, windShare = UNDEFINED_NUMBER;
+  const Node* windSource = nullptr;
+  const Node* sharedWindNode = nullptr;
   double sway = UNDEFINED_NUMBER; // PASS 2B
   // the crop's bend (PASS 6): this node's move as a rigid motion under the set past crops
   // left and under the full crop, and the summed turn
@@ -140,7 +140,7 @@ struct Branch {
   std::vector<Child> children;
   Branch* parentBranch = nullptr;
   int parentIndex = -1;
-  double baseR = 0, seed = 0, length = 0, birth = 0, bareFrom = js::POSITIVE_INFINITY, death = js::POSITIVE_INFINITY;
+  double baseRadius = 0, seed = 0, length = 0, birth = 0, bareFrom = js::POSITIVE_INFINITY, death = js::POSITIVE_INFINITY;
   bool early = false;
   double stepLength = 0, internode = 0;
   int matureNodeCount = 0;
@@ -159,7 +159,7 @@ struct Branch {
   bool lostShoots = false;
   bool hasLeafAreasAt = false;
   std::vector<double> leafAreasAt;
-  double carried = UNDEFINED_NUMBER, carriedAtStep = UNDEFINED_NUMBER, pipeS0 = UNDEFINED_NUMBER, matureTipRadius = UNDEFINED_NUMBER;
+  double carried = UNDEFINED_NUMBER, carriedAtStep = UNDEFINED_NUMBER, basePipeSum = UNDEFINED_NUMBER, matureTipRadius = UNDEFINED_NUMBER;
   std::vector<double> carriedMax;
   std::map<int, std::vector<Branch*>> kidsAt;
   std::vector<int32_t> crownIndices;
@@ -171,13 +171,13 @@ struct Branch {
   std::vector<int> matureChildNodes; // each child's nodeIndex
   // an aerial root's
   bool isEpiphyte = false;
-  double rootStart = 0, thickA = 1, tAnchor = js::POSITIVE_INFINITY;
+  double rootStart = 0, thicknessScale = 1, anchoredAt = js::POSITIVE_INFINITY;
   int rootPlanIndex = -1; // its origin's index in rootPlan, or -1
   // twig clusters
   Branch* clusterRoot = nullptr;
   std::optional<ClusterDesc> cluster;
   std::vector<RecordRange> woodRanges, foliageRanges;
-  int tubeI = -1;
+  int tubeIndex = -1;
 };
 
 // An aerial root's origin (PASS 1A, grown in PASS 1B)
@@ -192,7 +192,7 @@ struct RootPlan {
 struct AxisArgs {
   int order{};
   Vec3 startPosition{}, startDirection{}, referenceDirection{};
-  double length{}, baseR{};
+  double length{}, baseRadius{};
   Branch* parentBranch{};
   int parentIndex{};
   double baseWind{}, seed{};
@@ -302,7 +302,7 @@ public:
   double gravityScale, sensedGravity;
   double gravimorphLength, gravimorphRadius, gravimorphStiffness, gravimorphSag;
   std::optional<Support> support;
-  std::optional<double> padR0;
+  std::optional<double> minShootRadius;
   Vec3 lightDirection{}, windDirection{};
   double skyFraction;
   std::vector<Vec3> skyDirections;
@@ -337,7 +337,7 @@ public:
 
   // PASS 1A's
   std::vector<RootPlan> rootPlan;
-  double freshShootR = js::POSITIVE_INFINITY;
+  double freshShootRadius = js::POSITIVE_INFINITY;
   bool hasTubeAxes = false;
   std::vector<Branch*> tubeAxes;
   std::vector<Branch*> matureList;
@@ -345,8 +345,8 @@ public:
   static constexpr int PB_GRID = 24;
   // PASS 1B's
   std::vector<Branch*> aerialRoots;
-  double rootGrowT = 0;
-  // the fields at age k / 8 (fieldAtK), made as needed
+  double rootGrowTime = 0;
+  // the fields at age k / 8 (shownField), made as needed
   std::array<std::optional<FoliageLight>, 8> shownFields;
   // the cluster cut, the recorders, the tubes
   bool hasClusterRoots = false;
@@ -375,10 +375,10 @@ public:
   // a leaf kind's template (lods[0]) and its instances (LEAF_INST_STRIDE a leaf)
   struct LeafSet {
     std::vector<MeshBuffer> lods;
-    bool bladeLods = false;            // lods use BLADE_LOD_ROWS (a blade's)
-    double lodSize = UNDEFINED_NUMBER; // a compound leaf's longest leaflet
-    double needleW = UNDEFINED_NUMBER; // a needle shoot's
-    int needlesPerInstance = 0;        // a needle shoot's needles
+    bool bladeLods = false;                // lods use BLADE_LOD_ROWS (a blade's)
+    double lodSize = UNDEFINED_NUMBER;     // a compound leaf's longest leaflet
+    double needleWidth = UNDEFINED_NUMBER; // a needle shoot's
+    int needlesPerInstance = 0;            // a needle shoot's needles
     std::vector<double> instances, timeline, life;
     std::vector<int32_t> car;
     int instanceCount = 0;
@@ -417,7 +417,7 @@ public:
   std::optional<Span> instanceSpan;
   bool shownNow = true;
   int bladeLod = 0;
-  DrawSource leafSrc; // where leaf draws come from: leafRandom live, a replay, or a fixed value
+  DrawSource leafSource; // where leaf draws come from: leafRandom live, a replay, or a fixed value
   double bladeLengthMaxValue = 0;
   std::map<const Params*, std::map<std::optional<double>, std::vector<int>>> leafTemplateCache;
   // bladeX's closures
@@ -456,43 +456,43 @@ public:
     if (js::Abs(slope) < 1e-12) return intercept < 0 ? Span{-js::POSITIVE_INFINITY, js::POSITIVE_INFINITY} : Span{js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
     return slope > 0 ? Span{-js::POSITIVE_INFINITY, -intercept / slope} : Span{-intercept / slope, js::POSITIVE_INFINITY};
   }
-  static Span cutI(const Span& a, const Span& b) { return {js::Max(a[0], b[0]), js::Min(a[1], b[1])}; }
+  static Span intersectIntervals(const Span& a, const Span& b) { return {js::Max(a[0], b[0]), js::Min(a[1], b[1])}; }
   static constexpr Span NONE = {js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
-  static Span joinI(const Span& a, const Span& b) {
+  static Span joinIntervals(const Span& a, const Span& b) {
     if (!(a[0] < a[1])) return b;
     if (!(b[0] < b[1])) return a;
     if (a[0] <= b[1] && b[0] <= a[1]) return {js::Min(a[0], b[0]), js::Max(a[1], b[1])};
     return a[0] < b[0] ? a : b;
   }
   Span dateLineOf(const Node& node) const;
-  Span formedI(const Node& node) const {
+  Span formedInterval(const Node& node) const {
     const Span dateLine = dateLineOf(node);
     return below(dateLine[0], dateLine[1] - 1);
   }
-  Span axisI(const Branch& br) const;
+  Span axisInterval(const Branch& br) const;
   static Span bareCut(const Branch& br, Span interval);
-  Span leafI(const Branch& br, const Node& node, bool spur) const;
+  Span leafingInterval(const Branch& br, const Node& node, bool spur) const;
   Span juvenileInterval(const Branch& br, int i, const Node& node, double juvenileShare) const;
   double dateAt(const Node& node, double atAge) const {
     const Span dateLine = dateLineOf(node);
     return dateLine[0] + dateLine[1] * atAge;
   }
-  Span tipI(const Branch& br, const Node& previousNode, const Node& nextNode, double fraction) const;
+  Span tipInterval(const Branch& br, const Node& previousNode, const Node& nextNode, double fraction) const;
   Span beforeKids(const Branch& br, int i, Span interval) const;
   std::optional<Span> playbackLife(const Span& interval, bool now) const;
-  double playbackRadius(const Branch& branch, const Node& node, const Span& life) const { return woodR(branch, node, (life[0] + js::Min(life[1], ageYears)) / 2); }
+  double playbackRadius(const Branch& branch, const Node& node, const Span& life) const { return woodRadius(branch, node, (life[0] + js::Min(life[1], ageYears)) / 2); }
   // the organ meshes
   void emitHeadLeaf(const Vec3& base, const Vec3& radial, double headFraction, double headRadius, double elongation, double fullWrapAngle, double peel,
                     const Color& color, const Vec3& wind, double occlusion) const;
-  void emitFoliarOrgan(const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double size, const Vec3& windW, double order,
+  void emitFoliarOrgan(const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double size, const Vec3& wind, double order,
                        std::optional<double> archOverride = std::nullopt, double colorTint = 1.0);
-  void emitFoliarOrganBody(const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double size, const Vec3& windW,
+  void emitFoliarOrganBody(const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double size, const Vec3& wind,
                            double order, std::optional<double> archOverride, double colorTint);
   static void emitStalk(const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& w, double order, double occlusion,
                         double archY, const std::optional<Vec3>& controlPoint, int segments, MeshBuffer& mesh);
   std::vector<int> leafTemplates(const Params* settings, std::optional<double> coil = std::nullopt);
   void addLeafInstance(LeafSet& set, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double length,
-                       const Vec3& windW, double order);
+                       const Vec3& wind, double order);
   static std::vector<NodeFrame> frames(const std::vector<Node*>& nodes);
   void basalRosette();
   void apicalRosette();
@@ -501,7 +501,7 @@ public:
   // PASS 5: flowers and fruit
   // an instance set of a flower or fruit part's template (name: which part, var: its variant)
   struct ReproductionSet {
-    int name = 0, var = 0;
+    int name = 0, variant = 0;
     int kind = 0; // 0 flower, 1 fruit
     MeshBuffer templateMesh;
     std::vector<double> instances, timeline, life, anchor;
@@ -536,7 +536,7 @@ public:
     std::optional<Stem> stem;
     double key = UNDEFINED_NUMBER, appear = UNDEFINED_NUMBER, phenologyOffset = UNDEFINED_NUMBER, shownHeight = UNDEFINED_NUMBER;
     uint32_t uniqueId = 0;
-    int anchorTube = -1, matureNodeIndex = -1, tagK = -1;
+    int anchorTube = -1, matureNodeIndex = -1, tagIndex = -1;
     const Site* lastYear = nullptr; // a site moved onto a cluster's template: its place last year
   };
   // the reference tree's candidate sites on its clusters
@@ -548,11 +548,11 @@ public:
   std::vector<SiteCandidate> siteCandidates;
 
   static double inverseGrowth(double fraction) { return -js::Log(1 - js::Pow(fraction, 1 / GROWTH_CURVE_POWER) * (1 - js::Exp(-GROWTH_CURVE_RATE))) / GROWTH_CURVE_RATE; }
-  double cladodeK(double axisFraction) const;
+  double cladodeScale(double axisFraction) const;
   std::array<double, 2> padAxes(double r);
   double heightOf(const Vec3& point) const { return vector3::Dot(point, upAxis); }
-  Vec3 liftTo(const Vec3& point, double floor) const { return vector3::AddS(point, upAxis, floor - heightOf(point)); }
-  Vec3 alongSubstrate(const Vec3& direction, double lift) const { return vector3::Norm(vector3::AddS(direction, upAxis, lift - vector3::Dot(direction, upAxis))); }
+  Vec3 liftTo(const Vec3& point, double floor) const { return vector3::AddScaled(point, upAxis, floor - heightOf(point)); }
+  Vec3 alongSubstrate(const Vec3& direction, double lift) const { return vector3::Norm(vector3::AddScaled(direction, upAxis, lift - vector3::Dot(direction, upAxis))); }
   int leafState(const Branch& br, const Node& node, double yearTime) const;
   double lightIn(const FoliageLight& foliageLight, const Vec3& p) const;
   double lightAt(const Vec3& point) const { return lightIn(foliage, point); }
@@ -578,7 +578,7 @@ public:
   // PASS 1A's
   void shownDates(Branch& br) const;
   void earlyBare();
-  void setCrownT();
+  void setCrownTimes();
   bool canLeaf(Branch& br);
   void deposit(FoliageLight& field, double yearTime, double multiplier);
   double leafAreaMax(const Branch& br, double yearTime) const;
@@ -590,10 +590,10 @@ public:
     bool byLeaves, caudex;
   };
   WoodRule woodRule(const Branch& br, const Node& node) const;
-  double woodRAt(const WoodRule& rule, double atAge) const;
-  double woodR(const Branch& branch, const Node& node, double atAge) const { return woodRAt(woodRule(branch, node), atAge); }
+  double woodRuleRadius(const WoodRule& rule, double atAge) const;
+  double woodRadius(const Branch& branch, const Node& node, double atAge) const { return woodRuleRadius(woodRule(branch, node), atAge); }
   FoliageLight fieldShown(double atAge);
-  const FoliageLight& fieldAtK(int k);
+  const FoliageLight& shownField(int k);
   bool skipCluster(const Branch& branch) const { return (clusterContext != nullptr) && (clusterContext->pool != nullptr) && branch.inCluster; }
   std::vector<Branch*> cutClusters();
   RecordMark recordMark(bool isWood) const;

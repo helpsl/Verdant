@@ -64,7 +64,7 @@ MeshBuffer SupportMesh(const std::optional<Support>& support, const Params& conf
 // in this year's cycle, stageAt(t) its inverse, spread(stageOffset) a site's own offset
 // (phenologySpread, in stages) as a time shift.
 struct PlantYear {
-  double bloomT, ripeT, rate;
+  double bloomTime, ripeTime, rate;
   std::array<double, 5> stageTimes;
   double yr(double st) const;
   double stageAt(double yearTime) const;

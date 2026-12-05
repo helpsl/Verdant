@@ -64,13 +64,13 @@ void Grower::woodMesh() {
     const double baseSides = branch.isAerial ? 6 : (isRibbed ? Clamp(js::Round(config.ribCount) * 4, 16, 48) : (branch.order == 0 ? 12 : (branch.order == 1 ? 8 : 6)));
     const int sides = static_cast<int>(hasButtress ? js::Max(baseSides, js::Round(config.buttressCount) * 6) : baseSides);
     const auto stride = static_cast<uint32_t>(sides + 1);
-    const uint32_t baseV = wood.count;
+    const uint32_t baseVertex = wood.count;
     const size_t nodeCount = branch.nodes.size();
     const bool hasNodalProfile = !branch.isAerial && (config.nodalRingBulge > 0.01 || config.internodeConstriction > 0.01);
 
     std::vector<Ring> rings;
-    std::vector<double> sNode{0};
-    for (size_t i = 1; i < nodeCount; i++) sNode.push_back(sNode[i - 1] + vector3::Len(vector3::Sub(branch.nodes[i]->position, branch.nodes[i - 1]->position)));
+    std::vector<double> nodeDistances{0};
+    for (size_t i = 1; i < nodeCount; i++) nodeDistances.push_back(nodeDistances[i - 1] + vector3::Len(vector3::Sub(branch.nodes[i]->position, branch.nodes[i - 1]->position)));
     struct Weld {
       Vec3 position, direction, normal;
       double radius, occlusion;
@@ -87,34 +87,34 @@ void Grower::woodMesh() {
     }
     for (size_t i = 0; i < nodeCount; i++) {
       const Node& node = *branch.nodes[i];
-      double rScale = 1.0;
-      if ((isRibbed || isCladode) && !branch.isAerial && branch.order > 0 && i == 0) rScale = 1 - config.jointConstriction;
-      if (isCladode && !branch.isAerial) rScale *= cladodeK(node.axisFraction / js::Max(1e-6, branch.nodes[nodeCount - 1]->axisFraction));
+      double radiusScale = 1.0;
+      if ((isRibbed || isCladode) && !branch.isAerial && branch.order > 0 && i == 0) radiusScale = 1 - config.jointConstriction;
+      if (isCladode && !branch.isAerial) radiusScale *= cladodeScale(node.axisFraction / js::Max(1e-6, branch.nodes[nodeCount - 1]->axisFraction));
       if (branch.parentBranch && !branch.isAerial && config.branchCollar > 0) {
-        const double collarProgress = Clamp(sNode[i] / js::Max(1e-4, 1.5 * branch.nodes[0]->radius), 0, 1);
-        rScale *= 1 + config.branchCollar * (1 - collarProgress) * (1 - collarProgress);
+        const double collarProgress = Clamp(nodeDistances[i] / js::Max(1e-4, 1.5 * branch.nodes[0]->radius), 0, 1);
+        radiusScale *= 1 + config.branchCollar * (1 - collarProgress) * (1 - collarProgress);
       }
       if (hasNodalProfile && i > 0 && i < nodeCount - 1) {
         const Node &previous = *branch.nodes[i - 1], &next = *branch.nodes[i + 1];
-        const double pinchR = node.radius * js::Max(0.12, 1.0 - config.internodeConstriction);
-        const double bulgeR = node.radius * (1.0 + config.nodalRingBulge);
-        rings.push_back({vector3::Lerp(previous.position, node.position, 0.88), node.direction, node.normal, node.radius * rScale, Mix(previous.axisFraction, node.axisFraction, 0.88), node.wind, node.occlusion, 0, &previous});
-        rings.push_back({node.position, node.direction, node.normal, (config.internodeConstriction > config.nodalRingBulge ? pinchR : bulgeR) * rScale, node.axisFraction, node.wind, node.occlusion, 0, &node});
-        rings.push_back({vector3::Lerp(node.position, next.position, 0.12), node.direction, node.normal, node.radius * rScale, Mix(node.axisFraction, next.axisFraction, 0.12), node.wind, node.occlusion, 0, &node});
+        const double pinchRadius = node.radius * js::Max(0.12, 1.0 - config.internodeConstriction);
+        const double bulgeRadius = node.radius * (1.0 + config.nodalRingBulge);
+        rings.push_back({vector3::Lerp(previous.position, node.position, 0.88), node.direction, node.normal, node.radius * radiusScale, Mix(previous.axisFraction, node.axisFraction, 0.88), node.wind, node.occlusion, 0, &previous});
+        rings.push_back({node.position, node.direction, node.normal, (config.internodeConstriction > config.nodalRingBulge ? pinchRadius : bulgeRadius) * radiusScale, node.axisFraction, node.wind, node.occlusion, 0, &node});
+        rings.push_back({vector3::Lerp(node.position, next.position, 0.12), node.direction, node.normal, node.radius * radiusScale, Mix(node.axisFraction, next.axisFraction, 0.12), node.wind, node.occlusion, 0, &node});
       } else {
-        rings.push_back({node.position, node.direction, node.normal, node.radius * rScale, node.axisFraction, node.wind, node.occlusion, 0, &node});
+        rings.push_back({node.position, node.direction, node.normal, node.radius * radiusScale, node.axisFraction, node.wind, node.occlusion, 0, &node});
       }
     }
     const Node& tip = *branch.nodes[nodeCount - 1];
-    const double tipR = tip.radius * (isCladode && !branch.isAerial ? cladodeK(1) : 1);
-    const double capLength = tipR * (isRibbed ? 0.95 : 0.65);
+    const double tipRadius = tip.radius * (isCladode && !branch.isAerial ? cladodeScale(1) : 1);
+    const double capLength = tipRadius * (isRibbed ? 0.95 : 0.65);
     for (int capStep = 1; capStep <= 3; capStep++) {
       const double phi = (capStep / 3.0) * (js::PI * 0.5);
-      rings.push_back({vector3::AddS(tip.position, tip.direction, js::Sin(phi) * capLength), tip.direction, tip.normal, js::Max(1e-4, tipR * js::Cos(phi)), 1 + capStep * 0.02,
+      rings.push_back({vector3::AddScaled(tip.position, tip.direction, js::Sin(phi) * capLength), tip.direction, tip.normal, js::Max(1e-4, tipRadius * js::Cos(phi)), 1 + capStep * 0.02,
                        tip.wind, tip.occlusion, phi, &tip});
     }
 
-    const double buttK = js::Round(config.buttressCount);
+    const double buttressCount = js::Round(config.buttressCount);
     for (const Ring& ring : rings) {
       const Vec3 binormal = vector3::Cross(ring.direction, ring.normal);
       const double chlorophyll = branch.isAerial ? 0 : orderSettings(settingsOrder(branch)).stemChlorophyll * Clamp(0.35 + ring.axisFraction * 0.65 + branch.order * 0.25, 0, 1);
@@ -138,13 +138,13 @@ void Grower::woodMesh() {
           radiusY = padRadii[1];
         }
         if (buttFade > 0.002) {
-          const double buttressCosine = js::Cos(theta * buttK);
+          const double buttressCosine = js::Cos(theta * buttressCount);
           if (buttressCosine > 0) {
             const double buttressLobe = js::Pow(buttressCosine, 5.0);
-            const double addR = ring.radius * config.buttressReach * buttFade * buttressLobe;
-            radiusX += addR;
-            radiusY += addR;
-            radiusSlope += -ring.radius * config.buttressReach * buttFade * 5.0 * js::Pow(buttressCosine, 4.0) * buttK * js::Sin(theta * buttK);
+            const double addedRadius = ring.radius * config.buttressReach * buttFade * buttressLobe;
+            radiusX += addedRadius;
+            radiusY += addedRadius;
+            radiusSlope += -ring.radius * config.buttressReach * buttFade * 5.0 * js::Pow(buttressCosine, 4.0) * buttressCount * js::Sin(theta * buttressCount);
           }
         }
         Vec3 vertexPosition = vector3::Add(ring.position, vector3::Add(vector3::Scale(ring.normal, cosine * radiusX), vector3::Scale(binormal, sine * radiusY)));
@@ -182,7 +182,7 @@ void Grower::woodMesh() {
     }
     for (uint32_t i = 0; i + 1 < rings.size(); i++)
       for (uint32_t j = 0; j < static_cast<uint32_t>(sides); j++) {
-        const uint32_t lowerVertex = baseV + i * stride + j, upperVertex = lowerVertex + stride;
+        const uint32_t lowerVertex = baseVertex + i * stride + j, upperVertex = lowerVertex + stride;
         wood.quad(lowerVertex, lowerVertex + 1, upperVertex, upperVertex + 1);
       }
   }

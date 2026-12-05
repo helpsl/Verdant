@@ -69,7 +69,7 @@ std::vector<NodeFrame> CrownTrunk(const CrownAnchor& anchor, double ageFraction)
 }
 
 double KeyedLight(const OrganSet& organSet, const std::vector<double>& lightKeys, double ageFraction) {
-  const std::vector<double>& keyTimes = organSet.lightK;
+  const std::vector<double>& keyTimes = organSet.lightKeyTimes;
   const size_t keyCount = keyTimes.size();
   if (ageFraction <= keyTimes[0]) return lightKeys[0];
   if (ageFraction >= keyTimes[keyCount - 1]) return lightKeys[keyCount - 1];
@@ -80,7 +80,7 @@ double KeyedLight(const OrganSet& organSet, const std::vector<double>& lightKeys
 
 // the node radius at x, from an axis organ's radius keys
 namespace {
-double OrganR(const OrganSet& organSet, const std::vector<double>& radiusKeys, double ageFraction) {
+double KeyedRadius(const OrganSet& organSet, const std::vector<double>& radiusKeys, double ageFraction) {
   if (!organSet.light) Trap();
   const auto& intervals = organSet.light->intervals;
   if (ageFraction >= organSet.light->end) return radiusKeys[radiusKeys.size() - 1];
@@ -92,7 +92,7 @@ double OrganR(const OrganSet& organSet, const std::vector<double>& radiusKeys, d
 }
 } // namespace
 
-Vec3 OrganBase(const OrganSet& organSet, const Organ& organ, double ageFraction) { return vector3::AddS(organ.base[0], organ.radialOffset, OrganR(organSet, organ.radiusKeys, ageFraction)); }
+Vec3 OrganBase(const OrganSet& organSet, const Organ& organ, double ageFraction) { return vector3::AddScaled(organ.base[0], organ.radialOffset, KeyedRadius(organSet, organ.radiusKeys, ageFraction)); }
 
 CrownPlace PlaceInCrown(const OrganSet& organSet, const Organ& organ, double ageFraction) {
   const CrownAnchor& anchor = *organSet.anchor; // NOLINT(bugprone-unchecked-optional-access): only a crown's sets are placed
@@ -100,7 +100,7 @@ CrownPlace PlaceInCrown(const OrganSet& organSet, const Organ& organ, double age
   const TipFrame tip = CrownTip(anchor, js::Min(ageFraction, anchor.upTo));
   const Vec3 radial = vector3::RotAxis(tip.normal, tip.direction, crown.azimuth), side = vector3::Norm(vector3::Cross(tip.direction, radial));
   const Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale(tip.direction, js::Cos(crown.pitch)), vector3::Scale(radial, js::Sin(crown.pitch))));
-  return {vector3::AddS(tip.position, radial, anchor.tipRadius * 0.5), direction, side, tip.wind};
+  return {vector3::AddScaled(tip.position, radial, anchor.tipRadius * 0.5), direction, side, tip.wind};
 }
 
 double OrganLight(const OrganSet& organSet, const Organ& organ, double ageFraction) {
@@ -142,8 +142,8 @@ void EvalOrgan(const OrganSet& organSet, const Organ& organ, double ageFraction,
   const Vec3 base = {baseIntercept[0] + baseSlope[0] * ageFraction, baseIntercept[1] + baseSlope[1] * ageFraction, baseIntercept[2] + baseSlope[2] * ageFraction};
   const Vec3 upAxis = scene.upAxis;
   auto heightOf = [&upAxis](const Vec3& point) { return vector3::Dot(point, upAxis); };
-  auto along = [&upAxis](const Vec3& direction, double lift) { return vector3::Norm(vector3::AddS(direction, upAxis, lift - vector3::Dot(direction, upAxis))); };
-  auto liftTo = [&upAxis](const Vec3& point, double floor) { return vector3::AddS(point, upAxis, floor - vector3::Dot(point, upAxis)); };
+  auto along = [&upAxis](const Vec3& direction, double lift) { return vector3::Norm(vector3::AddScaled(direction, upAxis, lift - vector3::Dot(direction, upAxis))); };
+  auto liftTo = [&upAxis](const Vec3& point, double floor) { return vector3::AddScaled(point, upAxis, floor - vector3::Dot(point, upAxis)); };
   auto counted = []() {};
   DrawSource phase = DrawSource::fixed(organ.phase);
   LeafContext leafContext;
@@ -163,7 +163,7 @@ void EvalOrgan(const OrganSet& organSet, const Organ& organ, double ageFraction,
   leafContext.upAxis = upAxis;
   leafContext.vFoldAngle = organSet.derived.vFoldAngle;
   leafContext.variegationColor = organSet.derived.variegationColor;
-  leafContext.vernationCoil = (1 - ageFraction) * organSet.coilK;
+  leafContext.vernationCoil = (1 - ageFraction) * organSet.initialCoil;
   leafContext.waterY = scene.waterY;
   leafContext.coilRows = organSet.coilRows;
   leafContext.counted = counted;
@@ -182,7 +182,7 @@ void EvalOrgan(const OrganSet& organSet, const Organ& organ, double ageFraction,
   else
     leafContext.lightAt = lightOwn;
   const double length = atAge(organ.length);
-  const std::optional<Timeline> keepT = mesh.newTimeline;
+  const std::optional<Timeline> savedTimeline = mesh.newTimeline;
   const std::optional<Vec3> savedOrigin = mesh.newOrigin;
   mesh.newTimeline = organ.timeline;
   mesh.newOrigin = organ.timeline ? std::optional<Vec3>(base) : std::nullopt;
@@ -196,7 +196,7 @@ void EvalOrgan(const OrganSet& organSet, const Organ& organ, double ageFraction,
       leafContext.onBlade = hooks->onBlade;
     }
     FrondMesh(leafContext, base, organDirection, organSide, length, organWind, 1, organ.arch, organ.tint);
-    mesh.newTimeline = keepT;
+    mesh.newTimeline = savedTimeline;
     mesh.newOrigin = savedOrigin;
     if (draws.drawIndex != organ.draws.size()) Trap();
     return;
@@ -205,7 +205,7 @@ void EvalOrgan(const OrganSet& organSet, const Organ& organ, double ageFraction,
   leafContext.leafRandom = &draws;
   const uint32_t first = mesh.count;
   BladeMesh(leafContext, base, organDirection, organSide, length, length * organ.aspect * 0.5, organ.arch, organ.camber, organ.ruffle, organ.petioleRatio, organWind, organ.order, organ.tint);
-  mesh.newTimeline = keepT;
+  mesh.newTimeline = savedTimeline;
   mesh.newOrigin = savedOrigin;
   if (organ.hasBend) BendMesh(mesh, first, organ.bend, scene.upAxis);
   if (organ.hasDraws && draws.drawIndex != organ.draws.size()) Trap();
@@ -213,13 +213,13 @@ void EvalOrgan(const OrganSet& organSet, const Organ& organ, double ageFraction,
 
 // lit through the plant's field at its node's centre, as the stem is there
 void EvalTendril(const OrganSet& organSet, const Organ& organ, double ageFraction, MeshBuffer& mesh) {
-  const double radius = organ.hasRadiusKeys ? 0 + 1 * OrganR(organSet, organ.radiusKeys, ageFraction) : organ.radius;
+  const double radius = organ.hasRadiusKeys ? 0 + 1 * KeyedRadius(organSet, organ.radiusKeys, ageFraction) : organ.radius;
   const double occlusion = organSet.light       ? Clamp(LightThrough(*organSet.light, CrownField(organSet, ageFraction), organ.position), 0.15, 1.0)
                            : organ.hasLightKeys ? Clamp(KeyedLight(organSet, organ.lightKeys, ageFraction), 0.15, 1.0)
                                                 : organ.occlusion;
   const uint32_t firstVertex = mesh.count;
   const TendrilScene tendrilScene{&organSet.scene.support, organSet.scene.gravityScale, organSet.scene.gravityDirection, organSet.scene.upAxis};
-  TendrilMesh(mesh, tendrilScene, vector3::AddS(organ.position, organ.radial, radius * 0.9), organ.radial, organ.direction, organ.length[0] + organ.length[1] * ageFraction, organ.coils, radius, organ.color, organ.wind, organ.order, occlusion);
+  TendrilMesh(mesh, tendrilScene, vector3::AddScaled(organ.position, organ.radial, radius * 0.9), organ.radial, organ.direction, organ.length[0] + organ.length[1] * ageFraction, organ.coils, radius, organ.color, organ.wind, organ.order, occlusion);
   if (organ.hasBend) BendMesh(mesh, firstVertex, organ.bend, organSet.scene.upAxis);
 }
 

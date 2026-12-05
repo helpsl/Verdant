@@ -607,9 +607,9 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
       Put<int8_t>(packed.pointBytes, pointByteOffset + 7, static_cast<int8_t>(octNormal[1]));
       const double startCode = Unorm(points[pointOffset + 6], 0, timeMax, 65535), startTime = startCode / 65535 * timeMax;
       Put<uint16_t>(packed.pointBytes, pointByteOffset + 8, static_cast<uint16_t>(startCode));
-      double rTop = 0;
-      for (size_t k = 0; k < TUBE_KEYS; k++) rTop = js::Max(rTop, points[pointOffset + TP_R + k]);
-      const double radiusCode = radiusMax > 0 ? js::Min(65535, js::Ceil(rTop / radiusMax * 65535)) : 0, decodedRadius = radiusCode / 65535 * radiusMax;
+      double peakRadius = 0;
+      for (size_t k = 0; k < TUBE_KEYS; k++) peakRadius = js::Max(peakRadius, points[pointOffset + TP_R + k]);
+      const double radiusCode = radiusMax > 0 ? js::Min(65535, js::Ceil(peakRadius / radiusMax * 65535)) : 0, decodedRadius = radiusCode / 65535 * radiusMax;
       Put<uint16_t>(packed.pointBytes, pointByteOffset + 10, static_cast<uint16_t>(radiusCode));
       for (size_t k = 1; k < TUBE_KEYS; k++) packed.pointBytes[pointByteOffset + 11 + k] = static_cast<uint8_t>(Unorm(points[pointOffset + 6 + k], startTime, js::Max(0, end - startTime), 255));
       for (size_t k = 0; k < TUBE_KEYS; k++)
@@ -721,7 +721,7 @@ void WriteBladeShape(Tape& tape, const OrganSet& organSet) {
   tape.writeKey("variegationColor");
   tape.writeNumbers({organSet.derived.variegationColor[0], organSet.derived.variegationColor[1], organSet.derived.variegationColor[2]});
   tape.writeKey("coil");
-  tape.writeNumber(organSet.coilK);
+  tape.writeNumber(organSet.initialCoil);
   tape.writeKey("gravity");
   tape.writeNumber(organSet.scene.gravityScale);
   tape.writeKey("gravityDir");
@@ -1051,7 +1051,7 @@ void PackPlant(Tape& tape, Grower& grower) {
   for (const int leafIndex : leafList) {
     const Grower::LeafSet& leafSet = grower.leafSets[size_t(leafIndex)];
     PackTemplate packTemplate;
-    packTemplate.kind = !IsUndef(leafSet.needleW) ? "needles" : "leaf";
+    packTemplate.kind = !IsUndef(leafSet.needleWidth) ? "needles" : "leaf";
     Part part{"leaves", {}};
     for (const MeshBuffer& mesh : leafSet.lods) {
       if (mesh.indices.empty())
@@ -1063,7 +1063,7 @@ void PackPlant(Tape& tape, Grower& grower) {
     packTemplate.lodKind = leafSet.bladeLods ? "rows" : "needles";
     packTemplate.hasLodRows = leafSet.bladeLods;
     packTemplate.lodSize = leafSet.lodSize;
-    packTemplate.needleWidth = leafSet.needleW;
+    packTemplate.needleWidth = leafSet.needleWidth;
     packTemplate.timeline = "organ";
     const int id = templateIndexOf(std::move(packTemplate));
     if (leafSet.instanceCount) addTo(id, true, false, {&leafSet.instances, leafSet.instanceCount, ifPresent(leafSet.timeline, true), ifPresent(leafSet.cropOffsets, leafSet.hasCropOffsets), ifPresent(leafSet.life, true), nullptr});

@@ -222,11 +222,11 @@ void SerializeHead(IO& io, OrganSetType& organSet) {
   SerializeCol(io, organSet.derived.variegationColor);
   SerializeCol(io, organSet.derived.abaxialColor);
   SerializeCol(io, organSet.derived.stipeColor);
-  io.raw(organSet.coilK);
+  io.raw(organSet.initialCoil);
   io.raw(organSet.coilRows);
   SerializeScene(io, organSet.scene);
-  io.flag(organSet.hasLightK);
-  io.vec(organSet.lightK);
+  io.flag(organSet.hasLightKeyTimes);
+  io.vec(organSet.lightKeyTimes);
   io.vec(organSet.rate);
   io.vec(organSet.layout);
 }

@@ -63,7 +63,7 @@ inline uint32_t Hash32(Xs... values) {
 
 inline double Clamp(double value, double low, double high) { return js::Max(low, js::Min(high, value)); }
 inline double Mix(double a, double b, double t) { return a + (b - a) * t; }
-inline double Deg2rad(double degrees) { return degrees * js::PI / 180; }
+inline double DegreesToRadians(double degrees) { return degrees * js::PI / 180; }
 
 using Vec3 = std::array<double, 3>;
 using Mat3 = std::array<double, 9>; // row-major
@@ -72,7 +72,7 @@ namespace vector3 {
 inline Vec3 Add(const Vec3& a, const Vec3& b) { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }
 inline Vec3 Sub(const Vec3& a, const Vec3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
 inline Vec3 Scale(const Vec3& a, double factor) { return {a[0] * factor, a[1] * factor, a[2] * factor}; }
-inline Vec3 AddS(const Vec3& a, const Vec3& b, double factor) {
+inline Vec3 AddScaled(const Vec3& a, const Vec3& b, double factor) {
   return {a[0] + b[0] * factor, a[1] + b[1] * factor, a[2] + b[2] * factor};
 }
 inline double Dot(const Vec3& a, const Vec3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
@@ -99,13 +99,13 @@ inline Vec3 RotAxis(const Vec3& vector, const Vec3& axis, double angle) {
 }
 } // namespace vector3
 
-inline Vec3 MulR(const Mat3& rotation, const Vec3& vector) {
+inline Vec3 ApplyRotation(const Mat3& rotation, const Vec3& vector) {
   return {rotation[0] * vector[0] + rotation[1] * vector[1] + rotation[2] * vector[2], rotation[3] * vector[0] + rotation[4] * vector[1] + rotation[5] * vector[2],
           rotation[6] * vector[0] + rotation[7] * vector[1] + rotation[8] * vector[2]};
 }
 
 // Bishop parallel-transport frames (no Frenet-Serret flips).
-inline Vec3 InitNormal(const Vec3& tangent) {
+inline Vec3 InitialNormal(const Vec3& tangent) {
   const Vec3 referenceAxis = js::Abs(tangent[1]) < 0.92 ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
   return vector3::Norm(vector3::Cross(referenceAxis, tangent));
 }

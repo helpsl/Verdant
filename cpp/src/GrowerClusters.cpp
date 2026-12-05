@@ -48,19 +48,19 @@ struct Frame {
 ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
   const ClusterDesc& cluster = *root->cluster;
   const Frame frame{cluster, 1 / cluster.size};
-  auto copyRanges = [&](MeshBuffer& out, const MeshBuffer& src, const std::vector<RecordRange>& ranges) {
+  auto copyRanges = [&](MeshBuffer& out, const MeshBuffer& source, const std::vector<RecordRange>& ranges) {
     for (const RecordRange& range : ranges) {
       const uint32_t base = out.count;
       for (uint32_t vertex = range.from.vertexCount; vertex < range.until.vertexCount; vertex++) {
-        if (src.hasTimelines)
-          out.newTimeline = Timeline{src.timelines[vertex * 4], src.timelines[vertex * 4 + 1], src.timelines[vertex * 4 + 2], src.timelines[vertex * 4 + 3]};
+        if (source.hasTimelines)
+          out.newTimeline = Timeline{source.timelines[vertex * 4], source.timelines[vertex * 4 + 1], source.timelines[vertex * 4 + 2], source.timelines[vertex * 4 + 3]};
         else
           out.newTimeline.reset();
-        out.addVertex(frame.local(Sl3(src.positions, vertex)), frame.localDirection(Sl3(src.normals, vertex)), src.uv[vertex * 2], src.uv[vertex * 2 + 1], ColAt(src, vertex), Sl3(src.wind, vertex),
-                      src.order[vertex], src.occlusion[vertex]);
+        out.addVertex(frame.local(Sl3(source.positions, vertex)), frame.localDirection(Sl3(source.normals, vertex)), source.uv[vertex * 2], source.uv[vertex * 2 + 1], ColAt(source, vertex), Sl3(source.wind, vertex),
+                      source.order[vertex], source.occlusion[vertex]);
         out.newTimeline.reset();
       }
-      for (size_t i = range.from.indexCount; i < range.until.indexCount; i++) out.indices.push_back(base + src.indices[i] - range.from.vertexCount);
+      for (size_t i = range.from.indexCount; i < range.until.indexCount; i++) out.indices.push_back(base + source.indices[i] - range.from.vertexCount);
     }
   };
   ClusterTemplate clusterTemplate;
@@ -80,9 +80,9 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
   double bladeCount = 0, needleCount = 0, sizeSum = 0;
   for (const Run& run : runs) {
     const auto instanceCount = static_cast<double>(run.end - run.first);
-    if (!IsUndef(run.leafSet->needleW)) {
+    if (!IsUndef(run.leafSet->needleWidth)) {
       needleCount += instanceCount;
-      sizeSum += run.leafSet->needleW * instanceCount;
+      sizeSum += run.leafSet->needleWidth * instanceCount;
     } else {
       bladeCount += instanceCount;
       for (size_t j = run.first; j < run.end; j++) {
@@ -258,7 +258,7 @@ void Grower::placeClusters() {
   // growth playback: a cluster shows from its root axis's start until the axis is shed
   for (ClusterSet& clusterSet : clusterSets) {
     for (const Branch* root : clusterSet.roots) {
-      const Span interval = axisI(*root);
+      const Span interval = axisInterval(*root);
       clusterSet.life.insert(clusterSet.life.end(), {Clamp(interval[0], 0, ageYears), interval[1] > ageYears ? js::POSITIVE_INFINITY : js::Max(interval[1], interval[0])});
     }
     clusterSet.roots.clear();

@@ -135,19 +135,19 @@ void PolyTube(MeshBuffer& mesh, const std::vector<Vec3>& points, double startRad
               double occlusion, bool windFade = true);
 void LeafTube(MeshBuffer& leaves, const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& w,
               double order, double occlusion);
-void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double frondLength, const Vec3& windW,
+void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double frondLength, const Vec3& wind,
                double order, double arch, double colorTint);
-void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, double length, double padRadius, const Vec3& windW,
+void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, double length, double padRadius, const Vec3& wind,
                  double order, double colorTint = 1.0);
 void SleeveMesh(MeshBuffer& leaves, const Vec3& position, const Vec3& direction, const Vec3& normal, double startRadius, double endRadius, double length,
                 double az, double arc, const Color& color, const Vec3& wind, double order, double occlusion, double shadeStart = 0.9,
                 double shadeEnd = 1.08);
 void SheathMesh(MeshBuffer& leaves, const std::vector<NodeFrame>& stemNodes, double sheathLength, double girthScale, double az, const Color& color);
-void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, const Vec3& sideHint, double length, double maxHalfW,
-               double archAmount, double camberAmount, double ruffleAmount, double petioleRatio, const Vec3& windW, double order,
+void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, const Vec3& sideHint, double length, double maxHalfWidth,
+               double archAmount, double camberAmount, double ruffleAmount, double petioleRatio, const Vec3& wind, double order,
                double colorTint = 1.0);
 void TendrilMesh(MeshBuffer& mesh, const TendrilScene& sc, Vec3 start, const Vec3& radial, const Vec3& nodeDirection, double tendrilLength,
-                 double coilCount, double nodeR, const Color& color, const Vec3& wind, double order, double occlusion);
+                 double coilCount, double nodeRadius, const Color& color, const Vec3& wind, double order, double occlusion);
 void BendMesh(MeshBuffer& mesh, uint32_t firstVertex, const std::vector<double>& nodeData, const Vec3& up);
 
 } // namespace verdant

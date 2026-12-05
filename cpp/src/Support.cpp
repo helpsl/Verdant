@@ -81,11 +81,11 @@ std::optional<Surface> QuerySurface(const Vec3& point, const std::optional<Suppo
   std::optional<Surface> best;
   for (const auto& cap : structure.caps) {
     const double alongAxis = Clamp(vector3::Dot(vector3::Sub(point, cap.start), cap.axis), 0, cap.length);
-    const Vec3 nearest = vector3::AddS(cap.start, cap.axis, alongAxis), offset = vector3::Sub(point, nearest);
+    const Vec3 nearest = vector3::AddScaled(cap.start, cap.axis, alongAxis), offset = vector3::Sub(point, nearest);
     const double axisDistance = vector3::Len(offset), distance = axisDistance - cap.radius;
     if (best && distance >= best->distance) continue;
     const Vec3 normal = axisDistance > 1e-6 ? vector3::Scale(offset, 1 / axisDistance) : Vec3{1, 0, 0};
-    Surface surface{distance, normal, vector3::AddS(nearest, normal, cap.radius)};
+    Surface surface{distance, normal, vector3::AddScaled(nearest, normal, cap.radius)};
     if (cap.kind != Support::Kind::Post) surface.axis = cap.axis;
     surface.radius = cap.radius;
     best = surface;
@@ -95,19 +95,19 @@ std::optional<Surface> QuerySurface(const Vec3& point, const std::optional<Suppo
 
 MeshBuffer SupportMesh(const std::optional<Support>& support, const Params& config) {
   MeshBuffer mesh;
-  const double tilt = Deg2rad(js::OrElse(config.substrateTilt, 0));
+  const double tilt = DegreesToRadians(js::OrElse(config.substrateTilt, 0));
   if (!support && !(tilt > 0.01)) return mesh;
   const Color wood = HexRgb(config.supportColor.view()), metal = LinRgb(0.56, 0.57, 0.59);
   const Vec3 noWind = {0, 0, 0};
   auto tube = [&](const Vec3& start, const Vec3& end, double radius, const Color& color, int sides) {
-    const Vec3 axis = vector3::Norm(vector3::Sub(end, start)), normal = InitNormal(axis), binormal = vector3::Cross(axis, normal);
+    const Vec3 axis = vector3::Norm(vector3::Sub(end, start)), normal = InitialNormal(axis), binormal = vector3::Cross(axis, normal);
     const uint32_t base = mesh.count;
     const std::pair<Vec3, double> ends[2] = {{start, 0}, {end, 1}};
     for (const auto& [p, v] : ends)
       for (int j = 0; j <= sides; j++) {
         const double angle = (static_cast<double>(j) / sides) * js::PI * 2;
         const Vec3 rimNormal = vector3::Add(vector3::Scale(normal, js::Cos(angle)), vector3::Scale(binormal, js::Sin(angle)));
-        mesh.addVertex(vector3::AddS(p, rimNormal, radius), rimNormal, static_cast<double>(j) / sides, v, color, noWind, 0, 1);
+        mesh.addVertex(vector3::AddScaled(p, rimNormal, radius), rimNormal, static_cast<double>(j) / sides, v, color, noWind, 0, 1);
       }
     for (int j = 0; j < sides; j++) mesh.quad(base + j, base + j + 1, base + sides + 1 + j, base + sides + 2 + j);
   };
@@ -163,11 +163,11 @@ int SegmentIndex(const std::array<double, 5>& knots, double value) {
 
 PlantYear ComputePlantYear(const Params& config) {
   PlantYear year{};
-  year.bloomT = config.bloomTime;
-  year.ripeT = js::Max(config.ripeTime, config.bloomTime + 0.02);
-  const double floweringSpan = Clamp(config.floweringTime, 0.005, 1.6 * (year.ripeT - year.bloomT));
-  year.stageTimes = {year.bloomT - floweringSpan, year.bloomT - 0.5 * floweringSpan, year.bloomT, year.bloomT + 0.5 * floweringSpan, year.ripeT};
-  year.rate = (0.82 - 0.34) / (year.ripeT - year.bloomT); // stages a year, bloom to ripe
+  year.bloomTime = config.bloomTime;
+  year.ripeTime = js::Max(config.ripeTime, config.bloomTime + 0.02);
+  const double floweringSpan = Clamp(config.floweringTime, 0.005, 1.6 * (year.ripeTime - year.bloomTime));
+  year.stageTimes = {year.bloomTime - floweringSpan, year.bloomTime - 0.5 * floweringSpan, year.bloomTime, year.bloomTime + 0.5 * floweringSpan, year.ripeTime};
+  year.rate = (0.82 - 0.34) / (year.ripeTime - year.bloomTime); // stages a year, bloom to ripe
   return year;
 }
 double PlantYear::yr(double stage) const {

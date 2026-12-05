@@ -67,7 +67,7 @@ inline Color Scale(const Color& a, double factor) {
   for (int i = 0; i < a.count; i++) result[i] = a[i] * factor;
   return result;
 }
-inline Color AddS(const Color& a, const Color& b, double factor) {
+inline Color AddScaled(const Color& a, const Color& b, double factor) {
   if (a.count == 3 && b.count == 3) return {a[0] + b[0] * factor, a[1] + b[1] * factor, a[2] + b[2] * factor};
   return CombineKeyed([factor](double x, double y) { return x + y * factor; }, a, b);
 }

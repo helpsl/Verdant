@@ -38,8 +38,8 @@ Rigid TurnAbout(const Rigid& motion, const Vec3& turn, const Vec3& pivot) {
   for (int row = 0; row < 3; row++)
     for (int column = 0; column < 3; column++)
       out.rotation[size_t(row * 3 + column)] = rotation[size_t(row * 3)] * turnRotation[size_t(column)] + rotation[size_t(row * 3 + 1)] * turnRotation[size_t(3 + column)] + rotation[size_t(row * 3 + 2)] * turnRotation[size_t(6 + column)];
-  const Vec3 pivotOffset = vector3::Sub(pivot, MulR(turnRotation, pivot));
-  out.translation = vector3::Add(MulR(rotation, pivotOffset), motion.translation);
+  const Vec3 pivotOffset = vector3::Sub(pivot, ApplyRotation(turnRotation, pivot));
+  out.translation = vector3::Add(ApplyRotation(rotation, pivotOffset), motion.translation);
   return out;
 }
 
@@ -385,10 +385,10 @@ double FruitSize(const Timeline& timeline, double phase) {
 void Grower::finish() {
   taproot();
   // a simple trunk or bounding collider
-  double maxY = 0.5, maxR = 0.2;
+  double maxY = 0.5, maxRadius = 0.2;
   for (size_t i = 0; i < wood.positions.size(); i += 3) {
     maxY = js::Max(maxY, wood.positions[i + 1]);
-    maxR = js::Max(maxR, js::Hypot(wood.positions[i], wood.positions[i + 2]));
+    maxRadius = js::Max(maxRadius, js::Hypot(wood.positions[i], wood.positions[i + 2]));
   }
   for (const ClusterSet& clusterSet : clusterSets) {
     const ClusterTemplate& clusterTemplate = (*clusterContext->pool)[size_t(clusterSet.templateIndex)];
@@ -397,17 +397,17 @@ void Grower::finish() {
       const std::vector<double>& instances = clusterSet.instances;
       const double extent = js::Hypot(instances[instanceStart + 3], instances[instanceStart + 4], instances[instanceStart + 5]) * clusterTemplate.bound;
       maxY = js::Max(maxY, instances[instanceStart + 1] + extent);
-      maxR = js::Max(maxR, js::Hypot(instances[instanceStart], instances[instanceStart + 2]) + extent);
+      maxRadius = js::Max(maxRadius, js::Hypot(instances[instanceStart], instances[instanceStart + 2]) + extent);
     }
   }
   if (wood.count == 0)
     for (size_t i = 0; i < leaves->positions.size(); i += 3) {
       maxY = js::Max(maxY, leaves->positions[i + 1]);
-      maxR = js::Max(maxR, js::Hypot(leaves->positions[i], leaves->positions[i + 2]));
+      maxRadius = js::Max(maxRadius, js::Hypot(leaves->positions[i], leaves->positions[i + 2]));
     }
   const bool isTrunkCap = !branches.empty() && config.stemCount == 1 && effectiveProstration < 0.2;
   collider = isTrunkCap ? Collider{true, js::Max(0.12, effectiveRadius * 1.15), js::Min(maxY, effectiveHeight * 0.85)}
-                        : Collider{false, js::Max(0.25, maxR * 0.85), maxY};
+                        : Collider{false, js::Max(0.25, maxRadius * 0.85), maxY};
 
   // Playback: the instances gone by the age move apart (st.gone), so the set itself is
   // the plant at the age
