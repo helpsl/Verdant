@@ -50,13 +50,13 @@ double LightThrough(const LightKeys& lightKeys, const FoliageLight& foliageLight
   const double sun = js::Exp(-lightKeys.extinction * foliageLight.depth(point, lightKeys.sunDirection));
   if (lightKeys.skyFraction <= 0) return sun;
   double sky = 0;
-  for (const Vec3& skyDir : lightKeys.sky) sky += js::Exp(-lightKeys.extinction * foliageLight.depth(point, skyDir));
+  for (const Vec3& skyDirection : lightKeys.sky) sky += js::Exp(-lightKeys.extinction * foliageLight.depth(point, skyDirection));
   return Mix(sun, sky / static_cast<double>(lightKeys.sky.size()), lightKeys.skyFraction);
 }
 
 std::vector<NodeFrame> CrownTrunk(const CrownAnchor& anchor, double ageFraction) {
   const size_t nodeCount = anchor.times.size();
-  auto node = [&](size_t i, const Vec3& pos) { return NodeFrame{pos, anchor.direction[i], anchor.normal[i], anchor.radius[i], anchor.wind[i], anchor.occlusion[i]}; };
+  auto node = [&](size_t i, const Vec3& position) { return NodeFrame{position, anchor.direction[i], anchor.normal[i], anchor.radius[i], anchor.wind[i], anchor.occlusion[i]}; };
   size_t k = nodeCount;
   while (k > 1 && anchor.times[k - 1] > ageFraction) k--;
   std::vector<NodeFrame> nodes;
@@ -98,9 +98,9 @@ CrownPlace PlaceInCrown(const OrganSet& organSet, const Organ& organ, double age
   const CrownAnchor& anchor = *organSet.anchor; // NOLINT(bugprone-unchecked-optional-access): only a crown's sets are placed
   const Organ::Crown& crown = *organ.crown;     // NOLINT(bugprone-unchecked-optional-access): and its organs all have a crown
   const TipFrame tip = CrownTip(anchor, js::Min(ageFraction, anchor.upTo));
-  const Vec3 rad = vector3::RotAxis(tip.normal, tip.direction, crown.azimuth), side = vector3::Norm(vector3::Cross(tip.direction, rad));
-  const Vec3 dir = vector3::Norm(vector3::Add(vector3::Scale(tip.direction, js::Cos(crown.pitch)), vector3::Scale(rad, js::Sin(crown.pitch))));
-  return {vector3::AddS(tip.position, rad, anchor.tipRadius * 0.5), dir, side, tip.wind};
+  const Vec3 radial = vector3::RotAxis(tip.normal, tip.direction, crown.azimuth), side = vector3::Norm(vector3::Cross(tip.direction, radial));
+  const Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale(tip.direction, js::Cos(crown.pitch)), vector3::Scale(radial, js::Sin(crown.pitch))));
+  return {vector3::AddS(tip.position, radial, anchor.tipRadius * 0.5), direction, side, tip.wind};
 }
 
 double OrganLight(const OrganSet& organSet, const Organ& organ, double ageFraction) {
@@ -112,10 +112,10 @@ double OrganLight(const OrganSet& organSet, const Organ& organ, double ageFracti
   return LightThrough(*organSet.light, CrownField(organSet, ageFraction), base);
 }
 
-void EvalOrgan(const OrganSet& organSet, const Organ& organ, double ageFraction, MeshBuffer& buf, const OrganHooks* hooks, int lod) {
+void EvalOrgan(const OrganSet& organSet, const Organ& organ, double ageFraction, MeshBuffer& mesh, const OrganHooks* hooks, int lod) {
   const auto& scene = organSet.scene;
-  auto lin = [ageFraction](const LinearInAge& linear) { return linear[0] + linear[1] * ageFraction; };
-  Vec3 baseIntercept = organ.base[0], baseSlope = organ.base[1], oDir = organ.direction, oSide = organ.side, oWind = organ.wind;
+  auto atAge = [ageFraction](const LinearInAge& linear) { return linear[0] + linear[1] * ageFraction; };
+  Vec3 baseIntercept = organ.base[0], baseSlope = organ.base[1], organDirection = organ.direction, organSide = organ.side, organWind = organ.wind;
   if (organ.hasRadiusKeys) {
     baseIntercept = OrganBase(organSet, organ, ageFraction);
     baseSlope = {0, 0, 0};
@@ -131,13 +131,13 @@ void EvalOrgan(const OrganSet& organSet, const Organ& organ, double ageFraction,
         const FoliageLight& foliageLight = CrownField(organSet, ageFraction);
         for (NodeFrame& trunkNode : trunkNodes) trunkNode.occlusion = Clamp(LightThrough(light, foliageLight, trunkNode.position), 0.15, 1.0);
       }
-      SheathMesh(buf, trunkNodes, organ.sheath->length[0] + organ.sheath->length[1] * anchorAge, organ.sheath->radiusScale, organ.crown->azimuth, organ.sheath->color); // NOLINT(bugprone-unchecked-optional-access): an anchored set's organs all have a crown
+      SheathMesh(mesh, trunkNodes, organ.sheath->length[0] + organ.sheath->length[1] * anchorAge, organ.sheath->radiusScale, organ.crown->azimuth, organ.sheath->color); // NOLINT(bugprone-unchecked-optional-access): an anchored set's organs all have a crown
     }
     baseIntercept = place.base;
     baseSlope = {0, 0, 0};
-    oDir = place.direction;
-    oSide = place.side;
-    oWind = place.wind;
+    organDirection = place.direction;
+    organSide = place.side;
+    organWind = place.wind;
   }
   const Vec3 base = {baseIntercept[0] + baseSlope[0] * ageFraction, baseIntercept[1] + baseSlope[1] * ageFraction, baseIntercept[2] + baseSlope[2] * ageFraction};
   const Vec3 upAxis = scene.upAxis;
@@ -157,7 +157,7 @@ void EvalOrgan(const OrganSet& organSet, const Organ& organ, double ageFraction,
   leafContext.heightOf = heightOf;
   leafContext.liftTo = liftTo;
   leafContext.leafRandom = &phase;
-  leafContext.leaves = &buf;
+  leafContext.leaves = &mesh;
   leafContext.peakPow = organSet.derived.peakPow;
   leafContext.gravityScale = scene.gravityScale;
   leafContext.upAxis = upAxis;
@@ -181,11 +181,11 @@ void EvalOrgan(const OrganSet& organSet, const Organ& organ, double ageFraction,
     leafContext.lightAt = lightKeyed;
   else
     leafContext.lightAt = lightOwn;
-  const double len = lin(organ.length);
-  const std::optional<Timeline> keepT = buf.newTimeline;
-  const std::optional<Vec3> keepO = buf.newOrigin;
-  buf.newTimeline = organ.timeline;
-  buf.newOrigin = organ.timeline ? std::optional<Vec3>(base) : std::nullopt;
+  const double length = atAge(organ.length);
+  const std::optional<Timeline> keepT = mesh.newTimeline;
+  const std::optional<Vec3> savedOrigin = mesh.newOrigin;
+  mesh.newTimeline = organ.timeline;
+  mesh.newOrigin = organ.timeline ? std::optional<Vec3>(base) : std::nullopt;
   if (organSet.kind == OrganKind::Frond) {
     // the build's draws, replayed so the frond is the same at every age
     DrawSource draws = DrawSource::replay(organ.draws);
@@ -195,38 +195,38 @@ void EvalOrgan(const OrganSet& organSet, const Organ& organ, double ageFraction,
       leafContext.onPinna = hooks->onPinna;
       leafContext.onBlade = hooks->onBlade;
     }
-    FrondMesh(leafContext, base, oDir, oSide, len, oWind, 1, organ.arch, organ.tint);
-    buf.newTimeline = keepT;
-    buf.newOrigin = keepO;
+    FrondMesh(leafContext, base, organDirection, organSide, length, organWind, 1, organ.arch, organ.tint);
+    mesh.newTimeline = keepT;
+    mesh.newOrigin = savedOrigin;
     if (draws.drawIndex != organ.draws.size()) Trap();
     return;
   }
   DrawSource draws = organ.hasDraws ? DrawSource::replay(organ.draws) : phase;
   leafContext.leafRandom = &draws;
-  const uint32_t first = buf.count;
-  BladeMesh(leafContext, base, oDir, oSide, len, len * organ.aspect * 0.5, organ.arch, organ.camber, organ.ruffle, organ.petioleRatio, oWind, organ.order, organ.tint);
-  buf.newTimeline = keepT;
-  buf.newOrigin = keepO;
-  if (organ.hasBend) BendMesh(buf, first, organ.bend, scene.upAxis);
+  const uint32_t first = mesh.count;
+  BladeMesh(leafContext, base, organDirection, organSide, length, length * organ.aspect * 0.5, organ.arch, organ.camber, organ.ruffle, organ.petioleRatio, organWind, organ.order, organ.tint);
+  mesh.newTimeline = keepT;
+  mesh.newOrigin = savedOrigin;
+  if (organ.hasBend) BendMesh(mesh, first, organ.bend, scene.upAxis);
   if (organ.hasDraws && draws.drawIndex != organ.draws.size()) Trap();
 }
 
 // lit through the plant's field at its node's centre, as the stem is there
-void EvalTendril(const OrganSet& organSet, const Organ& organ, double ageFraction, MeshBuffer& buf) {
+void EvalTendril(const OrganSet& organSet, const Organ& organ, double ageFraction, MeshBuffer& mesh) {
   const double radius = organ.hasRadiusKeys ? 0 + 1 * OrganR(organSet, organ.radiusKeys, ageFraction) : organ.radius;
   const double occlusion = organSet.light       ? Clamp(LightThrough(*organSet.light, CrownField(organSet, ageFraction), organ.position), 0.15, 1.0)
                            : organ.hasLightKeys ? Clamp(KeyedLight(organSet, organ.lightKeys, ageFraction), 0.15, 1.0)
                                                 : organ.occlusion;
-  const uint32_t firstVertex = buf.count;
+  const uint32_t firstVertex = mesh.count;
   const TendrilScene tendrilScene{&organSet.scene.support, organSet.scene.gravityScale, organSet.scene.gravityDirection, organSet.scene.upAxis};
-  TendrilMesh(buf, tendrilScene, vector3::AddS(organ.position, organ.radial, radius * 0.9), organ.radial, organ.direction, organ.length[0] + organ.length[1] * ageFraction, organ.coils, radius, organ.color, organ.wind, organ.order, occlusion);
-  if (organ.hasBend) BendMesh(buf, firstVertex, organ.bend, organSet.scene.upAxis);
+  TendrilMesh(mesh, tendrilScene, vector3::AddS(organ.position, organ.radial, radius * 0.9), organ.radial, organ.direction, organ.length[0] + organ.length[1] * ageFraction, organ.coils, radius, organ.color, organ.wind, organ.order, occlusion);
+  if (organ.hasBend) BendMesh(mesh, firstVertex, organ.bend, organSet.scene.upAxis);
 }
 
-void EvalOrganSet(const OrganSet& organSet, double ageFraction, MeshBuffer& buf) {
-  EvalOrganSetBody(organSet, ageFraction, buf);
-  if (buf.hasCropOffsets)
-    while (buf.cropOffsets.size() < static_cast<size_t>(buf.count) * 3) buf.cropOffsets.push_back(0); // no crop move for the rest
+void EvalOrganSet(const OrganSet& organSet, double ageFraction, MeshBuffer& mesh) {
+  EvalOrganSetBody(organSet, ageFraction, mesh);
+  if (mesh.hasCropOffsets)
+    while (mesh.cropOffsets.size() < static_cast<size_t>(mesh.count) * 3) mesh.cropOffsets.push_back(0); // no crop move for the rest
 }
 
 Color ColAt(const MeshBuffer& mesh, uint32_t vertex) {
@@ -238,29 +238,29 @@ Color ColAt(const MeshBuffer& mesh, uint32_t vertex) {
   return color;
 }
 
-void EvalOrganSetBody(const OrganSet& organSet, double ageFraction, MeshBuffer& buf, int lod) {
+void EvalOrganSetBody(const OrganSet& organSet, double ageFraction, MeshBuffer& outputMesh, int lod) {
   // an organ with a life (a leaf on an axis) is drawn only between appearing and falling
   const double yearTime = ageFraction * organSet.years;
   if (organSet.kind == OrganKind::Tendril) {
     for (const Organ& organ : organSet.organs)
       if ((*organ.life)[0] <= yearTime && yearTime < (*organ.life)[1]) // NOLINT(bugprone-unchecked-optional-access): a tendril always has its life
-        EvalTendril(organSet, organ, ageFraction, buf);
+        EvalTendril(organSet, organ, ageFraction, outputMesh);
     return;
   }
   if (organSet.kind == OrganKind::Blade || organSet.kind == OrganKind::Frond) {
     for (const Organ& organ : organSet.organs)
-      if (!organ.life || ((*organ.life)[0] <= yearTime && yearTime < (*organ.life)[1])) EvalOrgan(organSet, organ, ageFraction, buf, nullptr, lod);
+      if (!organ.life || ((*organ.life)[0] <= yearTime && yearTime < (*organ.life)[1])) EvalOrgan(organSet, organ, ageFraction, outputMesh, nullptr, lod);
     return;
   }
   const MeshBuffer& mesh = organSet.mesh;
-  const uint32_t firstVertex = buf.count;
+  const uint32_t firstVertex = outputMesh.count;
   for (uint32_t vertex = 0; vertex < mesh.count; vertex++) {
     const size_t i = vertex * 3;
-    buf.addVertex({mesh.positions[i] + (ageFraction - 1) * organSet.rate[i], mesh.positions[i + 1] + (ageFraction - 1) * organSet.rate[i + 1], mesh.positions[i + 2] + (ageFraction - 1) * organSet.rate[i + 2]},
-                  {mesh.normals[i], mesh.normals[i + 1], mesh.normals[i + 2]}, mesh.uv[vertex * 2], mesh.uv[vertex * 2 + 1], ColAt(mesh, vertex),
-                  {mesh.wind[i], mesh.wind[i + 1], mesh.wind[i + 2]}, mesh.order[vertex], mesh.occlusion[vertex]);
+    outputMesh.addVertex({mesh.positions[i] + (ageFraction - 1) * organSet.rate[i], mesh.positions[i + 1] + (ageFraction - 1) * organSet.rate[i + 1], mesh.positions[i + 2] + (ageFraction - 1) * organSet.rate[i + 2]},
+                         {mesh.normals[i], mesh.normals[i + 1], mesh.normals[i + 2]}, mesh.uv[vertex * 2], mesh.uv[vertex * 2 + 1], ColAt(mesh, vertex),
+                         {mesh.wind[i], mesh.wind[i + 1], mesh.wind[i + 2]}, mesh.order[vertex], mesh.occlusion[vertex]);
   }
-  for (const uint32_t i : mesh.indices) buf.indices.push_back(firstVertex + i);
+  for (const uint32_t i : mesh.indices) outputMesh.indices.push_back(firstVertex + i);
 }
 
 void OrganSetBounds(const OrganSet& organSet, double ageFraction, Vec3& boundsMin, Vec3& boundsMax) {
@@ -276,9 +276,9 @@ void OrganSetBounds(const OrganSet& organSet, double ageFraction, Vec3& boundsMi
       }
     return;
   }
-  MeshBuffer buf;
-  EvalOrganSetBody(organSet, ageFraction, buf, organSet.kind == OrganKind::Frond ? BLADE_LOD_LEVELS - 1 : 1);
-  const std::vector<double>& positions = buf.positions;
+  MeshBuffer mesh;
+  EvalOrganSetBody(organSet, ageFraction, mesh, organSet.kind == OrganKind::Frond ? BLADE_LOD_LEVELS - 1 : 1);
+  const std::vector<double>& positions = mesh.positions;
   Vec3 minCorner{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, maxCorner{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   for (size_t i = 0; i < positions.size(); i += 3)
     for (int k = 0; k < 3; k++) {
@@ -293,8 +293,8 @@ void OrganSetBounds(const OrganSet& organSet, double ageFraction, Vec3& boundsMi
   }
 }
 
-void ExpandOrgans(const std::vector<OrganSet>& sets, double yearTime, MeshBuffer& buf) {
-  for (const OrganSet& organSet : sets) EvalOrganSet(organSet, js::Min(1, js::Max(0.08, yearTime / js::Max(0.05, organSet.years))), buf);
+void ExpandOrgans(const std::vector<OrganSet>& sets, double yearTime, MeshBuffer& mesh) {
+  for (const OrganSet& organSet : sets) EvalOrganSet(organSet, js::Min(1, js::Max(0.08, yearTime / js::Max(0.05, organSet.years))), mesh);
 }
 
 } // namespace verdant

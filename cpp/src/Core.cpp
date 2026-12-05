@@ -70,11 +70,11 @@ extern "C" VerdantDecodeError VerdantGenerate(const double* params, uint32_t par
   return VerdantDecodeErrorNone;
 }
 // A pool already kept stays as it is.
-extern "C" int VerdantAdoptPool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len) {
-  const uint64_t key = (uint64_t(keyHi) << 32) | keyLo;
+extern "C" int VerdantAdoptPool(uint32_t keyLow, uint32_t keyHigh, const uint8_t* bytes, uint32_t byteCount) {
+  const uint64_t key = (uint64_t(keyHigh) << 32) | keyLow;
   if (verdant::FindClusterPool(key)) return 1;
   std::vector<verdant::ClusterTemplate> pool;
-  if (!verdant::ReadClusterPool({bytes, len}, pool)) return 0;
+  if (!verdant::ReadClusterPool({bytes, byteCount}, pool)) return 0;
   verdant::KeepClusterPool(key, std::move(pool));
   return 1;
 }
@@ -113,9 +113,9 @@ FormSlot* FormAt(uint32_t handle) {
 }
 } // namespace
 
-extern "C" uint32_t VerdantFormLoad(const uint8_t* bytes, uint32_t len) {
+extern "C" uint32_t VerdantFormLoad(const uint8_t* bytes, uint32_t byteCount) {
   auto slot = std::make_unique<FormSlot>();
-  if (!verdant::ReadOrganSet({bytes, len}, slot->form)) return 0;
+  if (!verdant::ReadOrganSet({bytes, byteCount}, slot->form)) return 0;
   auto& forms = Forms();
   for (size_t i = 0; i < forms.size(); i++)
     if (!forms[i]) {

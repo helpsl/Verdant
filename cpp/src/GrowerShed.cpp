@@ -22,32 +22,32 @@ namespace verdant {
 void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf) {
   auto pipeEnd = [&](const Branch& branch) { return js::Min(branch.death, yearsToMaturity); };
   const bool useLeafPipes = config.pipeModel == PipeModel::LeafArea;
-  const double pipeP = Clamp(config.pipeExp, 1.8, 3.0);
+  const double pipeExponent = Clamp(config.pipeExp, 1.8, 3.0);
   const double tipRBase = config.crossSectionMode == CrossSectionMode::Ribbed ? trunkRadius * 0.62 : js::Max(0.008, trunkRadius * 0.085);
   for (size_t branchIndex = branches.size(); branchIndex-- > 0;) {
     Branch& branch = *branches[branchIndex];
-    const double tipFrac = orderSettings(settingsOrder(branch)).tipRadiusFraction;
-    const double tipR = !IsNull(tipFrac) ? trunkRadius * tipFrac
-                                         : (useLeafPipes ? 0.003
-                                                         : (branch.order == 0 && meristem == MeristemLayout::ApicalRosette ? branch.baseR * 0.58
-                                                                                                                           : tipRBase * js::Pow(0.78, branch.order)));
-    double pipeSum = js::Pow(tipR, pipeP);
+    const double tipFraction = orderSettings(settingsOrder(branch)).tipRadiusFraction;
+    const double tipR = !IsNull(tipFraction) ? trunkRadius * tipFraction
+                                             : (useLeafPipes ? 0.003
+                                                             : (branch.order == 0 && meristem == MeristemLayout::ApicalRosette ? branch.baseR * 0.58
+                                                                                                                               : tipRBase * js::Pow(0.78, branch.order)));
+    double pipeSum = js::Pow(tipR, pipeExponent);
     std::vector<double> leafAreas;
     if (useLeafPipes) leafAreas = leafAreasOf(branch);
     double leafA = 0;
     for (size_t i = branch.nodes.size(); i-- > 0;) {
       for (const Child& child : branch.children)
-        if (child.nodeIndex == static_cast<int>(i)) pipeSum += useLeafPipes ? child.branch->pipeS0 : js::Pow(child.branch->nodes[0]->radius, pipeP);
+        if (child.nodeIndex == static_cast<int>(i)) pipeSum += useLeafPipes ? child.branch->pipeS0 : js::Pow(child.branch->nodes[0]->radius, pipeExponent);
       double radius = NAN;
       if (useLeafPipes) {
         leafA += leafAreas[i];
         const double leafRadius = js::Sqrt(config.woodAreaPerLeafArea * leafA / js::PI);
-        const double pipeTotal = pipeSum + js::Pow(leafRadius, pipeP);
+        const double pipeTotal = pipeSum + js::Pow(leafRadius, pipeExponent);
         if (i == 0) branch.pipeS0 = pipeTotal;
         const double woodAge = js::Max(0, pipeEnd(branch) - js::OrElse(branch.nodes[i]->formedAt, 0));
-        radius = js::Pow(pipeTotal, 1 / pipeP) * js::Sqrt(1 + config.disusedPipesPerYear * woodAge);
+        radius = js::Pow(pipeTotal, 1 / pipeExponent) * js::Sqrt(1 + config.disusedPipesPerYear * woodAge);
       } else {
-        radius = js::Pow(pipeSum, 1 / pipeP);
+        radius = js::Pow(pipeSum, 1 / pipeExponent);
       }
       if (branch.order == 0 && (meristem == MeristemLayout::BranchingAxes || meristem == MeristemLayout::ApicalRosette) &&
           config.crossSectionMode == CrossSectionMode::Circular) {
@@ -69,16 +69,16 @@ void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf) {
     for (Branch* branch : branches) {
       const size_t nodeCount = branch->nodes.size();
       if (nodeCount < 4) continue;
-      std::vector<double> sArr{0};
-      for (size_t i = 1; i < nodeCount; i++) sArr.push_back(sArr[i - 1] + vector3::Len(vector3::Sub(branch->nodes[i]->position, branch->nodes[i - 1]->position)));
+      std::vector<double> arcLengths{0};
+      for (size_t i = 1; i < nodeCount; i++) arcLengths.push_back(arcLengths[i - 1] + vector3::Len(vector3::Sub(branch->nodes[i]->position, branch->nodes[i - 1]->position)));
       std::vector<double> rawRadii;
       rawRadii.reserve(branch->nodes.size());
       for (const Node* node : branch->nodes) rawRadii.push_back(node->radius);
       for (size_t i = 1; i < nodeCount - 1; i++) {
-        const double sig = js::Max(1e-4, config.radiusSmoothing * rawRadii[i]);
+        const double kernelWidth = js::Max(1e-4, config.radiusSmoothing * rawRadii[i]);
         double weightSum = 0, radiusSum = 0;
         for (size_t j = 0; j < nodeCount; j++) {
-          const double distance = (sArr[j] - sArr[i]) / sig;
+          const double distance = (arcLengths[j] - arcLengths[i]) / kernelWidth;
           if (distance * distance > 16) continue;
           const double weight = js::Exp(-0.5 * distance * distance);
           weightSum += weight;
@@ -111,9 +111,9 @@ void Grower::preparePlayback() {
       if (has[i]) nextChild = i;
       crownIndex[i] = nextChild;
     }
-    for (int i = 0, prevChild = -1; i < static_cast<int>(nodeCount); i++) {
-      if (has[i]) prevChild = i;
-      if (crownIndex[i] < 0) crownIndex[i] = prevChild;
+    for (int i = 0, previousChild = -1; i < static_cast<int>(nodeCount); i++) {
+      if (has[i]) previousChild = i;
+      if (crownIndex[i] < 0) crownIndex[i] = previousChild;
     }
     branch->crownIndices = crownIndex;
     const double deathTime = !IsUndef(branch->death0) ? branch->death0 : branch->death;
@@ -177,7 +177,7 @@ void Grower::shownDates(Branch& branch) const {
 
 void Grower::earlyBare() {
   constexpr int M = 20;
-  std::array<double, M + 1> ownLA{};
+  std::array<double, M + 1> ownLeafAreas{};
   {
     auto own = [&](double yearTime) {
       double leafArea = 0;
@@ -188,22 +188,22 @@ void Grower::earlyBare() {
       }
       return leafArea;
     };
-    for (int step = 1; step <= M; step++) ownLA[step] = js::Max(ownLA[step - 1], own((yearsToMaturity * step) / M));
+    for (int step = 1; step <= M; step++) ownLeafAreas[step] = js::Max(ownLeafAreas[step - 1], own((yearsToMaturity * step) / M));
   }
   auto crownT = [&](double fraction) {
-    const double want = fraction * ownLA[M];
+    const double want = fraction * ownLeafAreas[M];
     for (int step = 1; step <= M; step++)
-      if (ownLA[step] >= want) return (yearsToMaturity * (step - 1 + (want - ownLA[step - 1]) / js::Max(1e-12, ownLA[step] - ownLA[step - 1]))) / M;
+      if (ownLeafAreas[step] >= want) return (yearsToMaturity * (step - 1 + (want - ownLeafAreas[step - 1]) / js::Max(1e-12, ownLeafAreas[step] - ownLeafAreas[step - 1]))) / M;
     return yearsToMaturity;
   };
   for (Branch* branch : branches) {
     if (!branch->early) continue;
     const std::vector<Node*>& parentNodes = branch->parentBranch->nodes;
-    const double baseDistance = parentNodes[0]->pathDistance, dBud = parentNodes[branch->parentIndex]->pathDistance - baseDistance;
-    const double thr = orderSettings(settingsOrder(*branch->parentBranch)).spawnStart * Mix(1.0, 1.3, Hash32(branch->seed, 0x6c6966) / 4294967296.0);
+    const double baseDistance = parentNodes[0]->pathDistance, budDistance = parentNodes[branch->parentIndex]->pathDistance - baseDistance;
+    const double spawnFraction = orderSettings(settingsOrder(*branch->parentBranch)).spawnStart * Mix(1.0, 1.3, Hash32(branch->seed, 0x6c6966) / 4294967296.0);
     double lift = parentNodes.back()->formedAt;
     for (size_t j = branch->parentIndex; j < parentNodes.size(); j++)
-      if ((parentNodes[j]->pathDistance - baseDistance) * thr >= dBud) {
+      if ((parentNodes[j]->pathDistance - baseDistance) * spawnFraction >= budDistance) {
         lift = parentNodes[j]->formedAt;
         break;
       }
@@ -222,10 +222,10 @@ void Grower::setCrownT() {
       if (childBirth[i] < js::POSITIVE_INFINITY) nextBirth = childBirth[i];
       nodes[i]->crownT = nextBirth;
     }
-    double prevBirth = js::POSITIVE_INFINITY;
+    double previousBirth = js::POSITIVE_INFINITY;
     for (size_t i = 0; i < nodes.size(); i++) {
-      if (childBirth[i] < js::POSITIVE_INFINITY) prevBirth = childBirth[i];
-      if (nodes[i]->crownT == js::POSITIVE_INFINITY) nodes[i]->crownT = prevBirth;
+      if (childBirth[i] < js::POSITIVE_INFINITY) previousBirth = childBirth[i];
+      if (nodes[i]->crownT == js::POSITIVE_INFINITY) nodes[i]->crownT = previousBirth;
     }
   }
 }
@@ -245,12 +245,12 @@ bool Grower::canLeaf(Branch& branch) {
   return leafy;
 }
 
-void Grower::deposit(FoliageLight& field, double yearTime, double mul) {
-  const double waLA = js::Max(1e-6, config.woodAreaPerLeafArea);
+void Grower::deposit(FoliageLight& field, double yearTime, double multiplier) {
+  const double woodPerLeafArea = js::Max(1e-6, config.woodAreaPerLeafArea);
   for (Branch* branch : branches) {
     branch->hasLeafAreasAt = branch->birth <= yearTime && branch->death > yearTime;
     if (branch->hasLeafAreasAt)
-      branch->leafAreasAt = nodeLeafAreas(*branch, yearTime, mul);
+      branch->leafAreasAt = nodeLeafAreas(*branch, yearTime, multiplier);
     else
       branch->leafAreasAt.clear();
   }
@@ -268,12 +268,12 @@ void Grower::deposit(FoliageLight& field, double yearTime, double mul) {
     const double clumping = Clamp(orderSettings(settingsOrder(*branch)).clumpingIndex, 0.05, 1);
     const bool byLeaves = canLeaf(*branch);
     const std::vector<Node*>& nodes = branch->nodes;
-    std::vector<double> beyond(nodes.size(), 0.0), chAt(nodes.size(), 0.0);
-    for (const Child& child : branch->children) chAt[child.nodeIndex] += js::OrElse(child.branch->carried, 0);
-    double acc = 0;
+    std::vector<double> beyond(nodes.size(), 0.0), childAreas(nodes.size(), 0.0);
+    for (const Child& child : branch->children) childAreas[child.nodeIndex] += js::OrElse(child.branch->carried, 0);
+    double runningTotal = 0;
     for (size_t i = nodes.size(); i-- > 0;) {
-      acc += branch->leafAreasAt[i] + chAt[i];
-      beyond[i] = acc;
+      runningTotal += branch->leafAreasAt[i] + childAreas[i];
+      beyond[i] = runningTotal;
     }
     for (size_t i = 0; i < nodes.size(); i++) {
       const Node& node = *nodes[i];
@@ -282,7 +282,7 @@ void Grower::deposit(FoliageLight& field, double yearTime, double mul) {
         if (!byLeaves)
           field.add(node.position, node.stemA);
         else if (i > 0 && beyond[i] > 0)
-          field.add(node.position, 2 * js::Sqrt(beyond[i] * waLA / js::PI) * vector3::Len(vector3::Sub(node.position, nodes[i - 1]->position)));
+          field.add(node.position, 2 * js::Sqrt(beyond[i] * woodPerLeafArea / js::PI) * vector3::Len(vector3::Sub(node.position, nodes[i - 1]->position)));
       }
       if (branch->leafAreasAt[i] > 0) field.add(node.position, branch->leafAreasAt[i] * clumping);
     }
@@ -324,7 +324,7 @@ void Grower::shed() {
     const std::vector<Node*>& nodes = branch.nodes;
     if (branch.early) continue;
     std::vector<double> tipDistance(nodes.size(), 0.0);
-    std::map<int, double> chH;
+    std::map<int, double> childTipDistances;
     auto isTwig = [&](const Branch& candidate) {
       return candidate.order > 0 && ownKidsEmpty(candidate) && candidate.parentIndex < static_cast<int>(candidate.parentBranch->nodes.size()) - 1;
     };
@@ -332,14 +332,14 @@ void Grower::shed() {
       if (child.branch->early) continue;
       auto childTips = tipDistances.find(child.branch);
       if (childTips != tipDistances.end() && !isTwig(*child.branch)) {
-        auto known = chH.find(child.nodeIndex);
-        chH[child.nodeIndex] = js::Max(known != chH.end() ? js::OrElse(known->second, 0) : 0, childTips->second[0]);
+        auto known = childTipDistances.find(child.nodeIndex);
+        childTipDistances[child.nodeIndex] = js::Max(known != childTipDistances.end() ? js::OrElse(known->second, 0) : 0, childTips->second[0]);
       }
     }
     for (size_t i = nodes.size(); i-- > 0;) {
       const double viaAxis = i + 1 < nodes.size() ? tipDistance[i + 1] + vector3::Len(vector3::Sub(nodes[i + 1]->position, nodes[i]->position)) : 0;
-      auto known = chH.find(static_cast<int>(i));
-      tipDistance[i] = js::Max(viaAxis, known != chH.end() ? js::OrElse(known->second, 0) : 0);
+      auto known = childTipDistances.find(static_cast<int>(i));
+      tipDistance[i] = js::Max(viaAxis, known != childTipDistances.end() ? js::OrElse(known->second, 0) : 0);
     }
     tipDistances[&branch] = std::move(tipDistance);
   }
@@ -379,11 +379,11 @@ void Grower::shed() {
         auto tips = tipDistances.find(branch);
         if (tips != tipDistances.end()) longestPath = js::Max(longestPath, tips->second[0]);
       }
-    auto gfwd = [](double fraction) { return js::Pow((1 - js::Exp(-GROWTH_CURVE_RATE * fraction)) / (1 - js::Exp(-GROWTH_CURVE_RATE)), GROWTH_CURVE_POWER); };
+    auto forwardGrowth = [](double fraction) { return js::Pow((1 - js::Exp(-GROWTH_CURVE_RATE * fraction)) / (1 - js::Exp(-GROWTH_CURVE_RATE)), GROWTH_CURVE_POWER); };
     for (Branch* branch : branches) {
       if (!branch->early) continue;
       std::vector<Node*>& nodes = branch->nodes;
-      const double startTime = branch->parentBranch->nodes[branch->parentIndex]->formedAt, startProgress = gfwd(Clamp(startTime / yearsToMaturity, 0, 1));
+      const double startTime = branch->parentBranch->nodes[branch->parentIndex]->formedAt, startProgress = forwardGrowth(Clamp(startTime / yearsToMaturity, 0, 1));
       double distance = 0;
       for (size_t i = 0; i < nodes.size(); i++) {
         if (i > 0) distance += vector3::Len(vector3::Sub(nodes[i]->position, nodes[i - 1]->position));
@@ -400,14 +400,14 @@ void Grower::shed() {
   setCrownT();
 
   constexpr int K = 4;
-  auto frac = [](const Branch& branch, double j) { return Hash32(branch.seed, j, 0x736864) / 4294967296.0; };
+  auto randomFraction = [](const Branch& branch, double j) { return Hash32(branch.seed, j, 0x736864) / 4294967296.0; };
   auto kill = [](auto& self, Branch& branch, double deathTime) -> void {
     if (branch.death <= deathTime) return;
     branch.death = deathTime;
     for (const Child& child : branch.children) self(self, *child.branch, deathTime);
   };
-  auto shadeOm = [&](const Branch& branch) { return Clamp(orderSettings(settingsOrder(branch)).clumpingIndex, 0.05, 1); };
-  auto sumLA = [](const Branch& branch) {
+  auto clumpingOf = [&](const Branch& branch) { return Clamp(orderSettings(settingsOrder(branch)).clumpingIndex, 0.05, 1); };
+  auto totalLeafArea = [](const Branch& branch) {
     double total = 0;
     if (branch.hasLeafAreasAt)
       for (const double area : branch.leafAreasAt) total += area;
@@ -421,28 +421,28 @@ void Grower::shed() {
       std::vector<Branch*> doomed;
       for (Branch* branch : branches) {
         if (!branch->hasLeafAreasAt || branch->order == 0) continue;
-        const double tol = orderSettings(settingsOrder(*branch)).shadeTol;
-        if (tol >= 1) continue;
-        const double tot = sumLA(*branch);
-        if (tot <= 0) continue;
+        const double shadeTolerance = orderSettings(settingsOrder(*branch)).shadeTol;
+        if (shadeTolerance >= 1) continue;
+        const double leafArea = totalLeafArea(*branch);
+        if (leafArea <= 0) continue;
         std::vector<size_t> leafy;
         for (size_t i = 0; i < branch->nodes.size(); i++)
           if (branch->leafAreasAt[i] > 0) leafy.push_back(i);
-        const auto stp = static_cast<size_t>(js::Max(1, js::Ceil(static_cast<double>(leafy.size()) / 6)));
+        const auto sampleStep = static_cast<size_t>(js::Max(1, js::Ceil(static_cast<double>(leafy.size()) / 6)));
         double lit = 0, weight = 0;
-        for (size_t q = 0; q < leafy.size(); q += stp) {
+        for (size_t q = 0; q < leafy.size(); q += sampleStep) {
           const size_t i = leafy[q];
           lit += branch->leafAreasAt[i] * lightAt(branch->nodes[i]->position);
           weight += branch->leafAreasAt[i];
         }
-        if (lit / weight < (1 - tol) * 0.32) doomed.push_back(branch);
+        if (lit / weight < (1 - shadeTolerance) * 0.32) doomed.push_back(branch);
       }
       if (doomed.empty()) break;
       for (Branch* branch : doomed) {
         for (size_t i = 0; i < branch->nodes.size(); i++)
-          if (branch->leafAreasAt[i] > 0) foliage.add(branch->nodes[i]->position, -branch->leafAreasAt[i] * shadeOm(*branch));
+          if (branch->leafAreasAt[i] > 0) foliage.add(branch->nodes[i]->position, -branch->leafAreasAt[i] * clumpingOf(*branch));
         std::fill(branch->leafAreasAt.begin(), branch->leafAreasAt.end(), 0.0);
-        branch->bareFrom = js::Max(branch->birth, Mix(lastCheckTime, checkTime, frac(*branch, j)));
+        branch->bareFrom = js::Max(branch->birth, Mix(lastCheckTime, checkTime, randomFraction(*branch, j)));
         for (Branch* ancestor = branch; ancestor; ancestor = ancestor->parentBranch) ancestor->lostShoots = true;
       }
     }
@@ -451,18 +451,18 @@ void Grower::shed() {
       if (!branch->hasLeafAreasAt) continue;
       const Params& settings = orderSettings(settingsOrder(*branch));
       if (!(settings.shortShootFraction > 0) || settings.shadeTol >= 1) continue;
-      const double thr = (1 - settings.shadeTol) * 0.32;
+      const double shadeThreshold = (1 - settings.shadeTol) * 0.32;
       for (size_t i = 0; i < branch->nodes.size(); i++) {
         Node& node = *branch->nodes[i];
-        if (!(branch->leafAreasAt[i] > 0) || leafState(*branch, node, checkTime) != 1 || lightAt(node.position) >= thr) continue;
+        if (!(branch->leafAreasAt[i] > 0) || leafState(*branch, node, checkTime) != 1 || lightAt(node.position) >= shadeThreshold) continue;
         node.spurOff = js::Max(node.formedAt + foliageYears, Mix(lastCheckTime, checkTime, Hash32(branch->seed, i, j, 0x7370) / 4294967296.0));
-        foliage.add(node.position, -branch->leafAreasAt[i] * shadeOm(*branch));
+        foliage.add(node.position, -branch->leafAreasAt[i] * clumpingOf(*branch));
         branch->leafAreasAt[i] = 0;
       }
     }
     auto living = [&](auto& self, Branch& branch) -> bool {
       if (!branch.hasLeafAreasAt) return false;
-      bool alive = sumLA(branch) > 0;
+      bool alive = totalLeafArea(branch) > 0;
       for (const Child& child : branch.children)
         if (self(self, *child.branch)) alive = true;
       const bool mayDie = branch.order > 0 && (canLeaf(branch) || branch.lostShoots);
@@ -475,7 +475,7 @@ void Grower::shed() {
       if (branch.early) leafEnd = js::POSITIVE_INFINITY;
       leafEnd = js::Min(branch.bareFrom, leafEnd);
       if (!alive && mayDie && leafEnd <= checkTime) {
-        kill(kill, branch, Clamp(Mix(lastCheckTime, checkTime, frac(branch, j + 7)), js::Max(branch.birth, leafEnd), checkTime));
+        kill(kill, branch, Clamp(Mix(lastCheckTime, checkTime, randomFraction(branch, j + 7)), js::Max(branch.birth, leafEnd), checkTime));
         return false;
       }
       if (leafEnd > checkTime && branch.order > 0) alive = true;
@@ -554,20 +554,20 @@ void Grower::shed() {
     }
     if (!IsNull(config.aerialRootSpread) && rootPlan.size() > 28) {
       const Vec3 trunkBase = branches[0]->nodes[0]->position;
-      auto dOf = [&](const Vec3& point) {
+      auto distanceOf = [&](const Vec3& point) {
         const Vec3 offset = vector3::Sub(point, trunkBase);
         return vector3::Len(vector3::Sub(offset, vector3::Scale(upAxis, vector3::Dot(offset, upAxis))));
       };
-      double dMax = 1e-6;
-      for (const RootPlan& plan : rootPlan) dMax = js::Max(dMax, dOf(plan.node->position));
+      double maxDistance = 1e-6;
+      for (const RootPlan& plan : rootPlan) maxDistance = js::Max(maxDistance, distanceOf(plan.node->position));
       const double k = 5 * Clamp(config.aerialRootSpread, 0, 1);
       struct Keyed {
         size_t planIndex;
         double key;
       };
       std::vector<Keyed> keyed;
-      for (size_t idx = 0; idx < rootPlan.size(); idx++)
-        keyed.push_back({idx, js::Log(js::Max(1e-12, rootPlan[idx].randomDraw)) / js::Exp(k * dOf(rootPlan[idx].node->position) / dMax)});
+      for (size_t planIndex = 0; planIndex < rootPlan.size(); planIndex++)
+        keyed.push_back({planIndex, js::Log(js::Max(1e-12, rootPlan[planIndex].randomDraw)) / js::Exp(k * distanceOf(rootPlan[planIndex].node->position) / maxDistance)});
       std::sort(keyed.begin(), keyed.end(), [](const Keyed& a, const Keyed& b) { return b.key < a.key || (a.key == b.key && a.planIndex < b.planIndex); });
       keyed.resize(28);
       std::sort(keyed.begin(), keyed.end(), [](const Keyed& a, const Keyed& b) { return a.planIndex < b.planIndex; });

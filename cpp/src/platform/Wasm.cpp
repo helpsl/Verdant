@@ -43,10 +43,10 @@ extern "C" int __cxa_atexit(void (*)(void*), void*, void*) { return 0; }
 extern "C" void abort(void) { __builtin_trap(); }
 
 // The host's hooks: imports the glue gives (src/VerdantWasm.js).
-extern "C" __attribute__((import_module("env"), import_name("VerdantOnPass"))) void VerdantOnPass(const char* name, uint32_t len, double fraction);
-extern "C" __attribute__((import_module("env"), import_name("VerdantOnClusterPool"))) void VerdantOnClusterPool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len);
+extern "C" __attribute__((import_module("env"), import_name("VerdantOnPass"))) void VerdantOnPass(const char* name, uint32_t nameLength, double fraction);
+extern "C" __attribute__((import_module("env"), import_name("VerdantOnClusterPool"))) void VerdantOnClusterPool(uint32_t keyLow, uint32_t keyHigh, const uint8_t* bytes, uint32_t byteCount);
 
 namespace verdant::host {
-void OnPass(const char* name, uint32_t len, double fraction) { VerdantOnPass(name, len, fraction); }
-void OnClusterPool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len) { VerdantOnClusterPool(keyLo, keyHi, bytes, len); }
+void OnPass(const char* name, uint32_t nameLength, double fraction) { VerdantOnPass(name, nameLength, fraction); }
+void OnClusterPool(uint32_t keyLow, uint32_t keyHigh, const uint8_t* bytes, uint32_t byteCount) { VerdantOnClusterPool(keyLow, keyHigh, bytes, byteCount); }
 } // namespace verdant::host

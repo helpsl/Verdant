@@ -77,21 +77,21 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
         const size_t first = (k < range.from.leafSetSizes.size() ? range.from.leafSetSizes[k] : 0) / LEAF_INST_STRIDE, end = range.until.leafSetSizes[k] / LEAF_INST_STRIDE;
         if (end > first) runs.push_back({&referenceTree.leafSets[k], first, end});
       }
-  double nBlade = 0, nNeedle = 0, sizeSum = 0;
+  double bladeCount = 0, needleCount = 0, sizeSum = 0;
   for (const Run& run : runs) {
     const auto instanceCount = static_cast<double>(run.end - run.first);
     if (!IsUndef(run.leafSet->needleW)) {
-      nNeedle += instanceCount;
+      needleCount += instanceCount;
       sizeSum += run.leafSet->needleW * instanceCount;
     } else {
-      nBlade += instanceCount;
+      bladeCount += instanceCount;
       for (size_t j = run.first; j < run.end; j++) {
         const size_t offset = j * LEAF_INST_STRIDE;
         sizeSum += js::Hypot(run.leafSet->instances[offset + 9], run.leafSet->instances[offset + 10], run.leafSet->instances[offset + 11]) * js::OrElse(run.leafSet->lodSize, 1);
       }
     }
   }
-  clusterTemplate.needles = nNeedle > nBlade;
+  clusterTemplate.needles = needleCount > bladeCount;
   for (int level = 0; level < 5; level++) { // BLADE_LOD_ROWS, NEEDLE_LOD_STEPS: 5 each
     MeshBuffer mesh;
     for (const Branch* branch : cluster.branches) copyRanges(mesh, *referenceTree.leaves, branch->foliageRanges);
@@ -119,7 +119,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
   };
   for (const Grower::SiteCandidate& candidate : referenceTree.siteCandidates)
     if (candidate.root == root) clusterTemplate.sites.push_back({siteLocal(candidate.site), siteLocal(candidate.lastYear)});
-  clusterTemplate.lodSize = (nBlade + nNeedle) != 0 ? (sizeSum / (nBlade + nNeedle)) * frame.inverseSize : 0;
+  clusterTemplate.lodSize = (bladeCount + needleCount) != 0 ? (sizeSum / (bladeCount + needleCount)) * frame.inverseSize : 0;
   clusterTemplate.description = DescribeCluster(cluster);
   clusterTemplate.size = cluster.size;
   clusterTemplate.baseRadius = cluster.baseRadius;
@@ -133,9 +133,9 @@ std::array<Vec3, 3> TurnFrame(const Vec3& right, const Vec3& upward, const Vec3&
   const Vec3 targetDirection = vector3::Norm(target), crossProduct = vector3::Cross(from, targetDirection);
   const double sine = vector3::Len(crossProduct), cosine = Clamp(vector3::Dot(from, targetDirection), -1, 1);
   if (sine < 1e-9) return {right, upward, heading};
-  const double ang = js::Atan2(sine, cosine);
+  const double turnAngle = js::Atan2(sine, cosine);
   const Vec3 axis = vector3::Scale(crossProduct, 1 / sine);
-  return {vector3::RotAxis(right, axis, ang), vector3::RotAxis(upward, axis, ang), vector3::RotAxis(heading, axis, ang)};
+  return {vector3::RotAxis(right, axis, turnAngle), vector3::RotAxis(upward, axis, turnAngle), vector3::RotAxis(heading, axis, turnAngle)};
 }
 } // namespace
 
@@ -147,27 +147,27 @@ std::array<double, 8> DescribeCluster(const ClusterDesc& cluster) {
 void ExpandLeafInstance(MeshBuffer& out, const MeshBuffer& leafTemplate, const std::vector<double>& instances, size_t offset, const ClusterDesc* frame,
                         const std::vector<double>* timelines, size_t timelineOffset) {
   const uint32_t base = out.count;
-  const std::optional<Timeline> keepTl = out.newTimeline;
+  const std::optional<Timeline> savedTimeline = out.newTimeline;
   if (timelines && !timelines->empty()) out.newTimeline = Timeline{(*timelines)[timelineOffset], (*timelines)[timelineOffset + 1], (*timelines)[timelineOffset + 2], (*timelines)[timelineOffset + 3]};
   const double bendX = instances[offset + 12], bendY = instances[offset + 13], curl = instances[offset + 14], normalBias = instances[offset + 15];
-  const double frInv = frame ? 1 / frame->size : 0;
+  const double inverseFrameSize = frame ? 1 / frame->size : 0;
   for (uint32_t vertex = 0; vertex < leafTemplate.count; vertex++) {
     const auto bentVertex = BendLeafVertex(leafTemplate.positions[vertex * 3], leafTemplate.positions[vertex * 3 + 1], leafTemplate.positions[vertex * 3 + 2], leafTemplate.normals[vertex * 3], leafTemplate.normals[vertex * 3 + 1], leafTemplate.normals[vertex * 3 + 2], bendX, bendY, curl);
-    Vec3 worldPosition, wn0;
+    Vec3 worldPosition, rawNormal;
     for (size_t axis = 0; axis < 3; axis++) {
       worldPosition[axis] = instances[offset + axis] + instances[offset + 3 + axis] * bentVertex[0] + instances[offset + 6 + axis] * bentVertex[1] + instances[offset + 9 + axis] * bentVertex[2];
-      wn0[axis] = instances[offset + 3 + axis] * bentVertex[3] + instances[offset + 6 + axis] * bentVertex[4] + instances[offset + 9 + axis] * bentVertex[5];
+      rawNormal[axis] = instances[offset + 3 + axis] * bentVertex[3] + instances[offset + 6 + axis] * bentVertex[4] + instances[offset + 9 + axis] * bentVertex[5];
     }
-    const Vec3 worldNormal = vector3::Norm(vector3::Lerp(vector3::Norm(wn0), {0, 1, 0}, normalBias));
-    out.addVertex(frame ? Frame{*frame, frInv}.local(worldPosition) : worldPosition, frame ? Frame{*frame, frInv}.localDirection(worldNormal) : worldNormal, leafTemplate.uv[vertex * 2], leafTemplate.uv[vertex * 2 + 1], color3::Scale(ColAt(leafTemplate, vertex), instances[offset + 16]),
+    const Vec3 worldNormal = vector3::Norm(vector3::Lerp(vector3::Norm(rawNormal), {0, 1, 0}, normalBias));
+    out.addVertex(frame ? Frame{*frame, inverseFrameSize}.local(worldPosition) : worldPosition, frame ? Frame{*frame, inverseFrameSize}.localDirection(worldNormal) : worldNormal, leafTemplate.uv[vertex * 2], leafTemplate.uv[vertex * 2 + 1], color3::Scale(ColAt(leafTemplate, vertex), instances[offset + 16]),
                   {instances[offset + 19], Clamp(instances[offset + 20] + leafTemplate.wind[vertex * 3 + 1], 0, 1), instances[offset + 21]}, instances[offset + 17], instances[offset + 18] * leafTemplate.occlusion[vertex]);
   }
   for (const uint32_t i : leafTemplate.indices) out.indices.push_back(base + i);
-  out.newTimeline = keepTl;
+  out.newTimeline = savedTimeline;
 }
 
-std::vector<ClusterTemplate> BakeClusterPool(const Grower& ref, int count) {
-  const std::vector<Branch*>& roots = ref.clusterRoots;
+std::vector<ClusterTemplate> BakeClusterPool(const Grower& referenceTree, int count) {
+  const std::vector<Branch*>& roots = referenceTree.clusterRoots;
   std::vector<ClusterTemplate> pool;
   if (roots.empty()) return pool;
   std::vector<std::array<double, 8>> descriptions;
@@ -183,18 +183,18 @@ std::vector<ClusterTemplate> BakeClusterPool(const Grower& ref, int count) {
   for (size_t i = 1; i < descriptions.size(); i++)
     if (DescDist(descriptions[i], mean) < DescDist(descriptions[first], mean)) first = i;
   std::vector<size_t> picked{first};
-  std::vector<double> minD;
-  minD.reserve(descriptions.size());
-  for (const auto& description : descriptions) minD.push_back(DescDist(description, descriptions[first]));
+  std::vector<double> minDistances;
+  minDistances.reserve(descriptions.size());
+  for (const auto& description : descriptions) minDistances.push_back(DescDist(description, descriptions[first]));
   while (picked.size() < std::min(static_cast<size_t>(count), descriptions.size())) {
     size_t best = 0;
     for (size_t i = 1; i < descriptions.size(); i++)
-      if (minD[i] > minD[best]) best = i;
-    if (!(minD[best] > 0)) break;
+      if (minDistances[i] > minDistances[best]) best = i;
+    if (!(minDistances[best] > 0)) break;
     picked.push_back(best);
-    for (size_t i = 0; i < descriptions.size(); i++) minD[i] = js::Min(minD[i], DescDist(descriptions[i], descriptions[best]));
+    for (size_t i = 0; i < descriptions.size(); i++) minDistances[i] = js::Min(minDistances[i], DescDist(descriptions[i], descriptions[best]));
   }
-  for (const size_t i : picked) pool.push_back(BakeCluster(ref, roots[i]));
+  for (const size_t i : picked) pool.push_back(BakeCluster(referenceTree, roots[i]));
   return pool;
 }
 
@@ -280,16 +280,16 @@ void Grower::grow() {
 }
 
 Plant::Plant(const PlantParams& params, const GrowHooks* hooks) : plantParams(params) {
-  const Params& cfg = params.cfg;
-  if (!(cfg.clusterSizeRatio > 0) || cfg.meristemLayout != MeristemLayout::BranchingAxes) {
+  const Params& config = params.cfg;
+  if (!(config.clusterSizeRatio > 0) || config.meristemLayout != MeristemLayout::BranchingAxes) {
     grower = std::make_unique<Grower>(this->plantParams, hooks, nullptr);
     return;
   }
-  const double step = Clamp(cfg.clusterAgeStep, 0.02, 1);
-  const double ageQ = Clamp(js::Round(Clamp(cfg.ontogenyAge, 0, 1) / step) * step, step, 1);
+  const double step = Clamp(config.clusterAgeStep, 0.02, 1);
+  const double roundedAge = Clamp(js::Round(Clamp(config.ontogenyAge, 0, 1) / step) * step, step, 1);
   referenceParams = params;
   referenceParams.cfg.seed = CLUSTER_REF_SEED;
-  referenceParams.cfg.ontogenyAge = ageQ;
+  referenceParams.cfg.ontogenyAge = roundedAge;
   referenceParams.cfg.season = 0;
   const uint64_t key = ClusterPoolKey(referenceParams);
   pool = FindClusterPool(key);
@@ -298,9 +298,9 @@ Plant::Plant(const PlantParams& params, const GrowHooks* hooks) : plantParams(pa
     referenceContext.record = true;
     std::vector<ClusterTemplate> baked;
     {
-      Grower ref(referenceParams, nullptr, &referenceContext);
-      ref.grow();
-      baked = BakeClusterPool(ref, static_cast<int>(js::Max(1, js::Round(cfg.clusterTemplates))));
+      Grower referenceTree(referenceParams, nullptr, &referenceContext);
+      referenceTree.grow();
+      baked = BakeClusterPool(referenceTree, static_cast<int>(js::Max(1, js::Round(config.clusterTemplates))));
     }
     pool = KeepClusterPool(key, std::move(baked));
     if (hooks && hooks->onClusterPool) hooks->onClusterPool(key, *pool);

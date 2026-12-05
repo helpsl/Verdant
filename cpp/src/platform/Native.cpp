@@ -16,10 +16,10 @@ extern "C" void VerdantSetHooks(VerdantPassCallback onPass, VerdantPoolCallback 
 }
 
 namespace verdant::host {
-void OnPass(const char* name, uint32_t len, double fraction) {
-  if (gPass) gPass(gUser, name, len, fraction);
+void OnPass(const char* name, uint32_t nameLength, double fraction) {
+  if (gPass) gPass(gUser, name, nameLength, fraction);
 }
-void OnClusterPool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len) {
-  if (gPool) gPool(gUser, keyLo, keyHi, bytes, len);
+void OnClusterPool(uint32_t keyLow, uint32_t keyHigh, const uint8_t* bytes, uint32_t byteCount) {
+  if (gPool) gPool(gUser, keyLow, keyHigh, bytes, byteCount);
 }
 } // namespace verdant::host

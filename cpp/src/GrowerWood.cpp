@@ -42,107 +42,107 @@ void Grower::roots() {
     }
   } else {
     // Epiphytic basal aerial roots (orchids / bromeliads)
-    const double rCnt = js::Round(10 * config.aerialRootDensity);
-    for (int k = 0; k < rCnt; k++) {
-      const double azimuth = (k / js::Max(1, rCnt)) * js::PI * 2 + random.nextSigned() * 0.3;
-      const Vec3 radSub = vector3::Add(vector3::Scale(sideAxisX, js::Cos(azimuth)), vector3::Scale(sideAxisZ, js::Sin(azimuth)));
+    const double rootCount = js::Round(10 * config.aerialRootDensity);
+    for (int k = 0; k < rootCount; k++) {
+      const double azimuth = (k / js::Max(1, rootCount)) * js::PI * 2 + random.nextSigned() * 0.3;
+      const Vec3 substrateRadial = vector3::Add(vector3::Scale(sideAxisX, js::Cos(azimuth)), vector3::Scale(sideAxisZ, js::Sin(azimuth)));
       const double startTime = rootT(Hash32(config.seed, k, 0x657069) / 4294967296.0, 0);
       if (ageYears <= startTime) continue;
-      rootOrigins.push_back({vector3::Scale(radSub, config.crownRadius * 0.8 + 0.015), vector3::Norm(vector3::Add(vector3::Scale(radSub, 0.85), vector3::Scale(upAxis, -0.52))), 0.0045, {0.1, 0.3, azimuth}, nullptr, 0.85, true, static_cast<double>(Hash32(config.seed, k, 0x72746b)), Clamp((ageYears - startTime) / rootGrowT, 0, 1), Clamp((ageYears - startTime) / js::Max(1e-6, yearsToMaturity - startTime), 0, 1), startTime, -1});
+      rootOrigins.push_back({vector3::Scale(substrateRadial, config.crownRadius * 0.8 + 0.015), vector3::Norm(vector3::Add(vector3::Scale(substrateRadial, 0.85), vector3::Scale(upAxis, -0.52))), 0.0045, {0.1, 0.3, azimuth}, nullptr, 0.85, true, static_cast<double>(Hash32(config.seed, k, 0x72746b)), Clamp((ageYears - startTime) / rootGrowT, 0, 1), Clamp((ageYears - startTime) / js::Max(1e-6, yearsToMaturity - startTime), 0, 1), startTime, -1});
     }
   }
   const size_t maxRoots = std::min<size_t>(28, rootOrigins.size());
-  for (size_t rIdx = 0; rIdx < maxRoots; rIdx++) {
-    Origin& orig = rootOrigins[rIdx];
-    PRNG rng(orig.seed);
+  for (size_t rootIndex = 0; rootIndex < maxRoots; rootIndex++) {
+    Origin& origin = rootOrigins[rootIndex];
+    PRNG rootRandom(origin.seed);
     std::vector<Node*> rNodes;
-    Vec3 position = orig.position;
+    Vec3 position = origin.position;
     Vec3 direction;
-    if (orig.direction)
-      direction = *orig.direction;
+    if (origin.direction)
+      direction = *origin.direction;
     else {
-      const double x = rng.nextSigned() * 0.35, z = rng.nextSigned() * 0.35;
+      const double x = rootRandom.nextSigned() * 0.35, z = rootRandom.nextSigned() * 0.35;
       direction = vector3::Norm(vector3::Add(vector3::Scale(gravityDirection, gravityScale > 0.05 ? 0.9 : 0.2), {x, -0.35, z}));
     }
     Vec3 normal = InitNormal(direction);
-    const double sg01 = Clamp(gravityScale, 0, 1), hOrig = heightOf(orig.position);
-    const double maxLen = orig.isEpiphyte ? config.leafSize * rng.range(0.55, 1.15) : Mix(Clamp(hOrig * 0.35, 0.4, 1.5), js::Max(1.0, hOrig * 1.25), sg01);
-    const int segs = orig.isEpiphyte ? 16 : 12;
-    const double segmentLength = maxLen / segs, segsNow = orig.grow * segs;
-    orig.radius *= Mix(0.4, 1, orig.thick);
+    const double clampedGravity = Clamp(gravityScale, 0, 1), originHeight = heightOf(origin.position);
+    const double maxLength = origin.isEpiphyte ? config.leafSize * rootRandom.range(0.55, 1.15) : Mix(Clamp(originHeight * 0.35, 0.4, 1.5), js::Max(1.0, originHeight * 1.25), clampedGravity);
+    const int segmentCount = origin.isEpiphyte ? 16 : 12;
+    const double segmentLength = maxLength / segmentCount, grownSegments = origin.grow * segmentCount;
+    origin.radius *= Mix(0.4, 1, origin.thick);
     bool anchored = false;
     {
       Node* node = newNode();
       node->position = position;
       node->direction = direction;
       node->normal = normal;
-      node->radius = orig.radius;
+      node->radius = origin.radius;
       node->axisFraction = 0;
-      node->wind = orig.wind;
-      node->windOf = orig.windNode;
-      node->occlusion = orig.occlusion;
-      node->arrivalTime = orig.startTime;
+      node->wind = origin.wind;
+      node->windOf = origin.windNode;
+      node->occlusion = origin.occlusion;
+      node->arrivalTime = origin.startTime;
       rNodes.push_back(node);
     }
-    for (int segment = 1; segment <= segs; segment++) {
-      if (segment > segsNow + 1) break;
-      const double fraction = static_cast<double>(segment) / segs;
-      const Vec3 gravityForce = vector3::Scale(vector3::Perp(gravityDirection, direction), sensedGravity * (orig.isEpiphyte ? 0.9 : 3.2) * segmentLength);
+    for (int segment = 1; segment <= segmentCount; segment++) {
+      if (segment > grownSegments + 1) break;
+      const double fraction = static_cast<double>(segment) / segmentCount;
+      const Vec3 gravityForce = vector3::Scale(vector3::Perp(gravityDirection, direction), sensedGravity * (origin.isEpiphyte ? 0.9 : 3.2) * segmentLength);
       const Vec3 binormal = vector3::Cross(direction, normal);
-      const double wan = orig.isEpiphyte ? 3.2 : 0.45;
-      const double normalWander = rng.nextSigned() * wan * segmentLength;
-      const double binormalWander = rng.nextSigned() * wan * segmentLength;
+      const double wanderStrength = origin.isEpiphyte ? 3.2 : 0.45;
+      const double normalWander = rootRandom.nextSigned() * wanderStrength * segmentLength;
+      const double binormalWander = rootRandom.nextSigned() * wanderStrength * segmentLength;
       const Vec3 wanderForce = vector3::Add(vector3::Scale(normal, normalWander), vector3::Scale(binormal, binormalWander));
-      const Vec3 fAway = vector3::Scale(vector3::Perp(vector3::Scale(lightDirection, -1), direction), (1 - sg01) * 0.6 * segmentLength);
-      const Vec3 totalForce = vector3::Add(vector3::Add(gravityForce, wanderForce), fAway);
+      const Vec3 awayForce = vector3::Scale(vector3::Perp(vector3::Scale(lightDirection, -1), direction), (1 - clampedGravity) * 0.6 * segmentLength);
+      const Vec3 totalForce = vector3::Add(vector3::Add(gravityForce, wanderForce), awayForce);
       const double forceMagnitude = vector3::Len(totalForce);
       if (forceMagnitude > 1e-5) {
-        const double ang = js::Min(0.45, forceMagnitude);
-        const Vec3 nextDirection = vector3::Norm(vector3::Add(vector3::Scale(direction, js::Cos(ang)), vector3::Scale(vector3::Scale(totalForce, 1 / forceMagnitude), js::Sin(ang))));
+        const double bendAngle = js::Min(0.45, forceMagnitude);
+        const Vec3 nextDirection = vector3::Norm(vector3::Add(vector3::Scale(direction, js::Cos(bendAngle)), vector3::Scale(vector3::Scale(totalForce, 1 / forceMagnitude), js::Sin(bendAngle))));
         normal = Transport(direction, normal, nextDirection);
         direction = nextDirection;
       }
-      const double part = js::Min(1, segsNow - (segment - 1));
+      const double part = js::Min(1, grownSegments - (segment - 1));
       if (part < 1e-3) break;
       position = vector3::AddS(position, direction, segmentLength * part);
-      if (!orig.isEpiphyte && heightOf(position) <= 0.0) {
+      if (!origin.isEpiphyte && heightOf(position) <= 0.0) {
         position = liftTo(position, 0.0);
         anchored = true;
       }
-      if (orig.isEpiphyte && heightOf(position) < orig.radius) {
-        position = liftTo(position, orig.radius);
+      if (origin.isEpiphyte && heightOf(position) < origin.radius) {
+        position = liftTo(position, origin.radius);
         const Vec3 nextDirection = alongSubstrate(direction, 0);
         normal = Transport(direction, normal, nextDirection);
         direction = nextDirection;
       }
-      const double windF = 1 - fraction * (anchored ? 1 : 0.2);
+      const double windShare = 1 - fraction * (anchored ? 1 : 0.2);
       Node* node = newNode();
       node->position = position;
       node->direction = direction;
       node->normal = normal;
-      node->radius = orig.radius * (anchored ? 1.15 : Mix(1.0, 0.55, fraction));
+      node->radius = origin.radius * (anchored ? 1.15 : Mix(1.0, 0.55, fraction));
       node->axisFraction = fraction;
-      node->wind = {orig.wind[0] * windF, orig.wind[1], orig.wind[2]};
-      node->windSrc = orig.isEpiphyte ? nullptr : orig.windNode;
-      node->windShare = windF;
-      node->occlusion = orig.occlusion;
-      node->arrivalTime = part < 1 ? ageYears : orig.startTime + rootGrowT * segment / segs;
+      node->wind = {origin.wind[0] * windShare, origin.wind[1], origin.wind[2]};
+      node->windSrc = origin.isEpiphyte ? nullptr : origin.windNode;
+      node->windShare = windShare;
+      node->occlusion = origin.occlusion;
+      node->arrivalTime = part < 1 ? ageYears : origin.startTime + rootGrowT * segment / segmentCount;
       rNodes.push_back(node);
       if (anchored) break;
     }
-    for (Node* rootNode : rNodes) rootNode->rUn = orig.radius * (rootNode->axisFraction > 0 ? Mix(1.0, 0.55, rootNode->axisFraction) : 1);
+    for (Node* rootNode : rNodes) rootNode->rUn = origin.radius * (rootNode->axisFraction > 0 ? Mix(1.0, 0.55, rootNode->axisFraction) : 1);
     if (anchored)
-      for (size_t idx = 0; idx < rNodes.size(); idx++)
-        rNodes[idx]->radius = orig.radius * Mix(0.85, 1.45, static_cast<double>(idx) / js::Max(1, static_cast<double>(rNodes.size()) - 1));
+      for (size_t nodeIndex = 0; nodeIndex < rNodes.size(); nodeIndex++)
+        rNodes[nodeIndex]->radius = origin.radius * Mix(0.85, 1.45, static_cast<double>(nodeIndex) / js::Max(1, static_cast<double>(rNodes.size()) - 1));
     Branch* aerialRoot = newBranch();
     aerialRoot->order = 1;
     aerialRoot->settingsOrder = 1;
     aerialRoot->nodes = std::move(rNodes);
     aerialRoot->isAerial = true;
-    aerialRoot->isEpiphyte = orig.isEpiphyte;
-    aerialRoot->rootStart = orig.startTime;
-    aerialRoot->rootPlanIndex = orig.rootPlanIndex;
-    aerialRoot->thickA = Mix(0.4, 1, orig.thick);
+    aerialRoot->isEpiphyte = origin.isEpiphyte;
+    aerialRoot->rootStart = origin.startTime;
+    aerialRoot->rootPlanIndex = origin.rootPlanIndex;
+    aerialRoot->thickA = Mix(0.4, 1, origin.thick);
     aerialRoot->tAnchor = anchored ? aerialRoot->nodes.back()->arrivalTime : js::POSITIVE_INFINITY;
     aerialRoots.push_back(aerialRoot);
   }
@@ -157,11 +157,11 @@ Grower::WoodRule Grower::woodRule(const Branch& branch, const Node& node) const 
           end - formedTime > 1e-9 && endLeafArea - startLeafArea > 1e-12, branch.order == 0 && config.caudexSwelling > 0.01};
 }
 double Grower::woodRAt(const WoodRule& rule, double atAge) const {
-  const double fTime = atAge >= rule.end ? 1 : Clamp((atAge - rule.start) / js::Max(1e-9, rule.end - rule.start), 0, 1);
-  const double fraction = rule.byLeaves ? Clamp((leafAreaMax(*rule.branch, atAge) - rule.startLeafArea) / (rule.endLeafArea - rule.startLeafArea), 0, 1) : fTime;
+  const double timeFraction = atAge >= rule.end ? 1 : Clamp((atAge - rule.start) / js::Max(1e-9, rule.end - rule.start), 0, 1);
+  const double fraction = rule.byLeaves ? Clamp((leafAreaMax(*rule.branch, atAge) - rule.startLeafArea) / (rule.endLeafArea - rule.startLeafArea), 0, 1) : timeFraction;
   const double startRadius = rule.startRadius;
   double radius = js::Sqrt(startRadius * startRadius + (rule.matureRadius * rule.matureRadius - startRadius * startRadius) * fraction);
-  if (rule.caudex) radius = Mix(radius, startRadius + (rule.matureRadius - startRadius) * fTime, Clamp(config.caudexSwelling, 0, 1));
+  if (rule.caudex) radius = Mix(radius, startRadius + (rule.matureRadius - startRadius) * timeFraction, Clamp(config.caudexSwelling, 0, 1));
   return radius * gravimorphRadius;
 }
 
@@ -188,7 +188,7 @@ void Grower::windSway() {
     Vec3 center{};
     std::vector<double> moments;
   };
-  std::map<const Branch*, Mech> mech;
+  std::map<const Branch*, Mech> mechanics;
   for (size_t branchIndex = branches.size(); branchIndex-- > 0;) {
     const Branch& branch = *branches[branchIndex];
     const size_t nodeCount = branch.nodes.size();
@@ -198,8 +198,8 @@ void Grower::windSway() {
     positions.reserve(branch.nodes.size());
     for (const Node* node : branch.nodes) positions.push_back(node->position);
     for (size_t i = 1; i < nodeCount; i++) {
-      const double segL = vector3::Len(vector3::Sub(positions[i], positions[i - 1]));
-      nodeForces[i] = dynamicPressure * (1.0 * 2 * branch.nodes[i]->radius * segL);
+      const double segmentLength = vector3::Len(vector3::Sub(positions[i], positions[i - 1]));
+      nodeForces[i] = dynamicPressure * (1.0 * 2 * branch.nodes[i]->radius * segmentLength);
       nodeForces[i] += dynamicPressure * 0.3 * leafAreas[i];
     }
     struct ChildLoad {
@@ -209,8 +209,8 @@ void Grower::windSway() {
     };
     std::vector<ChildLoad> extra;
     for (const Child& child : branch.children) {
-      auto found = mech.find(child.branch);
-      if (found != mech.end()) extra.push_back({static_cast<size_t>(child.nodeIndex), found->second.force, found->second.center});
+      auto found = mechanics.find(child.branch);
+      if (found != mechanics.end()) extra.push_back({static_cast<size_t>(child.nodeIndex), found->second.force, found->second.center});
     }
     std::vector<double> moments(nodeCount, 0.0);
     double totalForce = 0, sumX = 0, sumY = 0, sumZ = 0;
@@ -231,36 +231,36 @@ void Grower::windSway() {
       sumY += childLoad.force * childLoad.position[1];
       sumZ += childLoad.force * childLoad.position[2];
     }
-    mech[&branch] = {totalForce, totalForce > 0 ? Vec3{sumX / totalForce, sumY / totalForce, sumZ / totalForce} : positions[nodeCount - 1], std::move(moments)};
+    mechanics[&branch] = {totalForce, totalForce > 0 ? Vec3{sumX / totalForce, sumY / totalForce, sumZ / totalForce} : positions[nodeCount - 1], std::move(moments)};
   }
   std::map<const Branch*, std::vector<double>> slope;
   for (Branch* branch : branches) {
     const Params& settings = orderSettings(settingsOrder(*branch));
     const double elasticModulus = js::Max(1e6, settings.stemModulusGPa * 1e9 * gravimorphStiffness);
-    const std::vector<double>& moments = mech[branch].moments;
-    double disp = 0, angle = 0;
+    const std::vector<double>& moments = mechanics[branch].moments;
+    double displacement = 0, angle = 0;
     if (branch->parentBranch) {
-      disp = js::OrElse(branch->parentBranch->nodes[branch->parentIndex]->sway, 0);
+      displacement = js::OrElse(branch->parentBranch->nodes[branch->parentIndex]->sway, 0);
       angle = slope[branch->parentBranch][branch->parentIndex];
     }
-    std::vector<double> thA(branch->nodes.size(), 0.0);
+    std::vector<double> nodeAngles(branch->nodes.size(), 0.0);
     for (size_t i = 0; i < branch->nodes.size(); i++) {
       Node& node = *branch->nodes[i];
       if (node.supported) {
-        disp = 0;
+        displacement = 0;
         angle = 0;
       }
-      node.sway = disp;
-      thA[i] = angle;
-      node.wind[0] = Clamp(disp / 0.22, 0, 6);
+      node.sway = displacement;
+      nodeAngles[i] = angle;
+      node.wind[0] = Clamp(displacement / 0.22, 0, 6);
       if (i + 1 < branch->nodes.size()) {
-        const double segL = vector3::Len(vector3::Sub(branch->nodes[i + 1]->position, node.position)), radius = js::Max(1e-4, node.radius);
+        const double segmentLength = vector3::Len(vector3::Sub(branch->nodes[i + 1]->position, node.position)), radius = js::Max(1e-4, node.radius);
         const double cosine = js::Cos(angle);
-        angle = js::Min(1.2, angle + moments[i] / (elasticModulus * js::PI * radius * radius * radius * radius / 4) * segL * cosine * cosine);
-        disp += js::Sin(angle) * segL;
+        angle = js::Min(1.2, angle + moments[i] / (elasticModulus * js::PI * radius * radius * radius * radius / 4) * segmentLength * cosine * cosine);
+        displacement += js::Sin(angle) * segmentLength;
       }
     }
-    slope[branch] = std::move(thA);
+    slope[branch] = std::move(nodeAngles);
   }
   for (Branch* aerialRoot : aerialRoots)
     for (Node* rootNode : aerialRoot->nodes) {

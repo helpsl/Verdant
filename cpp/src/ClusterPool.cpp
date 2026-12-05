@@ -62,7 +62,7 @@ void SerializeSite(ByteReader& reader, ClusterTemplate::LocalSite& site) {
 
 } // namespace
 
-uint64_t ClusterPoolKey(const PlantParams& ref) {
+uint64_t ClusterPoolKey(const PlantParams& referenceParams) {
   Fnv hasher;
   auto value = [&](int i, double numberValue, const Str* stringValue) {
     hasher.number(i);
@@ -75,11 +75,11 @@ uint64_t ClusterPoolKey(const PlantParams& ref) {
   };
   for (int i = 0; i < PARAMS_FIELD_COUNT; i++) {
     const Str* stringValue = nullptr;
-    const double numberValue = GetParam(ref.cfg, i, &stringValue);
+    const double numberValue = GetParam(referenceParams.cfg, i, &stringValue);
     value(i, numberValue, stringValue);
   }
-  hasher.number(double(ref.perOrder.size()));
-  for (const ParamOverride& orderOverride : ref.perOrder) {
+  hasher.number(double(referenceParams.perOrder.size()));
+  for (const ParamOverride& orderOverride : referenceParams.perOrder) {
     hasher.number(orderOverride.present ? double(orderOverride.sets.size()) : -1);
     for (const ParamOverride::Set& setting : orderOverride.sets) value(setting.field, setting.numberValue, PARAM_FIELDS[setting.field].kind == ParamKind::String && !setting.stringValue.null ? &setting.stringValue : nullptr);
   }

@@ -122,9 +122,9 @@ void SerializeParams(FormReader& io, Params& params) {
   for (int i = 0; i < PARAMS_FIELD_COUNT && io.reader.valid; i++) {
     const double value = io.reader.f64();
     Str stringValue;
-    const bool hasStr = io.reader.flag();
-    if (hasStr) stringValue = io.reader.raw<Str>();
-    if (io.reader.valid && !SetParam(params, i, value, hasStr ? &stringValue : nullptr)) io.reader.valid = false;
+    const bool hasString = io.reader.flag();
+    if (hasString) stringValue = io.reader.raw<Str>();
+    if (io.reader.valid && !SetParam(params, i, value, hasString ? &stringValue : nullptr)) io.reader.valid = false;
   }
   params.leafyWhenYoung = io.reader.flag();
 }

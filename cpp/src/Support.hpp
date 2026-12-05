@@ -41,7 +41,7 @@ struct Support {
 };
 
 // null (no support) when supportMode is none
-std::optional<Support> BuildSupport(const Params& cfg);
+std::optional<Support> BuildSupport(const Params& config);
 
 // The nearest support surface to p: distance (negative inside), outward normal, the
 // closest surface point, and for a wire or beam its axis (climbers run along it). r is
@@ -57,7 +57,7 @@ std::optional<Surface> QuerySurface(const Vec3& p, const std::optional<Support>&
 
 // The support as a mesh of its own: posts, beams and wires as tubes, the wall as a slab,
 // and an epiphyte's substrate plank (substrateTilt). Static: no wind.
-MeshBuffer SupportMesh(const std::optional<Support>& support, const Params& cfg);
+MeshBuffer SupportMesh(const std::optional<Support>& support, const Params& config);
 
 // The plant's year: the stages (stalk 0, bud 0.08, full bloom 0.34, wilted 0.60,
 // ripe 0.82) put on the year by the growth dates, piecewise. yr(stage) is a stage's time
@@ -70,6 +70,6 @@ struct PlantYear {
   double stageAt(double yearTime) const;
   double spread(double stageOffset) const { return stageOffset / rate; }
 };
-PlantYear ComputePlantYear(const Params& cfg);
+PlantYear ComputePlantYear(const Params& config);
 
 } // namespace verdant

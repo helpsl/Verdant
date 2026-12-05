@@ -37,7 +37,7 @@ int VerdantBuildVersion(void);
 enum VerdantDecodeError VerdantGenerate(const double* params, uint32_t paramCount);
 /* Keeps a twig-cluster pool a library baked (the pool hook's key and bytes) for later
  * builds. Returns 1 if taken or already kept, 0 for bytes of another layout. */
-int VerdantAdoptPool(uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len);
+int VerdantAdoptPool(uint32_t keyLow, uint32_t keyHigh, const uint8_t* bytes, uint32_t byteCount);
 /* Drops the kept pools. */
 void VerdantClearPools(void);
 
@@ -51,7 +51,7 @@ void VerdantTapeFree(void);
 
 /* Recorded organ sets (RecordedOrganSet.form), evaluated at any age. */
 /* Returns the form's handle, or 0 for bytes of another build. */
-uint32_t VerdantFormLoad(const uint8_t* bytes, uint32_t len);
+uint32_t VerdantFormLoad(const uint8_t* bytes, uint32_t byteCount);
 void VerdantFormFree(uint32_t handle);
 /* Writes its mesh at ageFraction to the tape as a MeshStream. Returns 1, or 0 for no such form. */
 int VerdantFormEvaluate(uint32_t handle, double ageFraction);
@@ -71,8 +71,8 @@ enum VerdantDecodeError VerdantMaterials(const double* params, uint32_t paramCou
  * fraction done), and each twig-cluster pool baked (for VerdantAdoptPool). A native library
  * calls the functions given here; either may be null, and user is passed back. Not in the
  * WebAssembly module, which imports them as env.VerdantOnPass and env.VerdantOnClusterPool. */
-typedef void (*VerdantPassCallback)(void* user, const char* name, uint32_t len, double fraction);
-typedef void (*VerdantPoolCallback)(void* user, uint32_t keyLo, uint32_t keyHi, const uint8_t* bytes, uint32_t len);
+typedef void (*VerdantPassCallback)(void* user, const char* name, uint32_t nameLength, double fraction);
+typedef void (*VerdantPoolCallback)(void* user, uint32_t keyLow, uint32_t keyHigh, const uint8_t* bytes, uint32_t byteCount);
 void VerdantSetHooks(VerdantPassCallback onPass, VerdantPoolCallback onPool, void* user);
 
 #ifdef __cplusplus

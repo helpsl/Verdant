@@ -10,17 +10,17 @@
 
 namespace verdant {
 
-std::optional<Support> BuildSupport(const Params& cfg) {
-  const SupportMode mode = cfg.supportMode;
+std::optional<Support> BuildSupport(const Params& config) {
+  const SupportMode mode = config.supportMode;
   if (mode == SupportMode::None) return std::nullopt;
   Support support{mode, {}, std::nullopt, std::nullopt};
-  const double height = js::Max(0.2, cfg.supportHeight), off = cfg.supportOffset, span = js::Max(0.2, cfg.supportSpan);
-  const double gap = js::Max(0.05, cfg.supportWireSpacing), post = js::Max(0.004, cfg.supportRadius), wire = 0.003;
+  const double height = js::Max(0.2, config.supportHeight), off = config.supportOffset, span = js::Max(0.2, config.supportSpan);
+  const double gap = js::Max(0.05, config.supportWireSpacing), post = js::Max(0.004, config.supportRadius), wire = 0.003;
   using SupportKind = Support::Kind;
   auto cap = [&](const Vec3& start, const Vec3& end, double radius, SupportKind kind) -> Support::Cap& {
     const Vec3 segment = vector3::Sub(end, start);
-    const double len = vector3::Len(segment);
-    support.caps.push_back({start, end, radius, kind, len, vector3::Scale(segment, 1 / js::Max(1e-9, len))});
+    const double length = vector3::Len(segment);
+    support.caps.push_back({start, end, radius, kind, length, vector3::Scale(segment, 1 / js::Max(1e-9, length))});
     return support.caps.back();
   };
   if (mode == SupportMode::Pillar) {
@@ -37,7 +37,7 @@ std::optional<Support> BuildSupport(const Params& cfg) {
     const double startZ = -span / 2, endZ = span / 2;
     cap({off, 0, startZ}, {off, height, startZ}, post, SupportKind::Post);
     cap({off, 0, endZ}, {off, height, endZ}, post, SupportKind::Post);
-    for (double y = js::Min(height, cfg.supportWireStart); y <= height + 1e-6; y += gap) cap({off, y, startZ}, {off, y, endZ}, wire, SupportKind::Wire);
+    for (double y = js::Min(height, config.supportWireStart); y <= height + 1e-6; y += gap) cap({off, y, startZ}, {off, y, endZ}, wire, SupportKind::Wire);
     if (mode == SupportMode::Mesh)
       for (double z = startZ + gap; z < endZ - 1e-6; z += gap) cap({off, 0, z}, {off, height, z}, wire, SupportKind::Wire);
   } else if (mode == SupportMode::Pergola) {
@@ -82,10 +82,10 @@ std::optional<Surface> QuerySurface(const Vec3& point, const std::optional<Suppo
   for (const auto& cap : structure.caps) {
     const double alongAxis = Clamp(vector3::Dot(vector3::Sub(point, cap.start), cap.axis), 0, cap.length);
     const Vec3 nearest = vector3::AddS(cap.start, cap.axis, alongAxis), offset = vector3::Sub(point, nearest);
-    const double axisDistance = vector3::Len(offset), dist = axisDistance - cap.radius;
-    if (best && dist >= best->distance) continue;
-    const Vec3 nrm = axisDistance > 1e-6 ? vector3::Scale(offset, 1 / axisDistance) : Vec3{1, 0, 0};
-    Surface surface{dist, nrm, vector3::AddS(nearest, nrm, cap.radius)};
+    const double axisDistance = vector3::Len(offset), distance = axisDistance - cap.radius;
+    if (best && distance >= best->distance) continue;
+    const Vec3 normal = axisDistance > 1e-6 ? vector3::Scale(offset, 1 / axisDistance) : Vec3{1, 0, 0};
+    Surface surface{distance, normal, vector3::AddS(nearest, normal, cap.radius)};
     if (cap.kind != Support::Kind::Post) surface.axis = cap.axis;
     surface.radius = cap.radius;
     best = surface;
@@ -93,62 +93,62 @@ std::optional<Surface> QuerySurface(const Vec3& point, const std::optional<Suppo
   return best;
 }
 
-MeshBuffer SupportMesh(const std::optional<Support>& support, const Params& cfg) {
-  MeshBuffer buf;
-  const double tilt = Deg2rad(js::OrElse(cfg.substrateTilt, 0));
-  if (!support && !(tilt > 0.01)) return buf;
-  const Color wood = HexRgb(cfg.supportColor.view()), metal = LinRgb(0.56, 0.57, 0.59);
+MeshBuffer SupportMesh(const std::optional<Support>& support, const Params& config) {
+  MeshBuffer mesh;
+  const double tilt = Deg2rad(js::OrElse(config.substrateTilt, 0));
+  if (!support && !(tilt > 0.01)) return mesh;
+  const Color wood = HexRgb(config.supportColor.view()), metal = LinRgb(0.56, 0.57, 0.59);
   const Vec3 noWind = {0, 0, 0};
-  auto tube = [&](const Vec3& start, const Vec3& end, double radius, const Color& col, int sides) {
+  auto tube = [&](const Vec3& start, const Vec3& end, double radius, const Color& color, int sides) {
     const Vec3 axis = vector3::Norm(vector3::Sub(end, start)), normal = InitNormal(axis), binormal = vector3::Cross(axis, normal);
-    const uint32_t base = buf.count;
+    const uint32_t base = mesh.count;
     const std::pair<Vec3, double> ends[2] = {{start, 0}, {end, 1}};
     for (const auto& [p, v] : ends)
       for (int j = 0; j <= sides; j++) {
         const double angle = (static_cast<double>(j) / sides) * js::PI * 2;
         const Vec3 rimNormal = vector3::Add(vector3::Scale(normal, js::Cos(angle)), vector3::Scale(binormal, js::Sin(angle)));
-        buf.addVertex(vector3::AddS(p, rimNormal, radius), rimNormal, static_cast<double>(j) / sides, v, col, noWind, 0, 1);
+        mesh.addVertex(vector3::AddS(p, rimNormal, radius), rimNormal, static_cast<double>(j) / sides, v, color, noWind, 0, 1);
       }
-    for (int j = 0; j < sides; j++) buf.quad(base + j, base + j + 1, base + sides + 1 + j, base + sides + 2 + j);
+    for (int j = 0; j < sides; j++) mesh.quad(base + j, base + j + 1, base + sides + 1 + j, base + sides + 2 + j);
   };
-  auto face = [&](const std::array<Vec3, 4>& corners, const Vec3& normal, const Color& col) {
-    const uint32_t firstVertex = buf.count;
-    for (const Vec3& corner : corners) buf.addVertex(corner, normal, 0, 0, col, noWind, 0, 1);
-    buf.quad(firstVertex, firstVertex + 1, firstVertex + 2, firstVertex + 3);
+  auto face = [&](const std::array<Vec3, 4>& corners, const Vec3& normal, const Color& color) {
+    const uint32_t firstVertex = mesh.count;
+    for (const Vec3& corner : corners) mesh.addVertex(corner, normal, 0, 0, color, noWind, 0, 1);
+    mesh.quad(firstVertex, firstVertex + 1, firstVertex + 2, firstVertex + 3);
   };
   // an epiphyte's substrate (substrateTilt): a plank of bark under the plant, its face
   // the tilted plane the plant grows from
   if (tilt > 0.01) {
     const Vec3 upAxis = {js::Sin(tilt), js::Cos(tilt), 0}, sideAxisX = {js::Cos(tilt), -js::Sin(tilt), 0}, sideAxisZ = {0, 0, 1};
     const double plankHalfLength = 0.3, plankHalfWidth = 0.11, plankThickness = 0.03;
-    const Color col = HexRgb(cfg.supportColor.view());
+    const Color barkColor = HexRgb(config.supportColor.view());
     auto plankPoint = [&](double alongX, double alongZ, double lift) { return vector3::Add(vector3::Add(vector3::Scale(sideAxisX, alongX), vector3::Scale(sideAxisZ, alongZ)), vector3::Scale(upAxis, lift)); };
-    face({plankPoint(-plankHalfLength, -plankHalfWidth, -0.004), plankPoint(plankHalfLength, -plankHalfWidth, -0.004), plankPoint(-plankHalfLength, plankHalfWidth, -0.004), plankPoint(plankHalfLength, plankHalfWidth, -0.004)}, upAxis, col);
-    face({plankPoint(-plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(-plankHalfLength, -plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, -plankHalfWidth, -plankThickness)}, vector3::Scale(upAxis, -1), col);
-    for (const double sgn : {-1.0, 1.0}) {
-      if (sgn > 0)
-        face({plankPoint(-plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(-plankHalfLength, plankHalfWidth, -0.004), plankPoint(plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, plankHalfWidth, -0.004)}, vector3::Scale(sideAxisZ, sgn), col);
+    face({plankPoint(-plankHalfLength, -plankHalfWidth, -0.004), plankPoint(plankHalfLength, -plankHalfWidth, -0.004), plankPoint(-plankHalfLength, plankHalfWidth, -0.004), plankPoint(plankHalfLength, plankHalfWidth, -0.004)}, upAxis, barkColor);
+    face({plankPoint(-plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(-plankHalfLength, -plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, -plankHalfWidth, -plankThickness)}, vector3::Scale(upAxis, -1), barkColor);
+    for (const double sign : {-1.0, 1.0}) {
+      if (sign > 0)
+        face({plankPoint(-plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(-plankHalfLength, plankHalfWidth, -0.004), plankPoint(plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, plankHalfWidth, -0.004)}, vector3::Scale(sideAxisZ, sign), barkColor);
       else
-        face({plankPoint(plankHalfLength, -plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, -plankHalfWidth, -0.004), plankPoint(-plankHalfLength, -plankHalfWidth, -plankThickness), plankPoint(-plankHalfLength, -plankHalfWidth, -0.004)}, vector3::Scale(sideAxisZ, sgn), col);
-      if (sgn > 0)
-        face({plankPoint(plankHalfLength, -plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, -plankHalfWidth, -0.004), plankPoint(plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, plankHalfWidth, -0.004)}, vector3::Scale(sideAxisX, sgn), col);
+        face({plankPoint(plankHalfLength, -plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, -plankHalfWidth, -0.004), plankPoint(-plankHalfLength, -plankHalfWidth, -plankThickness), plankPoint(-plankHalfLength, -plankHalfWidth, -0.004)}, vector3::Scale(sideAxisZ, sign), barkColor);
+      if (sign > 0)
+        face({plankPoint(plankHalfLength, -plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, -plankHalfWidth, -0.004), plankPoint(plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, plankHalfWidth, -0.004)}, vector3::Scale(sideAxisX, sign), barkColor);
       else
-        face({plankPoint(-plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(-plankHalfLength, plankHalfWidth, -0.004), plankPoint(-plankHalfLength, -plankHalfWidth, -plankThickness), plankPoint(-plankHalfLength, -plankHalfWidth, -0.004)}, vector3::Scale(sideAxisX, sgn), col);
+        face({plankPoint(-plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(-plankHalfLength, plankHalfWidth, -0.004), plankPoint(-plankHalfLength, -plankHalfWidth, -plankThickness), plankPoint(-plankHalfLength, -plankHalfWidth, -0.004)}, vector3::Scale(sideAxisX, sign), barkColor);
     }
   }
-  if (!support) return buf;
+  if (!support) return mesh;
   for (const auto& cap : support->caps) {
     const bool isWire = cap.kind == Support::Kind::Wire;
     tube(cap.hasDraw ? cap.draw0 : cap.start, cap.hasDraw ? cap.draw1 : cap.end, cap.radius, isWire ? metal : wood, isWire ? 4 : 8);
   }
   if (support->wall) {
     const double x = support->wall->x, wallHeight = support->wall->height, halfWidth = support->wall->width / 2, thickness = 0.12;
-    const Color col = LinRgb(0.62, 0.58, 0.52);
-    face({Vec3{x, 0, -halfWidth}, Vec3{x, 0, halfWidth}, Vec3{x, wallHeight, -halfWidth}, Vec3{x, wallHeight, halfWidth}}, {-1, 0, 0}, col);
-    face({Vec3{x + thickness, 0, halfWidth}, Vec3{x + thickness, 0, -halfWidth}, Vec3{x + thickness, wallHeight, halfWidth}, Vec3{x + thickness, wallHeight, -halfWidth}}, {1, 0, 0}, col);
-    face({Vec3{x, wallHeight, -halfWidth}, Vec3{x, wallHeight, halfWidth}, Vec3{x + thickness, wallHeight, -halfWidth}, Vec3{x + thickness, wallHeight, halfWidth}}, {0, 1, 0}, col);
+    const Color wallColor = LinRgb(0.62, 0.58, 0.52);
+    face({Vec3{x, 0, -halfWidth}, Vec3{x, 0, halfWidth}, Vec3{x, wallHeight, -halfWidth}, Vec3{x, wallHeight, halfWidth}}, {-1, 0, 0}, wallColor);
+    face({Vec3{x + thickness, 0, halfWidth}, Vec3{x + thickness, 0, -halfWidth}, Vec3{x + thickness, wallHeight, halfWidth}, Vec3{x + thickness, wallHeight, -halfWidth}}, {1, 0, 0}, wallColor);
+    face({Vec3{x, wallHeight, -halfWidth}, Vec3{x, wallHeight, halfWidth}, Vec3{x + thickness, wallHeight, -halfWidth}, Vec3{x + thickness, wallHeight, halfWidth}}, {0, 1, 0}, wallColor);
   }
-  return buf;
+  return mesh;
 }
 
 namespace {
@@ -161,11 +161,11 @@ int SegmentIndex(const std::array<double, 5>& knots, double value) {
 }
 } // namespace
 
-PlantYear ComputePlantYear(const Params& cfg) {
+PlantYear ComputePlantYear(const Params& config) {
   PlantYear year{};
-  year.bloomT = cfg.bloomTime;
-  year.ripeT = js::Max(cfg.ripeTime, cfg.bloomTime + 0.02);
-  const double floweringSpan = Clamp(cfg.floweringTime, 0.005, 1.6 * (year.ripeT - year.bloomT));
+  year.bloomT = config.bloomTime;
+  year.ripeT = js::Max(config.ripeTime, config.bloomTime + 0.02);
+  const double floweringSpan = Clamp(config.floweringTime, 0.005, 1.6 * (year.ripeT - year.bloomT));
   year.stageTimes = {year.bloomT - floweringSpan, year.bloomT - 0.5 * floweringSpan, year.bloomT, year.bloomT + 0.5 * floweringSpan, year.ripeT};
   year.rate = (0.82 - 0.34) / (year.ripeT - year.bloomT); // stages a year, bloom to ripe
   return year;
