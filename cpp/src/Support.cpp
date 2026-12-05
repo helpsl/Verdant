@@ -162,7 +162,7 @@ int SegmentIndex(const std::array<double, 5>& xs, double x) {
 } // namespace
 
 PlantYear ComputePlantYear(const Params& cfg) {
-  PlantYear year;
+  PlantYear year{};
   year.bloomT = cfg.bloomTime;
   year.ripeT = js::Max(cfg.ripeTime, cfg.bloomTime + 0.02);
   const double floweringSpan = Clamp(cfg.floweringTime, 0.005, 1.6 * (year.ripeT - year.bloomT));

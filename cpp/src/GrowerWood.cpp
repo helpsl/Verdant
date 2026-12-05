@@ -184,8 +184,8 @@ void Grower::windSway() {
   pass("wind mechanics", 0.62);
   const double q = 0.5 * 1.2 * cfg.windRefSpeed * cfg.windRefSpeed;
   struct Mech {
-    double force;
-    Vec3 c;
+    double force{};
+    Vec3 c{};
     std::vector<double> moments;
   };
   std::map<const Branch*, Mech> mech;
@@ -195,6 +195,7 @@ void Grower::windSway() {
     const std::vector<double> leafAreas = nodeLeafAreas(br, ageYears, leafMulA);
     std::vector<double> nodeForces(nn, 0.0);
     std::vector<Vec3> positions;
+    positions.reserve(br.nodes.size());
     for (const Node* nd : br.nodes) positions.push_back(nd->pos);
     for (size_t i = 1; i < nn; i++) {
       const double segL = vector3::Len(vector3::Sub(positions[i], positions[i - 1]));

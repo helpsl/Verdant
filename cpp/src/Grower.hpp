@@ -98,7 +98,7 @@ inline constexpr int TUBE_KEY_SAMPLES = 16;
 void FitKeys(const std::vector<double>& xs, const std::vector<double>& rs, double* out);
 
 struct Node {
-  Vec3 pos, dir, normal;
+  Vec3 pos{}, dir{}, normal{};
   double radius = 0, u = 0;
   Vec3 wind{};
   double ao = 1;
@@ -190,18 +190,18 @@ struct RootPlan {
 
 // An axis's growBranch arguments (queued until its turn)
 struct AxisArgs {
-  int order;
-  Vec3 startPos, startDir, refDir;
-  double length, baseR;
-  Branch* parentBr;
-  int parentIdx;
-  double baseWind, seed;
+  int order{};
+  Vec3 startPos{}, startDir{}, refDir{};
+  double length{}, baseR{};
+  Branch* parentBr{};
+  int parentIdx{};
+  double baseWind{}, seed{};
   std::optional<Vec3> startNormal;
   std::optional<int> cfgOrder;
 };
 struct QueuedAxis {
-  Branch* parent;
-  int nodeIdx;
+  Branch* parent{};
+  int nodeIdx{};
   AxisArgs args;
 };
 
@@ -278,7 +278,7 @@ public:
   const GrowHooks* hooks;
   const ClusterCtx* clusterCtx;
   bool clusterRecord; // growing the cluster reference tree
-  void pass(const char* name, double fraction) {
+  void pass(const char* name, double fraction) const {
     if (hooks && hooks->onPass) hooks->onPass(name, fraction);
   }
 
@@ -303,11 +303,11 @@ public:
   double gmLen, gmR, gmE, gmSag;
   std::optional<Support> support;
   std::optional<double> padR0;
-  Vec3 lightDir, windDir;
+  Vec3 lightDir{}, windDir{};
   double skyF;
   std::vector<Vec3> skyDirs;
   double waterY, subTiltRad;
-  Vec3 upAxis, sideAxisX, sideAxisZ{0, 0, 1};
+  Vec3 upAxis{}, sideAxisX{}, sideAxisZ{0, 0, 1};
   double photoZeroBoost, age, yearsToMaturity, ageYears, leafMulA;
   static constexpr double GROWTH_CURVE_RATE = 2.5, GROWTH_CURVE_POWER = 1.5;
   double foliageYrs, juvYrs;
@@ -483,7 +483,7 @@ public:
   double pbR(const Branch& br, const Node& nd, const Span& l) const { return woodR(br, nd, (l[0] + js::Min(l[1], ageYears)) / 2); }
   // the organ meshes
   void emitHeadLeaf(const Vec3& base, const Vec3& rad0, double t, double headRadius, double elong, double wrapRad, double peel,
-                    const Col& col, const Vec3& wind, double ao);
+                    const Col& col, const Vec3& wind, double ao) const;
   void emitFoliarOrgan(const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double sz, const Vec3& windW, double ord,
                        std::optional<double> archOverride = std::nullopt, double colTint = 1.0);
   void emitFoliarOrganBody(const Vec3& baseP, const Vec3& outDir, const Vec3& sideHint, double sz, const Vec3& windW,
@@ -541,7 +541,7 @@ public:
   };
   // the reference tree's candidate sites on its clusters
   struct SiteCand {
-    Branch* root;
+    Branch* root{};
     Site site, ly;
   };
   bool hasSiteCands = false;
@@ -576,7 +576,7 @@ public:
   }
   void playbackPrep();
   // PASS 1A's
-  void shownDates(Branch& br);
+  void shownDates(Branch& br) const;
   void earlyBare();
   void setCrownT();
   bool canLeaf(Branch& br);
@@ -594,15 +594,16 @@ public:
   double woodR(const Branch& br, const Node& nd, double x) const { return woodRAt(woodRule(br, nd), x); }
   FoliageLight fieldShown(double x);
   const FoliageLight& fieldAtK(int k);
-  bool skipCluster(const Branch& br) const { return clusterCtx && clusterCtx->pool && br.inCluster; }
+  bool skipCluster(const Branch& br) const { return (clusterCtx != nullptr) && (clusterCtx->pool != nullptr) && br.inCluster; }
   std::vector<Branch*> cutClusters();
   RecMark recMark(bool wood) const;
   std::vector<size_t> leafSetCounts() const {
     std::vector<size_t> n;
+    n.reserve(leafSets.size());
     for (const LeafSet& st : leafSets) n.push_back(st.inst.size());
     return n;
   }
-  void record(Recorder& r, Branch* br);
+  void record(Recorder& r, Branch* br) const;
   TubeSet collectTubes();
 };
 

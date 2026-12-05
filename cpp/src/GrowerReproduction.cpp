@@ -90,7 +90,7 @@ struct ReproPass {
     bool packed = false, groundRest = false, noCalyx = false;
   };
 
-  Vec3 colImm, colMat, bractRgb, petalRgb;
+  Vec3 colImm{}, colMat{}, bractRgb{}, petalRgb{};
   PlantYear plantYear{};
   double fallT = 0;
   Timeline flowerTimeline{}, fruitTimeline{}, coneTimeline{}, spikeletTimeline{}, stalkTimeline{};
@@ -105,7 +105,7 @@ struct ReproPass {
   int fruitRings = 0;
   double reproAppear = 0, reproAnchor = -1;
 
-  MeshBuf& repro() { return *g.repro; }
+  MeshBuf& repro() const { return *g.repro; }
   Timeline shifted(const Timeline& t) const { return {t[0] + siteShift, t[1] + siteShift, t[2] + siteShift, t[3] + siteShift}; }
   int pickVariant(double n) {
     const double variantCount = Clamp(js::Round(js::OrElse(n, 1)), 1, 16);
@@ -962,7 +962,7 @@ void ReproPass::run() {
   stalkTimeline = {yr(0), yr(0.08), fallT, fallT};
   double tMax = -js::POSITIVE_INFINITY, tMin = js::POSITIVE_INFINITY;
   for (const Timeline* t : {&flowerTimeline, &fruitTimeline, &coneTimeline, &spikeletTimeline, &stalkTimeline})
-    for (double v : *t) {
+    for (double const v : *t) {
       tMax = js::Max(tMax, v);
       tMin = js::Min(tMin, v);
     }
@@ -1131,7 +1131,7 @@ void ReproPass::run() {
       for (Site* stp : sites) {
         const Site& st = *stp;
         const Branch* br = st.br;
-        if (!br || !br->inCluster || !shownC.count(br)) continue;
+        if (!br || !br->inCluster || !shownC.contains(br)) continue;
         const std::vector<Node*>& matureNodes = br->nodesM;
         const int bi = nearestIn(matureNodes, st.pos);
         if (matureNodes[size_t(bi)]->t > ageYears && bi != static_cast<int>(matureNodes.size()) - 1) continue;
@@ -1154,7 +1154,7 @@ void ReproPass::run() {
       for (size_t k = 0; k < sites.size(); k++) {
         Site& st = *sites[k];
         const Branch* br = st.br;
-        if (!br || !shownA.count(br)) continue;
+        if (!br || !shownA.contains(br)) continue;
         const std::vector<Node*>& matureNodes = br->nodesM;
         const std::vector<Node*>& shownNodes = br->nodes;
         const int bi = nearestIn(matureNodes, st.pos);
@@ -1197,6 +1197,7 @@ void ReproPass::run() {
       keyed.resize(static_cast<size_t>(maxS0));
       std::sort(keyed.begin(), keyed.end(), [](const K& a, const K& b) { return a.i < b.i; });
       std::vector<Site*> kept;
+      kept.reserve(keyed.size());
       for (const K& e : keyed) kept.push_back(sites[e.i]);
       sites = kept;
     }
@@ -1227,7 +1228,7 @@ void ReproPass::run() {
     for (size_t k = 0; k < sites.size(); k++) {
       Site& st = *sites[k];
       Branch* br = st.br;
-      if (!br || !shownSet.count(br)) continue;
+      if (!br || !shownSet.contains(br)) continue;
       const std::vector<Node*>& matureNodes = br->nodesM;
       const int bi = nearestIn(matureNodes, st.pos);
       if (matureNodes[size_t(bi)]->t > ageYears) {
@@ -1310,7 +1311,7 @@ void ReproPass::run() {
       int best = -1;
       double bd = js::POSITIVE_INFINITY;
       for (size_t i = 0; i < cands.size(); i++)
-        if (!inst.used.count(static_cast<int>(i))) {
+        if (inst.used.contains(static_cast<int>(i)) == 0u) {
           const double d = vector3::Len(vector3::Sub(cands[i].site.pos, q));
           if (d < bd) {
             bd = d;

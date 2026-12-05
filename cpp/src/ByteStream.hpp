@@ -18,7 +18,7 @@ struct ByteWriter {
   template <class T>
   void raw(const T& v) {
     static_assert(std::is_trivially_copyable_v<T>);
-    const uint8_t* b = reinterpret_cast<const uint8_t*>(&v);
+    const auto* b = reinterpret_cast<const uint8_t*>(&v);
     out.insert(out.end(), b, b + sizeof(T));
   }
   void u32(uint32_t v) { raw(v); }
@@ -28,7 +28,7 @@ struct ByteWriter {
   void vec(const std::vector<T>& v) {
     static_assert(std::is_trivially_copyable_v<T>);
     u32(static_cast<uint32_t>(v.size()));
-    const uint8_t* b = reinterpret_cast<const uint8_t*>(v.data());
+    const auto* b = reinterpret_cast<const uint8_t*>(v.data());
     out.insert(out.end(), b, b + v.size() * sizeof(T));
   }
   template <class T>
@@ -61,8 +61,8 @@ struct ByteWriter {
 };
 
 struct ByteReader {
-  const uint8_t* p;
-  const uint8_t* end;
+  const uint8_t* p{};
+  const uint8_t* end{};
   bool ok = true;
   template <class T>
   T raw() {

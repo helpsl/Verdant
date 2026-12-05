@@ -82,7 +82,7 @@ void Grower::cropBend() {
     Sums axisSums{std::vector<Vec3>(size_t(n)), std::vector<Vec3>(size_t(n))};
     std::map<int, Q> kids;
     for (const Child& ch : br->children) {
-      if (!live.count(ch.branch)) continue;
+      if (!live.contains(ch.branch)) continue;
       auto it = sums.find(ch.branch);
       if (it == sums.end()) continue;
       const int i = js::Min(n - 1, ch.nodeIdx);
@@ -327,7 +327,7 @@ void Grower::cropBend() {
     }
   };
   for (LeafSet& st : leafSets) {
-    bendSet(st.lods.empty() ? nullptr : &st.lods[0], st.n, st.inst, st.life, st.car, st.lo);
+    bendSet(st.lods.empty() ? nullptr : st.lods.data(), st.n, st.inst, st.life, st.car, st.lo);
     st.hasLo = true;
   }
   for (ReproSet& st : reproSets) {
@@ -422,7 +422,7 @@ void Grower::finish() {
     std::vector<int32_t> keepCar;
     keep.hasLo = gone.hasLo = st.hasLo;
     for (int j = 0; j < st.n; j++) {
-      const size_t instanceIndex = size_t(j);
+      const auto instanceIndex = size_t(j);
       LeafSet::Gone& to = lifetimes[2 * instanceIndex + 1] <= ageYears ? gone : keep;
       to.inst.insert(to.inst.end(), st.inst.begin() + long(instanceIndex * LEAF_INST_STRIDE), st.inst.begin() + long((instanceIndex + 1) * LEAF_INST_STRIDE));
       to.timeline.insert(to.timeline.end(), st.timeline.begin() + long(instanceIndex * 4), st.timeline.begin() + long(instanceIndex * 4 + 4));
@@ -450,14 +450,14 @@ void Grower::finish() {
       goneLeafSets.push_back(int(i));
   }
   instTris = 0;
-  for (int i : outLeafSets) instTris += (double(leafSets[size_t(i)].lods[0].idx.size()) / 3) * leafSets[size_t(i)].n;
+  for (int const i : outLeafSets) instTris += (double(leafSets[size_t(i)].lods[0].idx.size()) / 3) * leafSets[size_t(i)].n;
   for (size_t i = 0; i < reproSets.size(); i++)
     if (reproSets[i].n > 0 && reproSets[i].tmpl.count > 0) outReproSets.push_back(int(i));
   for (const ClusterSet& st : clusterSets) {
     const ClusterTemplate& t = (*clusterCtx->pool)[size_t(st.tmpl)];
     instTris += (double(t.wood.idx.size() + t.levels[0].idx.size()) / 3) * st.n;
   }
-  for (int i : outReproSets) instTris += (double(reproSets[size_t(i)].tmpl.idx.size()) / 3) * reproSets[size_t(i)].n;
+  for (int const i : outReproSets) instTris += (double(reproSets[size_t(i)].tmpl.idx.size()) / 3) * reproSets[size_t(i)].n;
   // the crop's weight over the year (64 steps, 0 .. 1 of its full mass): each fruit's mass
   // grows as its size cubed and goes when it falls
   if (hasLoadBend) {
@@ -466,7 +466,7 @@ void Grower::finish() {
       b->lo.resize(std::max(b->lo.size(), size_t(b->count) * 3), 0.0);
       b->hasLo = true;
     }
-    for (int i : outLeafSets) {
+    for (int const i : outLeafSets) {
       LeafSet& st = leafSets[size_t(i)];
       st.lo.resize(std::max(st.lo.size(), size_t(st.n) * 3), 0.0);
       st.hasLo = true;
@@ -475,7 +475,7 @@ void Grower::finish() {
       st.lo.resize(std::max(st.lo.size(), size_t(st.n) * 3), 0.0);
       st.hasLo = true;
     }
-    for (int i : outReproSets) {
+    for (int const i : outReproSets) {
       ReproSet& st = reproSets[size_t(i)];
       st.lo.resize(std::max(st.lo.size(), size_t(st.n) * 3), 0.0);
       st.hasLo = true;

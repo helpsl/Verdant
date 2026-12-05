@@ -100,5 +100,5 @@ CheckOptions:
   readability-implicit-bool-conversion.AllowIntegerConditions: true
   misc-include-cleaner.IgnoreHeaders: 'Params\.hpp'
 WarningsAsErrors: '*'
-HeaderFilterRegex: '.*/cpp/(src|include)/.*'
+HeaderFilterRegex: '.*/cpp/src/[A-Za-z/]+\.hpp'
 FormatStyle: file

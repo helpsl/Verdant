@@ -20,11 +20,11 @@ struct Support {
                               Wire,
                               Beam };
   struct Cap {
-    Vec3 a, b;
-    double r;
+    Vec3 a{}, b{};
+    double r{};
     Kind kind;
-    double len;
-    Vec3 ax;
+    double len{};
+    Vec3 ax{};
     bool hasDraw = false; // drawn between draw0 and draw1 instead of a, b
     Vec3 draw0{}, draw1{};
   };
@@ -47,9 +47,9 @@ std::optional<Support> BuildSupport(const Params& cfg);
 // closest surface point, and for a wire or beam its axis (climbers run along it). r is
 // the capsule's radius; NaN for a wall or pod.
 struct Surface {
-  double dist;
-  Vec3 normal;
-  Vec3 closest;
+  double dist{};
+  Vec3 normal{};
+  Vec3 closest{};
   std::optional<Vec3> axis;
   double r = js::NOT_A_NUMBER;
 };

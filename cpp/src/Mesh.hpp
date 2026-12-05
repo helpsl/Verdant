@@ -24,7 +24,7 @@ struct Col {
   uint8_t n = 3;
 
   Col() = default;
-  Col(double r, double g, double b) : n(3) {
+  Col(double r, double g, double b) {
     v[0] = r;
     v[1] = g;
     v[2] = b;
@@ -58,21 +58,21 @@ inline Col CombineKeyed(F f, const Col& a, const Col& b) {
 
 namespace color3 {
 inline Col Add(const Col& a, const Col& b) {
-  if (a.n == 3 && b.n == 3) return Col(a[0] + b[0], a[1] + b[1], a[2] + b[2]);
+  if (a.n == 3 && b.n == 3) return {a[0] + b[0], a[1] + b[1], a[2] + b[2]};
   return CombineKeyed([](double x, double y) { return x + y; }, a, b);
 }
 inline Col Scale(const Col& a, double s) {
-  if (a.n == 3) return Col(a[0] * s, a[1] * s, a[2] * s);
+  if (a.n == 3) return {a[0] * s, a[1] * s, a[2] * s};
   Col o = Col::sized(a.n);
   for (int i = 0; i < a.n; i++) o[i] = a[i] * s;
   return o;
 }
 inline Col AddS(const Col& a, const Col& b, double s) {
-  if (a.n == 3 && b.n == 3) return Col(a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s);
+  if (a.n == 3 && b.n == 3) return {a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s};
   return CombineKeyed([s](double x, double y) { return x + y * s; }, a, b);
 }
 inline Col Lerp(const Col& a, const Col& b, double t) {
-  if (a.n == 3 && b.n == 3) return Col(Mix(a[0], b[0], t), Mix(a[1], b[1], t), Mix(a[2], b[2], t));
+  if (a.n == 3 && b.n == 3) return {Mix(a[0], b[0], t), Mix(a[1], b[1], t), Mix(a[2], b[2], t)};
   return CombineKeyed([t](double x, double y) { return Mix(x, y, t); }, a, b);
 }
 } // namespace color3

@@ -42,7 +42,7 @@ bool ReadStrings(std::span<const double> buf, size_t at, std::vector<Str>& out) 
       if (!r.ok) return false;
       if (m < 31) tmp[m++] = ch < 128 ? static_cast<char>(ch) : '?';
     }
-    out.push_back(Str(std::string_view(tmp, m)));
+    out.emplace_back(std::string_view(tmp, m));
   }
   return r.i == buf.size();
 }
@@ -72,7 +72,7 @@ DecodeError DecodeParams(std::span<const double> buf, PlantParams& out) {
   if (!ReadStrings(buf, s.i, strs)) return DecodeError::Short;
   auto strAt = [&](double v) -> const Str* {
     if (std::isnan(v)) return nullptr;
-    const size_t i = static_cast<size_t>(v);
+    const auto i = static_cast<size_t>(v);
     return v >= 0 && i < strs.size() ? &strs[i] : nullptr;
   };
 

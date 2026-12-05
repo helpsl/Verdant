@@ -17,7 +17,7 @@ Grower::Grower(const PlantParams& pp, const GrowHooks* hooks, const ClusterCtx* 
       cfg(pp.cfg),
       hooks(hooks),
       clusterCtx(clusterCtx),
-      clusterRecord(clusterCtx && clusterCtx->record),
+      clusterRecord((clusterCtx != nullptr) && clusterCtx->record),
       rng(cfg.seed),
       leafRNG(js::ToUint32(js::ToInt32(cfg.seed) ^ 0x5A3C91)),
       reproRNG(js::ToUint32(js::ToInt32(cfg.seed) ^ 0x91E42B)),
@@ -147,7 +147,7 @@ std::vector<double> Grower::nodeLeafAreas(const Branch& br, double yearTime, dou
   const double one = sz * sz * (c.leafComplexity == LeafComplexity::Simple ? 0.3 * js::Max(0.15, c.laminaAspect) * 2 : 0.35);
   const double ss = Clamp(c.shortShootFraction, 0, 1),
                perBud = c.leafCluster * (1 - ss) + ss * js::Max(1, js::Round(c.shortShootLeaves));
-  for (size_t i = static_cast<size_t>(js::Max(1, fs)); i < nn; i++) {
+  for (auto i = static_cast<size_t>(js::Max(1, fs)); i < nn; i++) {
     const int ls = IsNull(yearTime) ? 2 : leafState(br, *br.nodes[i], yearTime);
     if (ls == 0 || (ls == 1 && !(ss > 0))) continue;
     if (c.leafComplexity == LeafComplexity::Needle) {
@@ -175,8 +175,8 @@ void Grower::queueAxis(Branch* parent, int nodeIdx, const AxisArgs& args) {
 }
 void Grower::growEarly() {
   growingEarly = true;
-  for (size_t q = 0; q < earlyQueue.size(); q++) {
-    const QueuedAxis t = earlyQueue[q]; // a copy: growing it may queue more
+  for (size_t q = 0; q < earlyQueue.size(); q++) { // NOLINT(modernize-loop-convert): growing one queues more
+    const QueuedAxis t = earlyQueue[q];            // a copy, for the same reason
     Branch* ch = growBranch(t.args);
     if (ch) {
       earlyCount++;
@@ -263,6 +263,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
     if (c.phyllo == Phyllo::Whorled) {
       const double wc = js::Max(2, js::Round(c.whorlCount)), av = az0 + j * divRad;
       std::vector<double> out;
+      out.reserve(wc);
       for (int w = 0; w < wc; w++) out.push_back(av + (w / wc) * js::PI * 2);
       return out;
     }
@@ -460,8 +461,8 @@ Branch* Grower::growBranch(const AxisArgs& a) {
         std::optional<Vec3> chN;
         if (isPad) chN = vector3::RotAxis(Transport(d, n, chD), chD, (Hash32(seed, i + 1, 200 + f) / 4294967296.0 - 0.5) * 0.7);
         const double chLen = length * rng.range(c.forkLengthMin, c.forkLengthMax);
-        AxisArgs args{order + 1, p, chD, chD, chLen, baseR * 0.68, br, i + 1, wSway, static_cast<double>(Hash32(seed, i + 1, 100 + f)), chN,
-                      c.forkContinuesAxis ? std::optional<int>(so) : std::nullopt};
+        AxisArgs const args{order + 1, p, chD, chD, chLen, baseR * 0.68, br, i + 1, wSway, static_cast<double>(Hash32(seed, i + 1, 100 + f)), chN,
+                            c.forkContinuesAxis ? std::optional<int>(so) : std::nullopt};
         queueAxis(br, i + 1, args);
       }
       stopped = true; // the apex is spent
@@ -534,7 +535,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
       auto hq = [&](double w, double salt) { return Hash32(seed, ki * 64 + w, salt) / 4294967296.0; };
       if (hq(0, 0x657262) > c.budBreakProb) continue;
       for (size_t w = 0; w < nd.buds.size(); w++) {
-        const double wd = static_cast<double>(w);
+        const auto wd = static_cast<double>(w);
         const Vec3 rad = vector3::RotAxis(nd.normal, nd.dir, nd.buds[w] + (hq(wd, 0x65617a) * 2 - 1) * Deg2rad(c.azimuthJitter));
         const double insAng = Deg2rad(cc.insertionAngle + (hq(wd, 0x65696e) * 2 - 1) * cc.insertionJitter);
         const Vec3 chD = vector3::Norm(vector3::Add(vector3::Scale(nd.dir, js::Cos(insAng)), vector3::Scale(rad, js::Sin(insAng))));

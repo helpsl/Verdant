@@ -152,7 +152,7 @@ void Grower::basalRosette() {
                         {m1.wind[v * 3], m1.wind[v * 3 + 1], m1.wind[v * 3 + 2]}, m1.order[v], m1.ao[v]);
           for (int j = 0; j < 3; j++) headSet->rate.push_back(m1.pos[v * 3 + j] - m0.pos[v * 3 + j]);
         }
-        for (uint32_t i : m1.idx) headMesh.idx.push_back(b0 + i);
+        for (uint32_t const i : m1.idx) headMesh.idx.push_back(b0 + i);
         organTris += m1.idx.size() / 3;
       } else
         head(headR);
@@ -591,7 +591,7 @@ void Grower::axisFoliage() {
       return tm;
     };
     LeafSet st;
-    for (int e : NEEDLE_LOD_STEPS) st.lods.push_back(spikes(e));
+    for (int const e : NEEDLE_LOD_STEPS) st.lods.push_back(spikes(e));
     st.needleW = 2 * hw * segLen;
     st.perInst = static_cast<int>(sites * fas);
     const int id = static_cast<int>(leafSets.size());
@@ -627,7 +627,7 @@ void Grower::axisFoliage() {
     for (double m = 0; m < n; m++) {
       const double sAt = s0 + m * step;
       while (j < nodes.size() - 1 && cum[j] < sAt) j++;
-      Node& nd = *nodes[j];
+      Node const& nd = *nodes[j];
       const double q = 0.35 + 0.65 * (Hash32(br.seed, m, 0x6a756e) / 4294967296.0);
       const bool coarse = br.internode >= twigSp * 1.5;
       bool now = !shed && leafState(br, nd, ageYears) >= 2;
@@ -645,7 +645,7 @@ void Grower::axisFoliage() {
       } else if (!now)
         continue;
       needleRNG.setState(Nz(Hash32(br.seed, m, 0x6e6564)));
-      tagInst('N', {double(br.seed), double(m)});
+      tagInst('N', {br.seed, m});
       const Node &a = *nodes[j - 1], &b = *nodes[j];
       const double t = fs;
       const Vec3 pos = vector3::Lerp(a.pos, b.pos, t), d = vector3::Norm(vector3::Lerp(a.dir, b.dir, t));
@@ -806,8 +806,8 @@ void Grower::axisFoliage() {
         if (js::Abs(k - vernCoil) > 0.05) coil = k;
       }
       const std::vector<int> ids = leafTemplates(&c, coil);
-      const double nIds = static_cast<double>(ids.size());
-      const size_t v = static_cast<size_t>(js::Min(nIds - 1, js::Floor((ph / (js::PI * 2)) * nIds)));
+      const auto nIds = static_cast<double>(ids.size());
+      const auto v = static_cast<size_t>(js::Min(nIds - 1, js::Floor((ph / (js::PI * 2)) * nIds)));
       addLeafInstance(leafSets[static_cast<size_t>(ids[v])], baseP, outD, side, lSz, wind, ord);
       if (pbNow) leafCount++;
     } else if (axisOrgans && c.leafComplexity == LeafComplexity::Simple) {
@@ -937,7 +937,7 @@ void Grower::axisFoliage() {
       sr += nodes[0]->radius;
       n++;
     }
-    if (n && sl / n >= twigSp * 2) juvTwig = JuvTwig{sl / n, sr / n};
+    if ((n != 0.0) && sl / n >= twigSp * 2) juvTwig = JuvTwig{sl / n, sr / n};
   }
   const double juvRate = !branches.empty() ? branches[0]->length / yearsToMaturity : 0;
   using SpanAt = FnRef<std::optional<Span>(double)>;
@@ -993,10 +993,10 @@ void Grower::axisFoliage() {
     const double perBud = js::Max(1, c.leafCluster * (1 - ss) + ss * js::Max(1, js::Round(c.shortShootLeaves)));
     const double sp = jt ? jt->length * 0.8 : twigSp;
     double s0 = 0, sEnd = 0;
-    for (size_t i = static_cast<size_t>(js::Max(1, startI)); i < nodes.size(); i++, s0 = sEnd) {
+    for (auto i = static_cast<size_t>(js::Max(1, startI)); i < nodes.size(); i++, s0 = sEnd) {
       sEnd = s0 + vector3::Len(vector3::Sub(nodes[i]->pos, nodes[i - 1]->pos));
       Node& nd = *nodes[i];
-      Node& pv = *nodes[i - 1];
+      Node const& pv = *nodes[i - 1];
       if (!(nd.t <= ageYears)) break;
       const double ct = nd.crownT, span = js::Min(ct - nd.t, juvYrs);
       const bool segNow = !bareNow && ct > ageYears && ct != js::POSITIVE_INFINITY && ageYears - nd.t < span;
@@ -1019,7 +1019,7 @@ void Grower::axisFoliage() {
         const double xL = now ? ageYears : ((*life)[0] + (*life)[1]) / 2;
         instSpan = life;
         pbNow = now;
-        tagInst('J', {double(br.seed), double(ii), double(k)});
+        tagInst('J', {br.seed, double(ii), k});
         leafSrc.rng->setState(Nz(Hash32(br.seed, ii * 4096 + k, 0x6a6c66)));
         const double f = Clamp(((k + 0.5) * sp - s0) / js::Max(1e-9, sL), 0, 1);
         const Vec3 p = vector3::Lerp(pv.pos, nd.pos, f), dir = vector3::Norm(seg);
@@ -1083,10 +1083,10 @@ void Grower::axisFoliage() {
           continue;
         }
         for (double j = 0; j < m; j++) {
-          const Vec3 r2 = j ? vector3::RotAxis(nd.normal, dir, a + (j * 2 * js::PI) / m) : rad;
-          const Vec3 o2 = j ? vector3::Norm(vector3::Add(vector3::Scale(r2, 0.78), vector3::Scale(dir, 0.55))) : outD;
+          const Vec3 r2 = (j != 0.0) ? vector3::RotAxis(nd.normal, dir, a + (j * 2 * js::PI) / m) : rad;
+          const Vec3 o2 = (j != 0.0) ? vector3::Norm(vector3::Add(vector3::Scale(r2, 0.78), vector3::Scale(dir, 0.55))) : outD;
           const Vec3 side = vector3::Norm(vector3::Cross(dir, r2));
-          placeLeaf(c, j ? vector3::AddS(baseP, o2, leafSz * 0.08) : baseP, o2, side, leafSz * (0.78 + 0.4 * JsMod(h * 7919 + j * 0.37, 1)),
+          placeLeaf(c, (j != 0.0) ? vector3::AddS(baseP, o2, leafSz * 0.08) : baseP, o2, side, leafSz * (0.78 + 0.4 * JsMod(h * 7919 + j * 0.37, 1)),
                     nd.wind, br.order + 0.5);
         }
       }
@@ -1096,14 +1096,14 @@ void Grower::axisFoliage() {
   };
   record(recFoliageR, nullptr);
   // the axes at the age, then (playback) those shed before it, with all their nodes
-  std::set<const Branch*> liveAxes(branches.begin(), branches.end());
+  std::set<const Branch*> const liveAxes(branches.begin(), branches.end());
   std::vector<Branch*> axes = branches;
   if (playbackOn && hasTubeAxes)
     for (Branch* br : tubeAxes)
-      if (!liveAxes.count(br) && !IsUndef(br->deathX)) axes.push_back(br);
+      if (!liveAxes.contains(br) && !IsUndef(br->deathX)) axes.push_back(br);
   for (Branch* brp : axes) {
     Branch& br = *brp;
-    const bool shed = !liveAxes.count(brp);
+    const bool shed = liveAxes.contains(brp) == 0u;
     const std::vector<Node*>& nodes = shed ? br.nodesAll : br.nodes;
     if (!shed) record(recFoliageR, &br);
     setCar(shed ? -1 : carOf(&br));
@@ -1123,7 +1123,7 @@ void Grower::axisFoliage() {
     auto apicalMul = [&](const Node& nd) {
       return c.leafSizeApical == 1 ? 1 : Mix(1, js::Max(0.05, c.leafSizeApical), Clamp(nd.u / js::Max(1e-6, nodes.back()->u), 0, 1));
     };
-    const size_t startI = static_cast<size_t>(js::Max(1, js::Floor(br.nMature * c.foliageStart)));
+    const auto startI = static_cast<size_t>(js::Max(1, js::Floor(br.nMature * c.foliageStart)));
     std::set<int> childAt;
     for (const Child& ch : br.children) childAt.insert(ch.nodeIdx);
     for (size_t i = startI; i < nodes.size(); i++) {
@@ -1151,12 +1151,12 @@ void Grower::axisFoliage() {
       for (const Piece& pc : pieces) {
         const bool here = !shed && ageYears >= pc.p0 && ageYears < pc.p1;
         if (!playbackOn && !here) continue;
-        const bool kid = here ? childAt.count(ii) > 0 : pc.kid, nowL = here && ls == 2, nowS = here && ls >= 1;
+        const bool kid = here ? childAt.contains(ii) : pc.kid, nowL = here && ls == 2, nowS = here && ls >= 1;
         const std::optional<Span> lifeL = playbackOn ? pbLife(cutI(leafInterval, {pc.p0, pc.p1}), nowL) : std::nullopt;
         const std::optional<Span> lifeS = playbackOn ? pbLife(cutI(spurInterval, {pc.p0, pc.p1}), nowS) : std::nullopt;
         const bool showL = playbackOn ? lifeL.has_value() : nowL, showS = playbackOn ? lifeS.has_value() : nowS;
         if (!showL && !showS) continue;
-        tagInst('L', {double(br.seed), double(ii)});
+        tagInst('L', {br.seed, double(ii)});
         leafSrc.rng->setState(Nz(Hash32(br.seed, ii, 0x6c6561)));
         spurRNG.setState(Nz(Hash32(br.seed, ii, 0x737072)));
         tendrilRNG.setState(Nz(Hash32(br.seed, ii, 0x74656e)));
@@ -1169,9 +1169,9 @@ void Grower::axisFoliage() {
         instSpan = lifeL;
         pbNow = nowL;
         if (!pbNow && lifeL) nd.radius = pbR(br, nd, *lifeL);
-        const double nbd = static_cast<double>(nb);
+        const auto nbd = static_cast<double>(nb);
         for (double k = 0; k < nbd * cl; k++) {
-          const size_t b = static_cast<size_t>(js::Floor(k / cl));
+          const auto b = static_cast<size_t>(js::Floor(k / cl));
           const double m = JsMod(k, cl);
           if (spur[b] || !showL) continue;
           const double spread = nb == 1 ? divR : (js::PI * 2) / (nbd * cl);
@@ -1232,7 +1232,7 @@ void Grower::axisFoliage() {
           placeLeaf(c, baseP, outD, side, lSz, nd.wind, br.order + 0.5);
           axisNd.reset();
         }
-        tagInst('L', {double(br.seed), double(ii)}, true);
+        tagInst('L', {br.seed, double(ii)}, true);
         instSpan = lifeS;
         pbNow = nowS;
         nd.radius = !pbNow && lifeS ? pbR(br, nd, *lifeS) : rNow;
@@ -1243,7 +1243,7 @@ void Grower::axisFoliage() {
         instSpan.reset();
         pbNow = true;
         if ((nowL || (axisOrgans && lifeL)) && c.tendrilProb > 0 && nb > 0 && tendrilRNG.next() < c.tendrilProb)
-          emitTendril(br, c, nd, nd.buds[0] + js::PI, leafSz, lifeL, nowL, InstTag{'T', 2, false, {double(br.seed), double(ii), 0}});
+          emitTendril(br, c, nd, nd.buds[0] + js::PI, leafSz, lifeL, nowL, InstTag{'T', 2, false, {br.seed, double(ii), 0}});
       }
     }
   }

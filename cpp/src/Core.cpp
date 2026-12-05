@@ -146,7 +146,7 @@ extern "C" int VerdantFormAxis(uint32_t h) {
   if (os.kind != verdant::OrganKind::Blade || !os.axis || !os.gpu || os.anchor || os.organs.empty()) return 0;
   std::vector<const verdant::Organ*> all;
   for (const verdant::Organ& o : os.organs) {
-    if (o.hasBend || o.hasDraws || o.wilt || o.furl || o.sheath) return 0;
+    if (o.hasBend || o.hasDraws || (o.wilt != 0.0) || (o.furl != 0.0) || o.sheath) return 0;
     all.push_back(&o);
   }
   gTape = std::make_unique<verdant::Tape>();
@@ -190,7 +190,7 @@ extern "C" int VerdantFormCrown(uint32_t h) {
   s->groups.clear();
   if (os.kind != verdant::OrganKind::Frond || !os.anchor || os.organs.empty()) return 0;
   for (const verdant::Organ& o : os.organs)
-    if (o.wilt || o.furl || o.sheath || o.life || o.hasRk || o.hasLk) return 0;
+    if ((o.wilt != 0.0) || (o.furl != 0.0) || o.sheath || o.life || o.hasRk || o.hasLk) return 0;
   for (const verdant::Organ& o : os.organs) {
     bool found = false;
     for (auto& g : s->groups)

@@ -14,8 +14,8 @@ namespace verdant {
 // One perOrder entry.
 struct ParamOverride {
   struct Set {
-    int field;
-    double v;
+    int field{};
+    double v{};
     Str s;
   };
   bool present = false; // false: a null entry

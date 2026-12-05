@@ -126,10 +126,10 @@ namespace detail {
 inline double ParseHex2(std::string_view s) {
   double v = 0;
   int n = 0;
-  for (char ch : s) {
-    int d = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10
-                                            : ch >= 'A' && ch <= 'F'   ? ch - 'A' + 10
-                                                                       : -1;
+  for (char const ch : s) {
+    int const d = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10
+                                                  : ch >= 'A' && ch <= 'F'   ? ch - 'A' + 10
+                                                                             : -1;
     if (d < 0) break;
     v = v * 16 + d;
     n++;
@@ -144,7 +144,7 @@ inline Vec3 HexRgb(std::string_view hex) {
   char buf[64];
   size_t n = 0;
   bool dropped = false;
-  for (char ch : hex) {
+  for (char const ch : hex) {
     if (ch == '#' && !dropped) {
       dropped = true;
       continue;

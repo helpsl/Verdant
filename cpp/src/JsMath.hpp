@@ -77,12 +77,12 @@ inline double Min(double a, double b) {
 }
 inline double Max(std::initializer_list<double> xs) {
   double m = -POSITIVE_INFINITY;
-  for (double x : xs) m = Max(m, x);
+  for (double const x : xs) m = Max(m, x);
   return m;
 }
 inline double Min(std::initializer_list<double> xs) {
   double m = POSITIVE_INFINITY;
-  for (double x : xs) m = Min(m, x);
+  for (double const x : xs) m = Min(m, x);
   return m;
 }
 
@@ -90,7 +90,7 @@ inline double Min(std::initializer_list<double> xs) {
 inline double Hypot(std::initializer_list<double> xs) {
   double mx = 0;
   bool nan = false;
-  for (double x : xs) {
+  for (double const x : xs) {
     if (std::isnan(x))
       nan = true;
     else if (std::fabs(x) > mx)
@@ -100,7 +100,7 @@ inline double Hypot(std::initializer_list<double> xs) {
   if (nan) return NOT_A_NUMBER;
   if (mx == 0) return 0;
   double sum = 0, comp = 0;
-  for (double x : xs) {
+  for (double const x : xs) {
     if (std::isnan(x)) continue;
     const double n = std::fabs(x) / mx;
     const double summand = n * n - comp;

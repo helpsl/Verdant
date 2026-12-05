@@ -25,8 +25,8 @@ void PackPlant(Tape& tape, Grower& g);
 
 // The API's organ sets: a BladeOrganSet or FrondOrganSet of these organs (of os), one
 // organ's row (ORGAN_STRIDE / FROND_STRIDE floats), a mesh as a MeshStream.
-void BladeRow(const Organ& o, float* row);
-void FrondRow(const Organ& o, float* row);
+void BladeRow(const Organ& o, float* a);
+void FrondRow(const Organ& o, float* a);
 void PackBlade(Tape& tape, const OrganSet& os, const std::vector<const Organ*>& organs);
 void PackFrond(Tape& tape, const OrganSet& os, const std::vector<const Organ*>& organs, const std::vector<std::array<int, 6>>& layout);
 void WriteMesh(Tape& tape, const MeshBuf& m);
@@ -40,6 +40,6 @@ struct LoadedForm {
   OrganSet os;
   std::optional<LightKeys> light;
 };
-[[nodiscard]] bool ReadOrganSet(std::span<const uint8_t> bytes, LoadedForm& out);
+[[nodiscard]] bool ReadOrganSet(std::span<const uint8_t> bytes, LoadedForm& f);
 
 } // namespace verdant

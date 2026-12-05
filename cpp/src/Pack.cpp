@@ -35,7 +35,7 @@ constexpr int STRIDE = 22;
 struct Fnv {
   uint64_t h = 0xcbf29ce484222325ull;
   void bytes(const void* p, size_t n) {
-    const uint8_t* b = static_cast<const uint8_t*>(p);
+    const auto* b = static_cast<const uint8_t*>(p);
     for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 0x100000001b3ull;
   }
   void num(double v) { bytes(&v, 8); }
@@ -110,7 +110,7 @@ void HashStream(Fnv& h, const Stream* s) {
   h.bytes(s->index.data(), s->index.size() * 4);
 }
 void WriteStream(Tape& tape, const Stream& s) {
-  size_t n = 9 + s.hasColor2 + s.hasColor3 + s.hasTimeline + s.hasOrigin + s.hasLoad;
+  size_t const n = 9 + static_cast<int>(s.hasColor2) + static_cast<int>(s.hasColor3) + static_cast<int>(s.hasTimeline) + static_cast<int>(s.hasOrigin) + static_cast<int>(s.hasLoad);
   tape.obj(n);
   tape.key("vertexCount");
   tape.num(s.vertexCount);
@@ -167,9 +167,9 @@ struct Part {
   std::vector<std::optional<Stream>> lods;
 };
 struct Templ {
-  const char* kind;
+  const char* kind{};
   std::vector<Part> parts;
-  const char* lodKind;
+  const char* lodKind{};
   bool hasLodRows = false, sizeFirst = false; // sizeFirst: lodSize written before lodRows (a cluster's)
   double lodSize = UNDEFINED_NUMBER, needleWidth = UNDEFINED_NUMBER;
   const char* timeline = nullptr;
@@ -183,12 +183,12 @@ void FinishTempl(Templ& t) {
   Fnv h;
   h.str(t.kind);
   h.str(t.lodKind);
-  h.num(t.hasLodRows);
+  h.num(static_cast<double>(t.hasLodRows));
   h.num(t.needleWidth);
   h.num(double(t.parts.size()));
   h.num(t.lodSize);
   h.str(t.timeline ? t.timeline : "-");
-  h.num(t.hasCollider);
+  h.num(static_cast<double>(t.hasCollider));
   if (t.hasCollider) {
     h.num(t.colR);
     h.num(t.colH);
@@ -219,7 +219,7 @@ void WriteBounds(Tape& tape, const Vec3& a, const Vec3& b) {
   tape.vec3(b);
 }
 void WriteTempl(Tape& tape, const Templ& t) {
-  tape.obj(4 + t.hasLodRows + !IsUndef(t.lodSize) + !IsUndef(t.needleWidth) + (t.timeline != nullptr) + t.hasCollider);
+  tape.obj(4 + static_cast<int>(t.hasLodRows) + static_cast<int>(!IsUndef(t.lodSize)) + static_cast<int>(!IsUndef(t.needleWidth)) + static_cast<int>(t.timeline != nullptr) + static_cast<int>(t.hasCollider));
   tape.key("kind");
   tape.str(t.kind);
   tape.key("parts");
@@ -276,7 +276,7 @@ void WriteTempl(Tape& tape, const Templ& t) {
 }
 
 uint16_t ToHalf(double v) {
-  const float f = static_cast<float>(v);
+  const auto f = static_cast<float>(v);
   uint32_t x;
   std::memcpy(&x, &f, 4);
   const uint32_t sign = (x >> 16) & 0x8000, e = (x >> 23) & 0xff, m = x & 0x7fffff;
@@ -332,11 +332,11 @@ struct Row {
 };
 // a quantised set as written (for the plant's box) and its tape
 struct QSet {
-  int templ;
-  uint32_t count;
+  int templ{};
+  uint32_t count{};
   std::vector<uint8_t> inst;
-  Vec3 pmin, prange;
-  double cLo, cHi, swayMax, pLo, pHi, normalUp;
+  Vec3 pmin{}, prange{};
+  double cLo{}, cHi{}, swayMax{}, pLo{}, pHi{}, normalUp{};
   bool hasTimeline = false, timelineStream = false;
   std::array<double, 4> tmin{}, trange{};
   std::vector<uint8_t> t8;
@@ -595,7 +595,7 @@ PackedTubes PackTubes(const TubeSet& ct) {
     packed.tb[b + 14] = static_cast<uint8_t>(tubes[o + 5]);
     packed.tb[b + 15] = static_cast<uint8_t>((static_cast<int>(tubes[o + 6]) & 3) | ((static_cast<int>(tubes[o + 7]) & 3) << 2));
     const double end = js::Min(age, death);
-    const size_t first = static_cast<size_t>(tubes[o]), count = static_cast<size_t>(tubes[o + 1]);
+    const auto first = static_cast<size_t>(tubes[o]), count = static_cast<size_t>(tubes[o + 1]);
     for (size_t j = first; j < first + count; j++) {
       const size_t q = j * TUBE_POINT_STRIDE, c = j * TUBE_POINT_BYTES;
       for (size_t k = 0; k < 3; k++) Put<uint16_t>(packed.pb, c + k * 2, static_cast<uint16_t>(Unorm(points[q + k], lo[k], range[k], 65535)));
@@ -621,7 +621,7 @@ PackedTubes PackTubes(const TubeSet& ct) {
   }
   if (ct.hasLo) {
     double m = 0;
-    for (float v : ct.lo) m = js::Max(m, js::Abs(v));
+    for (float const v : ct.lo) m = js::Max(m, js::Abs(v));
     if (m > 0) {
       packed.load.resize(ct.lo.size());
       for (size_t i = 0; i < ct.lo.size(); i++) packed.load[i] = static_cast<int16_t>(Snorm(ct.lo[i] / m, 32767));
@@ -648,7 +648,7 @@ PackedTubes PackTubes(const TubeSet& ct) {
   return packed;
 }
 void WriteTubes(Tape& tape, PackedTubes& packed, const TubeSet& ct) {
-  tape.obj(13 + (packed.hasLoad ? 2 : 0) + packed.hasAoKeys);
+  tape.obj(13 + (packed.hasLoad ? 2 : 0) + static_cast<int>(packed.hasAoKeys));
   if (packed.hasLoad) {
     tape.key("loadOffset");
     tape.buf(BufferType::I16, packed.load.data(), packed.load.size());
@@ -891,6 +891,7 @@ namespace {
 
 std::vector<const Organ*> All(const OrganSet& os) {
   std::vector<const Organ*> v;
+  v.reserve(os.organs.size());
   for (const Organ& o : os.organs) v.push_back(&o);
   return v;
 }
@@ -934,8 +935,8 @@ void Material(Tape& tape, const char* name, double roughness, bool doubleSided, 
               double bloom = 0, double gloss = 0) {
   const double t = Clamp(js::OrElse(transmission, 0), 0, 1), h = Clamp(js::OrElse(hairs, 0), 0, 1), b = Clamp(js::OrElse(bloom, 0), 0, 1),
                gl = Clamp(js::OrElse(gloss, 0), 0, 1);
-  const int nExt = (t > 0) + (h > 0 || b > 0) + (gl > 0);
-  tape.obj(4 + (nExt > 0));
+  const int nExt = static_cast<int>(t > 0) + static_cast<int>(h > 0 || b > 0) + static_cast<int>(gl > 0);
+  tape.obj(4 + static_cast<int>(nExt > 0));
   tape.key("name");
   tape.str(name);
   tape.key("pbrMetallicRoughness");
@@ -1044,16 +1045,16 @@ void PackPlant(Tape& tape, Grower& g) {
   std::vector<Gone> goneRows;
   std::vector<int> leafList = g.outLeafSets;
   leafList.insert(leafList.end(), g.goneLeafSets.begin(), g.goneLeafSets.end());
-  for (int li : leafList) {
+  for (int const li : leafList) {
     const Grower::LeafSet& st = g.leafSets[size_t(li)];
     Templ t;
     t.kind = !IsUndef(st.needleW) ? "needles" : "leaf";
     Part p{"leaves", {}};
     for (const MeshBuf& m : st.lods) {
       if (m.idx.empty())
-        p.lods.push_back(std::nullopt);
+        p.lods.emplace_back(std::nullopt);
       else
-        p.lods.push_back(ToStream(m));
+        p.lods.emplace_back(ToStream(m));
     }
     t.parts.push_back(std::move(p));
     t.lodKind = st.bladeLods ? "rows" : "needles";
@@ -1075,9 +1076,9 @@ void PackPlant(Tape& tape, Grower& g) {
     Part lv{"leaves", {}};
     for (const MeshBuf& m : tp.levels) {
       if (m.idx.empty())
-        lv.lods.push_back(std::nullopt);
+        lv.lods.emplace_back(std::nullopt);
       else
-        lv.lods.push_back(ToStream(m));
+        lv.lods.emplace_back(ToStream(m));
     }
     t.parts.push_back(std::move(lv));
     t.lodKind = tp.needles ? "needles" : "rows";
@@ -1087,7 +1088,7 @@ void PackPlant(Tape& tape, Grower& g) {
     const int id = templOf(std::move(t));
     addTo(id, false, false, {&st.inst, st.n, nullptr, opt(st.lo, st.hasLo), opt(st.life, true), nullptr});
   }
-  for (int ri : g.outReproSets) {
+  for (int const ri : g.outReproSets) {
     const Grower::ReproSet& st = g.reproSets[size_t(ri)];
     Templ t;
     t.kind = st.kind == 1 ? "fruit" : "flower";
@@ -1102,7 +1103,7 @@ void PackPlant(Tape& tape, Grower& g) {
     }
     const int id = templOf(std::move(t));
     bool anyAnchor = false;
-    for (double a : st.anchor)
+    for (double const a : st.anchor)
       if (a >= 0) anyAnchor = true;
     addTo(id, true, true, {&st.inst, st.n, opt(st.timeline, true), opt(st.lo, st.hasLo), opt(st.life, true), anyAnchor ? &st.anchor : nullptr});
   }
@@ -1149,7 +1150,7 @@ void PackPlant(Tape& tape, Grower& g) {
     const Vec3 c = {(tb.bmin[0] + tb.bmax[0]) / 2, (tb.bmin[1] + tb.bmax[1]) / 2, (tb.bmin[2] + tb.bmax[2]) / 2};
     const Vec3 h = {(tb.bmax[0] - tb.bmin[0]) / 2, (tb.bmax[1] - tb.bmin[1]) / 2, (tb.bmax[2] - tb.bmin[2]) / 2};
     for (uint32_t i = 0; i < set.count; i++) {
-      if (set.hasLife && set.lifeMax) {
+      if (set.hasLife && (set.lifeMax != 0.0)) {
         const double a = set.life[i * 2] / 65534.0 * set.lifeMax;
         const uint16_t gg = set.life[i * 2 + 1];
         if (a > age || (gg != 65535 && gg / 65534.0 * set.lifeMax <= age)) continue;
@@ -1171,7 +1172,7 @@ void PackPlant(Tape& tape, Grower& g) {
         const double p = set.pmin[k] + Get<uint16_t>(set.inst, o + k * 2) / 65535.0 * set.prange[k];
         const double cw = p + s * (rotation[k][0] * c[0] + rotation[k][1] * c[1] + rotation[k][2] * c[2]);
         const double hw = s * (js::Abs(rotation[k][0]) * h[0] + js::Abs(rotation[k][1]) * h[1] + js::Abs(rotation[k][2]) * h[2]);
-        const double dl = set.loadMax ? js::Max(-1, set.load[i * 3 + k] / 32767.0) * set.loadMax : 0;
+        const double dl = (set.loadMax != 0.0) ? js::Max(-1, set.load[i * 3 + k] / 32767.0) * set.loadMax : 0;
         lo[k] = js::Min({lo[k], cw - hw, cw + dl - hw});
         hi[k] = js::Max({hi[k], cw + hw, cw + dl + hw});
       }
@@ -1208,7 +1209,7 @@ void PackPlant(Tape& tape, Grower& g) {
   tape.key("instanceSets");
   tape.arr(qsets.size());
   for (QSet& set : qsets) {
-    tape.obj(9 + (set.hasTimeline ? 2 + set.timelineStream : 0) + (set.hasLife ? 2 : 0) + set.hasAnchor + (set.bendMax > 0 ? 2 : 0) + (set.loadMax > 0 ? 2 : 0));
+    tape.obj(9 + (set.hasTimeline ? 2 + static_cast<int>(set.timelineStream) : 0) + (set.hasLife ? 2 : 0) + static_cast<int>(set.hasAnchor) + (set.bendMax > 0 ? 2 : 0) + (set.loadMax > 0 ? 2 : 0));
     tape.key("template");
     tape.num(set.templ);
     tape.key("count");

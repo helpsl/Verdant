@@ -63,7 +63,7 @@ void Grower::woodMesh() {
     const bool hasButtress = !br.isAerial && br.order == 0 && cfg.buttressCount > 0 && cfg.buttressReach > 0.02;
     const double baseSides = br.isAerial ? 6 : (isRibbed ? Clamp(js::Round(cfg.ribCount) * 4, 16, 48) : (br.order == 0 ? 12 : (br.order == 1 ? 8 : 6)));
     const int sides = static_cast<int>(hasButtress ? js::Max(baseSides, js::Round(cfg.buttressCount) * 6) : baseSides);
-    const uint32_t stride = static_cast<uint32_t>(sides + 1);
+    const auto stride = static_cast<uint32_t>(sides + 1);
     const uint32_t baseV = wood.count;
     const size_t nCount = br.nodes.size();
     const bool hasNodalMod = !br.isAerial && (cfg.nodalRingBulge > 0.01 || cfg.internodeConstriction > 0.01);
@@ -115,8 +115,7 @@ void Grower::woodMesh() {
     }
 
     const double buttK = js::Round(cfg.buttressCount);
-    for (size_t i = 0; i < rings.size(); i++) {
-      const Ring& rg = rings[i];
+    for (const Ring& rg : rings) {
       const Vec3 bVec = vector3::Cross(rg.dir, rg.norm);
       const double chloro = br.isAerial ? 0 : orderSettings(settingsOrder(br)).stemChlorophyll * Clamp(0.35 + rg.u * 0.65 + br.order * 0.25, 0, 1);
       const bool isDeadTip = !br.isAerial && cfg.dieback > 0.02 && br.order >= effMaxOrd - 1 && rg.u > (1 - cfg.dieback * 0.85);

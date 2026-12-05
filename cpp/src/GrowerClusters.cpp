@@ -79,7 +79,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
       }
   double nBlade = 0, nNeedle = 0, sizeSum = 0;
   for (const Run& r : runs) {
-    const double n = static_cast<double>(r.z - r.a);
+    const auto n = static_cast<double>(r.z - r.a);
     if (!IsUndef(r.st->needleW)) {
       nNeedle += n;
       sizeSum += r.st->needleW * n;
@@ -99,12 +99,12 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
       const MeshBuf* tm = nullptr;
       for (int l = std::min(level, static_cast<int>(r.st->lods.size()) - 1); l >= 0 && !tm; l--)
         if (!r.st->lods[size_t(l)].idx.empty()) tm = &r.st->lods[size_t(l)];
-      if (!tm) tm = &r.st->lods[0];
+      if (!tm) tm = r.st->lods.data();
       for (size_t j = r.a; j < r.z; j++) ExpandLeafInstance(m, *tm, r.st->inst, j * LEAF_INST_STRIDE, &c, &r.st->timeline, j * 4);
     }
     t.levels.push_back(std::move(m));
   }
-  for (const MeshBuf* m : {&t.wood, &t.levels[0]})
+  for (const MeshBuf* m : {&t.wood, t.levels.data()})
     for (uint32_t v = 0; v < m->count; v++) t.bound = js::Max(t.bound, js::Hypot(m->pos[v * 3], m->pos[v * 3 + 1], m->pos[v * 3 + 2]));
   // its flower and fruit sites, each with last year's place, in the frame
   auto siteLocal = [&](const Grower::Site& st) {
@@ -171,6 +171,7 @@ std::vector<ClusterTemplate> BakeClusterPool(const Grower& ref, int count) {
   std::vector<ClusterTemplate> pool;
   if (roots.empty()) return pool;
   std::vector<std::array<double, 8>> descriptions;
+  descriptions.reserve(roots.size());
   for (const Branch* r : roots) descriptions.push_back(DescribeCluster(*r->cluster));
   std::array<double, 8> mean{};
   for (size_t i = 0; i < 8; i++) {
@@ -183,6 +184,7 @@ std::vector<ClusterTemplate> BakeClusterPool(const Grower& ref, int count) {
     if (DescDist(descriptions[i], mean) < DescDist(descriptions[first], mean)) first = i;
   std::vector<size_t> picked{first};
   std::vector<double> minD;
+  minD.reserve(descriptions.size());
   for (const auto& d : descriptions) minD.push_back(DescDist(d, descriptions[first]));
   while (picked.size() < std::min(static_cast<size_t>(count), descriptions.size())) {
     size_t best = 0;
@@ -192,7 +194,7 @@ std::vector<ClusterTemplate> BakeClusterPool(const Grower& ref, int count) {
     picked.push_back(best);
     for (size_t i = 0; i < descriptions.size(); i++) minD[i] = js::Min(minD[i], DescDist(descriptions[i], descriptions[best]));
   }
-  for (size_t i : picked) pool.push_back(BakeCluster(ref, roots[i]));
+  for (size_t const i : picked) pool.push_back(BakeCluster(ref, roots[i]));
   return pool;
 }
 

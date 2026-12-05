@@ -79,8 +79,8 @@ struct Organ {
   };
   std::optional<Crown> crown;
   struct Sheath {
-    Lin sl;
-    double f;
+    Lin sl{};
+    double f{};
     Col col;
   };
   std::optional<Sheath> sheath;

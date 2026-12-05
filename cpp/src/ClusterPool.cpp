@@ -23,7 +23,7 @@ namespace {
 struct Fnv {
   uint64_t h = 0xcbf29ce484222325ull;
   void bytes(const void* p, size_t n) {
-    const uint8_t* b = static_cast<const uint8_t*>(p);
+    const auto* b = static_cast<const uint8_t*>(p);
     for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 0x100000001b3ull;
   }
   void num(double v) { bytes(&v, 8); }
@@ -126,7 +126,7 @@ void WriteClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint
     w.f64(t.lodSize);
     w.f64(t.size);
     w.f64(t.r0);
-    for (double d : t.desc) w.f64(d);
+    for (double const d : t.desc) w.f64(d);
     w.raw(t.dir0);
     w.u32(static_cast<uint32_t>(t.sites.size()));
     for (const auto& s : t.sites) {

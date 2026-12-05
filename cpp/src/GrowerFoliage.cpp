@@ -162,7 +162,7 @@ LeafCtx& Grower::bladeX() {
 
 // meshed leaves
 void Grower::emitHeadLeaf(const Vec3& base, const Vec3& rad0, double t, double headRadius, double elong, double wrapRad, double peel,
-                          const Col& col, const Vec3& wind, double ao) {
+                          const Col& col, const Vec3& wind, double ao) const {
   MeshBuf& lv = *leaves;
   const double sc = Mix(0.42, 1.0, t), scaledRadius = headRadius * sc, scaledHeight = headRadius * elong * sc;
   const Vec3 center = vector3::AddS(base, upAxis, scaledHeight), side = vector3::Norm(vector3::Cross(upAxis, rad0));

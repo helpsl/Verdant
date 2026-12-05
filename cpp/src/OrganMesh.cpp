@@ -564,7 +564,7 @@ void BladeMesh(LeafCtx& leafContext, const Vec3& baseP, const Vec3& startDir, co
     const double depth = Clamp(leafSettings.laminaTearDepth, 0.05, 1), droop = leafSettings.laminaTearDroop, gap = Clamp(js::OrElse(leafSettings.laminaTearGap, 0), 0, 0.9);
     auto stripOf = [&](int sd, int s) {
       int n = 0;
-      for (int t : tearAt[sd]) n += t <= s ? 1 : 0;
+      for (int const t : tearAt[sd]) n += t <= s ? 1 : 0;
       return n;
     };
     std::map<int64_t, uint32_t> cache;
