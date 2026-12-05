@@ -5,7 +5,6 @@
 
 #include "Params.hpp"
 #include "Support.hpp"
-#include <math.h>
 
 #include <cmath>
 #include <cstddef>
@@ -145,10 +144,10 @@ void FrondMesh(LeafCtx& leafContext, const Vec3& baseP, const Vec3& outDir, cons
   }
   const Col green = color3::Scale(leafContext.baseLeafCol, 0.8);
   if (stipeEnd > 0) {
-    PolyTube(leaves, std::vector<Vec3>(rachis.begin(), rachis.begin() + js::Min(stipeEnd + 1, rachis.size())), rachisR * 1.15,
+    PolyTube(leaves, std::vector<Vec3>(rachis.begin(), rachis.begin() + static_cast<std::ptrdiff_t>(js::Min(static_cast<double>(stipeEnd + 1), static_cast<double>(rachis.size())))), rachisR * 1.15,
              rachisR, color3::Lerp(green, Col(HexRgb(leafSettings.stipeColor.view())), 0.6), windW, ord, pinAo);
   }
-  PolyTube(leaves, std::vector<Vec3>(rachis.begin() + stipeEnd, rachis.end()), rachisR, rachisR * 0.35, green, windW, ord, pinAo);
+  PolyTube(leaves, std::vector<Vec3>(rachis.begin() + static_cast<std::ptrdiff_t>(stipeEnd), rachis.end()), rachisR, rachisR * 0.35, green, windW, ord, pinAo);
 }
 
 // A petiole: a quadratic arc with a little rise.
@@ -641,7 +640,7 @@ void BladeMesh(LeafCtx& leafContext, const Vec3& baseP, const Vec3& startDir, co
   // midribRadius (x leaf length): the midrib as a raised ridge along the midline
   if (midR > 0 && midPts.size() > 2) {
     const size_t from = petTube ? (petC.size() > 1 ? petC.size() - 1 : 0) : 0;
-    const std::vector<Vec3> pts(midPts.begin() + js::Min(from, midPts.size()), midPts.end());
+    const std::vector<Vec3> pts(midPts.begin() + static_cast<std::ptrdiff_t>(js::Min(static_cast<double>(from), static_cast<double>(midPts.size()))), midPts.end());
     const double rM = midR;
     const Col mc = HasStr(leafSettings.midribColor) ? color3::Scale(Col(HexRgb(leafSettings.midribColor.view())), colTint)
                                                     : color3::Lerp(color3::Scale(leafContext.baseLeafCol, colTint), Col(LinRgb(0.9, 0.92, 0.62)), 0.45);

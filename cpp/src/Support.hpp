@@ -22,7 +22,7 @@ struct Support {
   struct Cap {
     Vec3 a{}, b{};
     double r{};
-    Kind kind;
+    Kind kind{};
     double len{};
     Vec3 ax{};
     bool hasDraw = false; // drawn between draw0 and draw1 instead of a, b
@@ -34,7 +34,7 @@ struct Support {
   struct Pod {
     double cy, radius;
   };
-  SupportMode mode;
+  SupportMode mode{};
   std::vector<Cap> caps;
   std::optional<Wall> wall;
   std::optional<Pod> pod;

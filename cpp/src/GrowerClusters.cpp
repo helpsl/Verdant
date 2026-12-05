@@ -216,7 +216,7 @@ void Grower::placeClusters() {
   std::vector<int> setOf(pool.size(), -1);
   std::vector<ClusterSet> sets;
   for (Branch* br : clusterRoots) {
-    const ClusterDesc& c = *br->cluster;
+    const ClusterDesc& c = *br->cluster; // NOLINT(bugprone-unchecked-optional-access): every cluster root has its cluster (cutClusters)
     const auto d = DescribeCluster(c);
     size_t best = 0;
     for (size_t i = 1; i < pool.size(); i++)

@@ -263,9 +263,9 @@ void Grower::windSway() {
     slope[br] = std::move(thA);
   }
   for (Branch* ar : aerialRoots)
-    for (Node* rn : ar->nodes) {
-      if (rn->windOf) rn->wind = rn->windOf->wind;
-      if (rn->windSrc) rn->wind[0] = rn->windSrc->wind[0] * rn->windF;
+    for (Node* rootNode : ar->nodes) {
+      if (rootNode->windOf) rootNode->wind = rootNode->windOf->wind;
+      if (rootNode->windSrc) rootNode->wind[0] = rootNode->windSrc->wind[0] * rootNode->windF;
     }
 }
 

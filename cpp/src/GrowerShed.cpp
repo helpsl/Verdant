@@ -1,7 +1,5 @@
 // The pipe model, playbackPrep and PASS 1A: dating, the shade checkpoints and shedding,
 // the mature wood, the cut back to the age.
-#include <math.h>
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -318,11 +316,7 @@ FoliageLight Grower::foliageAt(double yearTime) {
 // PASS 1A: self-shading shed, then the cut back to the age
 void Grower::shed() {
   pass("shading history", 0.18);
-  auto ownKidsEmpty = [](const Branch& x) {
-    for (const Child& ch : x.children)
-      if (!ch.branch->early) return false;
-    return true;
-  };
+  auto ownKidsEmpty = [](const Branch& x) { return std::ranges::all_of(x.children, [](const Child& ch) { return ch.branch->early; }); };
   // Dating: a growth front moves out along every path from the base
   std::map<const Branch*, std::vector<double>> tipDistances;
   for (size_t bi = branches.size(); bi-- > 0;) {

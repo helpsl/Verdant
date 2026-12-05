@@ -1,8 +1,6 @@
 // PASS 4: foliar organs. Rosettes (basal, with head leaves, and apical crowns, as
 // parametric organs), then the leaves on the axes: needles, juvenile stand-ins, spurs, node
 // sheaths, tendrils, with growth playback's years.
-#include <math.h>
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -64,7 +62,7 @@ void Grower::foliarOrgans() {
     for (int k = 0; k <= 16; k++) {
       std::optional<FoliageLight> own;
       if (k != 16) own = foliageAt(ts[static_cast<size_t>(k)] * yearsToMaturity);
-      const FoliageLight& fl = k == 16 ? foliage : *own;
+      const FoliageLight& fl = own ? *own : foliage;
       for (OrganSet* os : keyedSets)
         for (Organ& o : os->organs) o.lk.push_back(lightIn(fl, os->kind == OrganKind::Tendril ? o.pos : o.base[0]));
     }
@@ -73,7 +71,8 @@ void Grower::foliarOrgans() {
   setCar(-1);
 }
 
-static std::unique_ptr<OrganSet> LeafSetOf(const Grower& g, OrganKind kind, bool stipe) {
+namespace {
+std::unique_ptr<OrganSet> LeafSetOf(const Grower& g, OrganKind kind, bool stipe) {
   auto os = std::make_unique<OrganSet>();
   os->kind = kind;
   os->years = g.yearsToMaturity;
@@ -91,6 +90,7 @@ static std::unique_ptr<OrganSet> LeafSetOf(const Grower& g, OrganKind kind, bool
   os->scene.floor = Grower::LEAF_FLOOR;
   return os;
 }
+} // namespace
 
 // basal rosettes and tussocks (with head leaves)
 void Grower::basalRosette() {
@@ -155,7 +155,7 @@ void Grower::basalRosette() {
           for (int j = 0; j < 3; j++) headSet->rate.push_back(m1.pos[v * 3 + j] - m0.pos[v * 3 + j]);
         }
         for (const uint32_t i : m1.idx) headMesh.idx.push_back(b0 + i);
-        organTris += m1.idx.size() / 3;
+        organTris += static_cast<double>(m1.idx.size()) / 3;
       } else
         head(headR);
       continue;
@@ -224,7 +224,7 @@ void Grower::basalRosette() {
       MeshBuf tmp;
       if (frondMode == Sets) leaves = &tmp;
       emitFoliarOrgan(baseP, dir, side, sz, wind, 1, archUse, tint);
-      if (frondMode == Sets) organTris += leaves->idx.size() / 3;
+      if (frondMode == Sets) organTris += static_cast<double>(leaves->idx.size()) / 3;
       leaves = keepBuf;
       leafSrc = real;
       bx.coilRows = 0;
@@ -282,7 +282,7 @@ void Grower::basalRosette() {
       MeshBuf tmp;
       if (organMode == Sets) leaves = &tmp;
       emitFoliarOrgan(baseP, dir, side, sz, wind, 1, archUse, tint);
-      if (organMode == Sets) organTris += leaves->idx.size() / 3;
+      if (organMode == Sets) organTris += static_cast<double>(leaves->idx.size()) / 3;
       leaves = keepBuf;
       leafSrc = real;
       bx.onBlade = {};
@@ -471,7 +471,7 @@ void Grower::apicalRosette() {
         if (crownMode == Sets) leaves = &tmp;
         if (sheath) SheathMesh(*leaves, frames(trunk.nodes), sheath->sl, sheath->f, a, sheath->col);
         emitFoliarOrgan(cBase, dir, side, cSz, tip.wind, 1, cArch);
-        if (crownMode == Sets) organTris += leaves->idx.size() / 3;
+        if (crownMode == Sets) organTris += static_cast<double>(leaves->idx.size()) / 3;
         leaves = keepBuf;
         leafSrc = real;
         bx.onBlade = {};
@@ -728,7 +728,7 @@ void Grower::axisFoliage() {
     if (!(now && cfg.organsAsMesh)) leaves = &tmp;
     const double keepCount = leafCount;
     emitFoliarOrgan(baseP, outD, side, lSz, wind, ord);
-    if (now && !cfg.organsAsMesh) organTris += leaves->idx.size() / 3;
+    if (now && !cfg.organsAsMesh) organTris += static_cast<double>(leaves->idx.size()) / 3;
     leaves = keepBuf;
     leafSrc = real;
     bx.onBlade = {};
@@ -889,7 +889,7 @@ void Grower::axisFoliage() {
     else if (now) {
       MeshBuf t;
       mesh(t);
-      organTris += t.idx.size() / 3;
+      organTris += static_cast<double>(t.idx.size()) / 3;
     }
     LightKeys* lt = axisLight();
     Organ o;

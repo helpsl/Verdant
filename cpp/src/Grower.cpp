@@ -164,7 +164,7 @@ std::vector<double> Grower::nodeLeafAreas(const Branch& br, double yearTime, dou
 
 // PASS 1: skeleton topology, tropisms, the light field, thigmotropism
 void Grower::queueEarly(Branch* parent, int nodeIdx, const AxisArgs& args) {
-  if (earlyQueue.size() < maxBranches * 0.5) earlyQueue.push_back({parent, nodeIdx, args});
+  if (static_cast<double>(earlyQueue.size()) < maxBranches * 0.5) earlyQueue.push_back({parent, nodeIdx, args});
 }
 void Grower::queueAxis(Branch* parent, int nodeIdx, const AxisArgs& args) {
   if (parent && parent->early) {
@@ -263,7 +263,7 @@ Branch* Grower::growBranch(const AxisArgs& a) {
     if (c.phyllo == Phyllo::Whorled) {
       const double wc = js::Max(2, js::Round(c.whorlCount)), av = az0 + j * divRad;
       std::vector<double> out;
-      out.reserve(wc);
+      out.reserve(static_cast<size_t>(wc));
       for (int w = 0; w < wc; w++) out.push_back(av + (w / wc) * js::PI * 2);
       return out;
     }

@@ -79,7 +79,8 @@ double KeyedLight(const OrganSet& os, const std::vector<double>& lk, double x) {
 }
 
 // the node radius at x, from an axis organ's radius keys
-static double OrganR(const OrganSet& os, const std::vector<double>& radiusKeys, double x) {
+namespace {
+double OrganR(const OrganSet& os, const std::vector<double>& radiusKeys, double x) {
   if (!os.light) Trap();
   const auto& iv = os.light->iv;
   if (x >= os.light->end) return radiusKeys[radiusKeys.size() - 1];
@@ -89,14 +90,17 @@ static double OrganR(const OrganSet& os, const std::vector<double>& radiusKeys, 
   const double f = (x - iv[j].t0) / (iv[j].t1 - iv[j].t0);
   return radiusKeys[j] + (radiusKeys[j + 1] - radiusKeys[j]) * f;
 }
+} // namespace
 
 Vec3 OrganBase(const OrganSet& os, const Organ& o, double x) { return vector3::AddS(o.base[0], o.rv, OrganR(os, o.rk, x)); }
 
 CrownPlace PlaceInCrown(const OrganSet& os, const Organ& o, double x) {
-  const TipFrame tp = CrownTip(*os.anchor, js::Min(x, os.anchor->upTo));
-  const Vec3 rad = vector3::RotAxis(tp.normal, tp.dir, o.crown->az), side = vector3::Norm(vector3::Cross(tp.dir, rad));
-  const Vec3 dir = vector3::Norm(vector3::Add(vector3::Scale(tp.dir, js::Cos(o.crown->pitch)), vector3::Scale(rad, js::Sin(o.crown->pitch))));
-  return {vector3::AddS(tp.pos, rad, os.anchor->r * 0.5), dir, side, tp.wind};
+  const CrownAnchor& anchor = *os.anchor; // NOLINT(bugprone-unchecked-optional-access): only a crown's sets are placed
+  const Organ::Crown& crown = *o.crown;   // NOLINT(bugprone-unchecked-optional-access): and its organs all have a crown
+  const TipFrame tp = CrownTip(anchor, js::Min(x, anchor.upTo));
+  const Vec3 rad = vector3::RotAxis(tp.normal, tp.dir, crown.az), side = vector3::Norm(vector3::Cross(tp.dir, rad));
+  const Vec3 dir = vector3::Norm(vector3::Add(vector3::Scale(tp.dir, js::Cos(crown.pitch)), vector3::Scale(rad, js::Sin(crown.pitch))));
+  return {vector3::AddS(tp.pos, rad, anchor.r * 0.5), dir, side, tp.wind};
 }
 
 double OrganLight(const OrganSet& os, const Organ& o, double x) {
@@ -123,10 +127,11 @@ void EvalOrgan(const OrganSet& os, const Organ& o, double x, MeshBuf& buf, const
       // the trunk's nodes lit as the build lights them, by the field at their centres
       std::vector<NodeFrame> trunkNodes = CrownTrunk(*os.anchor, xa);
       if (os.light) {
+        const auto& light = *os.light;
         const FoliageLight& fl = CrownField(os, x);
-        for (NodeFrame& n : trunkNodes) n.ao = Clamp(LightThrough(*os.light, fl, n.pos), 0.15, 1.0);
+        for (NodeFrame& n : trunkNodes) n.ao = Clamp(LightThrough(light, fl, n.pos), 0.15, 1.0);
       }
-      SheathMesh(buf, trunkNodes, o.sheath->sl[0] + o.sheath->sl[1] * xa, o.sheath->f, o.crown->az, o.sheath->col);
+      SheathMesh(buf, trunkNodes, o.sheath->sl[0] + o.sheath->sl[1] * xa, o.sheath->f, o.crown->az, o.sheath->col); // NOLINT(bugprone-unchecked-optional-access): an anchored set's organs all have a crown
     }
     b0 = cp.base;
     b1 = {0, 0, 0};
@@ -238,7 +243,8 @@ void EvalOrganSetBody(const OrganSet& os, double x, MeshBuf& buf, int lod) {
   const double t = x * os.years;
   if (os.kind == OrganKind::Tendril) {
     for (const Organ& o : os.organs)
-      if ((*o.life)[0] <= t && t < (*o.life)[1]) EvalTendril(os, o, x, buf);
+      if ((*o.life)[0] <= t && t < (*o.life)[1]) // NOLINT(bugprone-unchecked-optional-access): a tendril always has its life
+        EvalTendril(os, o, x, buf);
     return;
   }
   if (os.kind == OrganKind::Blade || os.kind == OrganKind::Frond) {
@@ -261,7 +267,7 @@ void OrganSetBounds(const OrganSet& os, double x, Vec3& lo, Vec3& hi) {
   if (os.kind == OrganKind::Tendril) {
     const double t = x * os.years;
     for (const Organ& o : os.organs)
-      if ((*o.life)[0] <= t && t < (*o.life)[1]) {
+      if ((*o.life)[0] <= t && t < (*o.life)[1]) { // NOLINT(bugprone-unchecked-optional-access): a tendril always has its life
         const double r = (o.len[0] + o.len[1] * x) * 1.05 + 0.01;
         for (int k = 0; k < 3; k++) {
           lo[k] = js::Min(lo[k], o.pos[k] - r);

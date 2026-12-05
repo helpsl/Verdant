@@ -18,6 +18,8 @@
 #include "Pack.hpp"
 #include "PlantParams.hpp"
 #include "Tape.hpp"
+#include "VerdantConstants.h"
+#include "VerdantConstants.hpp"
 
 namespace verdant {
 // Part of the plant's key (src/VerdantOutput.js plantKey): raise it whenever the plant a
@@ -25,13 +27,13 @@ namespace verdant {
 inline constexpr int BUILD_VERSION = 17;
 } // namespace verdant
 
-extern "C" void* VerdantAlloc(uint32_t bytes) { return std::malloc(bytes ? bytes : 1); }
-extern "C" void VerdantFree(void* p) { std::free(p); }
+extern "C" void* VerdantAlloc(uint32_t bytes) { return std::malloc(bytes ? bytes : 1); } // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): the host frees it with VerdantFree
+extern "C" void VerdantFree(void* p) { std::free(p); }                                   // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): pairs VerdantAlloc
 
 extern "C" int VerdantBuildVersion(void) { return verdant::BUILD_VERSION; }
 
 namespace {
-std::unique_ptr<verdant::Tape> gTape;
+std::unique_ptr<verdant::Tape> gTape; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the C interface's output, read back by the host
 } // namespace
 
 namespace {
@@ -55,9 +57,8 @@ extern "C" VerdantDecodeError VerdantGenerate(const double* params, uint32_t n) 
   const verdant::DecodeError decodeError = verdant::DecodeParams({params, n}, plantParams);
   if (decodeError != verdant::DecodeError::None) return AsCEnum(decodeError);
   gTape = std::make_unique<verdant::Tape>();
-  const Hooks h;
-  auto onPass = [&h](const char* name, double f) { h.pass(name, f); };
-  auto onPool = [&h](uint64_t key, const std::vector<verdant::ClusterTemplate>& pool) { h.pool(key, pool); };
+  auto onPass = [](const char* name, double f) { Hooks::pass(name, f); };
+  auto onPool = [](uint64_t key, const std::vector<verdant::ClusterTemplate>& pool) { Hooks::pool(key, pool); };
   verdant::GrowHooks hooks;
   hooks.onPass = onPass;
   hooks.onClusterPool = onPool;

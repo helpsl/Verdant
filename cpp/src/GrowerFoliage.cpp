@@ -58,12 +58,14 @@ Grower::Span Grower::leafI(const Branch& br, const Node& nd, bool spur) const {
   if (spur) foliageInterval = IsUndef(nd.spurOff) ? Span{-js::POSITIVE_INFINITY, js::POSITIVE_INFINITY} : joinI(foliageInterval, {-js::POSITIVE_INFINITY, nd.spurOff});
   return bareCut(br, cutI(aliveInterval, foliageInterval));
 }
-static const std::vector<Branch*>* KidsOf(const Branch& br, int i) {
+namespace {
+const std::vector<Branch*>* KidsOf(const Branch& br, int i) {
   const int ci = !br.crownIdx.empty() && i < static_cast<int>(br.crownIdx.size()) ? br.crownIdx[static_cast<size_t>(i)] : -1;
   if (ci < 0) return nullptr;
   auto it = br.kidsAt.find(ci);
   return it == br.kidsAt.end() || it->second.empty() ? nullptr : &it->second;
 }
+} // namespace
 Grower::Span Grower::juvI(const Branch& br, int i, const Node& nd, double q) const {
   const std::vector<Branch*>* kids = KidsOf(br, i);
   if (!kids) return NONE;
@@ -100,11 +102,12 @@ std::optional<Grower::Span> Grower::pbLife(const Span& interval, bool now) const
 
 double Grower::lightInst(const Vec3& p) {
   if (pbNow || !instSpan || !hasFoliageAt || !(ageYears > 0)) return lightAt(p);
-  const Span& s = *instSpan;
+  const Span& s = *instSpan; // NOLINT(bugprone-unchecked-optional-access): checked just above
   const int k = static_cast<int>(Clamp(js::Round((s[0] + js::Min(s[1], ageYears)) / 2 / ageYears * 8), 1, 8));
   if (k == 8) return lightAt(p);
-  if (!pbFields[k]) pbFields[k] = foliageAt(ageYears * k / 8);
-  return lightIn(*pbFields[k], p);
+  auto& field = pbFields[k];
+  if (!field) field = foliageAt(ageYears * k / 8);
+  return lightIn(*field, p);
 }
 
 // the leaf settings
@@ -318,7 +321,8 @@ void Grower::emitStalk(const Vec3& p0, const Vec3& p1, double r0, double r1, con
 }
 
 // leaf instancing
-static double MeshArea(const MeshBuf& m) {
+namespace {
+double MeshArea(const MeshBuf& m) {
   double a = 0;
   for (size_t i = 0; i < m.idx.size(); i += 3) {
     auto vertexAt = [&](uint32_t v) { return Vec3{m.pos[v * 3], m.pos[v * 3 + 1], m.pos[v * 3 + 2]}; };
@@ -327,9 +331,10 @@ static double MeshArea(const MeshBuf& m) {
   }
   return a;
 }
-static double VariantDraw(int v, uint32_t salt, int i) {
+double VariantDraw(int v, uint32_t salt, int i) {
   return Hash32(0x5eed5eed, salt, v, i) / 4294967296.0 * 2 - 1;
 }
+} // namespace
 
 std::vector<int> Grower::leafTemplates(const Params* c, std::optional<double> coil) {
   auto& byC = leafTmplOf[c];

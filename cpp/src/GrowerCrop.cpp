@@ -85,7 +85,7 @@ void Grower::cropBend() {
       if (!live.contains(ch.branch)) continue;
       auto it = sums.find(ch.branch);
       if (it == sums.end()) continue;
-      const int i = js::Min(n - 1, ch.nodeIdx);
+      const int i = static_cast<int>(js::Min(n - 1, ch.nodeIdx));
       Q& q = kids[i];
       q.moment = vector3::Add(q.moment, it->second.moments[0]);
       q.force = vector3::Add(q.force, it->second.forces[0]);
@@ -171,7 +171,7 @@ void Grower::cropBend() {
     std::optional<Seg> best;
     double bd = js::POSITIVE_INFINITY;
     int bj = -1;
-    const int j0 = js::Max(0, i0), j1 = js::Min(nN - 1, i1);
+    const int j0 = static_cast<int>(js::Max(0, i0)), j1 = static_cast<int>(js::Min(nN - 1, i1));
     for (int j = j0; j < j1; j++) {
       const Vec3& x = nodes[size_t(j)]->pos;
       const Vec3& y = nodes[size_t(j + 1)]->pos;
@@ -280,10 +280,10 @@ void Grower::cropBend() {
       const Vec3 p{points[o], points[o + 1], points[o + 2]}, n{points[o + 3], points[o + 4], points[o + 5]};
       const Vec3 sp = held(p, apply(nd->ls, p), 0), fp = held(p, apply(nd->lb, p), 0);
       const Mat3& rotation = nd->ls.rotation;
-      const Vec3 rn = vector3::Norm({rotation[0] * n[0] + rotation[1] * n[1] + rotation[2] * n[2], rotation[3] * n[0] + rotation[4] * n[1] + rotation[5] * n[2], rotation[6] * n[0] + rotation[7] * n[1] + rotation[8] * n[2]});
+      const Vec3 rotatedN = vector3::Norm({rotation[0] * n[0] + rotation[1] * n[1] + rotation[2] * n[2], rotation[3] * n[0] + rotation[4] * n[1] + rotation[5] * n[2], rotation[6] * n[0] + rotation[7] * n[1] + rotation[8] * n[2]});
       for (size_t a = 0; a < 3; a++) {
         points[o + a] = static_cast<float>(sp[a]);
-        points[o + 3 + a] = static_cast<float>(rn[a]);
+        points[o + 3 + a] = static_cast<float>(rotatedN[a]);
         lo[j * 3 + a] = static_cast<float>(fp[a] - sp[a]);
         if (lo[j * 3 + a] != 0) any = true;
       }
@@ -362,7 +362,7 @@ void Grower::cropBend() {
       const auto seg = onBranch(car.br, p);
       if (!seg || !seg->a->hasLb) continue;
       const std::vector<Node*>& nodes = car.br->nodes;
-      const int j0 = js::Max(0, seg->j - 2), j1 = js::Min(static_cast<int>(nodes.size()) - 1, seg->j + 3);
+      const int j0 = static_cast<int>(js::Max(0, seg->j - 2)), j1 = static_cast<int>(js::Min(static_cast<int>(nodes.size()) - 1, seg->j + 3));
       o.bend.clear();
       o.hasBend = true;
       for (int j = j0; j <= j1; j++) nodeBend(nodes[size_t(j)], o.bend);

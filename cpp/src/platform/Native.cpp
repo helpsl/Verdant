@@ -4,9 +4,9 @@
 #include <cstdint>
 
 namespace {
-VerdantPassCallback gPass = nullptr;
-VerdantPoolCallback gPool = nullptr;
-void* gUser = nullptr;
+VerdantPassCallback gPass = nullptr; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): set by the C interface's VerdantSetHooks
+VerdantPoolCallback gPool = nullptr; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): set by the C interface's VerdantSetHooks
+void* gUser = nullptr;               // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the host's context, set by VerdantSetHooks
 } // namespace
 
 extern "C" void VerdantSetHooks(VerdantPassCallback onPass, VerdantPoolCallback onPool, void* user) {

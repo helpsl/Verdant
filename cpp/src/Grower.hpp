@@ -641,6 +641,9 @@ struct Plant {
   Plant(const PlantParams& pp, const GrowHooks* hooks);
   Plant(const Plant&) = delete;
   Plant& operator=(const Plant&) = delete;
+  Plant(Plant&&) = delete;
+  Plant& operator=(Plant&&) = delete;
+  ~Plant() = default;
   PlantParams pp, refPP;
   ClusterCtx refCtx, ctx;
   const std::vector<ClusterTemplate>* pool = nullptr;

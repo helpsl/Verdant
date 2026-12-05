@@ -2,8 +2,6 @@
 // with per-vertex timelines; every flower, fruit, cone, ray, spathe and spikelet as an
 // instance of its template, on the plant's year; the sites they are borne at, the same at
 // every age.
-#include <math.h>
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -115,14 +113,14 @@ struct ReproPass {
     return static_cast<int>(Hash32(cfg.seed, 0x7a41, siteSeed, organSerial++) % static_cast<uint32_t>(variantCount));
   }
   template <typename F>
-  void withVariant(const OrganVar* o, F&& f) {
+  void withVariant(const OrganVar* o, const F& f) {
     const OrganVar* keep = organVar;
     organVar = o;
     f();
     organVar = keep;
   }
   template <typename F>
-  MeshBuf buildInto(F&& fn) {
+  MeshBuf buildInto(const F& fn) {
     MeshBuf* keep = g.repro;
     MeshBuf tm;
     g.repro = &tm;
@@ -158,7 +156,7 @@ struct ReproPass {
     bool fruit = false;
   };
   template <typename B>
-  void organInstance(int name, int var, int kind, B&& build, const Vec3& pos, const Vec3& axisX, const Vec3& axisY, const Vec3& axisZ,
+  void organInstance(int name, int var, int kind, const B& build, const Vec3& pos, const Vec3& axisX, const Vec3& axisY, const Vec3& axisZ,
                      const Timeline& bend, const Timeline& tl, const Sock& sock, bool fruitExtra) {
     Grower::ReproSet* st = findSet(name, var);
     if (!st) {
@@ -251,8 +249,8 @@ struct ReproPass {
         rp.tlNow = Timeline{tf[0], tf[1], tf[3], tf[3]};
         rp.orgNow = sock.pos;
       }
-      g.emitStalk(sock.pos, settleTop, rR * 0.14, rR * 0.19, HexRgb(cfg.calyxColor.view()), sock.wind, sock.order, sock.ao, 0.22,
-                  std::nullopt, 5, rp);
+      Grower::emitStalk(sock.pos, settleTop, rR * 0.14, rR * 0.19, HexRgb(cfg.calyxColor.view()), sock.wind, sock.order, sock.ao, 0.22,
+                        std::nullopt, 5, rp);
       rp.tlNow = keepTl;
       rp.orgNow = keepOrg;
       double tipZ = 0;
@@ -430,8 +428,8 @@ struct ReproPass {
       }
   }
   void stalk(const Vec3& p0, const Vec3& p1, double r0, double r1, const Col& col, const Vec3& w, double ord, double ao,
-             double archY = 0.08, const std::optional<Vec3>& ctrl = std::nullopt, int segs = 5) {
-    g.emitStalk(p0, p1, r0, r1, col, w, ord, ao, archY, ctrl, segs, repro());
+             double archY = 0.08, const std::optional<Vec3>& ctrl = std::nullopt, int segs = 5) const {
+    Grower::emitStalk(p0, p1, r0, r1, col, w, ord, ao, archY, ctrl, segs, repro());
   }
 
   struct Tip {
@@ -930,7 +928,7 @@ struct ReproPass {
       const Branch* root = br->clusterRoot;
       if (!root->parentBr) return -1;
       auto it = clusterCars.find(root);
-      if (it == clusterCars.end()) it = clusterCars.emplace(root, g.carAt(root->parentBr->nodes[size_t(root->parentIdx)], root->cluster->p0)).first;
+      if (it == clusterCars.end()) it = clusterCars.emplace(root, g.carAt(root->parentBr->nodes[size_t(root->parentIdx)], root->cluster->p0)).first; // NOLINT(bugprone-unchecked-optional-access): every cluster root has its cluster (cutClusters)
       return it->second;
     }
     const Node* best = nullptr;
@@ -1271,7 +1269,7 @@ void ReproPass::run() {
       const double onKey = Hash32(cfg.seed, c, 0x636c6d) / 4294967296.0;
       if (onKey >= flowerOn) continue;
       repro().anchor = MeshBuf::Anchor{p0, {0, 0.48, ph}, 0.6};
-      g.emitStalk(p0, p1, 0.012, 0.006, vector3::Lerp(HexRgb(cfg.stalkColor.view()), {1, 1, 1}, 0.08), w, 1.2, 0.92, 0.12, std::nullopt, 5, repro());
+      Grower::emitStalk(p0, p1, 0.012, 0.006, vector3::Lerp(HexRgb(cfg.stalkColor.view()), {1, 1, 1}, 0.08), w, 1.2, 0.92, 0.12, std::nullopt, 5, repro());
       repro().anchor.reset();
       Site s;
       s.pos = p1;

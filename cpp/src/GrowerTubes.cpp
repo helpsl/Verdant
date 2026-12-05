@@ -116,8 +116,9 @@ FoliageLight Grower::fieldShown(double x) {
 
 const FoliageLight& Grower::fieldAtK(int k) {
   if (k >= 8) return foliage;
-  if (!shownFields[k]) shownFields[k] = fieldShown(ageYears * k / 8);
-  return *shownFields[k];
+  auto& field = shownFields[k];
+  if (!field) field = fieldShown(ageYears * k / 8);
+  return *field;
 }
 
 // twig clusters: the cut
@@ -287,7 +288,7 @@ TubeSet Grower::collectTubes() {
     const double deathTime = !IsUndef(br.death0) ? br.death0 : br.death;
     double death = std::isfinite(deathTime) ? shownAt(deathTime, br.hasTsMap ? br.tsMap(deathTime) : deathTime) : js::POSITIVE_INFINITY;
     if (br.parentBr) death = js::Min(death, tubeRecords[idx[br.parentBr] * TUBE_STRIDE + 4]);
-    const auto first = static_cast<double>(pointRecords.size() / TUBE_POINT_STRIDE);
+    const auto first = static_cast<double>(pointRecords.size()) / TUBE_POINT_STRIDE;
     std::optional<double> aoIn;
     if (static_cast<unsigned int>(live.contains(&br)) == 0u)
       aoIn = br.parentBr ? pointRecords[(static_cast<size_t>(tubeRecords[idx[br.parentBr] * TUBE_STRIDE]) + br.parentIdx) * TUBE_POINT_STRIDE + 6 + 2 * TUBE_KEYS] : 1;
@@ -330,7 +331,7 @@ TubeSet Grower::collectTubes() {
     }
     idx[&br] = tubeRecords.size() / TUBE_STRIDE;
     br.tubeI = static_cast<int>(tubeRecords.size() / TUBE_STRIDE);
-    tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(pointRecords.size() / TUBE_POINT_STRIDE) - first, br.parentBr ? static_cast<double>(idx[br.parentBr]) : -1,
+    tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(pointRecords.size()) / TUBE_POINT_STRIDE - first, br.parentBr ? static_cast<double>(idx[br.parentBr]) : -1,
                                            br.parentBr ? static_cast<double>(br.parentIdx) : 0, death, static_cast<double>(br.order), TUBE_CAP_NONE, TUBE_CAP_ROUND});
   }
   for (Branch* ar : aerialRoots) {
@@ -341,7 +342,7 @@ TubeSet Grower::collectTubes() {
       if (it == idx.end() || par->i >= tubeRecords[it->second * TUBE_STRIDE + 1]) continue;
       parT = static_cast<double>(it->second);
     }
-    const auto first = static_cast<double>(pointRecords.size() / TUBE_POINT_STRIDE);
+    const auto first = static_cast<double>(pointRecords.size()) / TUBE_POINT_STRIDE;
     auto thick = [&](double x) { return Mix(0.4, 1, Clamp((x - ar->tb) / js::Max(1e-6, yearsToMaturity - ar->tb), 0, 1)); };
     for (Node* nd : ar->nodes) {
       const double a = js::Min(ageYears, nd->tApp), k = 1 / ar->thickA, un = nd->rUn * k, pil = nd->radius * k;

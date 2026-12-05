@@ -9,6 +9,7 @@
 
 #include "JsMath.hpp"
 #include "Params.hpp"
+#include "VerdantConstants.hpp"
 
 namespace verdant {
 

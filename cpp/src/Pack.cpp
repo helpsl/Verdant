@@ -5,8 +5,6 @@
 // the receiver already holds.
 #include "Pack.hpp"
 
-#include <math.h>
-
 #include "Base.hpp"
 #include "Grower.hpp"
 #include "JsMath.hpp"
@@ -15,6 +13,7 @@
 #include "Params.hpp"
 #include "Support.hpp"
 #include "Tape.hpp"
+#include "VerdantConstants.hpp"
 
 #include <algorithm>
 #include <array>
@@ -50,7 +49,7 @@ struct Stream {
   bool hasColor2 = false, hasColor3 = false, hasTimeline = false, hasOrigin = false, hasLoad = false;
   std::vector<uint32_t> index;
 };
-std::vector<float> F32(const std::vector<double>& v) { return std::vector<float>(v.begin(), v.end()); }
+std::vector<float> F32(const std::vector<double>& v) { return {v.begin(), v.end()}; }
 Stream ToStream(const MeshBuf& m) {
   Stream s;
   s.vertexCount = m.count;
@@ -203,8 +202,10 @@ void FinishTempl(Templ& t) {
   }
   t.key = h.h;
   Vec3 lo{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, hi{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
-  for (const Part& p : t.parts)
-    if (!p.lods.empty() && p.lods[0]) StreamBounds(*p.lods[0], lo, hi);
+  for (const Part& p : t.parts) {
+    if (p.lods.empty()) continue;
+    if (const auto& first = p.lods[0]) StreamBounds(*first, lo, hi);
+  }
   if (lo[0] <= hi[0]) {
     t.bmin = lo;
     t.bmax = hi;
