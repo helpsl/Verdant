@@ -2511,9 +2511,16 @@ function initApp() {
       try {
         const { plant, templates } = pageCore.generate({ ...flatOf(presetParams()), organsAsMesh: true }, new Set());
         const glb = VerdantMesh.plantGlb(plant, new Map(templates.map((t) => [t.id, t])), activePreset);
+        const name = (activePreset || 'plant') + '.glb';
+        // in a claude.ai artifact a page saves only through the viewer, and not .glb: zipped
+        if (artifactDownloads) {
+          artifactDownloads.save({ filename: name.replace(/\.glb$/, '.zip'), data: StoredZip(name, glb) })
+            .catch((err) => { if (err.code !== 'declined') showError('Export Error: ' + err.message); });
+          return;
+        }
         const a = document.createElement('a');
         a.href = URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' }));
-        a.download = (activePreset || 'plant') + '.glb';
+        a.download = name;
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 0);
       } catch (err) { showError('Export Error: ' + err.message); }
@@ -2758,6 +2765,40 @@ function initApp() {
 // A module on the page's thread too: it evaluates recorded organ sets as their time moves,
 // gives materials as their controls move, and builds when there is no worker.
 let pageCore = null;
+// the claude.ai artifact viewer's file saving, when the page is one
+let artifactDownloads = null;
+if (window.claude && window.claude.use) window.claude.use('downloads').then((d) => { artifactDownloads = d; }, () => {});
+// one file in a zip, stored (no compression)
+function StoredZip(name, bytes) {
+  const crcTable = StoredZip.table || (StoredZip.table = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  }));
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) crc = crcTable[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  crc = (crc ^ 0xffffffff) >>> 0;
+  const fileName = new TextEncoder().encode(name), size = bytes.length;
+  const local = 30 + fileName.length, central = 46 + fileName.length;
+  const zip = new Uint8Array(local + size + central + 22), view = new DataView(zip.buffer);
+  const header = (at, signature, isCentral) => {
+    view.setUint32(at, signature, true);
+    let field = at + 4;
+    if (isCentral) { view.setUint16(field, 20, true); field += 2; }
+    view.setUint16(field, 20, true); view.setUint16(field + 8, 0x21, true);   // version; DOS date 1980-01-01
+    view.setUint32(field + 10, crc, true); view.setUint32(field + 14, size, true); view.setUint32(field + 18, size, true);
+    view.setUint16(field + 22, fileName.length, true);
+    zip.set(fileName, at + (isCentral ? 46 : 30));
+  };
+  header(0, 0x04034b50, false);
+  zip.set(bytes, local);
+  header(local + size, 0x02014b50, true);
+  const end = local + size + central;
+  view.setUint32(end, 0x06054b50, true);
+  view.setUint16(end + 8, 1, true); view.setUint16(end + 10, 1, true);
+  view.setUint32(end + 12, central, true); view.setUint32(end + 16, local + size, true);
+  return zip;
+}
 const pageCoreLoaded = (async () => {
   try {
     const bin = document.getElementById('verdant-wasm-bin'), b64 = bin ? bin.textContent.trim() : '';
