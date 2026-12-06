@@ -246,7 +246,8 @@ void Grower::addShootTube(const Branch& branch, const Node& node, const std::vec
   if (at == nodes.end() || nodeIndex >= found->second.size()) return;
   const size_t parentPoint = found->second[nodeIndex], parentTube = static_cast<size_t>(branch.tubeIndex);
   const std::vector<float> parent(tubes.points.begin() + static_cast<std::ptrdiff_t>(parentPoint * TUBE_POINT_STRIDE), tubes.points.begin() + static_cast<std::ptrdiff_t>((parentPoint + 1) * TUBE_POINT_STRIDE));
-  const auto first = static_cast<float>(tubes.points.size() / TUBE_POINT_STRIDE);
+  const size_t firstPoint = tubes.points.size() / TUBE_POINT_STRIDE;
+  const auto first = static_cast<float>(firstPoint);
   const Vec3 frameNormal = InitialNormal(vector3::Norm(vector3::Sub(path.back(), path.front())));
   for (size_t j = 0; j < path.size(); j++) {
     const double radius = Mix(baseRadius, tipRadius, static_cast<double>(j) / static_cast<double>(path.size() - 1));
@@ -257,7 +258,7 @@ void Grower::addShootTube(const Branch& branch, const Node& node, const std::vec
     for (int k = 0; k < TUBE_KEYS; k++) tubes.points.push_back(static_cast<float>(radius));
     tubes.points.insert(tubes.points.end(), {static_cast<float>(occlusion), parent[6 + 2 * TUBE_KEYS + 1], parent[6 + 2 * TUBE_KEYS + 2], parent[6 + 2 * TUBE_KEYS + 3], parent[6 + 2 * TUBE_KEYS + 4]});
     if (tubes.hasOcclusionKeys)
-      for (int fieldIndex = 0; fieldIndex < 4; fieldIndex++) tubes.occlusionKeys.push_back(static_cast<float>(Clamp(lightIn(shownField(TUBE_AO_K[fieldIndex]), path[j]), 0.15, 1.0)));
+      for (const int field : TUBE_AO_K) tubes.occlusionKeys.push_back(static_cast<float>(Clamp(lightIn(shownField(field), path[j]), 0.15, 1.0)));
   }
   const float* record = &tubes.tubes[parentTube * TUBE_STRIDE];
   tubes.tubes.insert(tubes.tubes.end(), {first, static_cast<float>(path.size()), static_cast<float>(parentTube), static_cast<float>(parentPoint) - record[0], record[4], static_cast<float>(branch.order + 1),
@@ -374,7 +375,7 @@ TubeSet Grower::collectTubes() {
         for (size_t sample = 0; sample < times.size(); sample++) radii[sample] = radiusAt(branch, static_cast<int>(i), times[sample], rule);
         FitKeys(times, radii, keys);
       }
-      const double tint = tintOf(branch, *node), occlusion = inheritedOcclusion ? *inheritedOcclusion : nodes[std::min(i, liveNodeCount > 0 ? liveNodeCount - 1 : 0)]->occlusion;
+      const double tint = tintOf(branch, *node), occlusion = inheritedOcclusion.value_or(nodes[std::min(i, liveNodeCount > 0 ? liveNodeCount - 1 : 0)]->occlusion);
       // the radius profile along a ribbed or flat stem, and its node rings or constrictions
       double radiusScale = 1;
       if ((isRibbed || isCladode) && branch.order > 0 && i == 0) radiusScale = 1 - config.jointConstriction;
@@ -459,7 +460,8 @@ TubeSet Grower::collectTubes() {
     out.padWidth = config.cladodeWidth;
     out.padThickness = config.cladodeThickness;
     padAxes(0); // (finds the thinnest shoot's radius)
-    out.padRadius = std::isfinite(*minShootRadius) ? *minShootRadius : 0;
+    const double thinnestShoot = minShootRadius.value_or(0);
+    out.padRadius = std::isfinite(thinnestShoot) ? thinnestShoot : 0;
   }
   if (hasButtress) {
     out.buttressCount = js::Round(config.buttressCount);

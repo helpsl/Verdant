@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <utility>
@@ -18,6 +19,8 @@
 #include "Grower.hpp"
 #include "JsMath.hpp"
 #include "Mesh.hpp"
+#include "OrganMesh.hpp"
+#include "OrganSet.hpp"
 #include "Params.hpp"
 #include "Support.hpp"
 
@@ -921,8 +924,8 @@ struct ReproductionPass {
             const double spread = js::Sqrt((flower + 0.5) / clusterSize) * CLUSTER_SPREAD, azimuth = flower * GOLDEN_ANGLE;
             const Vec3 around = vector3::RotAxis(side, unitDirection, azimuth);
             const Vec3 pedicelDirection = vector3::Norm(vector3::Add(vector3::Scale(unitDirection, js::Cos(spread)), vector3::Scale(around, js::Sin(spread))));
-            const Vec3 flowerBase = vector3::AddScaled(stalkEnd, pedicelDirection, clusterPedicel);
-            stalk(stalkEnd, flowerBase, pedicelRadius * 0.5, pedicelRadius * 0.4, stalkColor, site.wind, site.order, site.occlusion, 0);
+            const Vec3 &pedicelBase = stalkEnd, flowerBase = vector3::AddScaled(pedicelBase, pedicelDirection, clusterPedicel);
+            stalk(pedicelBase, flowerBase, pedicelRadius * 0.5, pedicelRadius * 0.4, stalkColor, site.wind, site.order, site.occlusion, 0);
             emitUnit({flowerBase, pedicelDirection, around, site.wind, site.order, site.occlusion}, bloom, js::Max(0.4, fruit), ripe, Mix(1.05, 0.82, u));
           }
         }

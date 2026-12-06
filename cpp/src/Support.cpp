@@ -1,12 +1,9 @@
 #include "Support.hpp"
 #include "Base.hpp"
 #include "JsMath.hpp"
-#include "Mesh.hpp"
 #include "Params.hpp"
 #include <array>
-#include <cstdint>
 #include <optional>
-#include <utility>
 
 namespace verdant {
 

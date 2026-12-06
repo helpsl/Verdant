@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <map>
 #include <optional>
-#include <set>
 #include <vector>
 
 namespace verdant {
@@ -77,7 +76,7 @@ void Grower::woodMesh() {
     const double baseSides = branch.isAerial ? 6 : (isRibbed ? Clamp(js::Round(config.ribCount) * 4, 16, 48) : (branch.order == 0 ? 12 : (branch.order == 1 ? 8 : 6)));
     const auto bearingsFound = lateralRootBearings.find(&branch);
     const std::vector<Vec3>* rootBearings = bearingsFound == lateralRootBearings.end() ? nullptr : &bearingsFound->second;
-    const bool hasFlareLobes = isSwellingTrunk(branch) && config.flare > 1.01 && rootBearings;
+    const bool hasFlareLobes = isSwellingTrunk(branch) && config.flare > 1.01 && rootBearings != nullptr;
     const int sides = static_cast<int>(hasButtress ? js::Max(baseSides, js::Round(config.buttressCount) * 6) : (hasFlareLobes ? js::Max(baseSides, FLARE_LOBED_SIDES) : baseSides));
     const auto stride = static_cast<uint32_t>(sides + 1);
     const uint32_t baseVertex = wood.count;

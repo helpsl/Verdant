@@ -109,7 +109,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
   int finestLevel = 0;
   for (; finestLevel < CLUSTER_LEVELS - 1; finestLevel++) {
     double triangles = 0;
-    for (const Run& run : runs) triangles += static_cast<double>(run.end - run.first) * static_cast<double>(lodMeshOf(run, finestLevel)->indices.size() / 3);
+    for (const Run& run : runs) triangles += static_cast<double>(run.end - run.first) * static_cast<double>(lodMeshOf(run, finestLevel)->indices.size()) / 3;
     if (triangles <= CLUSTER_LEVEL_TRIANGLE_BUDGET) break;
   }
   for (int level = 0; level < CLUSTER_LEVELS; level++) {

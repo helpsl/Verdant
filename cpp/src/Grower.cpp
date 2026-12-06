@@ -6,6 +6,7 @@
 #include "Params.hpp"
 #include "PlantParams.hpp"
 #include "Support.hpp"
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>

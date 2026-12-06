@@ -3,9 +3,11 @@
 // point beyond turns with it. The set past crops left is built into the shape; the further
 // move under the full crop is kept (lo) for the live bend.
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <utility>
