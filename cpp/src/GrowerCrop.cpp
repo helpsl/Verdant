@@ -17,6 +17,7 @@
 #include "Grower.hpp"
 #include "JsMath.hpp"
 #include "Mesh.hpp"
+#include "OrganMesh.hpp"
 #include "OrganSet.hpp"
 
 namespace verdant {

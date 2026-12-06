@@ -1290,7 +1290,7 @@ void PackPlant(Tape& tape, Grower& grower) {
   SeasonSpans seasonSpans;
   for (const SetAccumulator& accumulated : sets) {
     const PackTemplate& packTemplate = packTemplates[size_t(accumulated.templateIndex)];
-    const bool fruit = packTemplate.timeline && std::string_view(packTemplate.timeline) == "fruit";
+    const bool fruit = packTemplate.timeline != nullptr && std::string_view(packTemplate.timeline) == "fruit";
     for (const Chunk& chunk : accumulated.chunks) {
       if (!chunk.timeline || chunk.timeline->empty()) continue;
       for (size_t j = 0; j < size_t(chunk.instanceCount); j++) {

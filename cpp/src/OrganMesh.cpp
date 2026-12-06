@@ -7,6 +7,7 @@
 #include "Params.hpp"
 #include "Support.hpp"
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
