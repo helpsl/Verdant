@@ -93,7 +93,7 @@
   /** @param {ToWorker} m */
   const receive = (m) => {
     if (m.type === 'describe') {
-      send({ type: 'described', id: m.id, apiVersion: 20, engine: ENGINE,
+      send({ type: 'described', id: m.id, apiVersion: 21, engine: ENGINE,
         defaults: JSON.parse(JSON.stringify(P.DEFAULT_PARAMS)), presets: JSON.parse(JSON.stringify(P.PRESET_PARAMS)) });
     } else if (m.type === 'generate') {
       if (waiting) send({ type: 'cancelled', id: waiting.id });
@@ -107,5 +107,5 @@
       if (wasm) for (const p of m.pools) wasm.adoptPool(p.key, p.pool);
     }
   };
-  send({ type: 'ready', apiVersion: 20, engine: ENGINE });
+  send({ type: 'ready', apiVersion: 21, engine: ENGINE });
 })();

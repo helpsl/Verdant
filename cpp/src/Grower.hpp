@@ -324,8 +324,10 @@ public:
   std::vector<Vec3> skyDirections;
   double waterY, substrateTilt;
   Vec3 upAxis{}, sideAxisX{}, sideAxisZ{0, 0, 1};
+  Vec3 soilAxis{}, soilSideX{}, soilSideZ{}; // the roots' ground: its normal and two axes in it (level: the three above)
   double photoZeroBoost, age, yearsToMaturity, ageYears, leafAgeScale;
   static constexpr double GROWTH_CURVE_RATE = 2.5, GROWTH_CURVE_POWER = 1.5;
+  static constexpr double MAX_GROUND_SLOPE_DEG = 60;
   double foliageYears, juvenileYears;
   MeristemLayout meristem;
   int maxOrders, effectiveMaxOrder;
@@ -573,6 +575,8 @@ public:
   std::array<double, 2> padAxes(double r);
   double heightOf(const Vec3& point) const { return vector3::Dot(point, upAxis); }
   Vec3 liftTo(const Vec3& point, double floor) const { return vector3::AddScaled(point, upAxis, floor - heightOf(point)); }
+  double soilHeightOf(const Vec3& point) const { return vector3::Dot(point, soilAxis); }
+  Vec3 liftToSoil(const Vec3& point, double floor) const { return vector3::AddScaled(point, soilAxis, floor - soilHeightOf(point)); }
   Vec3 alongSubstrate(const Vec3& direction, double lift) const { return vector3::Norm(vector3::AddScaled(direction, upAxis, lift - vector3::Dot(direction, upAxis))); }
   int leafState(const Branch& br, const Node& node, double yearTime) const;
   double lightIn(const FoliageLight& foliageLight, const Vec3& p) const;

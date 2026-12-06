@@ -72,7 +72,7 @@ void Grower::roots() {
       direction = vector3::Norm(vector3::Add(vector3::Scale(gravityDirection, gravityScale > 0.05 ? 0.9 : 0.2), {x, -0.35, z}));
     }
     Vec3 normal = InitialNormal(direction);
-    const double clampedGravity = Clamp(gravityScale, 0, 1), originHeight = heightOf(origin.position);
+    const double clampedGravity = Clamp(gravityScale, 0, 1), originHeight = soilHeightOf(origin.position);
     const double maxLength = origin.isEpiphyte ? config.leafSize * rootRandom.range(0.55, 1.15) : Mix(Clamp(originHeight * 0.35, 0.4, 1.5), js::Max(1.0, originHeight * 1.25), clampedGravity);
     const int segmentCount = origin.isEpiphyte ? 16 : 12;
     const double segmentLength = maxLength / segmentCount, grownSegments = origin.grow * segmentCount;
@@ -112,8 +112,8 @@ void Grower::roots() {
       const double part = js::Min(1, grownSegments - (segment - 1));
       if (part < 1e-3) break;
       position = vector3::AddScaled(position, direction, segmentLength * part);
-      if (!origin.isEpiphyte && heightOf(position) <= 0.0) {
-        position = liftTo(position, 0.0);
+      if (!origin.isEpiphyte && soilHeightOf(position) <= 0.0) {
+        position = liftToSoil(position, 0.0);
         anchored = true;
       }
       if (origin.isEpiphyte && heightOf(position) < origin.radius) {
@@ -189,15 +189,15 @@ void Grower::lateralRoots() {
     const double collarRadius = rosette ? Clamp(effectiveLeafSize * 0.02, 0.003, 0.05) : woodRadius(*stems[stem], *stems[stem]->nodes[0], ageYears);
     for (double k = 0; k < perStem; k++) {
       const double azimuth = (k / perStem) * js::PI * 2 + rootRandom.nextSigned() * 0.35;
-      const Vec3 radial = vector3::Add(vector3::Scale(sideAxisX, js::Cos(azimuth)), vector3::Scale(sideAxisZ, js::Sin(azimuth)));
+      const Vec3 radial = vector3::Add(vector3::Scale(soilSideX, js::Cos(azimuth)), vector3::Scale(soilSideZ, js::Sin(azimuth)));
       const double rootReach = reach * rootRandom.range(0.7, 1.2) * Mix(0.3, 1, ageShare);
       if (woody) {
         lateralRootBearings[stems[stem]].push_back(radial);
         const Vec3 shoulder = vector3::AddScaled(vector3::AddScaled(collar, radial, collarRadius * 0.25), upAxis, collarRadius * 0.3);
-        starts.push_back({shoulder, vector3::Norm(vector3::AddScaled(radial, upAxis, -0.45)), collarRadius * rootRandom.range(0.26, 0.36), rootReach, 0, 0, stems[stem]});
+        starts.push_back({shoulder, vector3::Norm(vector3::AddScaled(radial, soilAxis, -0.45)), collarRadius * rootRandom.range(0.26, 0.36), rootReach, 0, 0, stems[stem]});
       } else {
         const Vec3 base = vector3::AddScaled(vector3::AddScaled(collar, radial, collarRadius * 0.5), upAxis, -collarRadius * 0.3);
-        starts.push_back({base, vector3::Norm(vector3::AddScaled(vector3::Scale(radial, js::Cos(dip)), upAxis, -js::Sin(dip))), collarRadius * rootRandom.range(0.12, 0.2), rootReach, 0, 0, rosette ? nullptr : stems[stem]});
+        starts.push_back({base, vector3::Norm(vector3::AddScaled(vector3::Scale(radial, js::Cos(dip)), soilAxis, -js::Sin(dip))), collarRadius * rootRandom.range(0.12, 0.2), rootReach, 0, 0, rosette ? nullptr : stems[stem]});
       }
     }
   }
@@ -211,8 +211,8 @@ void Grower::lateralRoots() {
       if (segment > 0) {
         // run at a depth that grows with the dip along the root, wandering about it
         const double targetHeight = -(start.radius * 0.4 + js::Sin(dip) * start.length * fraction);
-        const Vec3 horizontal = vector3::Norm(vector3::AddScaled(direction, upAxis, -vector3::Dot(direction, upAxis)));
-        const Vec3 desired = vector3::Norm(vector3::AddScaled(horizontal, upAxis, Clamp((targetHeight - heightOf(position)) * 6, -1, 0.6)));
+        const Vec3 horizontal = vector3::Norm(vector3::AddScaled(direction, soilAxis, -vector3::Dot(direction, soilAxis)));
+        const Vec3 desired = vector3::Norm(vector3::AddScaled(horizontal, soilAxis, Clamp((targetHeight - soilHeightOf(position)) * 6, -1, 0.6)));
         const Vec3 binormal = vector3::Cross(direction, normal);
         const double wanderNormal = rootRandom.nextSigned() * 0.35, wanderBinormal = rootRandom.nextSigned() * 0.35; // drawn apart: argument order is unspecified
         const Vec3 force = vector3::Add(vector3::Scale(vector3::Perp(desired, direction), 1.6), vector3::Add(vector3::Scale(normal, wanderNormal), vector3::Scale(binormal, wanderBinormal)));
@@ -238,7 +238,7 @@ void Grower::lateralRoots() {
       rootNodes.push_back(node);
       if (start.rank < 2 && (segment == LATERAL_ROOT_SEGMENTS / 3 || segment == 2 * LATERAL_ROOT_SEGMENTS / 3)) {
         const double side = rootRandom.next() < 0.5 ? -1 : 1, turn = side * rootRandom.range(0.5, 0.9);
-        starts.push_back({position, vector3::Norm(vector3::RotAxis(direction, upAxis, turn)), node->radius * 0.6, start.length * (1 - fraction) * 0.75, node->arrivalTime, start.rank + 1, nullptr});
+        starts.push_back({position, vector3::Norm(vector3::RotAxis(direction, soilAxis, turn)), node->radius * 0.6, start.length * (1 - fraction) * 0.75, node->arrivalTime, start.rank + 1, nullptr});
       }
     }
     Branch* root = newBranch();

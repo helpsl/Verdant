@@ -37,8 +37,10 @@
  * 20: a twig cluster's wood part has levels (drawn at its foliage's level); a fruit has
  * a hull as its second level (lodKind "hull"); a needle shoot's last two levels are flat
  * blades; a palmate leaf's petiole coarsens with its blades; tubes in order of branch
- * order and thickness; PlantOutput.seasonChanges. */
-export type ApiVersion = 20;
+ * order and thickness; PlantOutput.seasonChanges.
+ * 21: environment.groundSlopeDeg and groundAspectDeg: sloping soil for the roots (level by
+ * default; every plant's key changes with the new parameters). */
+export type ApiVersion = 21;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {

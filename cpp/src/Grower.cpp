@@ -55,6 +55,19 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
   substrateTilt = DegreesToRadians(js::OrElse(config.substrateTilt, 0));
   upAxis = {js::Sin(substrateTilt), js::Cos(substrateTilt), 0};
   sideAxisX = {js::Cos(substrateTilt), -js::Sin(substrateTilt), 0};
+  soilAxis = upAxis;
+  soilSideX = sideAxisX;
+  soilSideZ = sideAxisZ;
+  const double groundSlope = DegreesToRadians(Clamp(js::OrElse(config.groundSlope, 0), 0, MAX_GROUND_SLOPE_DEG));
+  if (groundSlope > 0) {
+    const double groundAspect = DegreesToRadians(js::OrElse(config.groundAspect, 0));
+    const Vec3 downhill = vector3::Add(vector3::Scale(sideAxisX, js::Cos(groundAspect)), vector3::Scale(sideAxisZ, js::Sin(groundAspect)));
+    const Vec3 across = vector3::Add(vector3::Scale(sideAxisX, -js::Sin(groundAspect)), vector3::Scale(sideAxisZ, js::Cos(groundAspect)));
+    const Vec3 downSlope = vector3::AddScaled(vector3::Scale(downhill, js::Cos(groundSlope)), upAxis, -js::Sin(groundSlope));
+    soilAxis = vector3::AddScaled(vector3::Scale(upAxis, js::Cos(groundSlope)), downhill, js::Sin(groundSlope));
+    soilSideX = vector3::AddScaled(vector3::Scale(downSlope, js::Cos(groundAspect)), across, -js::Sin(groundAspect));
+    soilSideZ = vector3::AddScaled(vector3::Scale(downSlope, js::Sin(groundAspect)), across, js::Cos(groundAspect));
+  }
   photoZeroBoost = 1.0 + 0.65 * (1.0 - Clamp(sensedGravity, 0, 1));
   age = Clamp(config.ontogenyAge, 0.08, 1.0);
   yearsToMaturity = js::Max(0.05, config.yearsToMaturity);
