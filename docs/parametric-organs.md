@@ -205,12 +205,13 @@ or an instance.
 `PlantOutput.organSets: OrganSet[]`. Each set has `kind: 'blade'`, `rows` and `cols`
 (the grid: (rows + 1) × cols vertices), `years`, `blade` (the shape all its organs share:
 `BladeShape`), and `organs`: organCount × 44 floats. The layout is in the d.ts.
-The organs are not in `meshes.leaves`. Cells of no area (the blade's ends) are in the
+The organs are in no mesh. Cells of no area (the blade's ends) are in the
 grid, so drawing the grid draws a few more triangles than the mesh did (lettuce 26,612
 against 26,440).
 
-A build with `organsAsMesh` (the tools': glTF, pictures) puts the organs at the build's
-age into the leaf mesh instead.
+A build with the internal flag `organsAsMesh` (the page's .glb export and the tools'
+pictures; not an API option) puts the organs at the build's age into one mesh,
+`plant.organMesh`, instead.
 
 API 13 adds `kind: 'recorded'` (`RecordedOrganSet`): `form` is the core's organ set as
 it is. Since API 17 it is the module's bytes (cpp/src/Form.cpp), which the module

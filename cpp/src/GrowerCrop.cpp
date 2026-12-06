@@ -504,6 +504,21 @@ void Grower::finish() {
   for (const Branch* branch : aerialRoots)
     if (!skipCluster(*branch)) woodAxes++;
   stats = {double(wood.indices.size() + leaves->indices.size() + reproduction->indices.size()) / 3 + instanceTriangles + organTris, double(branches.size()), leafCount, woodAxes};
+  // what no organ set or instance took (a palmate crown, a taproot) is a still organ set:
+  // a linear one that does not move with age
+  if (!config.organsAsMesh)
+    for (MeshBuffer* mesh : {leaves, reproduction}) {
+      if (!mesh->count) continue;
+      auto still = std::make_unique<OrganSet>();
+      still->kind = OrganKind::Linear;
+      still->reproductive = mesh == reproduction;
+      still->years = yearsToMaturity;
+      still->age = age;
+      still->rate.assign(size_t(mesh->count) * 3, 0);
+      still->mesh = std::move(*mesh);
+      *mesh = MeshBuffer{};
+      bladeOrgans.push_back(std::move(still));
+    }
 }
 
 } // namespace verdant

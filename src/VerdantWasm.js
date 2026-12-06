@@ -126,7 +126,7 @@
      * @param {Set<string>} sent
      * @param {{ onPass?: (pass: string, fraction: number) => void, onClusterPool?: (key: string, pool: ArrayBuffer) => void }} [hooks]
      *   each pass as it starts; each twig-cluster pool baked (adoptPool takes it back)
-     * @param {{ playback?: boolean, tubes?: boolean, organSets?: boolean }} [select]
+     * @param {{ playback?: boolean }} [select]
      * @returns {{ plant: import('../api/Verdant').PlantOutput, templates: import('../api/Verdant').Template[], transfer: ArrayBuffer[] }}
      */
     function generate(flat, sent, hooks, select) {
@@ -140,7 +140,7 @@
       try { e = W.VerdantGenerate(p, packed.length); } finally { im.hooks.current = null; W.VerdantFree(p); }
       if (e !== DecodeError.None) throw parametersNotReadError(e);
       const out = readTape();
-      const selecting = select && (select.playback === false || select.tubes === false || select.organSets === false) ? select : undefined;
+      const selecting = select && select.playback === false ? select : undefined;
       const used = selecting ? output.selectOutput(out.plant, selecting) : null;
       const ms = Date.now() - t0;
       const ids = out.templates.map((/** @type {any} */ t) => output.templateId(t));
@@ -156,7 +156,7 @@
       for (const s of plant0.instanceSets) s.template = ids[s.template];
       plant0.stats.ms = ms;
       /** @type {import('../api/Verdant').PlantOutput} */
-      const plant = { key: output.plantKey(flat, root.VerdantParams.VIEW_ONLY, W.VerdantBuildVersion(), selecting && { playback: selecting.playback !== false, tubes: selecting.tubes !== false, organSets: selecting.organSets !== false }), ...plant0 };
+      const plant = { key: output.plantKey(flat, root.VerdantParams.VIEW_ONLY, W.VerdantBuildVersion(), selecting && { playback: false }), ...plant0 };
       const transfer = new Set();
       buffersOf(plant, transfer);
       buffersOf(templates, transfer);

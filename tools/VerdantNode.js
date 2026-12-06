@@ -40,6 +40,8 @@ function load(html) {
     const { plant, templates } = core.generate(f, new Set(), hooks);
     return { plant, templates: new Map(templates.map((t) => [t.id, t])) };
   };
+  // (src/VerdantMesh.js finds it here, as on the page)
+  globalThis.VerdantOutput = ctx.VerdantOutput;
   return { params: P, output: ctx.VerdantOutput, core, flat, build, pack: ctx.packParams, presets: Object.keys(P.PRESET_PARAMS), bytes };
 }
 

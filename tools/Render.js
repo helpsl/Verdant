@@ -7,7 +7,7 @@ const [file,preset,out,ovr,yawS,pitchS]=process.argv.slice(2);
 const V=require(__dirname+'/VerdantNode.js').load(file);
 const cfg=V.flat(preset,{...(ovr?JSON.parse(ovr):{}),organsAsMesh:true});
 const out0=V.build(cfg);
-const r=require(__dirname+'/PlantMesh.js').plantMesh(V.output,out0.plant,out0.templates,process.env.LOD?{lod:+process.env.LOD}:{maxTris:2e7});
+const r=require(__dirname+'/../src/VerdantMesh.js').plantMesh(out0.plant,out0.templates,process.env.LOD?{lod:+process.env.LOD}:{maxTris:2e7});
 if(r.lod)console.error('(instances drawn at level '+r.lod+')');
 r.stats=out0.plant.stats;
 const W=900,H=900, img=new Float32Array(W*H*3), zb=new Float32Array(W*H).fill(1e9);

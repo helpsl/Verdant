@@ -122,7 +122,7 @@ enum class OrganKind : uint8_t { Blade,
 struct OrganSet {
   OrganKind kind = OrganKind::Blade;
   double years = 1, age = 1;
-  bool gpu = false, axis = false;
+  bool gpu = false, axis = false, reproductive = false; // reproductive: its material (else leaves)
   int rows = 0, columns = 0;
   Params blade; // the leaf settings
   struct Derived {

@@ -6,7 +6,7 @@
 'use strict';
 const path = require('path');
 const { load, overrides } = require('./VerdantNode.js');
-const { plantMesh } = require('./PlantMesh.js');
+const { plantMesh } = require('../src/VerdantMesh.js');
 
 const args = process.argv.slice(2);
 const html = args[0] && args[0].endsWith('.html') ? args.shift() : path.join(__dirname, '..', 'index.html');
@@ -35,7 +35,7 @@ for (const name of names.length ? names : V.presets) {
   let r;
   try {
     const { plant, templates } = V.build(V.flat(name, { ...over, organsAsMesh: true }));
-    r = plantMesh(V.output, plant, templates, { maxTris: 2e7 });
+    r = plantMesh(plant, templates, { maxTris: 2e7 });
   } catch (e) { fails++; console.log(name.padEnd(10), 'THROWS', e.message); continue; }
   const M = [r.wood, r.leaves, r.repro, r.support], n = M.reduce((a, m) => a + nan(m), 0);
   if (n) fails++;

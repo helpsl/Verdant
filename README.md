@@ -47,7 +47,8 @@ const client = new VerdantClient(() => new Worker('src/VerdantWorker.js'));
 const { presets } = await client.describe();
 const plant = await client.generate({ params: presets.oak });
 // or only what you change: { environment: { gravityMps2: 0 }, orders: [{ leaf: { sizeM: 0.2 } }] }
-// plant.meshes.wood.position (Float32Array), .index (Uint32Array), ...
+// plant.tubes: the wood (drawn on the GPU, docs/tubes.md); plant.organSets: leaves and
+// stalks as organs; plant.supports: the supports' capsules and boxes
 for (const set of plant.instanceSets) {
   const t = client.template(set.template);   // a leaf blade, needle shoot, twig cluster, flower or fruit, sent once
   // draw each of t.parts (one material each; a cluster has wood and leaves) at its level,

@@ -11,7 +11,7 @@ it, and both make the same geometry:
 - `page/Viewer.js`, `VS_TUBE` and `uploadTubes`: the prototype's WebGL2 renderer, with
   instancing and no compute.
 
-`tools/Gltf.js` and the picture tools use `tubesToMesh` for the wood. (The checks of the
+`src/VerdantMesh.js` (the page's .glb export, `tools/Gltf.js`) and the picture tools use `tubesToMesh` for the wood. (The checks of the
 CPU mesh against the generator's own wood mesh, and of growth playback and the packing,
 ran against the JavaScript core, removed at API 17: `tubemesh.js` and `tubecheck.js` in
 the history before it.)

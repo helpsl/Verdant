@@ -46,10 +46,7 @@
 
   const OPTION_CHECKS = {
     progress: (/** @type {unknown} */ v) => typeof v === 'boolean',
-    organs: (/** @type {unknown} */ v) => v === 'sets' || v === 'mesh',
-    bladeLod: (/** @type {unknown} */ v) => v === 0 || v === 1 || v === 2 || v === 3 || v === 4,
-    playback: (/** @type {unknown} */ v) => typeof v === 'boolean',
-    tubes: (/** @type {unknown} */ v) => typeof v === 'boolean'
+    playback: (/** @type {unknown} */ v) => typeof v === 'boolean'
   };
   /** @param {Record<string, unknown>} opts */
   function checkOptions(opts) {
@@ -69,16 +66,13 @@
       checkOptions(/** @type {Record<string, unknown>} */ (opts));
       /** @type {Record<string, unknown>} */
       const params = { ...P.DEFAULTS, ...P.paramsToFlat(P.mergeParams(P.DEFAULT_PARAMS, req.params)) };
-      // set only when asked for, so a default request's key is unchanged
-      if (opts.organs === 'mesh') params.organsAsMesh = true;
-      if (opts.bladeLod) params.bladeLod = opts.bladeLod;
       if (!wasm) throw new Error('the generator module did not load: ' + failed);
       const hooks = {
         onPass: (/** @type {string} */ pass, /** @type {number} */ fraction) => { if (opts.progress !== false) send({ type: 'progress', id, pass, fraction }); },
         // the client keeps pools for a worker that replaces this one
         onClusterPool: (/** @type {string} */ key, /** @type {ArrayBuffer} */ pool) => send({ type: 'clusterPool', key, pool }, [pool])
       };
-      const { plant, templates, transfer } = wasm.generate(params, sent, hooks, { playback: opts.playback, tubes: opts.tubes, organSets: opts.organs !== 'mesh' });
+      const { plant, templates, transfer } = wasm.generate(params, sent, hooks, { playback: opts.playback });
       send({ type: 'result', id, plant, templates }, transfer);
     } catch (err) {
       send({ type: 'error', id, message: err instanceof Error ? err.message : String(err) });
@@ -99,7 +93,7 @@
   /** @param {ToWorker} m */
   const receive = (m) => {
     if (m.type === 'describe') {
-      send({ type: 'described', id: m.id, apiVersion: 18, engine: ENGINE,
+      send({ type: 'described', id: m.id, apiVersion: 19, engine: ENGINE,
         defaults: JSON.parse(JSON.stringify(P.DEFAULT_PARAMS)), presets: JSON.parse(JSON.stringify(P.PRESET_PARAMS)) });
     } else if (m.type === 'generate') {
       if (waiting) send({ type: 'cancelled', id: waiting.id });
@@ -113,5 +107,5 @@
       if (wasm) for (const p of m.pools) wasm.adoptPool(p.key, p.pool);
     }
   };
-  send({ type: 'ready', apiVersion: 18, engine: ENGINE });
+  send({ type: 'ready', apiVersion: 19, engine: ENGINE });
 })();

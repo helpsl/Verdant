@@ -678,7 +678,7 @@ const FS_LINE = `#version 300 es
   in vec3 vC; out vec4 oCol;
   void main() { oCol = vec4(vC, 1.0); }`;
 
-let gl, progMain, progInst, progLine, progTube, progOrgan, progFrond, meshes = [], instMeshes = [], organGL = [], frondGL = [], linearGL = [], recGL = [], lineVAO, lineCount = 0;
+let gl, progMain, progInst, progLine, progTube, progOrgan, progFrond, supportGL = null, instMeshes = [], organGL = [], frondGL = [], linearGL = [], recGL = [], lineVAO, lineCount = 0;
 let tubeGL = null;   // the plant's tubes on the GPU
 let bakeOn = true;   // the tube points' values baked a growth time (bakeTubes); off: worked out at each vertex (to compare)
 const cam = { yaw: 0.65, pitch: 0.34, dist: 10.5, targetY: 3.1 };
@@ -707,13 +707,9 @@ function timeFromState() {
 // (peltate, tubular, thick leaves; rosettes) has no years yet: those rebuild.
 let growYears = 0;
 let curPlayback = false, curTop = 0, curYears = 1;   // the plant shown: played back; its age and years to maturity
-// plants whose foliage turned out mostly mesh (ground leaves on a sprawling vine, sheaths,
-// tendrils) rebuild at each age: mesh has no years
-const meshHeavy = new Set();
-const playbackKey = () => JSON.stringify({ ...state, season: 0, ontogenyAge: 0 });
 // branching plants with instanced foliage; apical rosettes, whose organ leaves ride the trunk tip
 const playable = (s) => (s.meristemLayout === 'apical_rosette' || (s.meristemLayout === 'branching_axes' && foliageInstanced(s)));
-const playbackOn = () => state.playbackGrowth === true && playable(state) && !meshHeavy.has(playbackKey());
+const playbackOn = () => state.playbackGrowth === true && playable(state);
 // the growth time drawn (years): the plant's age unless it is played back
 const growNow = () => (curPlayback ? clamp(growYears, 0, curTop) : curTop);
 const leafMul = (t) => 0.38 + 0.62 * clamp(t / Math.max(0.05, curYears), 0.08, 1);
@@ -1128,7 +1124,7 @@ function uploadLinearOrgans(sets) {
     gl.enableVertexAttribArray(9);
     gl.vertexAttribPointer(9, 3, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
-    m.mat = 'leaves'; m.years = os.years;
+    m.mat = os.material || 'leaves'; m.years = os.years;
     return m;
   }).filter(Boolean);
 }
@@ -1680,7 +1676,6 @@ let curLightDir = [0.5, 0.8, 0.3];
 let curSeasonKeys = [0, 1 / 2.2, 0.42, 0.78];   // the plant's (PlantOutput.seasonKeys)
 let curMaterials = null;                        // the plant's (PlantOutput.materials)
 let curCropLoad = null;                         // the crop's weight over the year (PlantOutput.cropLoad: meshes and instances move by it in the shaders)
-const MESH_MATERIALS = ['wood', 'leaves', 'reproductive', 'support'];
 // Plants are built by the worker (in a standalone copy, from a Blob of its inlined blocks).
 // Without workers (an old browser, or a page opened from a file) the page builds on its own
 // thread.
@@ -1771,27 +1766,10 @@ function forgetUnused(plant) {
 function applyPlant(plant, playback = false) {
   try {
     curPlayback = playback && !!(plant.tubes && plant.tubes.tubeCount);
-    if (curPlayback) {
-      // mesh foliage against instanced (triangles): more of it, and the plant rebuilds instead
-      let inst = 0;
-      for (const set of plant.instanceSets) {
-        const t = templateOf(set.template);
-        if (!t || (t.kind !== 'leaf' && t.kind !== 'needles')) continue;
-        const l0 = t.parts[0].lods[0];
-        if (l0) inst += set.count * l0.index.length / 3;
-      }
-      const meshTris = plant.meshes.leaves.index.length / 3;
-      if (meshTris > inst) {
-        meshHeavy.add(playbackKey());
-        showToast('Time rebuilds this plant at each age: its foliage is mostly mesh');
-        setTimeout(() => regenerate(), 0);
-      }
-    }
     curTop = plant.tubes ? plant.tubes.age : 0; curYears = plant.tubes ? plant.tubes.years : 1;
-    for (const m of [...meshes, ...instMeshes.flatMap(im => im && im.lod ? im.lods : [im])]) { if (!m) continue; gl.deleteVertexArray(m.vao); m.vbos.forEach(b => gl.deleteBuffer(b)); }
-    const M = plant.meshes;
-    meshes = [uploadMesh(M.wood), uploadMesh(M.leaves), uploadMesh(M.reproductive), uploadMesh(M.support)];
-    meshes.forEach((m, i) => { if (m) m.mat = MESH_MATERIALS[i]; });
+    for (const m of [supportGL, ...instMeshes.flatMap(im => im && im.lod ? im.lods : [im])]) { if (!m) continue; gl.deleteVertexArray(m.vao); m.vbos.forEach(b => gl.deleteBuffer(b)); }
+    supportGL = uploadMesh(VerdantMesh.supportMesh(plant.supports));
+    if (supportGL) supportGL.mat = 'support';
     deleteTubes(tubeGL); tubeGL = uploadTubes(plant.tubes);
     deleteOrgans(organGL); organGL = uploadOrgans(plant.organSets);
     deleteFronds(frondGL); frondGL = uploadFronds(plant.organSets);
@@ -2528,6 +2506,18 @@ function initApp() {
       document.execCommand('copy'); document.body.removeChild(ta);
       showToast('Copied generalized preset JSON');
     });
+    // the plant as shown, built again with its organs as one mesh, as a glTF binary
+    document.getElementById('export-glb').addEventListener('click', () => {
+      try {
+        const { plant, templates } = pageCore.generate({ ...flatOf(presetParams()), organsAsMesh: true }, new Set());
+        const glb = VerdantMesh.plantGlb(plant, new Map(templates.map((t) => [t.id, t])), activePreset);
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' }));
+        a.download = (activePreset || 'plant') + '.glb';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 0);
+      } catch (err) { showError('Export Error: ' + err.message); }
+    });
 
     buildDrawer();
     timeFromState(); syncUI();
@@ -2676,12 +2666,8 @@ function initApp() {
           gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
           gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null);
         } else if (prog === progMain) {
-          for (const m of meshes) {
-            if (!m || (m.mat === 'wood' && tubesNow)) continue;
-            // (played back: the meshed leaves and stalks are the full-age plant's, drawn only
-            // at its age, and the stalks once every site has flowered)
-            if (curPlayback && m.mat === 'leaves' && growNow() < curTop - 1e-3) continue;
-            if (curPlayback && m.mat === 'reproductive' && growNow() < 0.7 * curYears) continue;
+          if (supportGL) {
+            const m = supportGL;
             setMat(m.mat);
             gl.uniform1f(uKeysLoc, m.keys);
             gl.uniform1f(uVTimeLoc, m.vtime);

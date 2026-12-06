@@ -945,7 +945,7 @@ void PackOrgans(Tape& tape, const Grower& grower) {
       tape.writeKey("kind");
       tape.writeString("linear");
       tape.writeKey("material");
-      tape.writeString("leaves");
+      tape.writeString(organSet.reproductive ? "reproductive" : "leaves");
       tape.writeKey("years");
       tape.writeNumber(organSet.years);
       tape.writeKey("mesh");
@@ -1159,12 +1159,24 @@ void PackPlant(Tape& tape, Grower& grower) {
       }
     for (size_t upIndex = 0; upIndex < ups.size(); upIndex++) quantisedSets.push_back(QuantiseSet(accumulated.templateIndex, byUp[upIndex], accumulated.timed, accumulated.bends, ups[upIndex], tubeAge));
   }
-  const MeshBuffer support = SupportMesh(grower.support, config);
-  const Stream woodStream = ToStream(grower.wood), leafStream = ToStream(*grower.leaves), reproductionStream = ToStream(*grower.reproduction), supportStream = ToStream(support);
+  const SupportShapes supports = SupportPrimitives(grower.support, config);
+  // (the organs built into one mesh: only for organsAsMesh, the page's exporter)
+  const Stream organStream = ToStream(*grower.leaves);
   PackedTubes packedTubes = PackTubes(grower.tubes);
   // the plant's box
   Vec3 boundsMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, boundsMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
-  for (const Stream* stream : {&woodStream, &leafStream, &reproductionStream, &supportStream}) StreamBounds(*stream, boundsMin, boundsMax);
+  if (config.organsAsMesh) StreamBounds(organStream, boundsMin, boundsMax);
+  for (const SupportShapes::Capsule& capsule : supports.capsules)
+    for (size_t k = 0; k < 3; k++) {
+      boundsMin[k] = js::Min({boundsMin[k], capsule.start[k] - capsule.radius, capsule.end[k] - capsule.radius});
+      boundsMax[k] = js::Max({boundsMax[k], capsule.start[k] + capsule.radius, capsule.end[k] + capsule.radius});
+    }
+  for (const SupportShapes::Box& box : supports.boxes)
+    for (size_t k = 0; k < 3; k++) {
+      const double halfExtent = js::Abs(box.halfAxes[0][k]) + js::Abs(box.halfAxes[1][k]) + js::Abs(box.halfAxes[2][k]);
+      boundsMin[k] = js::Min(boundsMin[k], box.center[k] - halfExtent);
+      boundsMax[k] = js::Max(boundsMax[k], box.center[k] + halfExtent);
+    }
   if (packedTubes.pointCount) {
     for (uint32_t j = 0; j < packedTubes.pointCount; j++) {
       const size_t pointByteOffset = size_t(j) * TUBE_POINT_BYTES;
@@ -1226,17 +1238,38 @@ void PackPlant(Tape& tape, Grower& grower) {
   tape.writeArray(packTemplates.size());
   for (const PackTemplate& packTemplate : packTemplates) WriteTempl(tape, packTemplate);
   tape.writeKey("plant");
-  tape.writeObject(11 + (grower.hasCropLoad ? 2 : 0));
-  tape.writeKey("meshes");
-  tape.writeObject(4);
-  tape.writeKey("wood");
-  WriteStream(tape, woodStream);
-  tape.writeKey("leaves");
-  WriteStream(tape, leafStream);
-  tape.writeKey("reproductive");
-  WriteStream(tape, reproductionStream);
-  tape.writeKey("support");
-  WriteStream(tape, supportStream);
+  tape.writeObject(11 + (grower.hasCropLoad ? 2 : 0) + (config.organsAsMesh ? 1 : 0));
+  if (config.organsAsMesh) {
+    tape.writeKey("organMesh");
+    WriteStream(tape, organStream);
+  }
+  tape.writeKey("supports");
+  tape.writeObject(2);
+  tape.writeKey("capsules");
+  tape.writeArray(supports.capsules.size());
+  for (const SupportShapes::Capsule& capsule : supports.capsules) {
+    tape.writeObject(4);
+    tape.writeKey("start");
+    tape.writeVec3(capsule.start);
+    tape.writeKey("end");
+    tape.writeVec3(capsule.end);
+    tape.writeKey("radius");
+    tape.writeNumber(capsule.radius);
+    tape.writeKey("color");
+    tape.writeVec3(capsule.color);
+  }
+  tape.writeKey("boxes");
+  tape.writeArray(supports.boxes.size());
+  for (const SupportShapes::Box& box : supports.boxes) {
+    tape.writeObject(3);
+    tape.writeKey("center");
+    tape.writeVec3(box.center);
+    tape.writeKey("halfAxes");
+    tape.writeArray(3);
+    for (const Vec3& halfAxis : box.halfAxes) tape.writeVec3(halfAxis);
+    tape.writeKey("color");
+    tape.writeVec3(box.color);
+  }
   tape.writeKey("tubes");
   WriteTubes(tape, packedTubes, grower.tubes);
   tape.writeKey("instanceSets");

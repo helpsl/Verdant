@@ -93,62 +93,28 @@ std::optional<Surface> QuerySurface(const Vec3& point, const std::optional<Suppo
   return best;
 }
 
-MeshBuffer SupportMesh(const std::optional<Support>& support, const Params& config) {
-  MeshBuffer mesh;
+SupportShapes SupportPrimitives(const std::optional<Support>& support, const Params& config) {
+  SupportShapes shapes;
+  const Vec3 wood = HexRgb(config.supportColor.view()), metal = LinRgb(0.56, 0.57, 0.59);
+  // an epiphyte's substrate: a plank of bark, its top face the tilted plane the plant grows from
   const double tilt = DegreesToRadians(js::OrElse(config.substrateTilt, 0));
-  if (!support && !(tilt > 0.01)) return mesh;
-  const Color wood = HexRgb(config.supportColor.view()), metal = LinRgb(0.56, 0.57, 0.59);
-  const Vec3 noWind = {0, 0, 0};
-  auto tube = [&](const Vec3& start, const Vec3& end, double radius, const Color& color, int sides) {
-    const Vec3 axis = vector3::Norm(vector3::Sub(end, start)), normal = InitialNormal(axis), binormal = vector3::Cross(axis, normal);
-    const uint32_t base = mesh.count;
-    const std::pair<Vec3, double> ends[2] = {{start, 0}, {end, 1}};
-    for (const auto& [p, v] : ends)
-      for (int j = 0; j <= sides; j++) {
-        const double angle = (static_cast<double>(j) / sides) * js::PI * 2;
-        const Vec3 rimNormal = vector3::Add(vector3::Scale(normal, js::Cos(angle)), vector3::Scale(binormal, js::Sin(angle)));
-        mesh.addVertex(vector3::AddScaled(p, rimNormal, radius), rimNormal, static_cast<double>(j) / sides, v, color, noWind, 0, 1);
-      }
-    for (int j = 0; j < sides; j++) mesh.quad(base + j, base + j + 1, base + sides + 1 + j, base + sides + 2 + j);
-  };
-  auto face = [&](const std::array<Vec3, 4>& corners, const Vec3& normal, const Color& color) {
-    const uint32_t firstVertex = mesh.count;
-    for (const Vec3& corner : corners) mesh.addVertex(corner, normal, 0, 0, color, noWind, 0, 1);
-    mesh.quad(firstVertex, firstVertex + 1, firstVertex + 2, firstVertex + 3);
-  };
-  // an epiphyte's substrate (substrateTilt): a plank of bark under the plant, its face
-  // the tilted plane the plant grows from
   if (tilt > 0.01) {
     const Vec3 upAxis = {js::Sin(tilt), js::Cos(tilt), 0}, sideAxisX = {js::Cos(tilt), -js::Sin(tilt), 0}, sideAxisZ = {0, 0, 1};
-    const double plankHalfLength = 0.3, plankHalfWidth = 0.11, plankThickness = 0.03;
-    const Color barkColor = HexRgb(config.supportColor.view());
-    auto plankPoint = [&](double alongX, double alongZ, double lift) { return vector3::Add(vector3::Add(vector3::Scale(sideAxisX, alongX), vector3::Scale(sideAxisZ, alongZ)), vector3::Scale(upAxis, lift)); };
-    face({plankPoint(-plankHalfLength, -plankHalfWidth, -0.004), plankPoint(plankHalfLength, -plankHalfWidth, -0.004), plankPoint(-plankHalfLength, plankHalfWidth, -0.004), plankPoint(plankHalfLength, plankHalfWidth, -0.004)}, upAxis, barkColor);
-    face({plankPoint(-plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(-plankHalfLength, -plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, -plankHalfWidth, -plankThickness)}, vector3::Scale(upAxis, -1), barkColor);
-    for (const double sign : {-1.0, 1.0}) {
-      if (sign > 0)
-        face({plankPoint(-plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(-plankHalfLength, plankHalfWidth, -0.004), plankPoint(plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, plankHalfWidth, -0.004)}, vector3::Scale(sideAxisZ, sign), barkColor);
-      else
-        face({plankPoint(plankHalfLength, -plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, -plankHalfWidth, -0.004), plankPoint(-plankHalfLength, -plankHalfWidth, -plankThickness), plankPoint(-plankHalfLength, -plankHalfWidth, -0.004)}, vector3::Scale(sideAxisZ, sign), barkColor);
-      if (sign > 0)
-        face({plankPoint(plankHalfLength, -plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, -plankHalfWidth, -0.004), plankPoint(plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(plankHalfLength, plankHalfWidth, -0.004)}, vector3::Scale(sideAxisX, sign), barkColor);
-      else
-        face({plankPoint(-plankHalfLength, plankHalfWidth, -plankThickness), plankPoint(-plankHalfLength, plankHalfWidth, -0.004), plankPoint(-plankHalfLength, -plankHalfWidth, -plankThickness), plankPoint(-plankHalfLength, -plankHalfWidth, -0.004)}, vector3::Scale(sideAxisX, sign), barkColor);
-    }
+    const double plankHalfLength = 0.3, plankHalfWidth = 0.11, plankTop = -0.004, plankBottom = -0.03;
+    shapes.boxes.push_back({vector3::Scale(upAxis, (plankTop + plankBottom) / 2),
+                            {vector3::Scale(sideAxisX, plankHalfLength), vector3::Scale(upAxis, (plankTop - plankBottom) / 2), vector3::Scale(sideAxisZ, plankHalfWidth)},
+                            wood});
   }
-  if (!support) return mesh;
-  for (const auto& cap : support->caps) {
-    const bool isWire = cap.kind == Support::Kind::Wire;
-    tube(cap.hasDraw ? cap.draw0 : cap.start, cap.hasDraw ? cap.draw1 : cap.end, cap.radius, isWire ? metal : wood, isWire ? 4 : 8);
-  }
+  if (!support) return shapes;
+  for (const Support::Cap& cap : support->caps)
+    shapes.capsules.push_back({cap.hasDraw ? cap.draw0 : cap.start, cap.hasDraw ? cap.draw1 : cap.end, cap.radius, cap.kind == Support::Kind::Wire ? metal : wood});
   if (support->wall) {
-    const double x = support->wall->x, wallHeight = support->wall->height, halfWidth = support->wall->width / 2, thickness = 0.12;
-    const Color wallColor = LinRgb(0.62, 0.58, 0.52);
-    face({Vec3{x, 0, -halfWidth}, Vec3{x, 0, halfWidth}, Vec3{x, wallHeight, -halfWidth}, Vec3{x, wallHeight, halfWidth}}, {-1, 0, 0}, wallColor);
-    face({Vec3{x + thickness, 0, halfWidth}, Vec3{x + thickness, 0, -halfWidth}, Vec3{x + thickness, wallHeight, halfWidth}, Vec3{x + thickness, wallHeight, -halfWidth}}, {1, 0, 0}, wallColor);
-    face({Vec3{x, wallHeight, -halfWidth}, Vec3{x, wallHeight, halfWidth}, Vec3{x + thickness, wallHeight, -halfWidth}, Vec3{x + thickness, wallHeight, halfWidth}}, {0, 1, 0}, wallColor);
+    const double thickness = 0.12;
+    shapes.boxes.push_back({{support->wall->x + thickness / 2, support->wall->height / 2, 0},
+                            {Vec3{thickness / 2, 0, 0}, Vec3{0, support->wall->height / 2, 0}, Vec3{0, 0, support->wall->width / 2}},
+                            LinRgb(0.62, 0.58, 0.52)});
   }
-  return mesh;
+  return shapes;
 }
 
 namespace {

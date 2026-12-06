@@ -13,7 +13,7 @@ plant as geometry (levels of detail, culling) and makes none of them.
 | Framing the plant | `PlantOutput.bounds` | Plant frame, metres, at its age. Covers the meshes, tubes, the instances there at the age and the organs, each with and without the full crop's bend. Wind is not included |
 | Framing a template | `Template.bounds` | Its finest level, in template units. An instance's box is this box turned and scaled (below) |
 | Placing it | `InstanceSet` | position + scale · rotate(q, p), as for drawing |
-| What to bake | `Template.parts`, `PlantOutput.meshes`, `tubes`, `organSets` | The same geometry the engine draws up close |
+| What to bake | `Template.parts`, `tubes`, `organSets`, `supports` | The same geometry the engine draws up close |
 | Its surface | `PlantOutput.materials` | glTF materials: base colour (white; colour is per vertex, `COLOR_0`), roughness, diffuse transmission, sheen, clearcoat. Bake them into the impostor's G-buffer like any other glTF material |
 | Its light | `MeshStream.ao`, the instance AO byte, `TubeSet` AO | Ambient occlusion: bake it into the albedo or keep it as its own channel |
 | Its sway | `swayMax`, the instance and point wind bytes | An impostor sways as a whole: use the plant's largest sway, or the wind weights at the crown's height |
@@ -65,7 +65,7 @@ plant grows (`InstanceSet.life`, `TubeSet`). For an impostor that has to follow 
 
 ## Reference
 
-`tools/Gltf.js` writes a plant as glTF 2.0 with its materials as they are, and the
+The page's Export .glb button (`src/VerdantMesh.js`, `plantGlb`; `tools/Gltf.js` in node) writes a plant as glTF 2.0 with its materials as they are, and the
 templates placed by `EXT_mesh_gpu_instancing`. It shows the placement math (quaternions
 from the decoded basis) and how the materials map. Any glTF impostor baker can take it
 from there.

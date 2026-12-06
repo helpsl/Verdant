@@ -55,9 +55,24 @@ struct Surface {
 };
 std::optional<Surface> QuerySurface(const Vec3& p, const std::optional<Support>& support);
 
-// The support as a mesh of its own: posts, beams and wires as tubes, the wall as a slab,
-// and an epiphyte's substrate plank (substrateTilt). Static: no wind.
-MeshBuffer SupportMesh(const std::optional<Support>& support, const Params& config);
+// The support as shapes a viewer draws (scene props, static): posts, beams and wires as
+// capsules, the wall and an epiphyte's substrate plank (substrateTilt) as boxes; colours
+// linear RGB.
+struct SupportShapes {
+  struct Capsule {
+    Vec3 start, end;
+    double radius;
+    Vec3 color;
+  };
+  struct Box {
+    Vec3 center;
+    std::array<Vec3, 3> halfAxes;
+    Vec3 color;
+  };
+  std::vector<Capsule> capsules;
+  std::vector<Box> boxes;
+};
+SupportShapes SupportPrimitives(const std::optional<Support>& support, const Params& config);
 
 // The plant's year: the stages (stalk 0, bud 0.08, full bloom 0.34, wilted 0.60,
 // ripe 0.82) put on the year by the growth dates, piecewise. yr(stage) is a stage's time

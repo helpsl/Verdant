@@ -29,8 +29,12 @@
  * 16: Template.bounds, PlantOutput.bounds.
  * 17: RecordedOrganSet.form is the module's bytes, evaluated by src/VerdantWasm.js
  * form(bytes).
- * 18: GenerateOptions.organs, bladeLod, playback and tubes. */
-export type ApiVersion = 18;
+ * 18: GenerateOptions.organs, bladeLod, playback and tubes.
+ * 19: no meshes: the wood is tubes, foliage and flowers instances and organ sets
+ * (PlantOutput.meshes, GenerateOptions.organs, bladeLod and tubes gone); supports as
+ * shapes (PlantOutput.supports); TubeSet.crossSection and profiled tubes; flower and
+ * fruit stalks as recorded organ sets. */
+export type ApiVersion = 19;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {
@@ -47,9 +51,10 @@ export type ParamsPatch = VerdantParamsPatch;
 /** An example parameter set. */
 export type Preset = VerdantPreset;
 
-/** One mesh with one material. Attributes are per vertex, tightly packed; `index` holds
- * triangles (three per triangle), wound counter-clockwise seen from outside. Optional
- * attributes are absent when an engine doesn't produce them. */
+/** One mesh with one material (a template's level, a recorded organ set evaluated).
+ * Attributes are per vertex, tightly packed; `index` holds triangles (three per
+ * triangle), wound counter-clockwise seen from outside. Optional attributes are absent
+ * when an engine doesn't produce them. */
 export interface MeshStream {
   vertexCount: number;
   /** xyz per vertex. */
@@ -460,8 +465,7 @@ export interface BladeShape {
  * (docs/parametric-organs.md: the walk along the blade, its rows and columns) an organ is
  * vertex for vertex the blade a build at that age makes (positions, normals, colours,
  * uvs). So a viewer plays the foliage's growth back from one build, without rebuilding.
- * A build's own age is in its tubes (TubeSet.age); these organs are not in
- * `meshes.leaves`.
+ * A build's own age is in its tubes (TubeSet.age).
  *
  * Each organ is a grid of (rows + 1) × cols vertices, row s (0 at the base) and column c
  * (0..cols-1, side to side): vertex s × cols + c; each cell (s, c) two triangles
@@ -545,10 +549,11 @@ export interface RecordedOrganSet {
 /** Organs whose every vertex moves linearly with the age fraction (a basal rosette's
  * head-forming leaves, rosette.headLeaves01: each vertex the leaf's base plus its size,
  * linear in x, times a fixed offset): `mesh` as at x = 1, and each vertex's `rate` (3 floats); at x a vertex is at
- * position + (x - 1) × rate; the rest of the mesh as it is. */
+ * position + (x - 1) × rate; the rest of the mesh as it is. A set whose rates are all
+ * zero holds what no other kind takes (a palmate crown's leaves, a taproot): still. */
 export interface LinearOrganSet {
   kind: 'linear';
-  material: 'leaves';
+  material: 'leaves' | 'reproductive';
   years: number;
   mesh: MeshStream;
   rate: Float32Array;
@@ -566,28 +571,22 @@ export interface BladeOrganSet {
   organs: Float32Array;
 }
 
-/** A generated plant. Meshes are one per material; empty meshes have vertexCount 0. */
+/** A generated plant: its wood as tubes, its foliage, flowers and fruit as instances and
+ * organ sets, and its supports as shapes. */
 export interface PlantOutput {
   /** 16 hex digits; the same key means the same output. Covers every parameter the build
    * reads (not `view`, not the season, which only changes what's drawn) and the generator
    * version. Suitable for keying a cache of variants or impostor bakes. */
   key: string;
-  meshes: {
-    /** Empty: the wood is PlantOutput.tubes. */
-    wood: MeshStream;
-    /** Leaves made as meshes (the instanced ones are in instanceSets). */
-    leaves: MeshStream;
-    /** What of the flowers and fruit stays mesh: their stalks (the flowers, fruit, cones,
-     * rays and spikelets are instances). */
-    reproductive: MeshStream;
-    /** Stakes, trellis wires, walls the plant grew on (scene props, not the plant). */
-    support: MeshStream;
-  };
-  /** The wood as tubes (the wood mesh's axes; twig clusters' wood is in their templates). */
+  /** Stakes, trellis wires, walls and an epiphyte's plank the plant grew on (scene props,
+   * not the plant; static), as shapes in the plant frame with linear RGB colours and the
+   * `support` material. */
+  supports: Supports;
+  /** The wood as tubes (twig clusters' wood is in their templates). */
   tubes: TubeSet;
-  /** Instanced leaves, needles, twig clusters, flowers and fruit, one set per template
-   * (and per variant: leaf.variantCount, flower.variantCount, fruit.variantCount). They
-   * are never baked into the meshes: the kept form keeps them as instances too. */
+  /** Instanced leaves, needles, twig clusters, node sheaths, spines, flowers and fruit, one
+   * set per template (and per variant: leaf.variantCount, flower.variantCount,
+   * fruit.variantCount). */
   instanceSets: InstanceSet[];
   /** Parametric organs (API 12): mesh foliage as its inputs over the growth time. */
   organSets: OrganSet[];
@@ -613,9 +612,9 @@ export interface PlantOutput {
   cropLoad?: number[];
   /** The full crop's mass (kg). */
   cropMassKg?: number;
-  /** Each material's surface, by the names meshes and template parts use. */
+  /** Each material's surface, by the names template parts and organ sets use. */
   materials: { wood: Material; leaves: Material; reproductive: Material; support: Material };
-  /** The box round the plant at its age (plant frame, m): meshes (supports too), tubes
+  /** The box round the plant at its age (plant frame, m): its supports, tubes
    * (each point and its radius), every instance there at the age (its template's box
    * placed), its organs (loose round them: each within its reach of its base); each
    * where it stands and where the full crop moves it. Not the wind's sway: an engine adds
@@ -629,22 +628,18 @@ export interface PlantOutput {
 export interface GenerateOptions {
   /** Send progress messages. Default true. */
   progress?: boolean;
-  /** The parametric organs: 'sets' (default) as PlantOutput.organSets, for shaders that
-   * evaluate them (and form() for recorded sets); 'mesh' built into meshes.leaves at the
-   * plant's age, organSets empty, for an engine that draws meshes only. */
-  organs?: 'sets' | 'mesh';
-  /** The level of detail of blades built into meshes.leaves (with organs 'mesh', every
-   * rosette and tussock blade): 0 (default) full, 1 .. 4 as Template.lodRows' levels with
-   * 'rows' (8, 4, 2, 1 rows a blade; grass about 14 triangles a blade at 2, 6 at 3). A
-   * distant field asks for a coarse level. Templates keep every level regardless. */
-  bladeLod?: 0 | 1 | 2 | 3 | 4;
   /** Growth playback. false: only what the plant shows at its age. Instances gone by
    * then are left out with their streams, InstanceSet.life and anchorTube are absent, a
    * set left empty is dropped, and templates only it used aren't sent. Default true. */
   playback?: boolean;
-  /** PlantOutput.tubes. false: an empty TubeSet (tubeCount 0), for an engine that draws
-   * meshes.wood. Default true. */
-  tubes?: boolean;
+}
+
+/** PlantOutput.supports. A capsule is the points within `radius` of the segment start..end
+ * (a post, beam or wire); a box is centre ± the sum of its three half axes (each its own
+ * direction and half length: a wall, a plank). */
+export interface Supports {
+  capsules: { start: [number, number, number]; end: [number, number, number]; radius: number; color: [number, number, number] }[];
+  boxes: { center: [number, number, number]; halfAxes: [[number, number, number], [number, number, number], [number, number, number]]; color: [number, number, number] }[];
 }
 
 /** Page → worker. `id`s are chosen by the sender and echoed in replies. */
