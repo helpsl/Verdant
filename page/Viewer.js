@@ -31,6 +31,7 @@ const M4 = {
 const NEEDLE_LOD_STEPS = [1, 2, 4, 8, 16];
 // a leaf is drawn at the coarsest level whose rows are no more than this many pixels apart
 const BLADE_LOD_PX = 4;
+const HULL_LOD_PX = 12;   // a fruit shorter than this on screen is drawn as its hull
 const state = { ...DEFAULTS, ...PRESETS.apple, playbackGrowth: true };
 let activePreset = 'apple';
 
@@ -1363,7 +1364,7 @@ function uploadLods(set) {
   const give = (set.loadOffset ? set.loadOffsetMax : 0) + set.swayMax * 0.5 + 0.05;
   // pruning (PRUNE_PX): each level again for each share kept, at nReal + L × PRUNE_STEPS +
   // q - 1 (a leaf or a needle shoot; not a twig cluster, whose foliage is one part of it)
-  const nReal = lods.length, prunes = set.tkind !== 'cluster' && nReal > 1;
+  const nReal = lods.length, prunes = set.tkind !== 'cluster' && set.lodKind !== 'hull' && nReal > 1;
   let last = nReal - 1;
   while (last > 0 && !lods[last]) last--;
   if (prunes) for (let L = 0; L < nReal; L++) for (let q = 1; q <= PRUNE_STEPS; q++) {
@@ -1434,13 +1435,17 @@ function sortStep(nm, budget) {
       else {
       // a cluster's foliage: one leaf (or needle) is lodSize of the instance's scale
       const unit = nm.set.perScale ? Sc[j] : 1;
-      if (rows) {
+      if (nm.set.lodKind === 'hull') {
+        // a fruit a few pixels long: its hull
+        if (nm.lods[1] && (Sc[j] * nm.set.lodSize / dist) * pxPerRad < HULL_LOD_PX) L = 1;
+      } else if (rows) {
         const px = (Sc[j] * grow * (nm.set.perScale ? nm.set.lodSize : 1) / dist) * pxPerRad;
         L = KR - 1;
         while (L > 0 && (!nm.lods[L] || rows[L] * BLADE_LOD_PX < px)) L--;
       } else {
         const px = (nm.set.needleWidth * grow * unit / dist) * pxPerRad;
-        while (L < KR - 1 && px * NEEDLE_LOD_STEPS[L] < 1 && nm.lods[L + 1]) L++;
+        while (L < KR - 1 && px * NEEDLE_LOD_STEPS[L] < 1) L++;
+        while (L > 0 && !nm.lods[L]) L--;
       }
       if (q) L = KR + L * PRUNE_STEPS + q - 1;
       }
@@ -1783,16 +1788,14 @@ function applyPlant(plant, playback = false) {
     deleteRecorded(recGL); recGL = uploadRecorded(plant.organSets);
     const tagged = (im, mat) => { if (im) im.mat = mat; return im; };
     // each set with its template's levels and settings (the renderer's form)
-    // (a twig cluster: its wood at one level, its foliage at the level its leaves or
-    // needles read at, lodSize times the instance's scale)
+    // (a twig cluster: its foliage at the level its leaves or needles read at, lodSize
+    // times the instance's scale, and its wood at the same level)
     instMeshes = plant.instanceSets.flatMap(set0 => {
       const t = templateOf(set0.template);
       const set = { ...set0, tkind: t ? t.kind : null, tubes: plant.tubes };
       if (!t) throw new Error('template ' + set.template + ' missing');
-      if (t.kind === 'cluster') return t.parts.map(part => tagged(part.material === 'wood'
-        ? uploadInstanced({ ...set, lods: [part.lods[0]] })
-        : uploadInstanced({ ...set, lods: part.lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.lodSize, lodSize: t.lodSize, perScale: true }), part.material));
-      if (t.kind === 'flower' || t.kind === 'fruit') return [tagged(uploadInstanced({ ...set, lods: t.parts[0].lods, timelineKind: t.timeline }), t.parts[0].material)];
+      if (t.kind === 'cluster') return t.parts.map(part => tagged(uploadInstanced({ ...set, lods: part.lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.lodSize, lodSize: t.lodSize, perScale: true }), part.material));
+      if (t.kind === 'flower' || t.kind === 'fruit') return [tagged(uploadInstanced({ ...set, lods: t.parts[0].lods, lodKind: t.lodKind, lodSize: t.lodSize, timelineKind: t.timeline }), t.parts[0].material)];
       return [tagged(uploadInstanced({ ...set, lods: t.parts[0].lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.needleWidth, lodSize: t.lodSize, perScale: t.lodSize != null, timelineKind: t.timeline ? 'leaf' : null }), t.parts[0].material)];
     });
     forgetUnused(plant);

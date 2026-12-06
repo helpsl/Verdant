@@ -273,7 +273,8 @@ void Grower::emitFoliarOrganBody(const Vec3& basePoint, const Vec3& outDirection
     const Vec3 fanBase = vector3::AddScaled(basePoint, outDirection, petioleLength);
     if (petioleLength > 0.005) {
       const double petioleRadius = js::Max(0.002, size * 0.01);
-      LeafTube(*leaves, basePoint, fanBase, petioleRadius, petioleRadius * 0.8, color3::Scale(baseLeafColor, 0.8), wind, order, Clamp(lightAt(basePoint), 0.22, 1.0));
+      LeafTube(*leaves, basePoint, fanBase, petioleRadius, petioleRadius * 0.8, color3::Scale(baseLeafColor, 0.8), wind, order, Clamp(lightAt(basePoint), 0.22, 1.0), PETIOLE_LOD_SEGMENTS[bladeLod],
+               PETIOLE_LOD_SIDES[bladeLod]);
     }
     const Vec3 fanAxis = vector3::Norm(vector3::Cross(sideHint, outDirection));
     for (double k = 0; k < lobes; k++) {

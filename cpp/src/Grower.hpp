@@ -189,6 +189,7 @@ struct Branch {
   Branch* clusterRoot = nullptr;
   std::optional<ClusterDesc> cluster;
   std::vector<RecordRange> woodRanges, foliageRanges;
+  int woodSides = 0; // of its sweep in the reference tree's wood mesh (rings of woodSides + 1 vertices)
   int tubeIndex = -1;
 };
 
@@ -522,6 +523,8 @@ public:
     int name = 0, variant = 0;
     int kind = 0; // 0 flower, 1 fruit
     MeshBuffer templateMesh;
+    MeshBuffer hull; // a fruit's coarse level (FruitHull), hullLength its length; empty: none
+    double hullLength = 0;
     std::vector<double> instances, timeline, life, anchor;
     std::vector<int32_t> car;
     int instanceCount = 0;
@@ -633,6 +636,8 @@ public:
 // fruit sites (each with last year's place), and its description for the match.
 struct ClusterTemplate {
   MeshBuffer wood;
+  // the wood at the foliage's levels 1 on (an empty one: as the level before)
+  std::vector<MeshBuffer> woodLevels;
   std::vector<MeshBuffer> levels;
   bool needles = false; // levels are needle shoots, else blade rows
   double bound = 0, lodSize = 0, size = 0, baseRadius = 0;

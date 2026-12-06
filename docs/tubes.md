@@ -20,7 +20,9 @@ the history before it.)
 
 - **Tubes**, 16 bytes each: first point, point count, parent tube, the parent's point it
   starts at, death time, branch order, cap kinds. A parent always comes before its
-  children.
+  children, and tubes come by branch order, the thickest of an order first (by the
+  largest radius of its base point): a viewer short of budget draws the first so many
+  of an order.
 - **Points**, 28 bytes each, consecutive per tube from the base: position (unorm16 × 3 over
   the set's box), a frame normal (octahedral snorm8 × 2), when the point formed, six
   (time, radius) keys, AO, tint, and wind sway, flutter and phase.

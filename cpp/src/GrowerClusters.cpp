@@ -26,6 +26,14 @@ constexpr double CLUSTER_SCALE_MIN = 0.8, CLUSTER_SCALE_MAX = 1.25;
 constexpr double CLUSTER_REF_SEED = 0x5EEDC1;
 constexpr int CLUSTER_LEVELS = 5; // BLADE_LOD_ROWS, NEEDLE_LOD_STEPS: 5 each
 constexpr double CLUSTER_LEVEL_TRIANGLE_BUDGET = 40000;
+// The wood at the foliage's levels 2 on: every WOOD_SIDE_STEP'th side of a twig's sweep,
+// and its line within WOOD_LINE_TOLERANCE × lodSize (half a pixel where a viewer picks the
+// level: a leaf's rows BLADE_LOD_PX apart, a needle a pixel wide at its step)
+constexpr int WOOD_LEVEL_FIRST = 2;
+constexpr uint32_t WOOD_SIDE_STEP[CLUSTER_LEVELS] = {1, 1, 1, 2, 2};
+constexpr double WOOD_LINE_TOLERANCE_BLADES[CLUSTER_LEVELS] = {0, 0, 1.0 / 32, 1.0 / 16, 1.0 / 8};
+constexpr double WOOD_LINE_TOLERANCE_NEEDLES[CLUSTER_LEVELS] = {0, 0, 1, 2, 4};
+constexpr uint32_t WOOD_DOME_RINGS = 3; // a sweep's last rings: its tip's dome
 
 Vec3 Sl3(const std::vector<double>& values, uint32_t vertex) { return {values[vertex * 3], values[vertex * 3 + 1], values[vertex * 3 + 2]}; }
 
@@ -33,6 +41,69 @@ double DescDist(const std::array<double, 8>& a, const std::array<double, 8>& b) 
   double squaredDistance = 0;
   for (size_t i = 0; i < a.size(); i++) squaredDistance += (a[i] - b[i]) * (a[i] - b[i]);
   return squaredDistance;
+}
+
+void CopyVertex(MeshBuffer& out, const MeshBuffer& source, uint32_t vertex) {
+  out.addVertex(Sl3(source.positions, vertex), Sl3(source.normals, vertex), source.uv[vertex * 2], source.uv[vertex * 2 + 1], ColAt(source, vertex), Sl3(source.wind, vertex), source.order[vertex], source.occlusion[vertex]);
+}
+
+// A twig's sweep in a cluster's wood: rings of sides + 1 vertices from firstVertex, base
+// first, the last WOOD_DOME_RINGS its tip's dome
+struct Sweep {
+  uint32_t firstVertex, ringCount, sides;
+};
+
+// A sweep with every sideStep'th side, only the rings the line through their centres needs
+// to stay within tolerance (of place and of radius), and its dome as a cone to its apex
+void CoarsenSweep(MeshBuffer& out, const MeshBuffer& wood, const Sweep& sweep, uint32_t sideStep, double tolerance) {
+  const uint32_t stride = sweep.sides + 1, bodyCount = sweep.ringCount - WOOD_DOME_RINGS;
+  std::vector<Vec3> centres(bodyCount);
+  std::vector<double> radii(bodyCount);
+  for (uint32_t ring = 0; ring < bodyCount; ring++) {
+    Vec3 sum{};
+    for (uint32_t side = 0; side < sweep.sides; side++) sum = vector3::Add(sum, Sl3(wood.positions, sweep.firstVertex + ring * stride + side));
+    centres[ring] = vector3::Scale(sum, 1.0 / sweep.sides);
+    radii[ring] = vector3::Len(vector3::Sub(Sl3(wood.positions, sweep.firstVertex + ring * stride), centres[ring]));
+  }
+  std::vector<bool> kept(bodyCount, false);
+  kept[0] = kept[bodyCount - 1] = true;
+  std::vector<std::pair<uint32_t, uint32_t>> spans{{0, bodyCount - 1}};
+  while (!spans.empty()) {
+    const auto [from, until] = spans.back();
+    spans.pop_back();
+    const Vec3 chord = vector3::Sub(centres[until], centres[from]);
+    const double chordSquared = vector3::Dot(chord, chord);
+    double worst = tolerance;
+    uint32_t worstRing = from;
+    for (uint32_t ring = from + 1; ring < until; ring++) {
+      const Vec3 offset = vector3::Sub(centres[ring], centres[from]);
+      const double along = chordSquared > 0 ? Clamp(vector3::Dot(offset, chord) / chordSquared, 0, 1) : 0;
+      const double error = js::Max(vector3::Len(vector3::Sub(offset, vector3::Scale(chord, along))), js::Abs(radii[ring] - Mix(radii[from], radii[until], along)));
+      if (error > worst) {
+        worst = error;
+        worstRing = ring;
+      }
+    }
+    if (worstRing != from) {
+      kept[worstRing] = true;
+      spans.emplace_back(from, worstRing);
+      spans.emplace_back(worstRing, until);
+    }
+  }
+  const uint32_t baseVertex = out.count, coarseSides = sweep.sides / sideStep, coarseStride = coarseSides + 1;
+  uint32_t coarseRings = 0;
+  auto copyRing = [&](uint32_t ring) {
+    for (uint32_t side = 0; side <= sweep.sides; side += sideStep) CopyVertex(out, wood, sweep.firstVertex + ring * stride + side);
+    coarseRings++;
+  };
+  for (uint32_t ring = 0; ring < bodyCount; ring++)
+    if (kept[ring]) copyRing(ring);
+  copyRing(sweep.ringCount - 1);
+  for (uint32_t ring = 0; ring + 1 < coarseRings; ring++)
+    for (uint32_t side = 0; side < coarseSides; side++) {
+      const uint32_t lowerVertex = baseVertex + ring * coarseStride + side, upperVertex = lowerVertex + coarseStride;
+      out.quad(lowerVertex, lowerVertex + 1, upperVertex, upperVertex + 1);
+    }
 }
 
 // a point and a direction in a cluster's frame (origin at its base, 1 its size)
@@ -66,7 +137,19 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
     }
   };
   ClusterTemplate clusterTemplate;
-  for (const Branch* branch : cluster.branches) copyRanges(clusterTemplate.wood, referenceTree.wood, branch->woodRanges);
+  // each axis's wood in the template: a sweep to coarsen, or vertices and indices to keep
+  struct WoodPiece {
+    uint32_t firstVertex, vertexCount;
+    size_t firstIndex, indexCount;
+    uint32_t sides;
+  };
+  std::vector<WoodPiece> woodPieces;
+  for (const Branch* branch : cluster.branches) {
+    const uint32_t firstVertex = clusterTemplate.wood.count;
+    const size_t firstIndex = clusterTemplate.wood.indices.size();
+    copyRanges(clusterTemplate.wood, referenceTree.wood, branch->woodRanges);
+    woodPieces.push_back({firstVertex, clusterTemplate.wood.count - firstVertex, firstIndex, clusterTemplate.wood.indices.size() - firstIndex, branch->woodRanges.size() == 1 ? static_cast<uint32_t>(branch->woodSides) : 0});
+  }
   // the cluster's leaf instances: [set, first, end) per branch and pass
   struct Run {
     const Grower::LeafSet* leafSet;
@@ -121,6 +204,33 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
     }
     clusterTemplate.levels.push_back(std::move(mesh));
   }
+  clusterTemplate.lodSize = (bladeCount + needleCount) != 0 ? (sizeSum / (bladeCount + needleCount)) * frame.inverseSize : 0;
+  for (int level = 1; level < CLUSTER_LEVELS; level++) {
+    MeshBuffer mesh;
+    if (level >= WOOD_LEVEL_FIRST && clusterTemplate.lodSize > 0) {
+      const double tolerance = clusterTemplate.lodSize * (clusterTemplate.needles ? WOOD_LINE_TOLERANCE_NEEDLES : WOOD_LINE_TOLERANCE_BLADES)[level];
+      for (const WoodPiece& piece : woodPieces) {
+        const uint32_t stride = piece.sides + 1, sideStep = WOOD_SIDE_STEP[level];
+        if (piece.sides >= 3 * sideStep && piece.sides % sideStep == 0 && piece.vertexCount % stride == 0 && piece.vertexCount / stride >= WOOD_DOME_RINGS + 2) {
+          CoarsenSweep(mesh, clusterTemplate.wood, {piece.firstVertex, piece.vertexCount / stride, piece.sides}, sideStep, tolerance);
+          continue;
+        }
+        const uint32_t base = mesh.count;
+        for (uint32_t vertex = 0; vertex < piece.vertexCount; vertex++) CopyVertex(mesh, clusterTemplate.wood, piece.firstVertex + vertex);
+        for (size_t i = 0; i < piece.indexCount; i++) mesh.indices.push_back(base + clusterTemplate.wood.indices[piece.firstIndex + i] - piece.firstVertex);
+      }
+      for (const Run& run : woodRuns) {
+        const MeshBuffer* lodMesh = lodMeshOf(run, CLUSTER_LEVELS - 1);
+        for (size_t j = run.first; j < run.end; j++) ExpandLeafInstance(mesh, *lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, nullptr, 0);
+      }
+    }
+    // (no coarser than the level before: that one serves)
+    size_t previousIndexCount = clusterTemplate.wood.indices.size();
+    for (const MeshBuffer& previous : clusterTemplate.woodLevels)
+      if (!previous.indices.empty()) previousIndexCount = previous.indices.size();
+    if (mesh.indices.size() >= previousIndexCount) mesh = MeshBuffer{};
+    clusterTemplate.woodLevels.push_back(std::move(mesh));
+  }
   for (const MeshBuffer* mesh : {&clusterTemplate.wood, clusterTemplate.levels.data()})
     for (uint32_t vertex = 0; vertex < mesh->count; vertex++) clusterTemplate.bound = js::Max(clusterTemplate.bound, js::Hypot(mesh->positions[vertex * 3], mesh->positions[vertex * 3 + 1], mesh->positions[vertex * 3 + 2]));
   // its flower and fruit sites, each with last year's place, in the frame
@@ -136,7 +246,6 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
   };
   for (const Grower::SiteCandidate& candidate : referenceTree.siteCandidates)
     if (candidate.root == root) clusterTemplate.sites.push_back({siteLocal(candidate.site), siteLocal(candidate.lastYear)});
-  clusterTemplate.lodSize = (bladeCount + needleCount) != 0 ? (sizeSum / (bladeCount + needleCount)) * frame.inverseSize : 0;
   clusterTemplate.description = DescribeCluster(cluster);
   clusterTemplate.size = cluster.size;
   clusterTemplate.baseRadius = cluster.baseRadius;

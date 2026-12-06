@@ -24,7 +24,7 @@
 namespace verdant {
 // Part of the plant's key (src/VerdantOutput.js plantKey): raise it whenever the plant a
 // build makes changes.
-inline constexpr int BUILD_VERSION = 17;
+inline constexpr int BUILD_VERSION = 18;
 } // namespace verdant
 
 extern "C" void* VerdantAlloc(uint32_t bytes) { return std::malloc(bytes ? bytes : 1); } // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): the host frees it with VerdantFree

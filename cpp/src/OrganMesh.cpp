@@ -2,6 +2,7 @@
 #include "Base.hpp"
 #include "JsMath.hpp"
 #include "Mesh.hpp"
+#include "OrganSet.hpp"
 
 #include "Params.hpp"
 #include "Support.hpp"
@@ -156,9 +157,97 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
 }
 
 // A petiole: a quadratic arc with a little rise.
+MeshBuffer FruitHull(const MeshBuffer& fruit, double& length) {
+  MeshBuffer hull;
+  length = 0;
+  const size_t hullTriangles = static_cast<size_t>(FRUIT_HULL_SIDES) * 2 * FRUIT_HULL_RINGS;
+  if (fruit.indices.size() / 3 < 3 * hullTriangles || fruit.hasTimelines || fruit.hasOrigins || fruit.hasCropOffsets) return hull;
+  double baseZ = js::POSITIVE_INFINITY, tipZ = -js::POSITIVE_INFINITY;
+  for (uint32_t vertex = 0; vertex < fruit.count; vertex++) {
+    baseZ = js::Min(baseZ, fruit.positions[vertex * 3 + 2]);
+    tipZ = js::Max(tipZ, fruit.positions[vertex * 3 + 2]);
+  }
+  if (!(tipZ - baseZ > 0)) return hull;
+  length = tipZ - baseZ;
+  struct Slice {
+    double vertexCount = 0, occlusion = 0, order = 0, spreadWide = 0, spreadNarrow = 0;
+    Vec3 centre{}, wind{};
+    std::array<double, 3 * Color::MAX_KEYS> color{};
+  };
+  std::array<Slice, FRUIT_HULL_RINGS> slices;
+  auto sliceOf = [&](uint32_t vertex) { return static_cast<size_t>(js::Min(FRUIT_HULL_RINGS - 1, floor((fruit.positions[vertex * 3 + 2] - baseZ) / length * FRUIT_HULL_RINGS))); };
+  auto positionOf = [&](uint32_t vertex) { return Vec3{fruit.positions[vertex * 3], fruit.positions[vertex * 3 + 1], fruit.positions[vertex * 3 + 2]}; };
+  const int colorSize = ColAt(fruit, 0).size();
+  for (uint32_t vertex = 0; vertex < fruit.count; vertex++) {
+    Slice& slice = slices[sliceOf(vertex)];
+    slice.vertexCount++;
+    slice.centre = vector3::Add(slice.centre, positionOf(vertex));
+    slice.wind = vector3::Add(slice.wind, {fruit.wind[vertex * 3], fruit.wind[vertex * 3 + 1], fruit.wind[vertex * 3 + 2]});
+    slice.occlusion += fruit.occlusion[vertex];
+    slice.order = fruit.order[vertex];
+    const Color color = ColAt(fruit, vertex);
+    for (int k = 0; k < colorSize; k++) slice.color[static_cast<size_t>(k)] += color[k];
+  }
+  for (Slice& slice : slices) {
+    if (!(slice.vertexCount > 0)) return hull;
+    slice.centre = vector3::Scale(slice.centre, 1 / slice.vertexCount);
+    slice.wind = vector3::Scale(slice.wind, 1 / slice.vertexCount);
+    slice.occlusion /= slice.vertexCount;
+    for (double& component : slice.color) component /= slice.vertexCount;
+  }
+  // the fruit's widest way across, over every slice, and each slice's spread along it and
+  // square to it
+  double spreadXX = 0, spreadXY = 0, spreadYY = 0;
+  for (uint32_t vertex = 0; vertex < fruit.count; vertex++) {
+    const Vec3 offset = vector3::Sub(positionOf(vertex), slices[sliceOf(vertex)].centre);
+    spreadXX += offset[0] * offset[0];
+    spreadXY += offset[0] * offset[1];
+    spreadYY += offset[1] * offset[1];
+  }
+  const double wideAngle = 0.5 * js::Atan2(2 * spreadXY, spreadXX - spreadYY);
+  const Vec3 wide = {js::Cos(wideAngle), js::Sin(wideAngle), 0}, narrow = {-js::Sin(wideAngle), js::Cos(wideAngle), 0};
+  for (uint32_t vertex = 0; vertex < fruit.count; vertex++) {
+    Slice& slice = slices[sliceOf(vertex)];
+    const Vec3 offset = vector3::Sub(positionOf(vertex), slice.centre);
+    slice.spreadWide += vector3::Dot(offset, wide) * vector3::Dot(offset, wide);
+    slice.spreadNarrow += vector3::Dot(offset, narrow) * vector3::Dot(offset, narrow);
+  }
+  auto colorOf = [&](const Slice& slice) {
+    Color color = ColAt(fruit, 0);
+    for (int k = 0; k < colorSize; k++) color[k] = slice.color[static_cast<size_t>(k)];
+    return color;
+  };
+  const uint32_t stride = FRUIT_HULL_SIDES + 1;
+  for (int ring = 0; ring < FRUIT_HULL_RINGS; ring++) {
+    const Slice& slice = slices[static_cast<size_t>(ring)];
+    // (points evenly round an ellipse lie its semi-axis / √2 from its centre, root mean square)
+    const double semiWide = sqrt(2 * slice.spreadWide / slice.vertexCount), semiNarrow = sqrt(2 * slice.spreadNarrow / slice.vertexCount);
+    const Color color = colorOf(slice);
+    for (int side = 0; side <= FRUIT_HULL_SIDES; side++) {
+      const double angle = (static_cast<double>(side) / FRUIT_HULL_SIDES) * js::PI * 2, cosine = js::Cos(angle), sine = js::Sin(angle);
+      const Vec3 outward = vector3::Add(vector3::Scale(wide, cosine * semiNarrow), vector3::Scale(narrow, sine * semiWide));
+      const Vec3 normal = vector3::Len(outward) > 1e-12 ? vector3::Norm(outward) : vector3::Add(vector3::Scale(wide, cosine), vector3::Scale(narrow, sine));
+      hull.addVertex(vector3::Add(slice.centre, vector3::Add(vector3::Scale(wide, cosine * semiWide), vector3::Scale(narrow, sine * semiNarrow))), normal, static_cast<double>(side) / FRUIT_HULL_SIDES,
+                     static_cast<double>(ring) / (FRUIT_HULL_RINGS - 1), color, slice.wind, slice.order, slice.occlusion);
+    }
+  }
+  const Slice &baseSlice = slices[0], &tipSlice = slices[FRUIT_HULL_RINGS - 1];
+  const uint32_t basePole = hull.addVertex({baseSlice.centre[0], baseSlice.centre[1], baseZ}, {0, 0, -1}, 0.5, 0, colorOf(baseSlice), baseSlice.wind, baseSlice.order, baseSlice.occlusion);
+  const uint32_t tipPole = hull.addVertex({tipSlice.centre[0], tipSlice.centre[1], tipZ}, {0, 0, 1}, 0.5, 1, colorOf(tipSlice), tipSlice.wind, tipSlice.order, tipSlice.occlusion);
+  for (uint32_t side = 0; side < FRUIT_HULL_SIDES; side++) {
+    hull.tri(basePole, side + 1, side);
+    for (uint32_t ring = 0; ring + 1 < FRUIT_HULL_RINGS; ring++) {
+      const uint32_t lowerVertex = ring * stride + side, upperVertex = lowerVertex + stride;
+      hull.quad(lowerVertex, lowerVertex + 1, upperVertex, upperVertex + 1);
+    }
+    hull.tri((FRUIT_HULL_RINGS - 1) * stride + side, (FRUIT_HULL_RINGS - 1) * stride + side + 1, tipPole);
+  }
+  return hull;
+}
+
 void LeafTube(MeshBuffer& leaves, const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& wind,
-              double order, double occlusion) {
-  const int segmentCount = 5, sides = 5, stride = sides + 1;
+              double order, double occlusion, int segmentCount, int sides) {
+  const int stride = sides + 1;
   const uint32_t baseVertex = leaves.count;
   const Vec3 controlPoint = vector3::Add(vector3::Lerp(start, end, 0.5), {0, vector3::Len(vector3::Sub(end, start)) * 0.08, 0});
   Vec3 previousTangent = vector3::Norm(vector3::Sub(controlPoint, start)), normal = InitialNormal(previousTangent);

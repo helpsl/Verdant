@@ -28,6 +28,7 @@ namespace verdant {
 namespace {
 inline double JsMod(double a, double b) { return std::fmod(a, b); }
 constexpr int NEEDLE_LOD_STEPS[5] = {1, 2, 4, 8, 16};
+constexpr int NEEDLE_BLADE_STEP = 8; // from this step on a needle is a flat blade: about a pixel wide where the level is picked
 // an armature cone's base radius per unit length, and its sides per LOD
 constexpr double ARMATURE_SPINE_BASE = 0.1, ARMATURE_PRICKLE_BASE = 0.35;
 // a node sheath's lengths (to its radius) that have a template: powers of this
@@ -672,6 +673,20 @@ void Grower::axisFoliage() {
       const double spikeWidth = halfWidth * every;
       for (size_t q = 0; q < needles.size(); q += static_cast<size_t>(every)) {
         const Needle& needle = needles[q];
+        if (every >= NEEDLE_BLADE_STEP) {
+          // two triangles back to back, each kept needle's a quarter turn from the last's
+          const Vec3& across = (q / static_cast<size_t>(every)) % 2 == 0 ? needle.widthAxis : needle.depthAxis;
+          const Vec3 left = vector3::AddScaled(needle.base, across, spikeWidth), right = vector3::AddScaled(needle.base, across, -spikeWidth);
+          const Vec3 faceNormal = vector3::Norm(vector3::Cross(vector3::Sub(right, left), vector3::Sub(needle.tip, left)));
+          for (const double facing : {1.0, -1.0}) {
+            const Vec3 normal = vector3::Scale(faceNormal, facing);
+            const uint32_t firstVertex = lodMesh.addVertex(facing > 0 ? left : right, normal, 0, 0, baseColor, {0, 0, 0}, 0, 1);
+            lodMesh.addVertex(facing > 0 ? right : left, normal, 1, 0, baseColor, {0, 0, 0}, 0, 1);
+            lodMesh.addVertex(needle.tip, normal, 0.5, 1, tipColor, {0, 0.15, 0}, 0, 1);
+            lodMesh.tri(firstVertex, firstVertex + 1, firstVertex + 2);
+          }
+          continue;
+        }
         const Vec3 ring[4] = {vector3::AddScaled(needle.base, needle.widthAxis, spikeWidth), vector3::AddScaled(needle.base, needle.depthAxis, spikeWidth * 0.7), vector3::AddScaled(needle.base, needle.widthAxis, -spikeWidth),
                               vector3::AddScaled(needle.base, needle.depthAxis, -spikeWidth * 0.7)};
         for (int corner = 0; corner < 4; corner++) {
