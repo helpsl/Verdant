@@ -38,8 +38,10 @@ inline double JsMod(double a, double b) { return std::fmod(a, b); }
 inline uint32_t Nz(uint32_t hash) { return hash ? hash : 1; }
 // a double capitulum's inner ray series: fewer, and shorter
 constexpr double RAY_SERIES_THINNING = 0.35, RAY_SERIES_SHORTENING = 0.6;
+constexpr double RAY_TIP_LIGHTEN = 1.3;
 // a panicle branch tip's umbellate cluster: its outer pedicels' spread from the branch (radians)
 constexpr double CLUSTER_SPREAD = 1.1, GOLDEN_ANGLE = 2.39996;
+constexpr double UMBEL_RING_STEP = 0.3;
 double VariantDraw(int variant, uint32_t salt, int i) { return Hash32(0x5eed5eed, salt, variant, i) / 4294967296.0 * 2 - 1; }
 constexpr Timeline NO_BEND = {0, 0, 0, 0};
 enum Name { Flower,
@@ -778,6 +780,8 @@ struct ReproductionPass {
                       NO_BEND, stalkTimeline, siteSock, false);
       }
       const Vec3 rayRgb = HexRgb(config.rayColor.view());
+      // the tips a lighter shade of the ray's own hue
+      const Vec3 rayTipRgb = {js::Min(1, rayRgb[0] * RAY_TIP_LIGHTEN), js::Min(1, rayRgb[1] * RAY_TIP_LIGHTEN), js::Min(1, rayRgb[2] * RAY_TIP_LIGHTEN)};
       const double rayCount = js::Max(3, js::Round(config.rayCount));
       const double rayLength = hasCap ? capitulumRadius * config.rayLengthRatio : 0.12 * headScale;
       const double rayWidth = (hasCap ? js::Min(capitulumRadius * 0.5, (2 * js::PI * capitulumRadius / rayCount) * 1.4) : 0.028 * headScale) * Clamp(config.rayWidthRatio, 0.2, 3);
@@ -791,7 +795,7 @@ struct ReproductionPass {
           const Vec3 rayDirection = vector3::Norm(vector3::Add(vector3::Scale(radial, js::Cos(cup)), vector3::Scale(peduncleDirection, js::Sin(cup))));
           const auto frame = petalFrame(rayDirection, vector3::Norm(vector3::Cross(peduncleDirection, radial)), whorlLength);
           auto build = [&]() {
-            emitPetal({0, 0, 0}, {0, 0, 1}, {1, 0, 0}, 1, rayWidth / rayLength, rayRgb, vector3::Lerp(rayRgb, {1, 1, 0.5}, 0.3), {0, 0, 0}, 0, 1, 0.14,
+            emitPetal({0, 0, 0}, {0, 0, 1}, {1, 0, 0}, 1, rayWidth / rayLength, rayRgb, rayTipRgb, {0, 0, 0}, 0, 1, 0.14,
                       Clamp(js::OrElse(config.petalApexShape, 0), 0, 1), Clamp(js::OrElse(config.petalCurl, 0), 0, 1));
           };
           const Vec3 rayBase = vector3::AddScaled(vector3::AddScaled(headPosition, radial, 0.044 * headScale * (1 - inward)), peduncleDirection, hasCap ? capitulumRadius * 0.3 * inward : 0);
@@ -804,12 +808,28 @@ struct ReproductionPass {
       const Vec3 apex = vector3::AddScaled(site.position, peduncleDirection, config.peduncleLen);
       stalk(site.position, apex, 0.006, 0.004, stalkColor, site.wind, site.order, site.occlusion);
       const double unitCount = js::Max(4, js::Round(config.unitsPerTier)), spokeLength = js::Max(0.06, config.peduncleLen * 0.45);
+      const double clusterSize = Clamp(js::Round(config.panicleClusterSize), 1, 40), clusterPedicel = js::Max(0.006, config.petalLength * 1.5);
       for (double k = 0; k < unitCount; k++) {
         const Vec3 radial = vector3::RotAxis(side, peduncleDirection, (k / unitCount) * js::PI * 2);
-        const Vec3 spokeDirection = vector3::Norm(vector3::Add(vector3::Scale(peduncleDirection, 0.55), vector3::Scale(radial, 0.84)));
-        const Vec3 tip = vector3::AddScaled(apex, spokeDirection, spokeLength);
-        stalk(apex, tip, 0.003, 0.002, stalkColor, site.wind, site.order, site.occlusion, 0.05);
-        emitUnit({tip, spokeDirection, vector3::Norm(vector3::Cross(peduncleDirection, radial)), site.wind, site.order, site.occlusion}, bloom, fruit, ripe, 0.82);
+        const Vec3 around = vector3::Norm(vector3::Cross(peduncleDirection, radial));
+        if (clusterSize <= 1) {
+          const Vec3 spokeDirection = vector3::Norm(vector3::Add(vector3::Scale(peduncleDirection, 0.55), vector3::Scale(radial, 0.84)));
+          const Vec3 tip = vector3::AddScaled(apex, spokeDirection, spokeLength);
+          stalk(apex, tip, 0.003, 0.002, stalkColor, site.wind, site.order, site.occlusion, 0.05);
+          emitUnit({tip, spokeDirection, around, site.wind, site.order, site.occlusion}, bloom, fruit, ripe, 0.82);
+          continue;
+        }
+        // a compound head (an elder's cyme): spokes of three lengths, the shorter more upright,
+        // so the clusters at their tips fill a flat top
+        const double ring = JsMod(k, 3), reach = spokeLength * (1 - UMBEL_RING_STEP * ring);
+        const Vec3 spokeDirection = vector3::Norm(vector3::Add(vector3::Scale(peduncleDirection, 0.4 + 0.3 * ring), vector3::Scale(radial, 0.84)));
+        const Vec3 tip = vector3::AddScaled(apex, spokeDirection, reach);
+        stalk(apex, tip, 0.002, 0.0015, stalkColor, site.wind, site.order, site.occlusion, 0.05);
+        for (double flower = 0; flower < clusterSize; flower++) {
+          const double spread = js::Sqrt((flower + 0.5) / clusterSize) * CLUSTER_SPREAD, azimuth = flower * GOLDEN_ANGLE;
+          const Vec3 pedicelDirection = vector3::Norm(vector3::Add(vector3::Scale(peduncleDirection, js::Cos(spread)), vector3::Scale(vector3::RotAxis(around, peduncleDirection, azimuth), js::Sin(spread))));
+          emitUnit({vector3::AddScaled(tip, pedicelDirection, clusterPedicel), pedicelDirection, around, site.wind, site.order, site.occlusion}, bloom, fruit, ripe, 0.82);
+        }
       }
       return;
     }

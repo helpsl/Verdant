@@ -695,25 +695,50 @@ const PRESET_PARAMS = {
     'view.distanceM': 3.6, 'view.targetHeightM': 1.3,
   }),
   dahlia: fromPaths({
-    'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.35, 'material.reproductiveRoughness01': 0.55,
-    // Decorative dahlia: a bushy herbaceous plant from tubers, hollow stems branching in opposite pairs,
-    // pinnate leaves, long stalks each holding up a ball head of many series of quilled ray florets
-    'wood.disusedPipesPerYear': 0, 'wood.woodAreaPerLeafArea': 0.0001, 'orders[0].tipRadiusRatio': 0.4, 'orders[0].stemChlorophyll01': 0.85,
-    'seed': 47120, 'growth.yearsToMaturity': 1, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].phyllotaxis': 'Decussate', 'orders[0].apicalDominance01': 0.5,
-    'habit.basalStemCount': 3, 'habit.basalCrownRadiusM': 0.06, 'habit.basalSpreadAngleDeg': 12, 'orderCount': 3, 'maxAxes': 400,
-    'orders[0].tropism.gravitropism': -0.8, 'orders[0].tropism.selfWeightSag': 0.1, 'orders[0].tropism.phototropism': 0.25, 'orders[0].lengthM': 1.2, 'orders[0].radiusScaleM': 0.016, 'orders[0].internodeLengthM': 0.14,
-    'orders[0].branchingStart01': 0.35, 'orders[0].insertionAngleDeg': 35,
-    'orders[1].lengthRatio': 0.55, 'orders[1].internodeLengthM': 0.1, 'orders[1].tropism.gravitropism': -0.6, 'orders[1].budBreakProb01': 0.6,
-    'orders[2].lengthRatio': 0.5, 'orders[2].internodeLengthM': 0.08,
-    'orders[0].leaf.complexity': 'Pinnate', 'orders[0].leaf.pinnaPairCount': 2, 'orders[0].leaf.terminalLeaflet': true, 'orders[0].leaf.pinnaLengthRatio': 0.35, 'orders[0].leaf.sizeM': 0.22,
-    'orders[0].leaf.laminaAspect': 0.6, 'orders[0].leaf.marginSerration01': 0.15, 'orders[0].leaf.petioleLengthRatio': 0.15, 'orders[0].leaf.leafDensity': 1.0, 'orders[0].leaf.leavesPerCluster': 1,
-    'orders[0].leaf.summerColor': rgb('#3e6a2c'), 'orders[0].leaf.sizeAtTipRatio': 0.5, 'orders[0].leaf.abscission01': 0.0,
-    'inflorescence.layout': 'Capitulum', 'inflorescence.position': 'Terminal', 'inflorescence.apexFlowerProb01': 1, 'inflorescence.apexFlowerTiltDeg': 25, 'inflorescence.peduncleLengthM': 0.25, 'inflorescence.peduncleGravitropism': -0.3,
-    'environment.season01': 0.6, 'growth.bloomTimeYears': 0.55, 'growth.floweringTimeYears': 0.25, 'growth.ripeTimeYears': 0.85,
-    'flower.capitulumRadiusM': 0.025, 'flower.rayFloretCount': 18, 'flower.rayWhorlCount': 10, 'flower.rayLengthRatio': 1.6,   // a ball head about 10 cm across:
-    'flower.rayWidthRatio': 1.6, 'flower.petalApexRoundness01': 1, 'flower.petalCurl01': 0.6, 'flower.rayInnerCupDeg': 150,    // broad rounded rays rolled into tubes, inner series closed over the disc
-    'flower.discColor': rgb('#b8862e'), 'flower.rayColor': rgb('#c2185b'),
-    'view.distanceM': 3, 'view.targetHeightM': 0.75,
+    'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.3, 'material.reproductiveRoughness01': 0.55, 'material.reproductiveTranslucency01': 0.35,
+    // Dahlia 'Yellow Hammer': a dwarf bedding dahlia about 60 cm, from tubers, dark hollow stems
+    // branching in opposite pairs, bronze-black pinnate leaves, single flowers of eight broad
+    // flat bright yellow rays round a golden disc held just above the foliage
+    'wood.disusedPipesPerYear': 0, 'wood.woodAreaPerLeafArea': 0.0001, 'orders[0].tipRadiusRatio': 0.4, 'orders[0].stemChlorophyll01': 0.3, 'wood.barkColor': rgb('#3e2228'), 'wood.greenStemColor': rgb('#3b3226'), 'inflorescence.stalkColor': rgb('#3e2f26'),
+    'seed': 47120, 'growth.yearsToMaturity': 1, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].phyllotaxis': 'Decussate', 'orders[0].apicalDominance01': 0.4,
+    'habit.basalStemCount': 3, 'habit.basalCrownRadiusM': 0.05, 'habit.basalSpreadAngleDeg': 16, 'orderCount': 3, 'maxAxes': 400,
+    'orders[0].tropism.gravitropism': -0.8, 'orders[0].tropism.selfWeightSag': 0.1, 'orders[0].tropism.phototropism': 0.25, 'orders[0].lengthM': 0.55, 'orders[0].radiusScaleM': 0.011, 'orders[0].internodeLengthM': 0.08,
+    'orders[0].branchingStart01': 0.25, 'orders[0].insertionAngleDeg': 38,
+    'orders[1].lengthRatio': 0.6, 'orders[1].internodeLengthM': 0.06, 'orders[1].tropism.gravitropism': -0.6, 'orders[1].budBreakProb01': 0.7,
+    'orders[2].lengthRatio': 0.5, 'orders[2].internodeLengthM': 0.05,
+    'orders[0].leaf.complexity': 'Pinnate', 'orders[0].leaf.pinnaPairCount': 2, 'orders[0].leaf.terminalLeaflet': true, 'orders[0].leaf.pinnaLengthRatio': 0.35, 'orders[0].leaf.sizeM': 0.14,
+    'orders[0].leaf.laminaAspect': 0.6, 'orders[0].leaf.marginSerration01': 0.2, 'orders[0].leaf.petioleLengthRatio': 0.15, 'orders[0].leaf.leafDensity': 1.0, 'orders[0].leaf.leavesPerCluster': 1,
+    'orders[0].leaf.springColor': rgb('#3a2a24'), 'orders[0].leaf.summerColor': rgb('#2a2220'), 'orders[0].leaf.autumnColor': rgb('#33241f'), 'orders[0].leaf.abaxialColor': rgb('#4a2f34'),   // bronze-black all season, frost-killed not coloured
+    'orders[0].leaf.sizeAtTipRatio': 0.5, 'orders[0].leaf.abscission01': 0.0,
+    'inflorescence.layout': 'Capitulum', 'inflorescence.position': 'Terminal', 'inflorescence.apexFlowerProb01': 1, 'inflorescence.apexFlowerTiltDeg': 20, 'inflorescence.peduncleLengthM': 0.14, 'inflorescence.peduncleGravitropism': -0.4,
+    'environment.season01': 0.55, 'growth.bloomTimeYears': 0.5, 'growth.floweringTimeYears': 0.3, 'growth.ripeTimeYears': 0.85,
+    'flower.capitulumRadiusM': 0.015, 'flower.rayFloretCount': 8, 'flower.rayWhorlCount': 1, 'flower.rayLengthRatio': 2.6,   // a single head about 7 cm across
+    'flower.rayWidthRatio': 1.5, 'flower.petalApexRoundness01': 0.8, 'flower.petalCurl01': 0.05, 'flower.rayInnerCupDeg': 0,
+    'flower.discColor': rgb('#c97a12'), 'flower.rayColor': rgb('#f5cf12'),
+    'view.distanceM': 1.8, 'view.targetHeightM': 0.35,
+  }),
+  elder: fromPaths({
+    'habit.clusterMaxSizeRatio': 0.15, 'orders[0].leaf.outlineJitter01': 0.25, 'flower.variantCount': 3, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.15,
+    'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.25, 'material.reproductiveTranslucency01': 0.4, 'fruit.densityKgPerM3': 1000,
+    // Black elder (Sambucus nigra 'Black Lace'): a deciduous shrub of many arching stems from the
+    // base, grey corky bark, finely cut purple-black pinnate leaves, broad flat cymes of tiny
+    // pale pink flowers in early summer, then drooping heads of black berries
+    'seed': 60917, 'growth.yearsToMaturity': 6, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].phyllotaxis': 'Decussate', 'orders[0].apicalDominance01': 0.25,
+    'habit.basalStemCount': 9, 'habit.basalCrownRadiusM': 0.25, 'habit.basalSpreadAngleDeg': 28,
+    'wood.disusedPipesPerYear': 0.06, 'wood.barkColor': rgb('#857a6a'), 'orders[0].tipRadiusRatio': 0.05, 'wood.woodAreaPerLeafArea': 0.0001,
+    'orders[0].acrotony01': 0.3, 'orders[0].shadeTolerance01': 0.5, 'orders[0].tropism.gravitropism': -0.2, 'orders[0].tropism.selfWeightSag': 0.6, 'orders[0].tropism.phototropism': 0.4,
+    'orders[0].lengthM': 2.1, 'orders[0].radiusScaleM': 0.04, 'orders[0].insertionAngleDeg': 40, 'orders[0].branchingStart01': 0.3, 'orders[0].stemChlorophyll01': 0.2, 'orderCount': 3, 'maxAxes': 2500,
+    'orders[1].internodeLengthM': 0.07, 'orders[1].budBreakProb01': 0.75, 'orders[1].lengthRatio': 0.45, 'orders[1].tropism.gravitropism': -0.1,
+    'orders[2].internodeLengthM': 0.05, 'orders[2].lengthRatio': 0.5,
+    'orders[0].leaf.complexity': 'Pinnate', 'orders[0].leaf.pinnaPairCount': 2, 'orders[0].leaf.terminalLeaflet': true, 'orders[0].leaf.pinnaLengthRatio': 0.4, 'orders[0].leaf.sizeM': 0.24,
+    'orders[0].leaf.laminaAspect': 0.45, 'orders[0].leaf.marginLobeCount': 7, 'orders[0].leaf.marginLobeDepth01': 0.65, 'orders[0].leaf.petioleLengthRatio': 0.15,   // leaflets cut almost to the midrib: lace
+    'orders[0].leaf.leafDensity': 1.8, 'orders[0].leaf.leavesPerCluster': 1,
+    'orders[0].leaf.springColor': rgb('#3b2230'), 'orders[0].leaf.summerColor': rgb('#241419'), 'orders[0].leaf.autumnColor': rgb('#4a1a26'), 'orders[0].leaf.abaxialColor': rgb('#3d2a31'),
+    'inflorescence.layout': 'Umbel', 'inflorescence.position': 'Terminal', 'inflorescence.unitsPerTier': 18, 'inflorescence.flowersPerCluster': 9, 'inflorescence.peduncleLengthM': 0.16, 'inflorescence.maxCount': 700, 'fruit.setFraction01': 0.8,   // flat cymes 15 cm across
+    'environment.season01': 0.36, 'growth.bloomTimeYears': 0.36, 'growth.floweringTimeYears': 0.08, 'growth.ripeTimeYears': 0.65,
+    'flower.petalCount': 5, 'flower.petalLengthM': 0.006, 'flower.petalColor': rgb('#f3c4d3'), 'flower.centerColor': rgb('#f1e3b0'), 'inflorescence.stalkColor': rgb('#8a6a6e'),
+    'fruit.radiusM': 0.003, 'fruit.immatureColor': rgb('#5a3a3a'), 'fruit.matureColor': rgb('#140a14'),
+    'view.distanceM': 6, 'view.targetHeightM': 1.2,
   }),
   hedgerow: fromPaths({
     'habit.clusterMaxSizeRatio': 0.15, 'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.2,

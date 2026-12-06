@@ -355,7 +355,7 @@ export interface VerdantInflorescence {
   tierCount: number;
   /** Units Per Tier. Range 1 .. 12. Default 6. */
   unitsPerTier: number;
-  /** Panicle: flowers in the umbellate cluster at each side branch's tip (an agave's); 1 = one flower. Range 1 .. 40. Default 1. */
+  /** Panicle: flowers in the umbellate cluster at each side branch's tip (an agave's); umbel: at each spoke's tip, the spokes then of three lengths (an elder's cyme); 1 = one flower. Range 1 .. 40. Default 1. */
   flowersPerCluster: number;
   /** Arc (degrees, 30..360) a tier's units spread over round the axis. Default 360. */
   unitArcDeg: number;
