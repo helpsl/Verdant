@@ -29,7 +29,7 @@ const worker = [
 const packageJson = {
   name: PACKAGE_NAME,
   version,
-  description: 'Procedural plants grown by a botanical model, as meshes and instanced organs, in a Web Worker.',
+  description: 'Procedural plants grown by a botanical model, as tubes, organ sets and instances, in a Web Worker.',
   license: 'MIT',
   repository: { type: 'git', url: 'https://github.com/helpsl/Verdant.git' },
   types: 'Verdant.d.ts',

@@ -18,6 +18,23 @@
 
 namespace verdant {
 
+double Grower::rootFlare(double axisFraction) const { return 1 + (config.flare - 1) * js::Pow(js::Max(0, 1 - axisFraction * TRUNK_FLARE_FADE), 2); }
+
+// the root flare and caudex, × the trunk's pipe radius
+double Grower::trunkSwelling(double axisFraction) const {
+  double swelling = rootFlare(axisFraction);
+  if (config.caudexSwelling > 0.01) {
+    const double peakDistance = (axisFraction - config.caudexPeak) / 0.30;
+    swelling *= 1 + config.caudexSwelling * js::Exp(-peakDistance * peakDistance);
+  }
+  return swelling;
+}
+
+bool Grower::isSwellingTrunk(const Branch& branch) const {
+  return branch.order == 0 && !branch.isAerial && (meristem == MeristemLayout::BranchingAxes || meristem == MeristemLayout::ApicalRosette) &&
+         config.crossSectionMode == CrossSectionMode::Circular;
+}
+
 // the pipe model (da Vinci's rule), for the mature plant
 void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf) {
   auto pipeEnd = [&](const Branch& branch) { return js::Min(branch.death, yearsToMaturity); };
@@ -49,14 +66,8 @@ void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf) {
       } else {
         radius = js::Pow(pipeSum, 1 / pipeExponent);
       }
-      if (branch.order == 0 && (meristem == MeristemLayout::BranchingAxes || meristem == MeristemLayout::ApicalRosette) &&
-          config.crossSectionMode == CrossSectionMode::Circular) {
-        const double flareWeight = js::Pow(js::Max(0, 1 - branch.nodes[i]->axisFraction * 4.5), 2);
-        radius *= 1 + (config.flare - 1) * flareWeight;
-        if (config.caudexSwelling > 0.01) {
-          const double peakDistance = (branch.nodes[i]->axisFraction - config.caudexPeak) / 0.30;
-          radius *= 1 + config.caudexSwelling * js::Exp(-peakDistance * peakDistance);
-        }
+      if (isSwellingTrunk(branch)) {
+        radius *= trunkSwelling(branch.nodes[i]->axisFraction);
       }
       if (i == branch.nodes.size() - 1 && branch.children.empty() && config.crossSectionMode == CrossSectionMode::Circular &&
           meristem != MeristemLayout::ApicalRosette) {

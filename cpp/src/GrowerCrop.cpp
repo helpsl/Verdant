@@ -3,9 +3,11 @@
 // point beyond turns with it. The set past crops left is built into the shape; the further
 // move under the full crop is kept (lo) for the live bend.
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <utility>
@@ -53,6 +55,11 @@ struct SegmentPoint {
 };
 
 } // namespace
+
+std::array<double, 4> LeafSeasonKeys(const Params& config) {
+  // (full summer colour by the time autumn's starts)
+  return {0, js::Min(config.leafAutumnTime * (1 / 2.2) / 0.42, config.leafAutumnTime), config.leafAutumnTime, config.leafAutumnTime + Grower::LEAF_AUTUMN_SPAN};
+}
 
 void Grower::cropBend() {
   if (loads.empty() || !(config.gravity > 0)) return;
@@ -352,13 +359,14 @@ void Grower::cropBend() {
   };
   for (const auto& organSetOwner : bladeOrgans) {
     OrganSet& organSet = *organSetOwner;
-    if (!organSet.axis) continue;
+    if (!organSet.axis && organSet.kind != OrganKind::Stalk) continue;
     for (Organ& organ : organSet.organs) {
       if (organ.car < 0) continue;
       const Carrier& car = cars[size_t(organ.car)];
       if (!car.branch || car.hasAt || (organ.life && (*organ.life)[1] <= ageYears)) continue;
-      const Vec3 basePosition = organSet.kind == OrganKind::Tendril ? organ.position : organ.hasRadiusKeys ? OrganBase(organSet, organ, age)
-                                                                                                           : organ.base[0];
+      const Vec3 basePosition = organSet.kind == OrganKind::Tendril ? organ.position : organ.stalk       ? organ.stalk->start
+                                                                                   : organ.hasRadiusKeys ? OrganBase(organSet, organ, age)
+                                                                                                         : organ.base[0];
       const auto segment = onBranch(car.branch, basePosition);
       if (!segment || !segment->startNode->hasCropMotion) continue;
       const std::vector<Node*>& nodes = car.branch->nodes;
@@ -386,9 +394,9 @@ void Grower::finish() {
   taproot();
   // a simple trunk or bounding collider
   double maxY = 0.5, maxRadius = 0.2;
-  for (size_t i = 0; i < wood.positions.size(); i += 3) {
-    maxY = js::Max(maxY, wood.positions[i + 1]);
-    maxRadius = js::Max(maxRadius, js::Hypot(wood.positions[i], wood.positions[i + 2]));
+  for (size_t i = 0; i < tubes.points.size(); i += TUBE_POINT_STRIDE) {
+    maxY = js::Max(maxY, tubes.points[i + 1]);
+    maxRadius = js::Max(maxRadius, js::Hypot(tubes.points[i], tubes.points[i + 2]));
   }
   for (const ClusterSet& clusterSet : clusterSets) {
     const ClusterTemplate& clusterTemplate = (*clusterContext->pool)[size_t(clusterSet.templateIndex)];
@@ -400,7 +408,7 @@ void Grower::finish() {
       maxRadius = js::Max(maxRadius, js::Hypot(instances[instanceStart], instances[instanceStart + 2]) + extent);
     }
   }
-  if (wood.count == 0)
+  if (tubes.points.empty())
     for (size_t i = 0; i < leaves->positions.size(); i += 3) {
       maxY = js::Max(maxY, leaves->positions[i + 1]);
       maxRadius = js::Max(maxRadius, js::Hypot(leaves->positions[i], leaves->positions[i + 2]));
@@ -496,13 +504,28 @@ void Grower::finish() {
     cropMassKg = 0;
     for (const Load& load : loads) cropMassKg += load.mass;
   }
-  seasonKeys = {0, config.leafAutumnTime * (1 / 2.2) / 0.42, config.leafAutumnTime, config.leafAutumnTime + 0.36};
+  seasonKeys = LeafSeasonKeys(config);
   double woodAxes = 0;
   for (const Branch* branch : branches)
     if (!skipCluster(*branch)) woodAxes++;
   for (const Branch* branch : aerialRoots)
     if (!skipCluster(*branch)) woodAxes++;
   stats = {double(wood.indices.size() + leaves->indices.size() + reproduction->indices.size()) / 3 + instanceTriangles + organTris, double(branches.size()), leafCount, woodAxes};
+  // what no organ set or instance took (a palmate crown, a taproot) is a still organ set:
+  // a linear one that does not move with age
+  if (!config.organsAsMesh)
+    for (MeshBuffer* mesh : {leaves, reproduction}) {
+      if (!mesh->count) continue;
+      auto still = std::make_unique<OrganSet>();
+      still->kind = OrganKind::Linear;
+      still->reproductive = mesh == reproduction;
+      still->years = yearsToMaturity;
+      still->age = age;
+      still->rate.assign(size_t(mesh->count) * 3, 0);
+      still->mesh = std::move(*mesh);
+      *mesh = MeshBuffer{};
+      bladeOrgans.push_back(std::move(still));
+    }
 }
 
 } // namespace verdant

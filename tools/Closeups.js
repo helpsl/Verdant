@@ -2,9 +2,9 @@
 // high, base, densest repro cluster, a crown leaf, age 0.5 (same frame as whole)
 const fs=require('fs'), zlib=require('zlib');
 const [file,preset,out]=process.argv.slice(2);
-const V=require(__dirname+'/VerdantNode.js').load(file), {plantMesh}=require(__dirname+'/PlantMesh.js');
+const V=require(__dirname+'/VerdantNode.js').load(file), {plantMesh}=require(__dirname+'/../src/VerdantMesh.js');
 const cfg=V.flat(preset,{organsAsMesh:true});
-const gen=(c)=>{const o=V.build(c);return plantMesh(V.output,o.plant,o.templates,{maxTris:2e7});};
+const gen=(c)=>{const o=V.build(c);return plantMesh(o.plant,o.templates,{maxTris:2e7});};
 const r=gen(cfg), rY=gen({...cfg,ontogenyAge:0.5});
 const S=450;
 function render(res,ctr,ext,yawD,pitD){

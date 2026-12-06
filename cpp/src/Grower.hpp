@@ -84,7 +84,10 @@ struct TubeSet {
   bool hasOcclusionKeys = false;
   std::vector<float> occlusionKeys;
   double years = 0, age = 0;
+  double junctionSwell = 0, rootJunctionSwell = 0; // a branch's radius gain where it leaves its parent's bark (the collar and its fillet), a root's (the fillet)
   std::array<Vec3, 4> tintColors{};
+  // a profiled tube's cross-section (its record's bit 5): ribs, a flattened pad, a trunk's buttresses
+  double ribCount = 0, ribDepth = 0, padWidth = 1, padThickness = 1, padRadius = 0, buttressCount = 0, buttressReach = 0;
   bool hasCropOffsets = false; // each point's further move under the full crop (3 a point)
   std::vector<float> cropOffsets;
 };
@@ -92,7 +95,15 @@ inline constexpr int TUBE_KEYS = 6;
 inline constexpr int TUBE_STRIDE = 8, TUBE_POINT_STRIDE = 6 + 2 * TUBE_KEYS + 5;
 inline constexpr int TUBE_AO_K[4] = {1, 2, 4, 6};
 inline constexpr int TUBE_CAP_NONE = 0, TUBE_CAP_FLAT = 1, TUBE_CAP_ROUND = 2;
+inline constexpr int TUBE_ROOT = 16;     // with a tube's end cap: it is a root
+inline constexpr int TUBE_PROFILED = 32; // with a tube's end cap: it takes TubeSet's cross-section
 inline constexpr double TUBE_KEY_TRY = 0.05;
+inline constexpr double TRUNK_FLARE_FADE = 4.5;
+inline constexpr double COLLAR_LENGTH_RADII = 1.5; // a branch collar's reach beyond its parent's bark, × the branch's radius
+inline constexpr double JUNCTION_FILLET = 0.35;    // the swelling a junction's fillet adds at the bark, at junction blend 1
+inline constexpr double BURIED_BUD_RADII = 1.0;    // nodes nearer a limb's base than this × its parent's radius lie inside the parent's wood and bear no buds
+// a plant this long to mature has woody, structural roots; quicker ones, fibrous
+inline constexpr double WOODY_MATURITY_YEARS = 3; // the root flare is gone by 1/4.5 of the trunk's length
 inline constexpr int TUBE_KEY_SAMPLES = 16;
 // TUBE_KEYS keys through the samples (times ascending); out: the times, then the radii
 void FitKeys(const std::vector<double>& times, const std::vector<double>& radii, double* out);
@@ -172,7 +183,8 @@ struct Branch {
   // an aerial root's
   bool isEpiphyte = false;
   double rootStart = 0, thicknessScale = 1, anchoredAt = js::POSITIVE_INFINITY;
-  int rootPlanIndex = -1; // its origin's index in rootPlan, or -1
+  int rootPlanIndex = -1;           // its origin's index in rootPlan, or -1
+  const Branch* rootStem = nullptr; // a lateral root's stem
   // twig clusters
   Branch* clusterRoot = nullptr;
   std::optional<ClusterDesc> cluster;
@@ -216,18 +228,21 @@ public:
   Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, const ClusterContext* inputClusterContext = nullptr);
 
   // the passes, in order
-  void skeleton();         // PASS 1
-  void shed();             // PASS 1A
-  void roots();            // PASS 1B
+  void skeleton(); // PASS 1
+  void shed();     // PASS 1A
+  void roots();    // PASS 1B
+  void lateralRoots();
   void woodAtAge();        // PASS 2
   void windSway();         // PASS 2B
   void clustersAndTubes(); // the cluster cut, the tubes
-  void woodMesh();         // PASS 3
-  void foliarOrgans();     // PASS 4
-  void flowersAndFruit();  // PASS 5
-  void cropBend();         // PASS 6: the crop's weight
-  void finish();           // the taproot, the collider, the instances gone by the age, the crop's year
-  void grow();             // every pass, in order
+  double tubeReaches(const Branch& branch, const Node& node) const;
+  void addShootTube(const Branch& branch, const Node& node, const std::vector<Vec3>& path, double baseRadius, double tipRadius, double occlusion);
+  void woodMesh();        // PASS 3
+  void foliarOrgans();    // PASS 4
+  void flowersAndFruit(); // PASS 5
+  void cropBend();        // PASS 6: the crop's weight
+  void finish();          // the taproot, the collider, the instances gone by the age, the crop's year
+  void grow();            // every pass, in order
   // twig clusters placed (a pool's plant): each cluster an instance of its nearest template,
   // in its frame, scaled by sc
   void placeClusters();
@@ -345,6 +360,7 @@ public:
   static constexpr int PB_GRID = 24;
   // PASS 1B's
   std::vector<Branch*> aerialRoots;
+  std::map<const Branch*, std::vector<Vec3>> lateralRootBearings; // per woody stem, each main lateral root's horizontal direction from it
   double rootGrowTime = 0;
   // the fields at age k / 8 (shownField), made as needed
   std::array<std::optional<FoliageLight>, 8> shownFields;
@@ -358,7 +374,8 @@ public:
     RecordMark startMark;
   };
   Recorder woodRecorder{true}, foliageRecorder{false};
-  std::vector<Node*> tubePointNode;
+  std::vector<const Node*> tubePointNode;
+  std::map<const Branch*, std::vector<size_t>> tubeNodePoints; // each tube's point at each node of its axis (node rings add points between)
   TubeSet tubes;
   std::vector<Carrier> cars;
   std::map<const void*, int32_t> carIds;
@@ -378,6 +395,7 @@ public:
     bool bladeLods = false;                // lods use BLADE_LOD_ROWS (a blade's)
     double lodSize = UNDEFINED_NUMBER;     // a compound leaf's longest leaflet
     double needleWidth = UNDEFINED_NUMBER; // a needle shoot's
+    bool isWood = false;                   // spines, knots: drawn as wood
     int needlesPerInstance = 0;            // a needle shoot's needles
     std::vector<double> instances, timeline, life;
     std::vector<int32_t> car;
@@ -393,7 +411,8 @@ public:
     std::optional<Gone> gone;
   };
   using Span = std::array<double, 2>;
-  static constexpr double LEAF_FLOOR = 0.004; // leaves rest this far above the substrate plane
+  static constexpr double LEAF_FLOOR = 0.004;      // leaves rest this far above the substrate plane
+  static constexpr double LEAF_AUTUMN_SPAN = 0.36; // leaves take this long to turn fully
   std::vector<LeafSet> leafSets;
   std::vector<std::unique_ptr<OrganSet>> bladeOrgans;
   std::vector<std::unique_ptr<LightKeys>> lightKeysOwn;
@@ -489,8 +508,6 @@ public:
                        std::optional<double> archOverride = std::nullopt, double colorTint = 1.0);
   void emitFoliarOrganBody(const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double size, const Vec3& wind,
                            double order, std::optional<double> archOverride, double colorTint);
-  static void emitStalk(const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& w, double order, double occlusion,
-                        double archY, const std::optional<Vec3>& controlPoint, int segments, MeshBuffer& mesh);
   std::vector<int> leafTemplates(const Params* settings, std::optional<double> coil = std::nullopt);
   void addLeafInstance(LeafSet& set, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double length,
                        const Vec3& wind, double order);
@@ -571,6 +588,9 @@ public:
 
   // the pipe model
   void pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf);
+  double rootFlare(double axisFraction) const;
+  double trunkSwelling(double axisFraction) const;
+  bool isSwellingTrunk(const Branch& branch) const;
   double shownAtX(double yearTime, double shownDate) const {
     const double denominator = yearsToMaturity - yearTime + shownDate;
     return js::Max(0, denominator > 1e-9 ? shownDate * yearsToMaturity / denominator : yearTime);
@@ -668,5 +688,8 @@ void WriteClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint
 // placed positions and normals into a cluster's frame; its timeline is timelines from to
 void ExpandLeafInstance(MeshBuffer& out, const MeshBuffer& leafTemplate, const std::vector<double>& instances, size_t o, const ClusterDesc* frame,
                         const std::vector<double>* timelines, size_t timelineOffset);
+
+// the leaves' colour keys over the year (PlantOutput.seasonKeys): spring to summer, summer to autumn
+std::array<double, 4> LeafSeasonKeys(const Params& config);
 
 } // namespace verdant

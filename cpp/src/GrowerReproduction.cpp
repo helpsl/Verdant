@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <utility>
@@ -18,6 +19,8 @@
 #include "Grower.hpp"
 #include "JsMath.hpp"
 #include "Mesh.hpp"
+#include "OrganMesh.hpp"
+#include "OrganSet.hpp"
 #include "Params.hpp"
 #include "Support.hpp"
 
@@ -36,6 +39,13 @@ std::array<double, 6> BendLeafVertex(double positionX, double positionY, double 
 namespace {
 inline double JsMod(double a, double b) { return std::fmod(a, b); }
 inline uint32_t Nz(uint32_t hash) { return hash ? hash : 1; }
+// a double capitulum's inner ray series: fewer, and shorter
+constexpr double RAY_SERIES_THINNING = 0.35, RAY_SERIES_SHORTENING = 0.6;
+constexpr double RAY_TIP_LIGHTEN = 1.3;
+// a panicle branch tip's umbellate cluster: its outer pedicels' spread from the branch (radians)
+constexpr double CLUSTER_SPREAD = 1.1, GOLDEN_ANGLE = 2.39996;
+constexpr double UMBEL_RING_STEP = 0.3;
+constexpr double RACEME_PEDICEL_RATIO = 0.6; // a raceme's pedicel, in petal lengths
 double VariantDraw(int variant, uint32_t salt, int i) { return Hash32(0x5eed5eed, salt, variant, i) / 4294967296.0 * 2 - 1; }
 constexpr Timeline NO_BEND = {0, 0, 0, 0};
 enum Name { Flower,
@@ -43,7 +53,9 @@ enum Name { Flower,
             FruitRest,
             Spathe,
             Ray,
-            Spikelet };
+            Spikelet,
+            Disc,
+            TerminalBud };
 
 double MeshVolume(const MeshBuffer& mesh) {
   const auto& positions = mesh.positions;
@@ -103,7 +115,7 @@ struct ReproductionPass {
   const OrganVariant* organVariant = nullptr;
   double templateFruitRadius = 0, fruitLength = 0;
   int fruitRings = 0;
-  double appearTime = 0, anchorTime = -1;
+  double appearTime = 0, stalkAppear = 0, anchorTime = -1;
 
   MeshBuffer& reproduction() const { return *grower.reproduction; }
   Timeline shifted(const Timeline& timeline) const { return {timeline[0] + siteShift, timeline[1] + siteShift, timeline[2] + siteShift, timeline[3] + siteShift}; }
@@ -177,7 +189,7 @@ struct ReproductionPass {
   void instanceInto(Grower::ReproductionSet& reproductionSet, int name, int kind, const Vec3& position, const Vec3& axisX, const Vec3& axisY, const Vec3& axisZ,
                     const Timeline& bend, const Timeline& timeline, const Sock& sock) {
     if (!reproductionSet.templateMesh.count) return;
-    const Vec3 instanceWind = siteAnchor ? Vec3{js::Min(1, siteAnchor->wind[0] + siteAnchor->swayPerMetre * vector3::Len(vector3::Sub(position, siteAnchor->position))), sock.wind[1],
+    const Vec3 instanceWind = siteAnchor ? Vec3{siteAnchor->wind[0] + siteAnchor->swayPerMetre * vector3::Len(vector3::Sub(position, siteAnchor->position)), sock.wind[1],
                                                 siteAnchor->wind[2]}
                                          : sock.wind;
     const Timeline shiftedTimeline = shifted(timeline);
@@ -246,8 +258,7 @@ struct ReproductionPass {
         mesh.newTimeline = Timeline{shiftedTimeline[0], shiftedTimeline[1], shiftedTimeline[3], shiftedTimeline[3]};
         mesh.newOrigin = sock.position;
       }
-      Grower::emitStalk(sock.position, settleTop, restRadius * 0.14, restRadius * 0.19, HexRgb(config.calyxColor.view()), sock.wind, sock.order, sock.occlusion, 0.22,
-                        std::nullopt, 5, mesh);
+      stalk(sock.position, settleTop, restRadius * 0.14, restRadius * 0.19, HexRgb(config.calyxColor.view()), sock.wind, sock.order, sock.occlusion, 0.22);
       mesh.newTimeline = savedTimeline;
       mesh.newOrigin = savedOrigin;
       double tipZ = 0;
@@ -424,9 +435,37 @@ struct ReproductionPass {
         mesh.quad(lower, lower + 1, upper, upper + 1);
       }
   }
+  // a stalk in a flower or fruit template stays in its mesh; one on the plant is a stalk
+  // organ, with the timeline, sway anchor, growth origin and carrier its mesh would give it
+  OrganSet* stalkSet = nullptr;
   void stalk(const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& wind, double order, double occlusion,
-             double archY = 0.08, const std::optional<Vec3>& controlPoint = std::nullopt, int segments = 5) const {
-    Grower::emitStalk(start, end, startRadius, endRadius, color, wind, order, occlusion, archY, controlPoint, segments, reproduction());
+             double archY = 0.08, const std::optional<Vec3>& controlPoint = std::nullopt, int segments = 5) {
+    if (grower.reproduction != &grower.reproductionOwn) {
+      StalkMesh(reproduction(), start, end, startRadius, endRadius, color, wind, order, occlusion, archY, controlPoint, segments);
+      return;
+    }
+    if (vector3::Len(vector3::Sub(end, start)) < 1e-4) return;
+    const MeshBuffer& mesh = grower.reproductionOwn;
+    Organ organ;
+    organ.stalk = StalkShape{start, controlPoint ? *controlPoint : vector3::Add(vector3::Lerp(start, end, 0.5), {0, vector3::Len(vector3::Sub(end, start)) * archY, 0}), end,
+                             startRadius, endRadius, segments, mesh.anchor, mesh.newOrigin};
+    organ.timeline = mesh.newTimeline;
+    organ.color = color;
+    organ.wind = wind;
+    organ.order = order;
+    organ.occlusion = occlusion;
+    organ.life = LinearInAge{stalkAppear, js::POSITIVE_INFINITY};
+    organ.car = grower.carNow;
+    if (!stalkSet) {
+      auto newSet = std::make_unique<OrganSet>();
+      newSet->kind = OrganKind::Stalk;
+      newSet->years = grower.yearsToMaturity;
+      newSet->age = grower.age;
+      newSet->scene.upAxis = grower.upAxis;
+      stalkSet = newSet.get();
+      grower.bladeOrgans.push_back(std::move(newSet));
+    }
+    stalkSet->organs.push_back(std::move(organ));
   }
 
   struct Tip {
@@ -558,6 +597,17 @@ struct ReproductionPass {
                   bladeLength * Mix(0.65, 1, fraction), bladeLength * 0.14, HexRgb(config.leafSummerColor.view()), HexRgb(config.leafSpringColor.view()), wind, order, occlusion, 0.12);
       }
     }
+  }
+
+  // a rachis's terminal organ: instances of the first one built, scaled by size
+  double terminalSize = 0;
+  void terminalInstance(const Vec3& position, const Vec3& direction, double size, TerminalOrgan mode, const Sock& sock) {
+    if (mode == TerminalOrgan::None || !(size > 0)) return;
+    if (!findSet(TerminalBud, 0)) terminalSize = size;
+    const double scale = size / terminalSize;
+    const Vec3 side = InitialNormal(direction), binormal = vector3::Cross(direction, side);
+    auto build = [&]() { emitTermOrgan({0, 0, 0}, {0, 0, 1}, terminalSize, mode, {0, 0, 0}, 0, 1); };
+    organInstance(TerminalBud, 0, 0, build, position, vector3::Scale(side, scale), vector3::Scale(binormal, scale), vector3::Scale(direction, scale), NO_BEND, stalkTimeline, sock, false);
   }
 
   void emitUnit(const Sock& sock, double bloom, double fruit, double ripe, double scale = 1, bool asTemplate = false) {
@@ -726,21 +776,35 @@ struct ReproductionPass {
         stalk(stem.position, headPosition, stem.radius, js::Max(stem.radius, capitulumRadius * 0.12), stalkColor, site.wind, site.order, site.occlusion, 0, controlPoint, 10);
       } else if (!site.hasCulm)
         stalk(site.position, headPosition, 0.005 * headScale, 0.004 * headScale, stalkColor, site.wind, site.order, site.occlusion);
-      if (hasCap)
-        emitSphereAxis(headPosition, peduncleDirection, capitulumRadius, capitulumRadius * 0.4, HexRgb(config.discColor.view()), site.wind, site.order, site.occlusion, 5, 16);
-      else
-        emitSphere(headPosition, 0.055 * headScale, 0.026 * headScale, HexRgb(config.discColor.view()), site.wind, site.order, site.occlusion);
+      {
+        const double discRadius = hasCap ? capitulumRadius : 0.055 * headScale, discDepth = hasCap ? 0.4 : 0.026 / 0.055;
+        const Vec3 discSide = InitialNormal(peduncleDirection), discBinormal = vector3::Cross(peduncleDirection, discSide);
+        auto build = [&]() { emitSphereAxis({0, 0, 0}, {0, 0, 1}, 1, discDepth, HexRgb(config.discColor.view()), {0, 0, 0}, 0, 1, hasCap ? 5 : 4, hasCap ? 16 : 6); };
+        organInstance(Disc, hasCap ? 0 : 1, 0, build, headPosition, vector3::Scale(discSide, discRadius), vector3::Scale(discBinormal, discRadius), vector3::Scale(peduncleDirection, discRadius),
+                      NO_BEND, stalkTimeline, siteSock, false);
+      }
       const Vec3 rayRgb = HexRgb(config.rayColor.view());
+      // the tips a lighter shade of the ray's own hue
+      const Vec3 rayTipRgb = {js::Min(1, rayRgb[0] * RAY_TIP_LIGHTEN), js::Min(1, rayRgb[1] * RAY_TIP_LIGHTEN), js::Min(1, rayRgb[2] * RAY_TIP_LIGHTEN)};
       const double rayCount = js::Max(3, js::Round(config.rayCount));
       const double rayLength = hasCap ? capitulumRadius * config.rayLengthRatio : 0.12 * headScale;
-      const double rayWidth = hasCap ? js::Min(capitulumRadius * 0.5, (2 * js::PI * capitulumRadius / rayCount) * 1.4) : 0.028 * headScale;
-      for (double ray = 0; ray < rayCount; ray++) {
-        const Vec3 radial = vector3::RotAxis(side, peduncleDirection, (ray / rayCount) * js::PI * 2);
-        const auto frame = petalFrame(radial, vector3::Norm(vector3::Cross(peduncleDirection, radial)), rayLength);
-        auto build = [&]() {
-          emitPetal({0, 0, 0}, {0, 0, 1}, {1, 0, 0}, 1, rayWidth / rayLength, rayRgb, vector3::Lerp(rayRgb, {1, 1, 0.5}, 0.3), {0, 0, 0}, 0, 1);
-        };
-        organInstance(Ray, 0, 0, build, vector3::AddScaled(headPosition, radial, 0.044 * headScale), frame[0], frame[1], frame[2], NO_BEND, flowerTimeline, siteSock, false);
+      const double rayWidth = (hasCap ? js::Min(capitulumRadius * 0.5, (2 * js::PI * capitulumRadius / rayCount) * 1.4) : 0.028 * headScale) * Clamp(config.rayWidthRatio, 0.2, 3);
+      // a double head: each inner series fewer, shorter, set further in and cupped up over the disc
+      const double series = Clamp(js::Round(config.rayWhorls), 1, 12);
+      for (double whorl = 0; whorl < series; whorl++) {
+        const double inward = whorl / series, whorlCount = js::Max(3, js::Round(rayCount * (1 - RAY_SERIES_THINNING * inward)));
+        const double whorlLength = rayLength * (1 - RAY_SERIES_SHORTENING * inward), cup = inward * DegreesToRadians(Clamp(config.rayInnerCupDeg, 0, 170));
+        for (double ray = 0; ray < whorlCount; ray++) {
+          const Vec3 radial = vector3::RotAxis(side, peduncleDirection, (ray / whorlCount + whorl * 0.38) * js::PI * 2);
+          const Vec3 rayDirection = vector3::Norm(vector3::Add(vector3::Scale(radial, js::Cos(cup)), vector3::Scale(peduncleDirection, js::Sin(cup))));
+          const auto frame = petalFrame(rayDirection, vector3::Norm(vector3::Cross(peduncleDirection, radial)), whorlLength);
+          auto build = [&]() {
+            emitPetal({0, 0, 0}, {0, 0, 1}, {1, 0, 0}, 1, rayWidth / rayLength, rayRgb, rayTipRgb, {0, 0, 0}, 0, 1, 0.14,
+                      Clamp(js::OrElse(config.petalApexShape, 0), 0, 1), Clamp(js::OrElse(config.petalCurl, 0), 0, 1));
+          };
+          const Vec3 rayBase = vector3::AddScaled(vector3::AddScaled(headPosition, radial, 0.044 * headScale * (1 - inward)), peduncleDirection, hasCap ? capitulumRadius * 0.3 * inward : 0);
+          organInstance(Ray, 0, 0, build, rayBase, frame[0], frame[1], frame[2], NO_BEND, flowerTimeline, siteSock, false);
+        }
       }
       return;
     }
@@ -748,12 +812,28 @@ struct ReproductionPass {
       const Vec3 apex = vector3::AddScaled(site.position, peduncleDirection, config.peduncleLen);
       stalk(site.position, apex, 0.006, 0.004, stalkColor, site.wind, site.order, site.occlusion);
       const double unitCount = js::Max(4, js::Round(config.unitsPerTier)), spokeLength = js::Max(0.06, config.peduncleLen * 0.45);
+      const double clusterSize = Clamp(js::Round(config.panicleClusterSize), 1, 40), clusterPedicel = js::Max(0.006, config.petalLength * 1.5);
       for (double k = 0; k < unitCount; k++) {
         const Vec3 radial = vector3::RotAxis(side, peduncleDirection, (k / unitCount) * js::PI * 2);
-        const Vec3 spokeDirection = vector3::Norm(vector3::Add(vector3::Scale(peduncleDirection, 0.55), vector3::Scale(radial, 0.84)));
-        const Vec3 tip = vector3::AddScaled(apex, spokeDirection, spokeLength);
-        stalk(apex, tip, 0.003, 0.002, stalkColor, site.wind, site.order, site.occlusion, 0.05);
-        emitUnit({tip, spokeDirection, vector3::Norm(vector3::Cross(peduncleDirection, radial)), site.wind, site.order, site.occlusion}, bloom, fruit, ripe, 0.82);
+        const Vec3 around = vector3::Norm(vector3::Cross(peduncleDirection, radial));
+        if (clusterSize <= 1) {
+          const Vec3 spokeDirection = vector3::Norm(vector3::Add(vector3::Scale(peduncleDirection, 0.55), vector3::Scale(radial, 0.84)));
+          const Vec3 tip = vector3::AddScaled(apex, spokeDirection, spokeLength);
+          stalk(apex, tip, 0.003, 0.002, stalkColor, site.wind, site.order, site.occlusion, 0.05);
+          emitUnit({tip, spokeDirection, around, site.wind, site.order, site.occlusion}, bloom, fruit, ripe, 0.82);
+          continue;
+        }
+        // a compound head (an elder's cyme): spokes of three lengths, the shorter more upright,
+        // so the clusters at their tips fill a flat top
+        const double ring = JsMod(k, 3), reach = spokeLength * (1 - UMBEL_RING_STEP * ring);
+        const Vec3 spokeDirection = vector3::Norm(vector3::Add(vector3::Scale(peduncleDirection, 0.4 + 0.3 * ring), vector3::Scale(radial, 0.84)));
+        const Vec3 tip = vector3::AddScaled(apex, spokeDirection, reach);
+        stalk(apex, tip, 0.002, 0.0015, stalkColor, site.wind, site.order, site.occlusion, 0.05);
+        for (double flower = 0; flower < clusterSize; flower++) {
+          const double spread = js::Sqrt((flower + 0.5) / clusterSize) * CLUSTER_SPREAD, azimuth = flower * GOLDEN_ANGLE;
+          const Vec3 pedicelDirection = vector3::Norm(vector3::Add(vector3::Scale(peduncleDirection, js::Cos(spread)), vector3::Scale(vector3::RotAxis(around, peduncleDirection, azimuth), js::Sin(spread))));
+          emitUnit({vector3::AddScaled(tip, pedicelDirection, clusterPedicel), pedicelDirection, around, site.wind, site.order, site.occlusion}, bloom, fruit, ripe, 0.82);
+        }
       }
       return;
     }
@@ -778,9 +858,14 @@ struct ReproductionPass {
       directions.push_back(rachisDirection);
       normals.push_back(rachisNormal);
     }
+    // a panicle on a scape takes its girth from the scape's
+    // and a raceme on one carries on from its top
+    const double scapeGirth = type == InflorescenceType::Panicle && site.hasCulm ? config.scapeRadius : 0;
     const double rachisRadius = type == InflorescenceType::TieredWhorl ? 0.028
-                                                                       : (type == InflorescenceType::Panicle ? js::Max(0.007, config.fruitScale * 0.16) : 0.007);
-    const double pedicelRadius = js::Max(0.0025, config.fruitScale * 0.07);
+                                : type == InflorescenceType::Panicle   ? js::Max({0.007, config.fruitScale * 0.16, scapeGirth * 0.5})
+                                : site.hasCulm && !spikelets           ? config.scapeRadius * 0.5
+                                                                       : 0.007;
+    const double pedicelRadius = js::Max({0.0025, config.fruitScale * 0.07, scapeGirth * 0.15});
     for (int s = 0; s < steps; s++)
       stalk(points[size_t(s)], points[size_t(s) + 1], Mix(rachisRadius, rachisRadius * 0.45, static_cast<double>(s) / steps),
             Mix(rachisRadius, rachisRadius * 0.45, static_cast<double>(s + 1) / steps), stalkColor, site.wind, site.order, site.occlusion, 0);
@@ -816,8 +901,9 @@ struct ReproductionPass {
         }
       }
       const RachisSample tip = sample(1);
-      emitTermOrgan(tip.position, tip.direction, rachisLength * 0.35, config.terminalOrgan, site.wind, site.order, site.occlusion);
+      terminalInstance(tip.position, tip.direction, rachisLength * 0.35, config.terminalOrgan, siteSock);
     } else if (type == InflorescenceType::Panicle) {
+      const double clusterSize = Clamp(js::Round(config.panicleClusterSize), 1, 40), clusterPedicel = js::Max(0.008, config.petalLength * 0.8);
       for (double tier = 0; tier < tiers; tier++) {
         const double u = Mix(0.16, 0.94, tiers > 1 ? tier / (tiers - 1) : 0.5), envelope = Mix(1, 0.24, js::Pow(u, 0.85));
         const RachisSample samplePoint = sample(u);
@@ -828,7 +914,20 @@ struct ReproductionPass {
           const Vec3 stalkEnd = vector3::AddScaled(samplePoint.position, lateralDirection, lateralLength);
           stalk(samplePoint.position, stalkEnd, pedicelRadius, pedicelRadius * 0.8, stalkColor, site.wind, site.order, site.occlusion, 0);
           const Vec3 unitDirection = vector3::Norm(vector3::Add(vector3::Scale(lateralDirection, 0.35), vector3::Scale(grower.gravityDirection, grower.sensedGravity * config.fruitGrav * 0.85)));
-          emitUnit({stalkEnd, unitDirection, vector3::Norm(vector3::Cross(samplePoint.direction, radial)), site.wind, site.order, site.occlusion}, bloom, js::Max(0.4, fruit), ripe, Mix(1.05, 0.82, u));
+          const Vec3 side = vector3::Norm(vector3::Cross(samplePoint.direction, radial));
+          if (clusterSize <= 1) {
+            emitUnit({stalkEnd, unitDirection, side, site.wind, site.order, site.occlusion}, bloom, js::Max(0.4, fruit), ripe, Mix(1.05, 0.82, u));
+            continue;
+          }
+          // an umbellate cluster: pedicels fanned out from the branch's tip, the outer ones the most spread
+          for (double flower = 0; flower < clusterSize; flower++) {
+            const double spread = js::Sqrt((flower + 0.5) / clusterSize) * CLUSTER_SPREAD, azimuth = flower * GOLDEN_ANGLE;
+            const Vec3 around = vector3::RotAxis(side, unitDirection, azimuth);
+            const Vec3 pedicelDirection = vector3::Norm(vector3::Add(vector3::Scale(unitDirection, js::Cos(spread)), vector3::Scale(around, js::Sin(spread))));
+            const Vec3 &pedicelBase = stalkEnd, flowerBase = vector3::AddScaled(pedicelBase, pedicelDirection, clusterPedicel);
+            stalk(pedicelBase, flowerBase, pedicelRadius * 0.5, pedicelRadius * 0.4, stalkColor, site.wind, site.order, site.occlusion, 0);
+            emitUnit({flowerBase, pedicelDirection, around, site.wind, site.order, site.occlusion}, bloom, js::Max(0.4, fruit), ripe, Mix(1.05, 0.82, u));
+          }
         }
       }
       const RachisSample tip = sample(1);
@@ -854,8 +953,9 @@ struct ReproductionPass {
           };
           organInstance(Spikelet, 0, 1, build, spikeletPosition, frame[0], frame[1], frame[2], NO_BEND, spikeletTimeline, siteSock, false);
         } else {
-          const Vec3 stalkEnd = vector3::AddScaled(samplePoint.position, outDirection, 0.04);
-          stalk(samplePoint.position, stalkEnd, 0.0025, 0.002, stalkColor, site.wind, site.order, site.occlusion, 0);
+          const double pedicelLength = js::Min(0.04, js::Max(0.006, config.petalLength * RACEME_PEDICEL_RATIO));
+          const Vec3 stalkEnd = vector3::AddScaled(samplePoint.position, outDirection, pedicelLength);
+          stalk(samplePoint.position, stalkEnd, pedicelLength * 0.0625, pedicelLength * 0.05, stalkColor, site.wind, site.order, site.occlusion, 0);
           const Vec3 unitDirection = vector3::Norm(vector3::Add(outDirection, vector3::Scale(grower.gravityDirection, grower.sensedGravity * config.fruitGrav * 0.85)));
           emitUnit({stalkEnd, unitDirection, vector3::Norm(vector3::Cross(samplePoint.direction, radial)), site.wind, site.order, site.occlusion}, bloom, fruit, ripe, Mix(1, 0.72, u));
         }
@@ -1250,23 +1350,31 @@ void ReproductionPass::run() {
     const int culms = grower.meristem == MeristemLayout::CaespitoseTussock ? 6 : (grower.waterY > 0.05 ? 3 : 1);
     for (int culm = 0; culm < culms; culm++) {
       const double azimuth = (static_cast<double>(culm) / culms) * js::PI * 2 + siteRandom.nextSigned() * 0.35;
-      const double baseRadius = config.crownRadius * siteRandom.range(0.05, 0.55);
+      // an axillary scape rises from a leaf axil out among the leaves, leaning out (an echeveria's)
+      const bool axillaryScape = config.inflPos == InflPos::Axillary && culms == 1 && grower.waterY <= 0.05;
+      const double baseRadius = config.crownRadius * siteRandom.range(0.05, 0.55) + (axillaryScape ? grower.effectiveLeafSize * 0.3 : 0);
       const Vec3 radial = vector3::Add(vector3::Scale(grower.sideAxisX, js::Cos(azimuth)), vector3::Scale(grower.sideAxisZ, js::Sin(azimuth)));
       const Vec3 culmBase = vector3::AddScaled(vector3::Scale(radial, baseRadius), grower.upAxis, 0.01);
       double culmHeight = NAN;
       if (grower.waterY > 0.05) {
         culmHeight = grower.waterY + (config.buoyancy <= 0.2 ? grower.effectiveLeafSize * siteRandom.range(0.6, 0.95) : 0.36 + siteRandom.range(0, 0.18));
-      } else
-        culmHeight = grower.effectiveLeafSize * siteRandom.range(0.95, 1.32);
-      const double lean = culms > 1 ? siteRandom.range(0.14, 0.34) : 0.08;
+      } else {
+        const double heightDraw = siteRandom.range(0.95, 1.32);
+        culmHeight = grower.effectiveLeafSize * (IsNull(config.scapeHeightRatio) ? heightDraw : config.scapeHeightRatio * heightDraw / 1.135);
+      }
+      const double lean = culms > 1 ? siteRandom.range(0.14, 0.34) : axillaryScape ? 0.45
+                                                                                   : 0.08;
       const Vec3 targetUp = grower.waterY > 0.05 ? Vec3{0, 1, 0} : grower.upAxis;
       const Vec3 culmTop = vector3::Add(culmBase, vector3::Add(vector3::Scale(targetUp, culmHeight), vector3::Scale(radial, culmHeight * lean)));
       const double phase = siteRandom.range(0, 6.28);
-      const Vec3 wind = {js::Min(1, 0.6 * vector3::Len(vector3::Sub(culmTop, culmBase))), 0.48, phase};
+      // (the culm's top sways as its stalk does there, so the head stays on it; no flutter:
+      // each stalk of the head would flutter from nothing at its base, and come apart)
+      const Vec3 wind = {0.6 * vector3::Len(vector3::Sub(culmTop, culmBase)), 0, phase};
       const double onKey = Hash32(config.seed, culm, 0x636c6d) / 4294967296.0;
       if (onKey >= flowerOn) continue;
-      reproduction().anchor = MeshBuffer::Anchor{culmBase, {0, 0.48, phase}, 0.6};
-      Grower::emitStalk(culmBase, culmTop, 0.012, 0.006, vector3::Lerp(HexRgb(config.stalkColor.view()), {1, 1, 1}, 0.08), wind, 1.2, 0.92, 0.12, std::nullopt, 5, reproduction());
+      reproduction().anchor = MeshBuffer::Anchor{culmBase, {0, 0, phase}, 0.6};
+      stalkAppear = Clamp((0.45 + 0.25 * onKey) * grower.yearsToMaturity, 0, grower.ageYears);
+      stalk(culmBase, culmTop, config.scapeRadius, config.scapeRadius * 0.5, vector3::Lerp(HexRgb(config.stalkColor.view()), {1, 1, 1}, 0.08), wind, 1.2, 0.92, 0.12, std::nullopt, 5);
       reproduction().anchor.reset();
       Site site;
       site.position = culmTop;
@@ -1347,6 +1455,9 @@ void ReproductionPass::run() {
     grower.reproduction->anchor = MeshBuffer::Anchor{site.position, site.wind, 0.6};
     grower.wood.anchor = grower.reproduction->anchor;
     appearTime = Clamp(js::OrElse(site.appear, 0), 0, ageYears);
+    // a stalk shows once the wood reaches it (an apex site's: the axis grown out)
+    const double reached = site.branch && site.node ? grower.tubeReaches(*site.branch, *site.node) : js::NOT_A_NUMBER;
+    stalkAppear = std::isfinite(reached) ? Clamp(js::Max(appearTime, reached), 0, ageYears) : appearTime;
     siteSeed = site.hasUniqueId ? site.uniqueId : Hash32(config.seed, static_cast<double>(siteIndex), 0x756e);
     unitSerial = 0;
     organSerial = 0;

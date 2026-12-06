@@ -37,14 +37,13 @@ organ sets and materials against recorded hashes; `../docs/cpp-port.md`).
 
 | Script | Input | Gives |
 |---|---|---|
-| `Gltf.js preset out.glb [age] [season]` | src/ | the plant as glTF 2.0 binary: its materials as they are (glTF material objects), meshes with COLOR_0 (linear) and `_OCCLUSION`, the tubes made meshes, the organ sets baked as mesh leaves, templates placed by `EXT_mesh_gpu_instancing`. A reference for how the output maps to glTF; it passes the Khronos glTF Validator (0 errors, 0 warnings; sheen and clearcoat checked, diffuse transmission not yet supported by the validator) and loads in three.js (MeshPhysicalMaterial with sheen and clearcoat) |
+| `Gltf.js preset out.glb [age] [season]` | src/ | the plant as glTF 2.0 binary, as the page's Export .glb button writes it (`src/VerdantMesh.js`): its materials as they are (glTF material objects), meshes with COLOR_0 (linear) and `_OCCLUSION`, the tubes made meshes, the organ sets baked as mesh leaves, templates placed by `EXT_mesh_gpu_instancing`. A reference for how the output maps to glTF; it passes the Khronos glTF Validator (0 errors, 0 warnings; sheen and clearcoat checked, diffuse transmission not yet supported by the validator) and loads in three.js (MeshPhysicalMaterial with sheen and clearcoat) |
 
 ## Helpers
 
 | File | For |
 |---|---|
 | `VerdantNode.js` | the module and its scripts in node, from the repository or a page: `load(html).flat(preset, over)`, `.build(flat)` |
-| `PlantMesh.js` | a plant flattened to four plain meshes at its age and season (instances placed, tubes made a mesh) |
 | `PageJs.js` | a page's scripts, whatever its layout |
 
 The tools that read the JavaScript core's internals (its organ, instance, tube and

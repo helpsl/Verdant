@@ -553,7 +553,7 @@ struct PackedTubes {
   uint32_t tubeCount = 0, pointCount = 0;
   std::vector<uint8_t> tubeBytes, pointBytes;
   Vec3 positionMin{}, range{};
-  double age = 0, years = 0, timeMax = 0, radiusMax = 0, swayMax = 0, phaseMin = 0, phaseMax = 0;
+  double age = 0, years = 0, timeMax = 0, radiusMax = 0, swayMax = 0, phaseMin = 0, phaseMax = 0, junctionSwell = 0, rootJunctionSwell = 0;
   bool hasLoad = false;
   std::vector<int16_t> load;
   double loadMax = 0;
@@ -596,7 +596,7 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
     Put<uint16_t>(packed.tubeBytes, tubeByteOffset + 10, static_cast<uint16_t>(tubes[tubeOffset + 3]));
     Put<uint16_t>(packed.tubeBytes, tubeByteOffset + 12, static_cast<uint16_t>(death > age ? 65535 : Unorm(death, 0, age, 65534, -1)));
     packed.tubeBytes[tubeByteOffset + 14] = static_cast<uint8_t>(tubes[tubeOffset + 5]);
-    packed.tubeBytes[tubeByteOffset + 15] = static_cast<uint8_t>((static_cast<int>(tubes[tubeOffset + 6]) & 3) | ((static_cast<int>(tubes[tubeOffset + 7]) & 3) << 2));
+    packed.tubeBytes[tubeByteOffset + 15] = static_cast<uint8_t>((static_cast<int>(tubes[tubeOffset + 6]) & 3) | ((static_cast<int>(tubes[tubeOffset + 7]) & 3) << 2) | (static_cast<int>(tubes[tubeOffset + 7]) & (TUBE_ROOT | TUBE_PROFILED)));
     const double end = js::Min(age, death);
     const auto first = static_cast<size_t>(tubes[tubeOffset]), count = static_cast<size_t>(tubes[tubeOffset + 1]);
     for (size_t j = first; j < first + count; j++) {
@@ -648,10 +648,12 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
   packed.swayMax = swayMax;
   packed.phaseMin = phaseMin;
   packed.phaseMax = phaseMax;
+  packed.junctionSwell = tubeSet.junctionSwell;
+  packed.rootJunctionSwell = tubeSet.rootJunctionSwell;
   return packed;
 }
 void WriteTubes(Tape& tape, PackedTubes& packed, const TubeSet& tint) {
-  tape.writeObject(13 + (packed.hasLoad ? 2 : 0) + static_cast<int>(packed.hasOcclusionKeys));
+  tape.writeObject(16 + (packed.hasLoad ? 2 : 0) + static_cast<int>(packed.hasOcclusionKeys));
   if (packed.hasLoad) {
     tape.writeKey("loadOffset");
     tape.writeTypedArray(BufferType::I16, packed.load.data(), packed.load.size());
@@ -686,9 +688,29 @@ void WriteTubes(Tape& tape, PackedTubes& packed, const TubeSet& tint) {
   tape.writeNumber(packed.swayMax);
   tape.writeKey("phaseRange");
   tape.writeNumbers({packed.phaseMin, packed.phaseMax});
+  tape.writeKey("junctionSwell");
+  tape.writeNumber(packed.junctionSwell);
+  tape.writeKey("rootJunctionSwell");
+  tape.writeNumber(packed.rootJunctionSwell);
   tape.writeKey("tintColors");
   tape.writeArray(4);
   for (const Vec3& tubeSet : tint.tintColors) tape.writeVec3(tubeSet);
+  tape.writeKey("crossSection");
+  tape.writeObject(7);
+  tape.writeKey("ribCount");
+  tape.writeNumber(tint.ribCount);
+  tape.writeKey("ribDepth");
+  tape.writeNumber(tint.ribDepth);
+  tape.writeKey("padWidth");
+  tape.writeNumber(tint.padWidth);
+  tape.writeKey("padThickness");
+  tape.writeNumber(tint.padThickness);
+  tape.writeKey("padRadius");
+  tape.writeNumber(tint.padRadius);
+  tape.writeKey("buttressCount");
+  tape.writeNumber(tint.buttressCount);
+  tape.writeKey("buttressReach");
+  tape.writeNumber(tint.buttressReach);
 }
 
 void WriteBladeShape(Tape& tape, const OrganSet& organSet) {
@@ -902,12 +924,13 @@ void PackOrgans(Tape& tape, const Grower& grower) {
   tape.writeArray(grower.bladeOrgans.size());
   for (const auto& organSetEntry : grower.bladeOrgans) {
     const OrganSet& organSet = *organSetEntry;
-    if (organSet.kind == OrganKind::Tendril || (organSet.kind == OrganKind::Blade && !organSet.gpu) || organSet.anchor || organSet.axis) {
+    const bool hasLives = std::ranges::any_of(organSet.organs, [](const Organ& organ) { return organ.life.has_value(); });
+    if (organSet.kind == OrganKind::Tendril || organSet.kind == OrganKind::Stolon || organSet.kind == OrganKind::Stalk || hasLives || (organSet.kind == OrganKind::Blade && !organSet.gpu) || organSet.anchor || organSet.axis) {
       tape.writeObject(4);
       tape.writeKey("kind");
       tape.writeString("recorded");
       tape.writeKey("material");
-      tape.writeString("leaves");
+      tape.writeString(organSet.kind == OrganKind::Stalk ? "reproductive" : "leaves");
       tape.writeKey("years");
       tape.writeNumber(organSet.years);
       tape.writeKey("form");
@@ -922,7 +945,7 @@ void PackOrgans(Tape& tape, const Grower& grower) {
       tape.writeKey("kind");
       tape.writeString("linear");
       tape.writeKey("material");
-      tape.writeString("leaves");
+      tape.writeString(organSet.reproductive ? "reproductive" : "leaves");
       tape.writeKey("years");
       tape.writeNumber(organSet.years);
       tape.writeKey("mesh");
@@ -984,12 +1007,24 @@ void Material(Tape& tape, const char* name, double roughness, bool doubleSided, 
     tape.writeNumber(Mix(0.3, 0.06, glossFactor));
   }
 }
+// Light through a leaf takes its pigments' colour: unless set, the leaf's own at the
+// season as its colour keys give it (only the leaves that fall turn), brightened (a red
+// maple glows red against the sun, an autumn crown orange)
+Vec3 LeafTransmissionColor(const Params& config) {
+  const std::array<double, 4> seasonKeys = LeafSeasonKeys(config);
+  if (!config.leafSubsurfaceColor.null && config.leafSubsurfaceColor.n > 0) return HexRgb(config.leafSubsurfaceColor.view());
+  const auto ramp = [](double from, double to, double x) { return to > from ? Clamp((x - from) / (to - from), 0, 1) : (x >= from ? 1.0 : 0.0); };
+  const Vec3 summer = HexRgb(config.leafSummerColor.view()), fall = vector3::Lerp(summer, HexRgb(config.leafAutumnColor.view()), config.abscission);
+  const Vec3 leaf = config.season < seasonKeys[2] ? vector3::Lerp(HexRgb(config.leafSpringColor.view()), summer, ramp(seasonKeys[0], seasonKeys[1], config.season))
+                                                  : vector3::Lerp(summer, fall, ramp(seasonKeys[2], seasonKeys[3], config.season));
+  return {Clamp(leaf[0] * 1.5 + 0.05, 0, 1), Clamp(leaf[1] * 1.5 + 0.05, 0, 1), Clamp(leaf[2] * 1.5 + 0.05, 0, 1)};
+}
 void Materials(Tape& tape, const Params& config) {
   tape.writeObject(4);
   tape.writeKey("wood");
   Material(tape, "wood", config.woodRoughness, false, 0, {0, 0, 0});
   tape.writeKey("leaves");
-  Material(tape, "leaves", config.leafRoughness, config.leafTwoSided, config.leafTranslucency, HexRgb(config.leafSubsurfaceColor.view()), config.leafPubescence,
+  Material(tape, "leaves", config.leafRoughness, config.leafTwoSided, config.leafTranslucency, LeafTransmissionColor(config), config.leafPubescence,
            config.leafGlaucousness, config.leafCuticleGloss);
   tape.writeKey("reproductive");
   Material(tape, "reproductive", config.reproRoughness, true, config.reproTranslucency, HexRgb(config.reproSubsurfaceColor.view()), 0, config.reproBloom,
@@ -1052,7 +1087,7 @@ void PackPlant(Tape& tape, Grower& grower) {
     const Grower::LeafSet& leafSet = grower.leafSets[size_t(leafIndex)];
     PackTemplate packTemplate;
     packTemplate.kind = !IsUndef(leafSet.needleWidth) ? "needles" : "leaf";
-    Part part{"leaves", {}};
+    Part part{leafSet.isWood ? "wood" : "leaves", {}};
     for (const MeshBuffer& mesh : leafSet.lods) {
       if (mesh.indices.empty())
         part.lods.emplace_back(std::nullopt);
@@ -1129,12 +1164,24 @@ void PackPlant(Tape& tape, Grower& grower) {
       }
     for (size_t upIndex = 0; upIndex < ups.size(); upIndex++) quantisedSets.push_back(QuantiseSet(accumulated.templateIndex, byUp[upIndex], accumulated.timed, accumulated.bends, ups[upIndex], tubeAge));
   }
-  const MeshBuffer support = SupportMesh(grower.support, config);
-  const Stream woodStream = ToStream(grower.wood), leafStream = ToStream(*grower.leaves), reproductionStream = ToStream(*grower.reproduction), supportStream = ToStream(support);
+  const SupportShapes supports = SupportPrimitives(grower.support, config);
+  // (the organs built into one mesh: only for organsAsMesh, the page's exporter)
+  const Stream organStream = ToStream(*grower.leaves);
   PackedTubes packedTubes = PackTubes(grower.tubes);
   // the plant's box
   Vec3 boundsMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, boundsMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
-  for (const Stream* stream : {&woodStream, &leafStream, &reproductionStream, &supportStream}) StreamBounds(*stream, boundsMin, boundsMax);
+  if (config.organsAsMesh) StreamBounds(organStream, boundsMin, boundsMax);
+  for (const SupportShapes::Capsule& capsule : supports.capsules)
+    for (size_t k = 0; k < 3; k++) {
+      boundsMin[k] = js::Min({boundsMin[k], capsule.start[k] - capsule.radius, capsule.end[k] - capsule.radius});
+      boundsMax[k] = js::Max({boundsMax[k], capsule.start[k] + capsule.radius, capsule.end[k] + capsule.radius});
+    }
+  for (const SupportShapes::Box& box : supports.boxes)
+    for (size_t k = 0; k < 3; k++) {
+      const double halfExtent = js::Abs(box.halfAxes[0][k]) + js::Abs(box.halfAxes[1][k]) + js::Abs(box.halfAxes[2][k]);
+      boundsMin[k] = js::Min(boundsMin[k], box.center[k] - halfExtent);
+      boundsMax[k] = js::Max(boundsMax[k], box.center[k] + halfExtent);
+    }
   if (packedTubes.pointCount) {
     for (uint32_t j = 0; j < packedTubes.pointCount; j++) {
       const size_t pointByteOffset = size_t(j) * TUBE_POINT_BYTES;
@@ -1196,17 +1243,38 @@ void PackPlant(Tape& tape, Grower& grower) {
   tape.writeArray(packTemplates.size());
   for (const PackTemplate& packTemplate : packTemplates) WriteTempl(tape, packTemplate);
   tape.writeKey("plant");
-  tape.writeObject(11 + (grower.hasCropLoad ? 2 : 0));
-  tape.writeKey("meshes");
-  tape.writeObject(4);
-  tape.writeKey("wood");
-  WriteStream(tape, woodStream);
-  tape.writeKey("leaves");
-  WriteStream(tape, leafStream);
-  tape.writeKey("reproductive");
-  WriteStream(tape, reproductionStream);
-  tape.writeKey("support");
-  WriteStream(tape, supportStream);
+  tape.writeObject(11 + (grower.hasCropLoad ? 2 : 0) + (config.organsAsMesh ? 1 : 0));
+  if (config.organsAsMesh) {
+    tape.writeKey("organMesh");
+    WriteStream(tape, organStream);
+  }
+  tape.writeKey("supports");
+  tape.writeObject(2);
+  tape.writeKey("capsules");
+  tape.writeArray(supports.capsules.size());
+  for (const SupportShapes::Capsule& capsule : supports.capsules) {
+    tape.writeObject(4);
+    tape.writeKey("start");
+    tape.writeVec3(capsule.start);
+    tape.writeKey("end");
+    tape.writeVec3(capsule.end);
+    tape.writeKey("radius");
+    tape.writeNumber(capsule.radius);
+    tape.writeKey("color");
+    tape.writeVec3(capsule.color);
+  }
+  tape.writeKey("boxes");
+  tape.writeArray(supports.boxes.size());
+  for (const SupportShapes::Box& box : supports.boxes) {
+    tape.writeObject(3);
+    tape.writeKey("center");
+    tape.writeVec3(box.center);
+    tape.writeKey("halfAxes");
+    tape.writeArray(3);
+    for (const Vec3& halfAxis : box.halfAxes) tape.writeVec3(halfAxis);
+    tape.writeKey("color");
+    tape.writeVec3(box.color);
+  }
   tape.writeKey("tubes");
   WriteTubes(tape, packedTubes, grower.tubes);
   tape.writeKey("instanceSets");

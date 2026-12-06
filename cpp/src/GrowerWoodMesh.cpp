@@ -1,5 +1,5 @@
-// PASS 3: the stem tube sweep with fluted normals, buttresses, nodal rings and dome caps;
-// setCar.
+// PASS 3: the stem tube sweep with fluted normals, buttresses, nodal rings, dome caps and the
+// root flare; setCar.
 #include "Base.hpp"
 #include "Grower.hpp"
 #include "JsMath.hpp"
@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <vector>
 
@@ -38,6 +39,13 @@ void Grower::setCar(int32_t car) {
   }
 }
 
+namespace {
+constexpr int FLARE_STEPS = 5;
+constexpr double FLARE_HEIGHT_RADII = 0.7; // the flare's fall-off height, × the trunk's radius above it
+constexpr double FLARE_LOBE_SHARPNESS = 6, FLARE_BETWEEN_ROOTS = 0.3;
+constexpr double FLARE_LOBED_SIDES = 28;
+} // namespace
+
 void Grower::woodMesh() {
   pass("wood mesh", 0.66);
   const Vec3 barkColor = HexRgb(config.barkColor.view());
@@ -55,14 +63,21 @@ void Grower::woodMesh() {
     Vec3 wind;
     double occlusion, capTilt;
     const Node* node;
+    double radiusSlope = 0; // d radius / d distance along the stem
+    double pipeRadius = 0;  // in the root flare: the radius without it
   };
   for (Branch* stem : allStems) {
     Branch& branch = *stem;
+    // (only a twig cluster's wood, in the reference tree its templates are cut from: the
+    // plant's wood is its tubes)
+    if (!clusterRecord || !branch.inCluster) continue;
     record(woodRecorder, &branch);
-    if (skipCluster(branch)) continue;
     const bool hasButtress = !branch.isAerial && branch.order == 0 && config.buttressCount > 0 && config.buttressReach > 0.02;
     const double baseSides = branch.isAerial ? 6 : (isRibbed ? Clamp(js::Round(config.ribCount) * 4, 16, 48) : (branch.order == 0 ? 12 : (branch.order == 1 ? 8 : 6)));
-    const int sides = static_cast<int>(hasButtress ? js::Max(baseSides, js::Round(config.buttressCount) * 6) : baseSides);
+    const auto bearingsFound = lateralRootBearings.find(&branch);
+    const std::vector<Vec3>* rootBearings = bearingsFound == lateralRootBearings.end() ? nullptr : &bearingsFound->second;
+    const bool hasFlareLobes = isSwellingTrunk(branch) && config.flare > 1.01 && rootBearings != nullptr;
+    const int sides = static_cast<int>(hasButtress ? js::Max(baseSides, js::Round(config.buttressCount) * 6) : (hasFlareLobes ? js::Max(baseSides, FLARE_LOBED_SIDES) : baseSides));
     const auto stride = static_cast<uint32_t>(sides + 1);
     const uint32_t baseVertex = wood.count;
     const size_t nodeCount = branch.nodes.size();
@@ -85,13 +100,43 @@ void Grower::woodMesh() {
       weld = Weld{parentNode.position, parentNode.direction, parentNode.normal, parentNode.radius, parentNode.occlusion, vector3::Lerp(barkColor, greenStemColor, parentChlorophyll),
                   js::Max(1e-4, config.junctionBlend * 0.6 * branch.nodes[0]->radius)};
     }
+    // the root flare: concave, mostly within a trunk's radius of the soil
+    const bool hasSmoothFlare = isSwellingTrunk(branch) && config.flare > 1.01;
+    const double flareHeight = hasSmoothFlare ? FLARE_HEIGHT_RADII * branch.nodes[0]->radius / rootFlare(0) : 1;
+    auto flared = [&](double pipeRadius, double distance, double axisFraction) {
+      return pipeRadius * (1 + (config.flare - 1) * js::Exp(-distance / flareHeight) * js::Max(0, 1 - axisFraction * TRUNK_FLARE_FADE));
+    };
+    // with lateral roots the flare swells out where each leaves the trunk, and little between
+    auto flareLobe = [&](const Vec3& radial) {
+      double lobe = 0;
+      for (const Vec3& bearing : *rootBearings) lobe = js::Max(lobe, js::Pow(js::Max(0, vector3::Dot(radial, bearing)), FLARE_LOBE_SHARPNESS));
+      return Mix(FLARE_BETWEEN_ROOTS, 1, lobe);
+    };
+    auto inFlare = [&](size_t i) { return hasSmoothFlare && branch.nodes[i]->axisFraction * TRUNK_FLARE_FADE < 1; };
     for (size_t i = 0; i < nodeCount; i++) {
       const Node& node = *branch.nodes[i];
+      if (i > 0 && inFlare(i - 1)) {
+        const Node& previous = *branch.nodes[i - 1];
+        const double previousPipe = previous.radius / rootFlare(previous.axisFraction), pipe = node.radius / rootFlare(node.axisFraction);
+        for (int step = 1; step < FLARE_STEPS; step++) {
+          const double t = static_cast<double>(step) / FLARE_STEPS, axisFraction = Mix(previous.axisFraction, node.axisFraction, t);
+          const double pipeRadius = Mix(previousPipe, pipe, t);
+          rings.push_back({vector3::Lerp(previous.position, node.position, t), vector3::Norm(vector3::Lerp(previous.direction, node.direction, t)), previous.normal,
+                           flared(pipeRadius, Mix(nodeDistances[i - 1], nodeDistances[i], t), axisFraction), axisFraction, previous.wind, previous.occlusion, 0, &previous, 0, pipeRadius});
+        }
+      }
+      if (inFlare(i)) {
+        const double pipeRadius = node.radius / rootFlare(node.axisFraction);
+        rings.push_back({node.position, node.direction, node.normal, flared(pipeRadius, nodeDistances[i], node.axisFraction), node.axisFraction, node.wind, node.occlusion, 0, &node, 0, pipeRadius});
+        continue;
+      }
       double radiusScale = 1.0;
       if ((isRibbed || isCladode) && !branch.isAerial && branch.order > 0 && i == 0) radiusScale = 1 - config.jointConstriction;
       if (isCladode && !branch.isAerial) radiusScale *= cladodeScale(node.axisFraction / js::Max(1e-6, branch.nodes[nodeCount - 1]->axisFraction));
       if (branch.parentBranch && !branch.isAerial && config.branchCollar > 0) {
-        const double collarProgress = Clamp(nodeDistances[i] / js::Max(1e-4, 1.5 * branch.nodes[0]->radius), 0, 1);
+        const std::vector<Node*>& parentNodes = branch.parentBranch->nodes;
+        const double parentRadius = branch.parentIndex >= 0 && static_cast<size_t>(branch.parentIndex) < parentNodes.size() ? parentNodes[static_cast<size_t>(branch.parentIndex)]->radius : 0;
+        const double collarProgress = Clamp((nodeDistances[i] - parentRadius) / js::Max(1e-4, COLLAR_LENGTH_RADII * branch.nodes[0]->radius), 0, 1);
         radiusScale *= 1 + config.branchCollar * (1 - collarProgress) * (1 - collarProgress);
       }
       if (hasNodalProfile && i > 0 && i < nodeCount - 1) {
@@ -105,6 +150,9 @@ void Grower::woodMesh() {
         rings.push_back({node.position, node.direction, node.normal, node.radius * radiusScale, node.axisFraction, node.wind, node.occlusion, 0, &node});
       }
     }
+    if (hasSmoothFlare)
+      for (size_t r = 1; r + 1 < rings.size() && rings[r].axisFraction * TRUNK_FLARE_FADE < 1; r++)
+        rings[r].radiusSlope = (rings[r + 1].radius - rings[r - 1].radius) / js::Max(1e-9, vector3::Len(vector3::Sub(rings[r + 1].position, rings[r - 1].position)));
     const Node& tip = *branch.nodes[nodeCount - 1];
     const double tipRadius = tip.radius * (isCladode && !branch.isAerial ? cladodeScale(1) : 1);
     const double capLength = tipRadius * (isRibbed ? 0.95 : 0.65);
@@ -137,6 +185,8 @@ void Grower::woodMesh() {
           radiusX = padRadii[0];
           radiusY = padRadii[1];
         }
+        if (hasFlareLobes && ring.pipeRadius > 0)
+          radiusX = radiusY = ring.pipeRadius + (ring.radius - ring.pipeRadius) * flareLobe(vector3::Add(vector3::Scale(ring.normal, cosine), vector3::Scale(binormal, sine)));
         if (buttFade > 0.002) {
           const double buttressCosine = js::Cos(theta * buttressCount);
           if (buttressCosine > 0) {
@@ -157,7 +207,7 @@ void Grower::woodMesh() {
           const Vec3 radialNormal = vector3::Norm(vector3::Cross(aroundTangent, ring.direction));
           vertexNormal = vector3::Norm(vector3::Add(vector3::Scale(radialNormal, js::Cos(ring.capTilt)), vector3::Scale(ring.direction, js::Sin(ring.capTilt))));
         } else {
-          const Vec3 radialNormal = vector3::Norm(vector3::Add(vector3::Scale(ring.normal, cosine / js::Max(1e-4, radiusX)), vector3::Scale(binormal, sine / js::Max(1e-4, radiusY))));
+          const Vec3 radialNormal = vector3::Norm(vector3::AddScaled(vector3::Norm(vector3::Add(vector3::Scale(ring.normal, cosine / js::Max(1e-4, radiusX)), vector3::Scale(binormal, sine / js::Max(1e-4, radiusY)))), ring.direction, -ring.radiusSlope));
           vertexNormal = vector3::Norm(vector3::Add(vector3::Scale(radialNormal, js::Cos(ring.capTilt)), vector3::Scale(ring.direction, js::Sin(ring.capTilt))));
         }
         const double ribShade = isRibbed && !branch.isAerial ? (0.86 + 0.14 * js::Cos(theta * config.ribCount) * ribFade) : 1.0;

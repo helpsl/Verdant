@@ -120,7 +120,7 @@ struct MeshBuffer {
   uint32_t addVertex(const Vec3& position, const Vec3& normal, double u, double v, const Color& color, Vec3 vertexWind, double vertexOrder, double vertexOcclusion) {
     if (anchor) {
       const Anchor& swayAnchor = *anchor;
-      vertexWind = {js::Min(1, swayAnchor.wind[0] + swayAnchor.swayPerMetre * js::Hypot(position[0] - swayAnchor.position[0], position[1] - swayAnchor.position[1], position[2] - swayAnchor.position[2])), vertexWind[1], swayAnchor.wind[2]};
+      vertexWind = {swayAnchor.wind[0] + swayAnchor.swayPerMetre * js::Hypot(position[0] - swayAnchor.position[0], position[1] - swayAnchor.position[1], position[2] - swayAnchor.position[2]), vertexWind[1], swayAnchor.wind[2]};
     }
     positions.insert(positions.end(), {position[0], position[1], position[2]});
     normals.insert(normals.end(), {normal[0], normal[1], normal[2]});

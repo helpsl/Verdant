@@ -29,12 +29,12 @@
       /** @param {number} p @param {number} n @param {number} f */
       VerdantOnPass(p, n, f) {
         const h = hooks.current;
-        if (h && h.onPass) h.onPass(String.fromCharCode.apply(null, /** @type {any} */ (new Uint8Array(W.memory.buffer, p, n))), f);
+        if (h && h.onPass) h.onPass(String.fromCharCode.apply(null, /** @type {any} */ (new Uint8Array(W.memory.buffer, p >>> 0, n))), f);
       },
       /** @param {number} lo @param {number} hi @param {number} p @param {number} n */
       VerdantOnClusterPool(lo, hi, p, n) {
         const h = hooks.current;
-        if (h && h.onClusterPool) h.onClusterPool('wasm:' + hex8(hi) + hex8(lo), W.memory.buffer.slice(p, p + n));
+        if (h && h.onClusterPool) h.onClusterPool('wasm:' + hex8(hi) + hex8(lo), W.memory.buffer.slice(p >>> 0, (p >>> 0) + n));
       }
     };
     return { env, bind: (w) => { W = w; }, hooks };
@@ -46,18 +46,19 @@
     im.bind(W);
     if (W._initialize) W._initialize();
     const u32 = () => new Uint32Array(W.memory.buffer);
-    const scratch = W.VerdantAlloc(12);
+    // wasm returns i32: a pointer past 2 GB arrives negative
+    const scratch = W.VerdantAlloc(12) >>> 0;
 
     /** Copies the tape out of module memory and decodes it */
     function readTape() {
-      const opsPointer = W.VerdantTapeOps(scratch);
+      const opsPointer = W.VerdantTapeOps(scratch) >>> 0;
       const ops = new Float64Array(W.memory.buffer, opsPointer, u32()[scratch >> 2]).slice();
-      const charsPointer = W.VerdantTapeChars(scratch);
+      const charsPointer = W.VerdantTapeChars(scratch) >>> 0;
       const chars = new Uint8Array(W.memory.buffer, charsPointer, u32()[scratch >> 2]).slice();
       /** @type {ArrayBufferView[]} */
       const buffers = [];
       for (let index = 0, bufferCount = W.VerdantTapeBufferCount(); index < bufferCount; index++) {
-        const bytesPointer = W.VerdantTapeBuffer(index, scratch, scratch + 4);
+        const bytesPointer = W.VerdantTapeBuffer(index, scratch, scratch + 4) >>> 0;
         const words = u32(), type = /** @type {import('../cpp/build/generated/api/VerdantConstants').BufferType} */ (words[scratch >> 2]), count = words[(scratch >> 2) + 1];
         const TypedArray = TYPED_ARRAY_OF_BUFFER_TYPE[type];
         buffers.push(new TypedArray(W.memory.buffer.slice(bytesPointer, bytesPointer + count * TypedArray.BYTES_PER_ELEMENT)));
@@ -125,21 +126,21 @@
      * @param {Set<string>} sent
      * @param {{ onPass?: (pass: string, fraction: number) => void, onClusterPool?: (key: string, pool: ArrayBuffer) => void }} [hooks]
      *   each pass as it starts; each twig-cluster pool baked (adoptPool takes it back)
-     * @param {{ playback?: boolean, tubes?: boolean, organSets?: boolean }} [select]
+     * @param {{ playback?: boolean }} [select]
      * @returns {{ plant: import('../api/Verdant').PlantOutput, templates: import('../api/Verdant').Template[], transfer: ArrayBuffer[] }}
      */
     function generate(flat, sent, hooks, select) {
       const output = root.VerdantOutput, packParams = root.packParams;
       const t0 = Date.now();
       const packed = packParams(flat);
-      const p = W.VerdantAlloc(packed.byteLength);
+      const p = W.VerdantAlloc(packed.byteLength) >>> 0;
       new Float64Array(W.memory.buffer, p, packed.length).set(packed);
       im.hooks.current = hooks || null;
       let e;
       try { e = W.VerdantGenerate(p, packed.length); } finally { im.hooks.current = null; W.VerdantFree(p); }
       if (e !== DecodeError.None) throw parametersNotReadError(e);
       const out = readTape();
-      const selecting = select && (select.playback === false || select.tubes === false || select.organSets === false) ? select : undefined;
+      const selecting = select && select.playback === false ? select : undefined;
       const used = selecting ? output.selectOutput(out.plant, selecting) : null;
       const ms = Date.now() - t0;
       const ids = out.templates.map((/** @type {any} */ t) => output.templateId(t));
@@ -155,7 +156,7 @@
       for (const s of plant0.instanceSets) s.template = ids[s.template];
       plant0.stats.ms = ms;
       /** @type {import('../api/Verdant').PlantOutput} */
-      const plant = { key: output.plantKey(flat, root.VerdantParams.VIEW_ONLY, W.VerdantBuildVersion(), selecting && { playback: selecting.playback !== false, tubes: selecting.tubes !== false, organSets: selecting.organSets !== false }), ...plant0 };
+      const plant = { key: output.plantKey(flat, root.VerdantParams.VIEW_ONLY, W.VerdantBuildVersion(), selecting && { playback: false }), ...plant0 };
       const transfer = new Set();
       buffersOf(plant, transfer);
       buffersOf(templates, transfer);
@@ -166,7 +167,7 @@
       const m = /^wasm:([0-9a-f]{8})([0-9a-f]{8})$/.exec(key);
       if (!m) return false;
       const b = ArrayBuffer.isView(pool) ? new Uint8Array(pool.buffer, pool.byteOffset, pool.byteLength) : new Uint8Array(pool);
-      const p = W.VerdantAlloc(b.length);
+      const p = W.VerdantAlloc(b.length) >>> 0;
       new Uint8Array(W.memory.buffer, p, b.length).set(b);
       const ok = W.VerdantAdoptPool(parseInt(m[2], 16), parseInt(m[1], 16), p, b.length);
       W.VerdantFree(p);
@@ -174,7 +175,7 @@
     }
     /** Copies into module memory; the caller must VerdantFree the address. @param {Uint8Array | Float64Array} b */
     const put = (b) => {
-      const p = W.VerdantAlloc(b.byteLength);
+      const p = W.VerdantAlloc(b.byteLength) >>> 0;
       new Uint8Array(W.memory.buffer, p, b.byteLength).set(new Uint8Array(b.buffer, b.byteOffset, b.byteLength));
       return p;
     };
@@ -196,13 +197,13 @@
         axis: () => (W.VerdantFormAxis(h) ? readTape() : null),
         /** rows (ORGAN_STRIDE floats each) of the leaves alive at x @param {number} x */
         axisPlace: (x) => {
-          const p = W.VerdantFormAxisPlace(h, x, scratch), n = u32()[scratch >> 2];
+          const p = W.VerdantFormAxisPlace(h, x, scratch) >>> 0, n = u32()[scratch >> 2];
           return new Float32Array(W.memory.buffer, p, n * VerdantConstants.ORGAN_STRIDE);
         },
         /** FrondOrganSets (one per layout), or null when the frond shader can't draw them */
         crown: () => (W.VerdantFormCrown(h) ? readTape() : null),
         /** group g's frond rows at x (CROWN_PLACE_STRIDE floats each) @param {number} g @param {number} x @param {number} count */
-        crownPlace: (g, x, count) => new Float32Array(W.memory.buffer, W.VerdantFormCrownPlace(h, g, x), count * VerdantConstants.CROWN_PLACE_STRIDE),
+        crownPlace: (g, x, count) => new Float32Array(W.memory.buffer, W.VerdantFormCrownPlace(h, g, x) >>> 0, count * VerdantConstants.CROWN_PLACE_STRIDE),
         free: () => { if (!freed) W.VerdantFormFree(h); freed = true; }
       };
     }

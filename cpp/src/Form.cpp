@@ -16,7 +16,7 @@ namespace verdant {
 namespace {
 
 constexpr uint32_t FORM_MAGIC = 0x6d726f66; // 'form'
-constexpr uint32_t FORM_FORMAT = 2;
+constexpr uint32_t FORM_FORMAT = 4;
 
 // Structs with padding are written field by field: a raw copy would carry the padding's
 // bytes, which differ build to build, and the form's bytes must depend on the plant alone.
@@ -165,9 +165,20 @@ void SerializeOrgan(IO& io, OrganType& organ) {
   io.raw(organ.position);
   io.raw(organ.radial);
   io.raw(organ.coils);
+  io.raw(organ.fullRun);
   io.raw(organ.radius);
   io.raw(organ.occlusion);
   io.vec(organ.layout);
+  io.optBy(organ.stalk, [&](auto& shape) {
+    io.raw(shape.start);
+    io.raw(shape.control);
+    io.raw(shape.end);
+    io.raw(shape.startRadius);
+    io.raw(shape.endRadius);
+    io.raw(shape.segments);
+    io.opt(shape.anchor);
+    io.opt(shape.origin);
+  });
   io.raw(organ.car);
   io.optBy(organ.key, [&](auto& k) { SerializeOrganKey(io, k); });
 }
@@ -266,7 +277,7 @@ bool ReadOrganSet(std::span<const uint8_t> bytes, LoadedForm& form) {
   if (reader.u32() != FORM_MAGIC || reader.u32() != FORM_FORMAT) return false;
   OrganSet& organSet = form.organSet;
   SerializeHead(io, organSet);
-  if (static_cast<uint8_t>(organSet.kind) > static_cast<uint8_t>(OrganKind::Tendril)) return false;
+  if (static_cast<uint8_t>(organSet.kind) > static_cast<uint8_t>(OrganKind::Stalk)) return false;
   if (reader.flag()) {
     Support support;
     reader.raw(support.mode);

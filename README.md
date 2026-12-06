@@ -1,6 +1,6 @@
 # Verdant botanical prototype
 
-A procedural plant generator that runs in the browser (pure WebGL2, no dependencies). 34 example species, from oak and spruce to tulip, monstera and a 0 g orbital plant, are
+A procedural plant generator that runs in the browser (pure WebGL2, no dependencies). 47 example species, from oak and spruce to tulip, monstera and a 0 g orbital plant, are
 parameter sets for one general growth model: node-based branching, tropisms (gravity, light,
 touch), shading and shedding, the pipe model for wood, growth through age, and wind.
 
@@ -22,8 +22,8 @@ The generator runs in a Web Worker behind a small message API:
   range and default. Requests and presets hold only what differs from the defaults, and
   `orders[k]` holds for order k and the orders above it. `tools/ParamsCheck.js` keeps the
   defaults and presets in step with it.
-- `api/Verdant.d.ts`: the messages and the plant they carry (meshes as typed arrays, instanced
-  leaves, a collider), for TypeScript users and as the contract for every engine behind the
+- `api/Verdant.d.ts`: the messages and the plant they carry (the wood as tubes, instanced
+  leaves, flowers and fruit, organ sets, the supports' shapes), for TypeScript users and as the contract for every engine behind the
   worker (the C++ core built to WebAssembly, `cpp/`).
 - `cpp/build/verdant-core.wasm` (`cmake --preset wasm && cmake --build --preset wasm`, in
   `cpp/`): the generator, the C++ core as
@@ -47,7 +47,8 @@ const client = new VerdantClient(() => new Worker('src/VerdantWorker.js'));
 const { presets } = await client.describe();
 const plant = await client.generate({ params: presets.oak });
 // or only what you change: { environment: { gravityMps2: 0 }, orders: [{ leaf: { sizeM: 0.2 } }] }
-// plant.meshes.wood.position (Float32Array), .index (Uint32Array), ...
+// plant.tubes: the wood (drawn on the GPU, docs/tubes.md); plant.organSets: leaves and
+// stalks as organs; plant.supports: the supports' capsules and boxes
 for (const set of plant.instanceSets) {
   const t = client.template(set.template);   // a leaf blade, needle shoot, twig cluster, flower or fruit, sent once
   // draw each of t.parts (one material each; a cluster has wood and leaves) at its level,
@@ -60,7 +61,7 @@ client.forget(idsNoLongerDrawn);   // a later plant that uses one gets it again
 
 Instanced shapes are templates with a content id: the worker sends each one once, in
 the result of the first plant that uses it, and every plant (any seed) that makes the
-same shape refers to the same id. API version 16 (2026-12-03); api/Verdant.d.ts lists
+same shape refers to the same id. API version 19; api/Verdant.d.ts lists
 what each version changed. Each template and each plant carries its box (`bounds`):
 what an engine frames its cards and impostors by (`docs/impostors.md`).
 
@@ -72,8 +73,8 @@ plant at any time from 0 to its age without rebuilding it. The page does so: on 
 branching plant whose foliage is all instances (flat simple or compound leaves, needles,
 spines) and whose wood is round, the Time and Age sliders, and Play, move only what is
 drawn (oak, birch, spruce, pine, apple, rose, baobab and others); the others rebuild at
-each age (rosettes, palms, cactus and prickly pear, and plants whose foliage turns out
-mostly mesh: pumpkin, grape, bamboo). `docs/playback-notes.md` has the details and what is approximate.
+each age (rosettes, palms, cactus and prickly pear, and plants whose foliage is not all
+instances). `docs/playback-notes.md` has the details and what is approximate.
 
 **Parametric organs (API 12, 13).** Mesh foliage that changes with age is output as each
 organ's inputs over the growth time (`PlantOutput.organSets`), not as a mesh: evaluated at
@@ -85,8 +86,9 @@ in a vertex shader; the rest (API 13, `kind: 'recorded'`) by the core's evaluato
 `docs/parametric-organs.md` has the model, the layout and the checks.
 
 This is the reference prototype for a C++ library; the page here is a snapshot of it.
-The C++ core is under way in `cpp/`: C++20 built to WebAssembly with plain clang (no
-Emscripten, no imports), matching this core bit for bit. `docs/cpp-port.md` has the
-build, the rules that keep the output identical, and the order of the port.
+The core is C++20 in `cpp/`, built to WebAssembly with plain clang (no Emscripten, no
+imports) and natively, the two bit for bit the same. `docs/cpp-port.md` has the build and
+what keeps the output identical; `docs/coding-rules.md` has the naming, comment and other
+rules the formatter and clang-tidy don't check.
 
 MIT licence: see `LICENSE`.

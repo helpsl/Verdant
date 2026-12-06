@@ -6,12 +6,18 @@
 #include "Params.hpp"
 #include "PlantParams.hpp"
 #include "Support.hpp"
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
 #include <vector>
 
 namespace verdant {
+
+namespace {
+// a row-planted stem's stray off the row's line, as a share of the basal ring's offset
+constexpr double ROW_STRAY = 0.25;
+} // namespace
 
 Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, const ClusterContext* inputClusterContext)
     : plantParams(inputParams),
@@ -64,7 +70,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
   meshBladeLod = IsNull(config.bladeLod) ? 0 : static_cast<int>(Clamp(js::Round(config.bladeLod), 0, BLADE_LOD_LEVELS - 1));
   bladeLod = meshBladeLod;
   isGroundRosette = meristem == MeristemLayout::BasalRosette || meristem == MeristemLayout::CaespitoseTussock;
-  fieldExtent = isGroundRosette ? js::Max(0.4, config.leafSize * 1.7 + config.crownRadius)
+  fieldExtent = isGroundRosette ? js::Max(0.4, config.leafSize * 1.7 + config.crownRadius + (config.stolonCount > 0 ? config.stolonLength * 1.3 : 0))
                                 : js::Max({0.6, config.trunkHeight * 1.7, config.leafSize * 2.0});
   lightField = LightField3D(fieldExtent, 24);
   foliageResolution = static_cast<int>(Clamp(js::Round((2 * fieldExtent) / js::Max(1e-3, config.leafSize * 0.8)), 12, 64));
@@ -495,11 +501,15 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   for (size_t k = 0; k < branch->nodes.size(); k++)
     if (branch->leafAreas[k] > 0) foliage.add(branch->nodes[k]->position, branch->leafAreas[k] * clumping);
 
+  // buds on nodes inside the parent's wood break at the first node past its bark
+  const double buriedReach = parentBranch ? parentBranch->nodes[static_cast<size_t>(parentIndex)]->radius * BURIED_BUD_RADII : 0;
+  size_t firstClear = 1;
+  while (firstClear + 1 < branch->nodes.size() && vector3::Len(vector3::Sub(branch->nodes[firstClear]->position, branch->nodes[0]->position)) < buriedReach) firstClear++;
   if (order < effectiveMaxOrder - 1 && pendingAxes() < static_cast<size_t>(maxBranches)) {
     for (size_t k = 1; k < branch->nodes.size(); k++) {
-      const Node& node = *branch->nodes[k];
-      const int nodeIndex = static_cast<int>(k);
-      if (!node.isNode || node.axisFraction < settings.spawnStart) continue;
+      const Node& node = *branch->nodes[std::max(k, firstClear)];
+      const int nodeIndex = static_cast<int>(std::max(k, firstClear));
+      if (!branch->nodes[k]->isNode || node.axisFraction < settings.spawnStart) continue;
       if (!growingEarly && order > 0 && settings.shadeTol < 1 && lightAt(node.position) < (1 - settings.shadeTol) * 0.32) continue;
       if (axisRandom.next() > settings.budBreakProb) continue;
       for (size_t budIndex = 0; budIndex < node.buds.size(); budIndex++) {
@@ -529,9 +539,9 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   // Early shoots below spawnStart (earlyShootStart)
   if (order < effectiveMaxOrder - 1 && settings.earlyShootStart < settings.spawnStart) {
     for (size_t k = 1; k < branch->nodes.size(); k++) {
-      const Node& node = *branch->nodes[k];
-      const int nodeIndex = static_cast<int>(k);
-      if (!node.isNode || node.axisFraction < settings.earlyShootStart || node.axisFraction >= settings.spawnStart) continue;
+      const Node& node = *branch->nodes[std::max(k, firstClear)];
+      const int nodeIndex = static_cast<int>(std::max(k, firstClear));
+      if (!branch->nodes[k]->isNode || node.axisFraction < settings.earlyShootStart || node.axisFraction >= settings.spawnStart) continue;
       auto hashFraction = [&](double budSlot, double salt) { return Hash32(seed, nodeIndex * 64 + budSlot, salt) / 4294967296.0; };
       if (hashFraction(0, 0x657262) > settings.budBreakProb) continue;
       for (size_t budIndex = 0; budIndex < node.buds.size(); budIndex++) {
@@ -558,7 +568,9 @@ void Grower::skeleton() {
       const double azimuth = (s / stems) * js::PI * 2 + random.nextSigned() * 0.22;
       const double stemOffset = stems > 1 ? config.crownRadius * js::Sqrt(random.range(0.15, 1.0)) : 0;
       const Vec3 substrateRadial = vector3::Add(vector3::Scale(sideAxisX, js::Cos(azimuth)), vector3::Scale(sideAxisZ, js::Sin(azimuth)));
-      const Vec3 stemBase = vector3::AddScaled(vector3::Scale(substrateRadial, stemOffset), upAxis, effectiveProstration > 0.1 ? trunkRadius * 1.15 : 0);
+      // a planted row: evenly along it, a little off its line
+      const Vec3 rowPlace = vector3::Add(vector3::Scale(sideAxisX, ((s + 0.5) / stems - 0.5) * config.stemRowLength), vector3::Scale(substrateRadial, stemOffset * ROW_STRAY));
+      const Vec3 stemBase = vector3::AddScaled(config.stemRowLength > 0 ? rowPlace : vector3::Scale(substrateRadial, stemOffset), upAxis, effectiveProstration > 0.1 ? trunkRadius * 1.15 : 0);
       const double tilt = Mix(stems > 1 ? spreadAngle * random.range(0.45, 1.05) : spreadAngle, js::PI * 0.48, effectiveProstration);
       const Vec3 stemDirection = vector3::Norm(vector3::Add(vector3::Scale(upAxis, js::Cos(tilt)), vector3::Scale(substrateRadial, js::Sin(tilt))));
       const double stemLength = effectiveHeight * (stems > 1 ? random.range(0.75, 1.15) : 1.0);

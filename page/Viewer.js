@@ -31,8 +31,8 @@ const M4 = {
 const NEEDLE_LOD_STEPS = [1, 2, 4, 8, 16];
 // a leaf is drawn at the coarsest level whose rows are no more than this many pixels apart
 const BLADE_LOD_PX = 4;
-const state = { ...DEFAULTS, ...PRESETS.oak, playbackGrowth: true };
-let activePreset = 'oak';
+const state = { ...DEFAULTS, ...PRESETS.apple, playbackGrowth: true };
+let activePreset = 'apple';
 
 // Leaves' colour over the year (PlantOutput.seasonKeys): spring, summer, autumn keys
 const SEASON_GLSL = `
@@ -145,7 +145,6 @@ const VS_INST = `#version 300 es
     vec4 qt = normalize(iQuat);
     vec3 p = uPosMin + iPos * uPosRange + iLoad * (uLoadMax * uCrop) + qrot(qt, q) * (iScale * size);
     vec3 wn = normalize(qrot(qt, n));
-    wn = normalize(mix(wn, vec3(0.0, 1.0, 0.0), uNormalUp));
     float phase = uPhRange.x + (iPhOrd.x + iPhOrd.y * 256.0) / 65535.0 * (uPhRange.y - uPhRange.x);
     vec3 w = vec3(iMisc.z * uSwayMax, min(iMisc.w + aWind.y, 1.0), phase);
     float sway = w.x * uWind;
@@ -227,7 +226,10 @@ const VS_TUBE = `#version 300 es
   layout(location=0) in uvec2 iSeg;        // a segment: its first point, its tube; a tip: its tube
   uniform usampler2D uTubes;               // tube records
   uniform sampler2D uBakeA, uBakeB;        // baked at uGrow: position and radius; formed time and AO
-  uniform int uSides, uTip, uStep, uBaked, uCone;
+  uniform int uSides, uTip, uStep, uBaked, uCone, uRings;
+  uniform float uJunction, uRootJunction;  // TubeSet.junctionSwell, rootJunctionSwell
+  uniform vec4 uRib;                       // TubeSet.crossSection: ribCount, ribDepth, buttressCount, buttressReach
+  uniform vec3 uPad;                       // and padWidth, padThickness, padRadius
   uniform vec3 uTint[4];
   uniform vec2 uPhRange;
   uniform float uSwayMax, uGrow;
@@ -252,49 +254,110 @@ const VS_TUBE = `#version 300 es
     int ring = gl_VertexID / (uSides + 1), side = gl_VertexID - ring * (uSides + 1);
     if (uCone == 1 && ring == 1) ring = 3;   // (a small tube's tip: a cone, its rings 0 and 3)
     // the ring's point k (and, growing, how far toward the next): a segment's ring 0 or
-    // 1, or the tip (the last point formed by t)
-    uint k; float grow = 1.0;
+    // its last, or the tip (the last point formed by t); between, a segment's rings at s
+    // along a Catmull-Rom curve through its points k0 and k
+    uint k, k0 = iSeg.x; float grow = 1.0, s = 0.0;
     if (uTip == 1) {
       uint lo = first, hi = last;   // (formed times rise along a tube)
       while (lo < hi) { uint mid = (lo + hi + 1u) / 2u; if (bFormed(mid) <= t) lo = mid; else hi = mid - 1u; }
       k = lo;
       if (k < last) { float f0 = bFormed(k), f1 = bFormed(k + 1u); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 1.0; k = k + 1u; }
+      k0 = k;
     } else {
       // (a segment spans uStep points: a small tube far off is drawn over fewer)
-      k = ring == 0 ? iSeg.x : min(iSeg.x + uint(uStep), last);
-      if (bFormed(iSeg.x) > t) { hide(); return; }
-      if (ring == 1 && bFormed(k) > t) {
-        uint q = iSeg.x;   // (the last point formed by t, and toward the next)
+      s = float(ring) / float(uRings - 1);
+      k = min(k0 + uint(uStep), last);
+      if (bFormed(k0) > t) { hide(); return; }
+      if (bFormed(k) > t) {
+        uint q = k0;   // (the last point formed by t, and toward the next)
         while (q + 1u < k && bFormed(q + 1u) <= t) q++;
         float f0 = bFormed(q), f1 = bFormed(q + 1u); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 0.0; k = q + 1u;
+        grow *= s; s = 0.0;   // (growing: its rings straight on to the growing end)
+        if (ring == 0) { k = k0; grow = 1.0; }
+      } else if (ring == 0) k = k0;
+    }
+    vec3 pk = bPos(k), c = pk, tan;
+    float r = bRadius(k, end);
+    uint kp = k;   // (the point whose wind, tint and AO the ring takes; between, both mixed)
+    if (s > 0.0 && s < 1.0) {
+      vec3 a = bPos(k0), m0 = (pk - bPos(k0 > first ? k0 - 1u : k0)) * 0.5, m1 = (bPos(min(k + 1u, last)) - a) * 0.5;
+      float s2 = s * s, s3 = s2 * s;
+      c = (2.0 * s3 - 3.0 * s2 + 1.0) * a + (s3 - 2.0 * s2 + s) * m0 + (-2.0 * s3 + 3.0 * s2) * pk + (s3 - s2) * m1;
+      tan = normalize((6.0 * s2 - 6.0 * s) * a + (3.0 * s2 - 4.0 * s + 1.0) * m0 + (-6.0 * s2 + 6.0 * s) * pk + (3.0 * s2 - 2.0 * s) * m1 + vec3(0.0, 1e-9, 0.0));
+      // (the radius on a curve as well, held between its ends: no kink at a point)
+      float r0 = bRadius(k0, end), rm = k0 > first ? bRadius(k0 - 1u, end) : r0, rn = k < last ? bRadius(k + 1u, end) : r;
+      r = clamp((2.0 * s3 - 3.0 * s2 + 1.0) * r0 + (s3 - 2.0 * s2 + s) * (r - rm) * 0.5 + (-2.0 * s3 + 3.0 * s2) * r + (s3 - s2) * (rn - r0) * 0.5, min(r0, r), max(r0, r));
+      kp = k0;
+    } else {
+      tan = normalize(bPos(min(k + 1u, last)) - bPos(k > first ? k - 1u : k) + vec3(0.0, 1e-9, 0.0));
+      if (grow < 1.0) { vec3 pb = bPos(k - 1u); c = mix(pb, pk, grow); tan = normalize(pk - pb + vec3(0.0, 1e-9, 0.0)); }
+    }
+    // where it leaves its parent's bark: the collar and the fillet into it (TubeSet.junctionSwell)
+    uint parent = (T.y >> 16) | ((T.z & 0xffffu) << 16);
+    float swell = ((T.w >> 24) & 16u) != 0u ? uRootJunction : uJunction;
+    if (swell > 0.0 && parent != 0xffffffffu && k0 - first < 8u) {
+      uvec4 PT = texelFetch(uTubes, at(parent), 0);
+      uint pc = PT.w & 0xffffu, pk0 = PT.x + (T.z >> 16);
+      float pend = min(uAge, pc == 0xffffu ? 1e9 : float(pc) / 65534.0 * uAge);
+      vec3 pp = bPos(pk0);
+      float rp = bRadius(pk0, pend), rb = bRadius(first, end);
+      if (distance(bPos(first), pp) < rp * 0.75 + 1e-4) {
+        float d = distance(c, pp), x = clamp((d - rp) / max(1e-6, 1.5 * rb), 0.0, 1.0);
+        r = min(r * (1.0 + swell * (1.0 - x) * (1.0 - x)), max(r, 0.9 * rp)); // a fork swells no wider than its parent
+        if (d < rp) r = min(r, rp - d);   // (within the parent: inside its bark, its open base hidden)
       }
     }
-    vec3 pk = bPos(k), c = pk;
-    vec3 tan = normalize(bPos(min(k + 1u, last)) - bPos(k > first ? k - 1u : k) + vec3(0.0, 1e-9, 0.0));
-    if (grow < 1.0) { vec3 pb = bPos(k - 1u); c = mix(pb, pk, grow); tan = normalize(pk - pb + vec3(0.0, 1e-9, 0.0)); }
-    float r = bRadius(k, end);
-    vec3 nf = frameNormal(k);
+    vec3 nf = s > 0.0 && s < 1.0 ? mix(frameNormal(k0), frameNormal(k), s) : frameNormal(k);
     nf = nf - tan * dot(nf, tan);
     nf = dot(nf, nf) > 1e-8 ? normalize(nf) : normalize(cross(tan, abs(tan.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
     vec3 bf = cross(tan, nf);
     float th = float(side) / float(uSides) * 6.28318530718;
-    vec3 radial = nf * cos(th) + bf * sin(th), n = radial, p;
-    if (uTip == 1) {   // a dome over the tip, as the mesh's three cap rings
-      float phi = float(ring) / 3.0 * 1.57079632679;
-      p = c + tan * (sin(phi) * r * 0.65) + radial * max(1e-4, r * cos(phi));
-      n = normalize(radial * cos(phi) + tan * sin(phi));
-    } else {
-      p = c + radial * r;
+    float ct = cos(th), st = sin(th), phi = uTip == 1 ? float(ring) / 3.0 * 1.57079632679 : 0.0;   // (phi: up a dome over the tip)
+    // the cross-section: round, or a profiled tube's ribs, flattened pad or buttresses
+    float rx = r, ry = r, slope = 0.0, shade = 1.0;
+    if (((T.w >> 24) & 32u) != 0u) {
+      float fade = cos(phi);
+      if (uRib.x > 0.0) {
+        float depth = uRib.y * fade * clamp((float(uSides) - 2.0 * uRib.x) / (2.0 * uRib.x), 0.0, 1.0);   // (no ribs where too few sides to show them)
+        rx = ry = r * (1.0 + depth * cos(th * uRib.x));
+        slope = -r * depth * uRib.x * sin(th * uRib.x);
+        shade = 0.86 + 0.14 * cos(th * uRib.x) * fade;
+      } else if (uPad.z > 0.0) {
+        float padded = min(r, uPad.z), excess = max(0.0, r - uPad.z);
+        rx = padded * uPad.x + excess; ry = padded * uPad.y + excess;
+      }
+      uint order = (T.w >> 16) & 0xffu;
+      float along = float(k - first) / float(max(1u, last - first));
+      float bf2 = order == 0u && uRib.z > 0.0 ? pow(max(0.0, 1.0 - along / 0.45), 1.8) * fade : 0.0, bc = cos(th * uRib.z);
+      if (bf2 > 0.002 && bc > 0.0) {
+        float add = r * uRib.w * bf2 * pow(bc, 5.0);
+        rx += add; ry += add;
+        slope += -r * uRib.w * bf2 * 5.0 * pow(bc, 4.0) * uRib.z * sin(th * uRib.z);
+      }
     }
-    uvec4 b = P1(k);
-    float sway = float(b.z & 0xffu) / 255.0 * uSwayMax, flut = float((b.z >> 8) & 0xffu) / 255.0;
-    float ph = uPhRange.x + float((b.z >> 16) & 0xffu) / 255.0 * (uPhRange.y - uPhRange.x);
+    vec3 radial = nf * ct + bf * st, n = radial, p;
+    if (rx != ry || slope != 0.0) {
+      vec3 around = nf * (-st * rx + ct * slope) + bf * (ct * rx + st * slope);
+      n = abs(slope) > 1e-7 ? normalize(cross(around, tan)) : normalize(nf * (ct / max(1e-5, rx)) + bf * (st / max(1e-5, ry)));
+    }
+    vec3 rim = nf * (ct * rx) + bf * (st * ry);
+    if (uTip == 1) {   // a dome over the tip, as the mesh's three cap rings
+      p = c + tan * (sin(phi) * max(rx, ry) * 0.65) + rim * max(1e-4, cos(phi));
+      n = normalize(n * cos(phi) + tan * sin(phi));
+    } else {
+      p = c + rim;
+    }
+    uvec4 b = P1(kp), b1 = P1(k);
+    float w = kp == k ? 0.0 : s;
+    float sway = mix(float(b.z & 0xffu), float(b1.z & 0xffu), w) / 255.0 * uSwayMax, flut = mix(float((b.z >> 8) & 0xffu), float((b1.z >> 8) & 0xffu), w) / 255.0;
+    float ph = uPhRange.x + mix(float((b.z >> 16) & 0xffu), float((b1.z >> 16) & 0xffu), w) / 255.0 * (uPhRange.y - uPhRange.x);
     p.x += sin(uTime * 1.7 + ph + p.y * 0.08) * sway * uWind * 0.22 + sin(uTime * 5.2 + ph * 2.0) * flut * uWind * 0.03;
     p.z += cos(uTime * 1.3 + ph * 1.4) * sway * uWind * 0.16;
     gl_Position = uVP * vec4(p, 1.0);
     vP = p; vN = n;
-    vC = tintColour(float(b.y >> 24) / 255.0);
-    vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu); vAO = bAO(k, float((b.y >> 16) & 0xffu) / 255.0);
+    vC = tintColour(mix(float(b.y >> 24), float(b1.y >> 24), w) / 255.0) * shade;
+    vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu);
+    vAO = mix(bAO(kp, float((b.y >> 16) & 0xffu) / 255.0), bAO(k, float((b1.y >> 16) & 0xffu) / 255.0), w);
   }`;
 
 // The bake (bakeTubes): each point's values at the growth time, once, into float
@@ -547,11 +610,16 @@ const FS_MAIN = `#version 300 es
   uniform vec3 uSSS;                   // diffuseTransmissionColorFactor (linear)
   uniform vec4 uSheen;                 // KHR_materials_sheen: colour (linear), roughness
   uniform vec2 uCoat;                  // KHR_materials_clearcoat: factor, roughness
+  uniform float uNormalUp;             // instances: their normals' tilt to the sky for diffuse light (InstanceSet.normalUp)
   out vec4 oCol;
   vec3 V0() { return normalize(uEye - vP); }
   void main() {
     // a sheet is lit on the side facing the viewer; a closed solid by its own normals
-    vec3 n = normalize(uMat.z > 0.5 && !gl_FrontFacing ? -vN : vN);
+    // diffuse light by the canopy's softened normal; gloss by the surface's own, or a glossy
+    // leaf seen side on would mirror the sky all over
+    bool backFace = uMat.z > 0.5 && !gl_FrontFacing;
+    vec3 n0 = normalize(vN), nb = normalize(mix(n0, vec3(0.0, 1.0, 0.0), uNormalUp));
+    vec3 n = backFace ? -nb : nb, ns = backFace ? -n0 : n0;
     if (uDebug == 1) { oCol = vec4(n * 0.5 + 0.5, 1.0); return; }
     if (uDebug == 2) { oCol = vec4(vW.x, vW.y, 0.2, 1.0); return; }
     if (uDebug == 3) {
@@ -579,17 +647,18 @@ const FS_MAIN = `#version 300 es
     vec3 V = normalize(uEye - vP), H = normalize(uLightDir + V);
     float r2 = max(uMat.x * uMat.x, 0.03), shin = clamp(2.0 / (r2 * r2) - 2.0, 1.0, 2048.0);
     float F = 0.04 + 0.96 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
-    lit += sun * F * (shin + 8.0) / 8.0 * pow(max(dot(n, H), 0.0), shin) * ndl * 0.6;
-    float NoV = max(dot(n, V), 1e-3), NoH = max(dot(n, H), 0.0);
+    float ndlS = max(dot(ns, uLightDir), 0.0);
+    lit += sun * F * (shin + 8.0) / 8.0 * pow(max(dot(ns, H), 0.0), shin) * ndlS * 0.6;
+    float NoV = max(dot(ns, V), 1e-3), NoH = max(dot(ns, H), 0.0);
     // sheen (hairs, a wax bloom): the Charlie lobe and Neubelt's visibility, as glTF's
     // sheen; the layer under it loses what the sheen takes
     float sMax = max(uSheen.r, max(uSheen.g, uSheen.b));
     if (sMax > 0.0) {
       float a = max(uSheen.a * uSheen.a, 0.07), sinH = sqrt(max(1.0 - NoH * NoH, 0.0));
       float D = (2.0 + 1.0 / a) * pow(sinH, 1.0 / a) / 6.2832;
-      float Vis = 1.0 / (4.0 * (ndl + NoV - ndl * NoV) + 1e-3);
+      float Vis = 1.0 / (4.0 * (ndlS + NoV - ndlS * NoV) + 1e-3);
       float rim = pow(1.0 - NoV, 3.0);
-      lit = lit * (1.0 - 0.25 * sMax) + uSheen.rgb * (sun * D * Vis * ndl * 3.1416 + hemi * (0.45 + 0.55 * vAO) * rim * 0.6);
+      lit = lit * (1.0 - 0.25 * sMax) + uSheen.rgb * (sun * D * Vis * ndlS * 3.1416 + hemi * (0.45 + 0.55 * vAO) * rim * 0.6);
     }
     // clear coat (a smooth cuticle): a second, glossier specular lobe on top; the colour
     // under it dims by the coat's Fresnel
@@ -597,7 +666,7 @@ const FS_MAIN = `#version 300 es
       float Fv = 0.04 + 0.96 * pow(1.0 - NoV, 5.0);
       float c2 = max(uCoat.y * uCoat.y, 0.003), cs = clamp(2.0 / (c2 * c2) - 2.0, 1.0, 4096.0);
       float Fc = 0.04 + 0.96 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
-      lit = lit * (1.0 - uCoat.x * Fv) + uCoat.x * (sun * Fc * (cs + 8.0) / 8.0 * pow(NoH, cs) * ndl * 0.6 + hemi * Fv * 0.5);
+      lit = lit * (1.0 - uCoat.x * Fv) + uCoat.x * (sun * Fc * (cs + 8.0) / 8.0 * pow(NoH, cs) * ndlS * 0.6 + hemi * Fv * 0.5);
     }
     oCol = vec4(pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
   }`;
@@ -614,8 +683,8 @@ const FS_LINE = `#version 300 es
   in vec3 vC; out vec4 oCol;
   void main() { oCol = vec4(vC, 1.0); }`;
 
-let gl, progMain, progInst, progLine, progTube, progOrgan, progFrond, meshes = [], instMeshes = [], organGL = [], frondGL = [], linearGL = [], recGL = [], lineVAO, lineCount = 0;
-let tubeGL = null, woodTubes = true;   // the plant's tubes on the GPU; T: the wood mesh instead (to compare)
+let gl, progMain, progInst, progLine, progTube, progOrgan, progFrond, supportGL = null, instMeshes = [], organGL = [], frondGL = [], linearGL = [], recGL = [], lineVAO, lineCount = 0;
+let tubeGL = null;   // the plant's tubes on the GPU
 let bakeOn = true;   // the tube points' values baked a growth time (bakeTubes); off: worked out at each vertex (to compare)
 const cam = { yaw: 0.65, pitch: 0.34, dist: 10.5, targetY: 3.1 };
 let ontogenyPlaying = false;
@@ -643,14 +712,9 @@ function timeFromState() {
 // (peltate, tubular, thick leaves; rosettes) has no years yet: those rebuild.
 let growYears = 0;
 let curPlayback = false, curTop = 0, curYears = 1;   // the plant shown: played back; its age and years to maturity
-// plants whose foliage turned out mostly mesh (ground leaves on a sprawling vine, sheaths,
-// tendrils) rebuild at each age: mesh has no years
-const meshHeavy = new Set();
-const playbackKey = () => JSON.stringify({ ...state, season: 0, ontogenyAge: 0 });
-let curTubesOk = true;   // the plant shown: its wood drawn as tubes (woodAsTubes when it was asked for)
 // branching plants with instanced foliage; apical rosettes, whose organ leaves ride the trunk tip
-const playable = (s) => (s.meristemLayout === 'apical_rosette' || (s.meristemLayout === 'branching_axes' && foliageInstanced(s))) && woodAsTubes(s);
-const playbackOn = () => state.playbackGrowth === true && playable(state) && !meshHeavy.has(playbackKey());
+const playable = (s) => (s.meristemLayout === 'apical_rosette' || (s.meristemLayout === 'branching_axes' && foliageInstanced(s)));
+const playbackOn = () => state.playbackGrowth === true && playable(state);
 // the growth time drawn (years): the plant's age unless it is played back
 const growNow = () => (curPlayback ? clamp(growYears, 0, curTop) : curTop);
 const leafMul = (t) => 0.38 + 0.62 * clamp(t / Math.max(0.05, curYears), 0.08, 1);
@@ -750,11 +814,17 @@ function uploadTubes(ts) {
   // the trunk, 8 on its branches, 6 beyond) and fewer as it gets smaller on screen
   // (tubeLod): a whole tube at one count, so its rings always meet.
   const formedAt = (i) => src.getUint16(i * 28 + 8, true) / 65535 * ts.timeMax;
+  const cs = ts.crossSection || { ribCount: 0, buttressCount: 0 };
   const segs = [], tips = [];
   const tFirst = new Uint32Array(nt), tCount = new Uint16Array(nt), tMaxS = new Uint8Array(nt), tR = new Float32Array(nt), tSeg = new Float32Array(nt);
   for (let i = 0; i < nt; i++) {
     const first = tv.getUint32(i * 16, true), count = tv.getUint16(i * 16 + 4, true), order = ts.tubes[i * 16 + 14];
     tFirst[i] = first; tCount[i] = count; tMaxS[i] = order === 0 ? 12 : order === 1 ? 8 : 6;
+    // (a profiled tube: enough sides for its ribs or buttresses)
+    if (ts.tubes[i * 16 + 15] & 32) {
+      const want = Math.max(tMaxS[i], cs.ribCount ? Math.min(48, Math.max(16, cs.ribCount * 4)) : 0, order === 0 ? cs.buttressCount * 6 : 0);
+      tMaxS[i] = TUBE_SIDES.find(S => S >= want) || 48;
+    }
     tR[i] = src.getUint16(first * 28 + 10, true) / 65535 * ts.radiusMax;   // (its base's largest radius key)
     // mean point spacing
     let L = 0;
@@ -794,10 +864,10 @@ function uploadTubes(ts) {
     gl.vertexAttribIPointer(0, 2, gl.UNSIGNED_INT, 8, 0);
     gl.vertexAttribDivisor(0, 1);
     // (a tip a dome of three rings; at 3 or 4 sides, a cone: its first and last)
-    const cone = tip && S <= 4, idx = grid(S, tip ? (cone ? 2 : 4) : 2), eb = gl.createBuffer(); bufs.push(eb);
+    const cone = tip && S <= 4, rings = tip ? (cone ? 2 : 4) : (S >= TUBE_CURVE_SIDES && step === 1 ? TUBE_CURVE_RINGS : 2), idx = grid(S, rings), eb = gl.createBuffer(); bufs.push(eb);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
-    draws.push({ vao, ib, sides: S, tip, step, cone, count: idx.length, instances: 0, formed: new Float32Array(0) });
+    draws.push({ vao, ib, sides: S, tip, step, cone, rings, count: idx.length, instances: 0, formed: new Float32Array(0) });
   }
   gl.bindVertexArray(null);
   // each tube's points, for its distance from the eye
@@ -879,7 +949,10 @@ function inFrustum(F, x, y, z, r) {
 // Side counts a tube may be drawn with, and the fewest that keep a ring within
 // TUBE_ERR_PX of the circle on screen: a polygon of S sides falls short of its circle by
 // r (1 - cos(pi / S)), so S sides do for radii up to TUBE_ERR_PX / (1 - cos(pi / S)) px
-const TUBE_SIDES = [3, 4, 6, 8, 12], TUBE_ERR_PX = 1;
+const TUBE_SIDES = [3, 4, 6, 8, 12, 16, 24, 32, 48], TUBE_ERR_PX = 1;
+// a tube drawn with this many sides or more (large on screen) curves between its points
+// and fillets into its parent smoothly: its segments of TUBE_CURVE_RINGS rings, not two
+const TUBE_CURVE_SIDES = 8, TUBE_CURVE_RINGS = 4;
 // and the points a segment may span: as many as keep it within TUBE_SEG_PX on screen
 // (a bend between points shows at about that length), at three sides only
 const TUBE_STEPS = [1, 2, 4, 8], TUBE_SEG_PX = 10;
@@ -1056,7 +1129,7 @@ function uploadLinearOrgans(sets) {
     gl.enableVertexAttribArray(9);
     gl.vertexAttribPointer(9, 3, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
-    m.mat = 'leaves'; m.years = os.years;
+    m.mat = os.material || 'leaves'; m.years = os.years;
     return m;
   }).filter(Boolean);
 }
@@ -1069,7 +1142,7 @@ function evalRecorded(e, x) {
   const t0 = performance.now(), s = e.h.evaluate(x);
   if (e.m) { gl.deleteVertexArray(e.m.vao); e.m.vbos.forEach(v => gl.deleteBuffer(v)); }
   e.m = uploadMesh(s);
-  if (e.m) e.m.mat = 'leaves';
+  if (e.m) e.m.mat = e.os.material || 'leaves';
   e.x = x; e.at = performance.now(); e.ms = e.at - t0;
 }
 const recX = (os) => clamp(organNow() / Math.max(0.05, os.years), 0.08, 1);
@@ -1466,14 +1539,16 @@ function uploadInstanced(set) {
     const ts = set.tubes, n = set.count, rec = data.rec === set.instances ? data.rec.slice() : data.rec;
     const lo = [0, 1, 2].map(k => Math.min(set.positionMin[k], ts.positionMin[k])), hi = [0, 1, 2].map(k => Math.max(set.positionMin[k] + set.positionRange[k], ts.positionMin[k] + ts.positionRange[k]));
     const rng = [0, 1, 2].map(k => Math.max(1e-9, hi[k] - lo[k])), dv = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
-    const anchors = [];
+    const anchors = [], phaseSpan = set.phaseRange[1] - set.phaseRange[0];
     for (let k = 0; k < n; k++) {
       const p = [0, 1, 2].map(a => set.positionMin[a] + dv.getUint16(k * 24 + a * 2, true) / 65535 * set.positionRange[a]);
       for (let a = 0; a < 3; a++) dv.setUint16(k * 24 + a * 2, Math.round((p[a] - lo[a]) / rng[a] * 65535), true);
+      // and its wind: it sways as the tip it rides does
+      p.push(dv.getUint8(k * 24 + 18) / 255 * set.swayMax, set.phaseRange[0] + dv.getUint16(k * 24 + 20, true) / 65535 * phaseSpan);
       anchors.push(p);
     }
     data.rec = rec;
-    m.anch = { rec, dv, lo, rng, base: anchors, tube: data.anchor || set.anchorTube, ts, at: null };
+    m.anch = { rec, dv, lo, rng, base: anchors, tube: data.anchor || set.anchorTube, ts, at: null, swayMax: set.swayMax, phaseRange: set.phaseRange };
   }
   instanceBuffers(m, data, gl.STATIC_DRAW);
   // flowers, fruit and leaves: their times (a fruit's ripe colour is its second key, 6)
@@ -1484,46 +1559,49 @@ function uploadInstanced(set) {
   return m;
 }
 // A tube's growing tip at time t (TubeSet's rule 3), from its records (each tube's
-// points' formed times and places decoded once, kept on the TubeSet)
+// points' formed times, places, wind sway and phase decoded once, kept on the TubeSet)
 function tubePath(ts, ti) {
   const C = ts._paths || (ts._paths = new Map());
   let c = C.get(ti);
   if (c) return c;
   const tv = new DataView(ts.tubes.buffer, ts.tubes.byteOffset), pv = new DataView(ts.points.buffer, ts.points.byteOffset);
   const first = tv.getUint32(ti * 16, true), cnt = tv.getUint16(ti * 16 + 4, true);
-  c = { f: new Float64Array(cnt), p: new Float64Array(cnt * 3) };
+  c = { f: new Float64Array(cnt), p: new Float64Array(cnt * 3), w: new Float64Array(cnt * 2) };
   for (let i = 0; i < cnt; i++) {
     c.f[i] = pv.getUint16((first + i) * 28 + 8, true) / 65535 * ts.timeMax;
+    c.w[i * 2] = pv.getUint8((first + i) * 28 + 24) / 255 * ts.swayMax;
+    c.w[i * 2 + 1] = ts.phaseRange[0] + pv.getUint8((first + i) * 28 + 26) / 255 * (ts.phaseRange[1] - ts.phaseRange[0]);
     for (let k = 0; k < 3; k++) c.p[i * 3 + k] = ts.positionMin[k] + pv.getUint16((first + i) * 28 + k * 2, true) / 65535 * ts.positionRange[k];
   }
   C.set(ti, c);
   return c;
 }
-function tubeTip(ts, ti, t, out = [0, 0, 0]) {
-  const { f, p } = tubePath(ts, ti), n = f.length;
+// (out: x, y, z, then the wind sway and phase there)
+function tubeTip(ts, ti, t, out = [0, 0, 0, 0, 0]) {
+  const { f, p, w } = tubePath(ts, ti), n = f.length;
   let lo = 0, hi = n - 1;
   while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (f[mid] <= t) lo = mid; else hi = mid - 1; }
-  if (lo + 1 >= n || f[lo] > t) { out[0] = p[lo * 3]; out[1] = p[lo * 3 + 1]; out[2] = p[lo * 3 + 2]; return out; }
-  const g = f[lo + 1] > f[lo] ? clamp((t - f[lo]) / (f[lo + 1] - f[lo]), 0, 1) : 1;
-  for (let k = 0; k < 3; k++) out[k] = p[lo * 3 + k] + (p[lo * 3 + 3 + k] - p[lo * 3 + k]) * g;
+  const g = lo + 1 >= n || f[lo] > t ? 0 : f[lo + 1] > f[lo] ? clamp((t - f[lo]) / (f[lo + 1] - f[lo]), 0, 1) : 1, next = Math.min(lo + 1, n - 1);
+  for (let k = 0; k < 3; k++) out[k] = p[lo * 3 + k] + (p[next * 3 + k] - p[lo * 3 + k]) * g;
+  for (let k = 0; k < 2; k++) out[3 + k] = w[lo * 2 + k] + (w[next * 2 + k] - w[lo * 2 + k]) * g;
   return out;
 }
-// The anchored instances of a set moved to growth time g: by tip(g) - tip(age)
-// (each tube's shift once; the tip at the age kept)
+// The anchored instances of a set moved to growth time g: by tip(g) - tip(age), their
+// wind sway and phase by the tip's change too (each tube's shift once; the tip at the age kept)
 function moveAnchored(m, g) {
   const A = m.anch;
   if (!A || A.at === g) return;
   A.at = g;
   const top = A.ts.age;
   if (!A.topTip) A.topTip = new Map();
-  const shifts = new Map(), a = [0, 0, 0], ZERO = [0, 0, 0];
+  const shifts = new Map(), a = [0, 0, 0, 0, 0], ZERO = [0, 0, 0, 0, 0];
   const shift = (ti) => {
     let d = shifts.get(ti);
     if (d) return d;
     let b = A.topTip.get(ti);
-    if (!b) { b = tubeTip(A.ts, ti, top, [0, 0, 0]); A.topTip.set(ti, b); }
+    if (!b) { b = tubeTip(A.ts, ti, top); A.topTip.set(ti, b); }
     tubeTip(A.ts, ti, g, a);
-    d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    d = a.map((v, q) => v - b[q]);
     shifts.set(ti, d);
     return d;
   };
@@ -1534,6 +1612,9 @@ function moveAnchored(m, g) {
       const v = (bk[q] + d[q] - lo[q]) / rng[q];
       dv.setUint16(k * 24 + q * 2, Math.round((v < 0 ? 0 : v > 1 ? 1 : v) * 65535), true);
     }
+    if (A.swayMax > 0) dv.setUint8(k * 24 + 18, Math.round(clamp((bk[3] + d[3]) / A.swayMax, 0, 1) * 255));
+    const phaseSpan = A.phaseRange[1] - A.phaseRange[0];
+    if (phaseSpan > 0) dv.setUint16(k * 24 + 20, Math.round(clamp((bk[4] + d[4] - A.phaseRange[0]) / phaseSpan, 0, 1) * 65535), true);
   }
   gl.bindBuffer(gl.ARRAY_BUFFER, m.ib.rec);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, A.rec);
@@ -1546,8 +1627,10 @@ function buildLines(lightDir, collider) {
     const c = i === 0 ? [0.22, 0.30, 0.42] : [0.13, 0.18, 0.26];
     seg([i, 0, -6], [i, 0, 6], c); seg([-6, 0, i], [6, 0, i], c);
   }
-  const lo = [0, Math.max(1.5, cam.targetY), 0];
-  seg(lo, V3.addS(lo, lightDir, 2.2), [1.0, 0.86, 0.25]);
+  if (state.showLightDirection) {
+    const lo = [0, Math.max(1.5, cam.targetY), 0];
+    seg(lo, V3.addS(lo, lightDir, 2.2), [1.0, 0.86, 0.25]);
+  }
 
   const circle = (cx, y, cz, r, c, segs = 24) => {
     for (let i = 0; i < segs; i++) {
@@ -1598,7 +1681,6 @@ let curLightDir = [0.5, 0.8, 0.3];
 let curSeasonKeys = [0, 1 / 2.2, 0.42, 0.78];   // the plant's (PlantOutput.seasonKeys)
 let curMaterials = null;                        // the plant's (PlantOutput.materials)
 let curCropLoad = null;                         // the crop's weight over the year (PlantOutput.cropLoad: meshes and instances move by it in the shaders)
-const MESH_MATERIALS = ['wood', 'leaves', 'reproductive', 'support'];
 // Plants are built by the worker (in a standalone copy, from a Blob of its inlined blocks).
 // Without workers (an old browser, or a page opened from a file) the page builds on its own
 // thread.
@@ -1654,17 +1736,17 @@ function regenerate() {
   // growth playback: the plant at full age, played back to the Time (no rebuild as it moves)
   // (and no twig clusters: each twig plays back on its own, leaf by leaf; drawn, clusters
   // saved nothing here: the oak 5.4M triangles without, 5.6M with)
-  const pb = playbackOn(), tubesOk = woodAsTubes(state);
+  const pb = playbackOn();
   if (pb) { params.age01 = 1; params.habit = { ...(params.habit || {}), clusterMaxSizeRatio: 0 }; }
   const client = verdantClient();
   const msEl = document.getElementById('st-ms');
   if (!client) {
-    try { applyPlant(localPlant(params), pb, tubesOk); } catch (err) { showError('Generation Error: ' + err.message); }
+    try { applyPlant(localPlant(params), pb); } catch (err) { showError('Generation Error: ' + err.message); }
     return;
   }
   msEl.textContent = 'building';
   client.generate({ params, onProgress: (pass, f) => { msEl.textContent = pass + ' ' + Math.round(f * 100) + '%'; } })
-    .then((p) => applyPlant(p, pb, tubesOk), (err) => { if (err.name !== 'VerdantCancelled' && !workerBroken) showError('Generation Error: ' + err.message); });
+    .then((p) => applyPlant(p, pb), (err) => { if (err.name !== 'VerdantCancelled' && !workerBroken) showError('Generation Error: ' + err.message); });
 }
 // the page's own build (no worker): packed as the worker packs it, its templates
 // kept here as the client keeps them
@@ -1686,31 +1768,13 @@ function forgetUnused(plant) {
   if (verdant) verdant.forget([...verdant.templates.keys()].filter(id => !used.has(id)));
   else for (const id of [...localTemplates.keys()]) if (!used.has(id)) { localTemplates.delete(id); localSent.delete(id); }
 }
-function applyPlant(plant, playback = false, tubesOk = true) {
+function applyPlant(plant, playback = false) {
   try {
-    curTubesOk = tubesOk;
     curPlayback = playback && !!(plant.tubes && plant.tubes.tubeCount);
-    if (curPlayback) {
-      // mesh foliage against instanced (triangles): more of it, and the plant rebuilds instead
-      let inst = 0;
-      for (const set of plant.instanceSets) {
-        const t = templateOf(set.template);
-        if (!t || (t.kind !== 'leaf' && t.kind !== 'needles')) continue;
-        const l0 = t.parts[0].lods[0];
-        if (l0) inst += set.count * l0.index.length / 3;
-      }
-      const meshTris = plant.meshes.leaves.index.length / 3;
-      if (meshTris > inst) {
-        meshHeavy.add(playbackKey());
-        showToast('Time rebuilds this plant at each age: its foliage is mostly mesh');
-        setTimeout(() => regenerate(), 0);
-      }
-    }
     curTop = plant.tubes ? plant.tubes.age : 0; curYears = plant.tubes ? plant.tubes.years : 1;
-    for (const m of [...meshes, ...instMeshes.flatMap(im => im && im.lod ? im.lods : [im])]) { if (!m) continue; gl.deleteVertexArray(m.vao); m.vbos.forEach(b => gl.deleteBuffer(b)); }
-    const M = plant.meshes;
-    meshes = [uploadMesh(M.wood), uploadMesh(M.leaves), uploadMesh(M.reproductive), uploadMesh(M.support)];
-    meshes.forEach((m, i) => { if (m) m.mat = MESH_MATERIALS[i]; });
+    for (const m of [supportGL, ...instMeshes.flatMap(im => im && im.lod ? im.lods : [im])]) { if (!m) continue; gl.deleteVertexArray(m.vao); m.vbos.forEach(b => gl.deleteBuffer(b)); }
+    supportGL = uploadMesh(VerdantMesh.supportMesh(plant.supports));
+    if (supportGL) supportGL.mat = 'support';
     deleteTubes(tubeGL); tubeGL = uploadTubes(plant.tubes);
     deleteOrgans(organGL); organGL = uploadOrgans(plant.organSets);
     deleteFronds(frondGL); frondGL = uploadFronds(plant.organSets);
@@ -1747,15 +1811,17 @@ function applyPlant(plant, playback = false, tubesOk = true) {
 }
 
 const PRESET_LIST = [
-  ['oak', 'Oak'], ['spruce', 'Spruce'], ['willow', 'Willow'], ['bush', 'Shrub'],
+  ['apple', 'Apple'], ['oak', 'Oak'], ['spruce', 'Spruce'], ['willow', 'Willow'], ['bush', 'Shrub'],
   ['fern', 'Fern'], ['palm', 'Palm'], ['cactus', 'Cactus'], ['grass', 'Grass'],
   ['orbital', '0g Vine'], ['lettuce', 'Lettuce'], ['cabbage', 'Cabbage'], ['chilli', 'Chilli'],
   ['banana', 'Banana'], ['pumpkin', 'Pumpkin'], ['grape', 'Grape'],
   ['aloe', 'Aloe'], ['pitcher', 'Pitcher'], ['baobab', 'Baobab'],
   ['banyan', 'Banyan'], ['bamboo', 'Bamboo'], ['lotus', 'Lotus'], ['orchid', 'Orchid'],
-  ['monstera', 'Monstera (Moss Pole)'], ['birch', 'Birch'], ['pine', 'Scots Pine'], ['apple', 'Apple'], ['rose', 'Dog Rose'],
+  ['monstera', 'Monstera (Moss Pole)'], ['birch', 'Birch'], ['pine', 'Scots Pine'], ['rose', 'Dog Rose'],
   ['tomato', 'Tomato (Staked)'], ['bean', 'Runner Bean'], ['ivy', 'Ivy (Wall)'], ['sunflower', 'Sunflower'], ['tulip', 'Tulip'],
-  ['opuntia', 'Prickly Pear'], ['echeveria', 'Echeveria']
+  ['opuntia', 'Prickly Pear'], ['echeveria', 'Echeveria'], ['dragon', 'Dragon Tree'], ['poplar', 'Lombardy Poplar'],
+  ['maple', 'Japanese Maple'], ['araucaria', 'Monkey Puzzle'], ['maize', 'Maize'], ['kelp', 'Bull Kelp'], ['acacia', 'Umbrella Thorn'], ['strawberry', 'Strawberry'], ['agave', 'Agave (Mast)'],
+  ['dahlia', "Dahlia 'Yellow Hammer'"], ['elder', 'Black Elder'], ['hedgerow', 'Hawthorn Hedgerow'], ['bonsai', 'Bonsai (Trident Maple)']
 ];
 
 // the surface sliders change only how the plant is drawn: no rebuild
@@ -1785,7 +1851,7 @@ const SECTIONS = [
       { type: 'range', k: 'ontogenyAge', lbl: 'Ontogeny Age', min: 0.08, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'check', k: 'playbackGrowth', lbl: 'Time Plays One Plant Back (off: rebuild at each age)' },
       { type: 'range', k: 'yearsToMaturity', lbl: 'Years To Maturity', min: 1, max: 200, step: 1, fmt: v => v.toFixed(0) + ' yr' },
-      { type: 'range', k: 'foliageSeasons', lbl: 'Foliage Seasons', min: 0.5, max: 12, step: 0.5, fmt: v => v.toFixed(1) + ' yr' }
+      { type: 'range', k: 'foliageSeasons', lbl: 'Foliage Seasons', min: 0.5, max: 40, step: 0.5, fmt: v => v.toFixed(1) + ' yr' }
     ]
   },
   {
@@ -1798,6 +1864,8 @@ const SECTIONS = [
       { type: 'range', k: 'sag', lbl: 'Self-Weight Sag at 1 g', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'leafDroopDeg', lbl: 'Leaf Droop at 1 g', min: 0, max: 120, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'peduncleGrav', lbl: 'Peduncle Gravitropism at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'scapeHeightRatio', lbl: 'Scape Height (x Leaf Size; null = Auto)', min: 0.1, max: 3, step: 0.05, fmt: v => v == null ? 'auto' : v.toFixed(2) },
+      { type: 'range', k: 'scapeRadius', lbl: 'Scape Radius (m)', min: 0.0005, max: 0.03, step: 0.0005, fmt: v => v.toFixed(4) },
       { type: 'range', k: 'fruitGrav', lbl: 'Fruit Gravitropism at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'prostrate', lbl: 'Prostrate Conformance at 1 g', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'selfSupportLength', lbl: 'Self-Support Length (m beyond a support, 0 = any)', min: 0, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
@@ -1817,7 +1885,8 @@ const SECTIONS = [
       { type: 'range', k: 'divAngle', lbl: 'Divergence Angle', min: 30, max: 180, step: 0.5, fmt: v => v.toFixed(1) + '°' },
       { type: 'range', k: 'apical', lbl: 'Apical Dominance', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'orders', lbl: 'Branch Orders', min: 1, max: 8, step: 1, fmt: v => Math.round(v) },
-      { type: 'range', k: 'stemCount', lbl: 'Basal Stems', min: 1, max: 12, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'stemCount', lbl: 'Basal Stems', min: 1, max: 60, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'stemRowLength', lbl: 'Stems Planted in a Row (m; 0 = Ring)', min: 0, max: 30, step: 0.1, fmt: v => v.toFixed(1) },
       { type: 'range', k: 'basalSpread', lbl: 'Basal Spread', min: 0, max: 78, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'acrotony', lbl: 'Acrotony (Bush ↔ Tree)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'pipeExp', lbl: 'Pipe Model Exponent', min: 1.8, max: 3.0, step: 0.05, fmt: v => v.toFixed(2) },
@@ -1855,6 +1924,9 @@ const SECTIONS = [
       { type: 'range', k: 'nodalRingBulge', lbl: 'Nodal Ring Bulge (Culm)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'internodeConstriction', lbl: 'Internode Constriction', min: 0, max: 0.85, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'aerialRootDensity', lbl: 'Aerial Root Density', min: 0, max: 3.5, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'lateralRootCount', lbl: 'Lateral Roots', min: -1, max: 24, step: 1, fmt: v => (v < 0 ? 'Auto' : Math.round(v)) },
+      { type: 'range', k: 'lateralRootLength', lbl: 'Lateral Root Reach (m)', min: -0.05, max: 20, step: 0.05, fmt: v => (v < 0 ? 'Auto' : v.toFixed(2)) },
+      { type: 'range', k: 'lateralRootDipDeg', lbl: 'Lateral Root Dip (deg)', min: -1, max: 80, step: 1, fmt: v => (v < 0 ? 'Auto' : v.toFixed(0)) },
       { type: 'range', k: 'aerialRootSpread', lbl: 'Aerial Roots Far Out on Limbs (null = First Found)', min: 0, max: 1, step: 0.05, fmt: v => v == null ? 'first found' : v.toFixed(2) },
       { type: 'range', k: 'stemChlorophyll', lbl: 'Stem Chlorophyll', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'nutationDegPerM', lbl: 'Nutation Imprint (°/m, left = auto)', min: -1, max: 60, step: 1, fmt: v => (v < 0 ? 'auto' : Math.round(v) + '°/m') },
@@ -1862,6 +1934,9 @@ const SECTIONS = [
       { type: 'range', k: 'nodeDeflectionDeg', lbl: 'Node Deflection (Zig-Zag)', min: 0, max: 40, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'junctionBlend', lbl: 'Junction Weld (Shading Blend)', min: 0, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'branchCollar', lbl: 'Branch Collar Swelling', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'knotSize', lbl: 'Knots of Shed Branches', min: 0, max: 1.5, step: 0.05, fmt: v => (v > 0 ? v.toFixed(2) : 'none') },
+      { type: 'range', k: 'burlDensity', lbl: 'Burls (per m of Trunk and Limbs)', min: 0, max: 4, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'burlSize', lbl: 'Burl Size (x Stem Radius)', min: 0.1, max: 1.2, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'jointConstriction', lbl: 'Joint Constriction (Ribbed/Cladode)', min: 0, max: 0.8, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'radiusSmoothing', lbl: 'Radius Smoothing at Junctions', min: 0, max: 4, step: 0.1, fmt: v => v.toFixed(1) },
       { type: 'range', k: 'stemModulusGPa', lbl: 'Stem Stiffness E (Wind Sway)', min: 0.2, max: 20, step: 0.1, fmt: v => v.toFixed(1) + ' GPa' },
@@ -1909,6 +1984,11 @@ const SECTIONS = [
       { type: 'range', k: 'suckerInterval', lbl: 'Between Suckers (x Time to Maturity)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'suckerSpacing', lbl: 'Sucker Spacing (x Stem Radius)', min: 0.5, max: 6, step: 0.1, fmt: v => v.toFixed(1) },
       { type: 'range', k: 'suckerLeanDeg', lbl: 'Sucker Lean (deg)', min: 0, max: 45, step: 1, fmt: v => v.toFixed(0) },
+      { type: 'range', k: 'stolonCount', lbl: 'Stolons (Runners)', min: 0, max: 12, step: 1, fmt: v => v.toFixed(0) },
+      { type: 'range', k: 'stolonLength', lbl: 'Stolon Length (m)', min: 0.05, max: 2, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'stolonEmergence', lbl: 'First Stolon Emerges (x Time to Maturity)', min: 0, max: 0.95, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'stolonInterval', lbl: 'Between Stolons (x Time to Maturity)', min: 0, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'stolonRadius', lbl: 'Stolon Radius (m)', min: 0.0005, max: 0.01, step: 0.0005, fmt: v => v.toFixed(4) },
       { type: 'range', k: 'pitcherHood', lbl: 'Pitcher Hood (x Mouth Width)', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'pitcherWing', lbl: 'Pitcher Wing (x Tube Radius)', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'pitcherLip', lbl: 'Pitcher Lip Roll (x Mouth Radius)', min: 0, max: 0.4, step: 0.01, fmt: v => v.toFixed(2) },
@@ -1935,6 +2015,11 @@ const SECTIONS = [
       { type: 'range', k: 'spineLengthJitter', lbl: 'Spine Length Variation', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'spineWidth', lbl: 'Spine Base Width (of length)', min: 0.01, max: 0.2, step: 0.005, fmt: v => v.toFixed(3) },
       { type: 'range', k: 'areoleSize', lbl: 'Areole Felt Pad (of spine length)', min: 0, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'stipularSpineLength', lbl: 'Stipular Spines (a pair a node; 0 none)', min: 0, max: 0.12, step: 0.002, fmt: v => v > 0 ? (v * 100).toFixed(1) + ' cm' : 'none' },
+      { type: 'range', k: 'stipularSpineAngleDeg', lbl: 'Stipular Spine Angle to the Stem', min: 10, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'prickleDensity', lbl: 'Prickles per Metre of Stem (0 none)', min: 0, max: 200, step: 1, fmt: v => Math.round(v) + ' /m' },
+      { type: 'range', k: 'prickleLength', lbl: 'Prickle Length', min: 0.001, max: 0.03, step: 0.0005, fmt: v => (v * 1000).toFixed(1) + ' mm' },
+      { type: 'range', k: 'prickleAngleDeg', lbl: 'Prickle Angle to the Stem Tip (over 90° hooked)', min: 30, max: 160, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'bladeArch', lbl: 'Blade Arch', min: -2.2, max: 1.8, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'bladeVFold', lbl: 'Blade V-Fold', min: 0, max: 65, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'laminaCamber', lbl: 'Lamina Camber (U-Cup)', min: -0.8, max: 1.2, step: 0.05, fmt: v => v.toFixed(2) },
@@ -2001,12 +2086,16 @@ const SECTIONS = [
       { type: 'range', k: 'fruitFallTime', lbl: 'Fruit Falls (null = a Quarter Year after Ripe)', min: 0, max: 2.5, step: 0.01, fmt: v => v == null ? 'default' : v.toFixed(2) },
       { type: 'range', k: 'whorlTiers', lbl: 'Whorl / Cluster Tiers', min: 1, max: 8, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'unitsPerTier', lbl: 'Units Per Tier', min: 1, max: 12, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'panicleClusterSize', lbl: 'Flowers per Branch-Tip Cluster', min: 1, max: 40, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'phenologySpread', lbl: 'Flowering Asynchrony (Phenology Spread)', min: 0, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'flowersPerApex', lbl: 'Flowers per Apex (Terminal)', min: 1, max: 24, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'apexFlowerTiltDeg', lbl: 'Lone Apex Flower Tilt (deg)', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'apexFlowerAngleDeg', lbl: 'Apex Flower Ring Angle', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'apexFlowerProb', lbl: 'Apex Flowering Chance', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'rayCount', lbl: 'Capitulum Ray Florets', min: 3, max: 60, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'rayWhorls', lbl: 'Ray Floret Series (Double Heads)', min: 1, max: 12, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'rayWidthRatio', lbl: 'Ray Floret Width', min: 0.2, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'rayInnerCupDeg', lbl: 'Inner Ray Series Cup (deg)', min: 0, max: 170, step: 1, fmt: v => v.toFixed(0) },
       { type: 'range', k: 'capitulumRadius', lbl: 'Capitulum Disc Radius (m, null = from Leaves)', min: 0.005, max: 0.25, step: 0.001, fmt: v => v == null ? 'default' : v.toFixed(3) },
       { type: 'range', k: 'rayLengthRatio', lbl: 'Ray Length (x Disc Radius)', min: 0.2, max: 4, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'subunitCount', lbl: 'Drupelets / Subunits', min: 4, max: 200, step: 1, fmt: v => Math.round(v) },
@@ -2058,6 +2147,8 @@ const SECTIONS = [
       { type: 'colors', lbl: 'Stalks & Radial Spines', k0: 'stalkColor', k1: 'spineColor' },
       { type: 'colors', lbl: 'Dead Leaves & Fern Stipe', k0: 'senescentColor', k1: 'stipeColor' },
       { type: 'colors', lbl: 'Central Spines & Areole Felt', k0: 'centralSpineColor', k1: 'areoleColor' },
+      { type: 'colors', lbl: 'Stem Spines & Prickles', k0: 'armatureColor' },
+      { type: 'colors', lbl: 'Stolons', k0: 'stolonColor' },
       { type: 'colors', lbl: 'Spikelets & Ripe Spikelets', k0: 'spikeletColor', k1: 'spikeletRipeColor' },
       { type: 'colors', lbl: 'Bracts & Petals', k0: 'bractColor', k1: 'petalColor' }
     ]
@@ -2071,7 +2162,8 @@ const SECTIONS = [
   {
     title: 'Engine Inspection & Debug', items: [
       { type: 'select', k: 'debugMode', lbl: 'Shading Mode', regen: false, num: true, opts: [['0', 'Lit Botanical Shading'], ['1', 'World Normals'], ['2', 'Wind Weight Heatmap'], ['3', 'Canopy Light / Voxel AO'], ['4', 'Branch Hierarchy Order']] },
-      { type: 'check', k: 'showCollider', lbl: 'Show Collider Proxy' }
+      { type: 'check', k: 'showCollider', lbl: 'Show Collider Proxy' },
+      { type: 'check', k: 'showLightDirection', lbl: 'Show Light Direction' }
     ]
   }
 ];
@@ -2087,14 +2179,6 @@ const both = (a, b) => (s) => a(s) && b(s);
 const flowers = (s) => s.inflorescenceType !== 'none';
 const blades = lcIs('simple', 'pinnate', 'palmate');
 // (here, among the rules, which use it: tools/AppliesCheck.js runs this part alone)
-// Wood tubes can draw (docs/tubes.md): round cross-sections, without nodal rings or
-// constrictions; ribbed or flat stems (cactus, prickly pear) are drawn as the wood mesh,
-// and so rebuild at each age
-function woodAsTubes(s) {
-  if (s.nodalRingBulge > 0.01 || s.internodeConstriction > 0.01) return false;
-  for (let k = 0; k <= Math.max(1, Math.round(s.orders)); k++) if (orderSettings(s, k).crossSectionMode !== 'circular') return false;
-  return true;
-}
 function foliageInstanced(s) {
   const n = Math.max(1, Math.round(s.orders));
   for (let k = 0; k <= n; k++) {
@@ -2119,12 +2203,16 @@ rule('cladodeWidth cladodeThickness cladodeProfile', (s) => anyOrder(s, 'crossSe
 rule('ribCount ribDepth', (s) => anyOrder(s, 'crossSectionMode', x => x === 'ribbed'), 'Only for ribbed stems');
 rule('caudexPeak', pos('caudexSwelling', 0.01), 'No caudex swelling');
 rule('buttressReach', pos('buttressCount'), 'No buttresses');
+rule('burlSize', pos('burlDensity'), 'No burls');
+rule('lateralRootLength lateralRootDipDeg', (s) => s.lateralRootCount !== 0, 'No lateral roots');
 rule('aerialRootSpread', pos('aerialRootDensity', 0.02), 'No aerial roots');
 rule('needlesPerM needleAngleDeg fascicleSize needleSegmentLength', lcIs('needle'), 'Only for needle foliage');
 rule('pinnaePairs', lcIs('pinnate', 'palmate'), 'Only for compound (pinnate or palmate) leaves');
 rule('compoundOrder pinnaTerminal pinnaLengthFrac pinnaAngleDeg pinnaApexSweepDeg pinnaDroopDeg rachisRadiusFrac subPinnaePairs', lcIs('pinnate'), 'Only for pinnate leaves');
 rule('palmateSpreadDeg', lcIs('palmate'), 'Only for palmate leaves');
 rule('spineCount spineSpreadDeg centralSpineCount centralSpineSpreadDeg centralSpineLength spineLengthJitter spineWidth areoleSize', lcIs('spine_cluster'), 'Only for spine clusters');
+rule('stipularSpineAngleDeg', (s) => s.stipularSpineLength > 0, 'No stipular spines');
+rule('prickleLength prickleAngleDeg', (s) => s.prickleDensity > 0, 'No prickles');
 rule('laminaAspect laminaPeak laminaThickness laminaClosure petioleRatio petioleThickness petioleInsertion marginSerration laminaHoles marginLobes'
   + ' bladeArch bladeVFold laminaCamber marginRuffle laminaApexShape laminaBaseShape laminaTears laminaBendDeg', blades, 'No leaf blades (needles or spines)');
 rule('laminaAspect', (s) => blades(s) || lcIs('needle')(s), 'No leaf blades or needles (spines)');   // (a needle's width)
@@ -2134,6 +2222,9 @@ rule('marginRuffleCycles', both(blades, pos('marginRuffle')), 'No margin ruffle'
 rule('marginTeeth', both(blades, pos('marginSerration', 0.01)), 'No serration');
 rule('laminaTearDepth laminaTearDroop laminaTearGap', both(blades, pos('laminaTears')), 'No leaf tears');
 rule('midribRadius', blades, 'No leaf blades (needles or spines)');
+rule('stolonLength stolonEmergence stolonInterval stolonRadius', (s) => s.stolonCount > 0, 'No stolons');
+rule('stolonCount', (s) => s.meristemLayout === 'basal_rosette', 'Only for a basal rosette');
+rule('scapeHeightRatio scapeRadius', (s) => s.meristemLayout === 'basal_rosette' || s.meristemLayout === 'caespitose_tussock', 'Only for a ground rosette');
 rule('furledLeaves deadLeafCollapse suckerCount suckerEmergence suckerInterval suckerSpacing suckerLeanDeg', (s) => s.meristemLayout === 'apical_rosette', 'Only for an apical rosette (a crown on a trunk)');
 rule('tendrilLength tendrilCoils', pos('tendrilProb'), 'No tendrils');
 rule('pitcherHood pitcherWing pitcherLip pitcherMouthSlope', both(blades, pos('laminaClosure', 0.12)), 'Only for closed (pitcher) leaves');
@@ -2141,10 +2232,11 @@ rule('headElongation headWrapDeg headPeel headBlanch', pos('headLeaves'), 'No he
 rule('complementSpreadDeg', pos('branchComplement'), 'No branch complement');
 rule('shortShootLeaves shortShootLengthFrac shortShootAngleDeg shortShootLeafAngleDeg', pos('shortShootFraction'), 'No short shoots');
 rule('inflHeightBias inflHeightMin floralSymmetry corollaTubeWidth labellumScale petalCount petalLength corollaWhorls petalApexShape petalCurl corollaFusion spatheWrap'
-  + ' terminalOrgan peduncleGrav whorlTiers unitsPerTier phenologySpread bloomTime floweringTime ripeTime fruitFallTime flowersPerApex apexFlowerTiltDeg apexFlowerAngleDeg apexFlowerProb rayCount capitulumRadius rayLengthRatio'
+  + ' terminalOrgan peduncleGrav whorlTiers unitsPerTier panicleClusterSize phenologySpread bloomTime floweringTime ripeTime fruitFallTime flowersPerApex apexFlowerTiltDeg apexFlowerAngleDeg apexFlowerProb rayCount rayWhorls rayWidthRatio rayInnerCupDeg capitulumRadius rayLengthRatio'
   + ' subunitCount fruitAggregation fruitScale fruitElongation fruitDensity fruitSet fruitPeak fruitTaper fruitBluntness fruitPolarIndent fruitRibCount fruitRibDepth fruitFlatness fruitLoment fruitGrav fruitCurve reproRoughness reproTranslucency',
   flowers, 'No flowers (Inflorescence None)');
-rule('rayCount capitulumRadius rayLengthRatio', both(flowers, isSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
+rule('rayCount rayWhorls rayWidthRatio rayInnerCupDeg capitulumRadius rayLengthRatio', both(flowers, isSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
+rule('panicleClusterSize', both(flowers, isSet('inflorescenceType', 'panicle')), 'Only for a panicle');
 rule('flowersPerApex apexFlowerProb', both(flowers, isSet('inflPos', 'terminal')), 'Only for terminal flowers');
 rule('apexFlowerTiltDeg', both(flowers, (s) => s.inflPos === 'terminal' && Math.round(s.flowersPerApex) <= 1), 'Only for one terminal flower per apex');
 rule('apexFlowerAngleDeg', both(flowers, (s) => s.inflPos === 'terminal' && Math.round(s.flowersPerApex) > 1), 'Only for several flowers per apex');
@@ -2185,6 +2277,7 @@ function buildDrawer() {
     activePreset = btn.dataset.preset;
     Object.assign(state, DEFAULTS, PRESETS[activePreset]);
     cam.dist = state.camDist; cam.targetY = state.camTargetY;
+    cam.yaw = state.supportMode === 'wall' ? -Math.abs(cam.yaw) : Math.abs(cam.yaw);   // a wall's face is towards -x
     pSec.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('active', b === btn));
     timeFromState(); syncUI(); regenerate();
   }));
@@ -2253,7 +2346,7 @@ function buildDrawer() {
           c.addEventListener('input', () => { state[k] = c.value; regenerateLive(); });
           c.addEventListener('change', regenerateIfPending);
         }
-        uiBindings.push(() => { for (const [c, k] of pairs) c.value = state[k]; });
+        uiBindings.push(() => { for (const [c, k] of pairs) c.value = state[k] || '#808080'; });   // (null: the core's own)
       } else if (it.type === 'check') {
         row.innerHTML = `<label class="check-row"><span>${it.lbl}</span><input type="checkbox" /></label>`;
         const cb = row.querySelector('input');
@@ -2278,7 +2371,7 @@ function buildDrawer() {
             } else {
               if (typeof v !== 'object' || Array.isArray(v) || v == null) throw new Error('expected an object');
               const flat = paramsToFlat(v);   // throws on an unknown field or value
-              const keep = { camDist: state.camDist, camTargetY: state.camTargetY, debugMode: state.debugMode, showCollider: state.showCollider };
+              const keep = { camDist: state.camDist, camTargetY: state.camTargetY, debugMode: state.debugMode, showCollider: state.showCollider, showLightDirection: state.showLightDirection };
               Object.assign(state, DEFAULTS, keep, flat);
               if (flat.camDist != null) cam.dist = flat.camDist;
               if (flat.camTargetY != null) cam.targetY = flat.camTargetY;
@@ -2311,7 +2404,7 @@ function updateGravBadge() {
 }
 
 // the keys that differ from DEFAULTS, viewer keys left out
-const VIEW_KEYS = new Set(['camDist', 'camTargetY', 'debugMode', 'showCollider', 'playbackGrowth']);
+const VIEW_KEYS = new Set(['camDist', 'camTargetY', 'debugMode', 'showCollider', 'showLightDirection', 'playbackGrowth']);
 function presetDiff() {
   const out = {};
   for (const k of Object.keys(state)) {
@@ -2375,12 +2468,6 @@ function initApp() {
     progOrgan = makeProg(VS_ORGAN, FS_MAIN);
     progFrond = makeProg(VS_FROND, FS_MAIN);
     gl.enable(gl.DEPTH_TEST);
-    // T: the wood as its mesh instead of its tubes (to compare)
-    window.addEventListener('keydown', (e) => {
-      if ((e.key === 't' || e.key === 'T') && !(e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName))) {
-        woodTubes = !woodTubes; showToast(woodTubes ? 'Wood: tubes' : 'Wood: mesh');
-      }
-    });
 
     // Render scale (pixels per CSS pixel): the screen's (at most 2), lowered while frames
     // are slow (adaptScale) and raised again when there is room, never below 1. On a
@@ -2424,6 +2511,25 @@ function initApp() {
       document.execCommand('copy'); document.body.removeChild(ta);
       showToast('Copied generalized preset JSON');
     });
+    // the plant as shown, built again with its organs as one mesh, as a glTF binary
+    document.getElementById('export-glb').addEventListener('click', () => {
+      try {
+        const { plant, templates } = pageCore.generate({ ...flatOf(presetParams()), organsAsMesh: true }, new Set());
+        const glb = VerdantMesh.plantGlb(plant, new Map(templates.map((t) => [t.id, t])), activePreset);
+        const name = (activePreset || 'plant') + '.glb';
+        // in a claude.ai artifact a page saves only through the viewer, and not .glb: zipped
+        if (artifactDownloads) {
+          artifactDownloads.save({ filename: name.replace(/\.glb$/, '.zip'), data: storedZip(name, glb) })
+            .catch((err) => { if (err.code !== 'declined') showError('Export Error: ' + err.message); });
+          return;
+        }
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' }));
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 0);
+      } catch (err) { showError('Export Error: ' + err.message); }
+    });
 
     buildDrawer();
     timeFromState(); syncUI();
@@ -2449,7 +2555,7 @@ function initApp() {
         if ((idle && ageAcc > 0.045) || !ontogenyPlaying) { ageAcc = 0; (ontogenyPlaying ? syncTimeUI : syncUI)(); regenerateLive(); }   // (stopped: every control once)
       }
 
-      if (tubeGL && woodTubes) bakeTubes(tubeGL, growNow(), curCropLoad ? VerdantOutput.cropWeightAt(curCropLoad, state.season) : 0);
+      if (tubeGL) bakeTubes(tubeGL, growNow(), curCropLoad ? VerdantOutput.cropWeightAt(curCropLoad, state.season) : 0);
       gl.clearColor(0.055, 0.075, 0.115, 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
@@ -2464,7 +2570,7 @@ function initApp() {
       // moved a tenth of the eye's distance (before any drawing: that frame sorts no
       // instances, so the two never share one)
       let tubesPicked = false;
-      if (tubeGL && woodTubes) {
+      if (tubeGL) {
         const pxPerRad = lodPxPerRad(canvas);
         if (!tubeGL.view || viewMoved(view, tubeGL.view) > 0.1 || Math.abs(pxPerRad - tubeGL.pxAt) > 0.1 * pxPerRad) { tubeLod(tubeGL, view, pxPerRad); tubesPicked = true; }
       }
@@ -2477,8 +2583,7 @@ function initApp() {
       }
 
       for (const prog of [progMain, progInst, progTube, progOrgan, progFrond]) {
-        const tubesNow = woodTubes && tubeGL && curTubesOk;
-        if (prog === progTube && !tubesNow) continue;
+        if (prog === progTube && !tubeGL) continue;
         if (prog === progOrgan && !organGL.length && !recGL.some(e => e.blades)) continue;
         if (prog === progFrond && !frondGL.length && !recGL.some(e => e.gpu)) continue;
         gl.useProgram(prog);
@@ -2517,6 +2622,10 @@ function initApp() {
           gl.uniform2fv(u('uPhRange'), ts.phaseRange);
           gl.uniform1f(u('uTimeMax'), ts.timeMax); gl.uniform1f(u('uAge'), ts.age); gl.uniform1f(u('uRadiusMax'), ts.radiusMax);
           gl.uniform1f(u('uSwayMax'), ts.swayMax); gl.uniform1f(u('uLoadMax'), ts.loadOffsetMax || 0);
+          gl.uniform1f(u('uJunction'), ts.junctionSwell || 0); gl.uniform1f(u('uRootJunction'), ts.rootJunctionSwell || 0);
+          const cs = ts.crossSection || {};
+          gl.uniform4f(u('uRib'), cs.ribCount || 0, cs.ribDepth || 0, cs.buttressCount || 0, cs.buttressReach || 0);
+          gl.uniform3f(u('uPad'), cs.padWidth || 1, cs.padThickness || 1, cs.padRadius || 0);
           gl.uniform1f(u('uGrow'), growNow());
           const gT = growNow();
           for (const d of tubeGL.draws) {
@@ -2524,7 +2633,7 @@ function initApp() {
             let lo = 0, hi = d.instances;
             while (lo < hi) { const mid = (lo + hi) >> 1; if (d.formed[mid] <= gT) lo = mid + 1; else hi = mid; }
             if (!lo) continue;
-            gl.uniform1i(u('uSides'), d.sides); gl.uniform1i(u('uTip'), d.tip); gl.uniform1i(u('uStep'), d.step); gl.uniform1i(u('uCone'), d.cone ? 1 : 0);
+            gl.uniform1i(u('uSides'), d.sides); gl.uniform1i(u('uTip'), d.tip); gl.uniform1i(u('uStep'), d.step); gl.uniform1i(u('uCone'), d.cone ? 1 : 0); gl.uniform1i(u('uRings'), d.rings);
             gl.bindVertexArray(d.vao);
             gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_SHORT, 0, lo);
             drawnTris += d.count / 3 * lo;
@@ -2569,12 +2678,8 @@ function initApp() {
           gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
           gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null);
         } else if (prog === progMain) {
-          for (const m of meshes) {
-            if (!m || (m.mat === 'wood' && tubesNow)) continue;
-            // (played back: the meshed leaves and stalks are the full-age plant's, drawn only
-            // at its age, and the stalks once every site has flowered)
-            if (curPlayback && m.mat === 'leaves' && growNow() < curTop - 1e-3) continue;
-            if (curPlayback && m.mat === 'reproductive' && growNow() < 0.7 * curYears) continue;
+          if (supportGL) {
+            const m = supportGL;
             setMat(m.mat);
             gl.uniform1f(uKeysLoc, m.keys);
             gl.uniform1f(uVTimeLoc, m.vtime);
@@ -2665,6 +2770,40 @@ function initApp() {
 // A module on the page's thread too: it evaluates recorded organ sets as their time moves,
 // gives materials as their controls move, and builds when there is no worker.
 let pageCore = null;
+// the claude.ai artifact viewer's file saving, when the page is one
+let artifactDownloads = null;
+if (window.claude && window.claude.use) window.claude.use('downloads').then((d) => { artifactDownloads = d; }, () => {});
+// one file in a zip, stored (no compression)
+function storedZip(name, bytes) {
+  const crcTable = storedZip.table || (storedZip.table = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  }));
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) crc = crcTable[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  crc = (crc ^ 0xffffffff) >>> 0;
+  const fileName = new TextEncoder().encode(name), size = bytes.length;
+  const local = 30 + fileName.length, central = 46 + fileName.length;
+  const zip = new Uint8Array(local + size + central + 22), view = new DataView(zip.buffer);
+  const header = (at, signature, isCentral) => {
+    view.setUint32(at, signature, true);
+    let field = at + 4;
+    if (isCentral) { view.setUint16(field, 20, true); field += 2; }
+    view.setUint16(field, 20, true); view.setUint16(field + 8, 0x21, true);   // version; DOS date 1980-01-01
+    view.setUint32(field + 10, crc, true); view.setUint32(field + 14, size, true); view.setUint32(field + 18, size, true);
+    view.setUint16(field + 22, fileName.length, true);
+    zip.set(fileName, at + (isCentral ? 46 : 30));
+  };
+  header(0, 0x04034b50, false);
+  zip.set(bytes, local);
+  header(local + size, 0x02014b50, true);
+  const end = local + size + central;
+  view.setUint32(end, 0x06054b50, true);
+  view.setUint16(end + 8, 1, true); view.setUint16(end + 10, 1, true);
+  view.setUint32(end + 12, central, true); view.setUint32(end + 16, local + size, true);
+  return zip;
+}
 const pageCoreLoaded = (async () => {
   try {
     const bin = document.getElementById('verdant-wasm-bin'), b64 = bin ? bin.textContent.trim() : '';

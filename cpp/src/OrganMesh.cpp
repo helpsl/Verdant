@@ -20,6 +20,8 @@ namespace {
 inline Vec3 WindU(const Vec3& wind, double u) { return {wind[0], Clamp(wind[1] + u * 0.5, 0, 1), wind[2]}; }
 inline bool Truthy(double value) { return value != 0 && !std::isnan(value); }
 inline bool HasStr(const Str& text) { return !text.null && text.n > 0; }
+// the reach of a bipinnate pinna's leaflets to either side, of the pinna's length
+constexpr double BIPINNATE_PINNA_SPREAD = 0.55;
 } // namespace
 
 // 5 sides; frames carried along by parallel transport.
@@ -101,7 +103,10 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
         Vec3 pinnaDirection = vector3::Norm(vector3::Add(vector3::Scale(side, sign * js::Sin(pinnaAngle)), vector3::Scale(direction, js::Cos(pinnaAngle))));
         pinnaDirection = vector3::Norm(vector3::Add(vector3::Scale(pinnaDirection, js::Cos(droop)), vector3::Scale(upward, -js::Sin(droop))));
         const Vec3 pinnaSide = vector3::Norm(vector3::Cross(upward, pinnaDirection));
-        if (isBipinnate) {
+        if (isBipinnate && leafContext.bladeLod >= 2) {
+          // far off a pinna's leaflets read as one feathery strip: a blade over their reach
+          BladeMesh(leafContext, position, pinnaDirection, pinnaSide, pinnaLength, pinnaLength * BIPINNATE_PINNA_SPREAD, arch * 0.2, 0, 0, 0, wind, order, tint);
+        } else if (isBipinnate) {
           const double subPairs = js::Max(1, js::Round(leafSettings.subPinnaePairs));
           for (int subPair = 0; subPair < subPairs; subPair++) {
             const double subPinnaU = (subPair + 0.5) / subPairs;
@@ -264,7 +269,7 @@ void SleeveMesh(MeshBuffer& leaves, const Vec3& position, const Vec3& direction,
   for (int i = 0; i < rings; i++)
     for (int j = 0; j < segmentCount; j++) {
       const uint32_t ringVertex = baseVertex + i * stride + j, nextRingVertex = ringVertex + stride;
-      leaves.quad(ringVertex, nextRingVertex, ringVertex + 1, nextRingVertex + 1);
+      leaves.quad(ringVertex, ringVertex + 1, nextRingVertex, nextRingVertex + 1);
     }
 }
 
@@ -343,7 +348,9 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
                               ? 10
                               : 6;
   if (ruffleAmount > 0.05) neededSegments = js::Max(neededSegments, js::Ceil(ruffleCycles * 8));
-  if (leafSettings.marginSerration > 0.01) neededSegments = js::Max(neededSegments, js::Ceil(teeth * 4 / js::Max(0.05, 1 - petioleRatio)));
+  // a row a tooth's tip and one its notch, when nothing else asks for more rows
+  const double serrationRows = js::Ceil(teeth * 2 / js::Max(0.05, 1 - petioleRatio));
+  if (leafSettings.marginSerration > 0.01) neededSegments = js::Max(neededSegments, serrationRows);
   if (leafSettings.laminaApexShape > 0.05 || leafSettings.laminaBaseShape > 0.05) neededSegments = js::Max(neededSegments, 12);
   const int lobes = isTubular ? 0 : static_cast<int>(js::Max(0, js::Round(js::OrElse(leafSettings.marginLobes, 0))));
   if (lobes > 0) neededSegments = js::Max(neededSegments, js::Ceil(lobes * 6 / js::Max(0.05, 1 - petioleRatio)));
@@ -353,6 +360,8 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
   if (holeCount > 0) neededSegments = js::Max(neededSegments, js::Ceil(holeCount * 9 / js::Max(0.05, 1 - petioleRatio)));
   neededSegments = js::Min({96, bladeLod > 0 ? js::Max(2, BLADE_LOD_ROWS[bladeLod]) : 96, neededSegments});
   const int segmentCount = static_cast<int>(neededSegments);
+  const bool zigzagTeeth = leafSettings.marginSerration > 0.01 && neededSegments == serrationRows;
+  int bladeRow = 0;
   // (the coarsest level a kite: two rows, the margins only, no midrib: two triangles)
   const int columnCount = isTubular ? 9 : holeCount > 0 ? 25
                                       : tearCount > 0   ? 9
@@ -384,30 +393,40 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
   std::vector<Vec3> midlinePoints; // the midline, row by row (the midrib runs along it)
   const double ridgeRadius = !isTubular && leafSettings.midribRadius > 0 ? leafSettings.midribRadius * length : 0;
 
+  // the half-width at u along the leaf (petiole or blade), and its blade u
+  auto widthAt = [&](double u, double& bladeU) {
+    bladeU = 0;
+    if (u < petioleRatio && petioleRatio > 0.01) return js::Max(0.0015, maxHalfWidth * 0.045); // the petiole: ~1.5 cm across on a 45 cm leaf
+    bladeU = Clamp((u - petioleRatio) / js::Max(0.05, 1 - petioleRatio), 0, 1);
+    double envelope = isTubular && closure > 0.72 && !(furl != 0) ? Mix(0.24, 1.0, js::Sin(js::Pow(bladeU, peakPow) * js::PI * 0.78)) : js::Sin(js::Pow(bladeU, peakPow) * js::PI);
+    // Outline: laminaApexShape / laminaBaseShape 0 taper to a point, 1 round off bluntly
+    if (!isTubular) {
+      const double warpedU = js::Pow(bladeU, peakPow), endShape = warpedU > 0.5 ? leafSettings.laminaApexShape : leafSettings.laminaBaseShape;
+      if (endShape > 0.001) envelope = envelope > 1e-9 ? js::Pow(envelope, 1 - 0.85 * Clamp(endShape, 0, 1)) : 0;
+    }
+    double halfWidth = maxHalfWidth * envelope;
+    // Lobed margin: marginLobes rounded lobes a side
+    if (lobes > 0) {
+      const double lobeWave = js::Abs(js::Sin(js::PI * lobes * bladeU));
+      halfWidth *= 1 - Clamp(leafSettings.marginLobeDepth, 0, 0.95) * js::Pow(1 - lobeWave, 2.2);
+    }
+    if (!zigzagTeeth && leafSettings.marginSerration > 0.01) halfWidth *= 1 + leafSettings.marginSerration * js::Pow(js::Abs(js::Sin(bladeU * js::PI * teeth)), 2.6) * js::Sin(bladeU * js::PI);
+    return halfWidth;
+  };
   for (int row = 0; row <= segmentCount; row++) {
     const double u = row * segmentFraction;
-    double halfWidth = NAN, bladeU = 0;
-    if (u < petioleRatio && petioleRatio > 0.01) {
-      halfWidth = js::Max(0.0015, maxHalfWidth * 0.045); // the petiole: ~1.5 cm across on a 45 cm leaf
-    } else {
-      bladeU = Clamp((u - petioleRatio) / js::Max(0.05, 1 - petioleRatio), 0, 1);
-      double envelope = isTubular && closure > 0.72 && !(furl != 0)
-                            ? Mix(0.24, 1.0, js::Sin(js::Pow(bladeU, peakPow) * js::PI * 0.78))
-                            : js::Sin(js::Pow(bladeU, peakPow) * js::PI);
-      // Outline: laminaApexShape / laminaBaseShape 0 taper to a point, 1 round off bluntly
-      if (!isTubular) {
-        const double warpedU = js::Pow(bladeU, peakPow), endShape = warpedU > 0.5 ? leafSettings.laminaApexShape : leafSettings.laminaBaseShape;
-        if (endShape > 0.001) envelope = envelope > 1e-9 ? js::Pow(envelope, 1 - 0.85 * Clamp(endShape, 0, 1)) : 0;
-      }
-      halfWidth = maxHalfWidth * envelope;
-      // Lobed margin: marginLobes rounded lobes a side
-      if (lobes > 0) {
-        const double lobeWave = js::Abs(js::Sin(js::PI * lobes * bladeU));
-        halfWidth *= 1 - Clamp(leafSettings.marginLobeDepth, 0, 0.95) * js::Pow(1 - lobeWave, 2.2);
-      }
-      if (leafSettings.marginSerration > 0.01) {
-        halfWidth *= 1 + leafSettings.marginSerration * js::Pow(js::Abs(js::Sin(bladeU * js::PI * teeth)), 2.6) * js::Sin(bladeU * js::PI);
-      }
+    double bladeU = 0, halfWidth = widthAt(u, bladeU);
+    // (a coarse level's inner rows: the mean width over the row's span, so a few rows keep
+    // the blade's area rather than landing on its petiole or a lobe's sinus)
+    if (bladeLod >= 2 && row > 0 && row < segmentCount) {
+      constexpr int SPAN_SAMPLES = 24;
+      double sum = 0, ignored = 0;
+      for (int k = 0; k < SPAN_SAMPLES; k++) sum += widthAt(u + ((k + 0.5) / SPAN_SAMPLES - 0.5) * segmentFraction, ignored);
+      halfWidth = sum / SPAN_SAMPLES;
+    }
+    if (bladeU > 0 || !(u < petioleRatio && petioleRatio > 0.01)) {
+      if (zigzagTeeth && bladeRow % 2 == 1) halfWidth *= 1 + leafSettings.marginSerration * js::Sin(bladeU * js::PI);
+      bladeRow++;
     }
 
     const Color rowColor = color3::Lerp(baseColor, tipColor, u);
@@ -634,7 +653,8 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
     for (size_t i = 0; i + 1 < petioleCentres.size(); i++)
       for (int j = 0; j < sides; j++) {
         const uint32_t ringVertex = petioleBase + i * (sides + 1) + j, nextRingVertex = ringVertex + sides + 1;
-        leaves.quad(ringVertex, ringVertex + 1, nextRingVertex, nextRingVertex + 1);
+        // (side x upward points back along the petiole, so the ring runs the other way round)
+        leaves.quad(ringVertex, nextRingVertex, ringVertex + 1, nextRingVertex + 1);
       }
   }
   // midribRadius (x leaf length): the midrib as a raised ridge along the midline
@@ -769,6 +789,55 @@ void TendrilMesh(MeshBuffer& mesh, const TendrilScene& scene, Vec3 start, const 
   const double baseRadius = js::Max(0.0008, js::Min(nodeRadius * 0.25, tendrilLength * 0.012));
   for (Vec3& point : points) point[1] = js::Max(point[1], baseRadius * 1.5); // lying on the ground at worst
   PolyTube(mesh, points, baseRadius, baseRadius * 0.4, color, wind, order, occlusion, true);
+}
+
+// A stolon from start, run out along radial so far of its fullRun: arching up off the crown,
+// then lying on the ground, veering a little to side; its tip lifts while it grows
+// a flower or fruit stalk: a quadratic Bézier through controlPoint (or arched archY of its
+// length above its middle), five-sided, its sway rising along it
+void StalkMesh(MeshBuffer& mesh, const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& wind, double order,
+               double occlusion, double archY, const std::optional<Vec3>& controlPoint, int segments) {
+  if (vector3::Len(vector3::Sub(end, start)) < 1e-4) return;
+  const int sides = 5, stride = sides + 1;
+  const uint32_t baseVertex = mesh.count;
+  const Vec3 curveControl = controlPoint ? *controlPoint : vector3::Add(vector3::Lerp(start, end, 0.5), {0, vector3::Len(vector3::Sub(end, start)) * archY, 0});
+  Vec3 previousTangent = vector3::Norm(vector3::Sub(curveControl, start)), normal = InitialNormal(previousTangent);
+  for (int i = 0; i <= segments; i++) {
+    const double t = static_cast<double>(i) / segments, complement = 1 - t;
+    const Vec3 point = {complement * complement * start[0] + 2 * complement * t * curveControl[0] + t * t * end[0], complement * complement * start[1] + 2 * complement * t * curveControl[1] + t * t * end[1],
+                        complement * complement * start[2] + 2 * complement * t * curveControl[2] + t * t * end[2]};
+    const Vec3 tangent = vector3::Norm({2 * complement * (curveControl[0] - start[0]) + 2 * t * (end[0] - curveControl[0]), 2 * complement * (curveControl[1] - start[1]) + 2 * t * (end[1] - curveControl[1]),
+                                        2 * complement * (curveControl[2] - start[2]) + 2 * t * (end[2] - curveControl[2])});
+    normal = Transport(previousTangent, normal, tangent);
+    previousTangent = tangent;
+    const Vec3 binormal = vector3::Cross(tangent, normal);
+    const double radius = Mix(startRadius, endRadius, t);
+    for (int j = 0; j <= sides; j++) {
+      const double angle = (static_cast<double>(j) / sides) * js::PI * 2;
+      const Vec3 ringNormal = vector3::Add(vector3::Scale(normal, js::Cos(angle)), vector3::Scale(binormal, js::Sin(angle)));
+      mesh.addVertex(vector3::AddScaled(point, ringNormal, radius), ringNormal, static_cast<double>(j) / sides, t, color, {wind[0], wind[1] * t, wind[2]}, order, occlusion);
+    }
+  }
+  for (int i = 0; i < segments; i++)
+    for (int j = 0; j < sides; j++) {
+      const uint32_t lowerVertex = baseVertex + static_cast<uint32_t>(i * stride + j), upperVertex = lowerVertex + stride;
+      mesh.quad(lowerVertex, lowerVertex + 1, upperVertex, upperVertex + 1);
+    }
+}
+
+void StolonMesh(MeshBuffer& mesh, const Vec3& start, const Vec3& radial, const Vec3& side, const Vec3& upAxis, double run, double fullRun, double radius,
+                const Color& color, const Vec3& wind, double occlusion) {
+  if (run <= radius) return;
+  const double archLength = fullRun * STOLON_ARCH_SHARE, archHeight = fullRun * STOLON_ARCH_RISE;
+  std::vector<Vec3> points;
+  for (int k = 0; k <= STOLON_STEPS; k++) {
+    const double along = run * k / STOLON_STEPS;
+    const double arch = along < archLength ? js::Sin(js::PI * along / archLength) * archHeight : 0;
+    const double tipLift = (run < fullRun ? js::Max(0, 1 - (run - along) / (fullRun * 0.08)) : 0) * archHeight * 0.5;
+    const Vec3 ground = vector3::AddScaled(vector3::AddScaled(start, radial, along), side, STOLON_VEER * along * along / fullRun);
+    points.push_back(vector3::AddScaled(ground, upAxis, radius + arch + tipLift));
+  }
+  PolyTube(mesh, points, radius, radius * 0.8, color, wind, 1, occlusion, true);
 }
 
 // An axis organ under the crop. bd holds the nodes of its branch round its base, 27 numbers
