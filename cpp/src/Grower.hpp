@@ -411,7 +411,8 @@ public:
     std::optional<Gone> gone;
   };
   using Span = std::array<double, 2>;
-  static constexpr double LEAF_FLOOR = 0.004; // leaves rest this far above the substrate plane
+  static constexpr double LEAF_FLOOR = 0.004;      // leaves rest this far above the substrate plane
+  static constexpr double LEAF_AUTUMN_SPAN = 0.36; // leaves take this long to turn fully
   std::vector<LeafSet> leafSets;
   std::vector<std::unique_ptr<OrganSet>> bladeOrgans;
   std::vector<std::unique_ptr<LightKeys>> lightKeysOwn;
@@ -687,5 +688,8 @@ void WriteClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint
 // placed positions and normals into a cluster's frame; its timeline is timelines from to
 void ExpandLeafInstance(MeshBuffer& out, const MeshBuffer& leafTemplate, const std::vector<double>& instances, size_t o, const ClusterDesc* frame,
                         const std::vector<double>* timelines, size_t timelineOffset);
+
+// the leaves' colour keys over the year (PlantOutput.seasonKeys): spring to summer, summer to autumn
+std::array<double, 4> LeafSeasonKeys(const Params& config);
 
 } // namespace verdant

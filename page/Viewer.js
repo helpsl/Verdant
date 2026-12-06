@@ -145,7 +145,6 @@ const VS_INST = `#version 300 es
     vec4 qt = normalize(iQuat);
     vec3 p = uPosMin + iPos * uPosRange + iLoad * (uLoadMax * uCrop) + qrot(qt, q) * (iScale * size);
     vec3 wn = normalize(qrot(qt, n));
-    wn = normalize(mix(wn, vec3(0.0, 1.0, 0.0), uNormalUp));
     float phase = uPhRange.x + (iPhOrd.x + iPhOrd.y * 256.0) / 65535.0 * (uPhRange.y - uPhRange.x);
     vec3 w = vec3(iMisc.z * uSwayMax, min(iMisc.w + aWind.y, 1.0), phase);
     float sway = w.x * uWind;
@@ -611,11 +610,16 @@ const FS_MAIN = `#version 300 es
   uniform vec3 uSSS;                   // diffuseTransmissionColorFactor (linear)
   uniform vec4 uSheen;                 // KHR_materials_sheen: colour (linear), roughness
   uniform vec2 uCoat;                  // KHR_materials_clearcoat: factor, roughness
+  uniform float uNormalUp;             // instances: their normals' tilt to the sky for diffuse light (InstanceSet.normalUp)
   out vec4 oCol;
   vec3 V0() { return normalize(uEye - vP); }
   void main() {
     // a sheet is lit on the side facing the viewer; a closed solid by its own normals
-    vec3 n = normalize(uMat.z > 0.5 && !gl_FrontFacing ? -vN : vN);
+    // diffuse light by the canopy's softened normal; gloss by the surface's own, or a glossy
+    // leaf seen side on would mirror the sky all over
+    bool backFace = uMat.z > 0.5 && !gl_FrontFacing;
+    vec3 n0 = normalize(vN), nb = normalize(mix(n0, vec3(0.0, 1.0, 0.0), uNormalUp));
+    vec3 n = backFace ? -nb : nb, ns = backFace ? -n0 : n0;
     if (uDebug == 1) { oCol = vec4(n * 0.5 + 0.5, 1.0); return; }
     if (uDebug == 2) { oCol = vec4(vW.x, vW.y, 0.2, 1.0); return; }
     if (uDebug == 3) {
@@ -643,17 +647,18 @@ const FS_MAIN = `#version 300 es
     vec3 V = normalize(uEye - vP), H = normalize(uLightDir + V);
     float r2 = max(uMat.x * uMat.x, 0.03), shin = clamp(2.0 / (r2 * r2) - 2.0, 1.0, 2048.0);
     float F = 0.04 + 0.96 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
-    lit += sun * F * (shin + 8.0) / 8.0 * pow(max(dot(n, H), 0.0), shin) * ndl * 0.6;
-    float NoV = max(dot(n, V), 1e-3), NoH = max(dot(n, H), 0.0);
+    float ndlS = max(dot(ns, uLightDir), 0.0);
+    lit += sun * F * (shin + 8.0) / 8.0 * pow(max(dot(ns, H), 0.0), shin) * ndlS * 0.6;
+    float NoV = max(dot(ns, V), 1e-3), NoH = max(dot(ns, H), 0.0);
     // sheen (hairs, a wax bloom): the Charlie lobe and Neubelt's visibility, as glTF's
     // sheen; the layer under it loses what the sheen takes
     float sMax = max(uSheen.r, max(uSheen.g, uSheen.b));
     if (sMax > 0.0) {
       float a = max(uSheen.a * uSheen.a, 0.07), sinH = sqrt(max(1.0 - NoH * NoH, 0.0));
       float D = (2.0 + 1.0 / a) * pow(sinH, 1.0 / a) / 6.2832;
-      float Vis = 1.0 / (4.0 * (ndl + NoV - ndl * NoV) + 1e-3);
+      float Vis = 1.0 / (4.0 * (ndlS + NoV - ndlS * NoV) + 1e-3);
       float rim = pow(1.0 - NoV, 3.0);
-      lit = lit * (1.0 - 0.25 * sMax) + uSheen.rgb * (sun * D * Vis * ndl * 3.1416 + hemi * (0.45 + 0.55 * vAO) * rim * 0.6);
+      lit = lit * (1.0 - 0.25 * sMax) + uSheen.rgb * (sun * D * Vis * ndlS * 3.1416 + hemi * (0.45 + 0.55 * vAO) * rim * 0.6);
     }
     // clear coat (a smooth cuticle): a second, glossier specular lobe on top; the colour
     // under it dims by the coat's Fresnel
@@ -661,7 +666,7 @@ const FS_MAIN = `#version 300 es
       float Fv = 0.04 + 0.96 * pow(1.0 - NoV, 5.0);
       float c2 = max(uCoat.y * uCoat.y, 0.003), cs = clamp(2.0 / (c2 * c2) - 2.0, 1.0, 4096.0);
       float Fc = 0.04 + 0.96 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
-      lit = lit * (1.0 - uCoat.x * Fv) + uCoat.x * (sun * Fc * (cs + 8.0) / 8.0 * pow(NoH, cs) * ndl * 0.6 + hemi * Fv * 0.5);
+      lit = lit * (1.0 - uCoat.x * Fv) + uCoat.x * (sun * Fc * (cs + 8.0) / 8.0 * pow(NoH, cs) * ndlS * 0.6 + hemi * Fv * 0.5);
     }
     oCol = vec4(pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
   }`;

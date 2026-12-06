@@ -198,7 +198,7 @@ void Grower::emitHeadLeaf(const Vec3& base, const Vec3& radial, double headFract
   for (int i = 0; i < rows; i++)
     for (int j = 0; j < columns; j++) {
       const uint32_t lowerVertex = baseVertex + static_cast<uint32_t>(i * stride + j), upperVertex = lowerVertex + stride;
-      mesh.quad(lowerVertex, upperVertex, lowerVertex + 1, upperVertex + 1);
+      mesh.quad(lowerVertex, lowerVertex + 1, upperVertex, upperVertex + 1);
     }
 }
 

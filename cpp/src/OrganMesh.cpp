@@ -269,7 +269,7 @@ void SleeveMesh(MeshBuffer& leaves, const Vec3& position, const Vec3& direction,
   for (int i = 0; i < rings; i++)
     for (int j = 0; j < segmentCount; j++) {
       const uint32_t ringVertex = baseVertex + i * stride + j, nextRingVertex = ringVertex + stride;
-      leaves.quad(ringVertex, nextRingVertex, ringVertex + 1, nextRingVertex + 1);
+      leaves.quad(ringVertex, ringVertex + 1, nextRingVertex, nextRingVertex + 1);
     }
 }
 
@@ -653,7 +653,8 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
     for (size_t i = 0; i + 1 < petioleCentres.size(); i++)
       for (int j = 0; j < sides; j++) {
         const uint32_t ringVertex = petioleBase + i * (sides + 1) + j, nextRingVertex = ringVertex + sides + 1;
-        leaves.quad(ringVertex, ringVertex + 1, nextRingVertex, nextRingVertex + 1);
+        // (side x upward points back along the petiole, so the ring runs the other way round)
+        leaves.quad(ringVertex, nextRingVertex, ringVertex + 1, nextRingVertex + 1);
       }
   }
   // midribRadius (x leaf length): the midrib as a raised ridge along the midline

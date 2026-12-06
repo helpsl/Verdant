@@ -1008,10 +1008,15 @@ void Material(Tape& tape, const char* name, double roughness, bool doubleSided, 
   }
 }
 // Light through a leaf takes its pigments' colour: unless set, the leaf's own at the
-// season, brightened (a red maple glows red against the sun, an autumn crown orange)
+// season as its colour keys give it (only the leaves that fall turn), brightened (a red
+// maple glows red against the sun, an autumn crown orange)
 Vec3 LeafTransmissionColor(const Params& config) {
+  const std::array<double, 4> seasonKeys = LeafSeasonKeys(config);
   if (!config.leafSubsurfaceColor.null && config.leafSubsurfaceColor.n > 0) return HexRgb(config.leafSubsurfaceColor.view());
-  const Vec3 leaf = HexRgb((config.season >= config.leafAutumnTime ? config.leafAutumnColor : config.leafSummerColor).view());
+  const auto ramp = [](double from, double to, double x) { return to > from ? Clamp((x - from) / (to - from), 0, 1) : (x >= from ? 1.0 : 0.0); };
+  const Vec3 summer = HexRgb(config.leafSummerColor.view()), fall = vector3::Lerp(summer, HexRgb(config.leafAutumnColor.view()), config.abscission);
+  const Vec3 leaf = config.season < seasonKeys[2] ? vector3::Lerp(HexRgb(config.leafSpringColor.view()), summer, ramp(seasonKeys[0], seasonKeys[1], config.season))
+                                                  : vector3::Lerp(summer, fall, ramp(seasonKeys[2], seasonKeys[3], config.season));
   return {Clamp(leaf[0] * 1.5 + 0.05, 0, 1), Clamp(leaf[1] * 1.5 + 0.05, 0, 1), Clamp(leaf[2] * 1.5 + 0.05, 0, 1)};
 }
 void Materials(Tape& tape, const Params& config) {

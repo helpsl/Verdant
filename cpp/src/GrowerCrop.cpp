@@ -54,6 +54,11 @@ struct SegmentPoint {
 
 } // namespace
 
+std::array<double, 4> LeafSeasonKeys(const Params& config) {
+  // (full summer colour by the time autumn's starts)
+  return {0, js::Min(config.leafAutumnTime * (1 / 2.2) / 0.42, config.leafAutumnTime), config.leafAutumnTime, config.leafAutumnTime + Grower::LEAF_AUTUMN_SPAN};
+}
+
 void Grower::cropBend() {
   if (loads.empty() || !(config.gravity > 0)) return;
   // the fruit's force and moment about the origin at each node
@@ -497,7 +502,7 @@ void Grower::finish() {
     cropMassKg = 0;
     for (const Load& load : loads) cropMassKg += load.mass;
   }
-  seasonKeys = {0, config.leafAutumnTime * (1 / 2.2) / 0.42, config.leafAutumnTime, config.leafAutumnTime + 0.36};
+  seasonKeys = LeafSeasonKeys(config);
   double woodAxes = 0;
   for (const Branch* branch : branches)
     if (!skipCluster(*branch)) woodAxes++;

@@ -42,6 +42,7 @@ constexpr double RAY_TIP_LIGHTEN = 1.3;
 // a panicle branch tip's umbellate cluster: its outer pedicels' spread from the branch (radians)
 constexpr double CLUSTER_SPREAD = 1.1, GOLDEN_ANGLE = 2.39996;
 constexpr double UMBEL_RING_STEP = 0.3;
+constexpr double RACEME_PEDICEL_RATIO = 1.2; // a raceme's pedicel, in petal lengths
 double VariantDraw(int variant, uint32_t salt, int i) { return Hash32(0x5eed5eed, salt, variant, i) / 4294967296.0 * 2 - 1; }
 constexpr Timeline NO_BEND = {0, 0, 0, 0};
 enum Name { Flower,
@@ -946,8 +947,9 @@ struct ReproductionPass {
           };
           organInstance(Spikelet, 0, 1, build, spikeletPosition, frame[0], frame[1], frame[2], NO_BEND, spikeletTimeline, siteSock, false);
         } else {
-          const Vec3 stalkEnd = vector3::AddScaled(samplePoint.position, outDirection, 0.04);
-          stalk(samplePoint.position, stalkEnd, 0.0025, 0.002, stalkColor, site.wind, site.order, site.occlusion, 0);
+          const double pedicelLength = js::Min(0.04, js::Max(0.006, config.petalLength * RACEME_PEDICEL_RATIO));
+          const Vec3 stalkEnd = vector3::AddScaled(samplePoint.position, outDirection, pedicelLength);
+          stalk(samplePoint.position, stalkEnd, pedicelLength * 0.0625, pedicelLength * 0.05, stalkColor, site.wind, site.order, site.occlusion, 0);
           const Vec3 unitDirection = vector3::Norm(vector3::Add(outDirection, vector3::Scale(grower.gravityDirection, grower.sensedGravity * config.fruitGrav * 0.85)));
           emitUnit({stalkEnd, unitDirection, vector3::Norm(vector3::Cross(samplePoint.direction, radial)), site.wind, site.order, site.occlusion}, bloom, fruit, ripe, Mix(1, 0.72, u));
         }
