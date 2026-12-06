@@ -30,6 +30,8 @@ inline double JsMod(double a, double b) { return std::fmod(a, b); }
 constexpr int NEEDLE_LOD_STEPS[5] = {1, 2, 4, 8, 16};
 // an armature cone's base radius per unit length, and its sides per LOD
 constexpr double ARMATURE_SPINE_BASE = 0.1, ARMATURE_PRICKLE_BASE = 0.35;
+// a node sheath's lengths (to its radius) that have a template: powers of this
+constexpr double SHEATH_LENGTH_STEP = 1.25;
 constexpr int ARMATURE_LOD_SIDES[3] = {6, 4, 3};
 // a stolon's time to run out (fraction of the time to maturity); its daughter rosette's leaves (share of the
 // plant's count, and scale of their size)
@@ -1092,7 +1094,8 @@ void Grower::axisFoliage() {
                                  ? leafSize
                                  : leafSize * Mix(0.38, 1, Clamp(((*instanceSpan)[0] + (*instanceSpan)[1]) / 2 / yearsToMaturity, 0.08, 1)) / leafAgeScale;
     const bool clear = heightOf(basePoint) > shownSize * 1.1 + LEAF_FLOOR && !(waterY > 0.02 && basePoint[1] < waterY + shownSize * 1.1);
-    if (canInstanceLeaf(settings) && clear) {
+    // (a simple leaf near the ground is an axis organ, which keeps it above the ground)
+    if (canInstanceLeaf(settings) && (clear || settings.leafComplexity != LeafComplexity::Simple)) {
       const std::optional<Timeline> timeline = leafLife(leafSource.next());
       instanceTimeline = timeline ? *timeline : ALWAYS;
       const double phase = leafSource.range(0, js::PI * 2);
@@ -1106,7 +1109,7 @@ void Grower::axisFoliage() {
       const auto variant = static_cast<size_t>(js::Min(idCount - 1, js::Floor((phase / (js::PI * 2)) * idCount)));
       addLeafInstance(leafSets[static_cast<size_t>(ids[variant])], basePoint, outDirection, side, leafSize, wind, order);
       if (shownNow) leafCount++;
-    } else if (axisOrgans && settings.leafComplexity == LeafComplexity::Simple) {
+    } else if (settings.leafComplexity == LeafComplexity::Simple) {
       axisLeafOrgan(basePoint, outDirection, side, leafSize, wind, order);
     } else if (shownNow) {
       emitFoliarOrgan(basePoint, outDirection, side, leafSize, wind, order);
@@ -1140,8 +1143,10 @@ void Grower::axisFoliage() {
     }
     leafSource = keep;
   };
-  // node sheaths
+  // node sheaths: sleeves of radius 1 at the base, one template per length (a step of
+  // SHEATH_LENGTH_STEP), each instance scaled by its node's radius
   const Vec3 sheathRGB = HexRgb(config.sheathColor.view());
+  std::map<int, int> sheathSets;
   for (Branch* branchPointer : branches) {
     Branch& branch = *branchPointer;
     record(foliageRecorder, &branch);
@@ -1156,11 +1161,36 @@ void Grower::axisFoliage() {
       while (nextIndex < nodes.size() && !nodes[nextIndex]->isNode) nextIndex++;
       if (nextIndex >= nodes.size() || nodes[i]->axisFraction > settings.nodeSheathExtent) continue;
       const Node& node = *nodes[i];
-      const double gap = vector3::Len(vector3::Sub(nodes[nextIndex]->position, node.position));
-      SleeveMesh(*leaves, node.position, node.direction, node.normal, node.radius * 1.06, node.radius * 1.22, gap * settings.nodeSheathLength, 0, js::PI * 2,
-                 sheathRGB, node.wind, branch.order + 0.3, node.occlusion);
+      if (!armatureLife(branch, node, false)) continue;
+      // (its node's radius grown: a sheathed stem, a grass's or a bamboo's, thickens little after forming)
+      const double radius = node.radius * 1.06;
+      const double length = vector3::Len(vector3::Sub(nodes[nextIndex]->position, node.position)) * settings.nodeSheathLength;
+      if (!(radius > 1e-6) || !(length > 1e-6)) continue;
+      const int lengthStep = static_cast<int>(js::Round(js::Log(length / radius) / js::Log(SHEATH_LENGTH_STEP)));
+      auto found = sheathSets.find(lengthStep);
+      if (found == sheathSets.end()) {
+        LeafSet leafSet;
+        MeshBuffer sleeve;
+        SleeveMesh(sleeve, {0, 0, 0}, {0, 0, 1}, {1, 0, 0}, 1, 1.22 / 1.06, js::Pow(SHEATH_LENGTH_STEP, lengthStep), 0, js::PI * 2, sheathRGB, {0, 0, 0}, 0, 1);
+        leafSet.lods.push_back(std::move(sleeve));
+        leafSet.needleWidth = 2;
+        found = sheathSets.emplace(lengthStep, static_cast<int>(leafSets.size())).first;
+        leafSets.push_back(std::move(leafSet));
+      }
+      tagInstances('S', {branch.seed, double(i)});
+      LeafSet& set = leafSets[static_cast<size_t>(found->second)];
+      const Vec3 across = vector3::Norm(vector3::Perp(node.normal, node.direction));
+      const Vec3 frameX = vector3::Scale(across, radius), frameY = vector3::Scale(vector3::Cross(node.direction, across), radius), frameZ = vector3::Scale(node.direction, radius);
+      set.instances.insert(set.instances.end(), {node.position[0], node.position[1], node.position[2], frameX[0], frameX[1], frameX[2], frameY[0], frameY[1], frameY[2], frameZ[0], frameZ[1], frameZ[2], 0, 0,
+                                                 0, 0, 1, branch.order + 0.3, node.occlusion, node.wind[0], node.wind[1], node.wind[2]});
+      set.timeline.insert(set.timeline.end(), ALWAYS.begin(), ALWAYS.end());
+      const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
+      set.life.insert(set.life.end(), life.begin(), life.end());
+      set.car.push_back(carNow);
+      set.instanceCount++;
     }
   }
+  instanceSpan.reset();
   // tendrils
   PRNG tendrilRandom(js::ToUint32(js::ToInt32(config.seed) ^ 0x7E4D2C11));
   OrganSet* tendrilSet = nullptr;
