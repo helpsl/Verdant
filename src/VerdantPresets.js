@@ -367,11 +367,11 @@ const PRESET_PARAMS = {
     'orders[0].leaf.laminaThicknessM': 0.06, 'orders[0].leaf.laminaCamber': 0.26, 'orders[0].leaf.marginSerration01': 0.1, 'orders[0].leaf.marginToothCount': 22, 'orders[0].leaf.bladeArch': 0.12, 'orders[0].leaf.variegation01': 0.25,   // fleshy, pale-flecked
     'orders[0].leaf.bladeVFoldDeg': 14, 'orders[0].leaf.leafDensity': 0.95, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.85, 'orders[0].leaf.normalUpBias01': 0.35,
     'orders[0].leaf.abaxialColor': rgb('#5f8c63'), 'orders[0].leaf.sizeM': 0.5,
-    'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.85, 'growth.floweringTimeYears': 0.1, 'growth.ripeTimeYears': 1, 'inflorescence.peduncleLengthM': 0.42, 'inflorescence.peduncleGravitropism': -0.92,
+    'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.85, 'growth.floweringTimeYears': 0.1, 'growth.ripeTimeYears': 1, 'inflorescence.peduncleLengthM': 0.3, 'inflorescence.scapeRadiusM': 0.007, 'inflorescence.peduncleGravitropism': -0.92,
     'flower.corollaFusion01': 1, 'flower.corollaTubeWidthRatio': 0.4, 'flower.corollaCup01': 1.5, 'flower.petalCount': 6, 'flower.petalColor': rgb('#f97316'),   // narrow tubes, lobes barely open
     'fruit.radiusM': 0.006, 'fruit.elongation': 2,   // capsules 2.4 x 1.2 cm
     'flower.petalLengthM': 0.025,   // tubular flowers about 2.5 cm
-    'inflorescence.tierCount': 9, 'fruit.gravitropism': 0.95,   // a dense raceme of hanging tubular flowers
+    'inflorescence.tierCount': 15, 'fruit.gravitropism': 0.95,   // a dense raceme of hanging tubular flowers
     'view.distanceM': 1.9, 'view.targetHeightM': 0.38,
   }),
   agave: fromPaths({
@@ -843,9 +843,9 @@ const PRESET_PARAMS = {
     'orders[0].leaf.laminaThicknessM': 0.01, 'orders[0].leaf.laminaCamber': 0.3, 'orders[0].leaf.bladeArch': 0.05, 'orders[0].leaf.leafDensity': 2, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.35,
     'orders[0].leaf.sizeM': 0.07, 'rosette.heading01': 0, 'orders[0].leaf.normalUpBias01': 0.4,
     'orders[0].leaf.springColor': rgb('#6f9a92'), 'orders[0].leaf.summerColor': rgb('#628c88'), 'orders[0].leaf.abaxialColor': rgb('#7f9494'),
-    'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.35, 'growth.floweringTimeYears': 0.08, 'growth.ripeTimeYears': 0.45, 'inflorescence.peduncleLengthM': 0.2, 'inflorescence.peduncleGravitropism': -0.5, 'flower.petalColor': rgb('#f28a4a'), 'inflorescence.tierCount': 4,
+    'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.35, 'growth.floweringTimeYears': 0.08, 'growth.ripeTimeYears': 0.45, 'inflorescence.position': 'Axillary', 'inflorescence.scapeHeightRatio': 2.4, 'inflorescence.scapeRadiusM': 0.0025, 'inflorescence.peduncleLengthM': 0.07, 'inflorescence.peduncleGravitropism': 0.4, 'flower.petalColor': rgb('#f28a4a'), 'inflorescence.tierCount': 4,   // a slender scape from a leaf axil, nodding at the tip
     'fruit.radiusM': 0.003, 'fruit.elongation': 1.5,
-    'view.distanceM': 0.45, 'view.targetHeightM': 0.05,
+    'view.distanceM': 0.6, 'view.targetHeightM': 0.1,
   }),
   dragon: fromPaths({
     'material.leafGlaucousness01': 0.55, 'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.15, 'material.woodRoughness01': 0.7,   // stiff waxy leaves, smooth grey bark

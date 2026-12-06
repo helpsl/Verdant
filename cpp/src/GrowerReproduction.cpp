@@ -42,7 +42,7 @@ constexpr double RAY_TIP_LIGHTEN = 1.3;
 // a panicle branch tip's umbellate cluster: its outer pedicels' spread from the branch (radians)
 constexpr double CLUSTER_SPREAD = 1.1, GOLDEN_ANGLE = 2.39996;
 constexpr double UMBEL_RING_STEP = 0.3;
-constexpr double RACEME_PEDICEL_RATIO = 1.2; // a raceme's pedicel, in petal lengths
+constexpr double RACEME_PEDICEL_RATIO = 0.6; // a raceme's pedicel, in petal lengths
 double VariantDraw(int variant, uint32_t salt, int i) { return Hash32(0x5eed5eed, salt, variant, i) / 4294967296.0 * 2 - 1; }
 constexpr Timeline NO_BEND = {0, 0, 0, 0};
 enum Name { Flower,
@@ -856,9 +856,12 @@ struct ReproductionPass {
       normals.push_back(rachisNormal);
     }
     // a panicle on a scape takes its girth from the scape's
+    // and a raceme on one carries on from its top
     const double scapeGirth = type == InflorescenceType::Panicle && site.hasCulm ? config.scapeRadius : 0;
     const double rachisRadius = type == InflorescenceType::TieredWhorl ? 0.028
-                                                                       : (type == InflorescenceType::Panicle ? js::Max({0.007, config.fruitScale * 0.16, scapeGirth * 0.5}) : 0.007);
+                                : type == InflorescenceType::Panicle   ? js::Max({0.007, config.fruitScale * 0.16, scapeGirth * 0.5})
+                                : site.hasCulm && !spikelets           ? config.scapeRadius * 0.5
+                                                                       : 0.007;
     const double pedicelRadius = js::Max({0.0025, config.fruitScale * 0.07, scapeGirth * 0.15});
     for (int s = 0; s < steps; s++)
       stalk(points[size_t(s)], points[size_t(s) + 1], Mix(rachisRadius, rachisRadius * 0.45, static_cast<double>(s) / steps),
@@ -1344,7 +1347,9 @@ void ReproductionPass::run() {
     const int culms = grower.meristem == MeristemLayout::CaespitoseTussock ? 6 : (grower.waterY > 0.05 ? 3 : 1);
     for (int culm = 0; culm < culms; culm++) {
       const double azimuth = (static_cast<double>(culm) / culms) * js::PI * 2 + siteRandom.nextSigned() * 0.35;
-      const double baseRadius = config.crownRadius * siteRandom.range(0.05, 0.55);
+      // an axillary scape rises from a leaf axil out among the leaves, leaning out (an echeveria's)
+      const bool axillaryScape = config.inflPos == InflPos::Axillary && culms == 1 && grower.waterY <= 0.05;
+      const double baseRadius = config.crownRadius * siteRandom.range(0.05, 0.55) + (axillaryScape ? grower.effectiveLeafSize * 0.3 : 0);
       const Vec3 radial = vector3::Add(vector3::Scale(grower.sideAxisX, js::Cos(azimuth)), vector3::Scale(grower.sideAxisZ, js::Sin(azimuth)));
       const Vec3 culmBase = vector3::AddScaled(vector3::Scale(radial, baseRadius), grower.upAxis, 0.01);
       double culmHeight = NAN;
@@ -1354,7 +1359,8 @@ void ReproductionPass::run() {
         const double heightDraw = siteRandom.range(0.95, 1.32);
         culmHeight = grower.effectiveLeafSize * (IsNull(config.scapeHeightRatio) ? heightDraw : config.scapeHeightRatio * heightDraw / 1.135);
       }
-      const double lean = culms > 1 ? siteRandom.range(0.14, 0.34) : 0.08;
+      const double lean = culms > 1 ? siteRandom.range(0.14, 0.34) : axillaryScape ? 0.45
+                                                                                   : 0.08;
       const Vec3 targetUp = grower.waterY > 0.05 ? Vec3{0, 1, 0} : grower.upAxis;
       const Vec3 culmTop = vector3::Add(culmBase, vector3::Add(vector3::Scale(targetUp, culmHeight), vector3::Scale(radial, culmHeight * lean)));
       const double phase = siteRandom.range(0, 6.28);
