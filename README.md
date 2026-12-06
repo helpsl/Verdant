@@ -1,6 +1,6 @@
 # Verdant botanical prototype
 
-A procedural plant generator that runs in the browser (pure WebGL2, no dependencies). 46 example species, from oak and spruce to tulip, monstera and a 0 g orbital plant, are
+A procedural plant generator that runs in the browser (pure WebGL2, no dependencies). 47 example species, from oak and spruce to tulip, monstera and a 0 g orbital plant, are
 parameter sets for one general growth model: node-based branching, tropisms (gravity, light,
 touch), shading and shedding, the pipe model for wood, growth through age, and wind.
 
@@ -22,8 +22,8 @@ The generator runs in a Web Worker behind a small message API:
   range and default. Requests and presets hold only what differs from the defaults, and
   `orders[k]` holds for order k and the orders above it. `tools/ParamsCheck.js` keeps the
   defaults and presets in step with it.
-- `api/Verdant.d.ts`: the messages and the plant they carry (meshes as typed arrays, instanced
-  leaves, a collider), for TypeScript users and as the contract for every engine behind the
+- `api/Verdant.d.ts`: the messages and the plant they carry (the wood as tubes, instanced
+  leaves, flowers and fruit, organ sets, the supports' shapes), for TypeScript users and as the contract for every engine behind the
   worker (the C++ core built to WebAssembly, `cpp/`).
 - `cpp/build/verdant-core.wasm` (`cmake --preset wasm && cmake --build --preset wasm`, in
   `cpp/`): the generator, the C++ core as
@@ -61,7 +61,7 @@ client.forget(idsNoLongerDrawn);   // a later plant that uses one gets it again
 
 Instanced shapes are templates with a content id: the worker sends each one once, in
 the result of the first plant that uses it, and every plant (any seed) that makes the
-same shape refers to the same id. API version 16 (2026-12-03); api/Verdant.d.ts lists
+same shape refers to the same id. API version 19; api/Verdant.d.ts lists
 what each version changed. Each template and each plant carries its box (`bounds`):
 what an engine frames its cards and impostors by (`docs/impostors.md`).
 
