@@ -1364,11 +1364,12 @@ void ReproductionPass::run() {
       const Vec3 targetUp = grower.waterY > 0.05 ? Vec3{0, 1, 0} : grower.upAxis;
       const Vec3 culmTop = vector3::Add(culmBase, vector3::Add(vector3::Scale(targetUp, culmHeight), vector3::Scale(radial, culmHeight * lean)));
       const double phase = siteRandom.range(0, 6.28);
-      // (the culm's top sways as its stalk does there, so the head stays on it)
-      const Vec3 wind = {0.6 * vector3::Len(vector3::Sub(culmTop, culmBase)), 0.48, phase};
+      // (the culm's top sways as its stalk does there, so the head stays on it; no flutter:
+      // each stalk of the head would flutter from nothing at its base, and come apart)
+      const Vec3 wind = {0.6 * vector3::Len(vector3::Sub(culmTop, culmBase)), 0, phase};
       const double onKey = Hash32(config.seed, culm, 0x636c6d) / 4294967296.0;
       if (onKey >= flowerOn) continue;
-      reproduction().anchor = MeshBuffer::Anchor{culmBase, {0, 0.48, phase}, 0.6};
+      reproduction().anchor = MeshBuffer::Anchor{culmBase, {0, 0, phase}, 0.6};
       stalkAppear = Clamp((0.45 + 0.25 * onKey) * grower.yearsToMaturity, 0, grower.ageYears);
       stalk(culmBase, culmTop, config.scapeRadius, config.scapeRadius * 0.5, vector3::Lerp(HexRgb(config.stalkColor.view()), {1, 1, 1}, 0.08), wind, 1.2, 0.92, 0.12, std::nullopt, 5);
       reproduction().anchor.reset();
