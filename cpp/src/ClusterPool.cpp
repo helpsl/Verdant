@@ -41,7 +41,7 @@ std::deque<Kept>& KeptPools() {
 
 // Bytes of another layout are refused.
 constexpr uint32_t POOL_MAGIC = 0x6c6f6f70; // 'pool'
-constexpr uint32_t POOL_FORMAT = 1;
+constexpr uint32_t POOL_FORMAT = 2;
 
 void SerializeSite(ByteWriter& writer, const ClusterTemplate::LocalSite& site) {
   writer.raw(site.position);
@@ -119,6 +119,8 @@ void WriteClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint
   writer.u32(static_cast<uint32_t>(pool.size()));
   for (const ClusterTemplate& clusterTemplate : pool) {
     writer.mesh(clusterTemplate.wood);
+    writer.u32(static_cast<uint32_t>(clusterTemplate.woodLevels.size()));
+    for (const MeshBuffer& level : clusterTemplate.woodLevels) writer.mesh(level);
     writer.u32(static_cast<uint32_t>(clusterTemplate.levels.size()));
     for (const MeshBuffer& level : clusterTemplate.levels) writer.mesh(level);
     writer.flag(clusterTemplate.needles);
@@ -144,6 +146,10 @@ bool ReadClusterPool(std::span<const uint8_t> bytes, std::vector<ClusterTemplate
   out.assign(count, ClusterTemplate{});
   for (ClusterTemplate& clusterTemplate : out) {
     reader.mesh(clusterTemplate.wood);
+    const uint32_t woodLevelCount = reader.u32();
+    if (!reader.valid || woodLevelCount > 64) return false;
+    clusterTemplate.woodLevels.resize(woodLevelCount);
+    for (MeshBuffer& level : clusterTemplate.woodLevels) reader.mesh(level);
     const uint32_t levelCount = reader.u32();
     if (!reader.valid || levelCount > 64) return false;
     clusterTemplate.levels.resize(levelCount);

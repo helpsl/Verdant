@@ -79,6 +79,7 @@ void Grower::woodMesh() {
     const bool hasFlareLobes = isSwellingTrunk(branch) && config.flare > 1.01 && rootBearings != nullptr;
     const int sides = static_cast<int>(hasButtress ? js::Max(baseSides, js::Round(config.buttressCount) * 6) : (hasFlareLobes ? js::Max(baseSides, FLARE_LOBED_SIDES) : baseSides));
     const auto stride = static_cast<uint32_t>(sides + 1);
+    branch.woodSides = sides;
     const uint32_t baseVertex = wood.count;
     const size_t nodeCount = branch.nodes.size();
     const bool hasNodalProfile = !branch.isAerial && (config.nodalRingBulge > 0.01 || config.internodeConstriction > 0.01);

@@ -23,6 +23,8 @@
 #include <cstring>
 #include <map>
 #include <optional>
+#include <set>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -559,11 +561,63 @@ struct PackedTubes {
   double loadMax = 0;
   bool hasOcclusionKeys = false;
   std::vector<uint8_t> occlusionKeys;
+  std::vector<uint32_t> tubeIndexOf; // each of the grower's tubes' place in tubeBytes
 };
+// The grower's tubes in the order they go out: by branch order, and within one the
+// thickest at its base first (its largest radius), a tube never before its parent
+std::vector<uint32_t> TubeOutputOrder(const TubeSet& tubeSet) {
+  const std::vector<float>&tubes = tubeSet.tubes, &points = tubeSet.points;
+  const size_t tubeCount = tubes.size() / TUBE_STRIDE;
+  struct Ready {
+    float order, baseRadius;
+    uint32_t tube;
+    bool operator<(const Ready& other) const {
+      if (order != other.order) return order < other.order;
+      if (baseRadius != other.baseRadius) return baseRadius > other.baseRadius;
+      return tube < other.tube;
+    }
+  };
+  auto readyOf = [&](uint32_t tube) {
+    const size_t pointOffset = static_cast<size_t>(tubes[size_t(tube) * TUBE_STRIDE]) * TUBE_POINT_STRIDE;
+    float baseRadius = 0;
+    for (size_t k = 0; k < TUBE_KEYS; k++) baseRadius = std::max(baseRadius, points[pointOffset + TP_R + k]);
+    return Ready{tubes[size_t(tube) * TUBE_STRIDE + 5], baseRadius, tube};
+  };
+  std::vector<std::vector<uint32_t>> children(tubeCount);
+  std::set<Ready> ready;
+  for (uint32_t tube = 0; tube < tubeCount; tube++) {
+    const float parent = tubes[size_t(tube) * TUBE_STRIDE + 2];
+    if (parent < 0)
+      ready.insert(readyOf(tube));
+    else
+      children[static_cast<size_t>(parent)].push_back(tube);
+  }
+  std::vector<uint32_t> outputOrder;
+  outputOrder.reserve(tubeCount);
+  while (!ready.empty()) {
+    const uint32_t tube = ready.begin()->tube;
+    ready.erase(ready.begin());
+    outputOrder.push_back(tube);
+    for (const uint32_t child : children[tube]) ready.insert(readyOf(child));
+  }
+  return outputOrder;
+}
 PackedTubes PackTubes(const TubeSet& tubeSet) {
   PackedTubes packed;
   const std::vector<float>&tubes = tubeSet.tubes, &points = tubeSet.points;
   const size_t tubeCount = tubes.size() / TUBE_STRIDE, pointCount = points.size() / TUBE_POINT_STRIDE;
+  const std::vector<uint32_t> outputOrder = TubeOutputOrder(tubeSet);
+  if (outputOrder.size() != tubeCount) Trap(); // a tube whose parent is not before it
+  packed.tubeIndexOf.assign(tubeCount, 0);
+  for (size_t i = 0; i < tubeCount; i++) packed.tubeIndexOf[outputOrder[i]] = static_cast<uint32_t>(i);
+  // each point's place in pointBytes: its tube's points stay together, base first
+  std::vector<uint32_t> pointIndexOf(pointCount, 0);
+  uint32_t pointsPlaced = 0;
+  for (const uint32_t tube : outputOrder) {
+    const auto first = static_cast<size_t>(tubes[size_t(tube) * TUBE_STRIDE]), count = static_cast<size_t>(tubes[size_t(tube) * TUBE_STRIDE + 1]);
+    for (size_t j = first; j < first + count; j++) pointIndexOf[j] = pointsPlaced++;
+  }
+  if (pointsPlaced != pointCount) Trap(); // a point in no tube, or in two
   const double age = tubeSet.age;
   Vec3 positionMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, positionMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   double timeMax = age, radiusMax = 0, swayMax = 0, phaseMin = js::POSITIVE_INFINITY, phaseMax = -js::POSITIVE_INFINITY;
@@ -588,11 +642,11 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
   packed.tubeBytes.assign(tubeCount * 16, 0);
   packed.pointBytes.assign(pointCount * TUBE_POINT_BYTES, 0);
   for (size_t i = 0; i < tubeCount; i++) {
-    const size_t tubeOffset = i * TUBE_STRIDE, tubeByteOffset = i * 16;
+    const size_t tubeOffset = i * TUBE_STRIDE, tubeByteOffset = size_t(packed.tubeIndexOf[i]) * 16;
     const double death = tubes[tubeOffset + 4];
-    Put<uint32_t>(packed.tubeBytes, tubeByteOffset, static_cast<uint32_t>(tubes[tubeOffset]));
+    Put<uint32_t>(packed.tubeBytes, tubeByteOffset, pointIndexOf[static_cast<size_t>(tubes[tubeOffset])]);
     Put<uint16_t>(packed.tubeBytes, tubeByteOffset + 4, static_cast<uint16_t>(tubes[tubeOffset + 1]));
-    Put<uint32_t>(packed.tubeBytes, tubeByteOffset + 6, tubes[tubeOffset + 2] < 0 ? 0xffffffffu : static_cast<uint32_t>(tubes[tubeOffset + 2]));
+    Put<uint32_t>(packed.tubeBytes, tubeByteOffset + 6, tubes[tubeOffset + 2] < 0 ? 0xffffffffu : packed.tubeIndexOf[static_cast<size_t>(tubes[tubeOffset + 2])]);
     Put<uint16_t>(packed.tubeBytes, tubeByteOffset + 10, static_cast<uint16_t>(tubes[tubeOffset + 3]));
     Put<uint16_t>(packed.tubeBytes, tubeByteOffset + 12, static_cast<uint16_t>(death > age ? 65535 : Unorm(death, 0, age, 65534, -1)));
     packed.tubeBytes[tubeByteOffset + 14] = static_cast<uint8_t>(tubes[tubeOffset + 5]);
@@ -600,7 +654,7 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
     const double end = js::Min(age, death);
     const auto first = static_cast<size_t>(tubes[tubeOffset]), count = static_cast<size_t>(tubes[tubeOffset + 1]);
     for (size_t j = first; j < first + count; j++) {
-      const size_t pointOffset = j * TUBE_POINT_STRIDE, pointByteOffset = j * TUBE_POINT_BYTES;
+      const size_t pointOffset = j * TUBE_POINT_STRIDE, pointByteOffset = size_t(pointIndexOf[j]) * TUBE_POINT_BYTES;
       for (size_t k = 0; k < 3; k++) Put<uint16_t>(packed.pointBytes, pointByteOffset + k * 2, static_cast<uint16_t>(Unorm(points[pointOffset + k], positionMin[k], range[k], 65535)));
       const auto octNormal = OctEncode(points[pointOffset + 3], points[pointOffset + 4], points[pointOffset + 5]);
       Put<int8_t>(packed.pointBytes, pointByteOffset + 6, static_cast<int8_t>(octNormal[0]));
@@ -627,14 +681,14 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
     for (const float offset : tubeSet.cropOffsets) offsetMax = js::Max(offsetMax, js::Abs(offset));
     if (offsetMax > 0) {
       packed.load.resize(tubeSet.cropOffsets.size());
-      for (size_t i = 0; i < tubeSet.cropOffsets.size(); i++) packed.load[i] = static_cast<int16_t>(Snorm(tubeSet.cropOffsets[i] / offsetMax, 32767));
+      for (size_t i = 0; i < tubeSet.cropOffsets.size(); i++) packed.load[size_t(pointIndexOf[i / 3]) * 3 + i % 3] = static_cast<int16_t>(Snorm(tubeSet.cropOffsets[i] / offsetMax, 32767));
       packed.hasLoad = true;
       packed.loadMax = offsetMax;
     }
   }
   if (tubeSet.hasOcclusionKeys && tubeSet.occlusionKeys.size() == pointCount * 4) {
     packed.occlusionKeys.resize(pointCount * 4);
-    for (size_t i = 0; i < packed.occlusionKeys.size(); i++) packed.occlusionKeys[i] = static_cast<uint8_t>(Unorm(tubeSet.occlusionKeys[i], 0, 1, 255));
+    for (size_t i = 0; i < packed.occlusionKeys.size(); i++) packed.occlusionKeys[size_t(pointIndexOf[i / 4]) * 4 + i % 4] = static_cast<uint8_t>(Unorm(tubeSet.occlusionKeys[i], 0, 1, 255));
     packed.hasOcclusionKeys = true;
   }
   packed.tubeCount = static_cast<uint32_t>(tubeCount);
@@ -1007,6 +1061,58 @@ void Material(Tape& tape, const char* name, double roughness, bool doubleSided, 
     tape.writeNumber(Mix(0.3, 0.06, glossFactor));
   }
 }
+// The spans of the year (season units, within 0 .. 1) in which what a viewer draws of the
+// plant changes: its timelines' ramps and its leaves' colour keys'
+struct SeasonSpans {
+  std::vector<std::array<double, 2>> spans;
+  bool springToSummer = false, summerToAutumn = false; // some leaf's colour keys differ
+  void add(double from, double until) {
+    if (!(until >= from) || until < 0 || from > 1) return;
+    spans.push_back({js::Max(0, from), js::Min(1, until)});
+  }
+  // (as InstanceSet.timeline's table: an organ's size, a fruit's size and ripeness, and its fall)
+  void organ(const double* times) {
+    add(times[0], times[1]);
+    add(times[2], times[3]);
+  }
+  void fruit(const double* times) {
+    add(times[0], js::Max(times[1], times[2]));
+    add(times[3], times[3]);
+  }
+  void leafColors(const Color& color) {
+    if (color.keys() != 3) return;
+    for (int k = 0; k < 3; k++) {
+      if (color[k] != color[3 + k]) springToSummer = true;
+      if (color[3 + k] != color[6 + k]) summerToAutumn = true;
+    }
+  }
+  // a mesh's per-vertex timelines (organs') and its leaves' colour keys
+  void mesh(const MeshBuffer& buffer) {
+    if (buffer.hasTimelines)
+      for (size_t i = 0; i + 3 < buffer.timelines.size(); i += 4) organ(&buffer.timelines[i]);
+    if (buffer.hasColorKeys && buffer.colorKeys.size() == 2)
+      for (size_t i = 0; i < buffer.colors.size() && !(springToSummer && summerToAutumn); i++) {
+        if (buffer.colors[i] != buffer.colorKeys[0][i]) springToSummer = true;
+        if (buffer.colorKeys[0][i] != buffer.colorKeys[1][i]) summerToAutumn = true;
+      }
+  }
+  // ascending, those within SEASON_SPAN_GAP of one another as one (each leaf falls at its
+  // own moment: a crown's fall is the span of them)
+  static constexpr double SEASON_SPAN_GAP = 1.0 / 512;
+  std::vector<std::array<double, 2>> merged(const std::array<double, 4>& seasonKeys) {
+    if (springToSummer) add(seasonKeys[0], seasonKeys[1]);
+    if (summerToAutumn) add(seasonKeys[2], seasonKeys[3]);
+    std::sort(spans.begin(), spans.end());
+    std::vector<std::array<double, 2>> out;
+    for (const auto& span : spans) {
+      if (!out.empty() && span[0] <= out.back()[1] + SEASON_SPAN_GAP)
+        out.back()[1] = js::Max(out.back()[1], span[1]);
+      else
+        out.push_back(span);
+    }
+    return out;
+  }
+};
 // Light through a leaf takes its pigments' colour: unless set, the leaf's own at the
 // season as its colour keys give it (only the leaves that fall turn), brightened (a red
 // maple glows red against the sun, an autumn crown orange)
@@ -1110,7 +1216,15 @@ void PackPlant(Tape& tape, Grower& grower) {
     const ClusterTemplate& clusterTemplate = (*grower.clusterContext->pool)[size_t(clusterSet.templateIndex)];
     PackTemplate packTemplate;
     packTemplate.kind = "cluster";
-    packTemplate.parts.push_back({"wood", {ToStream(clusterTemplate.wood)}});
+    Part woodPart{"wood", {}};
+    woodPart.lods.emplace_back(ToStream(clusterTemplate.wood));
+    for (const MeshBuffer& mesh : clusterTemplate.woodLevels) {
+      if (mesh.indices.empty())
+        woodPart.lods.emplace_back(std::nullopt);
+      else
+        woodPart.lods.emplace_back(ToStream(mesh));
+    }
+    packTemplate.parts.push_back(std::move(woodPart));
     Part leafPart{"leaves", {}};
     for (const MeshBuffer& mesh : clusterTemplate.levels) {
       if (mesh.indices.empty())
@@ -1130,8 +1244,15 @@ void PackPlant(Tape& tape, Grower& grower) {
     const Grower::ReproductionSet& reproductionSet = grower.reproductionSets[size_t(reproductionIndex)];
     PackTemplate packTemplate;
     packTemplate.kind = reproductionSet.kind == 1 ? "fruit" : "flower";
-    packTemplate.parts.push_back({"reproductive", {ToStream(reproductionSet.templateMesh)}});
+    Part reproductivePart{"reproductive", {}};
+    reproductivePart.lods.emplace_back(ToStream(reproductionSet.templateMesh));
     packTemplate.lodKind = "none";
+    if (!reproductionSet.hull.indices.empty()) {
+      reproductivePart.lods.emplace_back(ToStream(reproductionSet.hull));
+      packTemplate.lodKind = "hull";
+      packTemplate.lodSize = reproductionSet.hullLength;
+    }
+    packTemplate.parts.push_back(std::move(reproductivePart));
     packTemplate.timeline = reproductionSet.kind == 1 ? "fruit" : "organ";
     if (reproductionSet.hasCollider) {
       packTemplate.hasCollider = true;
@@ -1164,10 +1285,42 @@ void PackPlant(Tape& tape, Grower& grower) {
       }
     for (size_t upIndex = 0; upIndex < ups.size(); upIndex++) quantisedSets.push_back(QuantiseSet(accumulated.templateIndex, byUp[upIndex], accumulated.timed, accumulated.bends, ups[upIndex], tubeAge));
   }
+  // the seasons in which the plant drawn changes: of the instances there at its age,
+  // their templates, and the organ sets
+  SeasonSpans seasonSpans;
+  for (const SetAccumulator& accumulated : sets) {
+    const PackTemplate& packTemplate = packTemplates[size_t(accumulated.templateIndex)];
+    const bool fruit = packTemplate.timeline != nullptr && std::string_view(packTemplate.timeline) == "fruit";
+    for (const Chunk& chunk : accumulated.chunks) {
+      if (!chunk.timeline || chunk.timeline->empty()) continue;
+      for (size_t j = 0; j < size_t(chunk.instanceCount); j++) {
+        if (chunk.life && !chunk.life->empty() && !((*chunk.life)[j * 2] <= tubeAge && (*chunk.life)[j * 2 + 1] > tubeAge)) continue;
+        if (fruit)
+          seasonSpans.fruit(&(*chunk.timeline)[j * 4]);
+        else
+          seasonSpans.organ(&(*chunk.timeline)[j * 4]);
+      }
+    }
+  }
+  for (const int leafIndex : grower.outLeafSets)
+    if (!grower.leafSets[size_t(leafIndex)].lods.empty()) seasonSpans.mesh(grower.leafSets[size_t(leafIndex)].lods[0]);
+  for (const Grower::ClusterSet& clusterSet : grower.clusterSets) seasonSpans.mesh((*grower.clusterContext->pool)[size_t(clusterSet.templateIndex)].levels[0]);
+  for (const auto& organSet : grower.bladeOrgans) {
+    seasonSpans.mesh(organSet->mesh);
+    for (const Organ& organ : organSet->organs) {
+      if (organ.timeline) seasonSpans.organ(organ.timeline->data());
+      if (!organSet->reproductive) seasonSpans.leafColors(organ.color);
+    }
+  }
+  if (config.organsAsMesh) seasonSpans.mesh(*grower.leaves);
+  const std::vector<std::array<double, 2>> seasonChanges = seasonSpans.merged(grower.seasonKeys);
   const SupportShapes supports = SupportPrimitives(grower.support, config);
   // (the organs built into one mesh: only for organsAsMesh, the page's exporter)
   const Stream organStream = ToStream(*grower.leaves);
   PackedTubes packedTubes = PackTubes(grower.tubes);
+  for (QuantisedSet& quantised : quantisedSets)
+    for (uint32_t& anchorTube : quantised.anchor)
+      if (anchorTube != 0xffffffffu) anchorTube = packedTubes.tubeIndexOf[anchorTube];
   // the plant's box
   Vec3 boundsMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, boundsMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   if (config.organsAsMesh) StreamBounds(organStream, boundsMin, boundsMax);
@@ -1243,7 +1396,7 @@ void PackPlant(Tape& tape, Grower& grower) {
   tape.writeArray(packTemplates.size());
   for (const PackTemplate& packTemplate : packTemplates) WriteTempl(tape, packTemplate);
   tape.writeKey("plant");
-  tape.writeObject(11 + (grower.hasCropLoad ? 2 : 0) + (config.organsAsMesh ? 1 : 0));
+  tape.writeObject(12 + (grower.hasCropLoad ? 2 : 0) + (config.organsAsMesh ? 1 : 0));
   if (config.organsAsMesh) {
     tape.writeKey("organMesh");
     WriteStream(tape, organStream);
@@ -1340,6 +1493,9 @@ void PackPlant(Tape& tape, Grower& grower) {
   tape.writeNumber(config.season);
   tape.writeKey("seasonKeys");
   tape.writeNumbers(grower.seasonKeys.begin(), grower.seasonKeys.end());
+  tape.writeKey("seasonChanges");
+  tape.writeArray(seasonChanges.size());
+  for (const auto& span : seasonChanges) tape.writeNumbers({span[0], span[1]});
   tape.writeKey("collider");
   tape.writeObject(3);
   tape.writeKey("type");

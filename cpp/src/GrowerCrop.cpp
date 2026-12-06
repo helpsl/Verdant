@@ -17,6 +17,7 @@
 #include "Grower.hpp"
 #include "JsMath.hpp"
 #include "Mesh.hpp"
+#include "OrganMesh.hpp"
 #include "OrganSet.hpp"
 
 namespace verdant {
@@ -465,6 +466,8 @@ void Grower::finish() {
     const ClusterTemplate& clusterTemplate = (*clusterContext->pool)[size_t(clusterSet.templateIndex)];
     instanceTriangles += (double(clusterTemplate.wood.indices.size() + clusterTemplate.levels[0].indices.size()) / 3) * clusterSet.instanceCount;
   }
+  for (const int i : outReproductionSets)
+    if (reproductionSets[size_t(i)].kind == 1) reproductionSets[size_t(i)].hull = FruitHull(reproductionSets[size_t(i)].templateMesh, reproductionSets[size_t(i)].hullLength);
   for (const int i : outReproductionSets) instanceTriangles += (double(reproductionSets[size_t(i)].templateMesh.indices.size()) / 3) * reproductionSets[size_t(i)].instanceCount;
   // the crop's weight over the year (64 steps, 0 .. 1 of its full mass): each fruit's mass
   // grows as its size cubed and goes when it falls

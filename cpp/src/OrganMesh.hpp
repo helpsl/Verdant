@@ -28,6 +28,8 @@ inline bool BladeIsFlat(const Params& leafSettings) {
 
 // Levels of detail for a blade: rows at each level (0: the full blade).
 inline constexpr int BLADE_LOD_ROWS[5] = {0, 8, 4, 2, 1};
+// a palmate leaf's petiole at each of its blades' levels
+inline constexpr int PETIOLE_LOD_SEGMENTS[5] = {5, 3, 2, 1, 1}, PETIOLE_LOD_SIDES[5] = {5, 4, 3, 3, 3};
 inline constexpr int BLADE_LOD_LEVELS = 5;
 
 // Where an organ's random draws come from: the build's leaf stream, a replay of the draws
@@ -134,7 +136,13 @@ struct TendrilScene {
 void PolyTube(MeshBuffer& mesh, const std::vector<Vec3>& points, double startRadius, double endRadius, const Color& color, const Vec3& w, double order,
               double occlusion, bool windFade = true);
 void LeafTube(MeshBuffer& leaves, const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& w,
-              double order, double occlusion);
+              double order, double occlusion, int segmentCount = 5, int sides = 5);
+// A fruit's hull, for one a few pixels long: FRUIT_HULL_RINGS rings of FRUIT_HULL_SIDES
+// sides along +Z, each an ellipse fitted to the fruit's vertices in its slice and coloured
+// as their mean, closed to a point at each end. length: the fruit's along Z. Empty where
+// the fruit is no finer than that.
+inline constexpr int FRUIT_HULL_RINGS = 4, FRUIT_HULL_SIDES = 6;
+MeshBuffer FruitHull(const MeshBuffer& fruit, double& length);
 void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double frondLength, const Vec3& wind,
                double order, double arch, double colorTint);
 void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, double length, double padRadius, const Vec3& wind,

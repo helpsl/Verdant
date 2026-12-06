@@ -107,7 +107,9 @@
     add(plant.organMesh, 'leaves');
     add(supportMesh(plant.supports), 'support');
     const live = liveInstances(plant, templates);
-    const trisAt = (k) => live.reduce((a, { t, d }) => a + (t ? d.length * t.parts.reduce((b, p) => { const l = p.lods[Math.min(k, p.lods.length - 1)]; return b + (l ? l.index.length / 3 : 0); }, 0) : 0), 0);
+    // a part at level k: the one before where it is null (no coarser than that one)
+    const levelOf = (p, k) => { let L = Math.min(k, p.lods.length - 1); while (L > 0 && !p.lods[L]) L--; return p.lods[L]; };
+    const trisAt = (k) => live.reduce((a, { t, d }) => a + (t ? d.length * t.parts.reduce((b, p) => { const l = levelOf(p, k); return b + (l ? l.index.length / 3 : 0); }, 0) : 0), 0);
     let lod = opts.lod != null ? opts.lod : 0;
     if (opts.lod == null && opts.maxTris) while (lod < 3 && trisAt(lod) > opts.maxTris) lod++;
     for (const { t, d } of live) {
@@ -118,7 +120,7 @@
           [0, 1, 2].map((k) => x.pos[k] + x.X[k] * p[0] + x.Y[k] * p[1] + x.Z[k] * p[2]),
           [0, 1, 2].map((k) => (x.X[k] * n[0] + x.Y[k] * n[1] + x.Z[k] * n[2]) / s)
         ];
-        for (const part of t.parts) add(part.lods[Math.min(lod, part.lods.length - 1)], part.material, place, x.ao);
+        for (const part of t.parts) add(levelOf(part, lod), part.material, place, x.ao);
       }
     }
     const mesh = (m) => ({ pos: Float32Array.from(m.pos), norm: Float32Array.from(m.norm), col: Float32Array.from(m.col), ao: Float32Array.from(m.ao), idx: Uint32Array.from(m.idx) });

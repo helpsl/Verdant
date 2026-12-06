@@ -70,6 +70,10 @@ export interface FlatParams {
   fluidCurrent: number;
   /** Epiphyte Substrate Tilt. Range 0 .. 90. Default 0. */
   substrateTilt: number;
+  /** Ground Slope (deg), the roots' soil. Range 0 .. 60. Default 0. */
+  groundSlope: number;
+  /** Ground Aspect (deg), the slope's downhill bearing. Range 0 .. 360. Default 0. */
+  groundAspect: number;
   /** Meristem Layout. Default "branching_axes". */
   meristemLayout: MeristemLayout;
   /** Branching Habit. Default "sympodial". */

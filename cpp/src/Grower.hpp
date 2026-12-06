@@ -189,6 +189,7 @@ struct Branch {
   Branch* clusterRoot = nullptr;
   std::optional<ClusterDesc> cluster;
   std::vector<RecordRange> woodRanges, foliageRanges;
+  int woodSides = 0; // of its sweep in the reference tree's wood mesh (rings of woodSides + 1 vertices)
   int tubeIndex = -1;
 };
 
@@ -323,8 +324,10 @@ public:
   std::vector<Vec3> skyDirections;
   double waterY, substrateTilt;
   Vec3 upAxis{}, sideAxisX{}, sideAxisZ{0, 0, 1};
+  Vec3 soilAxis{}, soilSideX{}, soilSideZ{}; // the roots' ground: its normal and two axes in it (level: the three above)
   double photoZeroBoost, age, yearsToMaturity, ageYears, leafAgeScale;
   static constexpr double GROWTH_CURVE_RATE = 2.5, GROWTH_CURVE_POWER = 1.5;
+  static constexpr double MAX_GROUND_SLOPE_DEG = 60;
   double foliageYears, juvenileYears;
   MeristemLayout meristem;
   int maxOrders, effectiveMaxOrder;
@@ -522,6 +525,8 @@ public:
     int name = 0, variant = 0;
     int kind = 0; // 0 flower, 1 fruit
     MeshBuffer templateMesh;
+    MeshBuffer hull; // a fruit's coarse level (FruitHull), hullLength its length; empty: none
+    double hullLength = 0;
     std::vector<double> instances, timeline, life, anchor;
     std::vector<int32_t> car;
     int instanceCount = 0;
@@ -570,6 +575,8 @@ public:
   std::array<double, 2> padAxes(double r);
   double heightOf(const Vec3& point) const { return vector3::Dot(point, upAxis); }
   Vec3 liftTo(const Vec3& point, double floor) const { return vector3::AddScaled(point, upAxis, floor - heightOf(point)); }
+  double soilHeightOf(const Vec3& point) const { return vector3::Dot(point, soilAxis); }
+  Vec3 liftToSoil(const Vec3& point, double floor) const { return vector3::AddScaled(point, soilAxis, floor - soilHeightOf(point)); }
   Vec3 alongSubstrate(const Vec3& direction, double lift) const { return vector3::Norm(vector3::AddScaled(direction, upAxis, lift - vector3::Dot(direction, upAxis))); }
   int leafState(const Branch& br, const Node& node, double yearTime) const;
   double lightIn(const FoliageLight& foliageLight, const Vec3& p) const;
@@ -633,6 +640,8 @@ public:
 // fruit sites (each with last year's place), and its description for the match.
 struct ClusterTemplate {
   MeshBuffer wood;
+  // the wood at the foliage's levels 1 on (an empty one: as the level before)
+  std::vector<MeshBuffer> woodLevels;
   std::vector<MeshBuffer> levels;
   bool needles = false; // levels are needle shoots, else blade rows
   double bound = 0, lodSize = 0, size = 0, baseRadius = 0;

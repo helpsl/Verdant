@@ -13,7 +13,8 @@ plant as geometry (levels of detail, culling) and makes none of them.
 | Framing the plant | `PlantOutput.bounds` | Plant frame, metres, at its age. Covers the meshes, tubes, the instances there at the age and the organs, each with and without the full crop's bend. Wind is not included |
 | Framing a template | `Template.bounds` | Its finest level, in template units. An instance's box is this box turned and scaled (below) |
 | Placing it | `InstanceSet` | position + scale · rotate(q, p), as for drawing |
-| What to bake | `Template.parts`, `tubes`, `organSets`, `supports` | The same geometry the engine draws up close |
+| What to bake | `Template.parts`, `tubes`, `organSets`, `supports` | The same geometry the engine draws up close. A picture a few hundred pixels across wants each part's last level: a kite a leaf, a flat blade a needle, a hull a fruit, a twig cluster's wood as a few three-sided spans |
+| When to bake again | `PlantOutput.seasonChanges` | The spans of the year in which the plant drawn changes. Between them a bake stays good |
 | Its surface | `PlantOutput.materials` | glTF materials: base colour (white; colour is per vertex, `COLOR_0`), roughness, diffuse transmission, sheen, clearcoat. Bake them into the impostor's G-buffer like any other glTF material |
 | Its light | `MeshStream.ao`, the instance AO byte, `TubeSet` AO | Ambient occlusion: bake it into the albedo or keep it as its own channel |
 | Its sway | `swayMax`, the instance and point wind bytes | An impostor sways as a whole: use the plant's largest sway, or the wind weights at the crown's height |
@@ -59,7 +60,8 @@ A bake shows one moment. Leaves change colour over the year (`seasonKeys`), fall
 plant grows (`InstanceSet.life`, `TubeSet`). For an impostor that has to follow these:
 
 - Bake per season bucket (four is usually enough; leaf fall and bare winter wood are
-  the big changes) and cross-fade between them.
+  the big changes) and cross-fade between them. `seasonChanges` says where buckets are
+  needed: a season step that crosses none of its spans shows the same plant.
 - Bake a growth playback at a few ages, or keep the plant as geometry while it grows.
   The bounds are at the build's age; a younger plant fits inside them.
 
