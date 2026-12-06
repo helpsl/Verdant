@@ -73,8 +73,8 @@ plant at any time from 0 to its age without rebuilding it. The page does so: on 
 branching plant whose foliage is all instances (flat simple or compound leaves, needles,
 spines) and whose wood is round, the Time and Age sliders, and Play, move only what is
 drawn (oak, birch, spruce, pine, apple, rose, baobab and others); the others rebuild at
-each age (rosettes, palms, cactus and prickly pear, and plants whose foliage turns out
-mostly mesh: pumpkin, grape, bamboo). `docs/playback-notes.md` has the details and what is approximate.
+each age (rosettes, palms, cactus and prickly pear, and plants whose foliage is not all
+instances). `docs/playback-notes.md` has the details and what is approximate.
 
 **Parametric organs (API 12, 13).** Mesh foliage that changes with age is output as each
 organ's inputs over the growth time (`PlantOutput.organSets`), not as a mesh: evaluated at
@@ -86,8 +86,9 @@ in a vertex shader; the rest (API 13, `kind: 'recorded'`) by the core's evaluato
 `docs/parametric-organs.md` has the model, the layout and the checks.
 
 This is the reference prototype for a C++ library; the page here is a snapshot of it.
-The C++ core is under way in `cpp/`: C++20 built to WebAssembly with plain clang (no
-Emscripten, no imports), matching this core bit for bit. `docs/cpp-port.md` has the
-build, the rules that keep the output identical, and the order of the port.
+The core is C++20 in `cpp/`, built to WebAssembly with plain clang (no Emscripten, no
+imports) and natively, the two bit for bit the same. `docs/cpp-port.md` has the build and
+what keeps the output identical; `docs/coding-rules.md` has the naming, comment and other
+rules the formatter and clang-tidy don't check.
 
 MIT licence: see `LICENSE`.

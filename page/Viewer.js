@@ -2514,7 +2514,7 @@ function initApp() {
         const name = (activePreset || 'plant') + '.glb';
         // in a claude.ai artifact a page saves only through the viewer, and not .glb: zipped
         if (artifactDownloads) {
-          artifactDownloads.save({ filename: name.replace(/\.glb$/, '.zip'), data: StoredZip(name, glb) })
+          artifactDownloads.save({ filename: name.replace(/\.glb$/, '.zip'), data: storedZip(name, glb) })
             .catch((err) => { if (err.code !== 'declined') showError('Export Error: ' + err.message); });
           return;
         }
@@ -2769,8 +2769,8 @@ let pageCore = null;
 let artifactDownloads = null;
 if (window.claude && window.claude.use) window.claude.use('downloads').then((d) => { artifactDownloads = d; }, () => {});
 // one file in a zip, stored (no compression)
-function StoredZip(name, bytes) {
-  const crcTable = StoredZip.table || (StoredZip.table = Array.from({ length: 256 }, (_, n) => {
+function storedZip(name, bytes) {
+  const crcTable = storedZip.table || (storedZip.table = Array.from({ length: 256 }, (_, n) => {
     let c = n;
     for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
     return c >>> 0;
