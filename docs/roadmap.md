@@ -29,7 +29,8 @@ the clusters on them need to stop at the soil.
 ## Parameters
 
 Every parameter is read by the model (none is dead), the defaults and all presets fit
-their declared types, and every preset builds without NaN.
+their declared types and documented ranges (`tools/ParamsCheck.js`), and every preset
+builds without NaN.
 
 ### New parameters, in botanical terms
 

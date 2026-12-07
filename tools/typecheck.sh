@@ -8,6 +8,6 @@ T=$(cd "$(dirname "$0")" && pwd)
 [ -f "$T/../cpp/build/generated/api/VerdantConstants.d.ts" ] || { echo "build first (generates the constants): cmake --preset wasm && cmake --build --preset wasm"; exit 2; }
 rc=0
 for p in worker client; do "$T/node_modules/.bin/tsc" -p "$T/tsconfig.$p.json" || rc=1; done
-node "$T/ParamsCheck.js" || rc=1   # DEFAULTS and every preset against api/PlantParams.d.ts
+node "$T/ParamsCheck.js" || rc=1   # DEFAULTS and every preset against api/PlantParams.d.ts: types and ranges
 [ $rc = 0 ] && echo "types OK"
 exit $rc

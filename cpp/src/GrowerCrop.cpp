@@ -414,7 +414,8 @@ void Grower::finish() {
       maxY = js::Max(maxY, leaves->positions[i + 1]);
       maxRadius = js::Max(maxRadius, js::Hypot(leaves->positions[i], leaves->positions[i + 2]));
     }
-  const bool isTrunkCap = !branches.empty() && config.stemCount == 1 && effectiveProstration < 0.2;
+  const bool hasOneStem = meristem == MeristemLayout::ApicalRosette || config.stemCount == 1; // (an apical rosette's stemCount is not read)
+  const bool isTrunkCap = !branches.empty() && hasOneStem && effectiveProstration < 0.2;
   collider = isTrunkCap ? Collider{true, js::Max(0.12, effectiveRadius * 1.15), js::Min(maxY, effectiveHeight * 0.85)}
                         : Collider{false, js::Max(0.25, maxRadius * 0.85), maxY};
 

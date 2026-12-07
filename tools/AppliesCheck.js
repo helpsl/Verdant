@@ -2,7 +2,7 @@
 // preset, change its value and check the plant is byte-identical (else a disabled control
 // matters). Slow on big trees: run presets in parallel.
 const crypto=require('crypto');const PJ=require(__dirname+'/PageJs.js');
-const V=require(__dirname+'/VerdantNode.js').load(process.argv[2]);const S=PJ.scripts(process.argv[2]);const js=(S.find(x=>x.name==='viewer')||S.find(x=>!x.name&&!x.plain)).text;
+const V=require(__dirname+'/VerdantNode.js').load(process.argv[2]);const S=PJ.scripts(process.argv[2]);const js=(S.find(x=>x.name==='Viewer')||S.find(x=>!x.name&&!x.plain)).text;
 // the page's script is indented 4 when inlined, not in page/Viewer.js
 const at=(t,from)=>{const i=js.indexOf('\n    '+t,from);return i>=0?i+1:js.indexOf('\n'+t,from)+1;};
 const a=at('const anyOrder'),b=at('const uiApplies');const c=at('const SECTIONS = ['),d=js.indexOf('];',js.indexOf('Engine Inspection',c))+2;

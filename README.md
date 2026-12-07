@@ -21,7 +21,7 @@ The generator runs in a Web Worker behind a small message API:
   …): units in the names, enums by name, colours linear RGB, null for auto; each with its
   range and default. Requests and presets hold only what differs from the defaults, and
   `orders[k]` holds for order k and the orders above it. `tools/ParamsCheck.js` keeps the
-  defaults and presets in step with it.
+  defaults and presets in step with it: their types and its ranges.
 - `api/Verdant.d.ts`: the messages and the plant they carry (the wood as tubes, instanced
   leaves, flowers and fruit, organ sets, the supports' shapes), for TypeScript users and as the contract for every engine behind the
   worker (the C++ core built to WebAssembly, `cpp/`).
