@@ -97,7 +97,7 @@ void Grower::woodMesh() {
     if (branch.parentBranch && !branch.isAerial && config.junctionBlend > 0) {
       const Branch& parentBranch = *branch.parentBranch;
       const Node& parentNode = *parentBranch.nodes[branch.parentIndex];
-      const double parentAxisFraction = parentNode.axisFraction, parentChlorophyll = config.stemChlorophyll * Clamp(0.35 + parentAxisFraction * 0.65 + parentBranch.order * 0.25, 0, 1);
+      const double parentAxisFraction = parentNode.axisFraction, parentChlorophyll = orderSettings(settingsOrder(parentBranch)).stemChlorophyll * Clamp(0.35 + parentAxisFraction * 0.65 + parentBranch.order * 0.25, 0, 1);
       weld = Weld{parentNode.position, parentNode.direction, parentNode.normal, parentNode.radius, parentNode.occlusion, vector3::Lerp(barkColor, greenStemColor, parentChlorophyll),
                   js::Max(1e-4, config.junctionBlend * 0.6 * branch.nodes[0]->radius)};
     }
@@ -164,10 +164,11 @@ void Grower::woodMesh() {
     }
 
     const double buttressCount = js::Round(config.buttressCount);
+    const Params& settings = orderSettings(settingsOrder(branch));
     for (const Ring& ring : rings) {
       const Vec3 binormal = vector3::Cross(ring.direction, ring.normal);
-      const double chlorophyll = branch.isAerial ? 0 : orderSettings(settingsOrder(branch)).stemChlorophyll * Clamp(0.35 + ring.axisFraction * 0.65 + branch.order * 0.25, 0, 1);
-      const bool isDeadTip = !branch.isAerial && config.dieback > 0.02 && branch.order >= effectiveMaxOrder - 1 && ring.axisFraction > (1 - config.dieback * 0.85);
+      const double chlorophyll = branch.isAerial ? 0 : settings.stemChlorophyll * Clamp(0.35 + ring.axisFraction * 0.65 + branch.order * 0.25, 0, 1);
+      const bool isDeadTip = !branch.isAerial && settings.dieback > 0.02 && branch.order >= effectiveMaxOrder - 1 && ring.axisFraction > (1 - settings.dieback * 0.85);
       const Vec3 stemBaseColor = branch.isEpiphyte ? velamenColor : (isDeadTip ? deadBarkColor : vector3::Lerp(barkColor, greenStemColor, chlorophyll));
       const double ribFade = js::Cos(ring.capTilt);
       setCar(carOf(ring.node));

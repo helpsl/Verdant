@@ -26,6 +26,13 @@ inline bool BladeIsFlat(const Params& leafSettings) {
          !(leafSettings.petioleThickness > 0 && leafSettings.petioleRatio > 0.01) && !(leafSettings.midribRadius > 0);
 }
 
+// The ruffle's waves along a blade when leaf.marginRuffleWaves is null: 22 rad, 3.5 waves.
+inline constexpr double DEFAULT_RUFFLE_RAD = 22;
+// a ruffle's phase from a blade's base to its tip (rad)
+inline double RuffleRad(const Params& leafSettings) {
+  return IsNull(leafSettings.marginRuffleCycles) ? DEFAULT_RUFFLE_RAD : js::Max(0, leafSettings.marginRuffleCycles) * 2 * js::PI;
+}
+
 // Levels of detail for a blade: rows at each level (0: the full blade).
 inline constexpr int BLADE_LOD_ROWS[5] = {0, 8, 4, 2, 1};
 // a palmate leaf's petiole at each of its blades' levels

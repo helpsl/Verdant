@@ -29,6 +29,8 @@ namespace {
 inline double JsMod(double a, double b) { return std::fmod(a, b); }
 constexpr int NEEDLE_LOD_STEPS[5] = {1, 2, 4, 8, 16};
 constexpr int NEEDLE_BLADE_STEP = 8; // from this step on a needle is a flat blade: about a pixel wide where the level is picked
+// a fascicle's needle off its bundle's axis: a pine's pair 20 degrees apart
+constexpr double FASCICLE_SPREAD_RAD = 0.17;
 // an armature cone's base radius per unit length, and its sides per LOD
 constexpr double ARMATURE_SPINE_BASE = 0.1, ARMATURE_PRICKLE_BASE = 0.35;
 // a node sheath's lengths (to its radius) that have a template: powers of this
@@ -658,11 +660,17 @@ void Grower::axisFoliage() {
     std::vector<Needle> needles;
     for (double k = 0; k < sites; k++) {
       const double z = (k + 0.5) / sites, azimuth = k * 2.39996;
+      const Vec3 radial = {js::Cos(azimuth), js::Sin(azimuth), 0}, tangent = {-js::Sin(azimuth), js::Cos(azimuth), 0};
       for (double fascicleIndex = 0; fascicleIndex < fascicleSize; fascicleIndex++) {
-        const double needleAzimuth = azimuth + (fascicleSize > 1 ? (fascicleIndex / fascicleSize) * js::PI * 2 : 0);
-        const Vec3 radial = {js::Cos(needleAzimuth), js::Sin(needleAzimuth), 0};
-        const double tilt = needleAngle + (fascicleSize > 1 ? 0.12 * js::Sin(fascicleIndex * 2.1) : 0) + templateRandom.nextSigned() * 0.12;
-        const Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale({0, 0, 1}, js::Cos(tilt)), vector3::Scale(radial, js::Sin(tilt))));
+        const double tilt = needleAngle + templateRandom.nextSigned() * 0.12;
+        Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale({0, 0, 1}, js::Cos(tilt)), vector3::Scale(radial, js::Sin(tilt))));
+        if (fascicleSize > 1) {
+          // a fascicle: its needles leave one point, each leaning off the bundle's axis, the
+          // bundle turned about that axis from one site to the next
+          const double turn = k * 1.9 + (fascicleIndex / fascicleSize) * js::PI * 2;
+          const Vec3 lean = vector3::Add(vector3::Scale(tangent, js::Cos(turn)), vector3::Scale(vector3::Cross(direction, tangent), js::Sin(turn)));
+          direction = vector3::Norm(vector3::Add(vector3::Scale(direction, js::Cos(FASCICLE_SPREAD_RAD)), vector3::Scale(lean, js::Sin(FASCICLE_SPREAD_RAD))));
+        }
         const double length = needleLength * (1 + templateRandom.nextSigned() * 0.12);
         const Vec3 base = vector3::AddScaled({0, 0, z}, radial, stemRadius * 0.9), tipPoint = vector3::AddScaled(base, direction, length);
         needles.push_back({base, tipPoint, vector3::Norm(vector3::Cross(direction, radial)), vector3::Norm(vector3::Cross(direction, vector3::Norm(vector3::Cross(direction, radial))))});

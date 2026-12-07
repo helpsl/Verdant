@@ -888,7 +888,7 @@ struct ReproductionPass {
     if (type == InflorescenceType::Umbel) {
       const Vec3 apex = vector3::AddScaled(site.position, peduncleDirection, config.peduncleLen);
       stalk(site.position, apex, 0.006, 0.004, stalkColor, site.wind, site.order, site.occlusion);
-      const double unitCount = js::Max(4, js::Round(config.unitsPerTier)), spokeLength = js::Max(0.06, config.peduncleLen * 0.45);
+      const double unitCount = js::Max(1, js::Round(config.unitsPerTier)), spokeLength = js::Max(0.06, config.peduncleLen * 0.45);
       const double clusterSize = Clamp(js::Round(config.panicleClusterSize), 1, 40), clusterPedicel = js::Max(0.006, config.petalLength * 1.5);
       for (double k = 0; k < unitCount; k++) {
         const Vec3 radial = vector3::RotAxis(side, peduncleDirection, (k / unitCount) * js::PI * 2);

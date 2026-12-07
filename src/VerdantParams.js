@@ -35,7 +35,7 @@ const DEFAULTS = {
   marginSerration: 0.0, variegation: 0.0, abaxialColor: '#486a46',
   pinnaePairs: 8, bladeArch: 0.22, bladeVFold: 14, laminaCamber: 0.0, marginRuffle: 0.0,
   rosetteHeading: 0.0, leafDensity: 1.0, abscission: 1.0, season: 0.32, normalBias: 0.55,
-  trunkHeight: 5.5, trunkRadius: 0.36, flare: 1.4, insertionAngle: 46, forkProb: 0.42, leafSize: 0.45,
+  trunkHeight: 5.5, trunkRadius: 0.36, flare: 1.4, insertionAngle: 46, forkProb: 0.1596, leafSize: 0.45,
   inflorescenceType: 'none', inflPos: 'terminal', terminalOrgan: 'none',
   // Times as fractions of the year; fruitFallTime null = a quarter year after ripe.
   // season only selects what's drawn.
@@ -246,7 +246,7 @@ const PARAM_TABLE = [
   ['petalJitter', 'flower.petalJitter01', 'n'],
   ['corollaWhorls', 'flower.corollaWhorlCount', 'n'],
   ['corollaFusion', 'flower.corollaFusion01', 'n'],
-  ['corollaCup', 'flower.corollaCup01', 'n'],
+  ['corollaCup', 'flower.corollaCup', 'n'],
   ['corollaTubeWidth', 'flower.corollaTubeWidthRatio', 'n'],
   ['floralSymmetry', 'flower.symmetry', 'e:VerdantFloralSymmetry'],
   ['labellumScale', 'flower.labellumRatio', 'n'],
@@ -303,7 +303,7 @@ const PARAM_TABLE = [
   ['habit', 'orders.branchingHabit', 'e:VerdantBranchingHabit'],
   ['apical', 'orders.apicalDominance01', 'n'],
   ['acrotony', 'orders.acrotony01', 'n'],
-  ['crossSectionMode', 'orders.crossSection', 'e:VerdantCrossSection'],
+  ['crossSectionMode', 'orders.crossSection', 'e:VerdantCrossSection', 'plant'],
   ['stemChlorophyll', 'orders.stemChlorophyll01', 'n'],
   ['dieback', 'orders.dieback01', 'n'],
   ['shadeTol', 'orders.shadeTolerance01', 'n'],
@@ -579,9 +579,10 @@ function flatToParams(flat) {
   return p;
 }
 
-// Removed fields, still refused, with what replaced them so an old saved plant's error says what to set.
+// Removed and renamed fields, still refused, with what replaced them so an old saved plant's error says what to set.
 const REMOVED_PATHS = {
-  'growth.phenologyStage01': 'the plant is drawn at environment.season01, with its own dates: growth.bloomTimeYears, floweringTimeYears, ripeTimeYears, fruitFallTimeYears'
+  'growth.phenologyStage01': 'removed in API 5 (the plant is drawn at environment.season01, with its own dates: growth.bloomTimeYears, floweringTimeYears, ripeTimeYears, fruitFallTimeYears)',
+  'flower.corollaCup01': 'renamed flower.corollaCup in API 24 (its range is 0 .. 1.5)'
 };
 // A sparse struct gives a sparse flat form. Throws on an unknown field, a wrongly typed value,
 // or a plant-wide field set on an order above 0.
@@ -591,7 +592,7 @@ function paramsToFlat(params) {
   for (const [path, v] of leaves(params, '', [])) {
     if (path.startsWith('orders') || path.startsWith('view.')) continue;
     const row = rowByPath.get(path);
-    if (!row && REMOVED_PATHS[path]) throw new Error(path + ': removed in API 5 (' + REMOVED_PATHS[path] + ')');
+    if (!row && REMOVED_PATHS[path]) throw new Error(path + ': ' + REMOVED_PATHS[path]);
     if (!row) throw new Error('unknown parameter: ' + path);
     flat[row.flat] = toFlatValue(row, v, path);
   }

@@ -480,7 +480,8 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
   const bool isTubular = closure > 0.12;
   const bool isVolumetric = thick > 0.002 && !isTubular;
   // Rows along the blade: enough for its bending, and from the margin's own frequencies
-  const double ruffleCycles = !IsNull(leafSettings.marginRuffleCycles) ? js::Max(0, leafSettings.marginRuffleCycles) : 22 / (js::PI * 2);
+  const double ruffleCycles = !IsNull(leafSettings.marginRuffleCycles) ? js::Max(0, leafSettings.marginRuffleCycles) : DEFAULT_RUFFLE_RAD / (js::PI * 2);
+  const double ruffleRad = RuffleRad(leafSettings);
   const double teeth = !IsNull(leafSettings.marginTeeth) ? js::Max(1, leafSettings.marginTeeth) : 10;
   const int tearCount = isTubular || isVolumetric || bladeLod > 0 ? 0 : static_cast<int>(js::Max(0, js::Round(js::OrElse(leafSettings.laminaTears, 0))));
   // A parametric organ takes the rows of its curliest age (coilRows), the same at every age.
@@ -592,7 +593,7 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
       } else {
         const double foldLift = js::Sin(vFoldUse) * halfWidth * absoluteX;
         const double cupLift = camberAmount * halfWidth * 0.55 * (x * x);
-        const double ruffleLift = ruffleAmount * halfWidth * 0.34 * (x * x) * js::Pow(u, 0.7) * js::Sin(u * 22 + rufflePhase + x * 1.6);
+        const double ruffleLift = ruffleAmount * halfWidth * 0.34 * (x * x) * js::Pow(u, 0.7) * js::Sin(u * ruffleRad + rufflePhase + x * 1.6);
         point = vector3::Add(vector3::AddScaled(position, side, x * halfWidth * js::Cos(vFoldUse)), vector3::Scale(upward, foldLift + cupLift + ruffleLift));
         rawNormal = vector3::Norm(vector3::Add(upward, vector3::Scale(side, -x * (js::Sin(vFoldUse) + camberAmount * 0.5))));
       }

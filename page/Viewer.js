@@ -393,7 +393,7 @@ const ORGAN_TEXELS = 11, ORGAN_TEX_ROW = 64;   // texels an organ; organs a text
 const FROND_TEXELS = 10;                       // texels a frond's inputs (its draws after them)
 const BLADE_GLSL = `
   uniform float uX;
-  uniform float uPeakPow, uVFold, uNBias, uSag, uApex, uBase, uLobes, uLobeDepth, uSerr, uTeeth, uBendDeg, uVarieg, uCoil, uGrav, uFloor, uThick;
+  uniform float uPeakPow, uVFold, uNBias, uSag, uApex, uBase, uLobes, uLobeDepth, uSerr, uTeeth, uRuffleRad, uBendDeg, uVarieg, uCoil, uGrav, uFloor, uThick;
   uniform vec3 uVarCol, uGravDir, uUp, uAbax;
   uniform mat4 uVP;
   uniform float uTime, uWind;
@@ -449,7 +449,7 @@ const BLADE_GLSL = `
       if (uSerr > 0.01) hw *= 1.0 + uSerr * pow(abs(sin(lu * PI * uTeeth)), 2.6) * sin(lu * PI);
     }
     float halfC = float(cols - 1) * 0.5, x = (float(c) - halfC) / halfC, ax = abs(x);
-    float lift = sin(uVFold) * hw * ax + camber * hw * 0.55 * x * x + ruffle * hw * 0.34 * x * x * pow(u, 0.7) * sin(u * 22.0 + phase + x * 1.6);
+    float lift = sin(uVFold) * hw * ax + camber * hw * 0.55 * x * x + ruffle * hw * 0.34 * x * x * pow(u, 0.7) * sin(u * uRuffleRad + phase + x * 1.6);
     pt = p + side * (x * hw * cos(uVFold)) + up * lift;
     float h = dot(pt, uUp);
     if (h < uFloor) pt += uUp * (uFloor - h);
@@ -1107,7 +1107,7 @@ function bladeUniforms(prog, B) {
   gl.uniform1f(u('uPeakPow'), B.peakPow); gl.uniform1f(u('uVFold'), B.vFoldRad); gl.uniform1f(u('uNBias'), B.normalBias);
   gl.uniform1f(u('uSag'), B.sag); gl.uniform1f(u('uApex'), B.apexShape); gl.uniform1f(u('uBase'), B.baseShape);
   gl.uniform1f(u('uLobes'), B.lobes); gl.uniform1f(u('uLobeDepth'), B.lobeDepth); gl.uniform1f(u('uSerr'), B.serration);
-  gl.uniform1f(u('uTeeth'), B.teeth); gl.uniform1f(u('uBendDeg'), B.bendDeg); gl.uniform1f(u('uVarieg'), B.variegation);
+  gl.uniform1f(u('uTeeth'), B.teeth); gl.uniform1f(u('uRuffleRad'), B.ruffleRad); gl.uniform1f(u('uBendDeg'), B.bendDeg); gl.uniform1f(u('uVarieg'), B.variegation);
   gl.uniform1f(u('uCoil'), B.coil); gl.uniform1f(u('uGrav'), B.gravity); gl.uniform1f(u('uFloor'), B.floor);
   gl.uniform3fv(u('uVarCol'), B.variegationColor); gl.uniform3fv(u('uGravDir'), B.gravityDir); gl.uniform3fv(u('uUp'), B.up);
   gl.uniform1f(u('uThick'), B.thickness); gl.uniform3fv(u('uAbax'), B.abaxialColor);
@@ -2034,7 +2034,7 @@ const SECTIONS = [
       { type: 'range', k: 'bladeVFold', lbl: 'Blade V-Fold', min: 0, max: 65, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'laminaCamber', lbl: 'Lamina Camber (U-Cup)', min: -0.8, max: 1.2, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'marginRuffle', lbl: 'Margin Ruffle', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'marginRuffleCycles', lbl: 'Ruffle Waves Along Margin (null = Default)', min: 1, max: 40, step: 0.5, fmt: v => v == null ? 'default' : v.toFixed(1) },
+      { type: 'range', k: 'marginRuffleCycles', lbl: 'Ruffle Waves Along Blade (null = Default)', min: 1, max: 40, step: 0.5, fmt: v => v == null ? 'default' : v.toFixed(1) },
       { type: 'range', k: 'marginTeeth', lbl: 'Margin Teeth Count (null = 10)', min: 2, max: 60, step: 1, fmt: v => v == null ? 'default' : String(v) },
       { type: 'range', k: 'laminaApexShape', lbl: 'Lamina Apex (0 Acute .. 1 Blunt)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'laminaBaseShape', lbl: 'Lamina Base (0 Tapered .. 1 Rounded)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
@@ -2085,6 +2085,7 @@ const SECTIONS = [
       { type: 'range', k: 'petalApexShape', lbl: 'Petal Apex (Pointed↔Rounded)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'petalCurl', lbl: 'Petal Curl (Across)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'corollaFusion', lbl: 'Corolla Fusion (Free↔Tube)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'corollaCup', lbl: 'Corolla Cupping (Open↔Closed)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'spatheWrap', lbl: 'Spathe Bract Wrap', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'colors', lbl: 'Petal & Abaxial Colors', k0: 'petalColor', k1: 'abaxialColor' },
       { type: 'select', k: 'terminalOrgan', lbl: 'Terminal Organ', opts: [['none', 'None'], ['bract_bud', 'Bract Bud'], ['vegetative_crown', 'Vegetative Crown']] },
@@ -2209,8 +2210,8 @@ rule('supportWireStart', isSet('supportMode', 'trellis', 'mesh'), 'Only for a tr
 rule('forkCount forkContinuesAxis', (s) => anyOrder(s, 'habit', x => x !== 'monopodial'), 'Monopodial axes do not fork');
 rule('distichousPlane', (s) => anyOrder(s, 'phyllo', x => x === 'distichous'), 'Only for distichous phyllotaxis');
 rule('whorlCount', (s) => anyOrder(s, 'phyllo', x => x === 'whorled'), 'Only for whorled phyllotaxis');
-rule('cladodeWidth cladodeThickness cladodeProfile', (s) => anyOrder(s, 'crossSectionMode', x => x === 'cladode_flat'), 'Only for flat (cladode) stems');
-rule('ribCount ribDepth', (s) => anyOrder(s, 'crossSectionMode', x => x === 'ribbed'), 'Only for ribbed stems');
+rule('cladodeWidth cladodeThickness cladodeProfile', isSet('crossSectionMode', 'cladode_flat'), 'Only for flat (cladode) stems');
+rule('ribCount ribDepth', isSet('crossSectionMode', 'ribbed'), 'Only for ribbed stems');
 rule('caudexPeak', pos('caudexSwelling', 0.01), 'No caudex swelling');
 rule('buttressReach', pos('buttressCount'), 'No buttresses');
 rule('burlSize', pos('burlDensity'), 'No burls');
@@ -2243,12 +2244,14 @@ rule('complementSpreadDeg', (s) => anyOrder(s, 'branchComplement', x => Math.rou
 rule('stemCount', (s) => s.meristemLayout === 'branching_axes', 'Only for branching axes: a rosette or tussock is one crown');
 rule('stemRowLength', (s) => s.meristemLayout === 'branching_axes' && Math.round(s.stemCount) > 1, 'One stem');
 rule('shortShootLeaves shortShootLengthFrac shortShootAngleDeg shortShootLeafAngleDeg', pos('shortShootFraction'), 'No short shoots');
-rule('inflHeightBias inflHeightMin floralSymmetry corollaTubeWidth labellumScale petalCount petalLength corollaWhorls petalApexShape petalCurl corollaFusion spatheWrap'
+rule('inflHeightBias inflHeightMin floralSymmetry corollaTubeWidth labellumScale petalCount petalLength corollaWhorls petalApexShape petalCurl corollaFusion corollaCup spatheWrap'
   + ' terminalOrgan peduncleGrav whorlTiers unitsPerTier panicleClusterSize phenologySpread bloomTime floweringTime ripeTime fruitFallTime flowersPerApex apexFlowerTiltDeg apexFlowerAngleDeg apexFlowerProb rayCount rayWhorls rayWidthRatio rayInnerCupDeg capitulumRadius rayLengthRatio'
   + ' subunitCount fruitAggregation fruitScale fruitElongation fruitDensity fruitSet fruitPeak fruitTaper fruitBluntness fruitPolarIndent fruitRibCount fruitRibDepth fruitFlatness fruitLoment fruitGrav fruitCurve reproRoughness reproTranslucency',
   flowers, 'No flowers (Inflorescence None)');
 rule('rayCount rayWhorls rayWidthRatio rayInnerCupDeg capitulumRadius rayLengthRatio', both(flowers, isSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
 rule('panicleClusterSize', both(flowers, isSet('inflorescenceType', 'panicle', 'umbel')), 'Only for a panicle or umbel');
+rule('whorlTiers', both(flowers, isSet('inflorescenceType', 'tiered_whorl', 'panicle', 'raceme')), 'Only for a tiered whorl, panicle or raceme');
+rule('unitsPerTier', both(flowers, isSet('inflorescenceType', 'tiered_whorl', 'panicle', 'umbel')), 'Only for a tiered whorl, panicle or umbel');
 rule('flowersPerApex apexFlowerProb', both(flowers, isSet('inflPos', 'terminal')), 'Only for terminal flowers');
 rule('apexFlowerTiltDeg', both(flowers, (s) => s.inflPos === 'terminal' && Math.round(s.flowersPerApex) <= 1), 'Only for one terminal flower per apex');
 rule('apexFlowerAngleDeg', both(flowers, (s) => s.inflPos === 'terminal' && Math.round(s.flowersPerApex) > 1), 'Only for several flowers per apex');

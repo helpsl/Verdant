@@ -102,7 +102,7 @@ export interface FlatParams {
   shadeTol: number;
   /** Space Competition. Range 0 .. 1.5. Default 0.75. */
   spaceComp: number;
-  /** Cross-Section. Default "circular". */
+  /** Cross-Section. Read for the whole plant (order 0's). Default "circular". */
   crossSectionMode: CrossSectionMode;
   /** Rib Count. Range 4 .. 18. Default 10. */
   ribCount: number;
@@ -208,7 +208,7 @@ export interface FlatParams {
   flare: number;
   /** Angle (degrees) of a lateral from its parent axis. Default 46. */
   insertionAngle: number;
-  /** Probability (0..1) an apex forks (sympodial and dichotomous habits). Default 0.42. */
+  /** Probability an apex forks at a node, tried at each node past 0.55 of its axis (sympodial and dichotomous habits); 1 forks at the first. Range 0 .. 1. Default 0.1596. */
   forkProb: number;
   /** Leaf length (m). Default 0.45. */
   leafSize: number;
@@ -252,9 +252,9 @@ export interface FlatParams {
   scapeRadius: number;
   /** Peduncle Gravitropism at 1 g. Range -1 .. 1. Default 0.45. */
   peduncleGrav: number;
-  /** Whorl / Cluster Tiers. Range 1 .. 16. Default 4. */
+  /** Whorl / Cluster Tiers. Range 1 .. 16. A tiered whorl's and a panicle's tiers along the rachis; a raceme has 2 x this many florets, at least 4; the other layouts do not read it. Default 4. */
   whorlTiers: number;
-  /** Units Per Tier (an umbel at least 4, a panicle's tier at least 2). Range 1 .. 20. Default 6. */
+  /** Units Per Tier. Range 1 .. 20. A tiered whorl's units in each whorl; a panicle's side branches in a tier, fewer toward the tip (to a quarter), at least 2; an umbel's rays; a raceme does not read it. Default 6. */
   unitsPerTier: number;
   /** Flowers in the cluster at each side branch's tip (panicle) or spoke's tip (umbel). Range 1 .. 40. Default 1. */
   panicleClusterSize: number;
@@ -323,7 +323,7 @@ export interface FlatParams {
   whorlCount: number;
   /** Pair Twist (Decussate). Range 0 .. 180. Default 90. */
   pairTwist: number;
-  /** Random spread (degrees) of each rank's azimuth (distichous, decussate). Default 11.459155902616464. */
+  /** Random spread (degrees) of each rank's azimuth: a distichous leaf's, a decussate pair's (its two buds stay opposite). Default 11.459155902616464. */
   rankJitter: number;
   /** Random spread (degrees) of each bud's azimuth. Default 8.594366926962348. */
   azimuthJitter: number;
@@ -461,7 +461,7 @@ export interface FlatParams {
   distichousPlane: DistichousPlane;
   /** Lateral Length Taper to Tip: in full at acrotony 0 (1 = conical), about a fifth at 0.82, none at 1. Range 0 .. 1.05. Default 0.6. */
   lateralLengthTaper: number;
-  /** Ruffle Waves Along Margin (null = Default). Range 1 .. 40. null: derived (auto). Default null. */
+  /** Ruffle Waves Along the Blade. Range 1 .. 40. null: 3.5 (a peltate pad: 9 round its rim). A blade has 8 rows a wave and at most 96: past 12 waves the ruffle is drawn coarser. Default null. */
   marginRuffleCycles: number | null;
   /** Margin Teeth Count (null = 10). Range 2 .. 60. null: derived (auto). Default null. */
   marginTeeth: number | null;
@@ -495,7 +495,7 @@ export interface FlatParams {
   inflHeightBias: number | null;
   /** Sky Light Share (vs Sun Only). Range 0 .. 1. Default 0. */
   skyLightFraction: number;
-  /** Margin Lobes (per Side). Range 0 .. 12. Default 0. */
+  /** Margin Lobes (per Side). N a side draw 2N - 1 lobes in all: the last pair is the end lobe. Range 0 .. 12. Default 0. */
   marginLobes: number;
   /** Lobe Sinus Depth (to Midrib). Range 0 .. 0.95. Default 0.5. */
   marginLobeDepth: number;
@@ -503,7 +503,7 @@ export interface FlatParams {
   leafOutlineJitter: number;
   /** Sinus angle (degrees) at a peltate pad's notch (0 = entire). null: derived (auto). Default null. */
   padSinusDeg: number | null;
-  /** Corolla cupping (0..1.5). Default 0. */
+  /** Corolla Cupping: 0 an open corolla, 1 a cup; above 1 the petals stand closed (a tulip's goblet). Range 0 .. 1.5. Default 0. */
   corollaCup: number;
   /** Petal Apex (Pointed↔Rounded). Range 0 .. 1. Default 0. */
   petalApexShape: number;
@@ -581,7 +581,7 @@ export interface FlatParams {
   needlesPerM: number;
   /** Needle Angle to Shoot. Range 10 .. 90. Default 55. */
   needleAngleDeg: number;
-  /** Needles per Fascicle. Range 1 .. 5. Default 1. */
+  /** Needles per Fascicle: a bundle from one point on the shoot (a pine's 2, 3 or 5). Range 1 .. 5. Default 1. */
   fascicleSize: number;
   /** Needled Segment (Instance) Length. Range 0.01 .. 0.2. Default 0.05. */
   needleSegmentLength: number;

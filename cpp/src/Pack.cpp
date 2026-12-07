@@ -9,6 +9,7 @@
 #include "Grower.hpp"
 #include "JsMath.hpp"
 #include "Mesh.hpp"
+#include "OrganMesh.hpp"
 #include "OrganSet.hpp"
 #include "Params.hpp"
 #include "Support.hpp"
@@ -792,7 +793,7 @@ void WriteTubes(Tape& tape, PackedTubes& packed, const TubeSet& tint) {
 
 void WriteBladeShape(Tape& tape, const OrganSet& organSet) {
   const Params& leafSettings = organSet.blade;
-  tape.writeObject(20);
+  tape.writeObject(21);
   tape.writeKey("peakPow");
   tape.writeNumber(organSet.derived.peakPow);
   tape.writeKey("vFoldRad");
@@ -813,6 +814,8 @@ void WriteBladeShape(Tape& tape, const OrganSet& organSet) {
   tape.writeNumber(leafSettings.marginSerration);
   tape.writeKey("teeth");
   tape.writeNumber(!IsNull(leafSettings.marginTeeth) ? js::Max(1, leafSettings.marginTeeth) : 10);
+  tape.writeKey("ruffleRad");
+  tape.writeNumber(RuffleRad(leafSettings));
   tape.writeKey("bendDeg");
   tape.writeNumber(js::OrElse(leafSettings.laminaBendDeg, 0));
   tape.writeKey("variegation");

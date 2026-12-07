@@ -166,7 +166,8 @@ std::vector<double> Grower::nodeLeafAreas(const Branch& branch, double yearTime,
   std::vector<double> areas(nodeCount, 0.0);
   if (!(IsNull(yearTime) && !young ? settings.bearsLeaves == 1 : settings.leafyWhenYoung) || settings.leafComplexity == LeafComplexity::SpineCluster) return areas;
   const double foliageStartIndex = js::Floor(branch.matureNodeCount * settings.foliageStart), leafSize = settings.leafSize * multiplier;
-  const double one = leafSize * leafSize * (settings.leafComplexity == LeafComplexity::Simple ? 0.3 * js::Max(0.15, settings.laminaAspect) * 2 : 0.35);
+  // a simple blade's area at the aspect it is drawn with: shade and the pipe model answer to the leaf seen
+  const double one = leafSize * leafSize * (settings.leafComplexity == LeafComplexity::Simple ? 0.3 * js::Max(0.01, settings.laminaAspect) * 2 : 0.35);
   const double shortShootFraction = Clamp(settings.shortShootFraction, 0, 1),
                perBud = settings.leafCluster * (1 - shortShootFraction) + shortShootFraction * js::Max(1, js::Round(settings.shortShootLeaves));
   for (auto i = static_cast<size_t>(js::Max(1, foliageStartIndex)); i < nodeCount; i++) {
@@ -279,7 +280,9 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       return {rankAzimuth + j * js::PI + axisRandom.nextSigned() * DegreesToRadians(settings.rankJitter)};
     }
     if (settings.phyllo == Phyllo::Decussate) {
-      const double pairAzimuth = firstBudAzimuth + j * DegreesToRadians(settings.pairTwist);
+      // a pair turns as one, by a draw of its own: the axis's stream is as without it
+      const double pairJitter = (Hash32(seed, j, 0x726b6a) / 4294967296.0 * 2 - 1) * DegreesToRadians(settings.rankJitter);
+      const double pairAzimuth = firstBudAzimuth + j * DegreesToRadians(settings.pairTwist) + pairJitter;
       return {pairAzimuth, pairAzimuth + js::PI};
     }
     if (settings.phyllo == Phyllo::Whorled) {
@@ -466,7 +469,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     }
 
     // Sympodial / dichotomous early apical termination: the apex of this axis forks at a node
-    if (isNode && order < effectiveMaxOrder - 1 && settings.habit != Habit::Monopodial && axisFraction > 0.55 && axisRandom.next() < settings.forkProb * 0.38) {
+    if (isNode && order < effectiveMaxOrder - 1 && settings.habit != Habit::Monopodial && axisFraction > 0.55 && axisRandom.next() < Clamp(settings.forkProb, 0, 1)) {
       const double forks = settings.forkCount > 0 ? js::Max(1, js::Round(settings.forkCount)) : settings.habit == Habit::Dichotomous ? 2
                                                                                                                                      : (axisRandom.next() < 0.65 ? 2 : 3);
       const double forkAngle = DegreesToRadians(settings.forkAngle);

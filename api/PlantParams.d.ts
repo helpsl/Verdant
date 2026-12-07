@@ -374,9 +374,9 @@ export interface VerdantInflorescence {
   scapeRadiusM: number;
   /** Peduncle Gravitropism at 1 g: -1 up .. 1 down. Range -1 .. 1. Default 0.45. */
   peduncleGravitropism: number;
-  /** Whorl / Cluster Tiers. Range 1 .. 16. Default 4. */
+  /** Whorl / Cluster Tiers. Range 1 .. 16. A tiered whorl's and a panicle's tiers along the rachis; a raceme has 2 x this many florets, at least 4; the other layouts do not read it. Default 4. */
   tierCount: number;
-  /** Units Per Tier. Range 1 .. 20. An umbel has at least 4 spokes, a panicle's tier at least 2 branches. Default 6. */
+  /** Units Per Tier. Range 1 .. 20. A tiered whorl's units in each whorl; a panicle's side branches in a tier, fewer toward the tip (to a quarter), at least 2; an umbel's rays; a raceme does not read it. Default 6. */
   unitsPerTier: number;
   /** Panicle: flowers in the umbellate cluster at each side branch's tip (an agave's); umbel: at each spoke's tip, the spokes then of three lengths (an elder's cyme); 1 = one flower. Range 1 .. 40. Default 1. */
   flowersPerCluster: number;
@@ -423,8 +423,8 @@ export interface VerdantFlower {
   corollaWhorlCount: number;
   /** Corolla Fusion: free petals .. tube. Range 0 .. 1. Default 0. */
   corollaFusion01: number;
-  /** Corolla cupping (0..1.5). Default 0. */
-  corollaCup01: number;
+  /** Corolla Cupping: 0 an open corolla, 1 a cup; above 1 the petals stand closed (a tulip's goblet). Range 0 .. 1.5. Default 0. */
+  corollaCup: number;
   /** Corolla Tube Width. Range 0.2 .. 2. Default 1. */
   corollaTubeWidthRatio: number;
   /** Floral Symmetry. Actinomorphic, Zygomorphic. Default "Actinomorphic". */
@@ -530,7 +530,7 @@ export interface VerdantOrderParams {
    * branchingStart01 (0.08 at 0 .. 0.40 at 1) and of leaf.bearsLeaves (below 0.35 every
    * order bears leaves, else the outer two). Default 0.82. */
   acrotony01: number;
-  /** Cross-Section. Circular, Ribbed, CladodeFlat. Default "Circular". */
+  /** Cross-Section. Circular, Ribbed, CladodeFlat. Read for the whole plant: set on orders[0] only. Default "Circular". */
   crossSection: VerdantCrossSection;
   /** Stem Chlorophyll. Range 0 .. 1. Default 0. */
   stemChlorophyll01: number;
@@ -582,13 +582,13 @@ export interface VerdantOrderParams {
   whorlCount: number;
   /** Pair Twist (Decussate). Range 0 .. 180. Default 90. */
   pairTwistDeg: number;
-  /** Random spread (degrees) of each rank's azimuth (distichous, decussate). Default 11.459155902616464. */
+  /** Random spread (degrees) of each rank's azimuth: a distichous leaf's, a decussate pair's (its two buds stay opposite). Default 11.459155902616464. */
   rankJitterDeg: number;
   /** Random spread (degrees) of each bud's azimuth. Default 8.594366926962348. */
   azimuthJitterDeg: number;
   /** Distichous Ranks Plane. Random, Horizontal. Default "Random". */
   distichousPlane: VerdantDistichousPlane;
-  /** Probability (0..1) an apex forks (sympodial and dichotomous habits). Default 0.42. */
+  /** Probability an apex forks at a node, tried at each node past 0.55 of its axis (sympodial and dichotomous habits); 1 forks at the first. Range 0 .. 1. Default 0.1596. */
   bifurcationProb01: number;
   /** Angle (degrees) between fork shoots. null = auto. Default null. */
   forkAngleDeg: number | null;
@@ -717,9 +717,9 @@ export interface VerdantLeaf {
   marginToothCount: number | null;
   /** Margin Ruffle. Range 0 .. 1. Default 0. */
   marginRuffle01: number;
-  /** Ruffle Waves Along Margin (null = Default). Range 1 .. 40. Default null. */
+  /** Ruffle Waves Along the Blade. Range 1 .. 40. null: 3.5 (a peltate pad: 9 round its rim). A blade has 8 rows a wave and at most 96: past 12 waves the ruffle is drawn coarser. Default null. */
   marginRuffleWaves: number | null;
-  /** Margin Lobes per side. Range 0 .. 12. Default 0. */
+  /** Margin Lobes per side. N a side draw 2N - 1 lobes in all: the last pair is the end lobe. Range 0 .. 12. Default 0. */
   marginLobeCount: number;
   /** Lobe Sinus Depth (to the midrib). Range 0 .. 0.95. Default 0.5. */
   marginLobeDepth01: number;
@@ -821,7 +821,7 @@ export interface VerdantNeedles {
   perM: number;
   /** Needle Angle to Shoot. Range 10 .. 90. Default 55. */
   angleDeg: number;
-  /** Needles per Fascicle. Range 1 .. 5. Default 1. */
+  /** Needles per Fascicle: a bundle from one point on the shoot (a pine's 2, 3 or 5). Range 1 .. 5. Default 1. */
   perFascicle: number;
   /** Needled Segment (one instance) Length. Range 0.01 .. 0.2. Default 0.05. */
   segmentLengthM: number;

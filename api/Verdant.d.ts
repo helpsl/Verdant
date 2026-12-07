@@ -44,8 +44,12 @@
  * GenerateOptions.playback false also leaves out the tubes dead by the plant's age.
  * 23: flowers and small fruit have coarse levels: a flower's second level is a corolla
  * cone (lodKind "hull", lodSize), a fruit has its hull whenever that saves triangles and
- * an octahedron as its third level; a template's levels hold no vertex without a triangle. */
-export type ApiVersion = 23;
+ * an octahedron as its third level; a template's levels hold no vertex without a triangle.
+ * 24: flower.corollaCup01 is flower.corollaCup (its range is 0 .. 1.5);
+ * orders[k].bifurcationProb01 is the chance at a node itself (0.38 x the value it took
+ * before); orders[k].crossSection is read for the whole plant (orders[0] only);
+ * BladeShape.ruffleRad. */
+export type ApiVersion = 24;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {
@@ -474,6 +478,8 @@ export interface BladeShape {
   lobes: number; lobeDepth: number;
   /** Teeth: how deep, and how many along the lamina. */
   serration: number; teeth: number;
+  /** The ruffle's phase from the blade's base to its tip (rad): 2 pi × leaf.marginRuffleWaves. */
+  ruffleRad: number;
   /** The blade bent down this much where the petiole ends (degrees). */
   bendDeg: number;
   /** Pale margins: how much, and their colour. */
