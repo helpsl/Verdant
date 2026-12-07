@@ -348,10 +348,11 @@ void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& st
     const double y = waterY + 0.008 + leafRandom.range(-0.004, 0.012);
     tip = {x, y, basePoint[2] + startDirection[2] * length * 0.65};
     isFloat = true;
-  } else if (waterY > 0.02 && leafSettings.buoyancy <= 0.2 && leafContext.heightOf(tip) < waterY + 0.05 * length) {
-    // Emergent (buoyancy low, as lotus): the petiole holds the blade above the water
+  } else if (waterY > 0.02 && leafSettings.buoyancy <= 0.2) {
+    // Emergent (buoyancy low, as lotus): the petiole holds the blade above the water. Its
+    // draw is taken whether or not the tip needs the lift: a leaf's draws are the same at every age
     const double rise = waterY + length * leafRandom.range(0.05, 0.55) - leafContext.heightOf(tip);
-    tip = vector3::AddScaled(tip, leafContext.upAxis, rise);
+    if (rise > 0) tip = vector3::AddScaled(tip, leafContext.upAxis, rise);
   }
   // petioleThickness its diameter (x the leaf's size); 0: in proportion to a small leaf, 22 mm across at most
   const double petioleGirth = leafSettings.petioleThickness > 0 ? 0.5 * leafSettings.petioleThickness * length / PELTATE_PETIOLE_BASE_RADIUS

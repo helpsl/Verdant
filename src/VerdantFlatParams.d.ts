@@ -164,7 +164,7 @@ export interface FlatParams {
   laminaAspect: number;
   /** Lamina Peak Pos. Range 0.15 .. 0.85. Default 0.45. */
   laminaPeak: number;
-  /** Petiole Ratio (of leaf length); a peltate leaf's petiole is 1.4 x this of the leaf's size, 0.3 of it at least. Range 0 .. 0.8. Default 0.08. */
+  /** Petiole Ratio (of leaf length); a peltate leaf's petiole is 1.4 x this of the leaf's size, 0.3 of it at least; in water it runs to a floating pad at the surface, or holds an emergent one 0.05 .. 0.55 of the leaf's size above it at least. Range 0 .. 0.8. Default 0.08. */
   petioleRatio: number;
   /** Petiole Thickness: a round stalk's diameter, of leaf size; 0: a flat stalk (a peltate leaf's 0.048 of its size, 22 mm at most). Range 0 .. 0.06. Default 0. */
   petioleThickness: number;

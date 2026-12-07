@@ -718,8 +718,9 @@ export interface VerdantLeaf {
   /** Blade V-Fold. Range 0 .. 65. Default 14. */
   bladeVFoldDeg: number;
   /** Petiole Ratio. Range 0 .. 0.8. Of leaf length. A peltate leaf's petiole is 1.4 × this of
-   * the leaf's size and at least 0.3 of it; a floating pad's runs to the water's surface.
-   * Default 0.08. */
+   * the leaf's size and at least 0.3 of it; a floating pad's runs to the water's surface, and
+   * an emergent one's (in water, buoyancy 0.2 or less) holds its pad 0.05 .. 0.55 of the leaf's
+   * size above the water at least. Default 0.08. */
   petioleLengthRatio: number;
   /** Petiole Thickness: the petiole a round stalk of this diameter. Range 0 .. 0.06. Of leaf
    * size. 0 = a flat stalk; a peltate leaf's is then 0.048 of the leaf's size across, 22 mm at
