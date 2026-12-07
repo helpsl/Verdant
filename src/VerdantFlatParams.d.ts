@@ -26,9 +26,9 @@ export interface FlatParams {
   seed: number;
   /** Gravity (m/s²). Range 0 .. 15. Default 9.81. */
   gravity: number;
-  /** Gravity Sensing: Half Response At (0 = linear in g). Range 0 .. 1. Default 0. */
+  /** Gravity Sensing: Half Response At (g; 0 = linear in g). Range 0 .. 1. Default 0.1. */
   gravSenseHalfG: number;
-  /** Gravimorphism: Build Adapts to Gravity (1 = typical measured). Range 0 .. 4. Default 0. */
+  /** Gravimorphism: Build Adapts to Gravity (1 = as Seedlings in Orbit). Range 0 .. 4. Default 0. */
   gravimorphism: number;
   /** Gravimorphism: Built as in 0 g Below. Range 0.01 .. 1. Default 0.25. */
   gravimorphFloorG: number;

@@ -316,6 +316,15 @@ public:
 
   Vec3 gravityDirection{0, -1, 0};
   double gravityScale, sensedGravity;
+  // What grades with gravity below 1 g (docs/gravity.md), each exactly its Earth value from 1 g up:
+  // the sensed share 0 .. 1, an organ's weight as a share of its weight on Earth, nutation's
+  // amplitude, how far a lateral's insertion opens toward a right angle, and the share left
+  // of the phototropism gravity masks
+  double gravityCue, weightShare, nutationGain, lateralSpread, unmaskedPhototropism;
+  bool isWeightless;                                                                     // nothing hangs or falls
+  static constexpr double NUTATION_GAIN_AT_ZERO_G = 0.5, LATERAL_SPREAD_AT_ZERO_G = 0.8; // our fits
+  static constexpr double PHOTOTROPISM_MASKED_FROM_G = 0.3;                              // Kiss et al. 2012
+  double lowGravityInsertion(double insertionAngle) const { return lateralSpread > 0 ? Mix(insertionAngle, js::PI / 2, lateralSpread) : insertionAngle; }
   double gravimorphLength, gravimorphRadius, gravimorphStiffness, gravimorphSag;
   std::optional<Support> support;
   std::optional<double> minShootRadius;

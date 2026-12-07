@@ -255,8 +255,9 @@ void Grower::basalRosette() {
         tint *= 1.1;
       }
       if (isDead) {
-        pitch = js::Min(1.5, pitch * 1.18);
-        archUse *= 1.6;
+        // a dead leaf sinks and arches under its weight
+        pitch = js::Min(1.5, pitch * (weightShare >= 1 ? 1.18 : Mix(1, 1.18, weightShare)));
+        archUse *= weightShare >= 1 ? 1.6 : Mix(1, 1.6, weightShare);
       }
       const Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale(radial, js::Sin(pitch)), vector3::Scale(upAxis, js::Cos(pitch))));
       const Color keepColor = baseLeafColor;
@@ -521,8 +522,10 @@ void Grower::apicalRosette() {
       const Vec3 radial = vector3::RotAxis(tip.normal, tip.direction, azimuth);
       const Vec3 side = vector3::Norm(vector3::Cross(tip.direction, radial));
       const bool furled = k < js::Round(js::OrElse(config.furledLeaves, 0)) && leafSettings->leafComplexity == LeafComplexity::Simple;
-      const double collapse = isDead ? Clamp(js::OrElse(config.deadLeafCollapse, 0), 0, 1) : 0;
-      double pitch = isDead ? Mix(droopMax, js::Max(droopMax, 2.75), (fraction - (1 - deadFraction)) / deadFraction)
+      // a dead leaf hangs by its weight alone
+      const double collapse = isDead ? Clamp(js::OrElse(config.deadLeafCollapse, 0), 0, 1) * weightShare : 0;
+      const double hangingPitch = weightShare >= 1 ? js::Max(droopMax, 2.75) : Mix(droopMax, js::Max(droopMax, 2.75), weightShare);
+      double pitch = isDead ? Mix(droopMax, hangingPitch, (fraction - (1 - deadFraction)) / deadFraction)
                             : Mix(0.28, droopMax, deadFraction > 0 ? fraction / (1 - deadFraction) : fraction);
       if (furled) pitch = 0.05 + 0.03 * k;
       if (collapse > 0) pitch = Mix(pitch, 2.85, collapse);

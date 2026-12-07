@@ -113,7 +113,9 @@ double Grower::instanceLight(const Vec3& point) {
 // the leaf settings
 std::optional<Timeline> Grower::leafLife(double draw) const {
   if (!(draw < leafSettings->abscission)) return std::nullopt;
-  const double fraction = draw / leafSettings->abscission, out = config.leafOutTime + LEAF_OUT_STAGGER * fraction, fallTime = config.leafFallTime + LEAF_FALL_SPAN * fraction;
+  const double fraction = draw / leafSettings->abscission, out = config.leafOutTime + LEAF_OUT_STAGGER * fraction;
+  // weightless, a shed leaf stays in place till the next comes out
+  const double fallTime = isWeightless ? out + 1 : config.leafFallTime + LEAF_FALL_SPAN * fraction;
   return Timeline{out, out + LEAF_OUT_SPAN, fallTime, fallTime};
 }
 void Grower::useLeafSettings(const Params* settings, bool force) {

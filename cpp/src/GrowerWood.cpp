@@ -69,7 +69,9 @@ void Grower::roots() {
       direction = *origin.direction;
     else {
       const double x = rootRandom.nextSigned() * 0.35, z = rootRandom.nextSigned() * 0.35;
-      direction = vector3::Norm(vector3::Add(vector3::Scale(gravityDirection, gravityScale > 0.05 ? 0.9 : 0.2), {x, -0.35, z}));
+      // down with gravity; away from the light as it fades
+      direction = gravityScale >= 1 ? vector3::Norm(vector3::Add(vector3::Scale(gravityDirection, 0.9), {x, -0.35, z}))
+                                    : vector3::Norm(vector3::AddScaled(vector3::Add(vector3::Scale(gravityDirection, 0.9 * gravityCue), {x, 0, z}), vector3::Lerp(vector3::Scale(lightDirection, -1), {0, -1, 0}, gravityCue), 0.35));
     }
     Vec3 normal = InitialNormal(direction);
     const double clampedGravity = Clamp(gravityScale, 0, 1), originHeight = soilHeightOf(origin.position);
@@ -100,7 +102,7 @@ void Grower::roots() {
       const double normalWander = rootRandom.nextSigned() * wanderStrength * segmentLength;
       const double binormalWander = rootRandom.nextSigned() * wanderStrength * segmentLength;
       const Vec3 wanderForce = vector3::Add(vector3::Scale(normal, normalWander), vector3::Scale(binormal, binormalWander));
-      const Vec3 awayForce = vector3::Scale(vector3::Perp(vector3::Scale(lightDirection, -1), direction), (1 - clampedGravity) * 0.6 * segmentLength);
+      const Vec3 awayForce = vector3::Scale(vector3::Perp(vector3::Scale(lightDirection, -1), direction), unmaskedPhototropism * 0.6 * segmentLength);
       const Vec3 totalForce = vector3::Add(vector3::Add(gravityForce, wanderForce), awayForce);
       const double forceMagnitude = vector3::Len(totalForce);
       if (forceMagnitude > 1e-5) {
@@ -172,7 +174,13 @@ void Grower::lateralRoots() {
   const double count = Clamp(js::Round(orAuto(config.lateralRootCount, woody ? 6 : (rosette ? 12 : 8))), 0, 24);
   if (count < 1) return;
   const double reach = js::Max(0.02, orAuto(config.lateralRootLength, Clamp(plantHeight * (woody ? 0.45 : 0.35), 0.05, woody ? 12 : 1.5)));
-  const double dip = DegreesToRadians(Clamp(orAuto(config.lateralRootDipDeg, woody ? 12 : 45), 0, 80));
+  // the less gravity is sensed, the shallower the roots run, the more they wander and the
+  // less they seek their depth (our fits to a surface mat and looping roots in orbit)
+  const bool earthGravity = gravityScale >= 1;
+  const double dipGain = earthGravity ? 1 : Mix(0.2, 1, gravityCue);
+  const double wander = earthGravity ? 0.35 : 0.35 * Mix(2.5, 1, gravityCue);
+  const double depthSeeking = earthGravity ? 1.6 : 1.6 * Mix(0.4, 1, gravityCue);
+  const double dip = DegreesToRadians(Clamp(orAuto(config.lateralRootDipDeg, woody ? 12 : 45), 0, 80)) * dipGain;
   const double ageShare = Clamp(ageYears / yearsToMaturity, 0, 1);
   PRNG rootRandom(js::OrElse(Hash32(config.seed, 0x6c7274), 1));
   struct Start {
@@ -214,8 +222,8 @@ void Grower::lateralRoots() {
         const Vec3 horizontal = vector3::Norm(vector3::AddScaled(direction, soilAxis, -vector3::Dot(direction, soilAxis)));
         const Vec3 desired = vector3::Norm(vector3::AddScaled(horizontal, soilAxis, Clamp((targetHeight - soilHeightOf(position)) * 6, -1, 0.6)));
         const Vec3 binormal = vector3::Cross(direction, normal);
-        const double wanderNormal = rootRandom.nextSigned() * 0.35, wanderBinormal = rootRandom.nextSigned() * 0.35; // drawn apart: argument order is unspecified
-        const Vec3 force = vector3::Add(vector3::Scale(vector3::Perp(desired, direction), 1.6), vector3::Add(vector3::Scale(normal, wanderNormal), vector3::Scale(binormal, wanderBinormal)));
+        const double wanderNormal = rootRandom.nextSigned() * wander, wanderBinormal = rootRandom.nextSigned() * wander; // drawn apart: argument order is unspecified
+        const Vec3 force = vector3::Add(vector3::Scale(vector3::Perp(desired, direction), depthSeeking), vector3::Add(vector3::Scale(normal, wanderNormal), vector3::Scale(binormal, wanderBinormal)));
         const double forceMagnitude = vector3::Len(force);
         if (forceMagnitude > 1e-5) {
           const double bendAngle = js::Min(0.45, forceMagnitude);

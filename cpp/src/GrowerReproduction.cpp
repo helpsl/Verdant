@@ -1129,6 +1129,7 @@ void ReproductionPass::run() {
   const double ripeTime = plantYear.ripeTime;
   auto atYear = [&](double fraction) { return plantYear.yr(fraction); };
   fallTime = !IsNull(config.fruitFallTime) ? js::Max(config.fruitFallTime, ripeTime) : ripeTime + 0.25;
+  if (grower.isWeightless) fallTime = js::Max(fallTime, atYear(0.42) + 1); // nothing falls: the fruit stays till the next sets
   flowerTimeline = {atYear(0.08), atYear(0.34), atYear(0.34), atYear(0.60)};
   fruitTimeline = {atYear(0.42), atYear(0.77), atYear(0.82), fallTime};
   coneTimeline = {atYear(0.34), atYear(0.82), atYear(0.82), fallTime};
@@ -1579,7 +1580,10 @@ void Grower::taproot() {
   options.gravityBend = 0.65;
   options.curvature = 0.12;
   options.noCalyx = true;
-  reproductionPass.emitPericarp({0, 0.01, 0}, gravityScale > 0.05 ? gravityDirection : vector3::Norm({0.25, -0.85, 0.2}), options, reproductionPass.matureColor, {0, 0, 0}, 0, 0.75);
+  // down with gravity; as it fades, along the planting axis and away from the light
+  const Vec3 unguidedDirection = vector3::Lerp(vector3::Scale(upAxis, -1), vector3::Scale(lightDirection, -1), 0.5);
+  const Vec3 rootDirection = gravityScale >= 1 ? gravityDirection : vector3::Norm(vector3::Lerp(unguidedDirection, gravityDirection, gravityCue));
+  reproductionPass.emitPericarp({0, 0.01, 0}, rootDirection, options, reproductionPass.matureColor, {0, 0, 0}, 0, 0.75);
 }
 
 void Grower::flowersAndFruit() {

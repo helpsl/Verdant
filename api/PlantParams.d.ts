@@ -90,11 +90,11 @@ export interface VerdantMaterial {
 
 /** Where the plant grows: gravity, light, wind, water. */
 export interface VerdantEnvironment {
-  /** Gravity (m/s²). Range 0 .. 15. Default 9.81. */
+  /** Gravity (m/s²). Range 0 .. 15. 0 orbit, 1.62 the Moon, 3.72 Mars. Weight (sag, droop, the crop's bend, what hangs or falls) is linear in it; what the plant senses of it saturates (gravitySenseHalfG). Below 1 g the main axis follows the light harder (up to 0.3 g), laterals stand out toward a right angle, nutation weakens, and roots run shallow, wander and turn from the light: docs/gravity.md. Default 9.81. */
   gravityMps2: number;
-  /** Gravity Sensing: Half Response At (0 = linear in g). Range 0 .. 1. Sensed responses saturate. Default 0. */
+  /** Gravity Sensing: Half Response At (g; 0 = linear in g). Range 0 .. 1. The sensed share of gravity is s(1 + h) / (s + h), s in Earth gravities and h this value: 0 at 0 g, 1 at 1 g, with 0.1 about 0.69 on the Moon and 0.87 on Mars. It scales the gravitropism of stems, peduncles, fruit and roots. 0.1 is our fit to responses that fade between 0.1 and 0.3 g. Default 0.1. */
   gravitySenseHalfG: number;
-  /** Gravimorphism: Build Adapts to Gravity. Range 0 .. 4. 0 off, 1 the typical measured response. Default 0. */
+  /** Gravimorphism: Build Adapts to Gravity. Range 0 .. 4. 0 off. 1 is about the microgravity response of etiolated seedlings and young Arabidopsis inflorescences (about +16% to +45% length, a weaker base): stems 18% longer, 4% slimmer and 24% less stiff at 0 g. Off by default: flight studies of lit plants disagree in sign. Default 0. */
   gravimorphism: number;
   /** Gravimorphism: Built as in 0 g Below. Range 0.01 .. 1. Default 0.25. */
   gravimorphismFloorG: number;
@@ -175,7 +175,7 @@ export interface VerdantGrowth {
   /** Fruit ripe (after bloomTimeYears; may pass 1: fruit over winter, two-year cones).
    * Default 0.55. */
   ripeTimeYears: number;
-  /** Fruit falls; null: a quarter year after ripe. Default null. */
+  /** Fruit falls; null: a quarter year after ripe. At 0 g nothing falls: the fruit stays till the next sets. Default null. */
   fruitFallTimeYears: number | null;
   /** Leaves come out (bud burst): the leaves that fall (the share abscission01 says) are
    * bare until then and unfold to full size over the next 0.07 (later ones up to 0.03
@@ -184,7 +184,7 @@ export interface VerdantGrowth {
   /** Leaves start turning to their autumn colour (full 0.36 later, as far as abscission
    * turns them). Default 0.42. */
   leafAutumnTimeYears: number;
-  /** Leaves start falling (the share abscission says, over the next 0.35). Default 0.65. */
+  /** Leaves start falling (the share abscission says, over the next 0.35). At 0 g nothing falls: a shed leaf stays in place till the next comes out. Default 0.65. */
   leafFallTimeYears: number;
 }
 
@@ -278,7 +278,7 @@ export interface VerdantRoots {
   lateralRootCount: number;
   /** A lateral root's reach at maturity (m), at least 0.02; a negative value = auto from plant height. Range -1 .. 20. Default -1. */
   lateralRootLengthM: number;
-  /** How steeply lateral roots dip below the soil surface (degrees); a negative value = auto (12 woody, 45 fibrous). Range -1 .. 80. Default -1. */
+  /** How steeply lateral roots dip below the soil surface (degrees) at 1 g, down to a fifth of it at 0 g; a negative value = auto (12 woody, 45 fibrous). Range -1 .. 80. Default -1. */
   lateralRootDipDeg: number;
   /** Aerial Roots Far Out on Limbs (null = First Found). Range 0 .. 1. Default null. */
   aerialRootSpread01: number | null;
@@ -302,7 +302,7 @@ export interface VerdantRosette {
   crownDroopDeg: number | null;
   /** Furled leaves: an apical rosette's youngest simple leaves still rolled up into a spike (convolute vernation: a banana's cigar leaf). Range 0 .. 3. Default 0. */
   furledLeaves: number;
-  /** Dead leaf collapse: an apical rosette's dead leaves (deadLeaves01) folded shut along the midrib, shrunk across and hanging straight down the stem. Range 0 .. 1. Default 0. */
+  /** Dead leaf collapse: an apical rosette's dead leaves (deadLeaves01) folded shut along the midrib, shrunk across and hanging straight down the stem; it scales with the leaf's weight (none at 0 g). Range 0 .. 1. Default 0. */
   deadLeafCollapse01: number;
   /** Suckers: an apical rosette's shoots from the corm round the stem, each a younger stem of the same plant with its own crown (a banana's followers). Range 0 .. 6. Default 0. */
   suckerCount: number;
@@ -573,7 +573,7 @@ export interface VerdantOrderParams {
   shootsPerBud: number;
   /** Complement Spread. Range 0 .. 180. Default 60. */
   shootsPerBudSpreadDeg: number;
-  /** Angle (degrees) of a lateral from its parent axis. Default 46. */
+  /** Angle (degrees) of a lateral from its parent axis at 1 g; below it the angle opens toward 90 (0.8 of the way at 0 g). Default 46. */
   insertionAngleDeg: number;
   /** Random spread (degrees) of the insertion angle. Default 10. */
   insertionAngleJitterDeg: number;
@@ -612,7 +612,7 @@ export interface VerdantOrderParams {
   nodeDeflectionDeg: number;
   /** Axis Torsion (Twist, °/m). Range -40 .. 40. Default 4. */
   torsionDegPerM: number;
-  /** Nutation Imprint (°/m). Range -1 .. 120. A negative value = auto (more on higher orders, less under apical dominance). Default -1. */
+  /** Nutation Imprint (°/m). Range -1 .. 120. A negative value = auto (more on higher orders, less under apical dominance). Halved at 0 g. Default -1. */
   nutationDegPerM: number;
   /** Nutation Wavelength. Range 0.1 .. 3. null = auto. Default null. */
   nutationWavelengthM: number | null;
@@ -641,7 +641,7 @@ export interface VerdantTropism {
   gravitropism: number;
   /** Gravitropism Onset (Elbow): the arc length (m) from the axis's base over which gravitropism eases in, the elbow of an upturned branch. 0 = in full from the base. Range 0 .. 2. Default 0. */
   gravitropismOnset: number;
-  /** Phototropism. Range -0.5 .. 1.5. Default 0.45. */
+  /** Phototropism. Range -0.5 .. 1.5. Order 0's is 1.65 times as strong at 0 g, fading to this value at 0.3 g. Default 0.45. */
   phototropism: number;
   /** Autotropism. Range 0 .. 1. Default 0.3. */
   autotropism01: number;
@@ -665,7 +665,7 @@ export interface VerdantClimbing {
   thigmotropism: number;
   /** How close (m) a climber hugs its support. Default 0.06. */
   contactGapM: number;
-  /** Circumnutation Sweep Radius (m; 0 = reach 1.8 m). Range 0 .. 1. Default 0. */
+  /** Circumnutation Sweep Radius (m; 0 = reach 1.8 m) at 1 g; halved at 0 g. Range 0 .. 1. Default 0. */
   circumnutationRadiusM: number;
   /** Self-Support Length (m beyond a support; 0 = any). Range 0 .. 3. Default 0. */
   selfSupportLengthM: number;

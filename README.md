@@ -85,6 +85,11 @@ is decided by the leaf and habit parameters, not by species. Open laminae are ev
 in a vertex shader; the rest (API 13, `kind: 'recorded'`) by the core's evaluator.
 `docs/parametric-organs.md` has the model, the layout and the checks.
 
+**Gravity.** `environment.gravityMps2` grows the plant in orbit (0), on the Moon (1.62) or
+on Mars (3.72): light takes over as the cue, branches stand out, roots run shallow and
+nothing sags or falls. `docs/gravity.md` lists each response with the spaceflight study it
+rests on, which constants are our own fits, and what is left out on purpose.
+
 This is the reference prototype for a C++ library; the page here is a snapshot of it.
 The core is C++20 in `cpp/`, built to WebAssembly with plain clang (no Emscripten, no
 imports) and natively, the two bit for bit the same. `docs/cpp-port.md` has the build and
