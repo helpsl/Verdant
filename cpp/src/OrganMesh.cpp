@@ -160,18 +160,29 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
   PolyTube(leaves, std::vector<Vec3>(rachis.begin() + static_cast<std::ptrdiff_t>(stipeEnd), rachis.end()), rachisRadius, rachisRadius * 0.35, green, wind, order, rachisOcclusion);
 }
 
-// A petiole: a quadratic arc with a little rise.
-MeshBuffer FruitHull(const MeshBuffer& fruit, double& length) {
-  MeshBuffer hull;
-  length = 0;
-  const size_t hullTriangles = static_cast<size_t>(FRUIT_HULL_SIDES) * 2 * FRUIT_HULL_RINGS;
-  if (fruit.indices.size() / 3 < 3 * hullTriangles || fruit.hasTimelines || fruit.hasOrigins || fruit.hasCropOffsets) return hull;
+namespace {
+double SurfaceArea(const MeshBuffer& mesh) {
+  auto positionOf = [&](uint32_t vertex) { return Vec3{mesh.positions[vertex * 3], mesh.positions[vertex * 3 + 1], mesh.positions[vertex * 3 + 2]}; };
+  double area = 0;
+  for (size_t i = 0; i < mesh.indices.size(); i += 3) {
+    const Vec3 corner = positionOf(mesh.indices[i]);
+    area += 0.5 * vector3::Len(vector3::Cross(vector3::Sub(positionOf(mesh.indices[i + 1]), corner), vector3::Sub(positionOf(mesh.indices[i + 2]), corner)));
+  }
+  return area;
+}
+} // namespace
+
+FruitLevels CoarseFruit(const MeshBuffer& fruit) {
+  FruitLevels levels;
+  MeshBuffer& hull = levels.hull;
+  double& length = levels.length;
+  if (fruit.hasTimelines || fruit.hasOrigins || fruit.hasCropOffsets) return levels;
   double baseZ = js::POSITIVE_INFINITY, tipZ = -js::POSITIVE_INFINITY;
   for (uint32_t vertex = 0; vertex < fruit.count; vertex++) {
     baseZ = js::Min(baseZ, fruit.positions[vertex * 3 + 2]);
     tipZ = js::Max(tipZ, fruit.positions[vertex * 3 + 2]);
   }
-  if (!(tipZ - baseZ > 0)) return hull;
+  if (!(tipZ - baseZ > 0)) return levels;
   length = tipZ - baseZ;
   struct Slice {
     double vertexCount = 0, occlusion = 0, order = 0, spreadWide = 0, spreadNarrow = 0;
@@ -193,7 +204,7 @@ MeshBuffer FruitHull(const MeshBuffer& fruit, double& length) {
     for (int k = 0; k < colorSize; k++) slice.color[static_cast<size_t>(k)] += color[k];
   }
   for (Slice& slice : slices) {
-    if (!(slice.vertexCount > 0)) return hull;
+    if (!(slice.vertexCount > 0)) return levels;
     slice.centre = vector3::Scale(slice.centre, 1 / slice.vertexCount);
     slice.wind = vector3::Scale(slice.wind, 1 / slice.vertexCount);
     slice.occlusion /= slice.vertexCount;
@@ -246,9 +257,46 @@ MeshBuffer FruitHull(const MeshBuffer& fruit, double& length) {
     }
     hull.tri((FRUIT_HULL_RINGS - 1) * stride + side, (FRUIT_HULL_RINGS - 1) * stride + side + 1, tipPole);
   }
-  return hull;
+  // the octahedron: the hull's ends and the ends of its widest ring's axes, grown about its
+  // middle to the hull's surface area (a convex shape's silhouette, averaged over every
+  // side it is seen from, is a quarter of its surface)
+  const Slice* widest = slices.data();
+  for (const Slice& slice : slices)
+    if (slice.spreadWide + slice.spreadNarrow > widest->spreadWide + widest->spreadNarrow) widest = &slice;
+  auto hullPosition = [&](uint32_t vertex) { return Vec3{hull.positions[vertex * 3], hull.positions[vertex * 3 + 1], hull.positions[vertex * 3 + 2]}; };
+  const Vec3 basePoint = hullPosition(basePole), tipPoint = hullPosition(tipPole), middle = vector3::Lerp(basePoint, tipPoint, 0.5);
+  MeshBuffer& octahedron = levels.octahedron;
+  constexpr uint32_t OCTAHEDRON_BASE = 0, OCTAHEDRON_GIRDLE = 1, OCTAHEDRON_TIP = 5;
+  octahedron.addVertex(basePoint, {0, 0, -1}, 0.5, 0, colorOf(baseSlice), baseSlice.wind, baseSlice.order, baseSlice.occlusion);
+  for (int quarter = 0; quarter < 4; quarter++) {
+    const bool alongNarrow = quarter % 2 == 1;
+    const Vec3 outward = vector3::Scale(alongNarrow ? narrow : wide, quarter < 2 ? 1 : -1);
+    const double semiAxis = sqrt(2 * (alongNarrow ? widest->spreadNarrow : widest->spreadWide) / widest->vertexCount);
+    octahedron.addVertex(vector3::AddScaled(widest->centre, outward, semiAxis), outward, quarter / 4.0, 0.5, colorOf(*widest), widest->wind, widest->order, widest->occlusion);
+  }
+  octahedron.addVertex(tipPoint, {0, 0, 1}, 0.5, 1, colorOf(tipSlice), tipSlice.wind, tipSlice.order, tipSlice.occlusion);
+  for (uint32_t quarter = 0; quarter < 4; quarter++) {
+    const uint32_t girdleVertex = OCTAHEDRON_GIRDLE + quarter, nextVertex = OCTAHEDRON_GIRDLE + (quarter + 1) % 4;
+    octahedron.tri(OCTAHEDRON_BASE, nextVertex, girdleVertex);
+    octahedron.tri(girdleVertex, nextVertex, OCTAHEDRON_TIP);
+  }
+  const double octahedronArea = SurfaceArea(octahedron);
+  if (octahedronArea > 0) {
+    const double growth = sqrt(SurfaceArea(hull) / octahedronArea);
+    for (uint32_t vertex = 0; vertex < octahedron.count; vertex++)
+      for (size_t k = 0; k < 3; k++) octahedron.positions[vertex * 3 + k] = middle[k] + (octahedron.positions[vertex * 3 + k] - middle[k]) * growth;
+  }
+  // each kept where it has fewer triangles than the level before
+  size_t finerIndexCount = fruit.indices.size();
+  if (hull.indices.size() < finerIndexCount)
+    finerIndexCount = hull.indices.size();
+  else
+    hull = MeshBuffer{};
+  if (octahedron.indices.size() >= finerIndexCount) octahedron = MeshBuffer{};
+  return levels;
 }
 
+// A petiole: a quadratic arc with a little rise.
 void LeafTube(MeshBuffer& leaves, const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& wind,
               double order, double occlusion, int segmentCount, int sides) {
   const int stride = sides + 1;

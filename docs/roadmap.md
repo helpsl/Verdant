@@ -10,7 +10,6 @@ measurement; "unchecked" ones were found but not yet confirmed.
 
 | Item | Measured | Change |
 |---|---|---|
-| Flowers and small fruit have no coarse level (checked) | elder: 11,340 flowers × 40 and 9,100 fruit × 104 triangles at every level; hedgerow 324k + 584k | a fruit hull whenever it saves triangles, then an octahedron; one coarse flower level (a six-sided corolla cone); strip unused template vertices |
 | Twig-cluster pool spread thin (checked) | about 30 templates × 2 parts a tree; half the draws serve under 10% of the clusters | fewer templates by default (the game sets `habit.clusterTemplateCount` 8); merge a cluster's wood and leaf parts where a viewer draws both with one program |
 | Compound leaves bottom out high (checked) | 50–62 triangles a leaf at the last level; a bipinnate leaf's level 1 is a copy of level 0 (acacia 3.5M triangles at the coarsest) | a last level of one blade per pinna, then one per leaf |
 | Blade clusters never thin (checked) | every leaf stays a three-triangle kite: an oak's least is 1.16M triangles | a cluster level that keeps a share of its leaves, each grown to keep the area (as the viewer's pruning does for free leaves) |
@@ -18,12 +17,13 @@ measurement; "unchecked" ones were found but not yet confirmed.
 | Sheaths and spine clusters without levels (checked) | bamboo's least is 935k triangles | levels as the leaves' |
 | Roots below ground (checked) | 19 points a root whatever its length; 98–100% underground | an option to cut root tubes at the soil; segments by length |
 | Template vertex data (checked) | 64–104 bytes a vertex, constant streams included: 16–80 MB a clustered species | quantised positions and normals; constant streams as one value |
+| Flowers and fruit never thin (checked) | elder framed whole in 900 pixels: 11,340 flowers and 9,100 fruit about a pixel each, 141k triangles at their last levels (a cone, an octahedron) | prune them in the viewer as leaves are |
 | Tubes under a pixel (unchecked) | sub-pixel twigs and their tips are most of the wood at every distance in the viewer | a size floor per tube in the viewer and in docs/tubes.md |
 | Tube vertex shader (unchecked) | 14–19 texel fetches a vertex where 4–5 would do | bake the ring frame per point |
 | Level thresholds (unchecked) | only in Viewer.js constants | state each `lodKind`'s rule and thresholds in the API |
 
 A fault the preset check shows: a twig cluster on a branch that sags to the ground is
-drawn through it (poplar: 4,556 leaf vertices to 1.7 m below; hedgerow a few). Branches and
+drawn through it (poplar: 4,438 leaf vertices to 1.7 m below; hedgerow a few). Branches and
 the clusters on them need to stop at the soil.
 
 ## Parameters

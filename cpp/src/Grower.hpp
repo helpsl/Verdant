@@ -525,8 +525,11 @@ public:
     int name = 0, variant = 0;
     int kind = 0; // 0 flower, 1 fruit
     MeshBuffer templateMesh;
-    MeshBuffer hull; // a fruit's coarse level (FruitHull), hullLength its length; empty: none
-    double hullLength = 0;
+    // the levels after templateMesh, coarser each (a fruit's hull and octahedron: CoarseFruit;
+    // a flower's corolla cone); an empty one: none there. lodSize: the length a viewer
+    // picks a level by
+    std::vector<MeshBuffer> coarseLevels;
+    double lodSize = 0;
     std::vector<double> instances, timeline, life, anchor;
     std::vector<int32_t> car;
     int instanceCount = 0;

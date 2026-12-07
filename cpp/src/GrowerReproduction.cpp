@@ -46,6 +46,9 @@ constexpr double RAY_TIP_LIGHTEN = 1.3;
 constexpr double CLUSTER_SPREAD = 1.1, GOLDEN_ANGLE = 2.39996;
 constexpr double UMBEL_RING_STEP = 0.3;
 constexpr double RACEME_PEDICEL_RATIO = 0.6; // a raceme's pedicel, in petal lengths
+constexpr uint32_t COROLLA_CONE_SIDES = 6;
+// a petal's area over its length times its width; its width at mid length over its greatest
+constexpr double PETAL_FILL = 0.66, PETAL_MID_WIDTH = 0.94;
 double VariantDraw(int variant, uint32_t salt, int i) { return Hash32(0x5eed5eed, salt, variant, i) / 4294967296.0 * 2 - 1; }
 constexpr Timeline NO_BEND = {0, 0, 0, 0};
 enum Name { Flower,
@@ -167,6 +170,13 @@ struct ReproductionPass {
   template <typename B>
   void organInstance(int name, int variant, int kind, const B& build, const Vec3& position, const Vec3& axisX, const Vec3& axisY, const Vec3& axisZ,
                      const Timeline& bend, const Timeline& timeline, const Sock& sock, bool fruitExtra) {
+    organInstance(name, variant, kind, build, [] {}, position, axisX, axisY, axisZ, bend, timeline, sock, fruitExtra);
+  }
+  // buildCoarse: the template's level for one a few pixels across, setting coarseSpan (the
+  // length a viewer picks it by); kept where it has fewer triangles
+  template <typename B, typename C>
+  void organInstance(int name, int variant, int kind, const B& build, const C& buildCoarse, const Vec3& position, const Vec3& axisX, const Vec3& axisY,
+                     const Vec3& axisZ, const Timeline& bend, const Timeline& timeline, const Sock& sock, bool fruitExtra) {
     Grower::ReproductionSet* reproductionSet = findSet(name, variant);
     if (!reproductionSet) {
       Grower::ReproductionSet newSet;
@@ -174,6 +184,11 @@ struct ReproductionPass {
       newSet.variant = variant;
       newSet.kind = kind;
       newSet.templateMesh = buildInto(build);
+      MeshBuffer coarse = buildInto(buildCoarse);
+      if (!coarse.indices.empty() && coarse.indices.size() < newSet.templateMesh.indices.size()) {
+        newSet.coarseLevels.push_back(std::move(coarse));
+        newSet.lodSize = coarseSpan;
+      }
       if (fruitExtra) {
         newSet.length = fruitLength;
         newSet.hasCollider = true;
@@ -221,7 +236,12 @@ struct ReproductionPass {
       const double petalJitter = Clamp(js::OrElse(config.petalJitter, 0), 0, 1);
       const OrganVariant flowerVariantSpec{flowerVariant, petalJitter};
       auto build = [&]() { withVariant(&flowerVariantSpec, [&]() { emitUnit(unitSock0, 1, 0, 0, 1, true); }); };
-      organInstance(Flower, flowerVariant, 0, build, sock.position, frame[0], frame[1], frame[2], NO_BEND, flowerTimeline, sock, false);
+      auto buildCone = [&]() {
+        corollaAsCone = true;
+        build();
+        corollaAsCone = false;
+      };
+      organInstance(Flower, flowerVariant, 0, build, buildCone, sock.position, frame[0], frame[1], frame[2], NO_BEND, flowerTimeline, sock, false);
     }
     if (!sets) return;
     const int fruitVariant = pickVariant(config.fruitVariants);
@@ -610,6 +630,42 @@ struct ReproductionPass {
     organInstance(TerminalBud, 0, 0, build, position, vector3::Scale(side, scale), vector3::Scale(binormal, scale), vector3::Scale(direction, scale), NO_BEND, stalkTimeline, sock, false);
   }
 
+  // A flower's level for one a few pixels across: a cone of COROLLA_CONE_SIDES sides from
+  // its base to the height of its outer whorl's petal tips, as wide as those petals reach
+  // (a cupped petal's middle further than its tip), drawn in to the petals' area where
+  // they cover less, coloured as they are from base to tip. coarseSpan: its width or its
+  // depth, the greater.
+  bool corollaAsCone = false;
+  double coarseSpan = 0;
+  // sums over the outer whorl's petals; petalArea over every petal and the corolla's tube
+  struct CorollaSums {
+    double reach = 0, tipHeight = 0, petalArea = 0;
+    Vec3 baseColor{}, tipColor{};
+  };
+  void emitCorollaCone(const Sock& sock, const Vec3& side, const CorollaSums& sums, double petalCount) {
+    double rimRadius = sums.reach / petalCount, rimHeight = sums.tipHeight / petalCount;
+    const double halfChord = rimRadius * js::Sin(js::PI / COROLLA_CONE_SIDES);
+    const double coneArea = COROLLA_CONE_SIDES * halfChord * sqrt(js::Max(0, rimRadius * rimRadius + rimHeight * rimHeight - halfChord * halfChord));
+    if (!(coneArea > 0)) return;
+    const double fit = sqrt(js::Min(1, sums.petalArea / coneArea));
+    rimRadius *= fit;
+    rimHeight *= fit;
+    const double slant = sqrt(rimRadius * rimRadius + rimHeight * rimHeight);
+    MeshBuffer& mesh = reproduction();
+    const Vec3 axis = sock.direction;
+    // (the normals a petal's: off its lower face)
+    const uint32_t apex = mesh.addVertex(sock.position, vector3::Scale(axis, -1), 0.5, 0, vector3::Scale(sums.baseColor, 1 / petalCount), sock.wind, sock.order, sock.occlusion);
+    for (uint32_t k = 0; k < COROLLA_CONE_SIDES; k++) {
+      const double turn = static_cast<double>(k) / COROLLA_CONE_SIDES;
+      const Vec3 radial = vector3::RotAxis(side, axis, turn * js::PI * 2);
+      mesh.addVertex(vector3::AddScaled(vector3::AddScaled(sock.position, radial, rimRadius), axis, rimHeight),
+                     vector3::Add(vector3::Scale(radial, rimHeight / slant), vector3::Scale(axis, -rimRadius / slant)), turn, 1, vector3::Scale(sums.tipColor, 1 / petalCount), sock.wind, sock.order,
+                     sock.occlusion);
+    }
+    for (uint32_t k = 0; k < COROLLA_CONE_SIDES; k++) mesh.tri(apex, apex + 1 + (k + 1) % COROLLA_CONE_SIDES, apex + 1 + k);
+    coarseSpan = js::Max(2 * rimRadius, rimHeight);
+  }
+
   void emitUnit(const Sock& sock, double bloom, double fruit, double ripe, double scale = 1, bool asTemplate = false) {
     (void)ripe;
     if (!asTemplate && config.fruitSet < 1) {
@@ -636,28 +692,34 @@ struct ReproductionPass {
       Vec3 lobeOrigin = sock.position;
       double tubeRimRadius = 0;
       MeshBuffer& mesh = reproduction();
+      CorollaSums coneSums;
+      auto tubeRadiusAt = [&](double u) { return petalLength * Mix(0.14, 0.34 + 0.14 * u, js::Pow(u, 0.75)) * Clamp(config.corollaTubeWidth, 0.2, 2); };
       if (fusion > 0.12) {
         const double tubeLength = petalLength * fusion * 0.92;
-        const int rings = 5, sides = static_cast<int>(js::Max(8, petalCount * 2)), stride = sides + 1;
-        const uint32_t baseVertex = mesh.count;
-        const Vec3 binormal = vector3::Cross(organDirection, side);
-        for (int ring = 0; ring <= rings; ring++) {
-          const double u = static_cast<double>(ring) / rings;
-          const double rNow = petalLength * Mix(0.14, 0.34 + 0.14 * u, js::Pow(u, 0.75)) * Clamp(config.corollaTubeWidth, 0.2, 2);
-          if (ring == rings) tubeRimRadius = rNow;
-          const Vec3 center = vector3::AddScaled(sock.position, organDirection, u * tubeLength);
-          const Vec3 color = vector3::Lerp(petalBaseColor, petalTipColor, u);
-          for (int j = 0; j <= sides; j++) {
-            const double theta = (static_cast<double>(j) / sides) * js::PI * 2;
-            const Vec3 radial = vector3::Add(vector3::Scale(side, js::Cos(theta)), vector3::Scale(binormal, js::Sin(theta)));
-            mesh.addVertex(vector3::AddScaled(center, radial, rNow), radial, static_cast<double>(j) / sides, u, color, sock.wind, sock.order, sock.occlusion);
+        tubeRimRadius = tubeRadiusAt(1);
+        if (corollaAsCone) {
+          coneSums.petalArea += js::PI * (tubeRadiusAt(0) + tubeRimRadius) * tubeLength;
+        } else {
+          const int rings = 5, sides = static_cast<int>(js::Max(8, petalCount * 2)), stride = sides + 1;
+          const uint32_t baseVertex = mesh.count;
+          const Vec3 binormal = vector3::Cross(organDirection, side);
+          for (int ring = 0; ring <= rings; ring++) {
+            const double u = static_cast<double>(ring) / rings;
+            const double rNow = tubeRadiusAt(u);
+            const Vec3 center = vector3::AddScaled(sock.position, organDirection, u * tubeLength);
+            const Vec3 color = vector3::Lerp(petalBaseColor, petalTipColor, u);
+            for (int j = 0; j <= sides; j++) {
+              const double theta = (static_cast<double>(j) / sides) * js::PI * 2;
+              const Vec3 radial = vector3::Add(vector3::Scale(side, js::Cos(theta)), vector3::Scale(binormal, js::Sin(theta)));
+              mesh.addVertex(vector3::AddScaled(center, radial, rNow), radial, static_cast<double>(j) / sides, u, color, sock.wind, sock.order, sock.occlusion);
+            }
           }
+          for (int ring = 0; ring < rings; ring++)
+            for (int j = 0; j < sides; j++) {
+              const uint32_t lower = baseVertex + static_cast<uint32_t>(ring * stride + j), upper = lower + static_cast<uint32_t>(stride);
+              mesh.quad(lower, lower + 1, upper, upper + 1);
+            }
         }
-        for (int ring = 0; ring < rings; ring++)
-          for (int j = 0; j < sides; j++) {
-            const uint32_t lower = baseVertex + static_cast<uint32_t>(ring * stride + j), upper = lower + static_cast<uint32_t>(stride);
-            mesh.quad(lower, lower + 1, upper, upper + 1);
-          }
         lobeOrigin = vector3::AddScaled(sock.position, organDirection, tubeLength);
       }
       const double freeLength = petalLength * (1.0 - fusion * 0.55);
@@ -705,12 +767,27 @@ struct ReproductionPass {
           }
           const Vec3 lobeDirection = vector3::Norm(vector3::Add(vector3::Scale(radial, outward), vector3::Scale(organDirection, upward)));
           const Vec3 lobeStart = tubeRimRadius > 0 ? vector3::AddScaled(lobeOrigin, radial, tubeRimRadius * 0.95) : sock.position;
+          if (corollaAsCone) {
+            coneSums.petalArea += 2 * lobeHalfWidth * lobeLength * PETAL_FILL;
+            if (whorl > 0) continue;
+            const Vec3 petalSide = vector3::Norm(vector3::Cross(organDirection, radial)), petalNormal = vector3::Norm(vector3::Cross(petalSide, lobeDirection));
+            const Vec3 tip = vector3::Sub(vector3::AddScaled(lobeStart, lobeDirection, lobeLength), sock.position);
+            const Vec3 middle = vector3::Sub(vector3::AddScaled(vector3::AddScaled(lobeStart, lobeDirection, 0.5 * lobeLength), petalNormal, lobeLength * cup), sock.position);
+            auto offAxis = [&](const Vec3& point) { return vector3::Len(vector3::Perp(point, organDirection)); };
+            coneSums.tipHeight += vector3::Dot(tip, organDirection);
+            coneSums.reach += js::Max(offAxis(tip), js::Hypot(offAxis(middle), lobeHalfWidth * PETAL_MID_WIDTH));
+            coneSums.baseColor = vector3::Add(coneSums.baseColor, baseColor);
+            coneSums.tipColor = vector3::Add(coneSums.tipColor, tipColor);
+            continue;
+          }
           emitPetal(lobeStart, lobeDirection, vector3::Norm(vector3::Cross(organDirection, radial)), lobeLength, lobeHalfWidth, baseColor, tipColor, sock.wind, sock.order, sock.occlusion, cup,
                     Clamp(js::OrElse(config.petalApexShape, 0), 0, 1), Clamp(js::OrElse(config.petalCurl, 0), 0, 1));
         }
       }
       const double tubeWidth = Clamp(config.corollaTubeWidth, 0.2, 2);
-      if (tubeRimRadius > 0 && tubeWidth < 1)
+      if (corollaAsCone)
+        emitCorollaCone(sock, side, coneSums, petalCount);
+      else if (tubeRimRadius > 0 && tubeWidth < 1)
         emitSphere(lobeOrigin, tubeRimRadius * 0.55, tubeRimRadius * 0.55, HexRgb(config.floralCenterColor.view()), sock.wind, sock.order, sock.occlusion, 3, 5);
       else
         emitSphere(sock.position, petalLength * 0.22, petalLength * 0.22, HexRgb(config.floralCenterColor.view()), sock.wind, sock.order, sock.occlusion, 3, 5);

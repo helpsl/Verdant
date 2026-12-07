@@ -137,12 +137,18 @@ void PolyTube(MeshBuffer& mesh, const std::vector<Vec3>& points, double startRad
               double occlusion, bool windFade = true);
 void LeafTube(MeshBuffer& leaves, const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& w,
               double order, double occlusion, int segmentCount = 5, int sides = 5);
-// A fruit's hull, for one a few pixels long: FRUIT_HULL_RINGS rings of FRUIT_HULL_SIDES
-// sides along +Z, each an ellipse fitted to the fruit's vertices in its slice and coloured
-// as their mean, closed to a point at each end. length: the fruit's along Z. Empty where
-// the fruit is no finer than that.
+// A fruit's coarser levels, for one a few pixels long. The hull: FRUIT_HULL_RINGS rings of
+// FRUIT_HULL_SIDES sides along +Z, each an ellipse fitted to the fruit's vertices in its
+// slice and coloured as their mean, closed to a point at each end. The octahedron: the
+// hull's two ends and the four ends of its widest ring's axes, grown about its middle to
+// the hull's surface area. Each is empty where it has no fewer triangles than the level
+// before. length: the fruit's along Z.
 inline constexpr int FRUIT_HULL_RINGS = 4, FRUIT_HULL_SIDES = 6;
-MeshBuffer FruitHull(const MeshBuffer& fruit, double& length);
+struct FruitLevels {
+  MeshBuffer hull, octahedron;
+  double length = 0;
+};
+FruitLevels CoarseFruit(const MeshBuffer& fruit);
 void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double frondLength, const Vec3& wind,
                double order, double arch, double colorTint);
 void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, double length, double padRadius, const Vec3& wind,

@@ -31,7 +31,9 @@ const M4 = {
 const NEEDLE_LOD_STEPS = [1, 2, 4, 8, 16];
 // a leaf is drawn at the coarsest level whose rows are no more than this many pixels apart
 const BLADE_LOD_PX = 4;
-const HULL_LOD_PX = 12;   // a fruit shorter than this on screen is drawn as its hull
+// a flower or fruit smaller than this on screen (Template.lodSize) is drawn at its second
+// level (a hull, a corolla cone); a fruit smaller than the second, as its octahedron
+const HULL_LOD_PX = 12, OCTAHEDRON_LOD_PX = 4;
 const state = { ...DEFAULTS, ...PRESETS.apple, playbackGrowth: true };
 let activePreset = 'apple';
 
@@ -1380,7 +1382,8 @@ function uploadLods(set) {
 }
 // Each instance drawn at its coarsest level that still reads at this distance
 // (pxPerRad: pixels per radian of view): a needle shoot while its widened needles
-// are about a pixel across, a leaf while its rows are BLADE_LOD_PX apart. Sorted
+// are about a pixel across, a leaf while its rows are BLADE_LOD_PX apart, a flower or
+// fruit by its size (HULL_LOD_PX, OCTAHEDRON_LOD_PX). Sorted
 // again when the eye has moved some way. A sort is a job (sortStart, sortStep): the
 // first one runs at once; later ones (the eye moved) a few ms a frame, the levels as
 // they were drawn meanwhile (oak: a whole sort is 40 to 100 ms; it stalled a frame).
@@ -1436,8 +1439,9 @@ function sortStep(nm, budget) {
       // a cluster's foliage: one leaf (or needle) is lodSize of the instance's scale
       const unit = nm.set.perScale ? Sc[j] : 1;
       if (nm.set.lodKind === 'hull') {
-        // a fruit a few pixels long: its hull
-        if (nm.lods[1] && (Sc[j] * nm.set.lodSize / dist) * pxPerRad < HULL_LOD_PX) L = 1;
+        const px = (Sc[j] * nm.set.lodSize / dist) * pxPerRad;
+        if (nm.lods[2] && px < OCTAHEDRON_LOD_PX) L = 2;
+        else if (nm.lods[1] && px < HULL_LOD_PX) L = 1;
       } else if (rows) {
         const px = (Sc[j] * grow * (nm.set.perScale ? nm.set.lodSize : 1) / dist) * pxPerRad;
         L = KR - 1;

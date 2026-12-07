@@ -41,8 +41,11 @@
  * 21: environment.groundSlopeDeg and groundAspectDeg: sloping soil for the roots (level by
  * default; every plant's key changes with the new parameters).
  * 22: inflorescence.scapeCount (auto by default; every plant's key changes with it).
- * GenerateOptions.playback false also leaves out the tubes dead by the plant's age. */
-export type ApiVersion = 22;
+ * GenerateOptions.playback false also leaves out the tubes dead by the plant's age.
+ * 23: flowers and small fruit have coarse levels: a flower's second level is a corolla
+ * cone (lodKind "hull", lodSize), a fruit has its hull whenever that saves triangles and
+ * an octahedron as its third level; a template's levels hold no vertex without a triangle. */
+export type ApiVersion = 23;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {
@@ -135,18 +138,26 @@ export interface Template {
    * level picked for the foliage
    * (from the third level on its twigs keep only the rings their line needs to stay within
    * half a pixel where that level is picked, with half the sides at the last two; the
-   * second is null). "hull": a fruit of two levels, lods[1] its hull, for one a few
-   * pixels long (lodSize: its length): four rings of six sides along +Z closed to a point
-   * at each end, each ring an ellipse fitted to the fruit's vertices in that quarter of its
-   * length and coloured as their mean (both colour keys). "none": one level (flowers, and
-   * a fruit no finer than a hull). "distance": reserved. */
+   * second is null). "hull": a flower or fruit, drawn at lods[1] where it is a few pixels
+   * across (lodSize; the reference viewer: under 12) and at lods[2], if there, where it
+   * is smaller still (under 4). A fruit's lods[1] is its hull: four rings of six sides
+   * along +Z closed to a point at each end, each ring an ellipse fitted to the fruit's
+   * vertices in that quarter of its length and coloured as their mean (both colour keys).
+   * Its lods[2] is an octahedron: the hull's two ends and the four ends of its widest
+   * ring's axes, grown about its middle to the hull's surface area, so it covers as many
+   * pixels on average. A flower's lods[1] is a six-sided cone from its base to the height
+   * of its outer whorl's petal tips, as wide as those petals reach (drawn in to the
+   * petals' area where they cover less), coloured as they are from base to tip. "none":
+   * one level (a flower or fruit of no more triangles than these; a ray, a spikelet, a
+   * disc, a terminal bud). "distance": reserved. */
   lodKind: 'rows' | 'needles' | 'hull' | 'none' | 'distance';
   lodRows?: number[];
   needleWidth?: number;
   /** In template units, times the instance's scale to pick a level. A cluster: one leaf's
    * length ("rows") or one needle's width ("needles"). A
    * compound leaf: its longest leaflet's length (absent: the leaf's own length, 1). A
-   * fruit ("hull"): its length along Z. */
+   * fruit ("hull"): its length along Z. A flower ("hull"): its corolla's width or its depth,
+   * the greater. */
   lodSize?: number;
   /** How its sets' timelines read (see InstanceSet.timeline): "organ" (a flower, a
    * leaf, a needle shoot) or "fruit". A flower or fruit is built full size (open, or grown

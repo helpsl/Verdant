@@ -13,7 +13,7 @@ plant as geometry (levels of detail, culling) and makes none of them.
 | Framing the plant | `PlantOutput.bounds` | Plant frame, metres, at its age. Covers the meshes, tubes, the instances there at the age and the organs, each with and without the full crop's bend. Wind is not included |
 | Framing a template | `Template.bounds` | Its finest level, in template units. An instance's box is this box turned and scaled (below) |
 | Placing it | `InstanceSet` | position + scale · rotate(q, p), as for drawing |
-| What to bake | `Template.parts`, `tubes`, `organSets`, `supports` | The same geometry the engine draws up close. A picture a few hundred pixels across wants each part's last level: a kite a leaf, a flat blade a needle, a hull a fruit, a twig cluster's wood as a few three-sided spans |
+| What to bake | `Template.parts`, `tubes`, `organSets`, `supports` | The same geometry the engine draws up close. A picture a few hundred pixels across wants each part's last level: a kite a leaf, a flat blade a needle, an octahedron a fruit, a cone a flower, a twig cluster's wood as a few three-sided spans |
 | When to bake again | `PlantOutput.seasonChanges` | The spans of the year in which the plant drawn changes. Between them a bake stays good |
 | Its surface | `PlantOutput.materials` | glTF materials: base colour (white; colour is per vertex, `COLOR_0`), roughness, diffuse transmission, sheen, clearcoat. Bake them into the impostor's G-buffer like any other glTF material |
 | Its light | `MeshStream.ao`, the instance AO byte, `TubeSet` AO | Ambient occlusion: bake it into the albedo or keep it as its own channel |
