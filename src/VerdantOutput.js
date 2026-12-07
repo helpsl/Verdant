@@ -185,10 +185,12 @@
   /** Streams of an instance set, one row per instance: [key, values a row]. */
   const INSTANCE_STREAMS = /** @type {const} */ ([['instances', 24], ['timeline', 4], ['bend', 4], ['loadOffset', 3]]);
   const GONE = 65535;
+  /** A tube record's bytes; its `parent` when it has none. */
+  const TUBE_BYTES = 16, NO_TUBE = 0xffffffff;
   /**
    * Leaves out of a plant (in place) what GenerateOptions turns off. playback false: the
-   * instances gone at the plant's age (InstanceSet.life), then life and anchorTube, and
-   * sets left empty. Returns the template indices the kept sets use.
+   * instances gone at the plant's age (InstanceSet.life), then life and anchorTube, sets
+   * left empty, and the tubes dead by then. Returns the template indices the kept sets use.
    * @param {any} plant  as the tape holds it (instance sets' `template` an index)
    * @param {OutputSelect} select
    * @returns {Set<number>}
@@ -215,8 +217,45 @@
         if (set.count > 0) kept.push(set);
       }
       plant.instanceSets = kept;
+      if (plant.tubes) standingTubes(plant.tubes);
     }
     return new Set(plant.instanceSets.map((/** @type {any} */ s) => s.template));
+  }
+
+  /**
+   * Leaves out of a tube set (in place) the tubes dead by the plant's age, with their
+   * points; the rest keep their order. A standing tube's parent stands (a tube dies with
+   * its parent), so `parent` only needs the new index.
+   * @param {TubeSet} set
+   */
+  function standingTubes(set) {
+    const from = new DataView(set.tubes.buffer, set.tubes.byteOffset, set.tubes.byteLength);
+    const newIndex = new Uint32Array(set.tubeCount).fill(NO_TUBE);
+    let tubeCount = 0, pointCount = 0;
+    for (let i = 0; i < set.tubeCount; i++) {
+      if (from.getUint16(i * TUBE_BYTES + 12, true) !== GONE) continue;
+      newIndex[i] = tubeCount++;
+      pointCount += from.getUint16(i * TUBE_BYTES + 4, true);
+    }
+    if (tubeCount === set.tubeCount) return;
+    const tubes = new Uint8Array(tubeCount * TUBE_BYTES), to = new DataView(tubes.buffer);
+    const points = new Uint8Array(pointCount * TUBE_POINT_BYTES);
+    const loadOffset = set.loadOffset && new Int16Array(pointCount * 3), aoKeys = set.aoKeys && new Uint8Array(pointCount * 4);
+    let first = 0;
+    for (let i = 0; i < set.tubeCount; i++) {
+      if (newIndex[i] === NO_TUBE) continue;
+      const b = i * TUBE_BYTES, at = newIndex[i] * TUBE_BYTES, oldFirst = from.getUint32(b, true), count = from.getUint16(b + 4, true), parent = from.getUint32(b + 6, true);
+      tubes.set(set.tubes.subarray(b, b + TUBE_BYTES), at);
+      to.setUint32(at, first, true);
+      if (parent !== NO_TUBE) to.setUint32(at + 6, newIndex[parent], true);
+      points.set(set.points.subarray(oldFirst * TUBE_POINT_BYTES, (oldFirst + count) * TUBE_POINT_BYTES), first * TUBE_POINT_BYTES);
+      if (loadOffset) loadOffset.set(/** @type {Int16Array} */ (set.loadOffset).subarray(oldFirst * 3, (oldFirst + count) * 3), first * 3);
+      if (aoKeys) aoKeys.set(/** @type {Uint8Array} */ (set.aoKeys).subarray(oldFirst * 4, (oldFirst + count) * 4), first * 4);
+      first += count;
+    }
+    set.tubes = tubes; set.points = points; set.tubeCount = tubeCount; set.pointCount = pointCount;
+    if (loadOffset) set.loadOffset = loadOffset;
+    if (aoKeys) set.aoKeys = aoKeys;
   }
 
   /** Crop weight at season s, interpolating PlantOutput.cropLoad's steps (wrapping over the

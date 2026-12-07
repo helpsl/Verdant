@@ -662,7 +662,9 @@ export interface GenerateOptions {
   progress?: boolean;
   /** Growth playback. false: only what the plant shows at its age. Instances gone by
    * then are left out with their streams, InstanceSet.life and anchorTube are absent, a
-   * set left empty is dropped, and templates only it used aren't sent. Default true. */
+   * set left empty is dropped, and templates only it used aren't sent. Tubes dead by then
+   * (shed branches, self-pruned twigs) are left out with their points, the rest keeping
+   * their order. Default true. */
   playback?: boolean;
 }
 
