@@ -43,7 +43,7 @@ die-back.
 | Medium | Roots |
 |---|---|
 | `'Soil'` | As before: structural or fibrous laterals in the soil, on `groundSlopeDeg`. |
-| `'WaterCulture'` | A dense, fine tassel hanging from the collar: 3 x the roots, 2 x as long, 0.8 x as thick, leaving the collar 62 degrees below level, pulled plumb, in `roots.velamenColor` (pale). |
+| `'WaterCulture'` | A dense, fine tassel hanging from the collar: 3 x the roots, 2 x as long, 0.8 x as thick, leaving the collar 62 degrees below level, pulled plumb, cream, or in `roots.velamenColor` on a plant with velamen roots or stolons. |
 | `'Mist'` | Longer, sparser and wandering: 1.5 x the roots, 2.6 x as long, a weaker pull plumb and more wander. Pale. |
 | `'None'` | A few short dry stubs: 0.6 x the roots, 0.3 x as long, in `wood.deadBarkColor`. |
 

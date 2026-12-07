@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <map>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -30,6 +31,7 @@ constexpr int STOLON_SINKING_SEGMENTS = 4;    // the stolon's end goes down this
 // long tassel; in mist longer, sparser and wandering; with no medium a few short dry stubs
 constexpr Grower::BareRootForm WATER_CULTURE_ROOTS{3, 2, 0.8, 62, 0.7, 0.5, Branch::BareRoot::Pale};
 constexpr Grower::BareRootForm MIST_ROOTS{1.5, 2.6, 0.8, 55, 1.3, 0.35, Branch::BareRoot::Pale};
+constexpr std::string_view HYDROPONIC_ROOT_COLOR = "#e6dfc8";
 constexpr Grower::BareRootForm UNSUPPLIED_ROOTS{0.6, 0.3, 0.8, 50, 0.8, 0.3, Branch::BareRoot::Dry};
 constexpr double MAX_BARE_ROOTS = 48;
 constexpr double HANGING_STOLON_PULL = 0.5; // a stolon's pull plumb as a share of a root's: it arches out before it hangs
@@ -180,6 +182,11 @@ void Grower::roots() {
 Grower::SoilGravitropism Grower::soilGravitropism() const {
   const bool earthGravity = gravityScale >= 1;
   return {earthGravity, earthGravity ? 1 : Mix(0.2, 1, gravityCue), earthGravity ? 0.35 : 0.35 * Mix(2.5, 1, gravityCue), earthGravity ? 1.6 : 1.6 * Mix(0.4, 1, gravityCue), LATERAL_ROOT_LEVELLING, false};
+}
+
+Vec3 Grower::paleRootColor() const {
+  const bool ownsTheColor = medium.inSoil() || std::any_of(aerialRoots.begin(), aerialRoots.end(), [](const Branch* root) { return root->isEpiphyte || root->isStolon; });
+  return HexRgb(ownsTheColor ? config.velamenColor.view() : HYDROPONIC_ROOT_COLOR);
 }
 
 const Grower::BareRootForm* Grower::bareRootForm() const {

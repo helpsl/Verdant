@@ -431,6 +431,8 @@ public:
     Branch::BareRoot surface;
   };
   const BareRootForm* bareRootForm() const; // nullptr in soil
+  // the colour of velamen, stolons and pale bare roots: out of soil, a plant with neither velamen nor stolons has cream roots
+  Vec3 paleRootColor() const;
   SoilGravitropism bareRootGravitropism(const BareRootForm& form) const;
   struct SoilAxisTip {
     Vec3 position, direction, normal;

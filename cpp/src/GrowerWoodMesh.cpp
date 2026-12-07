@@ -51,7 +51,7 @@ void Grower::woodMesh() {
   const Vec3 barkColor = HexRgb(config.barkColor.view());
   const Vec3 deadBarkColor = HexRgb(config.deadBarkColor.view());
   const Vec3 greenStemColor = HexRgb(config.stemGreenColor.view());
-  const Vec3 velamenColor = HexRgb(config.velamenColor.view());
+  const Vec3 velamenColor = paleRootColor();
   const bool isRibbed = config.crossSectionMode == CrossSectionMode::Ribbed;
   const bool isCladode = config.crossSectionMode == CrossSectionMode::CladodeFlat;
   std::vector<Branch*> allStems = branches;

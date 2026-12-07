@@ -502,7 +502,7 @@ TubeSet Grower::collectTubes() {
     out.buttressCount = js::Round(config.buttressCount);
     out.buttressReach = config.buttressReach;
   }
-  out.tintColors = {HexRgb(config.deadBarkColor.view()), barkColor, HexRgb(config.stemGreenColor.view()), HexRgb(config.velamenColor.view())};
+  out.tintColors = {HexRgb(config.deadBarkColor.view()), barkColor, HexRgb(config.stemGreenColor.view()), paleRootColor()};
   return out;
 }
 
