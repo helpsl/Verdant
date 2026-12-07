@@ -72,4 +72,14 @@ visible the trait is.
     `scapeCount` is in (API 22).
 11. **Androecium** (`flower.stamenCount`, `stamenLengthRatio`, `stamenSpreadDeg`,
     `filamentColor`, `antherColor`; `petalCount` down to 0): brush flowers. Eucalyptus,
-    bottlebrush, acacia, mimosa, passion flower.
+    bottlebrush, acacia, mimosa, passion flower. A stamen spread of 0 gives a nightshade's
+    anther cone, which the potato and tomato now show as a sphere in `flower.centerColor`.
+12. **Underground stems** (`tubers.eyeCount`, `eyeDepth01`, `eyeColor`; `habit.subterraneanOrgan`
+    `'Rhizome'`, `'Bulb'`, `'Corm'`): a tuber's eyes, and the storage stems of iris, ginger,
+    tulip, onion and crocus. `'StolonTubers'` with `tubers.count`, `stolonLengthM`, `depthM`,
+    `lengthM`, `elongation`, `initiation01` and `skinColor` is in (API 26): a potato's.
+13. **Leaflet gradient** (`orders.leaf.pinnaSizePeak01`): where along the rachis the pinnae
+    are longest. A potato's or tomato's leaflets grow larger toward the tip; the envelope now
+    peaks a third of the way along and is small at both ends. `interjectedLeafletRatio`, the
+    small leaflets between the pairs of a leaf on a branching axis, is in (API 26); rosette
+    and crown fronds (silverweed, meadowsweet) do not take it yet.

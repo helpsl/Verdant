@@ -173,7 +173,7 @@ void Grower::woodMesh() {
       const Vec3 binormal = vector3::Cross(ring.direction, ring.normal);
       const double chlorophyll = branch.isAerial ? 0 : settings.stemChlorophyll * Clamp(0.35 + ring.axisFraction * 0.65 + branch.order * 0.25, 0, 1);
       const bool isDeadTip = !branch.isAerial && settings.dieback > 0.02 && branch.order >= effectiveMaxOrder - 1 && ring.axisFraction > (1 - settings.dieback * 0.85);
-      const Vec3 stemBaseColor = branch.isEpiphyte ? velamenColor : (isDeadTip ? deadBarkColor : vector3::Lerp(barkColor, greenStemColor, chlorophyll));
+      const Vec3 stemBaseColor = branch.isEpiphyte || branch.isStolon ? velamenColor : (isDeadTip ? deadBarkColor : vector3::Lerp(barkColor, greenStemColor, chlorophyll));
       const double ribFade = js::Cos(ring.capTilt);
       setCar(carOf(ring.node));
       const double buttFade = hasButtress ? js::Pow(js::Max(0, 1 - ring.axisFraction / 0.45), 1.8) * ribFade : 0;

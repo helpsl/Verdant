@@ -120,6 +120,7 @@ struct LeafContext {
   // furl: still rolled up; wilt: dead and collapsing; coilRows: the curl a parametric
   // organ's row count is set by. 0: none.
   double furl = 0, wilt = 0, coilRows = 0;
+  double interjectedLeafletRatio = 0; // an axis's pinnate leaf: its interjected leaflets, of the envelope's length
   FnRef<double(const Vec3&)> heightOf;
   FnRef<double(const Vec3&)> lightAt;
   FnRef<Vec3(const Vec3&, double)> liftTo;

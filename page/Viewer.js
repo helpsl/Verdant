@@ -1832,7 +1832,7 @@ const PRESET_LIST = [
   ['aloe', 'Aloe'], ['pitcher', 'Pitcher'], ['baobab', 'Baobab'],
   ['banyan', 'Banyan'], ['bamboo', 'Bamboo'], ['lotus', 'Lotus'], ['orchid', 'Orchid'],
   ['monstera', 'Monstera (Moss Pole)'], ['birch', 'Birch'], ['pine', 'Scots Pine'], ['rose', 'Dog Rose'],
-  ['tomato', 'Tomato (Staked)'], ['bean', 'Runner Bean'], ['ivy', 'Ivy (Wall)'], ['sunflower', 'Sunflower'], ['tulip', 'Tulip'],
+  ['tomato', 'Tomato (Staked)'], ['potato', 'Potato'], ['bean', 'Runner Bean'], ['ivy', 'Ivy (Wall)'], ['sunflower', 'Sunflower'], ['tulip', 'Tulip'],
   ['opuntia', 'Prickly Pear'], ['echeveria', 'Echeveria'], ['dragon', 'Dragon Tree'], ['poplar', 'Lombardy Poplar'],
   ['maple', 'Japanese Maple'], ['araucaria', 'Monkey Puzzle'], ['maize', 'Maize'], ['kelp', 'Bull Kelp'], ['acacia', 'Umbrella Thorn'], ['strawberry', 'Strawberry'], ['agave', 'Agave (Mast)'],
   ['dahlia', "Dahlia 'Yellow Hammer'"], ['elder', 'Black Elder'], ['hedgerow', 'Hawthorn Hedgerow'], ['bonsai', 'Bonsai (Trident Maple)']
@@ -2026,10 +2026,17 @@ const SECTIONS = [
   {
     title: 'Roots', items: [
       { type: 'head', lbl: 'Taproot & Lateral Roots' },
-      { type: 'select', k: 'subterranean', lbl: 'Storage Root', opts: [['none', 'None'], ['taproot', 'Taproot']] },
+      { type: 'select', k: 'subterranean', lbl: 'Storage Organ', opts: [['none', 'None'], ['taproot', 'Taproot'], ['stolon_tubers', 'Stolons with Tubers']] },
       { type: 'range', k: 'lateralRootCount', lbl: 'Lateral Roots', min: -1, max: 24, step: 1, fmt: v => (v < 0 ? 'Auto' : Math.round(v)) },
       { type: 'range', k: 'lateralRootLength', lbl: 'Lateral Root Reach (m)', min: -1, max: 20, step: 0.05, fmt: v => (v < 0 ? 'Auto' : v.toFixed(2)) },
       { type: 'range', k: 'lateralRootDipDeg', lbl: 'Lateral Root Dip (deg)', min: -1, max: 80, step: 1, fmt: v => (v < 0 ? 'Auto' : v.toFixed(0)) },
+      { type: 'head', lbl: 'Stolons & Tubers' },
+      { type: 'range', k: 'tuberCount', lbl: 'Tubers (One per Stolon, Whole Plant)', min: 1, max: 40, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'tuberStolonLength', lbl: 'Stolon Length', min: 0.02, max: 0.6, step: 0.01, fmt: v => (v * 100).toFixed(0) + ' cm' },
+      { type: 'range', k: 'tuberDepth', lbl: 'Stolon Depth (at 1 g)', min: 0.02, max: 0.4, step: 0.01, fmt: v => (v * 100).toFixed(0) + ' cm' },
+      { type: 'range', k: 'tuberLength', lbl: 'Tuber Length (the Largest, at Maturity)', min: 0.01, max: 0.3, step: 0.005, fmt: v => (v * 100).toFixed(1) + ' cm' },
+      { type: 'range', k: 'tuberElongation', lbl: 'Tuber Elongation (Length / Width)', min: 0.6, max: 4, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'tuberInitiation', lbl: 'Tuber Initiation (of Time to Maturity)', min: 0, max: 0.95, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'head', lbl: 'Buttress Roots' },
       { type: 'range', k: 'buttressCount', lbl: 'Plank Buttress Flanges', min: 0, max: 10, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'buttressReach', lbl: 'Buttress Reach', min: 0, max: 1.4, step: 0.05, fmt: v => v.toFixed(2) },
@@ -2088,6 +2095,7 @@ const SECTIONS = [
       { type: 'check', k: 'pinnaTerminal', lbl: 'Terminal Leaflet (Imparipinnate)' },
       { type: 'range', k: 'subPinnaePairs', lbl: 'Pinnule Pairs (Bipinnate)', min: 1, max: 12, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'pinnaLengthFrac', lbl: 'Pinna Length (of Frond; left = auto)', min: 0, max: 0.5, step: 0.005, fmt: v => (v > 0 ? v.toFixed(3) : 'auto') },
+      { type: 'range', k: 'interjectedLeafletRatio', lbl: 'Interjected Leaflets (of the Pinnae There; 0 none)', min: 0, max: 0.6, step: 0.01, fmt: v => (v > 0 ? v.toFixed(2) : 'none') },
       { type: 'range', k: 'pinnaAngleDeg', lbl: 'Pinna Angle to Rachis', min: 10, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'pinnaApexSweepDeg', lbl: 'Pinna Sweep toward Apex', min: 0, max: 60, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'pinnaDroopDeg', lbl: 'Pinna Droop below Frond', min: -40, max: 70, step: 1, fmt: v => Math.round(v) + '°' },
@@ -2212,9 +2220,9 @@ const SECTIONS = [
       { type: 'head', lbl: 'Stem & Root' },
       { type: 'range', k: 'woodRoughness', lbl: 'Bark Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
       { type: 'colors', lbl: 'Bark & Dead Wood', k0: 'barkColor', k1: 'deadBarkColor' },
-      { type: 'colors', lbl: 'Green Stem & Velamen Roots', k0: 'stemGreenColor', k1: 'velamenColor' },
+      { type: 'colors', lbl: 'Green Stem & Velamen Roots / Tuber Stolons', k0: 'stemGreenColor', k1: 'velamenColor' },
       { type: 'colors', lbl: 'Armature (Stipular Spines & Prickles)', k0: 'armatureColor' },
-      { type: 'colors', lbl: 'Stolons', k0: 'stolonColor' },
+      { type: 'colors', lbl: 'Stolons (Runners) & Tuber Skin', k0: 'stolonColor', k1: 'tuberColor' },
       { type: 'head', lbl: 'Leaf Surface' },
       { type: 'range', k: 'leafRoughness', lbl: 'Leaf Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'leafCuticleGloss', lbl: 'Leaf Cuticle Gloss', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
@@ -2310,10 +2318,14 @@ rule('caudexPeak', pos('caudexSwelling', 0.01), 'No caudex swelling');
 rule('buttressReach', pos('buttressCount'), 'No buttresses');
 rule('burlSize', pos('burlDensity'), 'No burls');
 rule('lateralRootLength lateralRootDipDeg', (s) => s.lateralRootCount !== 0, 'No lateral roots');
+rule('tuberCount tuberStolonLength tuberDepth tuberLength tuberElongation tuberInitiation', (s) => s.subterranean === 'stolon_tubers' && s.meristemLayout === 'branching_axes',
+  'Only for stolons with tubers (Storage Organ) on a plant of branching axes');
 rule('aerialRootSpread', pos('aerialRootDensity', 0.02), 'No aerial roots');
 rule('needlesPerM needleAngleDeg fascicleSize needleSegmentLength', lcIs('needle'), 'Only for needle foliage');
 rule('pinnaePairs', lcIs('pinnate', 'palmate'), 'Only for compound (pinnate or palmate) leaves');
 rule('compoundOrder pinnaTerminal pinnaLengthFrac pinnaAngleDeg pinnaApexSweepDeg pinnaDroopDeg rachisRadiusFrac subPinnaePairs', lcIs('pinnate'), 'Only for pinnate leaves');
+rule('interjectedLeafletRatio', (s) => lcIs('pinnate')(s) && s.meristemLayout === 'branching_axes' && anyOrder(s, 'compoundOrder', x => Math.round(x || 1) < 2),
+  'Only for once-pinnate leaves on branching axes');
 rule('palmateSpreadDeg', lcIs('palmate'), 'Only for palmate leaves');
 rule('spineCount spineSpreadDeg centralSpineCount centralSpineSpreadDeg centralSpineLength spineLengthJitter spineWidth areoleSize', lcIs('spine_cluster'), 'Only for spine clusters');
 rule('stipularSpineAngleDeg', (s) => s.stipularSpineLength > 0, 'No stipular spines');

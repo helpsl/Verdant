@@ -182,6 +182,7 @@ struct Branch {
   std::vector<int> matureChildNodes; // each child's nodeIndex
   // an aerial root's
   bool isEpiphyte = false;
+  bool isStolon = false; // a tuber's stolon, under the soil
   double rootStart = 0, thicknessScale = 1, anchoredAt = js::POSITIVE_INFINITY;
   int rootPlanIndex = -1;           // its origin's index in rootPlan, or -1
   const Branch* rootStem = nullptr; // a lateral root's stem
@@ -233,6 +234,7 @@ public:
   void shed();     // PASS 1A
   void roots();    // PASS 1B
   void lateralRoots();
+  void stolons();
   void woodAtAge();        // PASS 2
   void windSway();         // PASS 2B
   void clustersAndTubes(); // the cluster cut, the tubes
@@ -272,6 +274,7 @@ public:
     std::vector<double> scale, radius, tilt, lean, siteMove;
   } clusterDiagnostics;
   void taproot();
+  void tubers();
   // the output's parts (PlantOutput)
   struct Collider {
     bool capsule = false;
@@ -374,6 +377,25 @@ public:
   std::vector<Branch*> aerialRoots;
   std::map<const Branch*, std::vector<Vec3>> lateralRootBearings; // per woody stem, each main lateral root's horizontal direction from it
   double rootGrowTime = 0;
+  // how roots and stolons in the soil answer gravity (docs/gravity.md): the share of their dip
+  // or depth they keep, their wander and how hard they seek their depth
+  struct SoilGravitropism {
+    bool earthGravity;
+    double dipGain, wander, depthSeeking;
+    double levelling; // the slope it takes per metre off its target height
+  };
+  SoilGravitropism soilGravitropism() const;
+  struct SoilAxisTip {
+    Vec3 position, direction, normal;
+  };
+  void advanceInSoil(SoilAxisTip& tip, double targetHeight, double segmentLength, double radius, const SoilGravitropism& response, PRNG& axisRandom) const;
+  // a stolon's tip once fully run, where its tuber swells
+  struct TuberSite {
+    Vec3 position, direction;
+    double arrival; // (years)
+    int rank;       // the stolon's index: 0 bears the largest tuber
+  };
+  std::vector<TuberSite> tuberSites;
   // the fields at age k / 8 (shownField), made as needed
   std::array<std::optional<FoliageLight>, 8> shownFields;
   // the cluster cut, the recorders, the tubes

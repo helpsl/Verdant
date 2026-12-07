@@ -56,8 +56,13 @@
  * wood.internodeConstriction01 is a waist midway between two nodes, independent of
  * nodalRingBulgeRatio (it pinched the node, and only one of the two was drawn): a tube
  * has a point for it; leaf.droopDeg and angleJitterDeg turn spur and stand-in leaves too;
- * a peltate leaf's petiole takes petioleThicknessRatio, or 0.048 of the leaf's size. */
-export type ApiVersion = 25;
+ * a peltate leaf's petiole takes petioleThicknessRatio, or 0.048 of the leaf's size.
+ * 26: habit.subterraneanOrgan 'StolonTubers' with tubers (count, stolonLengthM, depthM,
+ * lengthM, elongation, initiation01, skinColor): stolons are root tubes tinted
+ * roots.velamenColor, tubers instances of 'flower' templates; and
+ * orders[k].leaf.interjectedLeafletRatio (0: none). Every plant's key changes with the
+ * new parameters. */
+export type ApiVersion = 26;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {
@@ -135,6 +140,8 @@ export type TemplateId = string;
  */
 export interface Template {
   id: TemplateId;
+  /** 'flower' is also every other reproductive or storage organ that is not a fruit to
+   * pick: a spathe, a capitulum's disc, a terminal bud, a tuber. */
   kind: 'leaf' | 'needles' | 'cluster' | 'flower' | 'fruit';
   /** One material per part: a blade or shoot has one ('leaves'); a cluster has 'wood'
    * and 'leaves'. Each part at levels of detail, finest first: lods[0] is the full

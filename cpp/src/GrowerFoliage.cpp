@@ -266,7 +266,10 @@ void Grower::emitFoliarOrganBody(const Vec3& basePoint, const Vec3& outDirection
     return;
   }
   if (leafSettings->leafComplexity == LeafComplexity::Pinnate) {
-    FrondMesh(bladeX(), basePoint, outDirection, sideHint, size, wind, order, arch, colorTint);
+    LeafContext& frondContext = bladeX();
+    frondContext.interjectedLeafletRatio = meristem == MeristemLayout::BranchingAxes ? Clamp(leafSettings->interjectedLeafletRatio, 0, 0.6) : 0;
+    FrondMesh(frondContext, basePoint, outDirection, sideHint, size, wind, order, arch, colorTint);
+    frondContext.interjectedLeafletRatio = 0;
     return;
   }
   if (leafSettings->leafComplexity == LeafComplexity::Palmate) {

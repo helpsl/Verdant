@@ -393,6 +393,7 @@ double FruitSize(const Timeline& timeline, double phase) {
 
 void Grower::finish() {
   taproot();
+  tubers();
   // a simple trunk or bounding collider
   double maxY = 0.5, maxRadius = 0.2;
   for (size_t i = 0; i < tubes.points.size(); i += TUBE_POINT_STRIDE) {

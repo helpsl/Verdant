@@ -66,7 +66,9 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
   const bool isBipinnate = js::Round(js::OrElse(leafSettings.compoundOrder, 1)) >= 2;
   const double leafAge = Clamp(leafContext.leafAgeNow, 0, 1);
   const double stipe = Clamp(leafSettings.petioleRatio, 0, 0.8);
-  const double segmentCount = js::Max(pairs + 2, js::Ceil(pairs / js::Max(0.2, 1 - stipe)));
+  const double interjectedRatio = isBipinnate ? 0 : leafContext.interjectedLeafletRatio;
+  // (twice the segments with interjected leaflets, so each pair stands clear of the pinnae beside it)
+  const double segmentCount = js::Max(pairs + 2, js::Ceil(pairs / js::Max(0.2, 1 - stipe))) * (interjectedRatio > 0 ? 2 : 1);
   const double segmentFraction = 1 / segmentCount, segmentLength = frondLength * segmentFraction;
   const double pinnaLengthFraction = (leafSettings.pinnaLengthFrac > 0 ? leafSettings.pinnaLengthFrac : (isBipinnate ? 0.30 : 0.24)) * js::Pow(leafAge, 1.5);
   const double coil = (1 - leafAge) * leafSettings.circinateCoil + leafContext.vernationCoil;
@@ -77,7 +79,7 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
   Vec3 upward = vector3::Norm(vector3::Cross(side, direction));
   std::vector<Vec3> rachis{position};
   size_t stipeEnd = 0;
-  int k = 0;
+  int k = 0, interjectedPair = 1;
   const double rachisOcclusion = Clamp(leafContext.lightAt(basePoint), 0.22, 1.0);
 
   for (int segment = 0; segment < segmentCount; segment++) {
@@ -127,6 +129,23 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
           if (leafContext.onPinna) leafContext.onPinna(k - 1, static_cast<int>(sign), 0, 0);
           BladeMesh(leafContext, position, pinnaDirection, pinnaSide, pinnaLength, pinnaLength * leafSettings.laminaAspect * 0.5, arch * 0.35, 0, 0, 0, wind, order, tint);
         }
+      }
+    }
+    // interjected leaflets: a small pair midway between each two pinna pairs
+    while (interjectedRatio > 0 && interjectedPair < pairs && interjectedPair / pairs < segmentEndU) {
+      const double leafletU = interjectedPair / pairs;
+      interjectedPair++;
+      const double leafletLength = frondLength * pinnaLengthFraction * js::Sin(js::Pow(leafletU, 0.65) * js::PI) * interjectedRatio;
+      const double tint = colorTint * (1 + 0.06 * leafRandom.nextSigned());
+      // (too small or too far to show: its blades' draws are taken all the same)
+      if (leafletLength < 0.006 || leafContext.bladeLod >= 1) {
+        for (int draw = 0; draw < 2; draw++) leafRandom.range(0, js::PI * 2);
+        continue;
+      }
+      const double leafletAngle = DegreesToRadians(leafSettings.pinnaAngleDeg);
+      for (const double sign : {-1.0, 1.0}) {
+        const Vec3 leafletDirection = vector3::Norm(vector3::Add(vector3::Scale(side, sign * js::Sin(leafletAngle)), vector3::Scale(direction, js::Cos(leafletAngle))));
+        BladeMesh(leafContext, position, leafletDirection, vector3::Norm(vector3::Cross(upward, leafletDirection)), leafletLength, leafletLength * leafSettings.laminaAspect * 0.5, arch * 0.35, 0, 0, 0, wind, order, tint);
       }
     }
     if (bladeU <= 0) stipeEnd = rachis.size();

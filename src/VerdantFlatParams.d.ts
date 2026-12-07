@@ -17,7 +17,7 @@ export type InflPos = 'terminal' | 'axillary' | 'cauliflorous';
 export type TerminalOrgan = 'none' | 'bract_bud' | 'vegetative_crown';
 export type FloralSymmetry = 'actinomorphic' | 'zygomorphic';
 export type FruitAggregation = 'simple' | 'packed_drupelets';
-export type Subterranean = 'none' | 'taproot';
+export type Subterranean = 'none' | 'taproot' | 'stolon_tubers';
 export type DistichousPlane = 'random' | 'horizontal';
 export type PipeModel = 'tips' | 'leaf_area';
 
@@ -305,8 +305,22 @@ export interface FlatParams {
   fruitMatureColor: HexColor;
   /** Colour: bract. Default "#5c152e". */
   bractColor: HexColor;
-  /** Storage Root. Default "none". */
+  /** Underground Storage Organ: a taproot, or stolons each ending in a tuber. Default "none". */
   subterranean: Subterranean;
+  /** Stolons bearing a tuber, on the whole plant, shared round its stems. Range 1 .. 40. Default 8. */
+  tuberCount: number;
+  /** A tuber stolon's run from its stem's base (m). Range 0.02 .. 0.6. Default 0.12. */
+  tuberStolonLength: number;
+  /** The depth a tuber stolon levels off at (m) at 1 g. Range 0.02 .. 0.4. Default 0.08. */
+  tuberDepth: number;
+  /** The largest tuber's length at maturity (m). Range 0.01 .. 0.3. Default 0.08. */
+  tuberLength: number;
+  /** A tuber's length / width. Range 0.6 .. 4. Default 1.3. */
+  tuberElongation: number;
+  /** When tubers start to swell (fraction of the time to maturity). Range 0 .. 0.95. Default 0.4. */
+  tuberInitiation: number;
+  /** Colour: tuber skin. Default "#c8a868". */
+  tuberColor: HexColor;
   /** Entry k overrides any key for order k and above, e.g. [null, {"phyllo": "distichous", "gravTrop": 0}]. Default []. */
   perOrder: (OrderOverride | null)[];
   /** Max Axes (Safety Cap): rounded, at least 1, no upper limit in the core. Range 20 .. 40000. Default 240. */
@@ -419,6 +433,8 @@ export interface FlatParams {
   pinnaApexSweepDeg: number;
   /** Pinna Droop below Frond. Range -40 .. 70. Default 0. */
   pinnaDroopDeg: number;
+  /** Interjected Leaflets (of the Envelope; 0 = none). Range 0 .. 0.6. Default 0. */
+  interjectedLeafletRatio: number;
   /** Circinate Vernation (Crozier Coil, Young Fronds). Range 0 .. 14. Default 0. */
   circinateCoil: number;
   /** Rachis / Stipe Radius (of Frond). Range 0.001 .. 0.02. Default 0.008. */
@@ -663,7 +679,7 @@ export interface FlatParams {
   deadBarkColor: HexColor;
   /** Colour: stem green. Default "#387a38". */
   stemGreenColor: HexColor;
-  /** Colour: velamen. Default "#9ead8f". */
+  /** Colour: velamen (an epiphyte's aerial roots), and a tuber plant's stolons. Default "#9ead8f". */
   velamenColor: HexColor;
   /** Colour: leaf spring. Default "#479e38". */
   leafSpringColor: HexColor;

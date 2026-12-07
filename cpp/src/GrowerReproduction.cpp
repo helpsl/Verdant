@@ -58,7 +58,8 @@ enum Name { Flower,
             Ray,
             Spikelet,
             Disc,
-            TerminalBud };
+            TerminalBud,
+            Tuber };
 
 double MeshVolume(const MeshBuffer& mesh) {
   const auto& positions = mesh.positions;
@@ -103,6 +104,8 @@ struct ReproductionPass {
   struct PericarpOptions {
     double maxRadius = 0, elongation = 1, peak = 0.5, taper = 0, polarIndent = 0, ribCount = 0, ribDepth = 0, flat = 0, loment = 0, gravityBend = 0, curvature = 0;
     bool packed = false, groundRest = false, noCalyx = false;
+    std::optional<double> endExponent; // how pointed the ends are (1 a spindle, 0.5 an ellipsoid); unset: the fruit's
+    int ringCount = 0, sideCount = 0;  // 0: by its size and ribs
   };
 
   Vec3 immatureColor{}, matureColor{}, bractRgb{}, petalRgb{};
@@ -498,8 +501,8 @@ struct ReproductionPass {
                  loment = js::OrElse(options.loment, 0), polarIndent = js::OrElse(options.polarIndent, 0);
     const double peak = std::isnan(options.peak) ? 0.5 : options.peak;
     const double peakExponent = js::Log(0.5) / js::Log(Clamp(peak, 0.18, 0.82));
-    const int rings = (ribCount >= 8 || polarIndent > 0.15) ? 10 : (maxRadius < 0.02 && options.elongation < 1.8 ? 6 : 8);
-    const int sides = static_cast<int>(ribCount > 0 ? Clamp(ribCount * 2, 10, 26) : (maxRadius < 0.02 ? 7 : 10));
+    const int rings = options.ringCount > 0 ? options.ringCount : ((ribCount >= 8 || polarIndent > 0.15) ? 10 : (maxRadius < 0.02 && options.elongation < 1.8 ? 6 : 8));
+    const int sides = options.sideCount > 0 ? options.sideCount : static_cast<int>(ribCount > 0 ? Clamp(ribCount * 2, 10, 26) : (maxRadius < 0.02 ? 7 : 10));
     const int stride = sides + 1;
     Vec3 point = basePoint, direction = vector3::Norm(startDirection), normal = InitialNormal(direction);
     bool resting = false;
@@ -523,7 +526,7 @@ struct ReproductionPass {
     const OrganVariant* fruitVariant = organVariant && organVariant->fruit ? organVariant : nullptr;
     for (int i = 0; i <= rings; i++) {
       const double u = static_cast<double>(i) / rings;
-      const double endExponent = !IsNull(config.fruitBluntness) ? Mix(1, 0.3, Clamp(config.fruitBluntness, 0, 1)) : (options.elongation < 1.3 ? 0.6 : 1);
+      const double endExponent = options.endExponent ? *options.endExponent : (!IsNull(config.fruitBluntness) ? Mix(1, 0.3, Clamp(config.fruitBluntness, 0, 1)) : (options.elongation < 1.3 ? 0.6 : 1));
       double profile = js::Pow(js::Sin(js::Pow(u, peakExponent) * js::PI), endExponent);
       if (options.taper > 0.01 && u > peak) {
         const double pastPeak = (u - peak) / js::Max(0.05, 1 - peak);
@@ -1584,6 +1587,46 @@ void Grower::taproot() {
   const Vec3 unguidedDirection = vector3::Lerp(vector3::Scale(upAxis, -1), vector3::Scale(lightDirection, -1), 0.5);
   const Vec3 rootDirection = gravityScale >= 1 ? gravityDirection : vector3::Norm(vector3::Lerp(unguidedDirection, gravityDirection, gravityCue));
   reproductionPass.emitPericarp({0, 0.01, 0}, rootDirection, options, reproductionPass.matureColor, {0, 0, 0}, 0, 0.75);
+}
+
+// Tubers (habit.subterraneanOrgan StolonTubers): the swollen tip of each stolon fully run,
+// growing from its arrival to maturity; instances of a few lumpy variants, there all year
+void Grower::tubers() {
+  if (tuberSites.empty()) return;
+  ReproductionPass reproductionPass(*this);
+  const Color skinColor = HexRgb(config.tuberColor.view());
+  const double fullLength = js::Max(0.01, config.tuberLength), elongation = Clamp(config.tuberElongation, 0.6, 4);
+  constexpr int VARIANT_COUNT = 3;
+  constexpr double ASYMMETRY = 0.3, FLATNESS = 0.15, SMALLEST_SHARE = 0.45, LEAST_GROWTH = 0.05;
+  for (const TuberSite& site : tuberSites) {
+    const double swelling = Clamp((ageYears - site.arrival) / js::Max(1e-6, yearsToMaturity - site.arrival), 0, 1), growth = swelling * swelling * (3 - 2 * swelling);
+    if (growth < LEAST_GROWTH) continue;
+    const double sizeShare = site.rank == 0 ? 1 : Mix(SMALLEST_SHARE, 1, Hash32(config.seed, site.rank, 0x74756272) / 4294967296.0);
+    const int variant = site.rank % VARIANT_COUNT;
+    ReproductionPass::OrganVariant lumps;
+    lumps.variant = variant;
+    lumps.fruit = true;
+    lumps.asymmetry = ASYMMETRY * 0.25 * js::Abs(VariantDraw(variant, 0x7562, 0));
+    lumps.lean = ASYMMETRY * 0.1 * VariantDraw(variant, 0x7562, 1);
+    lumps.leanAzimuth = js::PI * VariantDraw(variant, 0x7562, 2);
+    // the template one unit long, from its heel on the stolon along +Z
+    auto build = [&]() {
+      ReproductionPass::PericarpOptions options;
+      options.maxRadius = 0.5 / elongation;
+      options.elongation = elongation;
+      options.flat = FLATNESS;
+      options.noCalyx = true;
+      options.endExponent = 0.5;
+      options.ringCount = 12;
+      options.sideCount = 16;
+      reproductionPass.withVariant(&lumps, [&]() { reproductionPass.emitPericarp({0, 0, 0}, {0, 0, 1}, options, skinColor, {0, 0, 0}, 0, 1); });
+    };
+    const Vec3 direction = vector3::Norm(site.direction), side = InitialNormal(direction), binormal = vector3::Cross(direction, side);
+    const double length = fullLength * sizeShare * growth;
+    const ReproductionPass::Sock sock{site.position, direction, std::nullopt, {0, 0, 0}, 0, 0.6};
+    reproductionPass.appearTime = site.arrival;
+    reproductionPass.organInstance(Tuber, variant, 0, build, site.position, vector3::Scale(side, length), vector3::Scale(binormal, length), vector3::Scale(direction, length), NO_BEND, ALWAYS, sock, false);
+  }
 }
 
 void Grower::flowersAndFruit() {

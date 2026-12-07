@@ -24,7 +24,7 @@ export type VerdantMeristemLayout = 'BranchingAxes' | 'BasalRosette' | 'ApicalRo
 export type VerdantPericarpAggregation = 'Simple' | 'PackedDrupelets';
 export type VerdantPhyllotaxis = 'Spiral' | 'Distichous' | 'Decussate' | 'Whorled';
 export type VerdantPipeModel = 'Tips' | 'LeafArea';
-export type VerdantSubterraneanOrgan = 'None' | 'Taproot';
+export type VerdantSubterraneanOrgan = 'None' | 'Taproot' | 'StolonTubers';
 export type VerdantSupportKind = 'None' | 'Stake' | 'Trellis' | 'Mesh' | 'Pergola' | 'Pillar' | 'Wall' | 'Pod';
 export type VerdantTerminalOrgan = 'None' | 'BractBud' | 'VegetativeCrown';
 export type VerdantTriState = 'Auto' | 'No' | 'Yes';
@@ -48,6 +48,7 @@ export interface VerdantPlantParams {
   habit: VerdantHabit;
   wood: VerdantWood;
   roots: VerdantRoots;
+  tubers: VerdantTubers;
   rosette: VerdantRosette;
   inflorescence: VerdantInflorescence;
   flower: VerdantFlower;
@@ -202,7 +203,7 @@ export interface VerdantHabit {
   basalSpreadAngleDeg: number;
   /** Prostrate (Procumbent) Habit at 1 g. Range 0 .. 1. Default 0. */
   prostrate01: number;
-  /** Storage Root. None, Taproot. Default "None". */
+  /** Underground storage organ. None; Taproot: one swollen root straight down, in the fruit's mature colour; StolonTubers: stolons from the stem bases, each ending in a tuber (tubers, a plant of branching axes only). Default "None". */
   subterraneanOrgan: VerdantSubterraneanOrgan;
   /** Twig Clusters: Max Size. Subtrees (an axis of order 1 or more with everything on it)
    * whose axes total at most this fraction of the main axis's length become instances of
@@ -282,8 +283,26 @@ export interface VerdantRoots {
   lateralRootDipDeg: number;
   /** Aerial Roots Far Out on Limbs (null = First Found). Range 0 .. 1. Default null. */
   aerialRootSpread01: number | null;
-  /** Colour: velamen. Default [0.3419, 0.4179, 0.2747]. */
+  /** Colour: velamen (an epiphyte's aerial roots), and a tuber plant's stolons. Default [0.3419, 0.4179, 0.2747]. */
   velamenColor: VerdantRgb;
+}
+
+/** Stolons and their tubers (habit.subterraneanOrgan 'StolonTubers'): a potato's. */
+export interface VerdantTubers {
+  /** Stolons bearing a tuber, on the whole plant, shared round its stems. Range 1 .. 40. Default 8. */
+  count: number;
+  /** A stolon's run from its stem's base (m): it emerges a quarter of the time to maturity before initiation01 and is fully run by then. Range 0.02 .. 0.6. Default 0.12. */
+  stolonLengthM: number;
+  /** The depth a stolon levels off at (m) at 1 g: it is diageotropic, so with less gravity sensed it runs shallower and wanders, staying under the surface. Range 0.02 .. 0.4. Default 0.08. */
+  depthM: number;
+  /** The largest tuber's length at maturity (m); the others are 0.45 to 1 of it. Range 0.01 .. 0.3. Default 0.08. */
+  lengthM: number;
+  /** A tuber's length / width. Range 0.6 .. 4. Default 1.3. */
+  elongation: number;
+  /** When a stolon's tip starts to swell, as a fraction of the time to maturity; the tuber is full size at maturity. Its size follows the plant's age, not the season. Range 0 .. 0.95. Default 0.4. */
+  initiation01: number;
+  /** Colour: the tuber's skin (periderm). The stolons take roots.velamenColor. Default [0.5776, 0.3916, 0.1384]. */
+  skinColor: VerdantRgb;
 }
 
 /** Rosettes and tussocks (habit.meristemLayout). */
@@ -798,6 +817,8 @@ export interface VerdantLeaf {
   pinnaApexSweepDeg: number;
   /** Pinna Droop below Frond. Range -40 .. 70. Default 0. */
   pinnaDroopDeg: number;
+  /** Interjected leaflets: one small pair between each two pinna pairs of a once-pinnate leaf on a branching axis (a potato's, a tomato's), each this share of the leaflet envelope's length there. 0 = none. Range 0 .. 0.6. Default 0. */
+  interjectedLeafletRatio: number;
   /** Palmate Fan Half-Spread. Range 15 .. 175. Default 65.89. */
   palmateHalfSpreadDeg: number;
   /** Crozier turns on young fronds. Range 0 .. 14. Default 0. */
