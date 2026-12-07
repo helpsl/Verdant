@@ -26,6 +26,13 @@ constexpr double STOLON_DIVE_SLOPE = 3;       // it reaches its depth this steep
 constexpr double TUBER_ARRIVAL_SPREAD = 0.15; // the last stolon's delay, as a share of the time left to maturity
 constexpr double TUBER_SOIL_COVER = 0.01;     // (m) the soil kept over a tuber where gravity does not set its depth
 constexpr int STOLON_SINKING_SEGMENTS = 4;    // the stolon's end goes down this far back to such a tuber's depth
+// Roots out of soil (docs/root-media.md; our judgement): in nutrient solution a dense, fine,
+// long tassel; in mist longer, sparser and wandering; with no medium a few short dry stubs
+constexpr Grower::BareRootForm WATER_CULTURE_ROOTS{3, 2, 0.8, 62, 0.7, 0.5, Branch::BareRoot::Pale};
+constexpr Grower::BareRootForm MIST_ROOTS{1.5, 2.6, 0.8, 55, 1.3, 0.35, Branch::BareRoot::Pale};
+constexpr Grower::BareRootForm UNSUPPLIED_ROOTS{0.6, 0.3, 0.8, 50, 0.8, 0.3, Branch::BareRoot::Dry};
+constexpr double MAX_BARE_ROOTS = 48;
+constexpr double HANGING_STOLON_PULL = 0.5; // a stolon's pull plumb as a share of a root's: it arches out before it hangs
 } // namespace
 
 // PASS 1B: aerial roots (prop roots at 1 g, floating velamen at 0 g)
@@ -172,10 +179,31 @@ void Grower::roots() {
 // less they seek their depth (our fits to a surface mat and looping roots in orbit)
 Grower::SoilGravitropism Grower::soilGravitropism() const {
   const bool earthGravity = gravityScale >= 1;
-  return {earthGravity, earthGravity ? 1 : Mix(0.2, 1, gravityCue), earthGravity ? 0.35 : 0.35 * Mix(2.5, 1, gravityCue), earthGravity ? 1.6 : 1.6 * Mix(0.4, 1, gravityCue), LATERAL_ROOT_LEVELLING};
+  return {earthGravity, earthGravity ? 1 : Mix(0.2, 1, gravityCue), earthGravity ? 0.35 : 0.35 * Mix(2.5, 1, gravityCue), earthGravity ? 1.6 : 1.6 * Mix(0.4, 1, gravityCue), LATERAL_ROOT_LEVELLING, false};
+}
+
+const Grower::BareRootForm* Grower::bareRootForm() const {
+  switch (medium.medium) {
+  case RootMedium::WaterCulture:
+    return &WATER_CULTURE_ROOTS;
+  case RootMedium::Mist:
+    return &MIST_ROOTS;
+  case RootMedium::None:
+    return &UNSUPPLIED_ROOTS;
+  default:
+    return nullptr;
+  }
+}
+
+// a hanging root keeps what gravity does to a root in soil: with less sensed it leaves the
+// collar flatter, wanders more and is pulled plumb less, down to not at all
+Grower::SoilGravitropism Grower::bareRootGravitropism(const BareRootForm& form) const {
+  const SoilGravitropism inSoil = soilGravitropism();
+  return {inSoil.earthGravity, inSoil.dipGain, inSoil.wander * form.wanderShare, form.plumbPull * gravityCue, inSoil.levelling, true};
 }
 
 // One segment of a root or stolon in the soil: it turns toward its target height and wanders
+// (out of soil: toward plumb)
 void Grower::advanceInSoil(SoilAxisTip& tip, double targetHeight, double segmentLength, double radius, const SoilGravitropism& response, PRNG& axisRandom) const {
   Vec3& position = tip.position;
   Vec3& direction = tip.direction;
@@ -184,7 +212,7 @@ void Grower::advanceInSoil(SoilAxisTip& tip, double targetHeight, double segment
   const Vec3 desired = vector3::Norm(vector3::AddScaled(horizontal, soilAxis, Clamp((targetHeight - soilHeightOf(position)) * response.levelling, -1, 0.6)));
   const Vec3 binormal = vector3::Cross(direction, normal);
   const double wanderNormal = axisRandom.nextSigned() * response.wander, wanderBinormal = axisRandom.nextSigned() * response.wander; // drawn apart: argument order is unspecified
-  const Vec3 force = vector3::Add(vector3::Scale(vector3::Perp(desired, direction), response.depthSeeking), vector3::Add(vector3::Scale(normal, wanderNormal), vector3::Scale(binormal, wanderBinormal)));
+  const Vec3 force = vector3::Add(vector3::Scale(vector3::Perp(response.outOfSoil ? gravityDirection : desired, direction), response.depthSeeking), vector3::Add(vector3::Scale(normal, wanderNormal), vector3::Scale(binormal, wanderBinormal)));
   const double forceMagnitude = vector3::Len(force);
   if (forceMagnitude > 1e-5) {
     const double bendAngle = js::Min(0.45, forceMagnitude);
@@ -218,11 +246,14 @@ void Grower::lateralRoots() {
   const bool woody = meristem == MeristemLayout::BranchingAxes && yearsToMaturity >= WOODY_MATURITY_YEARS && config.crossSectionMode == CrossSectionMode::Circular;
   const bool rosette = stems.empty();
   auto orAuto = [](double value, double automatic) { return IsNull(value) || value < 0 ? automatic : value; };
-  const double count = Clamp(js::Round(orAuto(config.lateralRootCount, woody ? 6 : (rosette ? 12 : 8))), 0, 24);
-  if (count < 1) return;
-  const double reach = js::Max(0.02, orAuto(config.lateralRootLength, Clamp(plantHeight * (woody ? 0.45 : 0.35), 0.05, woody ? 12 : 1.5)));
-  const SoilGravitropism response = soilGravitropism();
-  const double dip = DegreesToRadians(Clamp(orAuto(config.lateralRootDipDeg, woody ? 12 : 45), 0, 80)) * response.dipGain;
+  const BareRootForm* const bare = bareRootForm();
+  const double soilCount = Clamp(js::Round(orAuto(config.lateralRootCount, woody ? 6 : (rosette ? 12 : 8))), 0, 24);
+  if (soilCount < 1) return;
+  const double count = bare ? Clamp(js::Round(soilCount * bare->countScale), 1, MAX_BARE_ROOTS) : soilCount;
+  const double soilReach = js::Max(0.02, orAuto(config.lateralRootLength, Clamp(plantHeight * (woody ? 0.45 : 0.35), 0.05, woody ? 12 : 1.5)));
+  const double reach = bare || medium.stunted ? soilReach * (bare ? bare->reachScale : 1) * medium.rootExtent : soilReach;
+  const SoilGravitropism response = bare ? bareRootGravitropism(*bare) : soilGravitropism();
+  const double dip = DegreesToRadians(bare ? bare->dipDeg : Clamp(orAuto(config.lateralRootDipDeg, woody ? 12 : 45), 0, 80)) * response.dipGain;
   const double ageShare = Clamp(ageYears / yearsToMaturity, 0, 1);
   PRNG rootRandom(js::OrElse(Hash32(config.seed, 0x6c7274), 1));
   struct Start {
@@ -241,7 +272,12 @@ void Grower::lateralRoots() {
       const double azimuth = (k / perStem) * js::PI * 2 + rootRandom.nextSigned() * 0.35;
       const Vec3 radial = vector3::Add(vector3::Scale(soilSideX, js::Cos(azimuth)), vector3::Scale(soilSideZ, js::Sin(azimuth)));
       const double rootReach = reach * rootRandom.range(0.7, 1.2) * Mix(0.3, 1, ageShare);
-      if (woody) {
+      if (bare) {
+        // from under the collar, a woody plant's roots thicker
+        const Vec3 base = vector3::AddScaled(vector3::AddScaled(collar, radial, collarRadius * 0.5), upAxis, -collarRadius * 0.3);
+        const double thickness = (woody ? rootRandom.range(0.26, 0.36) : rootRandom.range(0.12, 0.2)) * bare->radiusScale;
+        starts.push_back({base, vector3::Norm(vector3::AddScaled(vector3::Scale(radial, js::Cos(dip)), soilAxis, -js::Sin(dip))), collarRadius * thickness, rootReach, 0, 0, rosette ? nullptr : stems[stem]});
+      } else if (woody) {
         lateralRootBearings[stems[stem]].push_back(radial);
         const Vec3 shoulder = vector3::AddScaled(vector3::AddScaled(collar, radial, collarRadius * 0.25), upAxis, collarRadius * 0.3);
         starts.push_back({shoulder, vector3::Norm(vector3::AddScaled(radial, soilAxis, -0.45)), collarRadius * rootRandom.range(0.26, 0.36), rootReach, 0, 0, stems[stem]});
@@ -274,7 +310,8 @@ void Grower::lateralRoots() {
       rootNodes.push_back(node);
       if (start.rank < 2 && (segment == LATERAL_ROOT_SEGMENTS / 3 || segment == 2 * LATERAL_ROOT_SEGMENTS / 3)) {
         const double side = rootRandom.next() < 0.5 ? -1 : 1, turn = side * rootRandom.range(0.5, 0.9);
-        starts.push_back({tip.position, vector3::Norm(vector3::RotAxis(tip.direction, soilAxis, turn)), node->radius * 0.6, start.length * (1 - fraction) * 0.75, node->arrivalTime, start.rank + 1, nullptr});
+        // (a hanging root forks about its own normal: a turn about the plumb line would leave it where it is)
+        starts.push_back({tip.position, vector3::Norm(vector3::RotAxis(tip.direction, bare ? tip.normal : soilAxis, turn)), node->radius * 0.6, start.length * (1 - fraction) * 0.75, node->arrivalTime, start.rank + 1, nullptr});
       }
     }
     Branch* root = newBranch();
@@ -286,6 +323,7 @@ void Grower::lateralRoots() {
     root->thicknessScale = Mix(0.4, 1, ageShare);
     root->anchoredAt = js::POSITIVE_INFINITY;
     root->rootStem = start.stem;
+    if (bare) root->bareRoot = bare->surface;
     aerialRoots.push_back(root);
   }
 }
@@ -301,10 +339,14 @@ void Grower::stolons() {
   if (stems.empty()) return;
   Vec3 clumpCentre{0, 0, 0};
   for (const Branch* stem : stems) clumpCentre = vector3::AddScaled(clumpCentre, stem->nodes[0]->position, 1.0 / static_cast<double>(stems.size()));
-  const SoilGravitropism rootResponse = soilGravitropism();
-  const SoilGravitropism response{rootResponse.earthGravity, rootResponse.dipGain, rootResponse.wander * STOLON_WANDER_SHARE, rootResponse.depthSeeking, STOLON_LEVELLING};
+  // out of soil a stolon arches out and hangs, its tuber at its end below the collar
+  const BareRootForm* const bare = bareRootForm();
+  const SoilGravitropism rootResponse = bare ? bareRootGravitropism(*bare) : soilGravitropism();
+  const SoilGravitropism response{rootResponse.earthGravity, rootResponse.dipGain, rootResponse.wander * STOLON_WANDER_SHARE, bare ? rootResponse.depthSeeking * HANGING_STOLON_PULL : rootResponse.depthSeeking, STOLON_LEVELLING, rootResponse.outOfSoil};
   const double depth = js::Max(0.02, config.tuberDepth) * response.dipGain, fullRun = js::Max(0.02, config.tuberStolonLength);
-  const int count = static_cast<int>(Clamp(js::Round(config.tuberCount), 1, 40));
+  // a plant weak in its medium sets fewer tubers, as it sets fewer flowers
+  const int fullCount = static_cast<int>(Clamp(js::Round(config.tuberCount), 1, 40));
+  const int count = medium.stunted ? static_cast<int>(js::Round(fullCount * medium.floweringShare)) : fullCount;
   const double initiation = Clamp(config.tuberInitiation, 0, 0.95);
   PRNG stolonRandom(js::OrElse(Hash32(config.seed, 0x73746f6c), 1));
   for (int rank = 0; rank < count; rank++) {

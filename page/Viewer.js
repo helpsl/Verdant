@@ -1647,9 +1647,12 @@ function moveAnchored(m, g) {
 function buildLines(lightDir, collider) {
   const lp = [], lc = [];
   const seg = (a, b, c) => { lp.push(...a, ...b); lc.push(...c, ...c); };
-  for (let i = -6; i <= 6; i++) {
-    const c = i === 0 ? [0.22, 0.30, 0.42] : [0.13, 0.18, 0.26];
-    seg([i, 0, -6], [i, 0, 6], c); seg([-6, 0, i], [6, 0, i], c);
+  // the soil's surface as a grid; out of soil only the holder's ring round the collar
+  if (state.rootMedium === 'soil') {
+    for (let i = -6; i <= 6; i++) {
+      const c = i === 0 ? [0.22, 0.30, 0.42] : [0.13, 0.18, 0.26];
+      seg([i, 0, -6], [i, 0, 6], c); seg([-6, 0, i], [6, 0, i], c);
+    }
   }
   if (state.showLightDirection) {
     const lo = [0, Math.max(1.5, cam.targetY), 0];
@@ -1663,6 +1666,11 @@ function buildLines(lightDir, collider) {
     }
   };
 
+  if (state.rootMedium !== 'soil') {
+    const holderRadius = Math.max(0.08, 1.2 * state.crownRadius, 0.04 * state.camDist);
+    circle(0, 0, 0, holderRadius, [0.22, 0.30, 0.42], 32);
+    circle(0, 0, 0, holderRadius * 1.5, [0.13, 0.18, 0.26], 32);
+  }
   const oc = [0.25, 0.72, 0.95];
   if (state.waterLevel > 0.02) {
     const wc = [0.16, 0.72, 0.88];
@@ -1865,6 +1873,7 @@ const SECTIONS = [
       { type: 'range', k: 'fluidCurrent', lbl: 'Fluid Current', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'buoyancy', lbl: 'Aquatic Buoyancy at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'head', lbl: 'Ground & Substrate' },
+      { type: 'select', k: 'rootMedium', lbl: 'Root Medium', opts: [['soil', 'Soil'], ['water_culture', 'Water Culture (Hydroponic)'], ['mist', 'Mist (Aeroponic)'], ['none', 'None (Bare-Rooted, Dry)']] },
       { type: 'range', k: 'groundSlope', lbl: 'Ground Slope (roots)', min: 0, max: 60, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'groundAspect', lbl: 'Ground Aspect (downhill)', min: 0, max: 360, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'substrateTilt', lbl: 'Epiphyte Substrate Tilt', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' }
@@ -2038,6 +2047,11 @@ const SECTIONS = [
       { type: 'range', k: 'lateralRootCount', lbl: 'Lateral Roots', min: -1, max: 24, step: 1, fmt: v => (v < 0 ? 'Auto' : Math.round(v)) },
       { type: 'range', k: 'lateralRootLength', lbl: 'Lateral Root Reach (m)', min: -1, max: 20, step: 0.05, fmt: v => (v < 0 ? 'Auto' : v.toFixed(2)) },
       { type: 'range', k: 'lateralRootDipDeg', lbl: 'Lateral Root Dip (deg)', min: -1, max: 80, step: 1, fmt: v => (v < 0 ? 'Auto' : v.toFixed(0)) },
+      { type: 'head', lbl: 'Tolerance of Rooting Media' },
+      { type: 'range', k: 'vigorInSoil', lbl: 'Vigor in Soil (0 Dies, 1 Thrives)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'vigorInWaterCulture', lbl: 'Vigor in Water Culture', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'vigorInMist', lbl: 'Vigor in Mist', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'vigorBareRooted', lbl: 'Vigor Bare-Rooted (No Medium, Dry)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'head', lbl: 'Stolons & Tubers' },
       { type: 'range', k: 'tuberCount', lbl: 'Tubers (One per Stolon, Whole Plant)', min: 1, max: 40, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'tuberStolonLength', lbl: 'Stolon Length', min: 0.02, max: 0.6, step: 0.01, fmt: v => (v * 100).toFixed(0) + ' cm' },
@@ -2326,9 +2340,18 @@ rule('ribCount ribDepth', isSet('crossSectionMode', 'ribbed'), 'Only for ribbed 
 rule('caudexPeak', pos('caudexSwelling', 0.01), 'No caudex swelling');
 rule('buttressReach', pos('buttressCount'), 'No buttresses');
 rule('burlSize', pos('burlDensity'), 'No burls');
-rule('lateralRootLength lateralRootDipDeg', (s) => s.lateralRootCount !== 0, 'No lateral roots');
-rule('tuberCount tuberStolonLength tuberDepth tuberLength tuberElongation tuberInitiation', (s) => s.subterranean === 'stolon_tubers' && s.meristemLayout === 'branching_axes',
+const inSoil = isSet('rootMedium', 'soil');
+rule('groundSlope groundAspect', inSoil, 'The roots are not in soil (Root Medium)');
+rule('vigorInSoil', inSoil, 'The roots are not in soil (Root Medium)');
+rule('vigorInWaterCulture', isSet('rootMedium', 'water_culture'), 'The roots are not in water culture (Root Medium)');
+rule('vigorInMist', isSet('rootMedium', 'mist'), 'The roots are not in mist (Root Medium)');
+rule('vigorBareRooted', isSet('rootMedium', 'none'), 'The roots have a medium (Root Medium)');
+rule('lateralRootLength', (s) => s.lateralRootCount !== 0, 'No lateral roots');
+rule('lateralRootDipDeg', (s) => s.lateralRootCount !== 0 && inSoil(s), 'No lateral roots in soil: out of it they hang');
+rule('tuberCount tuberStolonLength tuberLength tuberElongation tuberInitiation', (s) => s.subterranean === 'stolon_tubers' && s.meristemLayout === 'branching_axes',
   'Only for stolons with tubers (Storage Organ) on a plant of branching axes');
+rule('tuberDepth', (s) => s.subterranean === 'stolon_tubers' && s.meristemLayout === 'branching_axes' && inSoil(s),
+  'Only for stolons with tubers (Storage Organ) on a plant of branching axes, in soil');
 rule('aerialRootSpread', pos('aerialRootDensity', 0.02), 'No aerial roots');
 rule('needlesPerM needleAngleDeg fascicleSize needleSegmentLength', lcIs('needle'), 'Only for needle foliage');
 rule('pinnaePairs', lcIs('pinnate', 'palmate'), 'Only for compound (pinnate or palmate) leaves');

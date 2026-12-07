@@ -332,9 +332,9 @@ TubeSet Grower::collectTubes() {
   };
   const Vec3 barkColor = HexRgb(config.barkColor.view());
   auto tintOf = [&](const Branch& branch, const Node& node) -> double {
-    if (branch.isAerial) return branch.isEpiphyte || branch.isStolon ? 1 : 1.0 / 3;
+    if (branch.isAerial) return branch.isEpiphyte || branch.isStolon || branch.bareRoot == Branch::BareRoot::Pale ? 1 : (branch.bareRoot == Branch::BareRoot::Dry ? 0 : 1.0 / 3);
     const Params& settings = orderSettings(settingsOrder(branch));
-    const bool dead = settings.dieback > 0.02 && branch.order >= effectiveMaxOrder - 1 && node.axisFraction > (1 - settings.dieback * 0.85);
+    const bool dead = diedBack(settings, branch, node.axisFraction);
     return dead ? 0 : (1 + settings.stemChlorophyll * Clamp(0.35 + node.axisFraction * 0.65 + branch.order * 0.25, 0, 1)) / 3;
   };
   auto pointAt = [&](Node* node, const Vec3& position, const double* keys, double radiusScale, double tint, double occlusion) {

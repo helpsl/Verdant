@@ -61,8 +61,13 @@
  * lengthM, elongation, initiation01, skinColor): stolons are root tubes tinted
  * roots.velamenColor, tubers instances of 'flower' templates; and
  * orders[k].leaf.interjectedLeafletRatio (0: none). Every plant's key changes with the
- * new parameters. */
-export type ApiVersion = 26;
+ * new parameters.
+ * 27: environment.rootMedium ('Soil', 'WaterCulture', 'Mist', 'None') and the plant's vigor
+ * in each (roots.vigorInSoil01, vigorInWaterCulture01, vigorInMist01, vigorBareRooted01):
+ * out of soil the roots hang from the collar; below vigor 1 the plant is stunted, dies back
+ * and at 0 is a dead seedling (docs/root-media.md). In soil at vigor 1 (the defaults) the
+ * plant is as before. Every plant's key changes with the new parameters. */
+export type ApiVersion = 27;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {

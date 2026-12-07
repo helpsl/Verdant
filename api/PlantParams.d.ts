@@ -25,6 +25,8 @@ export type VerdantPericarpAggregation = 'Simple' | 'PackedDrupelets';
 export type VerdantPhyllotaxis = 'Spiral' | 'Distichous' | 'Decussate' | 'Whorled';
 export type VerdantPipeModel = 'Tips' | 'LeafArea';
 export type VerdantSubterraneanOrgan = 'None' | 'Taproot' | 'StolonTubers';
+/** What the roots grow in: soil; aerated nutrient solution (hydroponics); misted air (aeroponics); or nothing, with no water supply. */
+export type VerdantRootMedium = 'Soil' | 'WaterCulture' | 'Mist' | 'None';
 export type VerdantSupportKind = 'None' | 'Stake' | 'Trellis' | 'Mesh' | 'Pergola' | 'Pillar' | 'Wall' | 'Pod';
 export type VerdantTerminalOrgan = 'None' | 'BractBud' | 'VegetativeCrown';
 export type VerdantTriState = 'Auto' | 'No' | 'Yes';
@@ -131,6 +133,14 @@ export interface VerdantEnvironment {
    * from +x towards +z (as lightAzimuthDeg). Default 0.
    */
   groundAspectDeg: number;
+  /**
+   * Root Medium. What the roots grow in. Out of soil the roots hang from the collar (pale,
+   * fine and dense in 'WaterCulture'; longer, sparser and wandering in 'Mist'; short dry stubs
+   * with 'None') and groundSlopeDeg does not apply. The plant grows by the vigor its roots have
+   * in the medium (roots.vigorInSoil01 and the three beside it): stunted below 1, dying back
+   * below about 0.6, dead as a seedling at 0 (docs/root-media.md). Default 'Soil'.
+   */
+  rootMedium: VerdantRootMedium;
   support: VerdantSupport;
 }
 
@@ -281,6 +291,14 @@ export interface VerdantRoots {
   lateralRootLengthM: number;
   /** How steeply lateral roots dip below the soil surface (degrees) at 1 g, down to a fifth of it at 0 g; a negative value = auto (12 woody, 45 fibrous). Range -1 .. 80. Default -1. */
   lateralRootDipDeg: number;
+  /** Vigor with the roots in soil (environment.rootMedium 'Soil'): 0 = cannot live in it, 1 = thrives. Below 1 the plant is stunted and bears less, below about 0.6 its shoots die back from their tips, at 0 it dies as a seedling. With 1 in soil the plant is exactly as without these tolerances. Range 0 .. 1. Default 1. */
+  vigorInSoil01: number;
+  /** Vigor with the roots in aerated nutrient solution ('WaterCulture'), as vigorInSoil01: low for a plant that rots in standing water. Range 0 .. 1. Default 0.8. */
+  vigorInWaterCulture01: number;
+  /** Vigor with the roots hanging in misted air ('Mist'), as vigorInSoil01: 1 for an epiphyte. Range 0 .. 1. Default 0.8. */
+  vigorInMist01: number;
+  /** Vigor bare-rooted, with no medium and no water supply ('None'), as vigorInSoil01: above 0 only for a plant that lives on stored water or on the air's. Range 0 .. 1. Default 0. */
+  vigorBareRooted01: number;
   /** Aerial Roots Far Out on Limbs (null = First Found). Range 0 .. 1. Default null. */
   aerialRootSpread01: number | null;
   /** Colour: velamen (an epiphyte's aerial roots), and a tuber plant's stolons. Default [0.3419, 0.4179, 0.2747]. */

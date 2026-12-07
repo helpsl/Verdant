@@ -768,7 +768,8 @@ void Grower::axisFoliage() {
       const Node &previousNode = *nodes[j - 1], &nextNode = *nodes[j];
       const double t = segmentFraction;
       const Vec3 position = vector3::Lerp(previousNode.position, nextNode.position, t), direction = vector3::Norm(vector3::Lerp(previousNode.direction, nextNode.direction, t));
-      if (settings.dieback > 0.02 && branch.order >= effectiveMaxOrder - 1 && sampleDistance / branch.length > (1 - settings.dieback * 0.85)) continue;
+      const double sampleFraction = sampleDistance / branch.length;
+      if (sampleFraction >= branch.deadFrom ? !keepsDeadLeaves(branch, segment) : diedBack(settings, branch, sampleFraction)) continue;
       const std::optional<Timeline> timeline = leafLife(needleRandom.next());
       instanceTimeline = timeline ? *timeline : ALWAYS;
       instanceSpan = life;
@@ -1530,7 +1531,8 @@ void Grower::axisFoliage() {
         leafSource.random->setState(Nz(Hash32(branch.seed, nodeIndex, 0x6c6561)));
         spurRandom.setState(Nz(Hash32(branch.seed, nodeIndex, 0x737072)));
         tendrilRandom.setState(Nz(Hash32(branch.seed, nodeIndex, 0x74656e)));
-        if (settings.dieback > 0.02 && branch.order >= effectiveMaxOrder - 1 && node.axisFraction > (1 - settings.dieback * 0.85)) continue;
+        // wood dead of its medium keeps its spines and a few dead leaves
+        if (node.axisFraction >= branch.deadFrom ? !(settings.leafComplexity == LeafComplexity::SpineCluster || keepsDeadLeaves(branch, nodeIndex)) : diedBack(settings, branch, node.axisFraction)) continue;
         const double clusterSize = settings.leafCluster;
         const size_t budCount = node.buds.size();
         std::vector<bool> spur(budCount, false);

@@ -18,6 +18,7 @@ export type TerminalOrgan = 'none' | 'bract_bud' | 'vegetative_crown';
 export type FloralSymmetry = 'actinomorphic' | 'zygomorphic';
 export type FruitAggregation = 'simple' | 'packed_drupelets';
 export type Subterranean = 'none' | 'taproot' | 'stolon_tubers';
+export type RootMedium = 'soil' | 'water_culture' | 'mist' | 'none';
 export type DistichousPlane = 'random' | 'horizontal';
 export type PipeModel = 'tips' | 'leaf_area';
 
@@ -74,6 +75,8 @@ export interface FlatParams {
   groundSlope: number;
   /** Ground Aspect (deg), the slope's downhill bearing. Range 0 .. 360. Default 0. */
   groundAspect: number;
+  /** Root Medium: what the roots grow in. Default "soil". */
+  rootMedium: RootMedium;
   /** Growth Form. Default "branching_axes". */
   meristemLayout: MeristemLayout;
   /** Branching Pattern. Default "sympodial". */
@@ -130,6 +133,14 @@ export interface FlatParams {
   lateralRootLength: number;
   /** Lateral roots' dip below the soil surface (degrees; negative = auto). Range -1 .. 80. Default -1. */
   lateralRootDipDeg: number;
+  /** Vigor in Soil (0 = cannot live in it, 1 = thrives). Range 0 .. 1. Default 1. */
+  vigorInSoil: number;
+  /** Vigor in Water Culture, the roots in aerated nutrient solution. Range 0 .. 1. Default 0.8. */
+  vigorInWaterCulture: number;
+  /** Vigor in Mist, the roots hanging in misted air. Range 0 .. 1. Default 0.8. */
+  vigorInMist: number;
+  /** Vigor Bare-Rooted, with no medium and no water. Range 0 .. 1. Default 0. */
+  vigorBareRooted: number;
   /** Wind Flagging (Krummholz). Range 0 .. 1. Default 0. */
   windFlagging: number;
   /** Crown Dieback. Range 0 .. 1. Default 0. */

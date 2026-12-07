@@ -83,3 +83,10 @@ visible the trait is.
     peaks a third of the way along and is small at both ends. `interjectedLeafletRatio`, the
     small leaflets between the pairs of a leaf on a branching axis, is in (API 26); rosette
     and crown fronds (silverweed, meadowsweet) do not take it yet.
+14. **Rooting media**: `environment.rootMedium` (`'Soil'`, `'WaterCulture'`, `'Mist'`,
+    `'None'`) and `roots.vigorInSoil01`, `vigorInWaterCulture01`, `vigorInMist01`,
+    `vigorBareRooted01` are in (API 27): hanging roots out of soil, and a plant stunted,
+    dying back or dead by its vigor in the medium (`docs/root-media.md`). Still to do: a
+    medium's own shape (a net pot, a channel, a water line), roots that follow a container,
+    waterlogged and dry soil as degrees of one medium, and a die-back that sets in during
+    playback at its own date.

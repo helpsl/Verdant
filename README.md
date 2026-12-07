@@ -61,7 +61,7 @@ client.forget(idsNoLongerDrawn);   // a later plant that uses one gets it again
 
 Instanced shapes are templates with a content id: the worker sends each one once, in
 the result of the first plant that uses it, and every plant (any seed) that makes the
-same shape refers to the same id. API version 26; api/Verdant.d.ts lists
+same shape refers to the same id. API version 27; api/Verdant.d.ts lists
 what each version changed. Each template and each plant carries its box (`bounds`):
 what an engine frames its cards and impostors by (`docs/impostors.md`).
 
@@ -89,6 +89,13 @@ in a vertex shader; the rest (API 13, `kind: 'recorded'`) by the core's evaluato
 on Mars (3.72): light takes over as the cue, branches stand out, roots run shallow and
 nothing sags or falls. `docs/gravity.md` lists each response with the spaceflight study it
 rests on, which constants are our own fits, and what is left out on purpose.
+
+**Rooting media.** `environment.rootMedium` grows the plant in soil, in nutrient solution
+(`'WaterCulture'`), in misted air (`'Mist'`) or bare-rooted with no water (`'None'`). Out of
+soil the roots hang from the collar. Each species has a vigor in each medium
+(`roots.vigorInSoil01` and three more): below 1 it is stunted and bears less, below about
+0.6 its shoots die back, at 0 it is a dead seedling. `docs/root-media.md` has the rule; the
+tolerances are judgement, not measurements.
 
 This is the reference prototype for a C++ library; the page here is a snapshot of it.
 The core is C++20 in `cpp/`, built to WebAssembly with plain clang (no Emscripten, no

@@ -8,8 +8,10 @@
 #include "Support.hpp"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 namespace verdant {
@@ -21,7 +23,68 @@ constexpr double ROW_STRAY = 0.25;
 // (1 a wedge, 0.5 round), its width at the joint and at the tip as shares of its widest,
 // and how far out toward its rim a pad on it is seated
 constexpr double PAD_WIDEST_AT = 0.6, PAD_BASE_STRAIGHTNESS = 0.95, PAD_JOINT_SHARE = 0.16, PAD_TIP_SHARE = 0.04, PAD_RIM_SEAT = 0.82;
+// a plant failing in its rooting medium: the yellow its greens turn to and how far, before
+// they brown; the droop its leaves wilt to as its shoots die back; its roots' reach at vigor 0
+constexpr std::string_view CHLOROTIC_COLOR = "#c9bd5a";
+constexpr double CHLOROSIS_REACH = 0.65, WILTED_LEAF_DROOP_DEG = 150, FAILING_ROOT_EXTENT = 0.4;
+
+// '#rrggbb' turned toward another by share, in sRGB; any other form stays as it is
+Str HexToward(const Str& color, std::string_view target, double share) {
+  const std::string_view hex = color.view();
+  if (color.null || hex.size() != 7 || target.size() != 7 || hex[0] != '#' || target[0] != '#') return color;
+  constexpr char DIGITS[] = "0123456789abcdef";
+  char mixed[7] = {'#'};
+  for (size_t channel = 0; channel < 3; channel++) {
+    const double from = detail::ParseHex2(hex.substr(1 + 2 * channel, 2)), toward = detail::ParseHex2(target.substr(1 + 2 * channel, 2));
+    if (std::isnan(from) || std::isnan(toward)) return color;
+    const auto byte = static_cast<unsigned>(Clamp(js::Round(Mix(from, toward, share)), 0, 255));
+    mixed[1 + 2 * channel] = DIGITS[byte >> 4];
+    mixed[2 + 2 * channel] = DIGITS[byte & 15];
+  }
+  return Str(std::string_view(mixed, sizeof mixed));
+}
 } // namespace
+
+Grower::MediumResponse Grower::mediumResponse(const Params& params) {
+  MediumResponse response;
+  response.medium = params.rootMedium;
+  const double tolerance = params.rootMedium == RootMedium::Soil ? params.vigorInSoil : params.rootMedium == RootMedium::WaterCulture ? params.vigorInWaterCulture
+                                                                                    : params.rootMedium == RootMedium::Mist           ? params.vigorInMist
+                                                                                                                                      : params.vigorBareRooted;
+  response.vigor = Clamp(tolerance, 0, 1);
+  if (!(response.vigor < 1)) return response;
+  const double vigor = response.vigor;
+  response.stunted = true;
+  response.lengthScale = Mix(STUNTED_LENGTH, 1, vigor);
+  response.leafScale = Mix(STUNTED_LEAF, 1, vigor);
+  response.girthScale = Mix(STUNTED_GIRTH, 1, vigor);
+  response.floweringShare = Clamp((vigor - FLOWERS_FROM_VIGOR) / (1 - FLOWERS_FROM_VIGOR), 0, 1);
+  response.diebackShare = Clamp(1 - vigor / DIEBACK_BELOW_VIGOR, 0, 1);
+  response.growthShare = Mix(1, SEEDLING_GROWTH_SHARE, response.diebackShare);
+  response.chlorosis = Clamp((1 - vigor) / (1 - FLOWERS_FROM_VIGOR), 0, 1);
+  response.browning = response.diebackShare;
+  response.rootExtent = Mix(FAILING_ROOT_EXTENT, 1, vigor);
+  return response;
+}
+
+void Grower::stuntByMedium(Params& settings) const {
+  if (!medium.stunted) return;
+  settings.ontogenyAge *= medium.growthShare;
+  settings.trunkHeight *= medium.lengthScale;
+  if (settings.internodeLength > 0) settings.internodeLength *= medium.lengthScale;
+  settings.stolonLength *= medium.lengthScale;
+  settings.trunkRadius *= medium.girthScale;
+  settings.leafSize *= medium.leafScale;
+  settings.crownRadius *= medium.leafScale;
+  settings.tuberLength *= medium.leafScale;
+  for (Str* green : {&settings.leafSpringColor, &settings.leafSummerColor, &settings.leafAutumnColor, &settings.variegationColor, &settings.abaxialColor, &settings.sheathColor, &settings.midribColor, &settings.stemGreenColor})
+    *green = HexToward(HexToward(*green, CHLOROTIC_COLOR, CHLOROSIS_REACH * medium.chlorosis), settings.senescentColor.view(), medium.browning);
+  if (medium.diebackShare > 0) {
+    // a rosette dies from its oldest leaves in; a leaf on a dying shoot wilts
+    settings.rosetteDeadFraction = js::Max(settings.rosetteDeadFraction, medium.diebackShare);
+    settings.leafDroopDeg = Mix(settings.leafDroopDeg, js::Max(settings.leafDroopDeg, WILTED_LEAF_DROOP_DEG), medium.diebackShare);
+  }
+}
 
 Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, const ClusterContext* inputClusterContext)
     : plantParams(inputParams),
@@ -34,6 +97,8 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
       reproductionRandom(js::ToUint32(js::ToInt32(config.seed) ^ 0x91E42B)),
       lightField(1, 24),
       foliage(1, 12) {
+  medium = mediumResponse(config);
+  stuntByMedium(config);
   // gravity in Earth gravities, so its effects vanish at 0 g
   gravityScale = Clamp(config.gravity / 9.81, 0, 2);
   const double senseHalfGravity = js::Max(0, js::OrElse(config.gravSenseHalfG, 0));
@@ -70,7 +135,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
   soilSideX = sideAxisX;
   soilSideZ = sideAxisZ;
   const double groundSlope = DegreesToRadians(Clamp(js::OrElse(config.groundSlope, 0), 0, MAX_GROUND_SLOPE_DEG));
-  if (groundSlope > 0) {
+  if (groundSlope > 0 && medium.inSoil()) {
     const double groundAspect = DegreesToRadians(js::OrElse(config.groundAspect, 0));
     const Vec3 downhill = vector3::Add(vector3::Scale(sideAxisX, js::Cos(groundAspect)), vector3::Scale(sideAxisZ, js::Sin(groundAspect)));
     const Vec3 across = vector3::Add(vector3::Scale(sideAxisX, -js::Sin(groundAspect)), vector3::Scale(sideAxisZ, js::Cos(groundAspect)));
@@ -106,6 +171,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
   // per-order parameters: AUTO gives a key that neither the preset nor perOrder sets
   for (int k = 0; k <= maxOrders + 1; k++) {
     Params settings = OrderSettings(inputParams, k);
+    stuntByMedium(settings);
     settings.leafyWhenYoung = settings.bearsLeaves != 0;
     if (IsNull(settings.segsPerM)) settings.segsPerM = k == 0 ? 5.5 : 4.5;
     if (IsNull(settings.nutationWavelength)) settings.nutationWavelength = 0.6;
@@ -254,6 +320,10 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   branch->seed = seed;
   branch->length = length;
   branch->early = growingEarly;
+  if (medium.diebackShare > 0) {
+    const bool onDeadWood = parentBranch != nullptr && parentBranch->nodes[static_cast<size_t>(parentIndex)]->axisFraction >= parentBranch->deadFrom;
+    branch->deadFrom = onDeadWood ? 0 : 1 - medium.diebackShare;
+  }
   branches.push_back(branch);
 
   const double internode = settings.internodeLength > 0 ? js::Max(0.005, settings.internodeLength * gravimorphLength)

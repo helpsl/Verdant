@@ -161,6 +161,7 @@ struct Branch {
   std::optional<Sucker> sucker;
   double renewFrom = UNDEFINED_NUMBER;
   bool isAerial = false, inCluster = false;
+  double deadFrom = js::POSITIVE_INFINITY; // the axis fraction its rooting medium kills it from (0: the whole axis)
   // from PASS 1A on: shown dates (shownTime), leaf areas at a time and carried, the pipe
   // model's, playback's
   bool hasShownTime = false;
@@ -184,6 +185,11 @@ struct Branch {
   // an aerial root's
   bool isEpiphyte = false;
   bool isStolon = false; // a tuber's stolon, under the soil
+  // a root out of soil: pale in water or mist, dry with no medium
+  enum class BareRoot : uint8_t { No,
+                                  Pale,
+                                  Dry };
+  BareRoot bareRoot = BareRoot::No;
   double rootStart = 0, thicknessScale = 1, anchoredAt = js::POSITIVE_INFINITY;
   int rootPlanIndex = -1;           // its origin's index in rootPlan, or -1
   const Branch* rootStem = nullptr; // a lateral root's stem
@@ -332,6 +338,35 @@ public:
   static constexpr double PHOTOTROPISM_MASKED_FROM_G = 0.3;                              // our fit to Kiss et al. 2012
   double lowGravityInsertion(double insertionAngle) const { return lateralSpread > 0 ? Mix(insertionAngle, js::PI / 2, lateralSpread) : insertionAngle; }
   double gravimorphLength, gravimorphRadius, gravimorphStiffness, gravimorphSag;
+  // How the plant answers its rooting medium (docs/root-media.md), from the vigor its roots
+  // have in it (0 cannot live in it .. 1 thrives). In soil at vigor 1 every value is neutral
+  // and no rule below acts.
+  struct MediumResponse {
+    RootMedium medium = RootMedium::Soil;
+    double vigor = 1;
+    bool stunted = false;                                  // vigor below 1
+    double lengthScale = 1, leafScale = 1, girthScale = 1; // axes, leaves and stems against their full size
+    double floweringShare = 1;                             // the flower sites kept, the tubers set
+    double diebackShare = 0;                               // the distal share of every axis that is dead
+    double growthShare = 1;                                // the share of its age it grew for before it began to die
+    double chlorosis = 0, browning = 0;                    // the leaves' turn to yellow, then to their senescent colour
+    double rootExtent = 1;                                 // the roots' reach against a thriving plant's
+    bool inSoil() const { return medium == RootMedium::Soil; }
+  };
+  static MediumResponse mediumResponse(const Params& params);
+  MediumResponse medium;
+  static constexpr double STUNTED_LENGTH = 0.35, STUNTED_LEAF = 0.6, STUNTED_GIRTH = 0.6; // at vigor 0 (our judgement, as the thresholds)
+  static constexpr double FLOWERS_FROM_VIGOR = 0.4, DIEBACK_BELOW_VIGOR = 0.6;
+  static constexpr double SEEDLING_GROWTH_SHARE = 0.15; // at vigor 0 it grows on its seed's reserves, then dies
+  static constexpr double DEAD_LEAVES_KEPT = 0.25;      // the share of a dead shoot's nodes that keep their dead leaves
+  // the parameters a plant of this vigor grows by: smaller, wilting, its greens turned
+  void stuntByMedium(Params& settings) const;
+  // an axis is dead past the fraction its medium kills it from (Branch::deadFrom), and at a last order's crown dieback
+  bool diedBack(const Params& settings, const Branch& branch, double axisFraction) const {
+    return axisFraction >= branch.deadFrom || (settings.dieback > 0.02 && branch.order >= effectiveMaxOrder - 1 && axisFraction > (1 - settings.dieback * 0.85));
+  }
+  // a node on dead wood that keeps its dead leaves
+  static bool keepsDeadLeaves(const Branch& branch, double nodeKey) { return Hash32(branch.seed, nodeKey, 0x646c66) / 4294967296.0 < DEAD_LEAVES_KEPT; }
   std::optional<Support> support;
   std::optional<double> minShootRadius;
   Vec3 lightDirection{}, windDirection{};
@@ -386,8 +421,17 @@ public:
     bool earthGravity;
     double dipGain, wander, depthSeeking;
     double levelling; // the slope it takes per metre off its target height
+    bool outOfSoil;   // it hangs free: depthSeeking is its pull plumb, and it holds no depth
   };
   SoilGravitropism soilGravitropism() const;
+  // The roots a plant makes out of soil, against its roots in soil: how many, how long and
+  // how thick, the dip they leave the collar at, their wander, their pull plumb, their surface
+  struct BareRootForm {
+    double countScale, reachScale, radiusScale, dipDeg, wanderShare, plumbPull;
+    Branch::BareRoot surface;
+  };
+  const BareRootForm* bareRootForm() const; // nullptr in soil
+  SoilGravitropism bareRootGravitropism(const BareRootForm& form) const;
   struct SoilAxisTip {
     Vec3 position, direction, normal;
   };
