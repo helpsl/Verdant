@@ -16,6 +16,7 @@ namespace {
 // a lateral root's segments, and its tip's radius as a share of its base's
 constexpr int LATERAL_ROOT_SEGMENTS = 18;
 constexpr double LATERAL_ROOT_TIP_SHARE = 0.12;
+constexpr double LATERAL_ROOT_BURYING_SLOPE = 0.3; // the least a root above the soil descends, below 1 g
 } // namespace
 
 // PASS 1B: aerial roots (prop roots at 1 g, floating velamen at 0 g)
@@ -216,6 +217,7 @@ void Grower::lateralRoots() {
     std::vector<Node*> rootNodes;
     for (int segment = 0; segment <= LATERAL_ROOT_SEGMENTS; segment++) {
       const double fraction = static_cast<double>(segment) / LATERAL_ROOT_SEGMENTS;
+      const double radius = start.radius * Mix(1, LATERAL_ROOT_TIP_SHARE, js::Pow(fraction, 0.5));
       if (segment > 0) {
         // run at a depth that grows with the dip along the root, wandering about it
         const double targetHeight = -(start.radius * 0.4 + js::Sin(dip) * start.length * fraction);
@@ -231,13 +233,22 @@ void Grower::lateralRoots() {
           normal = Transport(direction, normal, nextDirection);
           direction = nextDirection;
         }
+        // the wander of low gravity stays under the soil: a root goes on down from its shoulder
+        // till it is buried, and does not come back out
+        const double ceiling = js::Max(-radius, soilHeightOf(position) - segmentLength * LATERAL_ROOT_BURYING_SLOPE);
         position = vector3::AddScaled(position, direction, segmentLength);
+        if (!earthGravity && soilHeightOf(position) > ceiling) {
+          position = liftToSoil(position, ceiling);
+          const Vec3 buriedDirection = vector3::Norm(vector3::AddScaled(direction, soilAxis, -js::Max(0, vector3::Dot(direction, soilAxis))));
+          normal = Transport(direction, normal, buriedDirection);
+          direction = buriedDirection;
+        }
       }
       Node* node = newNode();
       node->position = position;
       node->direction = direction;
       node->normal = normal;
-      node->radius = start.radius * Mix(1, LATERAL_ROOT_TIP_SHARE, js::Pow(fraction, 0.5));
+      node->radius = radius;
       node->unthickenedRadius = node->radius;
       node->axisFraction = fraction;
       node->wind = {0, 0, 0};

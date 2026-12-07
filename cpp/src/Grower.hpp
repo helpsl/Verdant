@@ -323,7 +323,7 @@ public:
   double gravityCue, weightShare, nutationGain, lateralSpread, unmaskedPhototropism;
   bool isWeightless;                                                                     // nothing hangs or falls
   static constexpr double NUTATION_GAIN_AT_ZERO_G = 0.5, LATERAL_SPREAD_AT_ZERO_G = 0.8; // our fits
-  static constexpr double PHOTOTROPISM_MASKED_FROM_G = 0.3;                              // Kiss et al. 2012
+  static constexpr double PHOTOTROPISM_MASKED_FROM_G = 0.3;                              // our fit to Kiss et al. 2012
   double lowGravityInsertion(double insertionAngle) const { return lateralSpread > 0 ? Mix(insertionAngle, js::PI / 2, lateralSpread) : insertionAngle; }
   double gravimorphLength, gravimorphRadius, gravimorphStiffness, gravimorphSag;
   std::optional<Support> support;

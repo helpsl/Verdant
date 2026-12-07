@@ -184,7 +184,7 @@ export interface VerdantGrowth {
   /** Leaves start turning to their autumn colour (full 0.36 later, as far as abscission
    * turns them). Default 0.42. */
   leafAutumnTimeYears: number;
-  /** Leaves start falling (the share abscission says, over the next 0.35). At 0 g nothing falls: a shed leaf stays in place till the next comes out. Default 0.65. */
+  /** Leaves start falling (the share abscission says, over the next 0.35). At 0 g nothing falls: a shed leaf stays in place till the next takes it, so the plant is in leaf all year. Default 0.65. */
   leafFallTimeYears: number;
 }
 
