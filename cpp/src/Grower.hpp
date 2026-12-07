@@ -275,6 +275,8 @@ public:
   } clusterDiagnostics;
   void taproot();
   void tubers();
+  double tuberLength(int rank, double arrival) const;
+  double tuberElongation() const { return Clamp(config.tuberElongation, 0.6, 4); }
   // the output's parts (PlantOutput)
   struct Collider {
     bool capsule = false;

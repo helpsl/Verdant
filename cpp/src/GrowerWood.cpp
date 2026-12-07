@@ -24,6 +24,8 @@ constexpr int STOLON_SEGMENTS = 10;
 constexpr double STOLON_RADIUS = 0.0015, STOLON_RUN_SHARE = 0.25, STOLON_WANDER_SHARE = 0.6;
 constexpr double STOLON_DIVE_SLOPE = 3;       // it reaches its depth this steeply, then runs level
 constexpr double TUBER_ARRIVAL_SPREAD = 0.15; // the last stolon's delay, as a share of the time left to maturity
+constexpr double TUBER_SOIL_COVER = 0.01;     // (m) the soil kept over a tuber where gravity does not set its depth
+constexpr int STOLON_SINKING_SEGMENTS = 4;    // the stolon's end goes down this far back to such a tuber's depth
 } // namespace
 
 // PASS 1B: aerial roots (prop roots at 1 g, floating velamen at 0 g)
@@ -288,9 +290,9 @@ void Grower::lateralRoots() {
   }
 }
 
-// Stolons (habit.subterraneanOrgan StolonTubers): slender underground stems from the stem
-// bases, shared round them, each diving to its depth and running level there (diageotropic);
-// a tuber swells at the tip of one fully run
+// Stolons (habit.subterraneanOrgan StolonTubers): slender underground stems a golden angle
+// apart round the clump, each from the stem nearest its bearing, diving to its depth and
+// running level there (diageotropic); a tuber swells at the tip of one fully run
 void Grower::stolons() {
   if (config.subterranean != Subterranean::StolonTubers || meristem != MeristemLayout::BranchingAxes) return;
   std::vector<const Branch*> stems;
@@ -306,14 +308,19 @@ void Grower::stolons() {
   const double initiation = Clamp(config.tuberInitiation, 0, 0.95);
   PRNG stolonRandom(js::OrElse(Hash32(config.seed, 0x73746f6c), 1));
   for (int rank = 0; rank < count; rank++) {
-    const Branch* stem = stems[static_cast<size_t>(rank) % stems.size()];
+    const double azimuth = rank * 2.39996 + stolonRandom.nextSigned() * 0.4;
+    const Vec3 radial = vector3::Add(vector3::Scale(soilSideX, js::Cos(azimuth)), vector3::Scale(soilSideZ, js::Sin(azimuth)));
+    const Branch* stem = stems[0];
+    double furthestAlong = -js::POSITIVE_INFINITY;
+    for (const Branch* candidate : stems) {
+      const double along = vector3::Dot(vector3::Sub(candidate->nodes[0]->position, clumpCentre), radial);
+      if (along > furthestAlong) {
+        furthestAlong = along;
+        stem = candidate;
+      }
+    }
     const Vec3 collar = stem->nodes[0]->position;
     const double collarRadius = woodRadius(*stem, *stem->nodes[0], ageYears);
-    // out from the clump, the stolons a golden angle apart
-    const double azimuth = rank * 2.39996 + stolonRandom.nextSigned() * 0.4;
-    const Vec3 outward = vector3::Sub(collar, clumpCentre);
-    const Vec3 bearing = vector3::Add(vector3::Add(vector3::Scale(soilSideX, js::Cos(azimuth)), vector3::Scale(soilSideZ, js::Sin(azimuth))), vector3::Scale(vector3::Perp(outward, soilAxis), 0.6 / js::Max(1e-6, vector3::Len(outward))));
-    const Vec3 radial = vector3::Len(bearing) > 1e-6 ? vector3::Norm(bearing) : soilSideX;
     const double run = fullRun * stolonRandom.range(0.7, 1.15);
     const double arrival = yearsToMaturity * (initiation + (1 - initiation) * TUBER_ARRIVAL_SPREAD * (rank == 0 ? 0 : stolonRandom.next()));
     const double emergence = js::Max(0, arrival - STOLON_RUN_SHARE * yearsToMaturity);
@@ -341,6 +348,24 @@ void Grower::stolons() {
       stolonNodes.push_back(node);
     }
     if (stolonNodes.empty()) continue;
+    Vec3 tuberDirection = tip.direction;
+    if (grown >= 1 && !response.earthGravity) {
+      // a shallow stolon's end goes down as its tuber swells, so the tuber lies level and stays buried
+      const double sink = soilHeightOf(tip.position) + tuberLength(rank, arrival) / tuberElongation() * 0.5 + TUBER_SOIL_COVER;
+      for (int back = 0; sink > 0 && back < STOLON_SINKING_SEGMENTS; back++) {
+        Node& node = *stolonNodes[stolonNodes.size() - 1 - static_cast<size_t>(back)];
+        const double share = 1 - static_cast<double>(back) / STOLON_SINKING_SEGMENTS;
+        node.position = vector3::AddScaled(node.position, soilAxis, -sink * share * share * (3 - 2 * share));
+      }
+      for (size_t index = stolonNodes.size() - STOLON_SINKING_SEGMENTS; sink > 0 && index < stolonNodes.size(); index++) {
+        Node& node = *stolonNodes[index];
+        const Vec3 sunkDirection = vector3::Norm(vector3::Sub(node.position, stolonNodes[index - 1]->position));
+        node.normal = Transport(node.direction, node.normal, sunkDirection);
+        node.direction = sunkDirection;
+      }
+      tip.position = stolonNodes.back()->position;
+      tuberDirection = vector3::Norm(vector3::AddScaled(tuberDirection, soilAxis, -js::Max(0, vector3::Dot(tuberDirection, soilAxis))));
+    }
     Branch* stolon = newBranch();
     stolon->order = 1;
     stolon->settingsOrder = 1;
@@ -352,7 +377,7 @@ void Grower::stolons() {
     stolon->anchoredAt = js::POSITIVE_INFINITY;
     stolon->rootStem = stem;
     aerialRoots.push_back(stolon);
-    if (grown >= 1) tuberSites.push_back({tip.position, tip.direction, arrival, rank});
+    if (grown >= 1) tuberSites.push_back({tip.position, tuberDirection, arrival, rank});
   }
 }
 

@@ -293,7 +293,7 @@ export interface VerdantTubers {
   count: number;
   /** A stolon's run from its stem's base (m): it emerges a quarter of the time to maturity before initiation01 and is fully run by then. Range 0.02 .. 0.6. Default 0.12. */
   stolonLengthM: number;
-  /** The depth a stolon levels off at (m) at 1 g: it is diageotropic, so with less gravity sensed it runs shallower and wanders, staying under the surface. Range 0.02 .. 0.4. Default 0.08. */
+  /** The depth a stolon levels off at (m) at 1 g: it is diageotropic, so with less gravity sensed it runs shallower and wanders, staying under the surface, and its end goes down far enough to keep its tuber buried. Range 0.02 .. 0.4. Default 0.08. */
   depthM: number;
   /** The largest tuber's length at maturity (m); the others are 0.45 to 1 of it. Range 0.01 .. 0.3. Default 0.08. */
   lengthM: number;

@@ -642,7 +642,7 @@ const PRESET_PARAMS = {
   potato: fromPaths({
     'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'flower.petalJitter01': 0.2, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.2,
     'fruit.setFraction01': 0.25,   // cymes of nine flowers, few set berries
-    'flower.petalLengthM': 0.012,   // a rotate corolla about 3 cm across (drawn 0.82 x in a cyme)
+    'flower.petalLengthM': 0.017,   // a rotate corolla about 3 cm across (drawn 0.82 x in a cyme)
     'material.leafPubescence01': 0.3, 'material.leafRoughness01': 0.7, 'material.leafTranslucency01': 0.35,   // dull, sparsely hairy leaves
     'fruit.densityKgPerM3': 1000,
     // Potato (Solanum tuberosum): a clump of leafy herbaceous stems about 75 cm tall from one seed
@@ -665,7 +665,7 @@ const PRESET_PARAMS = {
     'habit.subterraneanOrgan': 'StolonTubers', 'tubers.count': 10, 'tubers.stolonLengthM': 0.2, 'tubers.depthM': 0.1, 'tubers.lengthM': 0.09, 'tubers.elongation': 1.3, 'tubers.skinColor': rgb('#c9a86a'), 'roots.velamenColor': rgb('#e8e0c8'),   // oval tan tubers on white stolons, drawn full size though the plant is in flower
     'inflorescence.layout': 'Umbel', 'inflorescence.position': 'Terminal', 'inflorescence.apexFlowerProb01': 0.8, 'inflorescence.maxCount': 10, 'inflorescence.unitsPerTier': 3, 'inflorescence.flowersPerCluster': 3,   // a forked cyme of nine flowers
     'inflorescence.peduncleLengthM': 0.09, 'inflorescence.peduncleGravitropism': -0.3, 'environment.season01': 0.36, 'growth.bloomTimeYears': 0.36, 'growth.floweringTimeYears': 0.08, 'growth.phenologySpread01': 0.15, 'growth.ripeTimeYears': 0.52,
-    'flower.petalCount': 5, 'flower.corollaFusion01': 0.5, 'flower.corollaTubeWidthRatio': 2, 'flower.petalApexRoundness01': 0.2, 'flower.petalColor': rgb('#f4f1f6'), 'flower.centerColor': rgb('#f0c020'),   // yellow anthers
+    'flower.petalCount': 5, 'flower.corollaFusion01': 0.1, 'flower.petalApexRoundness01': 0.2, 'flower.petalColor': rgb('#f4f1f6'), 'flower.centerColor': rgb('#f0c020'),   // yellow anthers
     'fruit.radiusM': 0.012, 'fruit.elongation': 1.0, 'fruit.peakPos01': 0.5, 'fruit.distalTaper01': 0, 'fruit.gravitropism': 0.9, 'fruit.immatureColor': rgb('#4f8a34'), 'fruit.matureColor': rgb('#8a9a48'),   // berries stay green, yellowing a little
     'view.distanceM': 2, 'view.targetHeightM': 0.25,
   }),
