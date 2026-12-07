@@ -62,6 +62,11 @@ a walk along the blade: row by row, the frame (direction, side, up) turns by the
 the curl and gravity, and is kept above the floor; each row's vertices are set across
 it from the outline, fold, camber and ruffle.
 
+The ruffle lifts a vertex at u along the blade and x across it (-1 .. 1) by
+`ruffle × halfWidth × 0.34 x² u^0.7 sin(u × ruffleRad + phase + 1.6 x)`. `ruffleRad` is
+the set's (`BladeShape.ruffleRad`): 2π × `leaf.marginRuffleWaves`, or 22 (3.5 waves) when
+that is null; phase is the organ's own draw.
+
 **The grid is fixed across ages.** A blade's row count depends on its curl, which fades
 with age. A parametric organ keeps the rows of its curliest age (`X.coilRows`), so every
 age has the same grid. Where a build at a late age used fewer rows (tulip: 6 rows past

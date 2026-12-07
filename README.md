@@ -21,7 +21,7 @@ The generator runs in a Web Worker behind a small message API:
   …): units in the names, enums by name, colours linear RGB, null for auto; each with its
   range and default. Requests and presets hold only what differs from the defaults, and
   `orders[k]` holds for order k and the orders above it. `tools/ParamsCheck.js` keeps the
-  defaults and presets in step with it.
+  defaults and presets in step with it: their types and its ranges.
 - `api/Verdant.d.ts`: the messages and the plant they carry (the wood as tubes, instanced
   leaves, flowers and fruit, organ sets, the supports' shapes), for TypeScript users and as the contract for every engine behind the
   worker (the C++ core built to WebAssembly, `cpp/`).
@@ -61,7 +61,7 @@ client.forget(idsNoLongerDrawn);   // a later plant that uses one gets it again
 
 Instanced shapes are templates with a content id: the worker sends each one once, in
 the result of the first plant that uses it, and every plant (any seed) that makes the
-same shape refers to the same id. API version 21; api/Verdant.d.ts lists
+same shape refers to the same id. API version 26; api/Verdant.d.ts lists
 what each version changed. Each template and each plant carries its box (`bounds`):
 what an engine frames its cards and impostors by (`docs/impostors.md`).
 
@@ -84,6 +84,11 @@ and the leaves and sheaths of apical rosettes, which ride the trunk tip; what is
 is decided by the leaf and habit parameters, not by species. Open laminae are evaluated
 in a vertex shader; the rest (API 13, `kind: 'recorded'`) by the core's evaluator.
 `docs/parametric-organs.md` has the model, the layout and the checks.
+
+**Gravity.** `environment.gravityMps2` grows the plant in orbit (0), on the Moon (1.62) or
+on Mars (3.72): light takes over as the cue, branches stand out, roots run shallow and
+nothing sags or falls. `docs/gravity.md` lists each response with the spaceflight study it
+rests on, which constants are our own fits, and what is left out on purpose.
 
 This is the reference prototype for a C++ library; the page here is a snapshot of it.
 The core is C++20 in `cpp/`, built to WebAssembly with plain clang (no Emscripten, no

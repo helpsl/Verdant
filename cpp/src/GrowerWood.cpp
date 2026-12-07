@@ -16,6 +16,16 @@ namespace {
 // a lateral root's segments, and its tip's radius as a share of its base's
 constexpr int LATERAL_ROOT_SEGMENTS = 18;
 constexpr double LATERAL_ROOT_TIP_SHARE = 0.12;
+constexpr double LATERAL_ROOT_BURYING_SLOPE = 0.3;                  // the least a root above the soil descends, below 1 g
+constexpr double LATERAL_ROOT_LEVELLING = 6, STOLON_LEVELLING = 40; // a stolon's run is centimetres
+// a tuber's stolon: its segments, its radius (m), the share of the time to maturity it runs
+// for before its tip swells, and its wander as a share of a root's
+constexpr int STOLON_SEGMENTS = 10;
+constexpr double STOLON_RADIUS = 0.0015, STOLON_RUN_SHARE = 0.25, STOLON_WANDER_SHARE = 0.6;
+constexpr double STOLON_DIVE_SLOPE = 3;       // it reaches its depth this steeply, then runs level
+constexpr double TUBER_ARRIVAL_SPREAD = 0.15; // the last stolon's delay, as a share of the time left to maturity
+constexpr double TUBER_SOIL_COVER = 0.01;     // (m) the soil kept over a tuber where gravity does not set its depth
+constexpr int STOLON_SINKING_SEGMENTS = 4;    // the stolon's end goes down this far back to such a tuber's depth
 } // namespace
 
 // PASS 1B: aerial roots (prop roots at 1 g, floating velamen at 0 g)
@@ -24,6 +34,7 @@ void Grower::roots() {
   auto rootStartTime = [&](double draw, double nodeTime) { return js::Max(nodeTime + 0.05 * yearsToMaturity, yearsToMaturity * (0.35 + 0.35 * draw)); };
   rootGrowTime = js::Max(js::Min(1, yearsToMaturity), 0.1 * yearsToMaturity);
   lateralRoots();
+  stolons();
   if (!(config.aerialRootDensity > 0.02)) return;
   struct Origin {
     Vec3 position;
@@ -69,7 +80,9 @@ void Grower::roots() {
       direction = *origin.direction;
     else {
       const double x = rootRandom.nextSigned() * 0.35, z = rootRandom.nextSigned() * 0.35;
-      direction = vector3::Norm(vector3::Add(vector3::Scale(gravityDirection, gravityScale > 0.05 ? 0.9 : 0.2), {x, -0.35, z}));
+      // down with gravity; away from the light as it fades
+      direction = gravityScale >= 1 ? vector3::Norm(vector3::Add(vector3::Scale(gravityDirection, 0.9), {x, -0.35, z}))
+                                    : vector3::Norm(vector3::AddScaled(vector3::Add(vector3::Scale(gravityDirection, 0.9 * gravityCue), {x, 0, z}), vector3::Lerp(vector3::Scale(lightDirection, -1), {0, -1, 0}, gravityCue), 0.35));
     }
     Vec3 normal = InitialNormal(direction);
     const double clampedGravity = Clamp(gravityScale, 0, 1), originHeight = soilHeightOf(origin.position);
@@ -100,7 +113,7 @@ void Grower::roots() {
       const double normalWander = rootRandom.nextSigned() * wanderStrength * segmentLength;
       const double binormalWander = rootRandom.nextSigned() * wanderStrength * segmentLength;
       const Vec3 wanderForce = vector3::Add(vector3::Scale(normal, normalWander), vector3::Scale(binormal, binormalWander));
-      const Vec3 awayForce = vector3::Scale(vector3::Perp(vector3::Scale(lightDirection, -1), direction), (1 - clampedGravity) * 0.6 * segmentLength);
+      const Vec3 awayForce = vector3::Scale(vector3::Perp(vector3::Scale(lightDirection, -1), direction), unmaskedPhototropism * 0.6 * segmentLength);
       const Vec3 totalForce = vector3::Add(vector3::Add(gravityForce, wanderForce), awayForce);
       const double forceMagnitude = vector3::Len(totalForce);
       if (forceMagnitude > 1e-5) {
@@ -155,6 +168,42 @@ void Grower::roots() {
   }
 }
 
+// the less gravity is sensed, the shallower roots and stolons run, the more they wander and the
+// less they seek their depth (our fits to a surface mat and looping roots in orbit)
+Grower::SoilGravitropism Grower::soilGravitropism() const {
+  const bool earthGravity = gravityScale >= 1;
+  return {earthGravity, earthGravity ? 1 : Mix(0.2, 1, gravityCue), earthGravity ? 0.35 : 0.35 * Mix(2.5, 1, gravityCue), earthGravity ? 1.6 : 1.6 * Mix(0.4, 1, gravityCue), LATERAL_ROOT_LEVELLING};
+}
+
+// One segment of a root or stolon in the soil: it turns toward its target height and wanders
+void Grower::advanceInSoil(SoilAxisTip& tip, double targetHeight, double segmentLength, double radius, const SoilGravitropism& response, PRNG& axisRandom) const {
+  Vec3& position = tip.position;
+  Vec3& direction = tip.direction;
+  Vec3& normal = tip.normal;
+  const Vec3 horizontal = vector3::Norm(vector3::AddScaled(direction, soilAxis, -vector3::Dot(direction, soilAxis)));
+  const Vec3 desired = vector3::Norm(vector3::AddScaled(horizontal, soilAxis, Clamp((targetHeight - soilHeightOf(position)) * response.levelling, -1, 0.6)));
+  const Vec3 binormal = vector3::Cross(direction, normal);
+  const double wanderNormal = axisRandom.nextSigned() * response.wander, wanderBinormal = axisRandom.nextSigned() * response.wander; // drawn apart: argument order is unspecified
+  const Vec3 force = vector3::Add(vector3::Scale(vector3::Perp(desired, direction), response.depthSeeking), vector3::Add(vector3::Scale(normal, wanderNormal), vector3::Scale(binormal, wanderBinormal)));
+  const double forceMagnitude = vector3::Len(force);
+  if (forceMagnitude > 1e-5) {
+    const double bendAngle = js::Min(0.45, forceMagnitude);
+    const Vec3 nextDirection = vector3::Norm(vector3::Add(vector3::Scale(direction, js::Cos(bendAngle)), vector3::Scale(vector3::Scale(force, 1 / forceMagnitude), js::Sin(bendAngle))));
+    normal = Transport(direction, normal, nextDirection);
+    direction = nextDirection;
+  }
+  // the wander of low gravity stays under the soil: the axis goes on down from its start
+  // till it is buried, and does not come back out
+  const double ceiling = js::Max(-radius, soilHeightOf(position) - segmentLength * LATERAL_ROOT_BURYING_SLOPE);
+  position = vector3::AddScaled(position, direction, segmentLength);
+  if (!response.earthGravity && soilHeightOf(position) > ceiling) {
+    position = liftToSoil(position, ceiling);
+    const Vec3 buriedDirection = vector3::Norm(vector3::AddScaled(direction, soilAxis, -js::Max(0, vector3::Dot(direction, soilAxis))));
+    normal = Transport(direction, normal, buriedDirection);
+    direction = buriedDirection;
+  }
+}
+
 // Roots from each stem's base, or a rosette's: a woody plant's structural laterals, their
 // shoulders above the soil (its nebari), then on under it; a herb's or grass's many fibrous
 // roots, thinner and steeper; each wandering and forking twice into thinner ones
@@ -172,7 +221,8 @@ void Grower::lateralRoots() {
   const double count = Clamp(js::Round(orAuto(config.lateralRootCount, woody ? 6 : (rosette ? 12 : 8))), 0, 24);
   if (count < 1) return;
   const double reach = js::Max(0.02, orAuto(config.lateralRootLength, Clamp(plantHeight * (woody ? 0.45 : 0.35), 0.05, woody ? 12 : 1.5)));
-  const double dip = DegreesToRadians(Clamp(orAuto(config.lateralRootDipDeg, woody ? 12 : 45), 0, 80));
+  const SoilGravitropism response = soilGravitropism();
+  const double dip = DegreesToRadians(Clamp(orAuto(config.lateralRootDipDeg, woody ? 12 : 45), 0, 80)) * response.dipGain;
   const double ageShare = Clamp(ageYears / yearsToMaturity, 0, 1);
   PRNG rootRandom(js::OrElse(Hash32(config.seed, 0x6c7274), 1));
   struct Start {
@@ -203,33 +253,19 @@ void Grower::lateralRoots() {
   }
   for (size_t startIndex = 0; startIndex < starts.size(); startIndex++) {
     const Start start = starts[startIndex];
-    Vec3 position = start.position, direction = start.direction, normal = InitialNormal(direction);
+    SoilAxisTip tip{start.position, start.direction, InitialNormal(start.direction)};
     const double segmentLength = start.length / LATERAL_ROOT_SEGMENTS;
     std::vector<Node*> rootNodes;
     for (int segment = 0; segment <= LATERAL_ROOT_SEGMENTS; segment++) {
       const double fraction = static_cast<double>(segment) / LATERAL_ROOT_SEGMENTS;
-      if (segment > 0) {
-        // run at a depth that grows with the dip along the root, wandering about it
-        const double targetHeight = -(start.radius * 0.4 + js::Sin(dip) * start.length * fraction);
-        const Vec3 horizontal = vector3::Norm(vector3::AddScaled(direction, soilAxis, -vector3::Dot(direction, soilAxis)));
-        const Vec3 desired = vector3::Norm(vector3::AddScaled(horizontal, soilAxis, Clamp((targetHeight - soilHeightOf(position)) * 6, -1, 0.6)));
-        const Vec3 binormal = vector3::Cross(direction, normal);
-        const double wanderNormal = rootRandom.nextSigned() * 0.35, wanderBinormal = rootRandom.nextSigned() * 0.35; // drawn apart: argument order is unspecified
-        const Vec3 force = vector3::Add(vector3::Scale(vector3::Perp(desired, direction), 1.6), vector3::Add(vector3::Scale(normal, wanderNormal), vector3::Scale(binormal, wanderBinormal)));
-        const double forceMagnitude = vector3::Len(force);
-        if (forceMagnitude > 1e-5) {
-          const double bendAngle = js::Min(0.45, forceMagnitude);
-          const Vec3 nextDirection = vector3::Norm(vector3::Add(vector3::Scale(direction, js::Cos(bendAngle)), vector3::Scale(vector3::Scale(force, 1 / forceMagnitude), js::Sin(bendAngle))));
-          normal = Transport(direction, normal, nextDirection);
-          direction = nextDirection;
-        }
-        position = vector3::AddScaled(position, direction, segmentLength);
-      }
+      const double radius = start.radius * Mix(1, LATERAL_ROOT_TIP_SHARE, js::Pow(fraction, 0.5));
+      // run at a depth that grows with the dip along the root, wandering about it
+      if (segment > 0) advanceInSoil(tip, -(start.radius * 0.4 + js::Sin(dip) * start.length * fraction), segmentLength, radius, response, rootRandom);
       Node* node = newNode();
-      node->position = position;
-      node->direction = direction;
-      node->normal = normal;
-      node->radius = start.radius * Mix(1, LATERAL_ROOT_TIP_SHARE, js::Pow(fraction, 0.5));
+      node->position = tip.position;
+      node->direction = tip.direction;
+      node->normal = tip.normal;
+      node->radius = radius;
       node->unthickenedRadius = node->radius;
       node->axisFraction = fraction;
       node->wind = {0, 0, 0};
@@ -238,7 +274,7 @@ void Grower::lateralRoots() {
       rootNodes.push_back(node);
       if (start.rank < 2 && (segment == LATERAL_ROOT_SEGMENTS / 3 || segment == 2 * LATERAL_ROOT_SEGMENTS / 3)) {
         const double side = rootRandom.next() < 0.5 ? -1 : 1, turn = side * rootRandom.range(0.5, 0.9);
-        starts.push_back({position, vector3::Norm(vector3::RotAxis(direction, soilAxis, turn)), node->radius * 0.6, start.length * (1 - fraction) * 0.75, node->arrivalTime, start.rank + 1, nullptr});
+        starts.push_back({tip.position, vector3::Norm(vector3::RotAxis(tip.direction, soilAxis, turn)), node->radius * 0.6, start.length * (1 - fraction) * 0.75, node->arrivalTime, start.rank + 1, nullptr});
       }
     }
     Branch* root = newBranch();
@@ -251,6 +287,97 @@ void Grower::lateralRoots() {
     root->anchoredAt = js::POSITIVE_INFINITY;
     root->rootStem = start.stem;
     aerialRoots.push_back(root);
+  }
+}
+
+// Stolons (habit.subterraneanOrgan StolonTubers): slender underground stems a golden angle
+// apart round the clump, each from the stem nearest its bearing, diving to its depth and
+// running level there (diageotropic); a tuber swells at the tip of one fully run
+void Grower::stolons() {
+  if (config.subterranean != Subterranean::StolonTubers || meristem != MeristemLayout::BranchingAxes) return;
+  std::vector<const Branch*> stems;
+  for (const Branch* branch : branches)
+    if (!branch->parentBranch && !branch->isAerial && !branch->nodes.empty()) stems.push_back(branch);
+  if (stems.empty()) return;
+  Vec3 clumpCentre{0, 0, 0};
+  for (const Branch* stem : stems) clumpCentre = vector3::AddScaled(clumpCentre, stem->nodes[0]->position, 1.0 / static_cast<double>(stems.size()));
+  const SoilGravitropism rootResponse = soilGravitropism();
+  const SoilGravitropism response{rootResponse.earthGravity, rootResponse.dipGain, rootResponse.wander * STOLON_WANDER_SHARE, rootResponse.depthSeeking, STOLON_LEVELLING};
+  const double depth = js::Max(0.02, config.tuberDepth) * response.dipGain, fullRun = js::Max(0.02, config.tuberStolonLength);
+  const int count = static_cast<int>(Clamp(js::Round(config.tuberCount), 1, 40));
+  const double initiation = Clamp(config.tuberInitiation, 0, 0.95);
+  PRNG stolonRandom(js::OrElse(Hash32(config.seed, 0x73746f6c), 1));
+  for (int rank = 0; rank < count; rank++) {
+    const double azimuth = rank * 2.39996 + stolonRandom.nextSigned() * 0.4;
+    const Vec3 radial = vector3::Add(vector3::Scale(soilSideX, js::Cos(azimuth)), vector3::Scale(soilSideZ, js::Sin(azimuth)));
+    const Branch* stem = stems[0];
+    double furthestAlong = -js::POSITIVE_INFINITY;
+    for (const Branch* candidate : stems) {
+      const double along = vector3::Dot(vector3::Sub(candidate->nodes[0]->position, clumpCentre), radial);
+      if (along > furthestAlong) {
+        furthestAlong = along;
+        stem = candidate;
+      }
+    }
+    const Vec3 collar = stem->nodes[0]->position;
+    const double collarRadius = woodRadius(*stem, *stem->nodes[0], ageYears);
+    const double run = fullRun * stolonRandom.range(0.7, 1.15);
+    const double arrival = yearsToMaturity * (initiation + (1 - initiation) * TUBER_ARRIVAL_SPREAD * (rank == 0 ? 0 : stolonRandom.next()));
+    const double emergence = js::Max(0, arrival - STOLON_RUN_SHARE * yearsToMaturity);
+    const double grown = arrival > emergence ? Clamp((ageYears - emergence) / (arrival - emergence), 0, 1) : (ageYears >= arrival ? 1.0 : 0.0);
+    const double segmentLength = run * grown / STOLON_SEGMENTS;
+    const double thickness = Mix(0.4, 1, Clamp((ageYears - emergence) / js::Max(1e-6, yearsToMaturity - emergence), 0, 1));
+    const Vec3 dive = vector3::Norm(vector3::AddScaled(radial, soilAxis, -0.6 * response.dipGain));
+    SoilAxisTip tip{vector3::AddScaled(vector3::AddScaled(collar, radial, collarRadius * 0.5), upAxis, -collarRadius * 0.3), dive, InitialNormal(dive)};
+    std::vector<Node*> stolonNodes;
+    for (int segment = 0; segment <= STOLON_SEGMENTS; segment++) {
+      const double fraction = static_cast<double>(segment) / STOLON_SEGMENTS;
+      // (the draws are taken at every age, so a stolon keeps its course as it runs)
+      if (segment > 0) advanceInSoil(tip, -js::Min(depth, STOLON_DIVE_SLOPE * run * grown * fraction), segmentLength, STOLON_RADIUS, response, stolonRandom);
+      if (!(grown > 0)) continue;
+      Node* node = newNode();
+      node->position = tip.position;
+      node->direction = tip.direction;
+      node->normal = tip.normal;
+      node->radius = STOLON_RADIUS * thickness;
+      node->unthickenedRadius = node->radius;
+      node->axisFraction = fraction;
+      node->wind = {0, 0, 0};
+      node->occlusion = 0.6;
+      node->arrivalTime = Mix(emergence, js::Min(ageYears, arrival), fraction);
+      stolonNodes.push_back(node);
+    }
+    if (stolonNodes.empty()) continue;
+    Vec3 tuberDirection = tip.direction;
+    if (grown >= 1 && !response.earthGravity) {
+      // a shallow stolon's end goes down as its tuber swells, so the tuber lies level and stays buried
+      const double sink = soilHeightOf(tip.position) + tuberLength(rank, arrival) / tuberElongation() * 0.5 + TUBER_SOIL_COVER;
+      for (int back = 0; sink > 0 && back < STOLON_SINKING_SEGMENTS; back++) {
+        Node& node = *stolonNodes[stolonNodes.size() - 1 - static_cast<size_t>(back)];
+        const double share = 1 - static_cast<double>(back) / STOLON_SINKING_SEGMENTS;
+        node.position = vector3::AddScaled(node.position, soilAxis, -sink * share * share * (3 - 2 * share));
+      }
+      for (size_t index = stolonNodes.size() - STOLON_SINKING_SEGMENTS; sink > 0 && index < stolonNodes.size(); index++) {
+        Node& node = *stolonNodes[index];
+        const Vec3 sunkDirection = vector3::Norm(vector3::Sub(node.position, stolonNodes[index - 1]->position));
+        node.normal = Transport(node.direction, node.normal, sunkDirection);
+        node.direction = sunkDirection;
+      }
+      tip.position = stolonNodes.back()->position;
+      tuberDirection = vector3::Norm(vector3::AddScaled(tuberDirection, soilAxis, -js::Max(0, vector3::Dot(tuberDirection, soilAxis))));
+    }
+    Branch* stolon = newBranch();
+    stolon->order = 1;
+    stolon->settingsOrder = 1;
+    stolon->nodes = std::move(stolonNodes);
+    stolon->isAerial = true;
+    stolon->isStolon = true;
+    stolon->rootStart = emergence;
+    stolon->thicknessScale = thickness;
+    stolon->anchoredAt = js::POSITIVE_INFINITY;
+    stolon->rootStem = stem;
+    aerialRoots.push_back(stolon);
+    if (grown >= 1) tuberSites.push_back({tip.position, tuberDirection, arrival, rank});
   }
 }
 

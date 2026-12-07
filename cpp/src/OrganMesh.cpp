@@ -66,7 +66,9 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
   const bool isBipinnate = js::Round(js::OrElse(leafSettings.compoundOrder, 1)) >= 2;
   const double leafAge = Clamp(leafContext.leafAgeNow, 0, 1);
   const double stipe = Clamp(leafSettings.petioleRatio, 0, 0.8);
-  const double segmentCount = js::Max(pairs + 2, js::Ceil(pairs / js::Max(0.2, 1 - stipe)));
+  const double interjectedRatio = isBipinnate ? 0 : leafContext.interjectedLeafletRatio;
+  // (twice the segments with interjected leaflets, so each pair stands clear of the pinnae beside it)
+  const double segmentCount = js::Max(pairs + 2, js::Ceil(pairs / js::Max(0.2, 1 - stipe))) * (interjectedRatio > 0 ? 2 : 1);
   const double segmentFraction = 1 / segmentCount, segmentLength = frondLength * segmentFraction;
   const double pinnaLengthFraction = (leafSettings.pinnaLengthFrac > 0 ? leafSettings.pinnaLengthFrac : (isBipinnate ? 0.30 : 0.24)) * js::Pow(leafAge, 1.5);
   const double coil = (1 - leafAge) * leafSettings.circinateCoil + leafContext.vernationCoil;
@@ -77,7 +79,7 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
   Vec3 upward = vector3::Norm(vector3::Cross(side, direction));
   std::vector<Vec3> rachis{position};
   size_t stipeEnd = 0;
-  int k = 0;
+  int k = 0, interjectedPair = 1;
   const double rachisOcclusion = Clamp(leafContext.lightAt(basePoint), 0.22, 1.0);
 
   for (int segment = 0; segment < segmentCount; segment++) {
@@ -108,6 +110,9 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
         if (isBipinnate && leafContext.bladeLod >= 2) {
           // far off a pinna's leaflets read as one feathery strip: a blade over their reach
           BladeMesh(leafContext, position, pinnaDirection, pinnaSide, pinnaLength, pinnaLength * BIPINNATE_PINNA_SPREAD, arch * 0.2, 0, 0, 0, wind, order, tint);
+          // (the draws of the leaflets it stands for are still taken, so a replayed frond's run out even)
+          const double leafletDraws = 2 * js::Max(1, js::Round(leafSettings.subPinnaePairs)) - 1;
+          for (int draw = 0; draw < leafletDraws; draw++) leafRandom.range(0, js::PI * 2);
         } else if (isBipinnate) {
           const double subPairs = js::Max(1, js::Round(leafSettings.subPinnaePairs));
           for (int subPair = 0; subPair < subPairs; subPair++) {
@@ -117,18 +122,35 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
             for (const double subSign : {-1.0, 1.0}) {
               const Vec3 subPinnaDirection = vector3::Norm(vector3::Add(vector3::Scale(pinnaSide, subSign * 0.85), vector3::Scale(pinnaDirection, 0.52)));
               if (leafContext.onPinna) leafContext.onPinna(k - 1, static_cast<int>(sign), subPair, static_cast<int>(subSign));
-              BladeMesh(leafContext, subPinnaBase, subPinnaDirection, vector3::Norm(vector3::Cross(upward, subPinnaDirection)), subPinnaLength, subPinnaLength * leafSettings.laminaAspect, arch * 0.2, 0, 0, 0, wind, order, tint);
+              BladeMesh(leafContext, subPinnaBase, subPinnaDirection, vector3::Norm(vector3::Cross(upward, subPinnaDirection)), subPinnaLength, subPinnaLength * leafSettings.laminaAspect * 0.5, arch * 0.2, 0, 0, 0, wind, order, tint);
             }
           }
         } else {
           if (leafContext.onPinna) leafContext.onPinna(k - 1, static_cast<int>(sign), 0, 0);
-          BladeMesh(leafContext, position, pinnaDirection, pinnaSide, pinnaLength, pinnaLength * leafSettings.laminaAspect, arch * 0.35, 0, 0, 0, wind, order, tint);
+          BladeMesh(leafContext, position, pinnaDirection, pinnaSide, pinnaLength, pinnaLength * leafSettings.laminaAspect * 0.5, arch * 0.35, 0, 0, 0, wind, order, tint);
         }
+      }
+    }
+    // interjected leaflets: a small pair midway between each two pinna pairs
+    while (interjectedRatio > 0 && interjectedPair < pairs && interjectedPair / pairs < segmentEndU) {
+      const double leafletU = interjectedPair / pairs;
+      interjectedPair++;
+      const double leafletLength = frondLength * pinnaLengthFraction * js::Sin(js::Pow(leafletU, 0.65) * js::PI) * interjectedRatio;
+      const double tint = colorTint * (1 + 0.06 * leafRandom.nextSigned());
+      // (too small or too far to show: its blades' draws are taken all the same)
+      if (leafletLength < 0.006 || leafContext.bladeLod >= 1) {
+        for (int draw = 0; draw < 2; draw++) leafRandom.range(0, js::PI * 2);
+        continue;
+      }
+      const double leafletAngle = DegreesToRadians(leafSettings.pinnaAngleDeg);
+      for (const double sign : {-1.0, 1.0}) {
+        const Vec3 leafletDirection = vector3::Norm(vector3::Add(vector3::Scale(side, sign * js::Sin(leafletAngle)), vector3::Scale(direction, js::Cos(leafletAngle))));
+        BladeMesh(leafContext, position, leafletDirection, vector3::Norm(vector3::Cross(upward, leafletDirection)), leafletLength, leafletLength * leafSettings.laminaAspect * 0.5, arch * 0.35, 0, 0, 0, wind, order, tint);
       }
     }
     if (bladeU <= 0) stipeEnd = rachis.size();
     // Arch away from the upper face; a crozier coils toward it, tightest at the tip
-    const double bend = arch * leafAge * segmentFraction - coil * js::Pow(u, 2.2) * segmentFraction * 3.0 + leafContext.gravityScale * leafSettings.sag * 0.35 * segmentLength * leafAge;
+    const double bend = arch * leafAge * segmentFraction - coil * js::Pow(u, 2.2) * segmentFraction * 3.0 + leafContext.gravityScale * LaminaSag(leafSettings) * 0.35 * segmentLength * leafAge;
     const Vec3 nextDirection = vector3::Norm(vector3::Add(direction, vector3::Scale(upward, -bend)));
     side = vector3::Norm(vector3::Perp(side, nextDirection));
     upward = vector3::Norm(vector3::Cross(side, nextDirection));
@@ -144,7 +166,7 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
     const double terminalLength = frondLength * pinnaLengthFraction * 1.15;
     if (terminalLength > 0.006) {
       if (leafContext.onPinna) leafContext.onPinna(-1, 0, 0, 0);
-      BladeMesh(leafContext, position, direction, vector3::Norm(vector3::Cross(upward, direction)), terminalLength, terminalLength * leafSettings.laminaAspect, arch * 0.35, 0, 0, 0, wind, order, colorTint);
+      BladeMesh(leafContext, position, direction, vector3::Norm(vector3::Cross(upward, direction)), terminalLength, terminalLength * leafSettings.laminaAspect * 0.5, arch * 0.35, 0, 0, 0, wind, order, colorTint);
     } else {
       leafRandom.range(0, js::PI * 2); // its draw taken all the same, as a pinna's
     }
@@ -157,18 +179,29 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
   PolyTube(leaves, std::vector<Vec3>(rachis.begin() + static_cast<std::ptrdiff_t>(stipeEnd), rachis.end()), rachisRadius, rachisRadius * 0.35, green, wind, order, rachisOcclusion);
 }
 
-// A petiole: a quadratic arc with a little rise.
-MeshBuffer FruitHull(const MeshBuffer& fruit, double& length) {
-  MeshBuffer hull;
-  length = 0;
-  const size_t hullTriangles = static_cast<size_t>(FRUIT_HULL_SIDES) * 2 * FRUIT_HULL_RINGS;
-  if (fruit.indices.size() / 3 < 3 * hullTriangles || fruit.hasTimelines || fruit.hasOrigins || fruit.hasCropOffsets) return hull;
+namespace {
+double SurfaceArea(const MeshBuffer& mesh) {
+  auto positionOf = [&](uint32_t vertex) { return Vec3{mesh.positions[vertex * 3], mesh.positions[vertex * 3 + 1], mesh.positions[vertex * 3 + 2]}; };
+  double area = 0;
+  for (size_t i = 0; i < mesh.indices.size(); i += 3) {
+    const Vec3 corner = positionOf(mesh.indices[i]);
+    area += 0.5 * vector3::Len(vector3::Cross(vector3::Sub(positionOf(mesh.indices[i + 1]), corner), vector3::Sub(positionOf(mesh.indices[i + 2]), corner)));
+  }
+  return area;
+}
+} // namespace
+
+FruitLevels CoarseFruit(const MeshBuffer& fruit) {
+  FruitLevels levels;
+  MeshBuffer& hull = levels.hull;
+  double& length = levels.length;
+  if (fruit.hasTimelines || fruit.hasOrigins || fruit.hasCropOffsets) return levels;
   double baseZ = js::POSITIVE_INFINITY, tipZ = -js::POSITIVE_INFINITY;
   for (uint32_t vertex = 0; vertex < fruit.count; vertex++) {
     baseZ = js::Min(baseZ, fruit.positions[vertex * 3 + 2]);
     tipZ = js::Max(tipZ, fruit.positions[vertex * 3 + 2]);
   }
-  if (!(tipZ - baseZ > 0)) return hull;
+  if (!(tipZ - baseZ > 0)) return levels;
   length = tipZ - baseZ;
   struct Slice {
     double vertexCount = 0, occlusion = 0, order = 0, spreadWide = 0, spreadNarrow = 0;
@@ -190,7 +223,7 @@ MeshBuffer FruitHull(const MeshBuffer& fruit, double& length) {
     for (int k = 0; k < colorSize; k++) slice.color[static_cast<size_t>(k)] += color[k];
   }
   for (Slice& slice : slices) {
-    if (!(slice.vertexCount > 0)) return hull;
+    if (!(slice.vertexCount > 0)) return levels;
     slice.centre = vector3::Scale(slice.centre, 1 / slice.vertexCount);
     slice.wind = vector3::Scale(slice.wind, 1 / slice.vertexCount);
     slice.occlusion /= slice.vertexCount;
@@ -243,9 +276,46 @@ MeshBuffer FruitHull(const MeshBuffer& fruit, double& length) {
     }
     hull.tri((FRUIT_HULL_RINGS - 1) * stride + side, (FRUIT_HULL_RINGS - 1) * stride + side + 1, tipPole);
   }
-  return hull;
+  // the octahedron: the hull's ends and the ends of its widest ring's axes, grown about its
+  // middle to the hull's surface area (a convex shape's silhouette, averaged over every
+  // side it is seen from, is a quarter of its surface)
+  const Slice* widest = slices.data();
+  for (const Slice& slice : slices)
+    if (slice.spreadWide + slice.spreadNarrow > widest->spreadWide + widest->spreadNarrow) widest = &slice;
+  auto hullPosition = [&](uint32_t vertex) { return Vec3{hull.positions[vertex * 3], hull.positions[vertex * 3 + 1], hull.positions[vertex * 3 + 2]}; };
+  const Vec3 basePoint = hullPosition(basePole), tipPoint = hullPosition(tipPole), middle = vector3::Lerp(basePoint, tipPoint, 0.5);
+  MeshBuffer& octahedron = levels.octahedron;
+  constexpr uint32_t OCTAHEDRON_BASE = 0, OCTAHEDRON_GIRDLE = 1, OCTAHEDRON_TIP = 5;
+  octahedron.addVertex(basePoint, {0, 0, -1}, 0.5, 0, colorOf(baseSlice), baseSlice.wind, baseSlice.order, baseSlice.occlusion);
+  for (int quarter = 0; quarter < 4; quarter++) {
+    const bool alongNarrow = quarter % 2 == 1;
+    const Vec3 outward = vector3::Scale(alongNarrow ? narrow : wide, quarter < 2 ? 1 : -1);
+    const double semiAxis = sqrt(2 * (alongNarrow ? widest->spreadNarrow : widest->spreadWide) / widest->vertexCount);
+    octahedron.addVertex(vector3::AddScaled(widest->centre, outward, semiAxis), outward, quarter / 4.0, 0.5, colorOf(*widest), widest->wind, widest->order, widest->occlusion);
+  }
+  octahedron.addVertex(tipPoint, {0, 0, 1}, 0.5, 1, colorOf(tipSlice), tipSlice.wind, tipSlice.order, tipSlice.occlusion);
+  for (uint32_t quarter = 0; quarter < 4; quarter++) {
+    const uint32_t girdleVertex = OCTAHEDRON_GIRDLE + quarter, nextVertex = OCTAHEDRON_GIRDLE + (quarter + 1) % 4;
+    octahedron.tri(OCTAHEDRON_BASE, nextVertex, girdleVertex);
+    octahedron.tri(girdleVertex, nextVertex, OCTAHEDRON_TIP);
+  }
+  const double octahedronArea = SurfaceArea(octahedron);
+  if (octahedronArea > 0) {
+    const double growth = sqrt(SurfaceArea(hull) / octahedronArea);
+    for (uint32_t vertex = 0; vertex < octahedron.count; vertex++)
+      for (size_t k = 0; k < 3; k++) octahedron.positions[vertex * 3 + k] = middle[k] + (octahedron.positions[vertex * 3 + k] - middle[k]) * growth;
+  }
+  // each kept where it has fewer triangles than the level before
+  size_t finerIndexCount = fruit.indices.size();
+  if (hull.indices.size() < finerIndexCount)
+    finerIndexCount = hull.indices.size();
+  else
+    hull = MeshBuffer{};
+  if (octahedron.indices.size() >= finerIndexCount) octahedron = MeshBuffer{};
+  return levels;
 }
 
+// A petiole: a quadratic arc with a little rise.
 void LeafTube(MeshBuffer& leaves, const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& wind,
               double order, double occlusion, int segmentCount, int sides) {
   const int stride = sides + 1;
@@ -276,6 +346,10 @@ void LeafTube(MeshBuffer& leaves, const Vec3& start, const Vec3& end, double sta
 }
 
 // a peltate blade (petioleInsertion > 0.32): its petiole, then the round pad on it
+namespace {
+// the petiole of a peltate leaf of 0.46 m and more, at its base and its top
+constexpr double PELTATE_PETIOLE_BASE_RADIUS = 0.011, PELTATE_PETIOLE_TOP_RADIUS = 0.008;
+} // namespace
 void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, double length, double padRadius, const Vec3& wind,
                  double order, double colorTint) {
   const Params& leafSettings = *leafContext.leafSettings;
@@ -283,6 +357,7 @@ void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& st
   MeshBuffer& leaves = *leafContext.leaves;
   const double waterY = leafContext.waterY;
   const double occlusion = Clamp(leafContext.lightAt(basePoint), 0.28, 1.0);
+  // the petiole 1.4 x petioleRatio of the leaf's size, 0.3 of it at least: the pad stands clear
   Vec3 tip = vector3::AddScaled(basePoint, startDirection, length * js::Max(0.3, leafSettings.petioleRatio * 1.4));
   bool isFloat = false;
   // floatingLeafFraction: of an emergent plant's leaves, this share lie on the water
@@ -292,12 +367,16 @@ void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& st
     const double y = waterY + 0.008 + leafRandom.range(-0.004, 0.012);
     tip = {x, y, basePoint[2] + startDirection[2] * length * 0.65};
     isFloat = true;
-  } else if (waterY > 0.02 && leafSettings.buoyancy <= 0.2 && leafContext.heightOf(tip) < waterY + 0.05 * length) {
-    // Emergent (buoyancy low, as lotus): the petiole holds the blade above the water
+  } else if (waterY > 0.02 && leafSettings.buoyancy <= 0.2) {
+    // Emergent (buoyancy low, as lotus): the petiole holds the blade above the water. Its
+    // draw is taken whether or not the tip needs the lift: a leaf's draws are the same at every age
     const double rise = waterY + length * leafRandom.range(0.05, 0.55) - leafContext.heightOf(tip);
-    tip = vector3::AddScaled(tip, leafContext.upAxis, rise);
+    if (rise > 0) tip = vector3::AddScaled(tip, leafContext.upAxis, rise);
   }
-  LeafTube(leaves, basePoint, tip, 0.011, 0.008, color3::Scale(leafContext.baseLeafColor, 0.85), wind, order, occlusion);
+  // petioleThickness its diameter (x the leaf's size); 0: in proportion to a small leaf, 22 mm across at most
+  const double petioleGirth = leafSettings.petioleThickness > 0 ? 0.5 * leafSettings.petioleThickness * length / PELTATE_PETIOLE_BASE_RADIUS
+                                                                : js::Min(1, js::Max(0.0008, 0.024 * length) / PELTATE_PETIOLE_BASE_RADIUS);
+  LeafTube(leaves, basePoint, tip, PELTATE_PETIOLE_BASE_RADIUS * petioleGirth, PELTATE_PETIOLE_TOP_RADIUS * petioleGirth, color3::Scale(leafContext.baseLeafColor, 0.85), wind, order, occlusion);
 
   // A peltate blade turns its face up (toward the sky) on the bend at the petiole's top
   const Vec3 padUp = isFloat                                           ? Vec3{0, 1, 0}
@@ -429,7 +508,8 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
   const bool isTubular = closure > 0.12;
   const bool isVolumetric = thick > 0.002 && !isTubular;
   // Rows along the blade: enough for its bending, and from the margin's own frequencies
-  const double ruffleCycles = !IsNull(leafSettings.marginRuffleCycles) ? js::Max(0, leafSettings.marginRuffleCycles) : 22 / (js::PI * 2);
+  const double ruffleCycles = !IsNull(leafSettings.marginRuffleCycles) ? js::Max(0, leafSettings.marginRuffleCycles) : DEFAULT_RUFFLE_RAD / (js::PI * 2);
+  const double ruffleRad = RuffleRad(leafSettings);
   const double teeth = !IsNull(leafSettings.marginTeeth) ? js::Max(1, leafSettings.marginTeeth) : 10;
   const int tearCount = isTubular || isVolumetric || bladeLod > 0 ? 0 : static_cast<int>(js::Max(0, js::Round(js::OrElse(leafSettings.laminaTears, 0))));
   // A parametric organ takes the rows of its curliest age (coilRows), the same at every age.
@@ -541,7 +621,7 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
       } else {
         const double foldLift = js::Sin(vFoldUse) * halfWidth * absoluteX;
         const double cupLift = camberAmount * halfWidth * 0.55 * (x * x);
-        const double ruffleLift = ruffleAmount * halfWidth * 0.34 * (x * x) * js::Pow(u, 0.7) * js::Sin(u * 22 + rufflePhase + x * 1.6);
+        const double ruffleLift = ruffleAmount * halfWidth * 0.34 * (x * x) * js::Pow(u, 0.7) * js::Sin(u * ruffleRad + rufflePhase + x * 1.6);
         point = vector3::Add(vector3::AddScaled(position, side, x * halfWidth * js::Cos(vFoldUse)), vector3::Scale(upward, foldLift + cupLift + ruffleLift));
         rawNormal = vector3::Norm(vector3::Add(upward, vector3::Scale(side, -x * (js::Sin(vFoldUse) + camberAmount * 0.5))));
       }
@@ -569,7 +649,7 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
       upward = vector3::Norm(vector3::Cross(side, direction));
     }
     const double intrinsicBend = (archAmount + vernationCoil * js::Pow(u, 1.5)) * segmentFraction;
-    const double gravityBend = leafContext.gravityScale * leafSettings.sag * 0.42 * segmentLength;
+    const double gravityBend = leafContext.gravityScale * LaminaSag(leafSettings) * 0.42 * segmentLength;
     Vec3 bendVector = vector3::Add(vector3::Scale(upward, -intrinsicBend), vector3::Scale(vector3::Perp(leafContext.gravityDirection, direction), gravityBend));
     if (waterY > 0.02 && position[1] < waterY) {
       bendVector = vector3::Add(bendVector, vector3::Scale(vector3::Perp({0, 1, 0}, direction), leafContext.gravityScale * leafSettings.buoyancy * 1.2 * segmentLength));
@@ -881,16 +961,27 @@ void TendrilMesh(MeshBuffer& mesh, const TendrilScene& scene, Vec3 start, const 
   PolyTube(mesh, points, baseRadius, baseRadius * 0.4, color, wind, order, occlusion, true);
 }
 
+// a stalk's chords stay within this share of its length (or its radius, if more) of its curve
+constexpr double STALK_LINE_TOLERANCE = 0.01;
+// stalks thinner than this at the base are three-sided
+constexpr double STALK_THIN_RADIUS_M = 0.0015;
+
 // A stolon from start, run out along radial so far of its fullRun: arching up off the crown,
 // then lying on the ground, veering a little to side; its tip lifts while it grows
 // a flower or fruit stalk: a quadratic Bézier through controlPoint (or arched archY of its
-// length above its middle), five-sided, its sway rising along it
+// length above its middle), its sway rising along it; at most maxSegments, as few as keep
+// it within STALK_LINE_TOLERANCE of the curve, and three-sided when thin
 void StalkMesh(MeshBuffer& mesh, const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& wind, double order,
-               double occlusion, double archY, const std::optional<Vec3>& controlPoint, int segments) {
-  if (vector3::Len(vector3::Sub(end, start)) < 1e-4) return;
-  const int sides = 5, stride = sides + 1;
+               double occlusion, double archY, const std::optional<Vec3>& controlPoint, int maxSegments) {
+  const double length = vector3::Len(vector3::Sub(end, start));
+  if (length < 1e-4) return;
+  const Vec3 curveControl = controlPoint ? *controlPoint : vector3::Add(vector3::Lerp(start, end, 0.5), {0, length * archY, 0});
+  // (a quadratic Bézier's chords in n equal parts leave it by its sagitta / n²)
+  const double sagitta = vector3::Len(vector3::Sub(curveControl, vector3::Lerp(start, end, 0.5))) * 0.5;
+  const double tolerance = js::Max(startRadius, length * STALK_LINE_TOLERANCE);
+  const int segments = static_cast<int>(Clamp(js::Ceil(js::Sqrt(sagitta / tolerance)), 1, maxSegments));
+  const int sides = startRadius < STALK_THIN_RADIUS_M ? 3 : 5, stride = sides + 1;
   const uint32_t baseVertex = mesh.count;
-  const Vec3 curveControl = controlPoint ? *controlPoint : vector3::Add(vector3::Lerp(start, end, 0.5), {0, vector3::Len(vector3::Sub(end, start)) * archY, 0});
   Vec3 previousTangent = vector3::Norm(vector3::Sub(curveControl, start)), normal = InitialNormal(previousTangent);
   for (int i = 0; i <= segments; i++) {
     const double t = static_cast<double>(i) / segments, complement = 1 - t;

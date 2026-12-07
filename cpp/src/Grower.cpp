@@ -34,6 +34,13 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
   gravityScale = Clamp(config.gravity / 9.81, 0, 2);
   const double senseHalfGravity = js::Max(0, js::OrElse(config.gravSenseHalfG, 0));
   sensedGravity = senseHalfGravity > 0 ? gravityScale * (1 + senseHalfGravity) / (gravityScale + senseHalfGravity) : gravityScale;
+  const bool earthGravity = gravityScale >= 1;
+  gravityCue = Clamp(sensedGravity, 0, 1);
+  weightShare = Clamp(gravityScale, 0, 1);
+  isWeightless = !(gravityScale > 0);
+  nutationGain = earthGravity ? 1 : Mix(NUTATION_GAIN_AT_ZERO_G, 1, gravityCue);
+  lateralSpread = earthGravity ? 0 : LATERAL_SPREAD_AT_ZERO_G * (1 - gravityCue);
+  unmaskedPhototropism = 1.0 - Clamp(gravityScale / PHOTOTROPISM_MASKED_FROM_G, 0, 1);
   // Gravimorphism
   const double gravimorphStrength = js::Max(0, js::OrElse(config.gravimorphism, 0));
   const double gravimorphScale = js::Max(gravityScale, Clamp(IsNull(config.gravimorphFloorG) ? 0.25 : config.gravimorphFloorG, 0.01, 1));
@@ -68,7 +75,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
     soilSideX = vector3::AddScaled(vector3::Scale(downSlope, js::Cos(groundAspect)), across, -js::Sin(groundAspect));
     soilSideZ = vector3::AddScaled(vector3::Scale(downSlope, js::Sin(groundAspect)), across, js::Cos(groundAspect));
   }
-  photoZeroBoost = 1.0 + 0.65 * (1.0 - Clamp(sensedGravity, 0, 1));
+  photoZeroBoost = 1.0 + 0.65 * unmaskedPhototropism;
   age = Clamp(config.ontogenyAge, 0.08, 1.0);
   yearsToMaturity = js::Max(0.05, config.yearsToMaturity);
   ageYears = age * yearsToMaturity;
@@ -166,7 +173,8 @@ std::vector<double> Grower::nodeLeafAreas(const Branch& branch, double yearTime,
   std::vector<double> areas(nodeCount, 0.0);
   if (!(IsNull(yearTime) && !young ? settings.bearsLeaves == 1 : settings.leafyWhenYoung) || settings.leafComplexity == LeafComplexity::SpineCluster) return areas;
   const double foliageStartIndex = js::Floor(branch.matureNodeCount * settings.foliageStart), leafSize = settings.leafSize * multiplier;
-  const double one = leafSize * leafSize * (settings.leafComplexity == LeafComplexity::Simple ? 0.3 * js::Max(0.15, settings.laminaAspect) * 2 : 0.35);
+  // a simple blade's area at the aspect it is drawn with: shade and the pipe model answer to the leaf seen
+  const double one = leafSize * leafSize * (settings.leafComplexity == LeafComplexity::Simple ? 0.3 * js::Max(0.01, settings.laminaAspect) * 2 : 0.35);
   const double shortShootFraction = Clamp(settings.shortShootFraction, 0, 1),
                perBud = settings.leafCluster * (1 - shortShootFraction) + shortShootFraction * js::Max(1, js::Round(settings.shortShootLeaves));
   for (auto i = static_cast<size_t>(js::Max(1, foliageStartIndex)); i < nodeCount; i++) {
@@ -279,11 +287,16 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       return {rankAzimuth + j * js::PI + axisRandom.nextSigned() * DegreesToRadians(settings.rankJitter)};
     }
     if (settings.phyllo == Phyllo::Decussate) {
-      const double pairAzimuth = firstBudAzimuth + j * DegreesToRadians(settings.pairTwist);
+      // a pair turns as one, by a draw of its own: the axis's stream is as without it
+      const double pairJitter = (Hash32(seed, j, 0x726b6a) / 4294967296.0 * 2 - 1) * DegreesToRadians(settings.rankJitter);
+      const double pairAzimuth = firstBudAzimuth + j * DegreesToRadians(settings.pairTwist) + pairJitter;
       return {pairAzimuth, pairAzimuth + js::PI};
     }
     if (settings.phyllo == Phyllo::Whorled) {
-      const double whorlCount = js::Max(2, js::Round(settings.whorlCount)), whorlAzimuth = firstBudAzimuth + j * divergenceAngle;
+      // whorlTwist null: successive whorls alternate, each member over a gap of the whorl below
+      const double whorlCount = js::Max(2, js::Round(settings.whorlCount));
+      const double whorlTwist = IsNull(settings.whorlTwist) ? js::PI / whorlCount : DegreesToRadians(settings.whorlTwist);
+      const double whorlAzimuth = firstBudAzimuth + j * whorlTwist;
       std::vector<double> out;
       out.reserve(static_cast<size_t>(whorlCount));
       for (int budIndex = 0; budIndex < whorlCount; budIndex++) out.push_back(whorlAzimuth + (budIndex / whorlCount) * js::PI * 2);
@@ -322,15 +335,15 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     if (settings.gravTrop > 0 && vector3::Len(gravityPerpendicular) < 0.2 && vector3::Dot(direction, gravityDirection) < 0) gravityPerpendicular = vector3::AddScaled(gravityPerpendicular, normal, 0.2);
     const Vec3 gravityForce = vector3::Scale(gravityPerpendicular, sensedGravity * settings.gravTrop * 0.85 * stepLength * onsetFraction * onsetFraction * (3 - 2 * onsetFraction));
     const Vec3 sagForce = vector3::Scale(vector3::Perp(gravityDirection, direction), gravityScale * gravimorphSag * settings.sag * flex * (0.25 + axisFraction * 0.95) * stepLength);
-    // 2. Phototropism
-    const Vec3 lightForce = vector3::Scale(vector3::Perp(lightDirection, direction), settings.photo * photoZeroBoost * 0.85 * stepLength);
+    // 2. Phototropism: without gravity the main axis follows the light harder, the laterals no more than on Earth
+    const Vec3 lightForce = vector3::Scale(vector3::Perp(lightDirection, direction), settings.photo * (order == 0 ? photoZeroBoost : 1.0) * 0.85 * stepLength);
     // 3. Autotropism
     const Vec3 autotropismForce = vector3::Scale(vector3::Perp(axisArgs.referenceDirection, direction), settings.autotropism * 1.15 * stepLength);
     // 4. 3D space competition
     const Vec3 spaceForce = growingEarly ? Vec3{0, 0, 0} : vector3::Scale(vector3::Perp(lightField.avoidanceGradient(position), direction), settings.spaceComp * 0.55 * stepLength);
     // 5. Nutation's imprint
     const Vec3 binormal = vector3::Cross(direction, normal);
-    const double nutationAmplitude = DegreesToRadians(settings.nutationDegPerM) * stepLength;
+    const double nutationAmplitude = DegreesToRadians(settings.nutationDegPerM) * stepLength * nutationGain;
     const std::array<double, 2> noise = noiseAt(arcLength);
     const Vec3 nutationForce = vector3::Add(vector3::Scale(normal, noise[0] * nutationAmplitude), vector3::Scale(binormal, noise[1] * nutationAmplitude));
 
@@ -361,7 +374,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     }
     // 7. Thigmotropism & obstacle avoidance
     const std::optional<Surface> surface = QuerySurface(position, support);
-    const double nutationRadius = settings.circumnutationRadius;
+    const double nutationRadius = settings.circumnutationRadius * nutationGain;
     const double reach = nutationRadius > 0 ? js::Max(baseRadius + settings.climbContactGap, nutationRadius * Clamp((arcLength - freeFrom) / (3 * nutationRadius), 0.15, 1)) : 1.8;
     if (surface) {
       if (settings.climbingMode != ClimbingMode::None && settings.thigmoWeight > 0.01 && surface->distance < reach) {
@@ -466,7 +479,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     }
 
     // Sympodial / dichotomous early apical termination: the apex of this axis forks at a node
-    if (isNode && order < effectiveMaxOrder - 1 && settings.habit != Habit::Monopodial && axisFraction > 0.55 && axisRandom.next() < settings.forkProb * 0.38) {
+    if (isNode && order < effectiveMaxOrder - 1 && settings.habit != Habit::Monopodial && axisFraction > 0.55 && axisRandom.next() < Clamp(settings.forkProb, 0, 1)) {
       const double forks = settings.forkCount > 0 ? js::Max(1, js::Round(settings.forkCount)) : settings.habit == Habit::Dichotomous ? 2
                                                                                                                                      : (axisRandom.next() < 0.65 ? 2 : 3);
       const double forkAngle = DegreesToRadians(settings.forkAngle);
@@ -529,7 +542,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
         if (pendingAxes() >= static_cast<size_t>(maxBranches)) break;
         const double budAzimuth = settings.crossSectionMode == CrossSectionMode::CladodeFlat ? (js::Cos(node.buds[budIndex]) >= 0 ? 0 : js::PI) : node.buds[budIndex];
         const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budAzimuth + axisRandom.nextSigned() * DegreesToRadians(settings.azimuthJitter));
-        const double insertionAngle = DegreesToRadians(childSettings.insertionAngle + axisRandom.nextSigned() * childSettings.insertionJitter);
+        const double insertionAngle = lowGravityInsertion(DegreesToRadians(childSettings.insertionAngle + axisRandom.nextSigned() * childSettings.insertionJitter));
         const Vec3 childDirection = vector3::Norm(vector3::Add(vector3::Scale(node.direction, js::Cos(insertionAngle)), vector3::Scale(radial, js::Sin(insertionAngle))));
         if (settings.windFlagging > 0.05 && vector3::Dot(childDirection, windDirection) < -0.15 && axisRandom.next() < settings.windFlagging * 0.85) continue;
         const double lengthWeight = Mix(js::Max(0.03, 1.05 - node.axisFraction * settings.lateralLengthTaper), 0.45 + js::Sin(node.axisFraction * js::PI) * 0.65, settings.acrotony);
@@ -560,7 +573,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       for (size_t budIndex = 0; budIndex < node.buds.size(); budIndex++) {
         const auto budSlot = static_cast<double>(budIndex);
         const Vec3 radial = vector3::RotAxis(node.normal, node.direction, node.buds[budIndex] + (hashFraction(budSlot, 0x65617a) * 2 - 1) * DegreesToRadians(settings.azimuthJitter));
-        const double insertionAngle = DegreesToRadians(childSettings.insertionAngle + (hashFraction(budSlot, 0x65696e) * 2 - 1) * childSettings.insertionJitter);
+        const double insertionAngle = lowGravityInsertion(DegreesToRadians(childSettings.insertionAngle + (hashFraction(budSlot, 0x65696e) * 2 - 1) * childSettings.insertionJitter));
         const Vec3 childDirection = vector3::Norm(vector3::Add(vector3::Scale(node.direction, js::Cos(insertionAngle)), vector3::Scale(radial, js::Sin(insertionAngle))));
         const double lengthWeight = Mix(js::Max(0.03, 1.05 - node.axisFraction * settings.lateralLengthTaper), 0.45 + js::Sin(node.axisFraction * js::PI) * 0.65, settings.acrotony);
         const double childLength = js::Min(length * childSettings.lengthRatio * lengthWeight * Mix(childSettings.lateralLengthMin, childSettings.lateralLengthMax, hashFraction(budSlot, 0x656c6e)),

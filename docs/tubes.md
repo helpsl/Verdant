@@ -194,8 +194,10 @@ shader works the values out itself.
 
 ## Not yet in tubes
 
-The generator's wood mesh still has a few shapes that tubes lack: nodal bulges and
-constrictions, branch collars, buttresses, ribbed and flat (cladode) stems, and the blend
-of normals where a branch meets its parent. They are planned as generic tube values
+A node's ring and an internode's waist are in the tubes, as points of their own: the node's
+point swollen between two shoulder points, and a narrowed point midway between two nodes.
+The generator's wood mesh still has a few shapes that tubes lack: branch collars,
+buttresses, ribbed and flat (cladode) stems, and the blend of normals where a branch meets
+its parent. They are planned as generic tube values
 (lobes, flattening, a radius profile at joints; docs/PLAN.md §5.4.6). The wood mesh leaves
 the API when they land.

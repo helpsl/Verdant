@@ -26,6 +26,18 @@ inline bool BladeIsFlat(const Params& leafSettings) {
          !(leafSettings.petioleThickness > 0 && leafSettings.petioleRatio > 0.01) && !(leafSettings.midribRadius > 0);
 }
 
+// The ruffle's waves along a blade when leaf.marginRuffleWaves is null: 22 rad, 3.5 waves.
+inline constexpr double DEFAULT_RUFFLE_RAD = 22;
+// a ruffle's phase from a blade's base to its tip (rad)
+inline double RuffleRad(const Params& leafSettings) {
+  return IsNull(leafSettings.marginRuffleCycles) ? DEFAULT_RUFFLE_RAD : js::Max(0, leafSettings.marginRuffleCycles) * 2 * js::PI;
+}
+
+// a blade's or rachis's bend toward gravity per metre: leaf.laminaSag, or its order's axis sag
+inline double LaminaSag(const Params& leafSettings) {
+  return IsNull(leafSettings.laminaSag) ? leafSettings.sag : leafSettings.laminaSag;
+}
+
 // Levels of detail for a blade: rows at each level (0: the full blade).
 inline constexpr int BLADE_LOD_ROWS[5] = {0, 8, 4, 2, 1};
 // a palmate leaf's petiole at each of its blades' levels
@@ -108,6 +120,7 @@ struct LeafContext {
   // furl: still rolled up; wilt: dead and collapsing; coilRows: the curl a parametric
   // organ's row count is set by. 0: none.
   double furl = 0, wilt = 0, coilRows = 0;
+  double interjectedLeafletRatio = 0; // an axis's pinnate leaf: its interjected leaflets, of the envelope's length
   FnRef<double(const Vec3&)> heightOf;
   FnRef<double(const Vec3&)> lightAt;
   FnRef<Vec3(const Vec3&, double)> liftTo;
@@ -137,12 +150,18 @@ void PolyTube(MeshBuffer& mesh, const std::vector<Vec3>& points, double startRad
               double occlusion, bool windFade = true);
 void LeafTube(MeshBuffer& leaves, const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& w,
               double order, double occlusion, int segmentCount = 5, int sides = 5);
-// A fruit's hull, for one a few pixels long: FRUIT_HULL_RINGS rings of FRUIT_HULL_SIDES
-// sides along +Z, each an ellipse fitted to the fruit's vertices in its slice and coloured
-// as their mean, closed to a point at each end. length: the fruit's along Z. Empty where
-// the fruit is no finer than that.
+// A fruit's coarser levels, for one a few pixels long. The hull: FRUIT_HULL_RINGS rings of
+// FRUIT_HULL_SIDES sides along +Z, each an ellipse fitted to the fruit's vertices in its
+// slice and coloured as their mean, closed to a point at each end. The octahedron: the
+// hull's two ends and the four ends of its widest ring's axes, grown about its middle to
+// the hull's surface area. Each is empty where it has no fewer triangles than the level
+// before. length: the fruit's along Z.
 inline constexpr int FRUIT_HULL_RINGS = 4, FRUIT_HULL_SIDES = 6;
-MeshBuffer FruitHull(const MeshBuffer& fruit, double& length);
+struct FruitLevels {
+  MeshBuffer hull, octahedron;
+  double length = 0;
+};
+FruitLevels CoarseFruit(const MeshBuffer& fruit);
 void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double frondLength, const Vec3& wind,
                double order, double arch, double colorTint);
 void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, double length, double padRadius, const Vec3& wind,
@@ -163,7 +182,7 @@ inline constexpr int STOLON_STEPS = 16;
 void StolonMesh(MeshBuffer& mesh, const Vec3& start, const Vec3& radial, const Vec3& side, const Vec3& upAxis, double run, double fullRun, double radius,
                 const Color& color, const Vec3& wind, double occlusion);
 void StalkMesh(MeshBuffer& mesh, const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& wind, double order,
-               double occlusion, double archY, const std::optional<Vec3>& controlPoint, int segments);
+               double occlusion, double archY, const std::optional<Vec3>& controlPoint, int maxSegments);
 void BendMesh(MeshBuffer& mesh, uint32_t firstVertex, const std::vector<double>& nodeData, const Vec3& up);
 
 } // namespace verdant

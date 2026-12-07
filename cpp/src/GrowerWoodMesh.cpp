@@ -82,7 +82,8 @@ void Grower::woodMesh() {
     branch.woodSides = sides;
     const uint32_t baseVertex = wood.count;
     const size_t nodeCount = branch.nodes.size();
-    const bool hasNodalProfile = !branch.isAerial && (config.nodalRingBulge > 0.01 || config.internodeConstriction > 0.01);
+    // (as the tubes: a ring at each node between shoulders, a waist midway between two nodes)
+    const bool hasNodalRing = !branch.isAerial && config.nodalRingBulge > 0.01, hasWaist = !branch.isAerial && config.internodeConstriction > 0.01;
 
     std::vector<Ring> rings;
     std::vector<double> nodeDistances{0};
@@ -97,7 +98,7 @@ void Grower::woodMesh() {
     if (branch.parentBranch && !branch.isAerial && config.junctionBlend > 0) {
       const Branch& parentBranch = *branch.parentBranch;
       const Node& parentNode = *parentBranch.nodes[branch.parentIndex];
-      const double parentAxisFraction = parentNode.axisFraction, parentChlorophyll = config.stemChlorophyll * Clamp(0.35 + parentAxisFraction * 0.65 + parentBranch.order * 0.25, 0, 1);
+      const double parentAxisFraction = parentNode.axisFraction, parentChlorophyll = orderSettings(settingsOrder(parentBranch)).stemChlorophyll * Clamp(0.35 + parentAxisFraction * 0.65 + parentBranch.order * 0.25, 0, 1);
       weld = Weld{parentNode.position, parentNode.direction, parentNode.normal, parentNode.radius, parentNode.occlusion, vector3::Lerp(barkColor, greenStemColor, parentChlorophyll),
                   js::Max(1e-4, config.junctionBlend * 0.6 * branch.nodes[0]->radius)};
     }
@@ -140,12 +141,15 @@ void Grower::woodMesh() {
         const double collarProgress = Clamp((nodeDistances[i] - parentRadius) / js::Max(1e-4, COLLAR_LENGTH_RADII * branch.nodes[0]->radius), 0, 1);
         radiusScale *= 1 + config.branchCollar * (1 - collarProgress) * (1 - collarProgress);
       }
-      if (hasNodalProfile && i > 0 && i < nodeCount - 1) {
+      if (hasWaist && i > 0) {
+        const Node& previous = *branch.nodes[i - 1];
+        rings.push_back({vector3::Lerp(previous.position, node.position, 0.5), vector3::Norm(vector3::Lerp(previous.direction, node.direction, 0.5)), previous.normal,
+                         previous.radius * js::Max(0.12, 1.0 - config.internodeConstriction) * radiusScale, Mix(previous.axisFraction, node.axisFraction, 0.5), previous.wind, previous.occlusion, 0, &previous});
+      }
+      if (hasNodalRing && i > 0 && i < nodeCount - 1) {
         const Node &previous = *branch.nodes[i - 1], &next = *branch.nodes[i + 1];
-        const double pinchRadius = node.radius * js::Max(0.12, 1.0 - config.internodeConstriction);
-        const double bulgeRadius = node.radius * (1.0 + config.nodalRingBulge);
         rings.push_back({vector3::Lerp(previous.position, node.position, 0.88), node.direction, node.normal, node.radius * radiusScale, Mix(previous.axisFraction, node.axisFraction, 0.88), node.wind, node.occlusion, 0, &previous});
-        rings.push_back({node.position, node.direction, node.normal, (config.internodeConstriction > config.nodalRingBulge ? pinchRadius : bulgeRadius) * radiusScale, node.axisFraction, node.wind, node.occlusion, 0, &node});
+        rings.push_back({node.position, node.direction, node.normal, node.radius * (1.0 + config.nodalRingBulge) * radiusScale, node.axisFraction, node.wind, node.occlusion, 0, &node});
         rings.push_back({vector3::Lerp(node.position, next.position, 0.12), node.direction, node.normal, node.radius * radiusScale, Mix(node.axisFraction, next.axisFraction, 0.12), node.wind, node.occlusion, 0, &node});
       } else {
         rings.push_back({node.position, node.direction, node.normal, node.radius * radiusScale, node.axisFraction, node.wind, node.occlusion, 0, &node});
@@ -164,11 +168,12 @@ void Grower::woodMesh() {
     }
 
     const double buttressCount = js::Round(config.buttressCount);
+    const Params& settings = orderSettings(settingsOrder(branch));
     for (const Ring& ring : rings) {
       const Vec3 binormal = vector3::Cross(ring.direction, ring.normal);
-      const double chlorophyll = branch.isAerial ? 0 : orderSettings(settingsOrder(branch)).stemChlorophyll * Clamp(0.35 + ring.axisFraction * 0.65 + branch.order * 0.25, 0, 1);
-      const bool isDeadTip = !branch.isAerial && config.dieback > 0.02 && branch.order >= effectiveMaxOrder - 1 && ring.axisFraction > (1 - config.dieback * 0.85);
-      const Vec3 stemBaseColor = branch.isEpiphyte ? velamenColor : (isDeadTip ? deadBarkColor : vector3::Lerp(barkColor, greenStemColor, chlorophyll));
+      const double chlorophyll = branch.isAerial ? 0 : settings.stemChlorophyll * Clamp(0.35 + ring.axisFraction * 0.65 + branch.order * 0.25, 0, 1);
+      const bool isDeadTip = !branch.isAerial && settings.dieback > 0.02 && branch.order >= effectiveMaxOrder - 1 && ring.axisFraction > (1 - settings.dieback * 0.85);
+      const Vec3 stemBaseColor = branch.isEpiphyte || branch.isStolon ? velamenColor : (isDeadTip ? deadBarkColor : vector3::Lerp(barkColor, greenStemColor, chlorophyll));
       const double ribFade = js::Cos(ring.capTilt);
       setCar(carOf(ring.node));
       const double buttFade = hasButtress ? js::Pow(js::Max(0, 1 - ring.axisFraction / 0.45), 1.8) * ribFade : 0;

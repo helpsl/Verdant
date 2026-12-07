@@ -112,8 +112,10 @@ double Grower::instanceLight(const Vec3& point) {
 
 // the leaf settings
 std::optional<Timeline> Grower::leafLife(double draw) const {
-  if (!(draw < leafSettings->abscission)) return std::nullopt;
-  const double fraction = draw / leafSettings->abscission, out = config.leafOutTime + LEAF_OUT_STAGGER * fraction, fallTime = config.leafFallTime + LEAF_FALL_SPAN * fraction;
+  // weightless, a shed leaf stays in place till the next takes it, so one is there all year
+  if (isWeightless || !(draw < leafSettings->abscission)) return std::nullopt;
+  const double fraction = draw / leafSettings->abscission, out = config.leafOutTime + LEAF_OUT_STAGGER * fraction;
+  const double fallTime = config.leafFallTime + LEAF_FALL_SPAN * fraction;
   return Timeline{out, out + LEAF_OUT_SPAN, fallTime, fallTime};
 }
 void Grower::useLeafSettings(const Params* settings, bool force) {
@@ -264,7 +266,10 @@ void Grower::emitFoliarOrganBody(const Vec3& basePoint, const Vec3& outDirection
     return;
   }
   if (leafSettings->leafComplexity == LeafComplexity::Pinnate) {
-    FrondMesh(bladeX(), basePoint, outDirection, sideHint, size, wind, order, arch, colorTint);
+    LeafContext& frondContext = bladeX();
+    frondContext.interjectedLeafletRatio = meristem == MeristemLayout::BranchingAxes ? Clamp(leafSettings->interjectedLeafletRatio, 0, 0.6) : 0;
+    FrondMesh(frondContext, basePoint, outDirection, sideHint, size, wind, order, arch, colorTint);
+    frondContext.interjectedLeafletRatio = 0;
     return;
   }
   if (leafSettings->leafComplexity == LeafComplexity::Palmate) {
@@ -317,7 +322,7 @@ std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<dou
   const double keepCount = leafCount;
   const Params* keepLeafSettings = leafSettings;
   Params baseSettings = *settings;
-  baseSettings.sag = 0;
+  baseSettings.laminaSag = 0; // (a template hangs straight: its instances curl by the sag)
   baseSettings.normalBias = 0;
   useLeafSettings(&baseSettings, true);
   if (coil) vernationCoil = *coil;
@@ -330,7 +335,7 @@ std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<dou
     if (outlineJitter > 0) {
       auto draw = [variant](int i) { return VariantDraw(variant, 0x1eaf, i); };
       variantSettings = *settings;
-      variantSettings.sag = 0;
+      variantSettings.laminaSag = 0;
       variantSettings.normalBias = 0;
       variantSettings.marginLobeDepth = Clamp(js::OrElse(settings->marginLobeDepth, 0) * (1 + outlineJitter * 0.6 * draw(1)), 0, 0.95);
       variantSettings.marginSerration = js::Max(0, js::OrElse(settings->marginSerration, 0) * (1 + outlineJitter * 0.6 * draw(2)));
@@ -390,7 +395,7 @@ void Grower::addLeafInstance(LeafSet& set, const Vec3& basePoint, const Vec3& ou
   widthAxis = vector3::Len(widthAxis) < 1e-4 ? vector3::Scale(InitialNormal(lengthAxis), -1) : vector3::Norm(widthAxis);
   const Vec3 normalAxis = vector3::Norm(vector3::Cross(vector3::Scale(widthAxis, -1), lengthAxis));
   double bendX = 0, bendY = 0, curl = 0;
-  const double sagRate = gravityScale * leafSettings->sag * 0.42;
+  const double sagRate = gravityScale * LaminaSag(*leafSettings) * 0.42;
   const Vec3 sideGravity = vector3::Perp(gravityDirection, lengthAxis);
   if (sagRate > 0 && vector3::Len(sideGravity) > 1e-4) {
     const double gravityAngle = js::Acos(Clamp(vector3::Dot(lengthAxis, gravityDirection), -1, 1));

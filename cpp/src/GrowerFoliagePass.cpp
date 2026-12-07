@@ -29,6 +29,8 @@ namespace {
 inline double JsMod(double a, double b) { return std::fmod(a, b); }
 constexpr int NEEDLE_LOD_STEPS[5] = {1, 2, 4, 8, 16};
 constexpr int NEEDLE_BLADE_STEP = 8; // from this step on a needle is a flat blade: about a pixel wide where the level is picked
+// a fascicle's needle off its bundle's axis: a pine's pair 20 degrees apart
+constexpr double FASCICLE_SPREAD_RAD = 0.17;
 // an armature cone's base radius per unit length, and its sides per LOD
 constexpr double ARMATURE_SPINE_BASE = 0.1, ARMATURE_PRICKLE_BASE = 0.35;
 // a node sheath's lengths (to its radius) that have a template: powers of this
@@ -253,8 +255,9 @@ void Grower::basalRosette() {
         tint *= 1.1;
       }
       if (isDead) {
-        pitch = js::Min(1.5, pitch * 1.18);
-        archUse *= 1.6;
+        // a dead leaf sinks and arches under its weight
+        pitch = js::Min(1.5, pitch * (weightShare >= 1 ? 1.18 : Mix(1, 1.18, weightShare)));
+        archUse *= weightShare >= 1 ? 1.6 : Mix(1, 1.6, weightShare);
       }
       const Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale(radial, js::Sin(pitch)), vector3::Scale(upAxis, js::Cos(pitch))));
       const Color keepColor = baseLeafColor;
@@ -519,8 +522,10 @@ void Grower::apicalRosette() {
       const Vec3 radial = vector3::RotAxis(tip.normal, tip.direction, azimuth);
       const Vec3 side = vector3::Norm(vector3::Cross(tip.direction, radial));
       const bool furled = k < js::Round(js::OrElse(config.furledLeaves, 0)) && leafSettings->leafComplexity == LeafComplexity::Simple;
-      const double collapse = isDead ? Clamp(js::OrElse(config.deadLeafCollapse, 0), 0, 1) : 0;
-      double pitch = isDead ? Mix(droopMax, js::Max(droopMax, 2.75), (fraction - (1 - deadFraction)) / deadFraction)
+      // a dead leaf hangs by its weight alone
+      const double collapse = isDead ? Clamp(js::OrElse(config.deadLeafCollapse, 0), 0, 1) * weightShare : 0;
+      const double hangingPitch = weightShare >= 1 ? js::Max(droopMax, 2.75) : Mix(droopMax, js::Max(droopMax, 2.75), weightShare);
+      double pitch = isDead ? Mix(droopMax, hangingPitch, (fraction - (1 - deadFraction)) / deadFraction)
                             : Mix(0.28, droopMax, deadFraction > 0 ? fraction / (1 - deadFraction) : fraction);
       if (furled) pitch = 0.05 + 0.03 * k;
       if (collapse > 0) pitch = Mix(pitch, 2.85, collapse);
@@ -658,11 +663,17 @@ void Grower::axisFoliage() {
     std::vector<Needle> needles;
     for (double k = 0; k < sites; k++) {
       const double z = (k + 0.5) / sites, azimuth = k * 2.39996;
+      const Vec3 radial = {js::Cos(azimuth), js::Sin(azimuth), 0}, tangent = {-js::Sin(azimuth), js::Cos(azimuth), 0};
       for (double fascicleIndex = 0; fascicleIndex < fascicleSize; fascicleIndex++) {
-        const double needleAzimuth = azimuth + (fascicleSize > 1 ? (fascicleIndex / fascicleSize) * js::PI * 2 : 0);
-        const Vec3 radial = {js::Cos(needleAzimuth), js::Sin(needleAzimuth), 0};
-        const double tilt = needleAngle + (fascicleSize > 1 ? 0.12 * js::Sin(fascicleIndex * 2.1) : 0) + templateRandom.nextSigned() * 0.12;
-        const Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale({0, 0, 1}, js::Cos(tilt)), vector3::Scale(radial, js::Sin(tilt))));
+        const double tilt = needleAngle + templateRandom.nextSigned() * 0.12;
+        Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale({0, 0, 1}, js::Cos(tilt)), vector3::Scale(radial, js::Sin(tilt))));
+        if (fascicleSize > 1) {
+          // a fascicle: its needles leave one point, each leaning off the bundle's axis, the
+          // bundle turned about that axis from one site to the next
+          const double turn = k * 1.9 + (fascicleIndex / fascicleSize) * js::PI * 2;
+          const Vec3 lean = vector3::Add(vector3::Scale(tangent, js::Cos(turn)), vector3::Scale(vector3::Cross(direction, tangent), js::Sin(turn)));
+          direction = vector3::Norm(vector3::Add(vector3::Scale(direction, js::Cos(FASCICLE_SPREAD_RAD)), vector3::Scale(lean, js::Sin(FASCICLE_SPREAD_RAD))));
+        }
         const double length = needleLength * (1 + templateRandom.nextSigned() * 0.12);
         const Vec3 base = vector3::AddScaled({0, 0, z}, radial, stemRadius * 0.9), tipPoint = vector3::AddScaled(base, direction, length);
         needles.push_back({base, tipPoint, vector3::Norm(vector3::Cross(direction, radial)), vector3::Norm(vector3::Cross(direction, vector3::Norm(vector3::Cross(direction, radial))))});
@@ -689,14 +700,12 @@ void Grower::axisFoliage() {
         }
         const Vec3 ring[4] = {vector3::AddScaled(needle.base, needle.widthAxis, spikeWidth), vector3::AddScaled(needle.base, needle.depthAxis, spikeWidth * 0.7), vector3::AddScaled(needle.base, needle.widthAxis, -spikeWidth),
                               vector3::AddScaled(needle.base, needle.depthAxis, -spikeWidth * 0.7)};
-        for (int corner = 0; corner < 4; corner++) {
-          const Vec3 edgeStart = ring[corner], edgeEnd = ring[(corner + 1) % 4];
-          const Vec3 normal = vector3::Norm(vector3::Cross(vector3::Sub(edgeEnd, edgeStart), vector3::Sub(needle.tip, edgeStart)));
-          const uint32_t firstVertex = lodMesh.addVertex(edgeStart, normal, 0, 0, baseColor, {0, 0, 0}, 0, 1);
-          lodMesh.addVertex(edgeEnd, normal, 1, 0, baseColor, {0, 0, 0}, 0, 1);
-          lodMesh.addVertex(needle.tip, normal, 0.5, 1, tipColor, {0, 0.15, 0}, 0, 1);
-          lodMesh.tri(firstVertex, firstVertex + 1, firstVertex + 2);
-        }
+        // a four-sided spike of five vertices: the ring's normals out from the needle's axis
+        const Vec3 ringNormals[4] = {needle.widthAxis, needle.depthAxis, vector3::Scale(needle.widthAxis, -1), vector3::Scale(needle.depthAxis, -1)};
+        const uint32_t firstVertex = lodMesh.addVertex(ring[0], ringNormals[0], 0, 0, baseColor, {0, 0, 0}, 0, 1);
+        for (int corner = 1; corner < 4; corner++) lodMesh.addVertex(ring[corner], ringNormals[corner], corner % 2, 0, baseColor, {0, 0, 0}, 0, 1);
+        const uint32_t tipVertex = lodMesh.addVertex(needle.tip, vector3::Norm(vector3::Sub(needle.tip, needle.base)), 0.5, 1, tipColor, {0, 0.15, 0}, 0, 1);
+        for (uint32_t corner = 0; corner < 4; corner++) lodMesh.tri(firstVertex + corner, firstVertex + (corner + 1) % 4, tipVertex);
       }
       return lodMesh;
     };
@@ -1097,10 +1106,10 @@ void Grower::axisFoliage() {
     organSet->organs.push_back(std::move(organ));
   };
   auto canInstanceLeaf = [](const Params& settings) {
-    const bool kind = settings.leafComplexity == LeafComplexity::Simple ? settings.petioleInsertion <= 0.32
-                                                                        : settings.leafComplexity == LeafComplexity::Pinnate ||
-                                                                              settings.leafComplexity == LeafComplexity::Palmate ||
-                                                                              settings.leafComplexity == LeafComplexity::SpineCluster;
+    if (settings.leafComplexity == LeafComplexity::SpineCluster) return true; // (no lamina to close or thicken)
+    const bool kind = settings.leafComplexity == LeafComplexity::Simple
+                          ? settings.petioleInsertion <= 0.32
+                          : settings.leafComplexity == LeafComplexity::Pinnate || settings.leafComplexity == LeafComplexity::Palmate;
     return kind && js::OrElse(settings.laminaClosure, 0) <= 0.12 && !(js::OrElse(settings.laminaThickness, 0) > 0.002);
   };
   auto placeLeaf = [&](const Params& settings, const Vec3& basePoint, const Vec3& outDirection, const Vec3& side, double leafSize, const Vec3& wind,
@@ -1130,9 +1139,30 @@ void Grower::axisFoliage() {
       emitFoliarOrgan(basePoint, outDirection, side, leafSize, wind, order);
     }
   };
+  // leaf.droopDeg: a leaf turned toward gravity, as far as plumb (not on a ribbed stem)
+  auto droopedLeaf = [&](const Params& settings, const Vec3& outDirection) -> Vec3 {
+    if (!(settings.leafDroopDeg > 0 && gravityScale > 0 && !isRibbed)) return outDirection;
+    const Vec3 turnAxis = vector3::Cross(outDirection, {0, -1, 0});
+    const double axisLength = vector3::Len(turnAxis);
+    if (!(axisLength > 1e-4)) return outDirection;
+    return vector3::Norm(vector3::RotAxis(outDirection, vector3::Scale(turnAxis, 1 / axisLength),
+                                          js::Min(DegreesToRadians(settings.leafDroopDeg) * js::Min(1, gravityScale), js::Acos(Clamp(-outDirection[1], -1, 1)))));
+  };
+  // leaf.angleJitterDeg: a leaf pitched up or down by signedDraw() (-1 .. 1) of it
+  auto pitchedLeaf = [&](const Params& settings, const Vec3& outDirection, auto&& signedDraw) -> Vec3 {
+    if (!(settings.leafAngleJitterDeg > 0)) return outDirection;
+    const Vec3 turnAxis = vector3::Cross(outDirection, {0, 1, 0});
+    const double axisLength = vector3::Len(turnAxis);
+    if (!(axisLength > 1e-4)) return outDirection;
+    return vector3::Norm(vector3::RotAxis(outDirection, vector3::Scale(turnAxis, 1 / axisLength), DegreesToRadians(settings.leafAngleJitterDeg) * signedDraw()));
+  };
+  // a spur's or a stand-in's leaf: its pitch a draw of its own, so its other draws stay
+  auto settledLeaf = [&](const Params& settings, const Vec3& outDirection, uint32_t pitchHash) -> Vec3 {
+    return pitchedLeaf(settings, droopedLeaf(settings, outDirection), [&] { return pitchHash / 4294967296.0 * 2 - 1; });
+  };
   // spurs
   PRNG spurRandom(js::ToUint32(js::ToInt32(config.seed) ^ 0x3C6EF372));
-  auto emitShortShoot = [&](Branch& branch, const Params& settings, const Node& node, double budAzimuth, double leafSize) {
+  auto emitShortShoot = [&](Branch& branch, const Params& settings, const Node& node, double budAzimuth, double leafSize, uint32_t spurHash) {
     const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budAzimuth);
     const double shootAngle = DegreesToRadians(settings.shortShootAngleDeg) + spurRandom.nextSigned() * 0.15;
     const Vec3 shootDirection = vector3::Norm(vector3::Add(vector3::Scale(radial, js::Sin(shootAngle)), vector3::Scale(node.direction, js::Cos(shootAngle))));
@@ -1151,7 +1181,8 @@ void Grower::axisFoliage() {
       const double t = shootLeafCount > 1 ? leafIndex / (shootLeafCount - 1) : 1;
       const Vec3 basePoint = vector3::AddScaled(vector3::AddScaled(shootBase, shootDirection, shootLength * (0.2 + 0.8 * t)), leafRadial, radius);
       const double outAngle = Clamp(leafAngle * Mix(1.35, 0.55, t), 0.1, 2.6);
-      const Vec3 outDirection = vector3::Norm(vector3::Add(vector3::Scale(shootDirection, js::Cos(outAngle)), vector3::Scale(leafRadial, js::Sin(outAngle))));
+      const Vec3 outDirection =
+          settledLeaf(settings, vector3::Norm(vector3::Add(vector3::Scale(shootDirection, js::Cos(outAngle)), vector3::Scale(leafRadial, js::Sin(outAngle)))), Hash32(spurHash, leafIndex));
       const Vec3 side = vector3::Norm(vector3::Cross(shootDirection, leafRadial));
       const double jitteredLeafSize = leafSize * spurRandom.range(0.78, 1.18);
       placeLeaf(settings, basePoint, outDirection, side, jitteredLeafSize, node.wind, branch.order + 0.5);
@@ -1313,7 +1344,7 @@ void Grower::axisFoliage() {
       }
       for (double j = 0; j < whorlSize; j++) {
         const Vec3 radial = vector3::RotAxis(referenceNormal, direction, startAzimuth + q * gold + (j * 2 * js::PI) / whorlSize);
-        const Vec3 outward = vector3::Norm(vector3::Add(vector3::Scale(radial, 0.78), vector3::Scale(direction, 0.55)));
+        const Vec3 outward = settledLeaf(settings, vector3::Norm(vector3::Add(vector3::Scale(radial, 0.78), vector3::Scale(direction, 0.55))), Hash32(branch.seed, seed, q * 64 + j, 0x6a706a));
         placeLeaf(settings, vector3::AddScaled(whorlPoint, radial, radius * 0.5), outward, vector3::Norm(vector3::Cross(direction, radial)),
                   leafSize * (0.78 + 0.4 * JsMod(randomDraw * 7919 + q * 0.29 + j * 0.37, 1)), wind, branch.order + 1.5);
       }
@@ -1423,8 +1454,8 @@ void Grower::axisFoliage() {
           const Vec3 radial = (j != 0.0) ? vector3::RotAxis(node.normal, segmentDirection, azimuth + (j * 2 * js::PI) / whorlSize) : leafRadial;
           const Vec3 outward = (j != 0.0) ? vector3::Norm(vector3::Add(vector3::Scale(radial, 0.78), vector3::Scale(segmentDirection, 0.55))) : outDirection;
           const Vec3 side = vector3::Norm(vector3::Cross(segmentDirection, radial));
-          placeLeaf(settings, (j != 0.0) ? vector3::AddScaled(basePoint, outward, leafSize * 0.08) : basePoint, outward, side, leafSize * (0.78 + 0.4 * JsMod(randomDraw * 7919 + j * 0.37, 1)),
-                    node.wind, branch.order + 0.5);
+          placeLeaf(settings, (j != 0.0) ? vector3::AddScaled(basePoint, outward, leafSize * 0.08) : basePoint, settledLeaf(settings, outward, Hash32(branch.seed, nodeIndex * 4096 + k, j, 0x6a706a)), side,
+                    leafSize * (0.78 + 0.4 * JsMod(randomDraw * 7919 + j * 0.37, 1)), node.wind, branch.order + 0.5);
         }
       }
     }
@@ -1532,18 +1563,7 @@ void Grower::axisFoliage() {
           }
           Vec3 outDirection = isRibbed || isCladode ? radial : vector3::Norm(vector3::Add(vector3::Scale(radial, 0.78), vector3::Scale(node.direction, 0.55)));
           if (effectiveProstration > 0.2) outDirection = vector3::Norm(vector3::Lerp(outDirection, vector3::Norm({radial[0] * 0.45, 1, radial[2] * 0.45}), effectiveProstration * 0.85));
-          if (settings.leafDroopDeg > 0 && gravityScale > 0 && !isRibbed) {
-            const Vec3 turnAxis = vector3::Cross(outDirection, {0, -1, 0});
-            const double axisLength = vector3::Len(turnAxis);
-            if (axisLength > 1e-4)
-              outDirection = vector3::Norm(vector3::RotAxis(outDirection, vector3::Scale(turnAxis, 1 / axisLength),
-                                                            js::Min(DegreesToRadians(settings.leafDroopDeg) * js::Min(1, gravityScale), js::Acos(Clamp(-outDirection[1], -1, 1)))));
-          }
-          if (settings.leafAngleJitterDeg > 0) {
-            const Vec3 turnAxis = vector3::Cross(outDirection, {0, 1, 0});
-            const double axisLength = vector3::Len(turnAxis);
-            if (axisLength > 1e-4) outDirection = vector3::Norm(vector3::RotAxis(outDirection, vector3::Scale(turnAxis, 1 / axisLength), DegreesToRadians(settings.leafAngleJitterDeg) * leafSource.nextSigned()));
-          }
+          outDirection = pitchedLeaf(settings, droopedLeaf(settings, outDirection), [&] { return leafSource.nextSigned(); });
           Vec3 side = vector3::Norm(vector3::Cross(effectiveProstration > 0.2 ? Vec3{0, 1, 0} : node.direction, radial));
           const double nominalLeafSize = leafSize;
           if (node.supportNormal && node.supportRadius < nominalLeafSize) {
@@ -1577,7 +1597,7 @@ void Grower::axisFoliage() {
         node.radius = !shownNow && spurSpan ? playbackRadius(branch, node, *spurSpan) : radiusNow;
         if (showSpurs)
           for (size_t bud = 0; bud < budCount; bud++)
-            if (spur[bud]) emitShortShoot(branch, settings, node, node.buds[bud], leafSize * apicalScale(node));
+            if (spur[bud]) emitShortShoot(branch, settings, node, node.buds[bud], leafSize * apicalScale(node), Hash32(branch.seed, nodeIndex, bud, 0x73706a));
         node.radius = radiusNow;
         instanceSpan.reset();
         shownNow = true;

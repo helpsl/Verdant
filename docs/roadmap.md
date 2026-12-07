@@ -1,0 +1,85 @@
+# Roadmap: drawing cost and parameters
+
+What an audit of the output, the reference viewer and the parameters found, and what is
+still to do. Numbers are measured on the presets with `playback: false` unless said.
+
+## Drawing cost
+
+Still to do, most valuable first. "Checked" items were confirmed against the code and by
+measurement; "unchecked" ones were found but not yet confirmed.
+
+| Item | Measured | Change |
+|---|---|---|
+| Twig-cluster pool spread thin (checked) | about 30 templates × 2 parts a tree; half the draws serve under 10% of the clusters | fewer templates by default (the game sets `habit.clusterTemplateCount` 8); merge a cluster's wood and leaf parts where a viewer draws both with one program |
+| Compound leaves bottom out high (checked) | 50–62 triangles a leaf at the last level; a bipinnate leaf's level 1 is a copy of level 0 (acacia 3.5M triangles at the coarsest) | a last level of one blade per pinna, then one per leaf |
+| Blade clusters never thin (checked) | every leaf stays a three-triangle kite: an oak's least is 1.16M triangles | a cluster level that keeps a share of its leaves, each grown to keep the area (as the viewer's pruning does for free leaves) |
+| Tube points on straight runs (checked) | one point a node; every spur twig has a collinear midpoint | leave out a point within a tolerance of the line between its neighbours, unless a child leaves from it |
+| Sheaths and spine clusters without levels (checked) | bamboo's least is 935k triangles | levels as the leaves' |
+| Roots below ground (checked) | 19 points a root whatever its length; 98–100% underground | an option to cut root tubes at the soil; segments by length |
+| Template vertex data (checked) | 64–104 bytes a vertex, constant streams included: 16–80 MB a clustered species | quantised positions and normals; constant streams as one value |
+| Flowers and fruit never thin (checked) | elder framed whole in 900 pixels: 11,340 flowers and 9,100 fruit about a pixel each, 141k triangles at their last levels (a cone, an octahedron) | prune them in the viewer as leaves are |
+| Tubes under a pixel (unchecked) | sub-pixel twigs and their tips are most of the wood at every distance in the viewer | a size floor per tube in the viewer and in docs/tubes.md |
+| Tube vertex shader (unchecked) | 14–19 texel fetches a vertex where 4–5 would do | bake the ring frame per point |
+| Level thresholds (unchecked) | only in Viewer.js constants | state each `lodKind`'s rule and thresholds in the API |
+
+A fault the preset check shows: a twig cluster on a branch that sags to the ground is
+drawn through it (poplar: 4,438 leaf vertices to 1.7 m below; hedgerow a few). Branches and
+the clusters on them need to stop at the soil.
+
+## Parameters
+
+Every parameter is read by the model (none is dead), the defaults and all presets fit
+their declared types and documented ranges (`tools/ParamsCheck.js`), and every preset
+builds without NaN.
+
+### New parameters, in botanical terms
+
+Each defaults to what the model does now. Ranked by how many species it opens up and how
+visible the trait is.
+
+1. **Spike** (`inflorescence.layout: 'Spike'`): an unbranched rachis of sessile florets
+   drawn as one template: catkins (aments), spadices, cereal ears, cattails, lavender.
+   With `spikeRadiusM`, `spikeFloretsPerM`, `spikeTaper01`, `spikeFloret: 'Scale' |
+   'Spikelet' | 'Flower'`.
+2. **Palmate lobing** (`orders.leaf.lobing: 'Pinnate' | 'Palmate'`, `lobeTaper01`): lobes
+   radiating from the blade's base, each with its own primary vein. Maple, plane,
+   sweetgum, grape, fig, ivy and currant now have pinnate lobes along one midrib.
+3. **Staminate structures** (a `staminate` group: `layout`, `position`, `maxCount`,
+   `lengthM`, `gravitropism`, `color`, `bloomTimeYears`, `sheddingTimeYears`): a second,
+   flower-only structure for monoecious plants. Oak, birch and hazel catkins, pollen cones,
+   a maize ear beside its tassel.
+4. **Fan palm leaves** (`orders.leaf.palmateFusion01`, `plicationDeg`, `costaRatio`,
+   `segmentTipDroopDeg`): segments joined into one pleated blade. Washingtonia, Sabal,
+   Livistona, Trachycarpus, Licuala.
+5. **Growth units** (`orders.growthUnitNodes`, `unitAcrotony01`, `unitInternodeTaper01`,
+   `epitony`): rhythmic growth, with laterals clustered at each unit's end (Rauh's and
+   Scarrone's models) and bud break biased to the upper or lower side of leaning axes.
+6. **Fruit accessories** (`fruit.wingCount`, `wingLengthRatio`, `wingWidthRatio`,
+   `wingSpreadDeg`; `fruit.cupuleCover01`, `cupuleSpines01`): samaras (maple, ash, elm),
+   acorn cups, hazel husks, chestnut and beech burrs.
+7. **Stilt roots and pneumatophores** (`roots.stiltRootCount`, `stiltRootHeight01`,
+   `stiltRootSpreadRatio`, `stiltRootArch01`; `roots.pneumatophoreDensity`,
+   `pneumatophoreHeightM`): mangroves, Pandanus, stilt palms, bald-cypress knees.
+8. **Bark** (`wood.barkPattern`: Smooth, Furrowed, Plated, Scaly, PeelingPapery,
+   ExfoliatingPatches, Fibrous, Lenticellate, RingScarred, LeafBases; `barkPatternScaleM`,
+   `barkRelief01`, `barkSecondaryColor`): passed through with the wood's material for the
+   engine's shader. Birch, plane, pine, palm and cycad trunks now differ by tint alone.
+9. **Scale leaves and short-shoot whorls** (`leaf.complexity: 'Scale'` with
+   `needles.scaleShootWidthM`, `sprayFlatness01`; `needles.onShortShoots`): cypress,
+   juniper and thuja sprays; larch and cedar needle whorls.
+10. **Scapes** (`inflorescence.scapeLeanDeg`, `scapeNodeCount`, `scapeLeafRatio`,
+    `scapeLengthJitter01`): leafy, jointed flowering stems. Reeds, sedges, cereals.
+    `scapeCount` is in (API 22).
+11. **Androecium** (`flower.stamenCount`, `stamenLengthRatio`, `stamenSpreadDeg`,
+    `filamentColor`, `antherColor`; `petalCount` down to 0): brush flowers. Eucalyptus,
+    bottlebrush, acacia, mimosa, passion flower. A stamen spread of 0 gives a nightshade's
+    anther cone, which the potato and tomato now show as a sphere in `flower.centerColor`.
+12. **Underground stems** (`tubers.eyeCount`, `eyeDepth01`, `eyeColor`; `habit.subterraneanOrgan`
+    `'Rhizome'`, `'Bulb'`, `'Corm'`): a tuber's eyes, and the storage stems of iris, ginger,
+    tulip, onion and crocus. `'StolonTubers'` with `tubers.count`, `stolonLengthM`, `depthM`,
+    `lengthM`, `elongation`, `initiation01` and `skinColor` is in (API 26): a potato's.
+13. **Leaflet gradient** (`orders.leaf.pinnaSizePeak01`): where along the rachis the pinnae
+    are longest. A potato's or tomato's leaflets grow larger toward the tip; the envelope now
+    peaks a third of the way along and is small at both ends. `interjectedLeafletRatio`, the
+    small leaflets between the pairs of a leaf on a branching axis, is in (API 26); rosette
+    and crown fronds (silverweed, meadowsweet) do not take it yet.

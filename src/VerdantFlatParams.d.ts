@@ -17,7 +17,7 @@ export type InflPos = 'terminal' | 'axillary' | 'cauliflorous';
 export type TerminalOrgan = 'none' | 'bract_bud' | 'vegetative_crown';
 export type FloralSymmetry = 'actinomorphic' | 'zygomorphic';
 export type FruitAggregation = 'simple' | 'packed_drupelets';
-export type Subterranean = 'none' | 'taproot';
+export type Subterranean = 'none' | 'taproot' | 'stolon_tubers';
 export type DistichousPlane = 'random' | 'horizontal';
 export type PipeModel = 'tips' | 'leaf_area';
 
@@ -26,9 +26,9 @@ export interface FlatParams {
   seed: number;
   /** Gravity (m/s²). Range 0 .. 15. Default 9.81. */
   gravity: number;
-  /** Gravity Sensing: Half Response At (0 = linear in g). Range 0 .. 1. Default 0. */
+  /** Gravity Sensing: Half Response At (g; 0 = linear in g). Range 0 .. 1. Default 0.1. */
   gravSenseHalfG: number;
-  /** Gravimorphism: Build Adapts to Gravity (1 = typical measured). Range 0 .. 4. Default 0. */
+  /** Gravimorphism: Build Adapts to Gravity (1 = as Seedlings in Orbit). Range 0 .. 4. Default 0. */
   gravimorphism: number;
   /** Gravimorphism: Built as in 0 g Below. Range 0.01 .. 1. Default 0.25. */
   gravimorphFloorG: number;
@@ -56,13 +56,13 @@ export interface FlatParams {
   supportRadius: number;
   /** Colour of the support (post, wires, wall). Default "#8a7356". */
   supportColor: HexColor;
-  /** Ontogeny Age. Range 0.08 .. 1. Default 1. */
+  /** Ontogenetic Age. Range 0.08 .. 1. Default 1. */
   ontogenyAge: number;
   /** Years To Maturity. Range 1 .. 200. Default 1. */
   yearsToMaturity: number;
-  /** Foliage Seasons. Range 0.5 .. 12. Default 3. */
+  /** Leaf Longevity (Years on the Shoot). Range 0.5 .. 40. Default 3. */
   foliageSeasons: number;
-  /** Water Surface Y (m). Range 0 .. 3.5. Default 0. */
+  /** Water Surface Y (m). Range 0 .. 8. Default 0. */
   waterLevel: number;
   /** Aquatic Buoyancy at 1 g. Range -1 .. 1. Default 0. */
   buoyancy: number;
@@ -74,19 +74,19 @@ export interface FlatParams {
   groundSlope: number;
   /** Ground Aspect (deg), the slope's downhill bearing. Range 0 .. 360. Default 0. */
   groundAspect: number;
-  /** Meristem Layout. Default "branching_axes". */
+  /** Growth Form. Default "branching_axes". */
   meristemLayout: MeristemLayout;
-  /** Branching Habit. Default "sympodial". */
+  /** Branching Pattern. Default "sympodial". */
   habit: Habit;
   /** Phyllotaxis. Default "spiral". */
   phyllo: Phyllo;
-  /** Divergence Angle. Range 30 .. 180. Default 137.5. */
+  /** Divergence Angle: the turn between successive leaves or buds of a spiral, and the spread of a bud's leaves. Whorls turn by whorlTwist, pairs by pairTwist. Range 30 .. 180. Default 137.5. */
   divAngle: number;
   /** Apical Dominance. Range 0 .. 1. Default 0.35. */
   apical: number;
   /** Branch Orders. Range 1 .. 8. Default 3. */
   orders: number;
-  /** Basal Stems. Range 1 .. 12. Default 1. */
+  /** Basal Stems. Range 1 .. 60. Default 1. */
   stemCount: number;
   /** Radius (m) of the ring the basal stems rise from. Default 0.16. */
   crownRadius: number;
@@ -94,7 +94,7 @@ export interface FlatParams {
   stemRowLength: number;
   /** Basal Spread. Range 0 .. 78. Default 2. */
   basalSpread: number;
-  /** Acrotony (Bush ↔ Tree). Range 0 .. 1. Default 0.82. */
+  /** Basitony ↔ Acrotony (Shrub ↔ Tree): lateral length from lateralLengthTaper's taper (0) to longest at mid-axis (1); sets the auto spawnStart and bearsLeaves. Range 0 .. 1. Default 0.82. */
   acrotony: number;
   /** Pipe Model Exponent. Range 1.8 .. 3.0. Default 2.25. */
   pipeExp: number;
@@ -102,15 +102,15 @@ export interface FlatParams {
   shadeTol: number;
   /** Space Competition. Range 0 .. 1.5. Default 0.75. */
   spaceComp: number;
-  /** Cross-Section. Default "circular". */
+  /** Cross-Section. Read for the whole plant (order 0's). Default "circular". */
   crossSectionMode: CrossSectionMode;
   /** Rib Count. Range 4 .. 18. Default 10. */
   ribCount: number;
   /** Rib Depth. Range 0 .. 0.4. Default 0. */
   ribDepth: number;
-  /** Stem Chlorophyll. Range 0 .. 1. Default 0. */
+  /** Photosynthetic (Green) Stem. Range 0 .. 1. Default 0. */
   stemChlorophyll: number;
-  /** Caudex Swelling (Bottle). Range 0 .. 1.4. Default 0. */
+  /** Caudex Swelling (Pachycaul). Range 0 .. 1.4. Default 0. */
   caudexSwelling: number;
   /** Caudex Peak Height. Range 0.15 .. 0.85. Default 0.45. */
   caudexPeak: number;
@@ -118,35 +118,35 @@ export interface FlatParams {
   buttressCount: number;
   /** Buttress Reach. Range 0 .. 1.4. Default 0. */
   buttressReach: number;
-  /** Internode Constriction. Range 0 .. 0.85. Default 0. */
+  /** Internode Constriction: a waist midway between two nodes, the stem narrowed there by this fraction of its radius; a stem may have a nodal ring too. Range 0 .. 0.85. Default 0. */
   internodeConstriction: number;
-  /** Nodal Ring Bulge (Culm). Range 0 .. 0.5. Default 0. */
+  /** Nodal Ring Bulge (Culm): a ring at each node, the stem swollen there by this x radius. Range 0 .. 0.5. Default 0. */
   nodalRingBulge: number;
   /** Aerial Root Density. Range 0 .. 3.5. Default 0. */
   aerialRootDensity: number;
-  /** Lateral roots from each stem's base (0 = none, -1 = auto by habit). Default -1. */
+  /** Lateral roots from each stem's base (0 = none, negative = auto by habit). Range -1 .. 24. Default -1. */
   lateralRootCount: number;
-  /** A lateral root's reach at maturity (m; -1 = auto). Default -1. */
+  /** A lateral root's reach at maturity (m, at least 0.02; negative = auto). Range -1 .. 20. Default -1. */
   lateralRootLength: number;
-  /** Lateral roots' dip below the soil surface (degrees; -1 = auto). Default -1. */
+  /** Lateral roots' dip below the soil surface (degrees; negative = auto). Range -1 .. 80. Default -1. */
   lateralRootDipDeg: number;
   /** Wind Flagging (Krummholz). Range 0 .. 1. Default 0. */
   windFlagging: number;
   /** Crown Dieback. Range 0 .. 1. Default 0. */
   dieback: number;
-  /** Gravitropism at 1 g (-Up/+Down). Range -1 .. 1. Default -0.3. */
+  /** Gravitropism at 1 g (-Up/+Down), not clamped: -1 .. 1 the ordinary span. An order above 0 that leaves it unset takes this × 0.95 if below -0.5, else × 0.45. Range -4 .. 10. Default -0.3. */
   gravTrop: number;
-  /** Self-Weight Sag at 1 g. Range 0 .. 2. Default 0.25. */
+  /** Self-Weight Sag at 1 g: an axis's bend under its own weight; its leaves' too while laminaSag is null. Range 0 .. 2. Default 0.25. */
   sag: number;
   /** Phototropism. Range -0.5 .. 1.5. Default 0.45. */
   photo: number;
   /** Autotropism. Range 0 .. 1. Default 0.3. */
   auto: number;
-  /** Axial Torsion (°/m). Range -40 .. 40. Default 4. */
+  /** Axis Torsion (Twist, °/m). Range -40 .. 40. Default 4. */
   torsion: number;
   /** Climbing Mechanism. Default "none". */
   climbingMode: ClimbingMode;
-  /** Thigmotropism Weight. Range 0 .. 2. Default 0. */
+  /** Thigmotropism Weight. Range 0 .. 4. Default 0. */
   thigmoWeight: number;
   /** How close (m) a climber hugs its support. Default 0.06. */
   climbContactGap: number;
@@ -154,47 +154,47 @@ export interface FlatParams {
   circumnutationRadius: number;
   /** Self-Support Length (m beyond a support, 0 = any). Range 0 .. 3. Default 0. */
   selfSupportLength: number;
-  /** Prostrate Conformance at 1 g. Range 0 .. 1. Default 0. */
+  /** Prostrate (Procumbent) Habit at 1 g. Range 0 .. 1. Default 0. */
   prostrate: number;
-  /** Leaf Complexity. Default "simple". */
+  /** Leaf Type. Default "simple". */
   leafComplexity: LeafComplexity;
-  /** Compound Order (1=Pin, 2=Bipin). Range 1 .. 2. Default 1. */
+  /** Degree of Division (1 Pinnate, 2 Bipinnate). Range 1 .. 2. Default 1. */
   compoundOrder: number;
-  /** Lamina Aspect (W/L). Range 0.05 .. 1.2. Default 0.62. */
+  /** Lamina Aspect (W/L) of a simple blade, a pinna or a leaflet (a palmate lobe 0.84 as wide); a needle's at least 0.02. Range 0.01 .. 1.6. Default 0.62. */
   laminaAspect: number;
-  /** Lamina Peak Pos. Range 0.15 .. 0.85. Default 0.45. */
+  /** Widest Point along Lamina (Ovate ↔ Obovate). Range 0.15 .. 0.85. Default 0.45. */
   laminaPeak: number;
-  /** Petiole Ratio. Range 0 .. 0.45. Default 0.08. */
+  /** Petiole Ratio (of leaf length); a peltate leaf's petiole is 1.4 x this of the leaf's size, 0.3 of it at least; in water it runs to a floating pad at the surface, or holds an emergent one 0.05 .. 0.55 of the leaf's size above it at least. Range 0 .. 0.8. Default 0.08. */
   petioleRatio: number;
-  /** Petiole Thickness. Range 0 .. 0.06. Default 0. */
+  /** Petiole Thickness: a round stalk's diameter, of leaf size; 0: a flat stalk (a peltate leaf's 0.048 of its size, 22 mm at most). Range 0 .. 0.06. Default 0. */
   petioleThickness: number;
-  /** Petiole Insertion (Base↔Peltate). Range 0 .. 0.5. Default 0. */
+  /** Petiole Insertion: up to 0.32 at the blade's base; above it a simple leaf is peltate, a round pad on the petiole's top. Range 0 .. 0.5. Default 0. */
   petioleInsertion: number;
-  /** Lamina Thickness (Succulence). Range 0 .. 0.06. Default 0. */
+  /** Lamina Thickness (Succulence). Range 0 .. 0.08. Default 0. */
   laminaThickness: number;
-  /** Lamina Closure (Sheet↔Tube). Range 0 .. 1. Default 0. */
+  /** Lamina Closure (Flat ↔ Tubular / Ascidiate). Range 0 .. 1. Default 0. */
   laminaClosure: number;
-  /** Margin Serration (Teeth). Range 0 .. 0.5. Default 0. */
+  /** Serration Depth. Range 0 .. 0.5. Default 0. */
   marginSerration: number;
   /** Margin Variegation. Range 0 .. 1. Default 0. */
   variegation: number;
   /** Colour: abaxial. Default "#486a46". */
   abaxialColor: HexColor;
-  /** Pinnae / Lobes. Range 3 .. 40. Default 8. */
+  /** Pinna Pairs (pinnate) / Lobes (palmate, at least 3). Range 1 .. 60. Default 8. */
   pinnaePairs: number;
-  /** Blade Arch. Range -2.2 .. 1.8. Default 0.22. */
+  /** Lamina Arch. Range -2.2 .. 1.8. Default 0.22. */
   bladeArch: number;
-  /** Blade V-Fold. Range 0 .. 65. Default 14. */
+  /** Lamina Fold (Conduplicate). Range 0 .. 65. Default 14. */
   bladeVFold: number;
   /** Lamina Camber (U-Cup). Range -0.8 .. 1.2. Default 0. */
   laminaCamber: number;
-  /** Margin Ruffle. Range 0 .. 1. Default 0. */
+  /** Margin Undulation. Range 0 .. 1. Default 0. */
   marginRuffle: number;
   /** Rosette Heading (Bulb). Range 0 .. 1. Default 0. */
   rosetteHeading: number;
-  /** Foliar Density. Range 0 .. 2.4. Default 1. */
+  /** Leaf Density. Range 0 .. 8. Default 1. */
   leafDensity: number;
-  /** Abscission. Range 0 .. 1. Default 1. */
+  /** Deciduousness (Share of Leaves Shed Each Year). Range 0 .. 1. Default 1. */
   abscission: number;
   /** Season. Range 0 .. 1. Default 0.32. */
   season: number;
@@ -208,13 +208,13 @@ export interface FlatParams {
   flare: number;
   /** Angle (degrees) of a lateral from its parent axis. Default 46. */
   insertionAngle: number;
-  /** Probability (0..1) an apex forks (sympodial and dichotomous habits). Default 0.42. */
+  /** Probability an apex forks at a node, tried at each node past 0.55 of its axis (sympodial and dichotomous habits); 1 forks at the first. Range 0 .. 1. Default 0.1596. */
   forkProb: number;
   /** Leaf length (m). Default 0.45. */
   leafSize: number;
-  /** Inflorescence Scaffold. Default "none". */
+  /** Inflorescence Type. Default "none". */
   inflorescenceType: InflorescenceType;
-  /** Attachment Position. Default "terminal". */
+  /** Inflorescence Position. Default "terminal". */
   inflPos: InflPos;
   /** Terminal Organ. Default "none". */
   terminalOrgan: TerminalOrgan;
@@ -228,39 +228,41 @@ export interface FlatParams {
   leafFallTime: number;
   /** Petal / Tepal Count. Range 3 .. 40. Default 5. */
   petalCount: number;
-  /** Petal Length (m, null = from Fruit). Range 0.005 .. 0.2. null: derived (auto). Default null. */
+  /** Petal Length (m). Range 0.003 .. 0.35. Default 0.074. */
   petalLength: number;
   flowerVariants: number;
   petalJitter: number;
   /** Corolla Whorls (Double). Range 1 .. 4. Default 1. */
   corollaWhorls: number;
-  /** Corolla Fusion (Free↔Tube). Range 0 .. 1. Default 0. */
+  /** Corolla Fusion (Free ↔ Sympetalous). Range 0 .. 1. Default 0. */
   corollaFusion: number;
   /** Floral Symmetry. Default "actinomorphic". */
   floralSymmetry: FloralSymmetry;
-  /** Spathe Bract Wrap. Range 0 .. 1. Default 0. */
+  /** Spathe Wrap. Range 0 .. 1. Default 0. */
   spatheWrap: number;
   /** Colour: petal. Default "#fae8ee". */
   petalColor: HexColor;
-  /** Peduncle length (m). Default 0.16. */
+  /** Peduncle length (m): a solitary flower's stalk is 0.55 of it; a strobilus ignores it; a capitulum's neck; an umbel's peduncle (rays 0.45 of it, at least 0.06 m); a raceme's, panicle's or tiered whorl's whole rachis. Default 0.16. */
   peduncleLen: number;
-  /** A ground rosette's scape height (x leaf size); null = auto. Default null. */
+  /** A ground rosette's scape height (x leaf size); null = auto. Range 0.1 .. 5. Default null. */
   scapeHeightRatio: number | null;
-  /** A ground rosette's scape base radius (m). Default 0.012. */
+  /** Scapes (flowering stems) of a ground rosette or tussock. Range 1 .. 80. null = auto. Default null. */
+  scapeCount: number | null;
+  /** A ground rosette's scape base radius (m). Range 0.0005 .. 0.08. Default 0.012. */
   scapeRadius: number;
   /** Peduncle Gravitropism at 1 g. Range -1 .. 1. Default 0.45. */
   peduncleGrav: number;
-  /** Whorl / Cluster Tiers. Range 1 .. 8. Default 4. */
+  /** Tiers along the Rachis. Range 1 .. 16. A tiered whorl's and a panicle's tiers along the rachis; a raceme has 2 x this many florets, at least 4; the other layouts do not read it. Default 4. */
   whorlTiers: number;
-  /** Units Per Tier. Range 1 .. 12. Default 6. */
+  /** Flowers / Branches / Rays per Tier. Range 1 .. 20. A tiered whorl's units in each whorl; a panicle's side branches in a tier, fewer toward the tip (to a quarter), at least 2; an umbel's rays; a raceme does not read it. Default 6. */
   unitsPerTier: number;
-  /** Panicle: flowers in the cluster at each side branch's tip. Default 1. */
+  /** Flowers in the cluster at each side branch's tip (panicle) or spoke's tip (umbel). Range 1 .. 40. Default 1. */
   panicleClusterSize: number;
-  /** Pericarp Aggregation. Default "simple". */
+  /** Fruit Structure. Default "simple". */
   fruitAggregation: FruitAggregation;
-  /** Fruit Radius (m). Range 0.015 .. 0.32. Default 0.045. */
+  /** Fruit Radius (m). Range 0.002 .. 0.32. Default 0.045. */
   fruitScale: number;
-  /** Fruit Elongation (L/W). Range 0.45 .. 7. Default 1.1. */
+  /** Fruit Elongation (L/W). Range 0.45 .. 16. Default 1.1. */
   fruitElongation: number;
   fruitDensity: number;
   fruitSet: number;
@@ -279,11 +281,11 @@ export interface FlatParams {
   leafCuticleGloss: number;
   reproBloom: number;
   reproCuticleGloss: number;
-  /** Fruit Peak Pos. Range 0.18 .. 0.82. Default 0.5. */
+  /** Widest Point (Ovoid ↔ Obovoid). Range 0.18 .. 0.82. Default 0.5. */
   fruitPeak: number;
   /** Fruit Distal Taper. Range 0 .. 0.95. Default 0.1. */
   fruitTaper: number;
-  /** Fruit Polar Indent. Range 0 .. 0.45. Default 0. */
+  /** Polar Cavities (Stalk Cavity & Apical Basin). Range 0 .. 0.45. Default 0. */
   fruitPolarIndent: number;
   /** Fruit Rib Count. Range 0 .. 16. Default 0. */
   fruitRibCount: number;
@@ -291,9 +293,9 @@ export interface FlatParams {
   fruitRibDepth: number;
   /** Fruit Flatness. Range 0 .. 0.8. Default 0. */
   fruitFlatness: number;
-  /** Seed Locule Bulge. Range 0 .. 0.35. Default 0. */
+  /** Torulose Bulges (Seed Locules, Loment). Range 0 .. 0.35. Default 0. */
   fruitLoment: number;
-  /** Fruit Gravitropism at 1 g. Range -1 .. 1. Default 0.5. */
+  /** Fruit Carriage at 1 g (− Erect / + Pendent). Range -1 .. 1. Default 0.5. */
   fruitGrav: number;
   /** Fruit Curvature. Range 0 .. 1. Default 0. */
   fruitCurve: number;
@@ -303,11 +305,25 @@ export interface FlatParams {
   fruitMatureColor: HexColor;
   /** Colour: bract. Default "#5c152e". */
   bractColor: HexColor;
-  /** Subterranean Organ. Default "none". */
+  /** Underground Storage Organ: a taproot, or stolons each ending in a tuber. Default "none". */
   subterranean: Subterranean;
+  /** Stolons bearing a tuber, on the whole plant, shared round its stems. Range 1 .. 40. Default 8. */
+  tuberCount: number;
+  /** A tuber stolon's run from its stem's base (m). Range 0.02 .. 0.6. Default 0.12. */
+  tuberStolonLength: number;
+  /** The depth a tuber stolon levels off at (m) at 1 g. Range 0.02 .. 0.4. Default 0.08. */
+  tuberDepth: number;
+  /** The largest tuber's length at maturity (m). Range 0.01 .. 0.3. Default 0.08. */
+  tuberLength: number;
+  /** A tuber's length / width. Range 0.6 .. 4. Default 1.3. */
+  tuberElongation: number;
+  /** When tubers start to swell (fraction of the time to maturity). Range 0 .. 0.95. Default 0.4. */
+  tuberInitiation: number;
+  /** Colour: tuber skin. Default "#c8a868". */
+  tuberColor: HexColor;
   /** Entry k overrides any key for order k and above, e.g. [null, {"phyllo": "distichous", "gravTrop": 0}]. Default []. */
   perOrder: (OrderOverride | null)[];
-  /** Max Axes (Safety Cap). Range 20 .. 1200. Default 240. */
+  /** Max Axes (Safety Cap): rounded, at least 1, no upper limit in the core. Range 20 .. 40000. Default 240. */
   maxBranches: number;
   /** Shared Templates Across Seeds: instanced shapes from the settings, not the seed. Default false. */
   /** Twig Clusters: Max Size (of the main axis; 0 = off). Default 0. */
@@ -319,9 +335,11 @@ export interface FlatParams {
   /** Flowers and fruit as instances with timelines. Default true. */
   /** Whorl Count (Whorled). Range 2 .. 8. Default 4. */
   whorlCount: number;
+  /** Whorl Twist (Whorled): the turn (degrees) between successive whorls. null: 180 / whorlCount, each member over a gap of the whorl below. Range 0 .. 180. null: derived (auto). Default null. */
+  whorlTwist: number | null;
   /** Pair Twist (Decussate). Range 0 .. 180. Default 90. */
   pairTwist: number;
-  /** Random spread (degrees) of each rank's azimuth (distichous, decussate). Default 11.459155902616464. */
+  /** Random spread (degrees) of each rank's azimuth: a distichous leaf's, a decussate pair's (its two buds stay opposite). Default 11.459155902616464. */
   rankJitter: number;
   /** Random spread (degrees) of each bud's azimuth. Default 8.594366926962348. */
   azimuthJitter: number;
@@ -343,9 +361,9 @@ export interface FlatParams {
   segsPerM: number | null;
   /** How easily an axis bends under its own weight and the wind. null: derived (auto). Default null. */
   flexCompliance: number | null;
-  /** Nutation Imprint (°/m, left = auto). Range -1 .. 60. Default -1. */
+  /** Nutation Imprint (°/m, negative = auto). Range -1 .. 120. Default -1. */
   nutationDegPerM: number;
-  /** Node Deflection (Zig-Zag). Range 0 .. 40. Default 0. */
+  /** Flexuous Axis (Zig-Zag at Nodes). Range 0 .. 40. Default 0. */
   nodeDeflectionDeg: number;
   /** Most an axis may turn per step of growth (radians per metre, scaled). null: derived (auto). Default null. */
   bendLimit: number | null;
@@ -365,9 +383,11 @@ export interface FlatParams {
   foliageStart: number | null;
   /** Leaves per bud. null: derived (auto). Default null. */
   leafCluster: number | null;
-  /** Leaf Droop at 1 g. Range 0 .. 120. Default 0. */
+  /** Lamina Sag at 1 g: a blade's or rachis's bend toward gravity per metre of its length, whatever the stem's stiffness. null: the bearing order's sag. Range 0 .. 2. null: derived (auto). Default null. */
+  laminaSag: number | null;
+  /** Leaf Droop at 1 g: an axis's leaves (a node's, a spur's, a young shoot's stand-ins) turned toward gravity by up to this, not past plumb; not on ribbed stems, nor a rosette's (rosetteOuterDeg, crownDroopDeg). Range 0 .. 120. Default 0. */
   leafDroopDeg: number;
-  /** Leaf Angle Jitter. Range 0 .. 45. Default 0. */
+  /** Leaf Angle Jitter: each of an axis's leaves pitched up or down at random by up to this; not a rosette's. Range 0 .. 45. Default 0. */
   leafAngleJitterDeg: number;
   /** Whether this order's leaves shade growth (the mature plant's outer orders); false also keeps it bare when young. null: derived (auto). Default null. */
   bearsLeaves: boolean | null;
@@ -391,7 +411,7 @@ export interface FlatParams {
   burlDensity: number;
   /** Burl size (x the stem's radius). Default 0.45. */
   burlSize: number;
-  /** Joint Constriction (Ribbed/Cladode). Range 0 .. 0.8. Default 0.42. */
+  /** Constriction at Articulations (Ribbed / Cladode). Range 0 .. 0.8. Default 0.42. */
   jointConstriction: number;
   /** Radius Smoothing at Junctions. Range 0 .. 4. Default 1. */
   radiusSmoothing: number;
@@ -401,11 +421,11 @@ export interface FlatParams {
   windRefSpeed: number;
   /** Tip radius as a fraction of trunkRadius. null: derived (auto). Default null. */
   tipRadiusFraction: number | null;
-  /** Gravitropism Onset (Elbow). Range 0 .. 2. Default 0. */
+  /** Gravitropism Onset (Elbow): the arc length (m) from the axis's base over which gravitropism eases in; 0 = in full from the base. Range 0 .. 2. Default 0. */
   gravTropOnset: number;
   /** Pinna Length (of Frond; left = auto). Range 0 .. 0.5. null: derived (auto). Default null. */
   pinnaLengthFrac: number | null;
-  /** Terminal Leaflet (Odd-Pinnate). Default false. */
+  /** Terminal Leaflet (Imparipinnate). Default false. */
   pinnaTerminal: boolean;
   /** Pinna Angle to Rachis. Range 10 .. 90. Default 59.8. */
   pinnaAngleDeg: number;
@@ -413,13 +433,15 @@ export interface FlatParams {
   pinnaApexSweepDeg: number;
   /** Pinna Droop below Frond. Range -40 .. 70. Default 0. */
   pinnaDroopDeg: number;
-  /** Crozier Coil (Young Fronds). Range 0 .. 14. Default 0. */
+  /** Interjected Leaflets (of the Envelope; 0 = none). Range 0 .. 0.6. Default 0. */
+  interjectedLeafletRatio: number;
+  /** Circinate Vernation (Crozier Coil, Young Fronds). Range 0 .. 14. Default 0. */
   circinateCoil: number;
   /** Rachis / Stipe Radius (of Frond). Range 0.001 .. 0.02. Default 0.008. */
   rachisRadiusFrac: number;
   /** Rosette: Emerging Leaves (Inner). Range 0 .. 0.6. Default 0. */
   rosetteYoungFraction: number;
-  /** Rosette: Dead Leaves (Outer). Range 0 .. 0.6. Default 0. */
+  /** Rosette: Marcescent (Dead, Retained) Leaves. Range 0 .. 0.6. Default 0. */
   rosetteDeadFraction: number;
   /** Droop (degrees) of an apical rosette's outer leaves (20..170). null: derived (auto). Default null. */
   crownDroopDeg: number | null;
@@ -457,9 +479,9 @@ export interface FlatParams {
   complementSpreadDeg: number;
   /** Distichous Ranks Plane. Default "random". */
   distichousPlane: DistichousPlane;
-  /** Lateral Length Taper to Tip (1 = Conical). Range 0 .. 1.05. Default 0.6. */
+  /** Lateral Length Taper to Tip: in full at acrotony 0 (1 = conical), about a fifth at 0.82, none at 1. Range 0 .. 1.05. Default 0.6. */
   lateralLengthTaper: number;
-  /** Ruffle Waves Along Margin (null = Default). Range 1 .. 40. null: derived (auto). Default null. */
+  /** Ruffle Waves Along the Blade. Range 1 .. 40. null: 3.5 (a peltate pad: 9 round its rim). A blade has 8 rows a wave and at most 96: past 12 waves the ruffle is drawn coarser. Default null. */
   marginRuffleCycles: number | null;
   /** Margin Teeth Count (null = 10). Range 2 .. 60. null: derived (auto). Default null. */
   marginTeeth: number | null;
@@ -475,11 +497,11 @@ export interface FlatParams {
   cladodeThickness: number;
   /** Cladode Pad Profile (0 = Even, 1 = Oval Pads). Range 0 .. 1. Default 0. */
   cladodeProfile: number;
-  /** Leaf Holes (per Side). Range 0 .. 8. Default 0. */
+  /** Fenestrations (per Side). Range 0 .. 8. Default 0. */
   laminaHoles: number;
-  /** Leaf Hole Size. Range 0.05 .. 0.95. Default 0.5. */
+  /** Fenestration Size. Range 0.05 .. 0.95. Default 0.5. */
   laminaHoleSize: number;
-  /** Leaf Hole Position (Midrib to Margin). Range 0.1 .. 0.9. Default 0.5. */
+  /** Fenestration Position (Midrib to Margin). Range 0.1 .. 0.9. Default 0.5. */
   laminaHolePosition: number;
   /** Tear Depth (Fraction to Midrib). Range 0.05 .. 1. Default 0.85. */
   laminaTearDepth: number;
@@ -487,13 +509,13 @@ export interface FlatParams {
   laminaTearDroop: number;
   /** Tear Gap. Range 0 .. 0.9. Default 0. */
   laminaTearGap: number;
-  /** Blade Bend at Petiole. Range 0 .. 120. Default 0. */
+  /** Lamina Bend at Petiole. Range 0 .. 120. Default 0. */
   laminaBendDeg: number;
   /** Borne Low .. High in Crown (null = First Found). Range -1 .. 1. null: derived (auto). Default null. */
   inflHeightBias: number | null;
   /** Sky Light Share (vs Sun Only). Range 0 .. 1. Default 0. */
   skyLightFraction: number;
-  /** Margin Lobes (per Side). Range 0 .. 12. Default 0. */
+  /** Margin Lobes (per Side). N a side draw 2N - 1 lobes in all: the last pair is the end lobe. Range 0 .. 12. Default 0. */
   marginLobes: number;
   /** Lobe Sinus Depth (to Midrib). Range 0 .. 0.95. Default 0.5. */
   marginLobeDepth: number;
@@ -501,7 +523,7 @@ export interface FlatParams {
   leafOutlineJitter: number;
   /** Sinus angle (degrees) at a peltate pad's notch (0 = entire). null: derived (auto). Default null. */
   padSinusDeg: number | null;
-  /** Corolla cupping (0..1.5). Default 0. */
+  /** Corolla Cupping: 0 an open corolla, 1 a cup; above 1 the petals stand closed (a tulip's goblet). Range 0 .. 1.5. Default 0. */
   corollaCup: number;
   /** Petal Apex (Pointed↔Rounded). Range 0 .. 1. Default 0. */
   petalApexShape: number;
@@ -523,7 +545,7 @@ export interface FlatParams {
   tendrilLength: number;
   /** Tendril Coil Turns. Range 0.5 .. 12. Default 4. */
   tendrilCoils: number;
-  /** Node Sheath (x Internode). Range 0 .. 1.5. Default 0. */
+  /** Leaf Sheath at Nodes (Culm Sheath, x Internode). Range 0 .. 1.5. Default 0. */
   nodeSheathLength: number;
   /** Node Sheaths up to (Fraction of Axis). Range 0 .. 1. Default 1. */
   nodeSheathExtent: number;
@@ -539,7 +561,7 @@ export interface FlatParams {
   pitcherLip: number;
   /** Aerial Roots Far Out on Limbs (null = First Found). Range 0 .. 1. null: derived (auto). Default null. */
   aerialRootSpread: number | null;
-  /** Lip Size (x Petal). Range 0.3 .. 2. null: derived (auto). Default null. */
+  /** Labellum (Lip) Size (x Petal). Range 0.3 .. 2. null: derived (auto). Default null. */
   labellumScale: number | null;
   /** Colour of the lip (zygomorphic flowers); null = the petal colour. null: derived (auto). Default null. */
   labellumColor: HexColor | null;
@@ -571,7 +593,7 @@ export interface FlatParams {
   headBlanch: number;
   /** Pipe Model. Default "leaf_area". */
   pipeModel: PipeModel;
-  /** Wood Area per Leaf Area. Range 0.00002 .. 0.002. Default 0.0002. */
+  /** Wood Area per Leaf Area. Range 0.00002 .. 0.004. Default 0.0002. */
   woodAreaPerLeafArea: number;
   /** Disused Pipes per Year of Wood Age. Range 0 .. 2. Default 0.13. */
   disusedPipesPerYear: number;
@@ -579,7 +601,7 @@ export interface FlatParams {
   needlesPerM: number;
   /** Needle Angle to Shoot. Range 10 .. 90. Default 55. */
   needleAngleDeg: number;
-  /** Needles per Fascicle. Range 1 .. 5. Default 1. */
+  /** Needles per Fascicle: a bundle from one point on the shoot (a pine's 2, 3 or 5). Range 1 .. 5. Default 1. */
   fascicleSize: number;
   /** Needled Segment (Instance) Length. Range 0.01 .. 0.2. Default 0.05. */
   needleSegmentLength: number;
@@ -595,7 +617,7 @@ export interface FlatParams {
   shortShootAngleDeg: number;
   /** Spur Leaf Spread. Range 10 .. 110. Default 60. */
   shortShootLeafAngleDeg: number;
-  /** Spines per Areole. Range 1 .. 24. Default 5. */
+  /** Radial Spines per Areole. Range 1 .. 24. Default 5. */
   spineCount: number;
   /** Radial Spine Spread. Range 0 .. 90. Default 49.46. */
   spineSpreadDeg: number;
@@ -603,7 +625,7 @@ export interface FlatParams {
   centralSpineCount: number;
   /** Central Spine Spread. Range 0 .. 60. Default 20. */
   centralSpineSpreadDeg: number;
-  /** Central / Radial Length. Range 0.5 .. 4. Default 1.6. */
+  /** Central Spine Length (x Radial). Range 0.5 .. 4. Default 1.6. */
   centralSpineLength: number;
   /** Spine Length Variation. Range 0 .. 1. Default 0. */
   spineLengthJitter: number;
@@ -623,9 +645,9 @@ export interface FlatParams {
   prickleAngleDeg: number;
   /** Flowering Asynchrony (Phenology Spread). Range 0 .. 0.5. Default 0. */
   phenologySpread: number;
-  /** Sub-Pinnae (Bipinnate). Range 1 .. 12. Default 5. */
+  /** Pinnule Pairs (Bipinnate). Range 1 .. 12. Default 5. */
   subPinnaePairs: number;
-  /** Drupelets / Subunits. Range 4 .. 200. Default 22. */
+  /** Drupelets (Fruitlets). Range 4 .. 200. Default 22. */
   subunitCount: number;
   /** Capitulum Ray Florets. Range 3 .. 60. Default 12. */
   rayCount: number;
@@ -635,7 +657,7 @@ export interface FlatParams {
   rayWidthRatio: number;
   /** The innermost ray series' cup over the disc (degrees). Default 72. */
   rayInnerCupDeg: number;
-  /** Capitulum Disc Radius (m, null = from Leaves). Range 0.005 .. 0.25. null: derived (auto). Default null. */
+  /** Capitulum Receptacle (Disc) Radius (m, null = from Leaves). Range 0.005 .. 0.25. null: derived (auto). Default null. */
   capitulumRadius: number | null;
   /** Ray Length (x Disc Radius). Range 0.2 .. 4. Default 2.2. */
   rayLengthRatio: number;
@@ -657,7 +679,7 @@ export interface FlatParams {
   deadBarkColor: HexColor;
   /** Colour: stem green. Default "#387a38". */
   stemGreenColor: HexColor;
-  /** Colour: velamen. Default "#9ead8f". */
+  /** Colour: velamen (an epiphyte's aerial roots), and a tuber plant's stolons. Default "#9ead8f". */
   velamenColor: HexColor;
   /** Colour: leaf spring. Default "#479e38". */
   leafSpringColor: HexColor;

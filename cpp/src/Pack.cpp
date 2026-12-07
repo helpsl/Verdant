@@ -9,6 +9,7 @@
 #include "Grower.hpp"
 #include "JsMath.hpp"
 #include "Mesh.hpp"
+#include "OrganMesh.hpp"
 #include "OrganSet.hpp"
 #include "Params.hpp"
 #include "Support.hpp"
@@ -83,6 +84,29 @@ Stream ToStream(const MeshBuffer& mesh) {
     stream.loadOffset = F32(mesh.cropOffsets);
     stream.hasLoad = true;
   }
+  return stream;
+}
+// a template level's stream: the mesh's without the vertices no triangle uses (where a
+// row closes to a point, all but one of its vertices)
+Stream TemplateStream(const MeshBuffer& mesh) {
+  Stream stream = ToStream(mesh);
+  constexpr uint32_t UNUSED = UINT32_MAX;
+  std::vector<uint32_t> keptIndex(stream.vertexCount, UNUSED);
+  for (const uint32_t vertex : stream.index) keptIndex[vertex] = 0;
+  uint32_t keptCount = 0;
+  for (uint32_t& kept : keptIndex)
+    if (kept != UNUSED) kept = keptCount++;
+  if (keptCount == stream.vertexCount) return stream;
+  for (std::vector<float>* values : {&stream.position, &stream.normal, &stream.uv, &stream.color, &stream.color2, &stream.color3, &stream.timeline, &stream.origin, &stream.loadOffset, &stream.wind, &stream.order, &stream.occlusion}) {
+    const size_t width = values->size() / stream.vertexCount;
+    for (uint32_t vertex = 0; vertex < stream.vertexCount; vertex++) {
+      const uint32_t kept = keptIndex[vertex];
+      if (kept != UNUSED && kept != vertex) std::copy_n(values->begin() + static_cast<std::ptrdiff_t>(vertex * width), width, values->begin() + static_cast<std::ptrdiff_t>(kept * width));
+    }
+    values->resize(keptCount * width);
+  }
+  for (uint32_t& vertex : stream.index) vertex = keptIndex[vertex];
+  stream.vertexCount = keptCount;
   return stream;
 }
 void HashStream(Fnv& hasher, const Stream* stream) {
@@ -769,7 +793,7 @@ void WriteTubes(Tape& tape, PackedTubes& packed, const TubeSet& tint) {
 
 void WriteBladeShape(Tape& tape, const OrganSet& organSet) {
   const Params& leafSettings = organSet.blade;
-  tape.writeObject(20);
+  tape.writeObject(21);
   tape.writeKey("peakPow");
   tape.writeNumber(organSet.derived.peakPow);
   tape.writeKey("vFoldRad");
@@ -777,7 +801,7 @@ void WriteBladeShape(Tape& tape, const OrganSet& organSet) {
   tape.writeKey("normalBias");
   tape.writeNumber(leafSettings.normalBias);
   tape.writeKey("sag");
-  tape.writeNumber(leafSettings.sag);
+  tape.writeNumber(LaminaSag(leafSettings));
   tape.writeKey("apexShape");
   tape.writeNumber(leafSettings.laminaApexShape);
   tape.writeKey("baseShape");
@@ -790,6 +814,8 @@ void WriteBladeShape(Tape& tape, const OrganSet& organSet) {
   tape.writeNumber(leafSettings.marginSerration);
   tape.writeKey("teeth");
   tape.writeNumber(!IsNull(leafSettings.marginTeeth) ? js::Max(1, leafSettings.marginTeeth) : 10);
+  tape.writeKey("ruffleRad");
+  tape.writeNumber(RuffleRad(leafSettings));
   tape.writeKey("bendDeg");
   tape.writeNumber(js::OrElse(leafSettings.laminaBendDeg, 0));
   tape.writeKey("variegation");
@@ -1198,7 +1224,7 @@ void PackPlant(Tape& tape, Grower& grower) {
       if (mesh.indices.empty())
         part.lods.emplace_back(std::nullopt);
       else
-        part.lods.emplace_back(ToStream(mesh));
+        part.lods.emplace_back(TemplateStream(mesh));
     }
     packTemplate.parts.push_back(std::move(part));
     packTemplate.lodKind = leafSet.bladeLods ? "rows" : "needles";
@@ -1217,12 +1243,12 @@ void PackPlant(Tape& tape, Grower& grower) {
     PackTemplate packTemplate;
     packTemplate.kind = "cluster";
     Part woodPart{"wood", {}};
-    woodPart.lods.emplace_back(ToStream(clusterTemplate.wood));
+    woodPart.lods.emplace_back(TemplateStream(clusterTemplate.wood));
     for (const MeshBuffer& mesh : clusterTemplate.woodLevels) {
       if (mesh.indices.empty())
         woodPart.lods.emplace_back(std::nullopt);
       else
-        woodPart.lods.emplace_back(ToStream(mesh));
+        woodPart.lods.emplace_back(TemplateStream(mesh));
     }
     packTemplate.parts.push_back(std::move(woodPart));
     Part leafPart{"leaves", {}};
@@ -1230,7 +1256,7 @@ void PackPlant(Tape& tape, Grower& grower) {
       if (mesh.indices.empty())
         leafPart.lods.emplace_back(std::nullopt);
       else
-        leafPart.lods.emplace_back(ToStream(mesh));
+        leafPart.lods.emplace_back(TemplateStream(mesh));
     }
     packTemplate.parts.push_back(std::move(leafPart));
     packTemplate.lodKind = clusterTemplate.needles ? "needles" : "rows";
@@ -1245,12 +1271,18 @@ void PackPlant(Tape& tape, Grower& grower) {
     PackTemplate packTemplate;
     packTemplate.kind = reproductionSet.kind == 1 ? "fruit" : "flower";
     Part reproductivePart{"reproductive", {}};
-    reproductivePart.lods.emplace_back(ToStream(reproductionSet.templateMesh));
+    reproductivePart.lods.emplace_back(TemplateStream(reproductionSet.templateMesh));
+    for (const MeshBuffer& mesh : reproductionSet.coarseLevels) {
+      if (mesh.indices.empty())
+        reproductivePart.lods.emplace_back(std::nullopt);
+      else
+        reproductivePart.lods.emplace_back(TemplateStream(mesh));
+    }
+    while (!reproductivePart.lods.back()) reproductivePart.lods.pop_back();
     packTemplate.lodKind = "none";
-    if (!reproductionSet.hull.indices.empty()) {
-      reproductivePart.lods.emplace_back(ToStream(reproductionSet.hull));
+    if (reproductivePart.lods.size() > 1) {
       packTemplate.lodKind = "hull";
-      packTemplate.lodSize = reproductionSet.hullLength;
+      packTemplate.lodSize = reproductionSet.lodSize;
     }
     packTemplate.parts.push_back(std::move(reproductivePart));
     packTemplate.timeline = reproductionSet.kind == 1 ? "fruit" : "organ";
