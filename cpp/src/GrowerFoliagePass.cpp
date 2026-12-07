@@ -1106,10 +1106,10 @@ void Grower::axisFoliage() {
     organSet->organs.push_back(std::move(organ));
   };
   auto canInstanceLeaf = [](const Params& settings) {
-    const bool kind = settings.leafComplexity == LeafComplexity::Simple ? settings.petioleInsertion <= 0.32
-                                                                        : settings.leafComplexity == LeafComplexity::Pinnate ||
-                                                                              settings.leafComplexity == LeafComplexity::Palmate ||
-                                                                              settings.leafComplexity == LeafComplexity::SpineCluster;
+    if (settings.leafComplexity == LeafComplexity::SpineCluster) return true; // (no lamina to close or thicken)
+    const bool kind = settings.leafComplexity == LeafComplexity::Simple
+                          ? settings.petioleInsertion <= 0.32
+                          : settings.leafComplexity == LeafComplexity::Pinnate || settings.leafComplexity == LeafComplexity::Palmate;
     return kind && js::OrElse(settings.laminaClosure, 0) <= 0.12 && !(js::OrElse(settings.laminaThickness, 0) > 0.002);
   };
   auto placeLeaf = [&](const Params& settings, const Vec3& basePoint, const Vec3& outDirection, const Vec3& side, double leafSize, const Vec3& wind,

@@ -22,6 +22,7 @@ const name=process.argv[3];const base={...P.DEFAULTS,...P.PRESETS[name],...(proc
 for(const k of V.params.VIEW_ONLY)delete base[k];const h0=hash(base);const bad=[];let n=0;
 const only=process.env.KEYS?process.env.KEYS.split(' '):null;
 for(const k of Object.keys(P.APPLIES)){if(only&&!only.includes(k))continue;if(P.APPLIES[k][0](base))continue;const it=items[k];if(!it)continue;
+ if(!(k in P.DEFAULTS))continue;   // a control of the page alone (playbackGrowth): no parameter of the plant
  let v;if(it.type==='range'){const cur=base[k]==null?it.min:base[k];v=Math.abs(cur-it.max)>1e-9?it.max:it.min;}
  else if(it.type==='select'){v=it.opts.map(o=>it.num?+o[0]:o[0]).find(x=>String(x)!==String(base[k]));}else if(it.type==='check')v=!base[k];else continue;
  n++;let hv;try{hv=hash({...base,[k]:v});}catch(e){hv='THROWS '+e.message;}if(hv!==h0)bad.push(k+'='+v);if(process.env.PROGRESS)console.log('  ',k,hv===h0?'inert':'CHANGES');}

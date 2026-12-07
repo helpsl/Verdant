@@ -2299,7 +2299,8 @@ function foliageInstanced(s) {
     if (c.bearsLeaves === false || c.leafComplexity === 'needle') continue;
     // (as the core's canInstanceLeaf: simple flat leaves, and compound ones, pinnate or palmate)
     const lc = c.leafComplexity;
-    if (!(lc === 'simple' ? c.petioleInsertion <= 0.32 : lc === 'pinnate' || lc === 'palmate' || lc === 'spine_cluster') || (c.laminaClosure || 0) > 0.12 || (c.laminaThickness || 0) > 0.002) return false;
+    if (lc === 'spine_cluster') continue;
+    if (!(lc === 'simple' ? c.petioleInsertion <= 0.32 : lc === 'pinnate' || lc === 'palmate') || (c.laminaClosure || 0) > 0.12 || (c.laminaThickness || 0) > 0.002) return false;
   }
   return true;
 }
@@ -2368,7 +2369,7 @@ const reproInst = flowers;
 rule('flowerVariants fruitVariants', reproInst, 'No flowers (Inflorescence Type is None)');
 rule('petalJitter', both(reproInst, (s) => Math.round(s.flowerVariants) > 1), 'Only with more than one flower variant');
 rule('fruitAsymmetry', both(reproInst, (s) => Math.round(s.fruitVariants) > 1), 'Only with more than one fruit variant');
-rule('leafVariants', blades, 'No leaf blades (needles or spines)');
+rule('leafVariants', (s) => blades(s) || lcIs('spine_cluster')(s), 'No leaf templates (needles)');
 rule('leafOutlineJitter', both(blades, pos('leafVariants', 1)), 'Only with more than one leaf variant');
 const grav = (s) => s.gravity > 0;
 rule('gravTrop gravTropOnset sag laminaSag leafDroopDeg', grav, 'No gravity (0 g): phototropism and autotropism steer growth');
