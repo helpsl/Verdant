@@ -108,6 +108,9 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
         if (isBipinnate && leafContext.bladeLod >= 2) {
           // far off a pinna's leaflets read as one feathery strip: a blade over their reach
           BladeMesh(leafContext, position, pinnaDirection, pinnaSide, pinnaLength, pinnaLength * BIPINNATE_PINNA_SPREAD, arch * 0.2, 0, 0, 0, wind, order, tint);
+          // (the draws of the leaflets it stands for are still taken, so a replayed frond's run out even)
+          const double leafletDraws = 2 * js::Max(1, js::Round(leafSettings.subPinnaePairs)) - 1;
+          for (int draw = 0; draw < leafletDraws; draw++) leafRandom.range(0, js::PI * 2);
         } else if (isBipinnate) {
           const double subPairs = js::Max(1, js::Round(leafSettings.subPinnaePairs));
           for (int subPair = 0; subPair < subPairs; subPair++) {
