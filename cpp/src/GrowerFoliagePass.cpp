@@ -689,14 +689,12 @@ void Grower::axisFoliage() {
         }
         const Vec3 ring[4] = {vector3::AddScaled(needle.base, needle.widthAxis, spikeWidth), vector3::AddScaled(needle.base, needle.depthAxis, spikeWidth * 0.7), vector3::AddScaled(needle.base, needle.widthAxis, -spikeWidth),
                               vector3::AddScaled(needle.base, needle.depthAxis, -spikeWidth * 0.7)};
-        for (int corner = 0; corner < 4; corner++) {
-          const Vec3 edgeStart = ring[corner], edgeEnd = ring[(corner + 1) % 4];
-          const Vec3 normal = vector3::Norm(vector3::Cross(vector3::Sub(edgeEnd, edgeStart), vector3::Sub(needle.tip, edgeStart)));
-          const uint32_t firstVertex = lodMesh.addVertex(edgeStart, normal, 0, 0, baseColor, {0, 0, 0}, 0, 1);
-          lodMesh.addVertex(edgeEnd, normal, 1, 0, baseColor, {0, 0, 0}, 0, 1);
-          lodMesh.addVertex(needle.tip, normal, 0.5, 1, tipColor, {0, 0.15, 0}, 0, 1);
-          lodMesh.tri(firstVertex, firstVertex + 1, firstVertex + 2);
-        }
+        // a four-sided spike of five vertices: the ring's normals out from the needle's axis
+        const Vec3 ringNormals[4] = {needle.widthAxis, needle.depthAxis, vector3::Scale(needle.widthAxis, -1), vector3::Scale(needle.depthAxis, -1)};
+        const uint32_t firstVertex = lodMesh.addVertex(ring[0], ringNormals[0], 0, 0, baseColor, {0, 0, 0}, 0, 1);
+        for (int corner = 1; corner < 4; corner++) lodMesh.addVertex(ring[corner], ringNormals[corner], corner % 2, 0, baseColor, {0, 0, 0}, 0, 1);
+        const uint32_t tipVertex = lodMesh.addVertex(needle.tip, vector3::Norm(vector3::Sub(needle.tip, needle.base)), 0.5, 1, tipColor, {0, 0.15, 0}, 0, 1);
+        for (uint32_t corner = 0; corner < 4; corner++) lodMesh.tri(firstVertex + corner, firstVertex + (corner + 1) % 4, tipVertex);
       }
       return lodMesh;
     };

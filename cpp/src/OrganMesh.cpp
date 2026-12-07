@@ -881,16 +881,27 @@ void TendrilMesh(MeshBuffer& mesh, const TendrilScene& scene, Vec3 start, const 
   PolyTube(mesh, points, baseRadius, baseRadius * 0.4, color, wind, order, occlusion, true);
 }
 
+// a stalk's chords stay within this share of its length (or its radius, if more) of its curve
+constexpr double STALK_LINE_TOLERANCE = 0.01;
+// stalks thinner than this at the base are three-sided
+constexpr double STALK_THIN_RADIUS_M = 0.0015;
+
 // A stolon from start, run out along radial so far of its fullRun: arching up off the crown,
 // then lying on the ground, veering a little to side; its tip lifts while it grows
 // a flower or fruit stalk: a quadratic Bézier through controlPoint (or arched archY of its
-// length above its middle), five-sided, its sway rising along it
+// length above its middle), its sway rising along it; at most maxSegments, as few as keep
+// it within STALK_LINE_TOLERANCE of the curve, and three-sided when thin
 void StalkMesh(MeshBuffer& mesh, const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& wind, double order,
-               double occlusion, double archY, const std::optional<Vec3>& controlPoint, int segments) {
-  if (vector3::Len(vector3::Sub(end, start)) < 1e-4) return;
-  const int sides = 5, stride = sides + 1;
+               double occlusion, double archY, const std::optional<Vec3>& controlPoint, int maxSegments) {
+  const double length = vector3::Len(vector3::Sub(end, start));
+  if (length < 1e-4) return;
+  const Vec3 curveControl = controlPoint ? *controlPoint : vector3::Add(vector3::Lerp(start, end, 0.5), {0, length * archY, 0});
+  // (a quadratic Bézier's chords in n equal parts leave it by its sagitta / n²)
+  const double sagitta = vector3::Len(vector3::Sub(curveControl, vector3::Lerp(start, end, 0.5))) * 0.5;
+  const double tolerance = js::Max(startRadius, length * STALK_LINE_TOLERANCE);
+  const int segments = static_cast<int>(Clamp(js::Ceil(js::Sqrt(sagitta / tolerance)), 1, maxSegments));
+  const int sides = startRadius < STALK_THIN_RADIUS_M ? 3 : 5, stride = sides + 1;
   const uint32_t baseVertex = mesh.count;
-  const Vec3 curveControl = controlPoint ? *controlPoint : vector3::Add(vector3::Lerp(start, end, 0.5), {0, vector3::Len(vector3::Sub(end, start)) * archY, 0});
   Vec3 previousTangent = vector3::Norm(vector3::Sub(curveControl, start)), normal = InitialNormal(previousTangent);
   for (int i = 0; i <= segments; i++) {
     const double t = static_cast<double>(i) / segments, complement = 1 - t;
