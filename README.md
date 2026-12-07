@@ -61,7 +61,7 @@ client.forget(idsNoLongerDrawn);   // a later plant that uses one gets it again
 
 Instanced shapes are templates with a content id: the worker sends each one once, in
 the result of the first plant that uses it, and every plant (any seed) that makes the
-same shape refers to the same id. API version 21; api/Verdant.d.ts lists
+same shape refers to the same id. API version 22; api/Verdant.d.ts lists
 what each version changed. Each template and each plant carries its box (`bounds`):
 what an engine frames its cards and impostors by (`docs/impostors.md`).
 

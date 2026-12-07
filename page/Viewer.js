@@ -1869,6 +1869,7 @@ const SECTIONS = [
       { type: 'range', k: 'sag', lbl: 'Self-Weight Sag at 1 g', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'leafDroopDeg', lbl: 'Leaf Droop at 1 g', min: 0, max: 120, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'peduncleGrav', lbl: 'Peduncle Gravitropism at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'scapeCount', lbl: 'Scapes (null = Auto)', min: 1, max: 80, step: 1, fmt: v => v == null ? 'auto' : String(Math.round(v)) },
       { type: 'range', k: 'scapeHeightRatio', lbl: 'Scape Height (x Leaf Size; null = Auto)', min: 0.1, max: 3, step: 0.05, fmt: v => v == null ? 'auto' : v.toFixed(2) },
       { type: 'range', k: 'scapeRadius', lbl: 'Scape Radius (m)', min: 0.0005, max: 0.03, step: 0.0005, fmt: v => v.toFixed(4) },
       { type: 'range', k: 'fruitGrav', lbl: 'Fruit Gravitropism at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
@@ -2229,7 +2230,7 @@ rule('laminaTearDepth laminaTearDroop laminaTearGap', both(blades, pos('laminaTe
 rule('midribRadius', blades, 'No leaf blades (needles or spines)');
 rule('stolonLength stolonEmergence stolonInterval stolonRadius', (s) => s.stolonCount > 0, 'No stolons');
 rule('stolonCount', (s) => s.meristemLayout === 'basal_rosette', 'Only for a basal rosette');
-rule('scapeHeightRatio scapeRadius', (s) => s.meristemLayout === 'basal_rosette' || s.meristemLayout === 'caespitose_tussock', 'Only for a ground rosette');
+rule('scapeHeightRatio scapeRadius scapeCount', (s) => s.meristemLayout === 'basal_rosette' || s.meristemLayout === 'caespitose_tussock', 'Only for a ground rosette');
 rule('furledLeaves deadLeafCollapse suckerCount suckerEmergence suckerInterval suckerSpacing suckerLeanDeg', (s) => s.meristemLayout === 'apical_rosette', 'Only for an apical rosette (a crown on a trunk)');
 rule('tendrilLength tendrilCoils', pos('tendrilProb'), 'No tendrils');
 rule('pitcherHood pitcherWing pitcherLip pitcherMouthSlope', both(blades, pos('laminaClosure', 0.12)), 'Only for closed (pitcher) leaves');

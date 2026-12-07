@@ -39,8 +39,10 @@
  * blades; a palmate leaf's petiole coarsens with its blades; tubes in order of branch
  * order and thickness; PlantOutput.seasonChanges.
  * 21: environment.groundSlopeDeg and groundAspectDeg: sloping soil for the roots (level by
- * default; every plant's key changes with the new parameters). */
-export type ApiVersion = 21;
+ * default; every plant's key changes with the new parameters).
+ * 22: inflorescence.scapeCount (auto by default; every plant's key changes with it).
+ * GenerateOptions.playback false also leaves out the tubes dead by the plant's age. */
+export type ApiVersion = 22;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {

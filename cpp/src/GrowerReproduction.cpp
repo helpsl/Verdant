@@ -1347,11 +1347,12 @@ void ReproductionPass::run() {
     }
     sites.resize(writeIndex);
   } else {
-    const int culms = grower.meristem == MeristemLayout::CaespitoseTussock ? 6 : (grower.waterY > 0.05 ? 3 : 1);
+    const bool tussock = grower.meristem == MeristemLayout::CaespitoseTussock;
+    const int culms = IsNull(config.scapeCount) ? (tussock ? 6 : (grower.waterY > 0.05 ? 3 : 1)) : static_cast<int>(Clamp(js::Round(config.scapeCount), 1, 80));
     for (int culm = 0; culm < culms; culm++) {
       const double azimuth = (static_cast<double>(culm) / culms) * js::PI * 2 + siteRandom.nextSigned() * 0.35;
       // an axillary scape rises from a leaf axil out among the leaves, leaning out (an echeveria's)
-      const bool axillaryScape = config.inflPos == InflPos::Axillary && culms == 1 && grower.waterY <= 0.05;
+      const bool axillaryScape = config.inflPos == InflPos::Axillary && !tussock && grower.waterY <= 0.05;
       const double baseRadius = config.crownRadius * siteRandom.range(0.05, 0.55) + (axillaryScape ? grower.effectiveLeafSize * 0.3 : 0);
       const Vec3 radial = vector3::Add(vector3::Scale(grower.sideAxisX, js::Cos(azimuth)), vector3::Scale(grower.sideAxisZ, js::Sin(azimuth)));
       const Vec3 culmBase = vector3::AddScaled(vector3::Scale(radial, baseRadius), grower.upAxis, 0.01);

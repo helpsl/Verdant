@@ -246,6 +246,8 @@ export interface FlatParams {
   peduncleLen: number;
   /** A ground rosette's scape height (x leaf size); null = auto. Default null. */
   scapeHeightRatio: number | null;
+  /** Scapes (flowering stems) of a ground rosette or tussock. Range 1 .. 80. null = auto. Default null. */
+  scapeCount: number | null;
   /** A ground rosette's scape base radius (m). Default 0.012. */
   scapeRadius: number;
   /** Peduncle Gravitropism at 1 g. Range -1 .. 1. Default 0.45. */

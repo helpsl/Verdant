@@ -357,6 +357,11 @@ export interface VerdantInflorescence {
   peduncleLengthM: number;
   /** A ground rosette's scape (its leafless flowering stem) height, × leaf size. null = auto (about 1.1). Range 0.1 .. 3. Default null. */
   scapeHeightRatio: number | null;
+  /**
+   * Scapes: the flowering stems (a grass's culms) a ground rosette or tussock sends up.
+   * Range 1 .. 80. null = auto: 6 for a tussock, 3 for a floating rosette, else 1. Default null.
+   */
+  scapeCount: number | null;
   /** A ground rosette's scape radius at its base (m). Range 0.0005 .. 0.03. Default 0.012. */
   scapeRadiusM: number;
   /** Peduncle Gravitropism at 1 g: -1 up .. 1 down. Range -1 .. 1. Default 0.45. */
