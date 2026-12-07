@@ -1842,162 +1842,96 @@ const PRESET_LIST = [
 function liveMaterials() { if (pageCore) curMaterials = pageCore.materials(flatOf(presetParams())); return false; }
 const SECTIONS = [
   {
-    title: 'Environment, Aquatic & Ontogeny', gravButtons: true, items: [
+    title: 'Environment', gravButtons: true, items: [
+      { type: 'head', lbl: 'Gravity' },
       { type: 'range', k: 'gravity', lbl: 'Gravity (m/s²)', min: 0, max: 15, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Light' },
       { type: 'range', k: 'lightAz', lbl: 'Light Azimuth', min: 0, max: 360, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'lightEl', lbl: 'Light Elevation', min: -20, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'skyLightFraction', lbl: 'Sky Light Share (vs Sun Only)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Wind' },
       { type: 'range', k: 'wind', lbl: 'Wind Strength', min: 0, max: 1, step: 0.02, regen: false, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'windRefSpeed', lbl: 'Wind Speed at Wind 1', min: 1, max: 20, step: 0.5, fmt: v => v.toFixed(1) + ' m/s' },
+      { type: 'head', lbl: 'Water' },
       { type: 'range', k: 'waterLevel', lbl: 'Water Surface Y (m)', min: 0, max: 8, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'buoyancy', lbl: 'Aquatic Buoyancy at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'fluidCurrent', lbl: 'Fluid Current', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'substrateTilt', lbl: 'Epiphyte Substrate Tilt', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'buoyancy', lbl: 'Aquatic Buoyancy at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Ground & Substrate' },
       { type: 'range', k: 'groundSlope', lbl: 'Ground Slope (roots)', min: 0, max: 60, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'groundAspect', lbl: 'Ground Aspect (downhill)', min: 0, max: 360, step: 1, fmt: v => Math.round(v) + '°' },
-      { type: 'select', k: 'supportMode', lbl: 'Support / Obstacle', opts: [['none', 'None'], ['stake', 'Stake'], ['trellis', 'Wire Trellis'], ['mesh', 'Mesh Fence'], ['pergola', 'Pergola'], ['pillar', 'Pillar'], ['wall', 'Wall'], ['pod', '0g Habitat Pod']] },
-      { type: 'range', k: 'supportHeight', lbl: 'Support Height', min: 0.3, max: 5, step: 0.05, fmt: v => v.toFixed(2) + ' m' },
-      { type: 'range', k: 'supportOffset', lbl: 'Support Offset', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) + ' m' },
-      { type: 'range', k: 'supportSpan', lbl: 'Support Span', min: 0.3, max: 5, step: 0.05, fmt: v => v.toFixed(2) + ' m' },
-      { type: 'range', k: 'supportWireSpacing', lbl: 'Wire / Rafter Spacing', min: 0.05, max: 1, step: 0.01, fmt: v => v.toFixed(2) + ' m' },
-      { type: 'range', k: 'supportWireStart', lbl: 'Lowest Wire', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) + ' m' },
-      { type: 'range', k: 'supportRadius', lbl: 'Post Radius', min: 0.005, max: 0.1, step: 0.001, fmt: v => (v * 100).toFixed(1) + ' cm' },
+      { type: 'range', k: 'substrateTilt', lbl: 'Epiphyte Substrate Tilt', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' }
+    ]
+  },
+  {
+    title: 'Ontogeny & Phenology', items: [
+      { type: 'head', lbl: 'Time & Age' },
       // Time (the page's, not a parameter): years since germination; it sets Age (of
       // the years to maturity) and Season (the time of year), and Play runs it
       { type: 'range', k: 'timeYears', lbl: 'Time (Years: drives Age and Season)', min: 0, max: 2, step: 0.01, playBtn: true,
         get: () => timeYears, set: setTime, maxFn: () => Math.max(1, state.yearsToMaturity) + 1, fmt: v => v.toFixed(2) + ' y' },
-      { type: 'range', k: 'ontogenyAge', lbl: 'Ontogeny Age', min: 0.08, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'ontogenyAge', lbl: 'Ontogenetic Age', min: 0.08, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'check', k: 'playbackGrowth', lbl: 'Time Plays One Plant Back (off: rebuild at each age)' },
       { type: 'range', k: 'yearsToMaturity', lbl: 'Years To Maturity', min: 1, max: 200, step: 1, fmt: v => v.toFixed(0) + ' yr' },
-      { type: 'range', k: 'foliageSeasons', lbl: 'Foliage Seasons', min: 0.5, max: 40, step: 0.5, fmt: v => v.toFixed(1) + ' yr' }
+      { type: 'range', k: 'season', lbl: 'Season (0 Spring .. 1 End of Winter)', min: 0, max: 1, step: 0.01, regen: false, fmt: v => v.toFixed(2) },   // (live: leaves, flowers, fruit)
+      { type: 'head', lbl: 'Leaf Phenology' },
+      { type: 'range', k: 'foliageSeasons', lbl: 'Leaf Longevity (Years on the Shoot)', min: 0.5, max: 40, step: 0.5, fmt: v => v.toFixed(1) + ' yr' },
+      { type: 'range', k: 'abscission', lbl: 'Deciduousness (Share of Leaves Shed Each Year)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafOutTime', lbl: 'Leaf Flush (Bud Burst, Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafAutumnTime', lbl: 'Autumn Senescence (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafFallTime', lbl: 'Leaf Fall (Abscission, Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Flowering & Fruiting' },
+      // the plant's year (season units; past 1 is next year): flowers and fruit follow
+      // the Season slider by these
+      { type: 'range', k: 'bloomTime', lbl: 'Anthesis (Full Bloom, Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'floweringTime', lbl: 'Flower Lasts (Bud to Wilted, Years)', min: 0.01, max: 0.4, step: 0.005, fmt: v => v.toFixed(3) },
+      { type: 'range', k: 'phenologySpread', lbl: 'Flowering Asynchrony (Phenology Spread)', min: 0, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'ripeTime', lbl: 'Fruit Ripe (Time of Year; > 1 Next Year)', min: 0, max: 2, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'fruitFallTime', lbl: 'Fruit Falls (null = a Quarter Year after Ripe)', min: 0, max: 2.5, step: 0.01, fmt: v => v == null ? 'default' : v.toFixed(2) }
     ]
   },
   {
-    title: 'Tropisms: Response to Gravity & Light', items: [
-      { type: 'range', k: 'gravSenseHalfG', lbl: 'Gravity Sensing: Half Response At (0 = linear in g)', min: 0, max: 1, step: 0.005, fmt: v => v > 0 ? v.toFixed(3) + ' g' : 'linear' },
-      { type: 'range', k: 'gravimorphism', lbl: 'Gravimorphism: Build Adapts to Gravity (1 = typical measured)', min: 0, max: 4, step: 0.05, fmt: v => v > 0 ? v.toFixed(2) : 'off' },
-      { type: 'range', k: 'gravimorphFloorG', lbl: 'Gravimorphism: Built as in 0 g Below', min: 0.01, max: 1, step: 0.01, fmt: v => v.toFixed(2) + ' g' },
-      { type: 'range', k: 'gravTrop', lbl: 'Gravitropism at 1 g (-Up/+Down)', min: -4, max: 10, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'gravTropOnset', lbl: 'Gravitropism Onset (Elbow)', min: 0, max: 2, step: 0.02, fmt: v => v.toFixed(2) + ' m' },
-      { type: 'range', k: 'sag', lbl: 'Self-Weight Sag at 1 g', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'laminaSag', lbl: 'Lamina Sag at 1 g (null = Self-Weight Sag)', min: 0, max: 2, step: 0.05, fmt: v => v == null ? 'as the stem' : v.toFixed(2) },
-      { type: 'range', k: 'leafDroopDeg', lbl: 'Leaf Droop at 1 g', min: 0, max: 120, step: 1, fmt: v => Math.round(v) + '°' },
-      { type: 'range', k: 'peduncleGrav', lbl: 'Peduncle Gravitropism at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'scapeCount', lbl: 'Scapes (null = Auto)', min: 1, max: 80, step: 1, fmt: v => v == null ? 'auto' : String(Math.round(v)) },
-      { type: 'range', k: 'scapeHeightRatio', lbl: 'Scape Height (x Leaf Size; null = Auto)', min: 0.1, max: 5, step: 0.05, fmt: v => v == null ? 'auto' : v.toFixed(2) },
-      { type: 'range', k: 'scapeRadius', lbl: 'Scape Radius (m)', min: 0.0005, max: 0.08, step: 0.0005, fmt: v => v.toFixed(4) },
-      { type: 'range', k: 'fruitGrav', lbl: 'Fruit Gravitropism at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'prostrate', lbl: 'Prostrate Conformance at 1 g', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'selfSupportLength', lbl: 'Self-Support Length (m beyond a support, 0 = any)', min: 0, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'photo', lbl: 'Phototropism', min: -0.5, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'auto', lbl: 'Autotropism', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) }
-    ]
-  },
-  {
-    title: 'Meristem & Architecture', items: [
-      { type: 'select', k: 'meristemLayout', lbl: 'Meristem Layout', opts: [['branching_axes', 'Branching Axes'], ['basal_rosette', 'Basal Rosette'], ['apical_rosette', 'Apical Rosette'], ['caespitose_tussock', 'Caespitose Tussock']] },
-      { type: 'select', k: 'habit', lbl: 'Branching Habit', opts: [['monopodial', 'Monopodial'], ['sympodial', 'Sympodial'], ['dichotomous', 'Dichotomous']] },
-      { type: 'range', k: 'forkCount', lbl: 'Shoots at a Fork (0 auto)', min: 0, max: 3, step: 1, fmt: v => v > 0 ? String(v) : 'auto' },
-      { type: 'check', k: 'forkContinuesAxis', lbl: 'Fork Shoots Continue the Axis' },
-      { type: 'select', k: 'phyllo', lbl: 'Phyllotaxis', opts: [['spiral', 'Spiral'], ['distichous', 'Distichous (2 ranks)'], ['decussate', 'Decussate (pairs)'], ['whorled', 'Whorled']] },
-      { type: 'select', k: 'distichousPlane', lbl: 'Distichous Ranks Plane', opts: [['random', 'Any (Random)'], ['horizontal', 'Horizontal (Flat Sprays)']] },
-      { type: 'range', k: 'lateralLengthTaper', lbl: 'Lateral Length Taper to Tip (in Full at Acrotony 0)', min: 0, max: 1.05, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'divAngle', lbl: 'Divergence Angle', min: 30, max: 180, step: 0.5, fmt: v => v.toFixed(1) + '°' },
-      { type: 'range', k: 'apical', lbl: 'Apical Dominance', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+    title: 'Habit & Architecture', items: [
+      { type: 'head', lbl: 'Growth Form' },
+      { type: 'select', k: 'meristemLayout', lbl: 'Growth Form', opts: [['branching_axes', 'Branching Axes'], ['basal_rosette', 'Basal Rosette'], ['apical_rosette', 'Apical Rosette'], ['caespitose_tussock', 'Caespitose Tussock']] },
       { type: 'range', k: 'orders', lbl: 'Branch Orders', min: 1, max: 8, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'stemCount', lbl: 'Basal Stems', min: 1, max: 60, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'stemRowLength', lbl: 'Stems Planted in a Row (m; 0 = Ring)', min: 0, max: 30, step: 0.1, fmt: v => v.toFixed(1) },
       { type: 'range', k: 'basalSpread', lbl: 'Basal Spread', min: 0, max: 78, step: 1, fmt: v => Math.round(v) + '°' },
-      { type: 'range', k: 'acrotony', lbl: 'Acrotony (Bush ↔ Tree)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'pipeExp', lbl: 'Pipe Model Exponent', min: 1.8, max: 3.0, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'select', k: 'pipeModel', lbl: 'Pipe Model', opts: [['tips', 'From Tip Radii'], ['leaf_area', 'From Leaf Area (Shinozaki)']] },
-      { type: 'range', k: 'woodAreaPerLeafArea', lbl: 'Wood Area per Leaf Area', min: 0.00002, max: 0.004, step: 0.00001, fmt: v => v.toFixed(5) },
-      { type: 'range', k: 'disusedPipesPerYear', lbl: 'Disused Pipes per Year of Wood Age', min: 0, max: 2, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'prostrate', lbl: 'Prostrate (Procumbent) Habit at 1 g', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Branching' },
+      { type: 'select', k: 'habit', lbl: 'Branching Pattern', opts: [['monopodial', 'Monopodial'], ['sympodial', 'Sympodial'], ['dichotomous', 'Dichotomous']] },
+      { type: 'range', k: 'forkCount', lbl: 'Shoots at a Fork (0 auto)', min: 0, max: 3, step: 1, fmt: v => v > 0 ? String(v) : 'auto' },
+      { type: 'check', k: 'forkContinuesAxis', lbl: 'Fork Shoots Continue the Axis' },
+      { type: 'range', k: 'apical', lbl: 'Apical Dominance', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'acrotony', lbl: 'Basitony ↔ Acrotony (Shrub ↔ Tree)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'lateralLengthTaper', lbl: 'Lateral Length Taper to Tip (in Full at Acrotony 0)', min: 0, max: 1.05, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'branchComplement', lbl: 'Shoots per Breaking Bud (Complement)', min: 1, max: 9, step: 1, fmt: v => String(Math.round(v)) },
+      { type: 'range', k: 'complementSpreadDeg', lbl: 'Complement Spread', min: 0, max: 180, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'head', lbl: 'Phyllotaxis' },
+      { type: 'select', k: 'phyllo', lbl: 'Phyllotaxis', opts: [['spiral', 'Spiral'], ['distichous', 'Distichous (2 ranks)'], ['decussate', 'Decussate (pairs)'], ['whorled', 'Whorled']] },
+      { type: 'range', k: 'divAngle', lbl: 'Divergence Angle', min: 30, max: 180, step: 0.5, fmt: v => v.toFixed(1) + '°' },
+      { type: 'select', k: 'distichousPlane', lbl: 'Distichous Ranks Plane', opts: [['random', 'Any (Random)'], ['horizontal', 'Horizontal (Flat Sprays)']] },
+      { type: 'range', k: 'pairTwist', lbl: 'Pair Twist (Decussate)', min: 0, max: 180, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'whorlCount', lbl: 'Whorl Count (Whorled)', min: 2, max: 8, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'whorlTwist', lbl: 'Whorl Twist (Whorled; null = Alternating)', min: 0, max: 180, step: 1, fmt: v => v == null ? 'alternating' : Math.round(v) + '°' },
-      { type: 'range', k: 'pairTwist', lbl: 'Pair Twist (Decussate)', min: 0, max: 180, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'head', lbl: 'Nodes & Internodes' },
       { type: 'range', k: 'internodeLength', lbl: 'Internode Length (0 = auto)', min: 0, max: 0.6, step: 0.005, fmt: v => (v > 0 ? v.toFixed(3) + ' m' : 'auto') },
       { type: 'range', k: 'minNodesPerAxis', lbl: 'Min Nodes per Axis (auto)', min: 2, max: 12, step: 1, fmt: v => Math.round(v) },
-      { type: 'range', k: 'maxBranches', lbl: 'Max Axes (Safety Cap)', min: 20, max: 40000, step: 10, log: true, fmt: v => Math.round(v) },
-      { type: 'range', k: 'clusterSizeRatio', lbl: 'Twig Clusters: Max Size (of the Main Axis; 0 = Off)', min: 0, max: 0.5, step: 0.005, fmt: v => v > 0 ? v.toFixed(3) : 'off' },
-      { type: 'range', k: 'clusterTemplates', lbl: 'Twig Clusters: Templates', min: 4, max: 64, step: 1, fmt: v => Math.round(v) },
-      { type: 'range', k: 'clusterAgeStep', lbl: 'Twig Clusters: Age Step', min: 0.02, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'nodeDeflectionDeg', lbl: 'Flexuous Axis (Zig-Zag at Nodes)', min: 0, max: 40, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'head', lbl: 'Short Shoots (Brachyblasts)' },
+      { type: 'range', k: 'shortShootFraction', lbl: 'Short Shoots (Share of Buds)', min: 0, max: 1, step: 0.01, fmt: v => Math.round(v * 100) + '%' },
+      { type: 'range', k: 'shortShootLeaves', lbl: 'Leaves per Short Shoot', min: 1, max: 40, step: 1, fmt: v => String(Math.round(v)) },
+      { type: 'range', k: 'shortShootLengthFrac', lbl: 'Short Shoot Length (of Leaf)', min: 0.02, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'shortShootAngleDeg', lbl: 'Short Shoot Angle to Axis', min: 10, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'shortShootLeafAngleDeg', lbl: 'Spur Leaf Spread', min: 10, max: 110, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'head', lbl: 'Canopy Light & Crown Shaping' },
       { type: 'range', k: 'shadeTol', lbl: 'Shade Tolerance', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'lightExtinction', lbl: 'Light Extinction by Foliage (k)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'skyLightFraction', lbl: 'Sky Light Share (vs Sun Only)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'clumpingIndex', lbl: 'Foliage Clumping Index (shade share)', min: 0.05, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'spaceComp', lbl: 'Space Competition', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'windFlagging', lbl: 'Wind Flagging (Krummholz)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'dieback', lbl: 'Crown Dieback', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) }
-    ]
-  },
-  {
-    title: 'Stem Swelling, Roots & Climbing', items: [
-      { type: 'select', k: 'crossSectionMode', lbl: 'Cross-Section', opts: [['circular', 'Circular'], ['ribbed', 'Ribbed / Fluted'], ['cladode_flat', 'Cladode Flat']] },
-      { type: 'range', k: 'cladodeWidth', lbl: 'Cladode Width (x Radius)', min: 0.5, max: 8, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'cladodeThickness', lbl: 'Cladode Thickness (x Radius)', min: 0.1, max: 1.5, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'cladodeProfile', lbl: 'Cladode Pad Profile (0 = Even, 1 = Oval Pads)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'ribCount', lbl: 'Rib Count', min: 4, max: 18, step: 1, fmt: v => Math.round(v) },
-      { type: 'range', k: 'ribDepth', lbl: 'Rib Depth', min: 0, max: 0.4, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'caudexSwelling', lbl: 'Caudex Swelling (Bottle)', min: 0, max: 1.4, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'caudexPeak', lbl: 'Caudex Peak Height', min: 0.15, max: 0.85, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'buttressCount', lbl: 'Plank Buttress Flanges', min: 0, max: 10, step: 1, fmt: v => Math.round(v) },
-      { type: 'range', k: 'buttressReach', lbl: 'Buttress Reach', min: 0, max: 1.4, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'nodalRingBulge', lbl: 'Nodal Ring Bulge (Culm)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'internodeConstriction', lbl: 'Internode Constriction (Waist Between Nodes)', min: 0, max: 0.85, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'aerialRootDensity', lbl: 'Aerial Root Density', min: 0, max: 3.5, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'lateralRootCount', lbl: 'Lateral Roots', min: -1, max: 24, step: 1, fmt: v => (v < 0 ? 'Auto' : Math.round(v)) },
-      { type: 'range', k: 'lateralRootLength', lbl: 'Lateral Root Reach (m)', min: -1, max: 20, step: 0.05, fmt: v => (v < 0 ? 'Auto' : v.toFixed(2)) },
-      { type: 'range', k: 'lateralRootDipDeg', lbl: 'Lateral Root Dip (deg)', min: -1, max: 80, step: 1, fmt: v => (v < 0 ? 'Auto' : v.toFixed(0)) },
-      { type: 'range', k: 'aerialRootSpread', lbl: 'Aerial Roots Far Out on Limbs (null = First Found)', min: 0, max: 1, step: 0.05, fmt: v => v == null ? 'first found' : v.toFixed(2) },
-      { type: 'range', k: 'stemChlorophyll', lbl: 'Stem Chlorophyll', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'nutationDegPerM', lbl: 'Nutation Imprint (°/m, left = auto)', min: -1, max: 120, step: 1, fmt: v => (v < 0 ? 'auto' : Math.round(v) + '°/m') },
-      { type: 'range', k: 'nutationWavelength', lbl: 'Nutation Wavelength', min: 0.1, max: 3, step: 0.05, fmt: v => (v == null ? 'auto' : v.toFixed(2) + ' m') },
-      { type: 'range', k: 'nodeDeflectionDeg', lbl: 'Node Deflection (Zig-Zag)', min: 0, max: 40, step: 1, fmt: v => Math.round(v) + '°' },
-      { type: 'range', k: 'junctionBlend', lbl: 'Junction Weld (Shading Blend)', min: 0, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'branchCollar', lbl: 'Branch Collar Swelling', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'knotSize', lbl: 'Knots of Shed Branches', min: 0, max: 1.5, step: 0.05, fmt: v => (v > 0 ? v.toFixed(2) : 'none') },
-      { type: 'range', k: 'burlDensity', lbl: 'Burls (per m of Trunk and Limbs)', min: 0, max: 4, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'burlSize', lbl: 'Burl Size (x Stem Radius)', min: 0.1, max: 1.2, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'jointConstriction', lbl: 'Joint Constriction (Ribbed/Cladode)', min: 0, max: 0.8, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'radiusSmoothing', lbl: 'Radius Smoothing at Junctions', min: 0, max: 4, step: 0.1, fmt: v => v.toFixed(1) },
-      { type: 'range', k: 'stemModulusGPa', lbl: 'Stem Stiffness E (Wind Sway)', min: 0.2, max: 20, step: 0.1, fmt: v => v.toFixed(1) + ' GPa' },
-      { type: 'range', k: 'windRefSpeed', lbl: 'Wind Speed at Wind 1', min: 1, max: 20, step: 0.5, fmt: v => v.toFixed(1) + ' m/s' },
-      { type: 'range', k: 'torsion', lbl: 'Axial Torsion (°/m)', min: -40, max: 40, step: 1, fmt: v => Math.round(v) + '°' },
-      { type: 'select', k: 'climbingMode', lbl: 'Climbing Mechanism', opts: [['none', 'None'], ['twining', 'Twining'], ['adventitious_cling', 'Adventitious Cling'], ['tied', 'Tied (trained)']] },
-      { type: 'range', k: 'circumnutationRadius', lbl: 'Circumnutation Sweep Radius (m, 0 = reach 1.8 m)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'thigmoWeight', lbl: 'Thigmotropism Weight', min: 0, max: 4, step: 0.05, fmt: v => v.toFixed(2) },
-    ]
-  },
-  {
-    title: 'Foliar Organs (3D, Tubular & Peltate)', items: [
-      { type: 'select', k: 'leafComplexity', lbl: 'Leaf Complexity', opts: [['simple', 'Simple Blade'], ['pinnate', 'Pinnate Frond'], ['palmate', 'Palmate Lobed'], ['needle', 'Needles'], ['spine_cluster', 'Areole Spines']] },
-      { type: 'range', k: 'clumpingIndex', lbl: 'Foliage Clumping Index (shade share)', min: 0.05, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'needlesPerM', lbl: 'Needles per Metre of Shoot', min: 50, max: 3000, step: 10, fmt: v => String(Math.round(v)) },
-      { type: 'range', k: 'needleAngleDeg', lbl: 'Needle Angle to Shoot', min: 10, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
-      { type: 'range', k: 'fascicleSize', lbl: 'Needles per Fascicle', min: 1, max: 5, step: 1, fmt: v => String(Math.round(v)) },
-      { type: 'range', k: 'needleSegmentLength', lbl: 'Needled Segment (Instance) Length', min: 0.01, max: 0.2, step: 0.005, fmt: v => v.toFixed(3) + ' m' },
-      { type: 'range', k: 'compoundOrder', lbl: 'Compound Order (1=Pin, 2=Bipin)', min: 1, max: 2, step: 1, fmt: v => Math.round(v) },
-      { type: 'range', k: 'laminaAspect', lbl: 'Lamina Aspect (W/L)', min: 0.01, max: 1.6, step: 0.002, fmt: v => v.toFixed(3) },
-      { type: 'range', k: 'laminaPeak', lbl: 'Lamina Peak Pos', min: 0.15, max: 0.85, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'laminaThickness', lbl: 'Lamina Thickness (Succulence)', min: 0, max: 0.08, step: 0.002, fmt: v => v.toFixed(3) },
-      { type: 'range', k: 'laminaClosure', lbl: 'Lamina Closure (Sheet↔Tube)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'petioleRatio', lbl: 'Petiole Ratio', min: 0, max: 0.8, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'petioleThickness', lbl: 'Petiole Thickness', min: 0, max: 0.06, step: 0.002, fmt: v => v.toFixed(3) },
-      { type: 'range', k: 'petioleInsertion', lbl: 'Petiole Insertion (Base; above 0.32 Peltate)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'marginSerration', lbl: 'Margin Serration (Teeth)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'laminaHoles', lbl: 'Leaf Holes (per Side)', min: 0, max: 8, step: 1, fmt: v => String(v) },
-      { type: 'range', k: 'laminaHolePosition', lbl: 'Leaf Hole Position (Midrib to Margin)', min: 0.1, max: 0.9, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'laminaHoleSize', lbl: 'Leaf Hole Size', min: 0.05, max: 0.95, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'marginLobes', lbl: 'Margin Lobes (per Side)', min: 0, max: 12, step: 1, fmt: v => String(v) },
-      { type: 'range', k: 'marginLobeDepth', lbl: 'Lobe Sinus Depth (to Midrib)', min: 0, max: 0.95, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'leafVariants', lbl: 'Leaf Variants (templates per leaf kind)', min: 1, max: 16, step: 1, fmt: v => String(Math.round(v)) },
-      { type: 'range', k: 'leafOutlineJitter', lbl: 'Leaf Outline Jitter (between variants)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'tendrilProb', lbl: 'Tendril per Node (Probability)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'tendrilLength', lbl: 'Tendril Length (x Leaf Size)', min: 0.1, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'tendrilCoils', lbl: 'Tendril Coil Turns', min: 0.5, max: 12, step: 0.5, fmt: v => v.toFixed(1) },
-      { type: 'range', k: 'nodeSheathLength', lbl: 'Node Sheath (x Internode)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'nodeSheathExtent', lbl: 'Node Sheaths up to (Fraction of Axis)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'leafSheathLength', lbl: 'Leaf Sheath (Pseudostem, x Leaf Size)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'furledLeaves', lbl: 'Furled Leaves (Crown)', min: 0, max: 3, step: 1, fmt: v => v.toFixed(0) },
-      { type: 'range', k: 'deadLeafCollapse', lbl: 'Dead Leaf Collapse', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'dieback', lbl: 'Crown Dieback', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Clonal Growth (Suckers & Stolons)' },
       { type: 'range', k: 'suckerCount', lbl: 'Suckers (Shoots from the Corm)', min: 0, max: 6, step: 1, fmt: v => v.toFixed(0) },
       { type: 'range', k: 'suckerEmergence', lbl: 'First Sucker Emerges (x Time to Maturity)', min: 0, max: 0.92, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'suckerInterval', lbl: 'Between Suckers (x Time to Maturity)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
@@ -2007,170 +1941,321 @@ const SECTIONS = [
       { type: 'range', k: 'stolonLength', lbl: 'Stolon Length (m)', min: 0.05, max: 2, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'stolonEmergence', lbl: 'First Stolon Emerges (x Time to Maturity)', min: 0, max: 0.95, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'stolonInterval', lbl: 'Between Stolons (x Time to Maturity)', min: 0, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'stolonRadius', lbl: 'Stolon Radius (m)', min: 0.0005, max: 0.01, step: 0.0005, fmt: v => v.toFixed(4) },
-      { type: 'range', k: 'pitcherHood', lbl: 'Pitcher Hood (x Mouth Width)', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'pitcherWing', lbl: 'Pitcher Wing (x Tube Radius)', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'pitcherLip', lbl: 'Pitcher Lip Roll (x Mouth Radius)', min: 0, max: 0.4, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'pitcherMouthSlope', lbl: 'Pitcher Mouth Slope (x Mouth Width)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'colors', lbl: 'Sheath & Stipe Colors', k0: 'sheathColor', k1: 'stipeColor' },
-      { type: 'range', k: 'variegation', lbl: 'Margin Variegation', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'stolonRadius', lbl: 'Stolon Radius (m)', min: 0.0005, max: 0.01, step: 0.0005, fmt: v => v.toFixed(4) }
+    ]
+  },
+  {
+    title: 'Tropisms & Biomechanics', items: [
+      { type: 'head', lbl: 'Gravity Sensing & Gravimorphism' },
+      { type: 'range', k: 'gravSenseHalfG', lbl: 'Gravity Sensing: Half Response At (0 = linear in g)', min: 0, max: 1, step: 0.005, fmt: v => v > 0 ? v.toFixed(3) + ' g' : 'linear' },
+      { type: 'range', k: 'gravimorphism', lbl: 'Gravimorphism: Build Adapts to Gravity (1 = typical measured)', min: 0, max: 4, step: 0.05, fmt: v => v > 0 ? v.toFixed(2) : 'off' },
+      { type: 'range', k: 'gravimorphFloorG', lbl: 'Gravimorphism: Built as in 0 g Below', min: 0.01, max: 1, step: 0.01, fmt: v => v.toFixed(2) + ' g' },
+      { type: 'head', lbl: 'Tropisms' },
+      { type: 'range', k: 'gravTrop', lbl: 'Gravitropism at 1 g (-Up/+Down)', min: -4, max: 10, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'gravTropOnset', lbl: 'Gravitropism Onset (Elbow)', min: 0, max: 2, step: 0.02, fmt: v => v.toFixed(2) + ' m' },
+      { type: 'range', k: 'photo', lbl: 'Phototropism', min: -0.5, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'auto', lbl: 'Autotropism', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Nutation & Torsion' },
+      { type: 'range', k: 'nutationDegPerM', lbl: 'Nutation Imprint (°/m, left = auto)', min: -1, max: 120, step: 1, fmt: v => (v < 0 ? 'auto' : Math.round(v) + '°/m') },
+      { type: 'range', k: 'nutationWavelength', lbl: 'Nutation Wavelength', min: 0.1, max: 3, step: 0.05, fmt: v => (v == null ? 'auto' : v.toFixed(2) + ' m') },
+      { type: 'range', k: 'torsion', lbl: 'Axis Torsion (Twist, °/m)', min: -40, max: 40, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'head', lbl: 'Biomechanics' },
+      { type: 'range', k: 'sag', lbl: 'Self-Weight Sag at 1 g', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'stemModulusGPa', lbl: 'Stem Stiffness E (Wind Sway)', min: 0.2, max: 20, step: 0.1, fmt: v => v.toFixed(1) + ' GPa' }
+    ]
+  },
+  {
+    title: 'Climbing & Support', items: [
+      { type: 'head', lbl: 'Climbing Habit' },
+      { type: 'select', k: 'climbingMode', lbl: 'Climbing Mechanism', opts: [['none', 'None'], ['twining', 'Twining'], ['adventitious_cling', 'Root Climber (Adventitious Roots)'], ['tied', 'Tied (trained)']] },
+      { type: 'range', k: 'circumnutationRadius', lbl: 'Circumnutation Sweep Radius (m, 0 = reach 1.8 m)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'thigmoWeight', lbl: 'Thigmotropism Weight', min: 0, max: 4, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'selfSupportLength', lbl: 'Self-Support Length (m beyond a support, 0 = any)', min: 0, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Tendrils' },
+      { type: 'range', k: 'tendrilProb', lbl: 'Tendril per Node (Probability)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'tendrilLength', lbl: 'Tendril Length (x Leaf Size)', min: 0.1, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'tendrilCoils', lbl: 'Tendril Coil Turns', min: 0.5, max: 12, step: 0.5, fmt: v => v.toFixed(1) },
+      { type: 'head', lbl: 'Support Structure' },
+      { type: 'select', k: 'supportMode', lbl: 'Support / Obstacle', opts: [['none', 'None'], ['stake', 'Stake'], ['trellis', 'Wire Trellis'], ['mesh', 'Mesh Fence'], ['pergola', 'Pergola'], ['pillar', 'Pillar'], ['wall', 'Wall'], ['pod', '0g Habitat Pod']] },
+      { type: 'range', k: 'supportHeight', lbl: 'Support Height', min: 0.3, max: 5, step: 0.05, fmt: v => v.toFixed(2) + ' m' },
+      { type: 'range', k: 'supportOffset', lbl: 'Support Offset', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) + ' m' },
+      { type: 'range', k: 'supportSpan', lbl: 'Support Span', min: 0.3, max: 5, step: 0.05, fmt: v => v.toFixed(2) + ' m' },
+      { type: 'range', k: 'supportWireSpacing', lbl: 'Wire / Rafter Spacing', min: 0.05, max: 1, step: 0.01, fmt: v => v.toFixed(2) + ' m' },
+      { type: 'range', k: 'supportWireStart', lbl: 'Lowest Wire', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) + ' m' },
+      { type: 'range', k: 'supportRadius', lbl: 'Post Radius', min: 0.005, max: 0.1, step: 0.001, fmt: v => (v * 100).toFixed(1) + ' cm' },
+      { type: 'colors', lbl: 'Support Colour', k0: 'supportColor' }
+    ]
+  },
+  {
+    title: 'Stem', items: [
+      { type: 'head', lbl: 'Stem Thickness (Pipe Model)' },
+      { type: 'select', k: 'pipeModel', lbl: 'Pipe Model', opts: [['tips', 'From Tip Radii'], ['leaf_area', 'From Leaf Area (Shinozaki)']] },
+      { type: 'range', k: 'pipeExp', lbl: 'Pipe Model Exponent', min: 1.8, max: 3.0, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'woodAreaPerLeafArea', lbl: 'Wood Area per Leaf Area', min: 0.00002, max: 0.004, step: 0.00001, fmt: v => v.toFixed(5) },
+      { type: 'range', k: 'disusedPipesPerYear', lbl: 'Disused Pipes per Year of Wood Age', min: 0, max: 2, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Cross-Section & Succulent Stems' },
+      { type: 'select', k: 'crossSectionMode', lbl: 'Cross-Section', opts: [['circular', 'Circular'], ['ribbed', 'Ribbed / Fluted'], ['cladode_flat', 'Flattened (Cladode / Phylloclade)']] },
+      { type: 'range', k: 'ribCount', lbl: 'Rib Count', min: 4, max: 18, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'ribDepth', lbl: 'Rib Depth', min: 0, max: 0.4, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'cladodeWidth', lbl: 'Cladode Width (x Radius)', min: 0.5, max: 8, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'cladodeThickness', lbl: 'Cladode Thickness (x Radius)', min: 0.1, max: 1.5, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'cladodeProfile', lbl: 'Cladode Pad Profile (0 = Even, 1 = Oval Pads)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'jointConstriction', lbl: 'Constriction at Articulations (Ribbed / Cladode)', min: 0, max: 0.8, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'stemChlorophyll', lbl: 'Photosynthetic (Green) Stem', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Caudex' },
+      { type: 'range', k: 'caudexSwelling', lbl: 'Caudex Swelling (Pachycaul)', min: 0, max: 1.4, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'caudexPeak', lbl: 'Caudex Peak Height', min: 0.15, max: 0.85, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Nodal Rings & Constrictions (Culm)' },
+      { type: 'range', k: 'nodalRingBulge', lbl: 'Nodal Ring Bulge (Culm)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'internodeConstriction', lbl: 'Internode Constriction (Waist Between Nodes)', min: 0, max: 0.85, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Branch Junctions, Knots & Burls' },
+      { type: 'range', k: 'branchCollar', lbl: 'Branch Collar Swelling', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'junctionBlend', lbl: 'Junction Weld (Shading Blend)', min: 0, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'radiusSmoothing', lbl: 'Radius Smoothing at Junctions', min: 0, max: 4, step: 0.1, fmt: v => v.toFixed(1) },
+      { type: 'range', k: 'knotSize', lbl: 'Knots / Branch Scars (Shed Branches)', min: 0, max: 1.5, step: 0.05, fmt: v => (v > 0 ? v.toFixed(2) : 'none') },
+      { type: 'range', k: 'burlDensity', lbl: 'Burls (per m of Trunk and Limbs)', min: 0, max: 4, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'burlSize', lbl: 'Burl Size (x Stem Radius)', min: 0.1, max: 1.2, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Armature (Stipular Spines & Prickles)' },
+      { type: 'range', k: 'stipularSpineLength', lbl: 'Stipular Spines (a pair a node; 0 none)', min: 0, max: 0.12, step: 0.002, fmt: v => v > 0 ? (v * 100).toFixed(1) + ' cm' : 'none' },
+      { type: 'range', k: 'stipularSpineAngleDeg', lbl: 'Stipular Spine Angle to the Stem', min: 10, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'prickleDensity', lbl: 'Prickles per Metre of Stem (0 none)', min: 0, max: 200, step: 1, fmt: v => Math.round(v) + ' /m' },
+      { type: 'range', k: 'prickleLength', lbl: 'Prickle Length', min: 0.001, max: 0.03, step: 0.0005, fmt: v => (v * 1000).toFixed(1) + ' mm' },
+      { type: 'range', k: 'prickleAngleDeg', lbl: 'Prickle Angle to the Stem Tip (over 90° hooked)', min: 30, max: 160, step: 1, fmt: v => Math.round(v) + '°' }
+    ]
+  },
+  {
+    title: 'Roots', items: [
+      { type: 'head', lbl: 'Taproot & Lateral Roots' },
+      { type: 'select', k: 'subterranean', lbl: 'Storage Root', opts: [['none', 'None'], ['taproot', 'Taproot']] },
+      { type: 'range', k: 'lateralRootCount', lbl: 'Lateral Roots', min: -1, max: 24, step: 1, fmt: v => (v < 0 ? 'Auto' : Math.round(v)) },
+      { type: 'range', k: 'lateralRootLength', lbl: 'Lateral Root Reach (m)', min: -1, max: 20, step: 0.05, fmt: v => (v < 0 ? 'Auto' : v.toFixed(2)) },
+      { type: 'range', k: 'lateralRootDipDeg', lbl: 'Lateral Root Dip (deg)', min: -1, max: 80, step: 1, fmt: v => (v < 0 ? 'Auto' : v.toFixed(0)) },
+      { type: 'head', lbl: 'Buttress Roots' },
+      { type: 'range', k: 'buttressCount', lbl: 'Plank Buttress Flanges', min: 0, max: 10, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'buttressReach', lbl: 'Buttress Reach', min: 0, max: 1.4, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Aerial Roots' },
+      { type: 'range', k: 'aerialRootDensity', lbl: 'Aerial Root Density', min: 0, max: 3.5, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'aerialRootSpread', lbl: 'Aerial Roots Far Out on Limbs (null = First Found)', min: 0, max: 1, step: 0.05, fmt: v => v == null ? 'first found' : v.toFixed(2) }
+    ]
+  },
+  {
+    title: 'Leaf', items: [
+      { type: 'head', lbl: 'Leaf Type & Display' },
+      { type: 'select', k: 'leafComplexity', lbl: 'Leaf Type', opts: [['simple', 'Simple'], ['pinnate', 'Pinnately Compound'], ['palmate', 'Palmate (Lobes / Leaflets)'], ['needle', 'Needles'], ['spine_cluster', 'Areole Spines']] },
+      { type: 'range', k: 'leafDensity', lbl: 'Leaf Density', min: 0, max: 8, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafSizeApical', lbl: 'Leaf Size at Axis Tip (x Base)', min: 0.1, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafAngleJitterDeg', lbl: 'Leaf Angle Jitter', min: 0, max: 45, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'head', lbl: 'Petiole & Sheath' },
+      { type: 'range', k: 'petioleRatio', lbl: 'Petiole Ratio', min: 0, max: 0.8, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'petioleThickness', lbl: 'Petiole Thickness', min: 0, max: 0.06, step: 0.002, fmt: v => v.toFixed(3) },
+      { type: 'range', k: 'petioleInsertion', lbl: 'Petiole Insertion (Basal ↔ Peltate above 0.32)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaBendDeg', lbl: 'Lamina Bend at Petiole', min: 0, max: 120, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'nodeSheathLength', lbl: 'Leaf Sheath at Nodes (Culm Sheath, x Internode)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'nodeSheathExtent', lbl: 'Node Sheaths up to (Fraction of Axis)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafSheathLength', lbl: 'Leaf Sheath (Pseudostem, x Leaf Size)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Lamina Shape' },
+      { type: 'range', k: 'laminaAspect', lbl: 'Lamina Aspect (W/L)', min: 0.01, max: 1.6, step: 0.002, fmt: v => v.toFixed(3) },
+      { type: 'range', k: 'laminaPeak', lbl: 'Widest Point along Lamina (Ovate ↔ Obovate)', min: 0.15, max: 0.85, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaApexShape', lbl: 'Lamina Apex (0 Acute .. 1 Blunt)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaBaseShape', lbl: 'Lamina Base (0 Tapered .. 1 Rounded)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaThickness', lbl: 'Lamina Thickness (Succulence)', min: 0, max: 0.08, step: 0.002, fmt: v => v.toFixed(3) },
+      { type: 'range', k: 'laminaClosure', lbl: 'Lamina Closure (Flat ↔ Tubular / Ascidiate)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Lamina Curvature & Posture' },
+      { type: 'range', k: 'bladeArch', lbl: 'Lamina Arch', min: -2.2, max: 1.8, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'bladeVFold', lbl: 'Lamina Fold (Conduplicate)', min: 0, max: 65, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'laminaCamber', lbl: 'Lamina Camber (U-Cup)', min: -0.8, max: 1.2, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaSag', lbl: 'Lamina Sag at 1 g (null = Self-Weight Sag)', min: 0, max: 2, step: 0.05, fmt: v => v == null ? 'as the stem' : v.toFixed(2) },
+      { type: 'range', k: 'leafDroopDeg', lbl: 'Leaf Droop at 1 g', min: 0, max: 120, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'head', lbl: 'Margin' },
+      { type: 'range', k: 'marginSerration', lbl: 'Serration Depth', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'marginTeeth', lbl: 'Margin Teeth Count (null = 10)', min: 2, max: 60, step: 1, fmt: v => v == null ? 'default' : String(v) },
+      { type: 'range', k: 'marginLobes', lbl: 'Margin Lobes (per Side)', min: 0, max: 12, step: 1, fmt: v => String(v) },
+      { type: 'range', k: 'marginLobeDepth', lbl: 'Lobe Sinus Depth (to Midrib)', min: 0, max: 0.95, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'marginRuffle', lbl: 'Margin Undulation', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'marginRuffleCycles', lbl: 'Undulation Waves Along Lamina (null = Default)', min: 1, max: 40, step: 0.5, fmt: v => v == null ? 'default' : v.toFixed(1) },
+      { type: 'head', lbl: 'Midrib, Fenestrations & Tears' },
+      { type: 'range', k: 'midribRadius', lbl: 'Midrib Radius (x Leaf Length)', min: 0, max: 0.03, step: 0.001, fmt: v => v.toFixed(3) },
+      { type: 'range', k: 'laminaHoles', lbl: 'Fenestrations (per Side)', min: 0, max: 8, step: 1, fmt: v => String(v) },
+      { type: 'range', k: 'laminaHolePosition', lbl: 'Fenestration Position (Midrib to Margin)', min: 0.1, max: 0.9, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaHoleSize', lbl: 'Fenestration Size', min: 0.05, max: 0.95, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaTears', lbl: 'Tears Along Veins (per Side)', min: 0, max: 16, step: 1, fmt: v => String(v) },
+      { type: 'range', k: 'laminaTearDepth', lbl: 'Tear Depth (Fraction to Midrib)', min: 0.05, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaTearDroop', lbl: 'Torn Strip Droop', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaTearGap', lbl: 'Tear Gap', min: 0, max: 0.9, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Compound Leaves' },
+      { type: 'range', k: 'compoundOrder', lbl: 'Degree of Division (1 Pinnate, 2 Bipinnate)', min: 1, max: 2, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'pinnaePairs', lbl: 'Pinna Pairs / Lobes (Palmate: at Least 3)', min: 1, max: 60, step: 1, fmt: v => Math.round(v) },
-      { type: 'check', k: 'pinnaTerminal', lbl: 'Terminal Leaflet (Odd-Pinnate)' },
+      { type: 'check', k: 'pinnaTerminal', lbl: 'Terminal Leaflet (Imparipinnate)' },
+      { type: 'range', k: 'subPinnaePairs', lbl: 'Pinnule Pairs (Bipinnate)', min: 1, max: 12, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'pinnaLengthFrac', lbl: 'Pinna Length (of Frond; left = auto)', min: 0, max: 0.5, step: 0.005, fmt: v => (v > 0 ? v.toFixed(3) : 'auto') },
       { type: 'range', k: 'pinnaAngleDeg', lbl: 'Pinna Angle to Rachis', min: 10, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'pinnaApexSweepDeg', lbl: 'Pinna Sweep toward Apex', min: 0, max: 60, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'pinnaDroopDeg', lbl: 'Pinna Droop below Frond', min: -40, max: 70, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'rachisRadiusFrac', lbl: 'Rachis / Stipe Radius (of Frond)', min: 0.001, max: 0.02, step: 0.0005, fmt: v => v.toFixed(4) },
-      { type: 'range', k: 'circinateCoil', lbl: 'Crozier Coil (Young Fronds)', min: 0, max: 14, step: 0.1, fmt: v => v.toFixed(1) },
-      { type: 'range', k: 'rosetteYoungFraction', lbl: 'Rosette: Emerging Leaves (Inner)', min: 0, max: 0.6, step: 0.01, fmt: v => Math.round(v * 100) + '%' },
-      { type: 'range', k: 'rosetteDeadFraction', lbl: 'Rosette: Dead Leaves (Outer)', min: 0, max: 0.6, step: 0.01, fmt: v => Math.round(v * 100) + '%' },
-      { type: 'range', k: 'subPinnaePairs', lbl: 'Sub-Pinnae (Bipinnate)', min: 1, max: 12, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'palmateSpreadDeg', lbl: 'Palmate Fan Half-Spread', min: 15, max: 175, step: 1, fmt: v => Math.round(v) + '°' },
-      { type: 'range', k: 'spineCount', lbl: 'Spines per Areole', min: 1, max: 24, step: 1, fmt: v => Math.round(v) },
+      { type: 'head', lbl: 'Needles' },
+      { type: 'range', k: 'needlesPerM', lbl: 'Needles per Metre of Shoot', min: 50, max: 3000, step: 10, fmt: v => String(Math.round(v)) },
+      { type: 'range', k: 'needleAngleDeg', lbl: 'Needle Angle to Shoot', min: 10, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'fascicleSize', lbl: 'Needles per Fascicle', min: 1, max: 5, step: 1, fmt: v => String(Math.round(v)) },
+      { type: 'head', lbl: 'Areoles & Spines' },
+      { type: 'range', k: 'spineCount', lbl: 'Radial Spines per Areole', min: 1, max: 24, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'spineSpreadDeg', lbl: 'Radial Spine Spread', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'centralSpineCount', lbl: 'Central Spines', min: 0, max: 8, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'centralSpineSpreadDeg', lbl: 'Central Spine Spread', min: 0, max: 60, step: 1, fmt: v => Math.round(v) + '°' },
-      { type: 'range', k: 'centralSpineLength', lbl: 'Central / Radial Length', min: 0.5, max: 4, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { type: 'range', k: 'centralSpineLength', lbl: 'Central Spine Length (x Radial)', min: 0.5, max: 4, step: 0.05, fmt: v => v.toFixed(2) + '×' },
       { type: 'range', k: 'spineLengthJitter', lbl: 'Spine Length Variation', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'spineWidth', lbl: 'Spine Base Width (of length)', min: 0.01, max: 0.2, step: 0.005, fmt: v => v.toFixed(3) },
       { type: 'range', k: 'areoleSize', lbl: 'Areole Felt Pad (of spine length)', min: 0, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'stipularSpineLength', lbl: 'Stipular Spines (a pair a node; 0 none)', min: 0, max: 0.12, step: 0.002, fmt: v => v > 0 ? (v * 100).toFixed(1) + ' cm' : 'none' },
-      { type: 'range', k: 'stipularSpineAngleDeg', lbl: 'Stipular Spine Angle to the Stem', min: 10, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
-      { type: 'range', k: 'prickleDensity', lbl: 'Prickles per Metre of Stem (0 none)', min: 0, max: 200, step: 1, fmt: v => Math.round(v) + ' /m' },
-      { type: 'range', k: 'prickleLength', lbl: 'Prickle Length', min: 0.001, max: 0.03, step: 0.0005, fmt: v => (v * 1000).toFixed(1) + ' mm' },
-      { type: 'range', k: 'prickleAngleDeg', lbl: 'Prickle Angle to the Stem Tip (over 90° hooked)', min: 30, max: 160, step: 1, fmt: v => Math.round(v) + '°' },
-      { type: 'range', k: 'bladeArch', lbl: 'Blade Arch', min: -2.2, max: 1.8, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'bladeVFold', lbl: 'Blade V-Fold', min: 0, max: 65, step: 1, fmt: v => Math.round(v) + '°' },
-      { type: 'range', k: 'laminaCamber', lbl: 'Lamina Camber (U-Cup)', min: -0.8, max: 1.2, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'marginRuffle', lbl: 'Margin Ruffle', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'marginRuffleCycles', lbl: 'Ruffle Waves Along Blade (null = Default)', min: 1, max: 40, step: 0.5, fmt: v => v == null ? 'default' : v.toFixed(1) },
-      { type: 'range', k: 'marginTeeth', lbl: 'Margin Teeth Count (null = 10)', min: 2, max: 60, step: 1, fmt: v => v == null ? 'default' : String(v) },
-      { type: 'range', k: 'laminaApexShape', lbl: 'Lamina Apex (0 Acute .. 1 Blunt)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'laminaBaseShape', lbl: 'Lamina Base (0 Tapered .. 1 Rounded)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'laminaTears', lbl: 'Tears Along Veins (per Side)', min: 0, max: 16, step: 1, fmt: v => String(v) },
-      { type: 'range', k: 'laminaTearDepth', lbl: 'Tear Depth (Fraction to Midrib)', min: 0.05, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'laminaTearDroop', lbl: 'Torn Strip Droop', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'laminaTearGap', lbl: 'Tear Gap', min: 0, max: 0.9, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'midribRadius', lbl: 'Midrib Radius (x Leaf Length)', min: 0, max: 0.03, step: 0.001, fmt: v => v.toFixed(3) },
-      { type: 'range', k: 'laminaBendDeg', lbl: 'Blade Bend at Petiole', min: 0, max: 120, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'head', lbl: 'Pitcher (Ascidiate) Leaves' },
+      { type: 'range', k: 'pitcherHood', lbl: 'Pitcher Hood (x Mouth Width)', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'pitcherWing', lbl: 'Pitcher Wing (x Tube Radius)', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'pitcherLip', lbl: 'Pitcher Lip Roll (x Mouth Radius)', min: 0, max: 0.4, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'pitcherMouthSlope', lbl: 'Pitcher Mouth Slope (x Mouth Width)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Rosette & Head' },
       { type: 'range', k: 'rosetteHeading', lbl: 'Rosette Heading (Bulb)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'headLeaves', lbl: 'Head Leaves (Fraction Closing into a Head)', min: 0, max: 0.9, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'headElongation', lbl: 'Head Elongation (Height / Width)', min: 0.5, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'headWrapDeg', lbl: 'Head Leaf Wrap', min: 60, max: 176, step: 5, fmt: v => v + '°' },
       { type: 'range', k: 'headPeel', lbl: 'Head Outer Leaves Peel Open', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'headBlanch', lbl: 'Head Blanching (Pale Inner Leaves)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'leafDensity', lbl: 'Foliar Density', min: 0, max: 8, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'branchComplement', lbl: 'Shoots per Breaking Bud (Complement)', min: 1, max: 9, step: 1, fmt: v => String(Math.round(v)) },
-      { type: 'range', k: 'complementSpreadDeg', lbl: 'Complement Spread', min: 0, max: 180, step: 1, fmt: v => Math.round(v) + '°' },
-      { type: 'range', k: 'shortShootFraction', lbl: 'Short Shoots (Share of Buds)', min: 0, max: 1, step: 0.01, fmt: v => Math.round(v * 100) + '%' },
-      { type: 'range', k: 'shortShootLeaves', lbl: 'Leaves per Short Shoot', min: 1, max: 40, step: 1, fmt: v => String(Math.round(v)) },
-      { type: 'range', k: 'shortShootLengthFrac', lbl: 'Short Shoot Length (of Leaf)', min: 0.02, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'shortShootAngleDeg', lbl: 'Short Shoot Angle to Axis', min: 10, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
-      { type: 'range', k: 'leafAngleJitterDeg', lbl: 'Leaf Angle Jitter', min: 0, max: 45, step: 1, fmt: v => Math.round(v) + '°' },
-      { type: 'range', k: 'shortShootLeafAngleDeg', lbl: 'Spur Leaf Spread', min: 10, max: 110, step: 1, fmt: v => Math.round(v) + '°' },
-      { type: 'range', k: 'leafSizeApical', lbl: 'Leaf Size at Axis Tip (x Base)', min: 0.1, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'abscission', lbl: 'Abscission', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'season', lbl: 'Season (0 Spring .. 1 End of Winter)', min: 0, max: 1, step: 0.01, regen: false, fmt: v => v.toFixed(2) },   // (live: leaves, flowers, fruit)
-      { type: 'range', k: 'leafOutTime', lbl: 'Leaves Come Out (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'leafAutumnTime', lbl: 'Leaves Turn (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'leafFallTime', lbl: 'Leaves Fall (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'normalBias', lbl: 'Canopy Normal Up-Bias', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) }
+      { type: 'head', lbl: 'Vernation & Marcescence' },
+      { type: 'range', k: 'circinateCoil', lbl: 'Circinate Vernation (Crozier Coil, Young Fronds)', min: 0, max: 14, step: 0.1, fmt: v => v.toFixed(1) },
+      { type: 'range', k: 'furledLeaves', lbl: 'Furled Leaves (Convolute Vernation)', min: 0, max: 3, step: 1, fmt: v => v.toFixed(0) },
+      { type: 'range', k: 'rosetteYoungFraction', lbl: 'Rosette: Emerging Leaves (Inner)', min: 0, max: 0.6, step: 0.01, fmt: v => Math.round(v * 100) + '%' },
+      { type: 'range', k: 'rosetteDeadFraction', lbl: 'Rosette: Marcescent (Dead, Retained) Leaves', min: 0, max: 0.6, step: 0.01, fmt: v => Math.round(v * 100) + '%' },
+      { type: 'range', k: 'deadLeafCollapse', lbl: 'Marcescent Leaf Collapse', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Variation' },
+      { type: 'range', k: 'leafVariants', lbl: 'Leaf Variants (templates per leaf kind)', min: 1, max: 16, step: 1, fmt: v => String(Math.round(v)) },
+      { type: 'range', k: 'leafOutlineJitter', lbl: 'Leaf Outline Jitter (between variants)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) }
     ]
   },
   {
-    title: 'Floral Symmetry, Scaffold & Carpology', items: [
-      { type: 'select', k: 'inflorescenceType', lbl: 'Inflorescence Scaffold', opts: [['none', 'None'], ['solitary', 'Solitary'], ['raceme', 'Raceme / Spike'], ['tiered_whorl', 'Tiered Whorl (Hands)'], ['panicle', 'Panicle (Cluster)'], ['umbel', 'Umbel'], ['capitulum', 'Capitulum'], ['strobilus', 'Strobilus (Cone)']] },
-      { type: 'select', k: 'inflPos', lbl: 'Attachment Position', opts: [['terminal', 'Terminal'], ['axillary', 'Axillary (Forks)'], ['cauliflorous', 'Cauliflorous (Trunk)']] },
+    title: 'Inflorescence', items: [
+      { type: 'head', lbl: 'Type & Position' },
+      { type: 'select', k: 'inflorescenceType', lbl: 'Inflorescence Type', opts: [['none', 'None'], ['solitary', 'Solitary'], ['raceme', 'Raceme / Spike'], ['tiered_whorl', 'Tiered Whorl (Hands)'], ['panicle', 'Panicle (Cluster)'], ['umbel', 'Umbel'], ['capitulum', 'Capitulum'], ['strobilus', 'Strobilus (Cone)']] },
+      { type: 'select', k: 'inflPos', lbl: 'Inflorescence Position', opts: [['terminal', 'Terminal'], ['axillary', 'Axillary (Forks)'], ['cauliflorous', 'Cauliflorous (Trunk)']] },
       { type: 'range', k: 'inflHeightBias', lbl: 'Borne Low .. High in Crown (null = First Found)', min: -1, max: 1, step: 0.05, fmt: v => v == null ? 'first found' : v.toFixed(2) },
       { type: 'range', k: 'inflHeightMin', lbl: 'Borne Only Above (Fraction of Crown)', min: 0, max: 0.95, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+      { type: 'head', lbl: 'Peduncle & Scape' },
+      { type: 'range', k: 'peduncleGrav', lbl: 'Peduncle Gravitropism at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'scapeCount', lbl: 'Scapes (null = Auto)', min: 1, max: 80, step: 1, fmt: v => v == null ? 'auto' : String(Math.round(v)) },
+      { type: 'range', k: 'scapeHeightRatio', lbl: 'Scape Height (x Leaf Size; null = Auto)', min: 0.1, max: 5, step: 0.05, fmt: v => v == null ? 'auto' : v.toFixed(2) },
+      { type: 'range', k: 'scapeRadius', lbl: 'Scape Radius (m)', min: 0.0005, max: 0.08, step: 0.0005, fmt: v => v.toFixed(4) },
+      { type: 'head', lbl: 'Bracts & Terminal Organ' },
+      { type: 'range', k: 'spatheWrap', lbl: 'Spathe Wrap', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'select', k: 'terminalOrgan', lbl: 'Terminal Organ', opts: [['none', 'None'], ['bract_bud', 'Bract Bud'], ['vegetative_crown', 'Vegetative Crown']] },
+      { type: 'head', lbl: 'Tiers & Clusters' },
+      { type: 'range', k: 'whorlTiers', lbl: 'Tiers along the Rachis', min: 1, max: 16, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'unitsPerTier', lbl: 'Flowers / Branches / Rays per Tier', min: 1, max: 20, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'panicleClusterSize', lbl: 'Flowers per Cluster (Branch or Spoke Tip)', min: 1, max: 40, step: 1, fmt: v => Math.round(v) },
+      { type: 'head', lbl: 'Terminal Flowers' },
+      { type: 'range', k: 'flowersPerApex', lbl: 'Flowers per Apex (Terminal)', min: 1, max: 24, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'apexFlowerProb', lbl: 'Apex Flowering Chance', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'apexFlowerTiltDeg', lbl: 'Lone Apex Flower Tilt (deg)', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'apexFlowerAngleDeg', lbl: 'Apex Flower Ring Angle', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'head', lbl: 'Capitulum' },
+      { type: 'range', k: 'capitulumRadius', lbl: 'Capitulum Receptacle (Disc) Radius (m, null = from Leaves)', min: 0.005, max: 0.25, step: 0.001, fmt: v => v == null ? 'default' : v.toFixed(3) },
+      { type: 'range', k: 'rayCount', lbl: 'Capitulum Ray Florets', min: 3, max: 60, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'rayWhorls', lbl: 'Ray Floret Series (Double Heads)', min: 1, max: 12, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'rayLengthRatio', lbl: 'Ray Length (x Disc Radius)', min: 0.2, max: 4, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'rayWidthRatio', lbl: 'Ray Floret Width', min: 0.2, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'rayInnerCupDeg', lbl: 'Inner Ray Series Cup (deg)', min: 0, max: 170, step: 1, fmt: v => v.toFixed(0) }
+    ]
+  },
+  {
+    title: 'Flower', items: [
+      { type: 'head', lbl: 'Perianth' },
       { type: 'select', k: 'floralSymmetry', lbl: 'Floral Symmetry', opts: [['actinomorphic', 'Actinomorphic (Radial)'], ['zygomorphic', 'Zygomorphic (Bilateral Lip)']] },
-      { type: 'range', k: 'corollaTubeWidth', lbl: 'Corolla Tube Width', min: 0.2, max: 2, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'labellumScale', lbl: 'Lip Size (x Petal)', min: 0.3, max: 2, step: 0.02, fmt: v => v == null ? 'auto' : v.toFixed(2) },
       { type: 'range', k: 'petalCount', lbl: 'Petal / Tepal Count', min: 3, max: 40, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'petalLength', lbl: 'Petal Length (m)', min: 0.003, max: 0.35, step: 0.001, fmt: v => v.toFixed(3) },
-      { type: 'range', k: 'flowerVariants', lbl: 'Flower Variants (templates)', min: 1, max: 16, step: 1, fmt: v => String(Math.round(v)) },
-      { type: 'range', k: 'petalJitter', lbl: 'Petal Jitter (between variants)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'corollaWhorls', lbl: 'Corolla Whorls (Double)', min: 1, max: 4, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'petalApexShape', lbl: 'Petal Apex (Pointed↔Rounded)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'petalCurl', lbl: 'Petal Curl (Across)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'corollaFusion', lbl: 'Corolla Fusion (Free↔Tube)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'corollaCup', lbl: 'Corolla Cupping (Open↔Closed)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'spatheWrap', lbl: 'Spathe Bract Wrap', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'colors', lbl: 'Petal & Abaxial Colors', k0: 'petalColor', k1: 'abaxialColor' },
-      { type: 'select', k: 'terminalOrgan', lbl: 'Terminal Organ', opts: [['none', 'None'], ['bract_bud', 'Bract Bud'], ['vegetative_crown', 'Vegetative Crown']] },
-      // the plant's year (season units; past 1 is next year): flowers and fruit follow
-      // the Season slider by these
-      { type: 'range', k: 'bloomTime', lbl: 'Full Bloom (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'floweringTime', lbl: 'Flower Lasts (Bud to Wilted, Years)', min: 0.01, max: 0.4, step: 0.005, fmt: v => v.toFixed(3) },
-      { type: 'range', k: 'ripeTime', lbl: 'Fruit Ripe (Time of Year; > 1 Next Year)', min: 0, max: 2, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'fruitFallTime', lbl: 'Fruit Falls (null = a Quarter Year after Ripe)', min: 0, max: 2.5, step: 0.01, fmt: v => v == null ? 'default' : v.toFixed(2) },
-      { type: 'range', k: 'whorlTiers', lbl: 'Whorl / Cluster Tiers', min: 1, max: 16, step: 1, fmt: v => Math.round(v) },
-      { type: 'range', k: 'unitsPerTier', lbl: 'Units Per Tier', min: 1, max: 20, step: 1, fmt: v => Math.round(v) },
-      { type: 'range', k: 'panicleClusterSize', lbl: 'Flowers per Cluster (Branch or Spoke Tip)', min: 1, max: 40, step: 1, fmt: v => Math.round(v) },
-      { type: 'range', k: 'phenologySpread', lbl: 'Flowering Asynchrony (Phenology Spread)', min: 0, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'flowersPerApex', lbl: 'Flowers per Apex (Terminal)', min: 1, max: 24, step: 1, fmt: v => Math.round(v) },
-      { type: 'range', k: 'apexFlowerTiltDeg', lbl: 'Lone Apex Flower Tilt (deg)', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
-      { type: 'range', k: 'apexFlowerAngleDeg', lbl: 'Apex Flower Ring Angle', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
-      { type: 'range', k: 'apexFlowerProb', lbl: 'Apex Flowering Chance', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'rayCount', lbl: 'Capitulum Ray Florets', min: 3, max: 60, step: 1, fmt: v => Math.round(v) },
-      { type: 'range', k: 'rayWhorls', lbl: 'Ray Floret Series (Double Heads)', min: 1, max: 12, step: 1, fmt: v => Math.round(v) },
-      { type: 'range', k: 'rayWidthRatio', lbl: 'Ray Floret Width', min: 0.2, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'rayInnerCupDeg', lbl: 'Inner Ray Series Cup (deg)', min: 0, max: 170, step: 1, fmt: v => v.toFixed(0) },
-      { type: 'range', k: 'capitulumRadius', lbl: 'Capitulum Disc Radius (m, null = from Leaves)', min: 0.005, max: 0.25, step: 0.001, fmt: v => v == null ? 'default' : v.toFixed(3) },
-      { type: 'range', k: 'rayLengthRatio', lbl: 'Ray Length (x Disc Radius)', min: 0.2, max: 4, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'subunitCount', lbl: 'Drupelets / Subunits', min: 4, max: 200, step: 1, fmt: v => Math.round(v) },
-      { type: 'select', k: 'fruitAggregation', lbl: 'Pericarp Aggregation', opts: [['simple', 'Simple Pericarp'], ['packed_drupelets', 'Packed Drupelets']] },
+      { type: 'range', k: 'corollaFusion', lbl: 'Corolla Fusion (Free ↔ Sympetalous)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'corollaTubeWidth', lbl: 'Corolla Tube Width', min: 0.2, max: 2, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'labellumScale', lbl: 'Labellum (Lip) Size (x Petal)', min: 0.3, max: 2, step: 0.02, fmt: v => v == null ? 'auto' : v.toFixed(2) },
+      { type: 'head', lbl: 'Variation' },
+      { type: 'range', k: 'flowerVariants', lbl: 'Flower Variants (templates)', min: 1, max: 16, step: 1, fmt: v => String(Math.round(v)) },
+      { type: 'range', k: 'petalJitter', lbl: 'Petal Jitter (between variants)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) }
+    ]
+  },
+  {
+    title: 'Fruit', items: [
+      { type: 'head', lbl: 'Structure & Fruit Set' },
+      { type: 'select', k: 'fruitAggregation', lbl: 'Fruit Structure', opts: [['simple', 'Simple'], ['packed_drupelets', 'Aggregate of Drupelets']] },
+      { type: 'range', k: 'subunitCount', lbl: 'Drupelets (Fruitlets)', min: 4, max: 200, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'fruitSet', lbl: 'Fruit Set (share of flowers)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Size & Shape' },
       { type: 'range', k: 'fruitScale', lbl: 'Fruit Radius (m)', min: 0.002, max: 0.32, step: 0.001, fmt: v => v.toFixed(3) },
       { type: 'range', k: 'fruitElongation', lbl: 'Fruit Elongation (L/W)', min: 0.45, max: 16, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'fruitDensity', lbl: 'Fruit Density (kg/m³)', min: 50, max: 1200, step: 10, fmt: v => v.toFixed(0) },
-      { type: 'range', k: 'fruitSet', lbl: 'Fruit Set (share of flowers)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'fruitVariants', lbl: 'Fruit Variants (templates)', min: 1, max: 16, step: 1, fmt: v => String(Math.round(v)) },
-      { type: 'range', k: 'fruitAsymmetry', lbl: 'Fruit Asymmetry (between variants)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'fruitPeak', lbl: 'Fruit Peak Pos', min: 0.18, max: 0.82, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'fruitPeak', lbl: 'Widest Point (Ovoid ↔ Obovoid)', min: 0.18, max: 0.82, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'fruitTaper', lbl: 'Fruit Distal Taper', min: 0, max: 0.95, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'fruitBluntness', lbl: 'Fruit End Bluntness', min: 0, max: 1, step: 0.05, fmt: v => v == null ? 'auto' : v.toFixed(2) },
-      { type: 'range', k: 'fruitPolarIndent', lbl: 'Fruit Polar Indent', min: 0, max: 0.45, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'fruitPolarIndent', lbl: 'Polar Cavities (Stalk Cavity & Apical Basin)', min: 0, max: 0.45, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'fruitFlatness', lbl: 'Fruit Flatness', min: 0, max: 0.8, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'fruitCurve', lbl: 'Fruit Curvature', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Ribs & Locules' },
       { type: 'range', k: 'fruitRibCount', lbl: 'Fruit Rib Count', min: 0, max: 16, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'fruitRibDepth', lbl: 'Fruit Rib Depth', min: 0, max: 0.45, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'fruitFlatness', lbl: 'Fruit Flatness', min: 0, max: 0.8, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'fruitLoment', lbl: 'Seed Locule Bulge', min: 0, max: 0.35, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'fruitCurve', lbl: 'Fruit Curvature', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'colors', lbl: 'Ripening Colors', k0: 'fruitImmatureColor', k1: 'fruitMatureColor' },
-      { type: 'select', k: 'subterranean', lbl: 'Subterranean Organ', opts: [['none', 'None'], ['taproot', 'Taproot']] }
+      { type: 'range', k: 'fruitLoment', lbl: 'Torulose Bulges (Seed Locules, Loment)', min: 0, max: 0.35, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Weight & Carriage' },
+      { type: 'range', k: 'fruitDensity', lbl: 'Fruit Density (kg/m³)', min: 50, max: 1200, step: 10, fmt: v => v.toFixed(0) },
+      { type: 'range', k: 'fruitGrav', lbl: 'Fruit Carriage at 1 g (− Erect / + Pendent)', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Variation' },
+      { type: 'range', k: 'fruitVariants', lbl: 'Fruit Variants (templates)', min: 1, max: 16, step: 1, fmt: v => String(Math.round(v)) },
+      { type: 'range', k: 'fruitAsymmetry', lbl: 'Fruit Asymmetry (between variants)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) }
     ]
   },
   {
-    title: 'Surfaces (Materials)', items: [
+    title: 'Surfaces & Colours', items: [
+      { type: 'head', lbl: 'Stem & Root' },
       { type: 'range', k: 'woodRoughness', lbl: 'Bark Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'leafRoughness', lbl: 'Leaf Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'leafTranslucency', lbl: 'Leaf Translucency', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
-      { type: 'check', k: 'leafTwoSided', lbl: 'Leaves Two-Sided (Sheets)' },
-      { type: 'range', k: 'reproRoughness', lbl: 'Flower & Fruit Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'reproTranslucency', lbl: 'Flower & Fruit Translucency', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'leafPubescence', lbl: 'Leaf Pubescence (Hairs)', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'leafGlaucousness', lbl: 'Leaf Glaucousness (Wax Bloom)', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'leafCuticleGloss', lbl: 'Leaf Cuticle Gloss', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'reproBloom', lbl: 'Fruit Bloom (Wax)', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'reproCuticleGloss', lbl: 'Fruit & Petal Cuticle Gloss', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
-      { type: 'colors', lbl: 'Subsurface Tints: Leaf & Flower/Fruit', k0: 'leafSubsurfaceColor', k1: 'reproSubsurfaceColor' },
-      { type: 'colors', lbl: 'Support Color', k0: 'supportColor' }
-    ]
-  },
-  {
-    title: 'Colours', items: [
       { type: 'colors', lbl: 'Bark & Dead Wood', k0: 'barkColor', k1: 'deadBarkColor' },
       { type: 'colors', lbl: 'Green Stem & Velamen Roots', k0: 'stemGreenColor', k1: 'velamenColor' },
+      { type: 'colors', lbl: 'Armature (Stipular Spines & Prickles)', k0: 'armatureColor' },
+      { type: 'colors', lbl: 'Stolons', k0: 'stolonColor' },
+      { type: 'head', lbl: 'Leaf Surface' },
+      { type: 'range', k: 'leafRoughness', lbl: 'Leaf Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafCuticleGloss', lbl: 'Leaf Cuticle Gloss', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafGlaucousness', lbl: 'Leaf Glaucousness (Wax Bloom)', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafPubescence', lbl: 'Leaf Pubescence (Hairs)', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'leafTranslucency', lbl: 'Leaf Translucency', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'colors', lbl: 'Leaf Subsurface Tint', k0: 'leafSubsurfaceColor' },
+      { type: 'check', k: 'leafTwoSided', lbl: 'Leaves Two-Sided (Sheets)' },
+      { type: 'range', k: 'normalBias', lbl: 'Canopy Normal Up-Bias', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Leaf Colours' },
       { type: 'colors', lbl: 'Leaf Spring & Summer', k0: 'leafSpringColor', k1: 'leafSummerColor' },
       { type: 'colors', lbl: 'Leaf Autumn & Variegation', k0: 'leafAutumnColor', k1: 'variegationColor' },
-      { type: 'colors', lbl: 'Ray Florets & Disc', k0: 'rayColor', k1: 'discColor' },
-      { type: 'colors', lbl: 'Floral Centre & Calyx', k0: 'floralCenterColor', k1: 'calyxColor' },
-      { type: 'colors', lbl: 'Stalks & Radial Spines', k0: 'stalkColor', k1: 'spineColor' },
-      { type: 'colors', lbl: 'Dead Leaves & Fern Stipe', k0: 'senescentColor', k1: 'stipeColor' },
+      { type: 'range', k: 'variegation', lbl: 'Margin Variegation', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'colors', lbl: 'Leaf Underside (Abaxial)', k0: 'abaxialColor' },
+      { type: 'colors', lbl: 'Leaf Sheath & Stipe / Rachis', k0: 'sheathColor', k1: 'stipeColor' },
+      { type: 'colors', lbl: 'Dead (Marcescent) Leaves', k0: 'senescentColor' },
+      { type: 'colors', lbl: 'Radial Spines', k0: 'spineColor' },
       { type: 'colors', lbl: 'Central Spines & Areole Felt', k0: 'centralSpineColor', k1: 'areoleColor' },
-      { type: 'colors', lbl: 'Stem Spines & Prickles', k0: 'armatureColor' },
-      { type: 'colors', lbl: 'Stolons', k0: 'stolonColor' },
+      { type: 'head', lbl: 'Flower & Fruit Surface' },
+      { type: 'range', k: 'reproRoughness', lbl: 'Flower & Fruit Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'reproCuticleGloss', lbl: 'Fruit & Petal Cuticle Gloss', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'reproBloom', lbl: 'Fruit Bloom (Wax)', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'reproTranslucency', lbl: 'Flower & Fruit Translucency', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'colors', lbl: 'Flower & Fruit Subsurface Tint', k0: 'reproSubsurfaceColor' },
+      { type: 'head', lbl: 'Inflorescence & Flower Colours' },
+      { type: 'colors', lbl: 'Peduncle & Pedicels', k0: 'stalkColor' },
+      { type: 'colors', lbl: 'Bracts & Petals', k0: 'bractColor', k1: 'petalColor' },
+      { type: 'colors', lbl: 'Androecium & Gynoecium (Centre) & Calyx', k0: 'floralCenterColor', k1: 'calyxColor' },
+      { type: 'colors', lbl: 'Ray Florets & Disc', k0: 'rayColor', k1: 'discColor' },
       { type: 'colors', lbl: 'Spikelets & Ripe Spikelets', k0: 'spikeletColor', k1: 'spikeletRipeColor' },
-      { type: 'colors', lbl: 'Bracts & Petals', k0: 'bractColor', k1: 'petalColor' }
+      { type: 'head', lbl: 'Fruit Colours' },
+      { type: 'colors', lbl: 'Unripe & Ripe Fruit', k0: 'fruitImmatureColor', k1: 'fruitMatureColor' }
+    ]
+  },
+  {
+    title: 'Instancing & Limits (Engine)', items: [
+      { type: 'range', k: 'maxBranches', lbl: 'Max Axes (Safety Cap)', min: 20, max: 40000, step: 10, log: true, fmt: v => Math.round(v) },
+      { type: 'range', k: 'clusterSizeRatio', lbl: 'Twig Clusters: Max Size (of the Main Axis; 0 = Off)', min: 0, max: 0.5, step: 0.005, fmt: v => v > 0 ? v.toFixed(3) : 'off' },
+      { type: 'range', k: 'clusterTemplates', lbl: 'Twig Clusters: Templates', min: 4, max: 64, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'clusterAgeStep', lbl: 'Twig Clusters: Age Step', min: 0.02, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'needleSegmentLength', lbl: 'Needled Segment (Instance) Length', min: 0.01, max: 0.2, step: 0.005, fmt: v => v.toFixed(3) + ' m' }
     ]
   },
   {
@@ -2236,9 +2321,9 @@ rule('prickleLength prickleAngleDeg', (s) => s.prickleDensity > 0, 'No prickles'
 rule('laminaAspect laminaPeak laminaThickness laminaClosure petioleRatio petioleThickness petioleInsertion marginSerration laminaHoles marginLobes'
   + ' bladeArch bladeVFold laminaCamber marginRuffle laminaApexShape laminaBaseShape laminaTears laminaBendDeg', blades, 'No leaf blades (needles or spines)');
 rule('laminaAspect', (s) => blades(s) || lcIs('needle')(s), 'No leaf blades or needles (spines)');   // (a needle's width)
-rule('laminaHolePosition laminaHoleSize', both(blades, pos('laminaHoles')), 'No leaf holes');
+rule('laminaHolePosition laminaHoleSize', both(blades, pos('laminaHoles')), 'No fenestrations');
 rule('marginLobeDepth', both(blades, pos('marginLobes')), 'No margin lobes');
-rule('marginRuffleCycles', both(blades, pos('marginRuffle')), 'No margin ruffle');
+rule('marginRuffleCycles', both(blades, pos('marginRuffle')), 'No margin undulation');
 rule('marginTeeth', both(blades, pos('marginSerration', 0.01)), 'No serration');
 rule('laminaTearDepth laminaTearDroop laminaTearGap', both(blades, pos('laminaTears')), 'No leaf tears');
 rule('midribRadius', blades, 'No leaf blades (needles or spines)');
@@ -2256,7 +2341,7 @@ rule('shortShootLeaves shortShootLengthFrac shortShootAngleDeg shortShootLeafAng
 rule('inflHeightBias inflHeightMin floralSymmetry corollaTubeWidth labellumScale petalCount petalLength corollaWhorls petalApexShape petalCurl corollaFusion corollaCup spatheWrap'
   + ' terminalOrgan peduncleGrav whorlTiers unitsPerTier panicleClusterSize phenologySpread bloomTime floweringTime ripeTime fruitFallTime flowersPerApex apexFlowerTiltDeg apexFlowerAngleDeg apexFlowerProb rayCount rayWhorls rayWidthRatio rayInnerCupDeg capitulumRadius rayLengthRatio'
   + ' subunitCount fruitAggregation fruitScale fruitElongation fruitDensity fruitSet fruitPeak fruitTaper fruitBluntness fruitPolarIndent fruitRibCount fruitRibDepth fruitFlatness fruitLoment fruitGrav fruitCurve reproRoughness reproTranslucency',
-  flowers, 'No flowers (Inflorescence None)');
+  flowers, 'No flowers (Inflorescence Type is None)');
 rule('rayCount rayWhorls rayWidthRatio rayInnerCupDeg capitulumRadius rayLengthRatio', both(flowers, isSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
 rule('panicleClusterSize', both(flowers, isSet('inflorescenceType', 'panicle', 'umbel')), 'Only for a panicle or umbel');
 rule('whorlTiers', both(flowers, isSet('inflorescenceType', 'tiered_whorl', 'panicle', 'raceme')), 'Only for a tiered whorl, panicle or raceme');
@@ -2268,7 +2353,7 @@ rule('labellumScale', both(flowers, isSet('floralSymmetry', 'zygomorphic')), 'On
 rule('fruitRibDepth', both(flowers, pos('fruitRibCount')), 'No fruit ribs');
 // organ variants are templates of instances
 const reproInst = flowers;
-rule('flowerVariants fruitVariants', reproInst, 'No flowers (Inflorescence None)');
+rule('flowerVariants fruitVariants', reproInst, 'No flowers (Inflorescence Type is None)');
 rule('petalJitter', both(reproInst, (s) => Math.round(s.flowerVariants) > 1), 'Only with more than one flower variant');
 rule('fruitAsymmetry', both(reproInst, (s) => Math.round(s.fruitVariants) > 1), 'Only with more than one fruit variant');
 rule('leafVariants', blades, 'No leaf blades (needles or spines)');
@@ -2277,7 +2362,7 @@ const grav = (s) => s.gravity > 0;
 rule('gravTrop gravTropOnset sag laminaSag leafDroopDeg', grav, 'No gravity (0 g): phototropism and autotropism steer growth');
 rule('gravSenseHalfG', grav, 'No gravity (0 g)');
 rule('gravimorphFloorG', pos('gravimorphism'), 'Gravimorphism is off');
-rule('clusterSizeRatio clusterTemplates clusterAgeStep', (s) => !(s.playbackGrowth === true && s.meristemLayout === 'branching_axes' && foliageInstanced(s)), 'Off while Time plays one plant back (the checkbox under Ontogeny Age): every twig plays back on its own');
+rule('clusterSizeRatio clusterTemplates clusterAgeStep', (s) => !(s.playbackGrowth === true && s.meristemLayout === 'branching_axes' && foliageInstanced(s)), 'Off while Time plays one plant back (the checkbox under Ontogenetic Age): every twig plays back on its own');
 rule('playbackGrowth', playable, 'Only for rosettes and for branching plants whose foliage is all instances (flat simple or compound leaves, needles, spines): the others rebuild at each age');
 rule('peduncleGrav fruitGrav', both(flowers, grav), 'No gravity (0 g), or no flowers');
 const uiApplies = [];
@@ -2316,6 +2401,7 @@ function buildDrawer() {
   for (const sec of SECTIONS) {
     const el = document.createElement('section'); el.className = 'section';
     el.innerHTML = `<div class="section-title">${sec.title}</div>`;
+    let gravityButtons = null;   // (they go under the section's first sub-heading, Gravity)
     if (sec.gravButtons) {
       const gRow = document.createElement('div'); gRow.className = 'grid-4';
       [['9.81', '1g'], ['3.72', 'Mars'], ['1.62', 'Moon'], ['0', '0g']].forEach(([gv, gl]) => {
@@ -2323,12 +2409,17 @@ function buildDrawer() {
         b.addEventListener('click', () => { state.gravity = +gv; syncUI(); regenerate(); });
         gRow.appendChild(b);
       });
-      el.appendChild(gRow);
+      gravityButtons = gRow;
       uiBindings.push(() => gRow.querySelectorAll('button').forEach(b => b.classList.toggle('active', Math.abs(state.gravity - +b.dataset.g) < 0.08)));
     }
 
     for (const it of sec.items) {
       const row = document.createElement('div'); row.className = 'ctrl';
+      if (it.type === 'head') {
+        row.className = 'subhead'; row.textContent = it.lbl; el.appendChild(row);
+        if (gravityButtons) { el.appendChild(gravityButtons); gravityButtons = null; }
+        continue;
+      }
       if (it.type === 'range') {
         // a log control's thumb runs 0 .. LOG_SLIDER_STEPS, even in the logarithm of its value (min, max and step stay the value's)
         const thumbOf = (v) => it.log ? LOG_SLIDER_STEPS * Math.log(Math.max(v, it.min) / it.min) / Math.log(it.max / it.min) : v;
