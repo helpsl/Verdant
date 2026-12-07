@@ -48,8 +48,16 @@
  * 24: flower.corollaCup01 is flower.corollaCup (its range is 0 .. 1.5);
  * orders[k].bifurcationProb01 is the chance at a node itself (0.38 x the value it took
  * before); orders[k].crossSection is read for the whole plant (orders[0] only);
- * BladeShape.ruffleRad. */
-export type ApiVersion = 24;
+ * BladeShape.ruffleRad.
+ * 25: orders[k].whorlTwistDeg (null: successive whorls alternate; a whorl no longer turns
+ * by divergenceAngleDeg) and orders[k].leaf.laminaSag (null: the order's selfWeightSag);
+ * every plant's key changes with the new parameters. leaf.laminaAspect is width / length
+ * for a pinna or leaflet too (it was half that), as FrondShape.aspect is;
+ * wood.internodeConstriction01 is a waist midway between two nodes, independent of
+ * nodalRingBulgeRatio (it pinched the node, and only one of the two was drawn): a tube
+ * has a point for it; leaf.droopDeg and angleJitterDeg turn spur and stand-in leaves too;
+ * a peltate leaf's petiole takes petioleThicknessRatio, or 0.048 of the leaf's size. */
+export type ApiVersion = 25;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {
@@ -380,9 +388,10 @@ export interface TubeSet {
    * - a trunk (order 0) with buttresses (buttressCount > 0) adds r × buttressReach × fade ×
    *   max(0, cos(buttressCount θ))⁵, fade = max(0, 1 - a / 0.45)^1.8, a the point's
    *   fraction along the tube.
-   * A tip's dome fades ribs and buttresses by cos of its angle up the dome. Node rings and
-   * constrictions are points of their own, the radius profile along a stem baked into its
-   * points' radii.
+   * A tip's dome fades ribs and buttresses by cos of its angle up the dome. A node's ring (the
+   * node's point swollen, a shoulder point 0.12 of an internode either side) and an
+   * internode's waist (a point midway between two nodes) are points of their own, the radius
+   * profile along a stem baked into its points' radii.
    */
   crossSection: { ribCount: number; ribDepth: number; padWidth: number; padThickness: number; padRadius: number; buttressCount: number; buttressReach: number };
   /** Linear RGB stops a point's tint runs along: dead bark, bark, green stem, velamen. */
@@ -470,7 +479,7 @@ export interface BladeShape {
   vFoldRad: number;
   /** Normals bent toward +Y by this much (0..1). */
   normalBias: number;
-  /** The blade's sag under gravity. */
+  /** The blade's sag under gravity (leaf.laminaSag, or its order's selfWeightSag). */
   sag: number;
   /** 0 a pointed apex / base, 1 blunt. */
   apexShape: number; baseShape: number;

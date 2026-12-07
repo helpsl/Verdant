@@ -303,6 +303,33 @@ TubeSet Grower::collectTubes() {
   };
   constexpr int S = TUBE_KEY_SAMPLES, LA_TIMES = 20;
   std::vector<double> times, radii;
+  // a point's (time, radius) keys: a node's radius from when the point forms to xEnd; a
+  // point not formed by xEnd holds the radius it would start with
+  auto fitRadiusKeys = [&](const Branch& branch, int nodeIndex, double formedTime, double xEnd, const WoodRule& rule, double* keys) {
+    if (formedTime > xEnd) {
+      const double radius = radiusAt(branch, nodeIndex, xEnd, rule);
+      for (int k = 0; k < TUBE_KEYS; k++) {
+        keys[k] = formedTime;
+        keys[TUBE_KEYS + k] = radius;
+      }
+      return;
+    }
+    times.clear();
+    for (int sample = 0; sample <= S; sample++) {
+      const double fraction = static_cast<double>(sample) / S;
+      times.push_back(formedTime + (xEnd - formedTime) * fraction * fraction);
+    }
+    for (int step = 1; step < LA_TIMES; step++) {
+      const double time = yearsToMaturity * step / LA_TIMES;
+      if (time > formedTime && time < xEnd) times.push_back(time);
+    }
+    if (xEnd > formedTime)
+      for (double& time : times) time = formedTime + js::Round((time - formedTime) / (xEnd - formedTime) * 255) / 255 * (xEnd - formedTime);
+    std::sort(times.begin(), times.end(), [](double a, double b) { return a < b; });
+    radii.resize(times.size());
+    for (size_t sample = 0; sample < times.size(); sample++) radii[sample] = radiusAt(branch, nodeIndex, times[sample], rule);
+    FitKeys(times, radii, keys);
+  };
   const Vec3 barkColor = HexRgb(config.barkColor.view());
   auto tintOf = [&](const Branch& branch, const Node& node) -> double {
     if (branch.isAerial) return branch.isEpiphyte ? 1 : 1.0 / 3;
@@ -321,8 +348,10 @@ TubeSet Grower::collectTubes() {
   std::map<const Branch*, std::vector<size_t>>& nodePoints = tubeNodePoints;
   nodePoints.clear();
   const bool isRibbed = config.crossSectionMode == CrossSectionMode::Ribbed, isCladode = config.crossSectionMode == CrossSectionMode::CladodeFlat;
-  const bool hasNodalProfile = config.nodalRingBulge > 0.01 || config.internodeConstriction > 0.01;
-  const double nodalScale = config.internodeConstriction > config.nodalRingBulge ? js::Max(0.12, 1.0 - config.internodeConstriction) : 1.0 + config.nodalRingBulge;
+  // a ring swells the stem at each node, between shoulders; a waist narrows it midway
+  // between two nodes
+  const bool hasNodalRing = config.nodalRingBulge > 0.01, hasWaist = config.internodeConstriction > 0.01;
+  const double ringScale = 1.0 + config.nodalRingBulge, waistScale = js::Max(0.12, 1.0 - config.internodeConstriction);
   const bool hasButtress = config.buttressCount > 0 && config.buttressReach > 0.02;
   const std::set<const Branch*> live(branches.begin(), branches.end());
   const std::vector<Branch*> list = hasTubeAxes ? tubeAxes : branches;
@@ -347,44 +376,35 @@ TubeSet Grower::collectTubes() {
     size_t liveNodeCount = 0;
     if (!inheritedOcclusion)
       while (liveNodeCount < branch.nodes.size() && branch.nodes[liveNodeCount] == nodes[liveNodeCount]) liveNodeCount++;
-    double appearTime = 0;
+    double appearTime = 0, previousTint = 0, previousOcclusion = 0;
+    WoodRule previousRule{};
     for (size_t i = 0; i < nodes.size(); i++) {
       Node* node = nodes[i];
+      const double previousAppearTime = appearTime;
       appearTime = js::Max(appearTime, appear(*node));
       double keys[2 * TUBE_KEYS];
       const WoodRule rule = woodRule(branch, *node);
-      if (appearTime > xEnd) {
-        const double radius = radiusAt(branch, static_cast<int>(i), xEnd, rule);
-        for (int k = 0; k < TUBE_KEYS; k++) {
-          keys[k] = appearTime;
-          keys[TUBE_KEYS + k] = radius;
-        }
-      } else {
-        times.clear();
-        for (int sample = 0; sample <= S; sample++) {
-          const double fraction = static_cast<double>(sample) / S;
-          times.push_back(appearTime + (xEnd - appearTime) * fraction * fraction);
-        }
-        for (int step = 1; step < LA_TIMES; step++) {
-          const double time = yearsToMaturity * step / LA_TIMES;
-          if (time > appearTime && time < xEnd) times.push_back(time);
-        }
-        if (xEnd > appearTime)
-          for (double& time : times) time = appearTime + js::Round((time - appearTime) / (xEnd - appearTime) * 255) / 255 * (xEnd - appearTime);
-        std::sort(times.begin(), times.end(), [](double a, double b) { return a < b; });
-        radii.resize(times.size());
-        for (size_t sample = 0; sample < times.size(); sample++) radii[sample] = radiusAt(branch, static_cast<int>(i), times[sample], rule);
-        FitKeys(times, radii, keys);
-      }
       const double tint = tintOf(branch, *node), occlusion = inheritedOcclusion.value_or(nodes[std::min(i, liveNodeCount > 0 ? liveNodeCount - 1 : 0)]->occlusion);
-      // the radius profile along a ribbed or flat stem, and its node rings or constrictions
+      // the radius profile along a ribbed or flat stem, its node rings and its waists
       double radiusScale = 1;
       if ((isRibbed || isCladode) && branch.order > 0 && i == 0) radiusScale = 1 - config.jointConstriction;
       if (isCladode) radiusScale *= cladodeScale(node->axisFraction / js::Max(1e-6, nodes.back()->axisFraction));
-      if (hasNodalProfile && i > 0 && i + 1 < nodes.size()) {
+      if (hasWaist && i > 0) {
+        // the waist forms as the tip passes it, halfway in time from the node below to this one
+        const double waistFormed = (previousAppearTime + appearTime) / 2;
+        double waistKeys[2 * TUBE_KEYS];
+        fitRadiusKeys(branch, static_cast<int>(i) - 1, waistFormed, xEnd, previousRule, waistKeys);
+        pointAt(nodes[i - 1], vector3::Lerp(nodes[i - 1]->position, node->position, 0.5), waistKeys, radiusScale * waistScale, previousTint, previousOcclusion);
+        if (waistFormed > xEnd) break;
+      }
+      fitRadiusKeys(branch, static_cast<int>(i), appearTime, xEnd, rule, keys);
+      previousRule = rule;
+      previousTint = tint;
+      previousOcclusion = occlusion;
+      if (hasNodalRing && i > 0 && i + 1 < nodes.size()) {
         pointAt(node, vector3::Lerp(nodes[i - 1]->position, node->position, 0.88), keys, radiusScale, tint, occlusion);
         nodePoints[&branch].push_back(pointRecords.size() / TUBE_POINT_STRIDE);
-        pointAt(node, node->position, keys, radiusScale * nodalScale, tint, occlusion);
+        pointAt(node, node->position, keys, radiusScale * ringScale, tint, occlusion);
         pointAt(node, vector3::Lerp(node->position, nodes[i + 1]->position, 0.12), keys, radiusScale, tint, occlusion);
       } else {
         nodePoints[&branch].push_back(pointRecords.size() / TUBE_POINT_STRIDE);

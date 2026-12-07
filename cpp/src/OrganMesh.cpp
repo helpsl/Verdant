@@ -120,18 +120,18 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
             for (const double subSign : {-1.0, 1.0}) {
               const Vec3 subPinnaDirection = vector3::Norm(vector3::Add(vector3::Scale(pinnaSide, subSign * 0.85), vector3::Scale(pinnaDirection, 0.52)));
               if (leafContext.onPinna) leafContext.onPinna(k - 1, static_cast<int>(sign), subPair, static_cast<int>(subSign));
-              BladeMesh(leafContext, subPinnaBase, subPinnaDirection, vector3::Norm(vector3::Cross(upward, subPinnaDirection)), subPinnaLength, subPinnaLength * leafSettings.laminaAspect, arch * 0.2, 0, 0, 0, wind, order, tint);
+              BladeMesh(leafContext, subPinnaBase, subPinnaDirection, vector3::Norm(vector3::Cross(upward, subPinnaDirection)), subPinnaLength, subPinnaLength * leafSettings.laminaAspect * 0.5, arch * 0.2, 0, 0, 0, wind, order, tint);
             }
           }
         } else {
           if (leafContext.onPinna) leafContext.onPinna(k - 1, static_cast<int>(sign), 0, 0);
-          BladeMesh(leafContext, position, pinnaDirection, pinnaSide, pinnaLength, pinnaLength * leafSettings.laminaAspect, arch * 0.35, 0, 0, 0, wind, order, tint);
+          BladeMesh(leafContext, position, pinnaDirection, pinnaSide, pinnaLength, pinnaLength * leafSettings.laminaAspect * 0.5, arch * 0.35, 0, 0, 0, wind, order, tint);
         }
       }
     }
     if (bladeU <= 0) stipeEnd = rachis.size();
     // Arch away from the upper face; a crozier coils toward it, tightest at the tip
-    const double bend = arch * leafAge * segmentFraction - coil * js::Pow(u, 2.2) * segmentFraction * 3.0 + leafContext.gravityScale * leafSettings.sag * 0.35 * segmentLength * leafAge;
+    const double bend = arch * leafAge * segmentFraction - coil * js::Pow(u, 2.2) * segmentFraction * 3.0 + leafContext.gravityScale * LaminaSag(leafSettings) * 0.35 * segmentLength * leafAge;
     const Vec3 nextDirection = vector3::Norm(vector3::Add(direction, vector3::Scale(upward, -bend)));
     side = vector3::Norm(vector3::Perp(side, nextDirection));
     upward = vector3::Norm(vector3::Cross(side, nextDirection));
@@ -147,7 +147,7 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
     const double terminalLength = frondLength * pinnaLengthFraction * 1.15;
     if (terminalLength > 0.006) {
       if (leafContext.onPinna) leafContext.onPinna(-1, 0, 0, 0);
-      BladeMesh(leafContext, position, direction, vector3::Norm(vector3::Cross(upward, direction)), terminalLength, terminalLength * leafSettings.laminaAspect, arch * 0.35, 0, 0, 0, wind, order, colorTint);
+      BladeMesh(leafContext, position, direction, vector3::Norm(vector3::Cross(upward, direction)), terminalLength, terminalLength * leafSettings.laminaAspect * 0.5, arch * 0.35, 0, 0, 0, wind, order, colorTint);
     } else {
       leafRandom.range(0, js::PI * 2); // its draw taken all the same, as a pinna's
     }
@@ -327,6 +327,10 @@ void LeafTube(MeshBuffer& leaves, const Vec3& start, const Vec3& end, double sta
 }
 
 // a peltate blade (petioleInsertion > 0.32): its petiole, then the round pad on it
+namespace {
+// the petiole of a peltate leaf of 0.46 m and more, at its base and its top
+constexpr double PELTATE_PETIOLE_BASE_RADIUS = 0.011, PELTATE_PETIOLE_TOP_RADIUS = 0.008;
+} // namespace
 void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, double length, double padRadius, const Vec3& wind,
                  double order, double colorTint) {
   const Params& leafSettings = *leafContext.leafSettings;
@@ -334,6 +338,7 @@ void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& st
   MeshBuffer& leaves = *leafContext.leaves;
   const double waterY = leafContext.waterY;
   const double occlusion = Clamp(leafContext.lightAt(basePoint), 0.28, 1.0);
+  // the petiole 1.4 x petioleRatio of the leaf's size, 0.3 of it at least: the pad stands clear
   Vec3 tip = vector3::AddScaled(basePoint, startDirection, length * js::Max(0.3, leafSettings.petioleRatio * 1.4));
   bool isFloat = false;
   // floatingLeafFraction: of an emergent plant's leaves, this share lie on the water
@@ -348,7 +353,10 @@ void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& st
     const double rise = waterY + length * leafRandom.range(0.05, 0.55) - leafContext.heightOf(tip);
     tip = vector3::AddScaled(tip, leafContext.upAxis, rise);
   }
-  LeafTube(leaves, basePoint, tip, 0.011, 0.008, color3::Scale(leafContext.baseLeafColor, 0.85), wind, order, occlusion);
+  // petioleThickness its diameter (x the leaf's size); 0: in proportion to a small leaf, 22 mm across at most
+  const double petioleGirth = leafSettings.petioleThickness > 0 ? 0.5 * leafSettings.petioleThickness * length / PELTATE_PETIOLE_BASE_RADIUS
+                                                                : js::Min(1, js::Max(0.0008, 0.024 * length) / PELTATE_PETIOLE_BASE_RADIUS);
+  LeafTube(leaves, basePoint, tip, PELTATE_PETIOLE_BASE_RADIUS * petioleGirth, PELTATE_PETIOLE_TOP_RADIUS * petioleGirth, color3::Scale(leafContext.baseLeafColor, 0.85), wind, order, occlusion);
 
   // A peltate blade turns its face up (toward the sky) on the bend at the petiole's top
   const Vec3 padUp = isFloat                                           ? Vec3{0, 1, 0}
@@ -621,7 +629,7 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
       upward = vector3::Norm(vector3::Cross(side, direction));
     }
     const double intrinsicBend = (archAmount + vernationCoil * js::Pow(u, 1.5)) * segmentFraction;
-    const double gravityBend = leafContext.gravityScale * leafSettings.sag * 0.42 * segmentLength;
+    const double gravityBend = leafContext.gravityScale * LaminaSag(leafSettings) * 0.42 * segmentLength;
     Vec3 bendVector = vector3::Add(vector3::Scale(upward, -intrinsicBend), vector3::Scale(vector3::Perp(leafContext.gravityDirection, direction), gravityBend));
     if (waterY > 0.02 && position[1] < waterY) {
       bendVector = vector3::Add(bendVector, vector3::Scale(vector3::Perp({0, 1, 0}, direction), leafContext.gravityScale * leafSettings.buoyancy * 1.2 * segmentLength));

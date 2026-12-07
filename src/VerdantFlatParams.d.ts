@@ -80,7 +80,7 @@ export interface FlatParams {
   habit: Habit;
   /** Phyllotaxis. Default "spiral". */
   phyllo: Phyllo;
-  /** Divergence Angle. Range 30 .. 180. Default 137.5. */
+  /** Divergence Angle: the turn between successive leaves or buds of a spiral, and the spread of a bud's leaves. Whorls turn by whorlTwist, pairs by pairTwist. Range 30 .. 180. Default 137.5. */
   divAngle: number;
   /** Apical Dominance. Range 0 .. 1. Default 0.35. */
   apical: number;
@@ -118,9 +118,9 @@ export interface FlatParams {
   buttressCount: number;
   /** Buttress Reach. Range 0 .. 1.4. Default 0. */
   buttressReach: number;
-  /** Internode Constriction. Range 0 .. 0.85. Default 0. */
+  /** Internode Constriction: a waist midway between two nodes, the stem narrowed there by this fraction of its radius; a stem may have a nodal ring too. Range 0 .. 0.85. Default 0. */
   internodeConstriction: number;
-  /** Nodal Ring Bulge (Culm). Range 0 .. 0.5. Default 0. */
+  /** Nodal Ring Bulge (Culm): a ring at each node, the stem swollen there by this x radius. Range 0 .. 0.5. Default 0. */
   nodalRingBulge: number;
   /** Aerial Root Density. Range 0 .. 3.5. Default 0. */
   aerialRootDensity: number;
@@ -136,7 +136,7 @@ export interface FlatParams {
   dieback: number;
   /** Gravitropism at 1 g (-Up/+Down), not clamped: -1 .. 1 the ordinary span. An order above 0 that leaves it unset takes this × 0.95 if below -0.5, else × 0.45. Range -4 .. 10. Default -0.3. */
   gravTrop: number;
-  /** Self-Weight Sag at 1 g. Range 0 .. 2. Default 0.25. */
+  /** Self-Weight Sag at 1 g: an axis's bend under its own weight; its leaves' too while laminaSag is null. Range 0 .. 2. Default 0.25. */
   sag: number;
   /** Phototropism. Range -0.5 .. 1.5. Default 0.45. */
   photo: number;
@@ -160,15 +160,15 @@ export interface FlatParams {
   leafComplexity: LeafComplexity;
   /** Compound Order (1=Pin, 2=Bipin). Range 1 .. 2. Default 1. */
   compoundOrder: number;
-  /** Lamina Aspect (W/L); a needle's at least 0.02. Range 0.01 .. 1.2. Default 0.62. */
+  /** Lamina Aspect (W/L) of a simple blade, a pinna or a leaflet (a palmate lobe 0.84 as wide); a needle's at least 0.02. Range 0.01 .. 1.6. Default 0.62. */
   laminaAspect: number;
   /** Lamina Peak Pos. Range 0.15 .. 0.85. Default 0.45. */
   laminaPeak: number;
-  /** Petiole Ratio. Range 0 .. 0.8. Default 0.08. */
+  /** Petiole Ratio (of leaf length); a peltate leaf's petiole is 1.4 x this of the leaf's size, 0.3 of it at least. Range 0 .. 0.8. Default 0.08. */
   petioleRatio: number;
-  /** Petiole Thickness. Range 0 .. 0.06. Default 0. */
+  /** Petiole Thickness: a round stalk's diameter, of leaf size; 0: a flat stalk (a peltate leaf's 0.048 of its size, 22 mm at most). Range 0 .. 0.06. Default 0. */
   petioleThickness: number;
-  /** Petiole Insertion (Base↔Peltate). Range 0 .. 0.5. Default 0. */
+  /** Petiole Insertion: up to 0.32 at the blade's base; above it a simple leaf is peltate, a round pad on the petiole's top. Range 0 .. 0.5. Default 0. */
   petioleInsertion: number;
   /** Lamina Thickness (Succulence). Range 0 .. 0.08. Default 0. */
   laminaThickness: number;
@@ -321,6 +321,8 @@ export interface FlatParams {
   /** Flowers and fruit as instances with timelines. Default true. */
   /** Whorl Count (Whorled). Range 2 .. 8. Default 4. */
   whorlCount: number;
+  /** Whorl Twist (Whorled): the turn (degrees) between successive whorls. null: 180 / whorlCount, each member over a gap of the whorl below. Range 0 .. 180. null: derived (auto). Default null. */
+  whorlTwist: number | null;
   /** Pair Twist (Decussate). Range 0 .. 180. Default 90. */
   pairTwist: number;
   /** Random spread (degrees) of each rank's azimuth: a distichous leaf's, a decussate pair's (its two buds stay opposite). Default 11.459155902616464. */
@@ -367,9 +369,11 @@ export interface FlatParams {
   foliageStart: number | null;
   /** Leaves per bud. null: derived (auto). Default null. */
   leafCluster: number | null;
-  /** Leaf Droop at 1 g. Range 0 .. 120. Default 0. */
+  /** Lamina Sag at 1 g: a blade's or rachis's bend toward gravity per metre of its length, whatever the stem's stiffness. null: the bearing order's sag. Range 0 .. 2. null: derived (auto). Default null. */
+  laminaSag: number | null;
+  /** Leaf Droop at 1 g: an axis's leaves (a node's, a spur's, a young shoot's stand-ins) turned toward gravity by up to this, not past plumb; not on ribbed stems, nor a rosette's (rosetteOuterDeg, crownDroopDeg). Range 0 .. 120. Default 0. */
   leafDroopDeg: number;
-  /** Leaf Angle Jitter. Range 0 .. 45. Default 0. */
+  /** Leaf Angle Jitter: each of an axis's leaves pitched up or down at random by up to this; not a rosette's. Range 0 .. 45. Default 0. */
   leafAngleJitterDeg: number;
   /** Whether this order's leaves shade growth (the mature plant's outer orders); false also keeps it bare when young. null: derived (auto). Default null. */
   bearsLeaves: boolean | null;

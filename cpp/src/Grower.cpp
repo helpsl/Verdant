@@ -286,7 +286,10 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       return {pairAzimuth, pairAzimuth + js::PI};
     }
     if (settings.phyllo == Phyllo::Whorled) {
-      const double whorlCount = js::Max(2, js::Round(settings.whorlCount)), whorlAzimuth = firstBudAzimuth + j * divergenceAngle;
+      // whorlTwist null: successive whorls alternate, each member over a gap of the whorl below
+      const double whorlCount = js::Max(2, js::Round(settings.whorlCount));
+      const double whorlTwist = IsNull(settings.whorlTwist) ? js::PI / whorlCount : DegreesToRadians(settings.whorlTwist);
+      const double whorlAzimuth = firstBudAzimuth + j * whorlTwist;
       std::vector<double> out;
       out.reserve(static_cast<size_t>(whorlCount));
       for (int budIndex = 0; budIndex < whorlCount; budIndex++) out.push_back(whorlAzimuth + (budIndex / whorlCount) * js::PI * 2);

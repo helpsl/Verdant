@@ -549,7 +549,7 @@ const VS_FROND = `#version 300 es
         for (int i = 0; i < uSegs; i++) rstep(i, p, d, side, up, arch, ageF, coil, du, ds);
         bl = sz * pinFrac * 1.15;
         if (bl <= 0.006) { hide(); return; }
-        bb = p; bd = d; bh = nrm(cross(up, d)); bw = bl * uAspect; ba = arch * 0.35;
+        bb = p; bd = d; bh = nrm(cross(up, d)); bw = bl * uAspect * 0.5; ba = arch * 0.35;
         phase = draw(uPairs * (1 + nb)) * 2.0 * PI; tint = ftint;
       } else {
         float pu = (float(k) + 0.5) / float(uPairs);
@@ -570,7 +570,7 @@ const VS_FROND = `#version 300 es
           bb = p + pDir * (su * pLen); bd = nrm(pSide * (ss * 0.85) + pDir * 0.52); bh = nrm(cross(up, bd));
           ba = arch * 0.2; j = j * 2 * uSubPairs + int(sk) * 2 + (ss < 0.0 ? 0 : 1);
         } else { bl = pLen; bb = p; bd = pDir; bh = pSide; ba = arch * 0.35; }
-        bw = bl * uAspect;
+        bw = bl * uAspect * 0.5;
         phase = draw(d0 + 1 + j) * 2.0 * PI;
       }
       vec3 pt, n, c1, c2, c3; float aoMul, u;
@@ -1871,6 +1871,7 @@ const SECTIONS = [
       { type: 'range', k: 'gravTrop', lbl: 'Gravitropism at 1 g (-Up/+Down)', min: -4, max: 10, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'gravTropOnset', lbl: 'Gravitropism Onset (Elbow)', min: 0, max: 2, step: 0.02, fmt: v => v.toFixed(2) + ' m' },
       { type: 'range', k: 'sag', lbl: 'Self-Weight Sag at 1 g', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'laminaSag', lbl: 'Lamina Sag at 1 g (null = Self-Weight Sag)', min: 0, max: 2, step: 0.05, fmt: v => v == null ? 'as the stem' : v.toFixed(2) },
       { type: 'range', k: 'leafDroopDeg', lbl: 'Leaf Droop at 1 g', min: 0, max: 120, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'peduncleGrav', lbl: 'Peduncle Gravitropism at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'scapeCount', lbl: 'Scapes (null = Auto)', min: 1, max: 80, step: 1, fmt: v => v == null ? 'auto' : String(Math.round(v)) },
@@ -1904,6 +1905,7 @@ const SECTIONS = [
       { type: 'range', k: 'woodAreaPerLeafArea', lbl: 'Wood Area per Leaf Area', min: 0.00002, max: 0.004, step: 0.00001, fmt: v => v.toFixed(5) },
       { type: 'range', k: 'disusedPipesPerYear', lbl: 'Disused Pipes per Year of Wood Age', min: 0, max: 2, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'whorlCount', lbl: 'Whorl Count (Whorled)', min: 2, max: 8, step: 1, fmt: v => Math.round(v) },
+      { type: 'range', k: 'whorlTwist', lbl: 'Whorl Twist (Whorled; null = Alternating)', min: 0, max: 180, step: 1, fmt: v => v == null ? 'alternating' : Math.round(v) + '°' },
       { type: 'range', k: 'pairTwist', lbl: 'Pair Twist (Decussate)', min: 0, max: 180, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'internodeLength', lbl: 'Internode Length (0 = auto)', min: 0, max: 0.6, step: 0.005, fmt: v => (v > 0 ? v.toFixed(3) + ' m' : 'auto') },
       { type: 'range', k: 'minNodesPerAxis', lbl: 'Min Nodes per Axis (auto)', min: 2, max: 12, step: 1, fmt: v => Math.round(v) },
@@ -1932,7 +1934,7 @@ const SECTIONS = [
       { type: 'range', k: 'buttressCount', lbl: 'Plank Buttress Flanges', min: 0, max: 10, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'buttressReach', lbl: 'Buttress Reach', min: 0, max: 1.4, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'nodalRingBulge', lbl: 'Nodal Ring Bulge (Culm)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'internodeConstriction', lbl: 'Internode Constriction', min: 0, max: 0.85, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'internodeConstriction', lbl: 'Internode Constriction (Waist Between Nodes)', min: 0, max: 0.85, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'aerialRootDensity', lbl: 'Aerial Root Density', min: 0, max: 3.5, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'lateralRootCount', lbl: 'Lateral Roots', min: -1, max: 24, step: 1, fmt: v => (v < 0 ? 'Auto' : Math.round(v)) },
       { type: 'range', k: 'lateralRootLength', lbl: 'Lateral Root Reach (m)', min: -1, max: 20, step: 0.05, fmt: v => (v < 0 ? 'Auto' : v.toFixed(2)) },
@@ -1966,13 +1968,13 @@ const SECTIONS = [
       { type: 'range', k: 'fascicleSize', lbl: 'Needles per Fascicle', min: 1, max: 5, step: 1, fmt: v => String(Math.round(v)) },
       { type: 'range', k: 'needleSegmentLength', lbl: 'Needled Segment (Instance) Length', min: 0.01, max: 0.2, step: 0.005, fmt: v => v.toFixed(3) + ' m' },
       { type: 'range', k: 'compoundOrder', lbl: 'Compound Order (1=Pin, 2=Bipin)', min: 1, max: 2, step: 1, fmt: v => Math.round(v) },
-      { type: 'range', k: 'laminaAspect', lbl: 'Lamina Aspect (W/L)', min: 0.01, max: 1.2, step: 0.002, fmt: v => v.toFixed(3) },
+      { type: 'range', k: 'laminaAspect', lbl: 'Lamina Aspect (W/L)', min: 0.01, max: 1.6, step: 0.002, fmt: v => v.toFixed(3) },
       { type: 'range', k: 'laminaPeak', lbl: 'Lamina Peak Pos', min: 0.15, max: 0.85, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'laminaThickness', lbl: 'Lamina Thickness (Succulence)', min: 0, max: 0.08, step: 0.002, fmt: v => v.toFixed(3) },
       { type: 'range', k: 'laminaClosure', lbl: 'Lamina Closure (Sheet↔Tube)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'petioleRatio', lbl: 'Petiole Ratio', min: 0, max: 0.8, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'petioleThickness', lbl: 'Petiole Thickness', min: 0, max: 0.06, step: 0.002, fmt: v => v.toFixed(3) },
-      { type: 'range', k: 'petioleInsertion', lbl: 'Petiole Insertion (Base↔Peltate)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'petioleInsertion', lbl: 'Petiole Insertion (Base; above 0.32 Peltate)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'marginSerration', lbl: 'Margin Serration (Teeth)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'laminaHoles', lbl: 'Leaf Holes (per Side)', min: 0, max: 8, step: 1, fmt: v => String(v) },
       { type: 'range', k: 'laminaHolePosition', lbl: 'Leaf Hole Position (Midrib to Margin)', min: 0.1, max: 0.9, step: 0.01, fmt: v => v.toFixed(2) },
@@ -2209,7 +2211,7 @@ rule('supportWireSpacing', isSet('supportMode', 'trellis', 'mesh', 'pergola'), '
 rule('supportWireStart', isSet('supportMode', 'trellis', 'mesh'), 'Only for a trellis or mesh fence');
 rule('forkCount forkContinuesAxis', (s) => anyOrder(s, 'habit', x => x !== 'monopodial'), 'Monopodial axes do not fork');
 rule('distichousPlane', (s) => anyOrder(s, 'phyllo', x => x === 'distichous'), 'Only for distichous phyllotaxis');
-rule('whorlCount', (s) => anyOrder(s, 'phyllo', x => x === 'whorled'), 'Only for whorled phyllotaxis');
+rule('whorlCount whorlTwist', (s) => anyOrder(s, 'phyllo', x => x === 'whorled'), 'Only for whorled phyllotaxis');
 rule('cladodeWidth cladodeThickness cladodeProfile', isSet('crossSectionMode', 'cladode_flat'), 'Only for flat (cladode) stems');
 rule('ribCount ribDepth', isSet('crossSectionMode', 'ribbed'), 'Only for ribbed stems');
 rule('caudexPeak', pos('caudexSwelling', 0.01), 'No caudex swelling');
@@ -2265,7 +2267,7 @@ rule('fruitAsymmetry', both(reproInst, (s) => Math.round(s.fruitVariants) > 1), 
 rule('leafVariants', blades, 'No leaf blades (needles or spines)');
 rule('leafOutlineJitter', both(blades, pos('leafVariants', 1)), 'Only with more than one leaf variant');
 const grav = (s) => s.gravity > 0;
-rule('gravTrop gravTropOnset sag leafDroopDeg', grav, 'No gravity (0 g): phototropism and autotropism steer growth');
+rule('gravTrop gravTropOnset sag laminaSag leafDroopDeg', grav, 'No gravity (0 g): phototropism and autotropism steer growth');
 rule('gravSenseHalfG', grav, 'No gravity (0 g)');
 rule('gravimorphFloorG', pos('gravimorphism'), 'Gravimorphism is off');
 rule('clusterSizeRatio clusterTemplates clusterAgeStep', (s) => !(s.playbackGrowth === true && s.meristemLayout === 'branching_axes' && foliageInstanced(s)), 'Off while Time plays one plant back (the checkbox under Ontogeny Age): every twig plays back on its own');

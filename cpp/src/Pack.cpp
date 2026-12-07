@@ -801,7 +801,7 @@ void WriteBladeShape(Tape& tape, const OrganSet& organSet) {
   tape.writeKey("normalBias");
   tape.writeNumber(leafSettings.normalBias);
   tape.writeKey("sag");
-  tape.writeNumber(leafSettings.sag);
+  tape.writeNumber(LaminaSag(leafSettings));
   tape.writeKey("apexShape");
   tape.writeNumber(leafSettings.laminaApexShape);
   tape.writeKey("baseShape");

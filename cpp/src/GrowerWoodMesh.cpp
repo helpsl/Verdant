@@ -82,7 +82,8 @@ void Grower::woodMesh() {
     branch.woodSides = sides;
     const uint32_t baseVertex = wood.count;
     const size_t nodeCount = branch.nodes.size();
-    const bool hasNodalProfile = !branch.isAerial && (config.nodalRingBulge > 0.01 || config.internodeConstriction > 0.01);
+    // (as the tubes: a ring at each node between shoulders, a waist midway between two nodes)
+    const bool hasNodalRing = !branch.isAerial && config.nodalRingBulge > 0.01, hasWaist = !branch.isAerial && config.internodeConstriction > 0.01;
 
     std::vector<Ring> rings;
     std::vector<double> nodeDistances{0};
@@ -140,12 +141,15 @@ void Grower::woodMesh() {
         const double collarProgress = Clamp((nodeDistances[i] - parentRadius) / js::Max(1e-4, COLLAR_LENGTH_RADII * branch.nodes[0]->radius), 0, 1);
         radiusScale *= 1 + config.branchCollar * (1 - collarProgress) * (1 - collarProgress);
       }
-      if (hasNodalProfile && i > 0 && i < nodeCount - 1) {
+      if (hasWaist && i > 0) {
+        const Node& previous = *branch.nodes[i - 1];
+        rings.push_back({vector3::Lerp(previous.position, node.position, 0.5), vector3::Norm(vector3::Lerp(previous.direction, node.direction, 0.5)), previous.normal,
+                         previous.radius * js::Max(0.12, 1.0 - config.internodeConstriction) * radiusScale, Mix(previous.axisFraction, node.axisFraction, 0.5), previous.wind, previous.occlusion, 0, &previous});
+      }
+      if (hasNodalRing && i > 0 && i < nodeCount - 1) {
         const Node &previous = *branch.nodes[i - 1], &next = *branch.nodes[i + 1];
-        const double pinchRadius = node.radius * js::Max(0.12, 1.0 - config.internodeConstriction);
-        const double bulgeRadius = node.radius * (1.0 + config.nodalRingBulge);
         rings.push_back({vector3::Lerp(previous.position, node.position, 0.88), node.direction, node.normal, node.radius * radiusScale, Mix(previous.axisFraction, node.axisFraction, 0.88), node.wind, node.occlusion, 0, &previous});
-        rings.push_back({node.position, node.direction, node.normal, (config.internodeConstriction > config.nodalRingBulge ? pinchRadius : bulgeRadius) * radiusScale, node.axisFraction, node.wind, node.occlusion, 0, &node});
+        rings.push_back({node.position, node.direction, node.normal, node.radius * (1.0 + config.nodalRingBulge) * radiusScale, node.axisFraction, node.wind, node.occlusion, 0, &node});
         rings.push_back({vector3::Lerp(node.position, next.position, 0.12), node.direction, node.normal, node.radius * radiusScale, Mix(node.axisFraction, next.axisFraction, 0.12), node.wind, node.occlusion, 0, &node});
       } else {
         rings.push_back({node.position, node.direction, node.normal, node.radius * radiusScale, node.axisFraction, node.wind, node.occlusion, 0, &node});

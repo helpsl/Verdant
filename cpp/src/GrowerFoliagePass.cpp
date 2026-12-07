@@ -1136,9 +1136,30 @@ void Grower::axisFoliage() {
       emitFoliarOrgan(basePoint, outDirection, side, leafSize, wind, order);
     }
   };
+  // leaf.droopDeg: a leaf turned toward gravity, as far as plumb (not on a ribbed stem)
+  auto droopedLeaf = [&](const Params& settings, const Vec3& outDirection) -> Vec3 {
+    if (!(settings.leafDroopDeg > 0 && gravityScale > 0 && !isRibbed)) return outDirection;
+    const Vec3 turnAxis = vector3::Cross(outDirection, {0, -1, 0});
+    const double axisLength = vector3::Len(turnAxis);
+    if (!(axisLength > 1e-4)) return outDirection;
+    return vector3::Norm(vector3::RotAxis(outDirection, vector3::Scale(turnAxis, 1 / axisLength),
+                                          js::Min(DegreesToRadians(settings.leafDroopDeg) * js::Min(1, gravityScale), js::Acos(Clamp(-outDirection[1], -1, 1)))));
+  };
+  // leaf.angleJitterDeg: a leaf pitched up or down by signedDraw() (-1 .. 1) of it
+  auto pitchedLeaf = [&](const Params& settings, const Vec3& outDirection, auto&& signedDraw) -> Vec3 {
+    if (!(settings.leafAngleJitterDeg > 0)) return outDirection;
+    const Vec3 turnAxis = vector3::Cross(outDirection, {0, 1, 0});
+    const double axisLength = vector3::Len(turnAxis);
+    if (!(axisLength > 1e-4)) return outDirection;
+    return vector3::Norm(vector3::RotAxis(outDirection, vector3::Scale(turnAxis, 1 / axisLength), DegreesToRadians(settings.leafAngleJitterDeg) * signedDraw()));
+  };
+  // a spur's or a stand-in's leaf: its pitch a draw of its own, so its other draws stay
+  auto settledLeaf = [&](const Params& settings, const Vec3& outDirection, uint32_t pitchHash) -> Vec3 {
+    return pitchedLeaf(settings, droopedLeaf(settings, outDirection), [&] { return pitchHash / 4294967296.0 * 2 - 1; });
+  };
   // spurs
   PRNG spurRandom(js::ToUint32(js::ToInt32(config.seed) ^ 0x3C6EF372));
-  auto emitShortShoot = [&](Branch& branch, const Params& settings, const Node& node, double budAzimuth, double leafSize) {
+  auto emitShortShoot = [&](Branch& branch, const Params& settings, const Node& node, double budAzimuth, double leafSize, uint32_t spurHash) {
     const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budAzimuth);
     const double shootAngle = DegreesToRadians(settings.shortShootAngleDeg) + spurRandom.nextSigned() * 0.15;
     const Vec3 shootDirection = vector3::Norm(vector3::Add(vector3::Scale(radial, js::Sin(shootAngle)), vector3::Scale(node.direction, js::Cos(shootAngle))));
@@ -1157,7 +1178,8 @@ void Grower::axisFoliage() {
       const double t = shootLeafCount > 1 ? leafIndex / (shootLeafCount - 1) : 1;
       const Vec3 basePoint = vector3::AddScaled(vector3::AddScaled(shootBase, shootDirection, shootLength * (0.2 + 0.8 * t)), leafRadial, radius);
       const double outAngle = Clamp(leafAngle * Mix(1.35, 0.55, t), 0.1, 2.6);
-      const Vec3 outDirection = vector3::Norm(vector3::Add(vector3::Scale(shootDirection, js::Cos(outAngle)), vector3::Scale(leafRadial, js::Sin(outAngle))));
+      const Vec3 outDirection =
+          settledLeaf(settings, vector3::Norm(vector3::Add(vector3::Scale(shootDirection, js::Cos(outAngle)), vector3::Scale(leafRadial, js::Sin(outAngle)))), Hash32(spurHash, leafIndex));
       const Vec3 side = vector3::Norm(vector3::Cross(shootDirection, leafRadial));
       const double jitteredLeafSize = leafSize * spurRandom.range(0.78, 1.18);
       placeLeaf(settings, basePoint, outDirection, side, jitteredLeafSize, node.wind, branch.order + 0.5);
@@ -1319,7 +1341,7 @@ void Grower::axisFoliage() {
       }
       for (double j = 0; j < whorlSize; j++) {
         const Vec3 radial = vector3::RotAxis(referenceNormal, direction, startAzimuth + q * gold + (j * 2 * js::PI) / whorlSize);
-        const Vec3 outward = vector3::Norm(vector3::Add(vector3::Scale(radial, 0.78), vector3::Scale(direction, 0.55)));
+        const Vec3 outward = settledLeaf(settings, vector3::Norm(vector3::Add(vector3::Scale(radial, 0.78), vector3::Scale(direction, 0.55))), Hash32(branch.seed, seed, q * 64 + j, 0x6a706a));
         placeLeaf(settings, vector3::AddScaled(whorlPoint, radial, radius * 0.5), outward, vector3::Norm(vector3::Cross(direction, radial)),
                   leafSize * (0.78 + 0.4 * JsMod(randomDraw * 7919 + q * 0.29 + j * 0.37, 1)), wind, branch.order + 1.5);
       }
@@ -1429,8 +1451,8 @@ void Grower::axisFoliage() {
           const Vec3 radial = (j != 0.0) ? vector3::RotAxis(node.normal, segmentDirection, azimuth + (j * 2 * js::PI) / whorlSize) : leafRadial;
           const Vec3 outward = (j != 0.0) ? vector3::Norm(vector3::Add(vector3::Scale(radial, 0.78), vector3::Scale(segmentDirection, 0.55))) : outDirection;
           const Vec3 side = vector3::Norm(vector3::Cross(segmentDirection, radial));
-          placeLeaf(settings, (j != 0.0) ? vector3::AddScaled(basePoint, outward, leafSize * 0.08) : basePoint, outward, side, leafSize * (0.78 + 0.4 * JsMod(randomDraw * 7919 + j * 0.37, 1)),
-                    node.wind, branch.order + 0.5);
+          placeLeaf(settings, (j != 0.0) ? vector3::AddScaled(basePoint, outward, leafSize * 0.08) : basePoint, settledLeaf(settings, outward, Hash32(branch.seed, nodeIndex * 4096 + k, j, 0x6a706a)), side,
+                    leafSize * (0.78 + 0.4 * JsMod(randomDraw * 7919 + j * 0.37, 1)), node.wind, branch.order + 0.5);
         }
       }
     }
@@ -1538,18 +1560,7 @@ void Grower::axisFoliage() {
           }
           Vec3 outDirection = isRibbed || isCladode ? radial : vector3::Norm(vector3::Add(vector3::Scale(radial, 0.78), vector3::Scale(node.direction, 0.55)));
           if (effectiveProstration > 0.2) outDirection = vector3::Norm(vector3::Lerp(outDirection, vector3::Norm({radial[0] * 0.45, 1, radial[2] * 0.45}), effectiveProstration * 0.85));
-          if (settings.leafDroopDeg > 0 && gravityScale > 0 && !isRibbed) {
-            const Vec3 turnAxis = vector3::Cross(outDirection, {0, -1, 0});
-            const double axisLength = vector3::Len(turnAxis);
-            if (axisLength > 1e-4)
-              outDirection = vector3::Norm(vector3::RotAxis(outDirection, vector3::Scale(turnAxis, 1 / axisLength),
-                                                            js::Min(DegreesToRadians(settings.leafDroopDeg) * js::Min(1, gravityScale), js::Acos(Clamp(-outDirection[1], -1, 1)))));
-          }
-          if (settings.leafAngleJitterDeg > 0) {
-            const Vec3 turnAxis = vector3::Cross(outDirection, {0, 1, 0});
-            const double axisLength = vector3::Len(turnAxis);
-            if (axisLength > 1e-4) outDirection = vector3::Norm(vector3::RotAxis(outDirection, vector3::Scale(turnAxis, 1 / axisLength), DegreesToRadians(settings.leafAngleJitterDeg) * leafSource.nextSigned()));
-          }
+          outDirection = pitchedLeaf(settings, droopedLeaf(settings, outDirection), [&] { return leafSource.nextSigned(); });
           Vec3 side = vector3::Norm(vector3::Cross(effectiveProstration > 0.2 ? Vec3{0, 1, 0} : node.direction, radial));
           const double nominalLeafSize = leafSize;
           if (node.supportNormal && node.supportRadius < nominalLeafSize) {
@@ -1583,7 +1594,7 @@ void Grower::axisFoliage() {
         node.radius = !shownNow && spurSpan ? playbackRadius(branch, node, *spurSpan) : radiusNow;
         if (showSpurs)
           for (size_t bud = 0; bud < budCount; bud++)
-            if (spur[bud]) emitShortShoot(branch, settings, node, node.buds[bud], leafSize * apicalScale(node));
+            if (spur[bud]) emitShortShoot(branch, settings, node, node.buds[bud], leafSize * apicalScale(node), Hash32(branch.seed, nodeIndex, bud, 0x73706a));
         node.radius = radiusNow;
         instanceSpan.reset();
         shownNow = true;

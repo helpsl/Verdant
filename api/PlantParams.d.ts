@@ -241,9 +241,12 @@ export interface VerdantWood {
   ribCount: number;
   /** Rib Depth. Range 0 .. 0.4. × radius. Default 0. */
   ribDepthRatio: number;
-  /** Internode Constriction. Range 0 .. 0.85. Default 0. */
+  /** Internode Constriction: a waist midway between two nodes, the stem narrowed there by this
+   * fraction of its radius and full again at the nodes. Independent of the nodal ring: a stem
+   * may have both. Range 0 .. 0.85. Default 0. */
   internodeConstriction01: number;
-  /** Nodal Ring Bulge (Culm). Range 0 .. 0.5. × radius. Default 0. */
+  /** Nodal Ring Bulge (Culm): a ring at each node, the stem swollen there by this × radius
+   * between shoulders 0.12 of an internode either side. Range 0 .. 0.5. Default 0. */
   nodalRingBulgeRatio: number;
   /** Junction Weld: shading blend at junctions. Range 0 .. 3. Default 1. */
   junctionWeld: number;
@@ -576,10 +579,15 @@ export interface VerdantOrderParams {
   insertionAngleJitterDeg: number;
   /** Phyllotaxis. Spiral, Distichous, Decussate, Whorled. Default "Spiral". */
   phyllotaxis: VerdantPhyllotaxis;
-  /** Divergence Angle. Range 30 .. 180. Default 137.5. */
+  /** Divergence Angle: the turn between successive leaves or buds of a spiral, and the spread of a
+   * bud's leaves. Whorls turn by whorlTwistDeg, decussate pairs by pairTwistDeg. Range 30 .. 180.
+   * Default 137.5. */
   divergenceAngleDeg: number;
   /** Whorl Count (Whorled). Range 2 .. 8. Default 4. */
   whorlCount: number;
+  /** Whorl Twist (Whorled): the turn between successive whorls. null = 180 / whorlCount, so each
+   * member stands over a gap of the whorl below. Range 0 .. 180. Default null. */
+  whorlTwistDeg: number | null;
   /** Pair Twist (Decussate). Range 0 .. 180. Default 90. */
   pairTwistDeg: number;
   /** Random spread (degrees) of each rank's azimuth: a distichous leaf's, a decussate pair's (its two buds stay opposite). Default 11.459155902616464. */
@@ -637,7 +645,9 @@ export interface VerdantTropism {
   phototropism: number;
   /** Autotropism. Range 0 .. 1. Default 0.3. */
   autotropism01: number;
-  /** Self-Weight Sag at 1 g. Range 0 .. 2. Default 0.25. */
+  /** Self-Weight Sag at 1 g: an axis's bend under its own weight (× flexuralCompliance). The
+   * order's leaf blades and rachises sag by it too while leaf.laminaSag is null. Range 0 .. 2.
+   * Default 0.25. */
   selfWeightSag: number;
   /** How easily an axis bends under its own weight and the wind. null = auto. Default null. */
   flexuralCompliance: number | null;
@@ -685,7 +695,9 @@ export interface VerdantLeaf {
   complexity: VerdantLeafComplexity;
   /** Compound Order: 1 pinnate, 2 bipinnate. Range 1 .. 2. Default 1. */
   compoundOrder: number;
-  /** Lamina Aspect (width / length). Range 0.01 .. 1.2. A needle's is at least 0.02. Default 0.62. */
+  /** Lamina Aspect (width / length) of a simple blade, and of each pinna or leaflet of a pinnate
+   * leaf; a palmate lobe is 0.84 as wide. Range 0.01 .. 1.6. A needle's is at least 0.02.
+   * Default 0.62. */
   laminaAspect: number;
   /** Lamina Peak Pos. Range 0.15 .. 0.85. Default 0.45. */
   laminaPeakPos01: number;
@@ -705,11 +717,17 @@ export interface VerdantLeaf {
   bladeArch: number;
   /** Blade V-Fold. Range 0 .. 65. Default 14. */
   bladeVFoldDeg: number;
-  /** Petiole Ratio. Range 0 .. 0.8. Of leaf length. Default 0.08. */
+  /** Petiole Ratio. Range 0 .. 0.8. Of leaf length. A peltate leaf's petiole is 1.4 × this of
+   * the leaf's size and at least 0.3 of it; a floating pad's runs to the water's surface.
+   * Default 0.08. */
   petioleLengthRatio: number;
-  /** Petiole Thickness. Range 0 .. 0.06. Of leaf size. Default 0. */
+  /** Petiole Thickness: the petiole a round stalk of this diameter. Range 0 .. 0.06. Of leaf
+   * size. 0 = a flat stalk; a peltate leaf's is then 0.048 of the leaf's size across, 22 mm at
+   * most. Default 0. */
   petioleThicknessRatio: number;
-  /** Petiole Insertion: base .. peltate. Range 0 .. 0.5. Default 0. */
+  /** Petiole Insertion: up to 0.32 the petiole meets the blade's base; above 0.32 a simple leaf
+   * is peltate, a round pad on the petiole's top at its centre (how far above changes nothing).
+   * Range 0 .. 0.5. Default 0. */
   petioleInsertion01: number;
   /** Margin Serration (Teeth). Range 0 .. 0.5. Default 0. */
   marginSerration01: number;
@@ -745,9 +763,17 @@ export interface VerdantLeaf {
   tearGap01: number;
   /** Midrib (costa) radius as a ridge along the blade, petiole to tip, tapering (x leaf length; 0: none). Range 0 .. 0.03. Default 0. */
   midribRadiusRatio: number;
-  /** Leaf Droop at 1 g. Range 0 .. 120. Default 0. */
+  /** Lamina Sag at 1 g: a blade's or rachis's bend toward gravity per metre of its length, not
+   * scaled by flexuralCompliance: lax leaves on a stiff stem, stiff leaves on a weeping one.
+   * null = the order's tropism.selfWeightSag. Range 0 .. 2. Default null. */
+  laminaSag: number | null;
+  /** Leaf Droop at 1 g: a leaf turned toward gravity by up to this angle (× gravity up to 1 g),
+   * not past plumb. For the leaves of an axis: at its nodes, on its short shoots and a young
+   * shoot's stand-ins; not on ribbed stems. A rosette's leaves take rosette.outerLeafAngleDeg
+   * and rosette.crownDroopDeg instead. Range 0 .. 120. Default 0. */
   droopDeg: number;
-  /** Leaf Angle Jitter. Range 0 .. 45. Default 0. */
+  /** Leaf Angle Jitter: each leaf of an axis pitched up or down at random by up to this angle.
+   * Not for a rosette's leaves. Range 0 .. 45. Default 0. */
   angleJitterDeg: number;
   /** Canopy Normal Up-Bias: canopy normals toward up. Range 0 .. 1. Default 0.55. */
   normalUpBias01: number;
