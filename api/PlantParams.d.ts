@@ -195,7 +195,7 @@ export interface VerdantGrowth {
   /** Leaves start turning to their autumn colour (full 0.36 later, as far as abscission
    * turns them). Default 0.42. */
   leafAutumnTimeYears: number;
-  /** Leaves start falling (the share abscission says, over the next 0.35). At 0 g nothing falls: a shed leaf stays in place till the next takes it, so the plant is in leaf all year. Default 0.65. */
+  /** Leaves start falling (the share abscission says, over the next 0.12). At 0 g nothing falls: a shed leaf stays in place till the next takes it, so the plant is in leaf all year. Default 0.65. */
   leafFallTimeYears: number;
 }
 
@@ -242,6 +242,8 @@ export interface VerdantWood {
   rootFlareRatio: number;
   /** Caudex Swelling (Pachycaul). Range 0 .. 1.4. The bulge's added fraction of radius (to 1.4). Default 0. */
   caudexSwelling: number;
+  /** Stem Water Storage (Succulence): 0 = none, 1 = a succulent stem. A plant failing in its rooting medium (environment.rootMedium) dies back from its shoot tips without it; with it the tips live on the store, the base rots in a wet medium and the stems shrivel in none. Range 0 .. 1. Default 0. */
+  stemWaterStorage01: number;
   /** Caudex Peak Height. Range 0.15 .. 0.85. Default 0.45. */
   caudexPeakHeight01: number;
   /** Plank Buttress Flanges. Range 0 .. 10. Default 0. */

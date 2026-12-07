@@ -63,6 +63,10 @@ inline uint32_t Hash32(Xs... values) {
 
 inline double Clamp(double value, double low, double high) { return js::Max(low, js::Min(high, value)); }
 inline double Mix(double a, double b, double t) { return a + (b - a) * t; }
+inline double SmoothStep(double low, double high, double value) {
+  const double t = Clamp((value - low) / (high - low), 0, 1);
+  return t * t * (3 - 2 * t);
+}
 inline double DegreesToRadians(double degrees) { return degrees * js::PI / 180; }
 
 using Vec3 = std::array<double, 3>;

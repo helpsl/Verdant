@@ -2051,6 +2051,7 @@ const SECTIONS = [
       { type: 'range', k: 'vigorInSoil', lbl: 'Vigor in Soil (0 Dies, 1 Thrives)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'vigorInWaterCulture', lbl: 'Vigor in Water Culture', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'vigorInMist', lbl: 'Vigor in Mist', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'stemWaterStorage', lbl: 'Stem Water Storage (Succulence)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'vigorBareRooted', lbl: 'Vigor Bare-Rooted (No Medium, Dry)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'head', lbl: 'Stolons & Tubers' },
       { type: 'range', k: 'tuberCount', lbl: 'Tubers (One per Stolon, Whole Plant)', min: 1, max: 40, step: 1, fmt: v => Math.round(v) },

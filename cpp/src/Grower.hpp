@@ -162,6 +162,7 @@ struct Branch {
   double renewFrom = UNDEFINED_NUMBER;
   bool isAerial = false, inCluster = false;
   double deadFrom = js::POSITIVE_INFINITY; // the axis fraction its rooting medium kills it from (0: the whole axis)
+  double rottedTo = 0;                     // the axis fraction its foot has rotted to in a wet medium
   // from PASS 1A on: shown dates (shownTime), leaf areas at a time and carried, the pipe
   // model's, playback's
   bool hasShownTime = false;
@@ -347,7 +348,9 @@ public:
     bool stunted = false;                                  // vigor below 1
     double lengthScale = 1, leafScale = 1, girthScale = 1; // axes, leaves and stems against their full size
     double floweringShare = 1;                             // the flower sites kept, the tubers set
-    double diebackShare = 0;                               // the distal share of every axis that is dead
+    double diebackShare = 0;                               // how far it is dying: 0 not, 1 dead
+    double tipDieback = 0;                                 // the distal share of every axis that is dead: less with stored water
+    double basalRot = 0;                                   // the share of a main stem, from its foot, that has rotted: stored water in a wet medium
     double growthShare = 1;                                // the share of its age it grew for before it began to die
     double chlorosis = 0, browning = 0;                    // the leaves' turn to yellow, then to their senescent colour
     double rootExtent = 1;                                 // the roots' reach against a thriving plant's
@@ -357,8 +360,21 @@ public:
   MediumResponse medium;
   static constexpr double STUNTED_LENGTH = 0.35, STUNTED_LEAF = 0.6, STUNTED_GIRTH = 0.6; // at vigor 0 (our judgement, as the thresholds)
   static constexpr double FLOWERS_FROM_VIGOR = 0.4, DIEBACK_BELOW_VIGOR = 0.6;
-  static constexpr double SEEDLING_GROWTH_SHARE = 0.15; // at vigor 0 it grows on its seed's reserves, then dies
-  static constexpr double DEAD_LEAVES_KEPT = 0.25;      // the share of a dead shoot's nodes that keep their dead leaves
+  static constexpr double SEEDLING_GROWTH_SHARE = 0.15;                  // at vigor 0 it grows on its seed's reserves, then dies
+  static constexpr double DEAD_LEAVES_KEPT = 0.25;                       // the share of a dead shoot's nodes that keep their dead leaves
+  static constexpr double BASAL_ROT_REACH = 0.5, SHRIVELLED_GIRTH = 0.3; // of a succulent stem, wholly dying: the rotted share; the girth lost dry
+  static constexpr double LEAST_TIP_DIEBACK = 0.05;                      // less than this share and no tip dies: an axis borne at a tip would die whole
+  static constexpr double DYING_MARGIN = 0.12;                           // the axis fraction live tissue turns to dead over
+  // how dead the stem's surface is by its medium, 0 live .. 1 dead: toward its dead tip, and (rotted) toward a rotting foot
+  struct MediumDamage {
+    double dead = 0, rotted = 0;
+  };
+  static MediumDamage mediumDamage(const Branch& branch, double axisFraction) {
+    MediumDamage damage;
+    if (branch.deadFrom < 1) damage.dead = SmoothStep(branch.deadFrom - DYING_MARGIN, branch.deadFrom, axisFraction);
+    if (branch.rottedTo > 0) damage.rotted = 1 - SmoothStep(branch.rottedTo, branch.rottedTo + DYING_MARGIN, axisFraction);
+    return damage;
+  }
   // the parameters a plant of this vigor grows by: smaller, wilting, its greens turned
   void stuntByMedium(Params& settings) const;
   // an axis is dead past the fraction its medium kills it from (Branch::deadFrom), and at a last order's crown dieback

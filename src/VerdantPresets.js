@@ -159,7 +159,7 @@ const PRESET_PARAMS = {
     'fruit.immatureColor': rgb('#6b8a2c'), 'fruit.matureColor': rgb('#8a6a34'), 'environment.season01': 0.7, 'growth.bloomTimeYears': 0.3, 'growth.floweringTimeYears': 0.1, 'growth.ripeTimeYears': 1.3,
   }),
   cactus: fromPaths({
-    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3,   // a succulent: rots in standing water, lasts long dry
+    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3, 'wood.stemWaterStorage01': 0.9,   // a succulent: rots at the foot in standing water, lasts long dry
     'flower.variantCount': 3, 'flower.petalJitter01': 0.25, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'fruit.setFraction01': 0.6,   // about 60% of the flowers set fruit
     'flower.petalLengthM': 0.032,   // flowers about 7 cm across
@@ -170,6 +170,7 @@ const PRESET_PARAMS = {
     'orders[0].tropism.gravitropism': -0.95, 'orders[0].tropism.selfWeightSag': 0.02, 'orders[0].tropism.phototropism': 0.12, 'orders[0].tropism.autotropism01': 0.12, 'orders[0].leaf.complexity': 'SpineCluster',
     'orders[0].leaf.leafDensity': 1.1, 'orders[0].leaf.abscission01': 0.0, 'orders[0].lengthM': 3.6, 'orders[0].radiusScaleM': 0.16, 'orders[0].insertionAngleDeg': 88,
     'orders[0].bifurcationProb01': 0, 'orders[0].leaf.sizeM': 0.035, 'view.distanceM': 7.4, 'view.targetHeightM': 1.9,
+    'roots.lateralRootDipDeg': 10,   // shallow roots, spreading wide just under the surface
     // Areoles: felt pad, ~14 radial spines near the surface, 4 longer dark central ones
     'orders[0].spines.radialCount': 14, 'orders[0].spines.radialSpreadDeg': 68, 'orders[0].spines.centralCount': 4, 'orders[0].spines.centralSpreadDeg': 22,
     'orders[0].spines.centralLengthRatio': 1.7, 'orders[0].spines.lengthJitter01': 0.45, 'orders[0].spines.baseWidthRatio': 0.05, 'orders[0].spines.areoleRatio': 0.16,
@@ -369,7 +370,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 5.0, 'view.targetHeightM': 1.2,
   }),
   aloe: fromPaths({
-    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3,   // a succulent: rots in standing water, lasts long dry
+    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3, 'wood.stemWaterStorage01': 0.9,   // a succulent: rots at the foot in standing water, lasts long dry
     'flower.variantCount': 3, 'flower.petalJitter01': 0.25, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'fruit.setFraction01': 0.3,   // few flowers set capsules
     'material.leafGlaucousness01': 0.3, 'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.15,   // succulent leaves
@@ -387,7 +388,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 1.9, 'view.targetHeightM': 0.38,
   }),
   agave: fromPaths({
-    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3,   // a succulent: rots in standing water, lasts long dry
+    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3, 'wood.stemWaterStorage01': 0.9,   // a succulent: rots at the foot in standing water, lasts long dry
     'flower.variantCount': 3, 'flower.petalJitter01': 0.2, 'fruit.variantCount': 3, 'fruit.setFraction01': 0.4, 'fruit.densityKgPerM3': 300,
     'material.leafGlaucousness01': 0.8, 'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.08,   // thick, waxy blue-grey leaves
     // Century plant (Agave americana): a huge rosette of stiff, toothed, spine-tipped leaves that after
@@ -417,7 +418,7 @@ const PRESET_PARAMS = {
     'environment.season01': 0.28, 'orders[0].leaf.normalUpBias01': 0.22, 'orders[0].leaf.sizeM': 0.4, 'view.distanceM': 1.15, 'view.targetHeightM': 0.24,
   }),
   baobab: fromPaths({
-    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3,   // a succulent: rots in standing water, lasts long dry
+    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3, 'wood.stemWaterStorage01': 0.6,   // a succulent: rots at the foot in standing water, lasts long dry
     'habit.clusterMaxSizeRatio': 0.15,   // twig clusters where they pay
     'orders[0].leaf.outlineJitter01': 0.3,
     // a 60-year baobab (Adansonia digitata): 13 m, a 2.5 m barrel trunk forking at 6.5 m
@@ -437,6 +438,8 @@ const PRESET_PARAMS = {
     // digitate leaves: seven narrow leaflets, a sparse wet-season crown
     'orders[0].leaf.complexity': 'Palmate', 'orders[0].leaf.pinnaPairCount': 7, 'orders[0].leaf.laminaAspect': 0.38, 'orders[0].leaf.palmateHalfSpreadDeg': 80,
     'orders[0].leaf.sizeM': 0.26, 'orders[0].leaf.leafDensity': 1.1,
+    // in leaf for the wet season only: the leaves yellow and are shed as it ends
+    'orders[0].leaf.autumnColor': rgb('#b9a640'), 'growth.leafAutumnTimeYears': 0.48, 'growth.leafFallTimeYears': 0.54,
     'environment.season01': 0.44,
     'orders[0].branchingStart01': 0.72, 'orders[0].earlyShootStart01': 0.72,
     // limbs: out near level, sagging a little and crooked, wind-flagged; their shoots rise
@@ -663,7 +666,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 3, 'view.targetHeightM': 0.8,
   }),
   potato: fromPaths({
-    'roots.vigorInWaterCulture01': 1, 'roots.vigorInMist01': 1,   // a crop grown in hydroponics and aeroponics
+    'roots.vigorInWaterCulture01': 0.6, 'roots.vigorInMist01': 1,   // grown in aeroponics; its tubers do poorly under water
     'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'flower.petalJitter01': 0.2, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.2,
     'fruit.setFraction01': 0.25,   // cymes of nine flowers, few set berries
     'flower.petalLengthM': 0.017,   // a rotate corolla about 3 cm across (drawn 0.82 x in a cyme)
@@ -857,7 +860,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 0.9, 'view.targetHeightM': 0.2,
   }),
   opuntia: fromPaths({
-    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3,   // a succulent: rots in standing water, lasts long dry
+    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3, 'wood.stemWaterStorage01': 0.9,   // a succulent: rots at the foot in standing water, lasts long dry
     'flower.variantCount': 3, 'flower.petalJitter01': 0.3, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.4,
     'fruit.setFraction01': 0.8,   // most flowers set
     'flower.petalLengthM': 0.03,   // flowers about 7 cm
@@ -889,7 +892,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 3.2, 'view.targetHeightM': 0.75,
   }),
   echeveria: fromPaths({
-    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3,   // a succulent: rots in standing water, lasts long dry
+    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3, 'wood.stemWaterStorage01': 0.9,   // a succulent: rots at the foot in standing water, lasts long dry
     'flower.variantCount': 3, 'flower.petalJitter01': 0.25, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.2,
     'fruit.setFraction01': 0.5,   // about half set
     'flower.petalLengthM': 0.008,   // bell flowers about 1 cm
@@ -908,7 +911,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 0.6, 'view.targetHeightM': 0.1,
   }),
   dragon: fromPaths({
-    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3,   // a succulent: rots in standing water, lasts long dry
+    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3, 'wood.stemWaterStorage01': 0.5,   // a succulent: rots at the foot in standing water, lasts long dry
     'material.leafGlaucousness01': 0.55, 'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.15, 'material.woodRoughness01': 0.7,   // stiff waxy leaves, smooth grey bark
     // Dragon tree (Dracaena draco): a thick trunk forking again and again into a dense
     // upturned umbrella, each fork ending in a tuft of stiff sword leaves and bare below it

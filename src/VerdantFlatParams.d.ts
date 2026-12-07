@@ -115,6 +115,8 @@ export interface FlatParams {
   stemChlorophyll: number;
   /** Caudex Swelling (Pachycaul). Range 0 .. 1.4. Default 0. */
   caudexSwelling: number;
+  /** Stem Water Storage (Succulence). Range 0 .. 1. Default 0. */
+  stemWaterStorage: number;
   /** Caudex Peak Height. Range 0.15 .. 0.85. Default 0.45. */
   caudexPeak: number;
   /** Plank Buttress Flanges. Range 0 .. 10. Default 0. */

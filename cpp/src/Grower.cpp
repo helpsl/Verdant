@@ -61,8 +61,14 @@ Grower::MediumResponse Grower::mediumResponse(const Params& params) {
   response.floweringShare = Clamp((vigor - FLOWERS_FROM_VIGOR) / (1 - FLOWERS_FROM_VIGOR), 0, 1);
   response.diebackShare = Clamp(1 - vigor / DIEBACK_BELOW_VIGOR, 0, 1);
   response.growthShare = Mix(1, SEEDLING_GROWTH_SHARE, response.diebackShare);
+  const double storedWater = Clamp(js::OrElse(params.stemWaterStorage, 0), 0, 1);
+  response.tipDieback = response.diebackShare * (1 - storedWater);
+  if (response.tipDieback < LEAST_TIP_DIEBACK) response.tipDieback = 0;
+  const bool wet = params.rootMedium == RootMedium::WaterCulture || params.rootMedium == RootMedium::Mist;
+  if (wet) response.basalRot = response.diebackShare * storedWater * BASAL_ROT_REACH;
+  if (params.rootMedium == RootMedium::None) response.girthScale *= 1 - SHRIVELLED_GIRTH * storedWater * (1 - vigor);
   response.chlorosis = Clamp((1 - vigor) / (1 - FLOWERS_FROM_VIGOR), 0, 1);
-  response.browning = response.diebackShare;
+  response.browning = response.tipDieback;
   response.rootExtent = Mix(FAILING_ROOT_EXTENT, 1, vigor);
   return response;
 }
@@ -320,9 +326,10 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   branch->seed = seed;
   branch->length = length;
   branch->early = growingEarly;
-  if (medium.diebackShare > 0) {
+  if (medium.basalRot > 0 && order == 0 && parentBranch == nullptr) branch->rottedTo = medium.basalRot;
+  if (medium.tipDieback > 0) {
     const bool onDeadWood = parentBranch != nullptr && parentBranch->nodes[static_cast<size_t>(parentIndex)]->axisFraction >= parentBranch->deadFrom;
-    branch->deadFrom = onDeadWood ? 0 : 1 - medium.diebackShare;
+    branch->deadFrom = onDeadWood ? 0 : 1 - medium.tipDieback;
   }
   branches.push_back(branch);
 

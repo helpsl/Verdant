@@ -66,7 +66,10 @@
  * in each (roots.vigorInSoil01, vigorInWaterCulture01, vigorInMist01, vigorBareRooted01):
  * out of soil the roots hang from the collar; below vigor 1 the plant is stunted, dies back
  * and at 0 is a dead seedling (docs/root-media.md). In soil at vigor 1 (the defaults) the
- * plant is as before. Every plant's key changes with the new parameters. */
+ * plant is as before. wood.stemWaterStorage01 (0: none) says how a failing plant dies: from
+ * its tips, or with a succulent stem from a rotting foot or by shrivelling. Leaves fall over
+ * 0.12 of the year from growth.leafFallTimeYears (was 0.35), so a deciduous plant is bare
+ * in winter. Every plant's key changes with the new parameters. */
 export type ApiVersion = 27;
 
 /** An axis-aligned box: its least and greatest corners. */

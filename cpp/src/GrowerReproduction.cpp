@@ -1471,7 +1471,7 @@ void ReproductionPass::run() {
       add(site);
     }
   }
-  if (medium.diebackShare > 0) std::erase_if(sites, [](const Site* site) { return site->branch != nullptr && site->node != nullptr && site->node->axisFraction >= site->branch->deadFrom; });
+  if (medium.tipDieback > 0) std::erase_if(sites, [](const Site* site) { return site->branch != nullptr && site->node != nullptr && site->node->axisFraction >= site->branch->deadFrom; });
   if (flowerOn < 1) {
     size_t writeIndex = 0;
     for (size_t k = 0; k < sites.size(); k++) {

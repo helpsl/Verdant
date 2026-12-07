@@ -29,8 +29,9 @@ the plant is bit for bit the plant without these parameters.
 |---|---|
 | Stunting | Axis lengths x 0.35 at v = 0, rising linearly to x 1 at v = 1 (the main axis's length, internodes and runners). Leaf size, a rosette's crown radius and tuber length x 0.6 to x 1; stem radius x 0.6 to x 1. A taproot shrinks with the lengths. |
 | Fewer flowers, fruit and tubers | The share of flower sites kept, and of tubers set, falls linearly from 1 at v = 1 to none at v = 0.4. |
-| Chlorosis, then browning | The greens (leaves, sheaths, midribs, green stems) turn toward yellow, 65% of the way by v = 0.4; below v = 0.6 they turn on toward the plant's senescent colour, reaching it at v = 0. |
-| Die-back | Below v = 0.6 the distal share 1 - v / 0.6 of every axis is dead, on every order: dead-bark colour, no flowers, and no leaves but for a quarter of its nodes, which keep theirs, dead. An axis borne on dead wood is dead whole. Spines stay. The leaves left wilt toward hanging (linear in gravity, so not at 0 g). A rosette's oldest leaves die in the same share. |
+| Chlorosis, then browning | The greens (leaves, sheaths, midribs, green stems) turn toward yellow, 65% of the way by v = 0.4; below v = 0.6 they turn on toward the plant's senescent colour by the tip die-back's share. |
+| Die-back | Below v = 0.6 the distal share (1 - v / 0.6) x (1 - `wood.stemWaterStorage01`) of every axis is dead (none if under 0.05; live tissue turns to dead over 0.12 of the axis), on every order: dead-bark colour, no flowers, and no leaves but for a quarter of its nodes, which keep theirs, dead. An axis borne on dead wood is dead whole. Spines stay. The leaves left wilt toward hanging (linear in gravity, so not at 0 g). A rosette's oldest leaves die in the same share. |
+| Stored water | With `wood.stemWaterStorage01` (a succulent stem) the tips live on the store. In water culture or mist the foot of each main stem rots instead, bark-coloured over the share (1 - v / 0.6) x storage x 0.5 of it. With no medium the stems shrivel, losing up to 0.3 of their girth. |
 | Growth stops early | Below v = 0.6 the plant is built at a share of its age, down to 0.15 of it at v = 0: it grew on its seed's reserves, then died. With the stunting this makes a plant at v = 0 a small dead seedling. |
 | Smaller roots | Root reach x 0.4 at v = 0, to x 1 at v = 1. |
 
