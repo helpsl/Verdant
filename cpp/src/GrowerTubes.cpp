@@ -348,6 +348,7 @@ TubeSet Grower::collectTubes() {
   std::map<const Branch*, std::vector<size_t>>& nodePoints = tubeNodePoints;
   nodePoints.clear();
   const bool isRibbed = config.crossSectionMode == CrossSectionMode::Ribbed, isCladode = config.crossSectionMode == CrossSectionMode::CladodeFlat;
+  const bool hasPadOutline = isCladode && config.cladodeProfile > 0;
   // a ring swells the stem at each node, between shoulders; a waist narrows it midway
   // between two nodes
   const bool hasNodalRing = config.nodalRingBulge > 0.01, hasWaist = config.internodeConstriction > 0.01;
@@ -396,6 +397,19 @@ TubeSet Grower::collectTubes() {
         fitRadiusKeys(branch, static_cast<int>(i) - 1, waistFormed, xEnd, previousRule, waistKeys);
         pointAt(nodes[i - 1], vector3::Lerp(nodes[i - 1]->position, node->position, 0.5), waistKeys, radiusScale * waistScale, previousTint, previousOcclusion);
         if (waistFormed > xEnd) break;
+      }
+      if (hasPadOutline && i > 0) {
+        // the pad's curved outline between nodes, and its round end
+        double outlineKeys[2 * TUBE_KEYS];
+        fitRadiusKeys(branch, static_cast<int>(i) - 1, previousAppearTime, xEnd, previousRule, outlineKeys);
+        const double padEnd = js::Max(1e-6, nodes.back()->axisFraction);
+        auto outlinePoint = [&](double along) {
+          pointAt(nodes[i - 1], vector3::Lerp(nodes[i - 1]->position, node->position, along), outlineKeys, cladodeScale(Mix(nodes[i - 1]->axisFraction, node->axisFraction, along) / padEnd), previousTint, previousOcclusion);
+        };
+        if (i + 1 < nodes.size())
+          outlinePoint(0.5);
+        else
+          for (const double along : PAD_END_POINTS) outlinePoint(along);
       }
       fitRadiusKeys(branch, static_cast<int>(i), appearTime, xEnd, rule, keys);
       previousRule = rule;

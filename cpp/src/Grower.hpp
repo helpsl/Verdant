@@ -98,6 +98,7 @@ inline constexpr int TUBE_CAP_NONE = 0, TUBE_CAP_FLAT = 1, TUBE_CAP_ROUND = 2;
 inline constexpr int TUBE_ROOT = 16;     // with a tube's end cap: it is a root
 inline constexpr int TUBE_PROFILED = 32; // with a tube's end cap: it takes TubeSet's cross-section
 inline constexpr double TUBE_KEY_TRY = 0.05;
+inline constexpr double PAD_END_POINTS[] = {0.4, 0.7, 0.9}; // where an oval pad's last internode takes extra points, for its round end
 inline constexpr double TRUNK_FLARE_FADE = 4.5;
 inline constexpr double COLLAR_LENGTH_RADII = 1.5; // a branch collar's reach beyond its parent's bark, × the branch's radius
 inline constexpr double JUNCTION_FILLET = 0.35;    // the swelling a junction's fillet adds at the bark, at junction blend 1
@@ -608,6 +609,8 @@ public:
 
   static double inverseGrowth(double fraction) { return -js::Log(1 - js::Pow(fraction, 1 / GROWTH_CURVE_POWER) * (1 - js::Exp(-GROWTH_CURVE_RATE))) / GROWTH_CURVE_RATE; }
   double cladodeScale(double axisFraction) const;
+  // where a pad borne at this node is seated: out toward the rim of the oval pad it grows from
+  Vec3 padRimSeat(const Node& node, const Vec3& radial, double tipRadiusFraction) const;
   std::array<double, 2> padAxes(double r);
   double heightOf(const Vec3& point) const { return vector3::Dot(point, upAxis); }
   Vec3 liftTo(const Vec3& point, double floor) const { return vector3::AddScaled(point, upAxis, floor - heightOf(point)); }

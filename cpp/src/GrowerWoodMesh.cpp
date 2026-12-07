@@ -141,6 +141,18 @@ void Grower::woodMesh() {
         const double collarProgress = Clamp((nodeDistances[i] - parentRadius) / js::Max(1e-4, COLLAR_LENGTH_RADII * branch.nodes[0]->radius), 0, 1);
         radiusScale *= 1 + config.branchCollar * (1 - collarProgress) * (1 - collarProgress);
       }
+      if (isCladode && config.cladodeProfile > 0 && !branch.isAerial && i > 0) {
+        const Node& previous = *branch.nodes[i - 1];
+        auto outlineRing = [&](double along) {
+          const double axisFraction = Mix(previous.axisFraction, node.axisFraction, along);
+          rings.push_back({vector3::Lerp(previous.position, node.position, along), vector3::Norm(vector3::Lerp(previous.direction, node.direction, along)), previous.normal,
+                           Mix(previous.radius, node.radius, along) * cladodeScale(axisFraction / js::Max(1e-6, branch.nodes[nodeCount - 1]->axisFraction)), axisFraction, previous.wind, previous.occlusion, 0, &previous});
+        };
+        if (i + 1 < nodeCount)
+          outlineRing(0.5);
+        else
+          for (const double along : PAD_END_POINTS) outlineRing(along);
+      }
       if (hasWaist && i > 0) {
         const Node& previous = *branch.nodes[i - 1];
         rings.push_back({vector3::Lerp(previous.position, node.position, 0.5), vector3::Norm(vector3::Lerp(previous.direction, node.direction, 0.5)), previous.normal,

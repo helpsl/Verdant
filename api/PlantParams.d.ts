@@ -829,7 +829,7 @@ export interface VerdantLeaf {
   cladodeWidthRatio: number;
   /** Cladode Thickness (× radius). Range 0.1 .. 1.5. Read for the whole plant: set on orders[0] only. Default 0.42. */
   cladodeThicknessRatio: number;
-  /** Cladode Pad Profile: 0 even .. 1 oval pads. Range 0 .. 1. Read for the whole plant: set on orders[0] only. Default 0. */
+  /** Cladode Pad Profile: 0 even .. 1 oval pads (obovate: a wedge from the joint, widest past the middle, a round end; a pad borne on one is seated out at its rim). Range 0 .. 1. Read for the whole plant: set on orders[0] only. Default 0. */
   cladodeOvalProfile01: number;
   /** Sinus angle (degrees) at a peltate pad's notch (0 = entire). null = auto. Default null. */
   padSinusDeg: number | null;

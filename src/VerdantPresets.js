@@ -841,9 +841,9 @@ const PRESET_PARAMS = {
     // pipeExp 3 and no disused pipes, so lower pads stay close to the upper ones)
     'orders[0].leaf.abscission01': 0.0,   // pads are kept
     'seed': 37465, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].bifurcationProb01': 0.323, 'orders[0].phyllotaxis': 'Distichous', 'orders[0].apicalDominance01': 0.3, 'orderCount': 4, 'maxAxes': 200,
-    'orders[0].crossSection': 'CladodeFlat', 'orders[0].leaf.cladodeWidthRatio': 6, 'orders[0].leaf.cladodeThicknessRatio': 0.5, 'orders[0].leaf.cladodeOvalProfile01': 1,
+    'orders[0].crossSection': 'CladodeFlat', 'orders[0].leaf.cladodeWidthRatio': 3.6, 'orders[0].leaf.cladodeThicknessRatio': 0.4, 'orders[0].leaf.cladodeOvalProfile01': 1,
     'wood.pipeModel': 'Tips', 'wood.pipeModelExponent': 3, 'wood.disusedPipesPerYear': 0, 'orders[0].tipRadiusRatio': 1, 'orders[0].lateralLengthTaper': 0, 'orders[0].acrotony01': 0,
-    'wood.jointConstriction01': 0, 'wood.branchCollar01': 0, 'wood.junctionWeld': 0,
+    'wood.jointConstriction01': 0, 'wood.branchCollar01': 0, 'wood.junctionWeld': 0, 'wood.rootFlareRatio': 1,
     'orders[0].stemChlorophyll01': 0.95, 'wood.greenStemColor': rgb('#5f8a44'), 'orders[0].tropism.gravitropism': -0.5, 'orders[0].tropism.selfWeightSag': 0.02, 'orders[0].tropism.phototropism': 0.3, 'orders[0].tropism.autotropism01': 0.3, 'orders[0].torsionDegPerM': 0,
     'orders[0].lengthM': 0.38, 'orders[0].radiusScaleM': 0.034, 'orders[0].insertionAngleDeg': 35,
     'orders[0].leaf.complexity': 'SpineCluster', 'orders[0].leaf.sizeM': 0.018, 'orders[0].leaf.leafDensity': 1, 'orders[0].internodeLengthM': 0.04, 'orders[0].leaf.leavesPerCluster': 3,

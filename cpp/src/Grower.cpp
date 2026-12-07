@@ -17,6 +17,10 @@ namespace verdant {
 namespace {
 // a row-planted stem's stray off the row's line, as a share of the basal ring's offset
 constexpr double ROW_STRAY = 0.25;
+// an oval pad (cladode): where it is widest, how straight its sides run from the joint
+// (1 a wedge, 0.5 round), its width at the joint and at the tip as shares of its widest,
+// and how far out toward its rim a pad on it is seated
+constexpr double PAD_WIDEST_AT = 0.6, PAD_BASE_STRAIGHTNESS = 0.95, PAD_JOINT_SHARE = 0.16, PAD_TIP_SHARE = 0.04, PAD_RIM_SEAT = 0.82;
 } // namespace
 
 Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, const ClusterContext* inputClusterContext)
@@ -136,9 +140,18 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
 }
 
 double Grower::cladodeScale(double axisFraction) const {
-  return config.crossSectionMode == CrossSectionMode::CladodeFlat && config.cladodeProfile > 0
-             ? Mix(1, 0.16 + 0.84 * js::Pow(js::Sin(js::PI * Clamp(axisFraction, 0, 1)), 0.5), Clamp(config.cladodeProfile, 0, 1))
-             : 1;
+  if (config.crossSectionMode != CrossSectionMode::CladodeFlat || config.cladodeProfile <= 0) return 1;
+  // obovate: a wedge from the joint, widest past the middle, a round end
+  const double along = Clamp(axisFraction, 0, 1), skew = js::Log(0.5) / js::Log(PAD_WIDEST_AT);
+  const double outline = js::Pow(js::Sin(js::PI * js::Pow(along, skew)), Mix(PAD_BASE_STRAIGHTNESS, 0.5, along));
+  const double endShare = Mix(PAD_JOINT_SHARE, PAD_TIP_SHARE, along);
+  return Mix(1, endShare + (1 - endShare) * outline, Clamp(config.cladodeProfile, 0, 1));
+}
+
+Vec3 Grower::padRimSeat(const Node& node, const Vec3& radial, double tipRadiusFraction) const {
+  if (config.crossSectionMode != CrossSectionMode::CladodeFlat || config.cladodeProfile <= 0) return node.position;
+  const double shootRadius = trunkRadius * (IsNull(tipRadiusFraction) ? 1 : tipRadiusFraction);
+  return vector3::AddScaled(node.position, radial, PAD_RIM_SEAT * shootRadius * config.cladodeWidth * cladodeScale(node.axisFraction));
 }
 
 std::array<double, 2> Grower::padAxes(double radius) {
@@ -557,7 +570,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
           if (settings.crossSectionMode == CrossSectionMode::CladodeFlat)
             childNormal = vector3::RotAxis(Transport(node.direction, node.normal, complementDirection), complementDirection, (Hash32(seed, nodeIndex, 300 + static_cast<double>(budIndex)) / 4294967296.0 - 0.5) * 0.7);
           const double childSeed = j == 0 ? Hash32(seed, nodeIndex, static_cast<double>(budIndex)) : Hash32(seed, nodeIndex, static_cast<double>(budIndex) * 31 + j);
-          queueAxis(branch, nodeIndex, {order + 1, node.position, complementDirection, complementDirection, complementLength, node.radius * (complementCount > 1 ? 0.5 : 0.65), branch, nodeIndex, node.wind[0], childSeed, childNormal, std::nullopt});
+          queueAxis(branch, nodeIndex, {order + 1, padRimSeat(node, radial, settings.tipRadiusFraction), complementDirection, complementDirection, complementLength, node.radius * (complementCount > 1 ? 0.5 : 0.65), branch, nodeIndex, node.wind[0], childSeed, childNormal, std::nullopt});
         }
       }
     }

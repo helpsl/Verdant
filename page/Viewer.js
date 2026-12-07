@@ -825,6 +825,7 @@ function uploadTubes(ts) {
   // (tubeLod): a whole tube at one count, so its rings always meet.
   const formedAt = (i) => src.getUint16(i * 28 + 8, true) / 65535 * ts.timeMax;
   const cs = ts.crossSection || { ribCount: 0, buttressCount: 0 };
+  const padSides = cs.padRadius > 0 && cs.padWidth > 2 * cs.padThickness ? PAD_SIDES : 0;   // (a flat pad's faces and rim want more sides than a round stem of its order)
   const segs = [], tips = [];
   const tFirst = new Uint32Array(nt), tCount = new Uint16Array(nt), tMaxS = new Uint8Array(nt), tR = new Float32Array(nt), tSeg = new Float32Array(nt);
   for (let i = 0; i < nt; i++) {
@@ -832,10 +833,16 @@ function uploadTubes(ts) {
     tFirst[i] = first; tCount[i] = count; tMaxS[i] = order === 0 ? 12 : order === 1 ? 8 : 6;
     // (a profiled tube: enough sides for its ribs or buttresses)
     if (ts.tubes[i * 16 + 15] & 32) {
-      const want = Math.max(tMaxS[i], cs.ribCount ? Math.min(48, Math.max(16, cs.ribCount * 4)) : 0, order === 0 ? cs.buttressCount * 6 : 0);
+      const want = Math.max(tMaxS[i], cs.ribCount ? Math.min(48, Math.max(16, cs.ribCount * 4)) : 0, order === 0 ? cs.buttressCount * 6 : 0, padSides);
       tMaxS[i] = TUBE_SIDES.find(S => S >= want) || 48;
     }
     tR[i] = src.getUint16(first * 28 + 10, true) / 65535 * ts.radiusMax;   // (its base's largest radius key)
+    if (padSides && ts.tubes[i * 16 + 15] & 32) {
+      // (a pad is narrow at its joint: its widest point's half width)
+      let widest = 0;
+      for (let k = 0; k < count; k++) widest = Math.max(widest, src.getUint16((first + k) * 28 + 10, true));
+      tR[i] = Math.min(widest / 65535 * ts.radiusMax, cs.padRadius) * cs.padWidth;
+    }
     // mean point spacing
     let L = 0;
     for (let j = 0; j + 1 < count; j++) {
@@ -963,6 +970,7 @@ const TUBE_SIDES = [3, 4, 6, 8, 12, 16, 24, 32, 48], TUBE_ERR_PX = 1;
 // a tube drawn with this many sides or more (large on screen) curves between its points
 // and fillets into its parent smoothly: its segments of TUBE_CURVE_RINGS rings, not two
 const TUBE_CURVE_SIDES = 8, TUBE_CURVE_RINGS = 4;
+const PAD_SIDES = 16;
 // and the points a segment may span: as many as keep it within TUBE_SEG_PX on screen
 // (a bend between points shows at about that length), at three sides only
 const TUBE_STEPS = [1, 2, 4, 8], TUBE_SEG_PX = 10;
