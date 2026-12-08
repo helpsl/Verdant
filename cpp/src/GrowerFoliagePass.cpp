@@ -41,6 +41,8 @@ constexpr int ARMATURE_LOD_SIDES[3] = {6, 4, 3};
 constexpr double STOLON_RUN_SPAN = 0.2, DAUGHTER_LEAF_SHARE = 0.35, DAUGHTER_LEAF_SCALE = 0.75;
 // a stipule's azimuth either side of its bud
 constexpr double STIPULE_AZIMUTH_OFFSET = 0.7;
+// a leaf that outlives this much thickening of its wood, in its own sizes, is seated anew (at most so many times)
+constexpr double LEAF_SEAT_STEP = 0.3, MAX_LEAF_SEATS = 8;
 // knots and burls: sides per LOD; a knot's stub grown over on this scale (years)
 constexpr int LUMP_LOD_SIDES[3] = {14, 8, 5};
 constexpr double KNOT_DARKENING = 0.2;                          // the stub's end grain, darker than the bark
@@ -1572,6 +1574,18 @@ void Grower::axisFoliage() {
             pieces[at].end = kid.from;
             break;
           }
+      }
+      // (and pieces enough that a long-lived leaf stays on wood thickening under it)
+      if (playbackOn) {
+        std::vector<Piece> stepped;
+        for (const Piece& piece : pieces) {
+          const double from = js::Max(piece.start, leafInterval[0]), until = js::Min(js::Min(piece.end, leafInterval[1]), ageYears);
+          const double thickening = until > from ? js::Abs(woodRadius(branch, node, until) - woodRadius(branch, node, from)) : 0;
+          const double steps = Clamp(js::Ceil(thickening / (LEAF_SEAT_STEP * leafSize)), 1, MAX_LEAF_SEATS);
+          for (double step = 0; step < steps; step++)
+            stepped.push_back({step == 0 ? piece.start : Mix(from, until, step / steps), step == steps - 1 ? piece.end : Mix(from, until, (step + 1) / steps), piece.kid});
+        }
+        pieces = std::move(stepped);
       }
       const double radiusNow = node.radius;
       for (const Piece& piece : pieces) {
