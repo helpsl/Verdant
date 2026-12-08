@@ -114,8 +114,10 @@ const VS_INST = `#version 300 es
   // it appears until it is gone. uLifeMode 1: both in iBend's slot (a set with no bend:
   // unorm16 x 2 over uLifeMax, 65535 never gone); 2: appear only, in the record's spare
   // byte 23 (iPhOrd.w, x uLifeMax / 255: flowers and fruit that bend). uLeafScale: the
-  // leaves' size for the age; uGrowIn (years): a twig cluster grows in over this
-  uniform float uGrow, uLifeMode, uLifeMax, uLeafScale, uGrowIn;
+  // leaves' size for the age; uGrowIn (years): a twig cluster grows in over this;
+  // uSwellUntil (years, 0: off): InstanceSet.swells
+  uniform float uGrow, uLifeMode, uLifeMax, uLeafScale, uGrowIn, uSwellUntil;
+  float swelling(float at, float appear) { float s = clamp((at - appear) / max(1e-6, uSwellUntil - appear), 0.0, 1.0); return s * s * (3.0 - 2.0 * s); }
   vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
   ${SEASON_GLSL}
   out vec3 vN, vC, vW, vP;
@@ -134,6 +136,7 @@ const VS_INST = `#version 300 es
     if (uVTime > 0.5) size *= organSize(aTL, uSeason) > 0.0 ? 1.0 : 0.0;
     size *= uLeafScale;
     if (uGrowIn > 0.0) size *= clamp((uGrow - appear) / uGrowIn, 0.15, 1.0);
+    if (uSwellUntil > 0.0) { float now = swelling(uGrow, appear); size *= now < 0.05 ? 0.0 : now / max(1e-6, swelling(uLifeMax, appear)); }
     if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
     vec3 q = aPos, n = aNorm;
     float th = uLifeMode > 0.5 && uLifeMode < 1.5 ? 0.0 : (iBend.z + iBend.w * 256.0) / 65535.0 * uBendMax;
@@ -1315,7 +1318,7 @@ function setUniforms(set) {
   const tm = set.timelineMin || [0, 0, 0, 0], tr = set.timelineRange || [0, 0, 0, 0];
   return { posMin: set.positionMin, posRange: set.positionRange, colRange: set.colorRange, phRange: set.phaseRange,
     swayMax: set.swayMax, normalUp: set.normalUp, bendMax: set.bend ? set.bendMax : 0, loadMax: set.loadOffset ? set.loadOffsetMax : 0, tMin: tm, tRange: tr, tStream: set.timeline ? 1 : 0,
-    lifeMode: lifeMode(set), lifeMax: set.lifeMax || 0, foliage: set.tkind === 'leaf', cluster: set.tkind === 'cluster' };   // (a needle instance is a shoot's segment: scaled, its shoot would gap; it keeps its size)
+    lifeMode: lifeMode(set), lifeMax: set.lifeMax || 0, foliage: set.tkind === 'leaf', cluster: set.tkind === 'cluster', swells: !!set.swells };   // (a needle instance is a shoot's segment: scaled, its shoot would gap; it keeps its size)
 }
 // Growth playback (InstanceSet.life) on the GPU: in the bend's slot (lifeMode 1), or for a
 // set that bends, its appear year in the record's spare byte (2; flowers and fruit,
@@ -2936,7 +2939,7 @@ function initApp() {
           const pxPerRad = lodPxPerRad(canvas);
           const uKindLoc = gl.getUniformLocation(prog, 'uKind');
           const U = {};
-          for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange', 'uTStream', 'uLifeMode', 'uLifeMax', 'uLeafScale', 'uGrowIn']) U[k] = gl.getUniformLocation(prog, k);
+          for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange', 'uTStream', 'uLifeMode', 'uLifeMax', 'uLeafScale', 'uGrowIn', 'uSwellUntil']) U[k] = gl.getUniformLocation(prog, k);
           const g = growNow();
           const leafK = leafMul(g) / leafMul(curTop), growIn = Math.max(0.5, 0.1 * curYears);
           gl.uniform1f(gl.getUniformLocation(prog, 'uGrow'), g);
@@ -2954,6 +2957,7 @@ function initApp() {
             gl.uniform4fv(U.uTMin, u.tMin); gl.uniform4fv(U.uTRange, u.tRange); gl.uniform1f(U.uTStream, u.tStream);
             gl.uniform1f(U.uLifeMode, u.lifeMode); gl.uniform1f(U.uLifeMax, u.lifeMax);
             gl.uniform1f(U.uLeafScale, u.foliage && curPlayback ? leafK : 1); gl.uniform1f(U.uGrowIn, u.cluster && curPlayback ? growIn : 0);
+            gl.uniform1f(U.uSwellUntil, u.swells && curPlayback ? curYears : 0);
             for (const m of im.lod ? im.lods : [im]) {
               if (!m || !m.instances) continue;
               gl.uniform1f(U.uLeafScale, (u.foliage && curPlayback ? leafK : 1) * (m.prune || 1));

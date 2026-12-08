@@ -664,6 +664,7 @@ public:
     std::vector<int32_t> car;
     int instanceCount = 0;
     bool hasCollider = false;
+    bool swells = false; // its instances swell from the year each appears to maturity (tubers)
     double colliderRadius = 0, colliderHeight = 0, massKg = 0;
     double length = UNDEFINED_NUMBER, tipZ = UNDEFINED_NUMBER;
     std::vector<double> cropOffsets;

@@ -78,7 +78,9 @@
  * species tolerates of them (`ecology`). PlantOutput.site, and `site` / `sited` (the client's
  * site()) without growing the plant, give its vigor there and what sets it. No site value
  * given: every plant is as before. Described.presets is gone: the example presets belong to
- * the test page (presets/), not to the API. Every plant's key changes with the new parameters. */
+ * the test page (presets/), not to the API. Every plant's key changes with the new parameters.
+ * InstanceSet.swells (tubers swell in growth playback); a lateral root's radius over time
+ * follows its stem's collar. */
 export type ApiVersion = 28;
 
 /** An axis-aligned box: its least and greatest corners. */
@@ -311,6 +313,13 @@ export interface InstanceSet {
    */
   life?: Uint16Array;
   lifeMax?: number;
+  /**
+   * Growth playback: its instances swell from the year each appears to the plant's maturity
+   * (tubers). Their size is the one at lifeMax; at growth time t scale each about its
+   * position by g(t) / g(lifeMax), g(x) = s² (3 - 2 s), s = clamp((x - appear) /
+   * (years - appear), 0, 1) (years: the tubes' `years`), and leave it out while g(t) < 0.05.
+   */
+  swells?: true;
   /**
    * Growth playback: the tube (PlantOutput.tubes, its index) whose growing tip carries
    * each instance, 0xffffffff none: flowers and fruit at an axis's apex. The instance's
