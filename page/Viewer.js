@@ -1906,7 +1906,16 @@ const PRESET_LIST = [
   ['tomato', 'Tomato (Staked)'], ['potato', 'Potato'], ['bean', 'Runner Bean'], ['ivy', 'Ivy (Wall)'], ['sunflower', 'Sunflower'], ['tulip', 'Tulip'],
   ['opuntia', 'Prickly Pear'], ['echeveria', 'Echeveria'], ['dragon', 'Dragon Tree'], ['poplar', 'Lombardy Poplar'],
   ['maple', 'Japanese Maple'], ['araucaria', 'Monkey Puzzle'], ['maize', 'Maize'], ['kelp', 'Bull Kelp'], ['acacia', 'Umbrella Thorn'], ['strawberry', 'Strawberry'], ['agave', 'Agave (Mast)'],
-  ['dahlia', "Dahlia 'Yellow Hammer'"], ['elder', 'Black Elder'], ['hedgerow', 'Hawthorn Hedgerow'], ['bonsai', 'Bonsai (Trident Maple)']
+  ['dahlia', "Dahlia 'Yellow Hammer'"], ['elder', 'Black Elder'], ['hedgerow', 'Hawthorn Hedgerow'], ['bonsai', 'Bonsai (Trident Maple)'],
+  ['larch', 'Larch'], ['aspen', 'Aspen'], ['rowan', 'Rowan'], ['juniper', 'Juniper'], ['beech', 'Beech'],
+  ['hornbeam', 'Hornbeam'], ['lime', 'Lime'], ['ash', 'Ash'], ['hazel', 'Hazel'], ['holly', 'Holly'],
+  ['silverfir', 'Silver fir'], ['mountainpine', 'Mountain pine'], ['greenalder', 'Green alder'], ['alder', 'Alder'], ['reed', 'Reed'],
+  ['bulrush', 'Bulrush'], ['heather', 'Heather'], ['bilberry', 'Bilberry'], ['gorse', 'Gorse'], ['holmoak', 'Holm oak'],
+  ['corkoak', 'Cork oak'], ['stonepine', 'Stone pine'], ['olive', 'Olive'], ['cypress', 'Cypress'], ['lentisk', 'Lentisk'],
+  ['marula', 'Marula'], ['fevertree', 'Fever tree'], ['doumpalm', 'Doum palm'], ['savannagrass', 'Savanna grass'], ['kapok', 'Kapok'],
+  ['canopytree', 'Canopy tree'], ['treefern', 'Tree fern'], ['liana', 'Liana'], ['mangrove', 'Mangrove'], ['datepalm', 'Date palm'],
+  ['tamarisk', 'Tamarisk'], ['creosote', 'Creosote bush'], ['feathergrass', 'Feather grass'], ['sagebrush', 'Sagebrush'], ['dwarfbirch', 'Dwarf birch'],
+  ['dwarfwillow', 'Dwarf willow'], ['cottongrass', 'Cottongrass']
 ];
 
 // the surface sliders change only how the plant is drawn: no rebuild

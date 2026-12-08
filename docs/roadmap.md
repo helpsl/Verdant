@@ -107,24 +107,29 @@ visible the trait is.
     species by species (the baobab's young roots are a known fault), and an old tree needs
     what age adds (a broken top, dead limbs, a hollowing trunk).
 
-## Species to add
+## Species by community
 
-By the communities a world needs. "Have" are presets in `presets/`.
+By the communities a world needs: the presets in `presets/` that stand for each.
 
-| Community | Have | To add |
-|---|---|---|
-| Boreal forest | spruce, Scots pine, birch | larch, aspen, rowan, juniper |
-| Temperate broadleaf | oak, birch, elder, hawthorn, dog rose, ivy, fern | beech, hornbeam, lime, ash, hazel, holly |
-| Montane / subalpine | spruce | silver fir, mountain pine (low, twisted), green alder |
-| Riverside and wetland | willow, poplar, lotus | alder, common reed, bulrush |
-| Heath and poor sandy soil | Scots pine, birch | heather, bilberry, gorse |
-| Mediterranean | agave, aloe (as planted exotics) | holm oak, cork oak, stone pine, olive, cypress, a maquis shrub |
-| Savanna | baobab, umbrella thorn | marula or mopane, fever tree, doum palm, tall savanna grass |
-| Tropical rainforest | banyan, palm, banana, bamboo, monstera, orchid, fern | kapok (buttressed emergent), a tall canopy tree, tree fern, liana, mangrove |
-| Desert | cactus, prickly pear, agave, dragon tree | date palm (oases), tamarisk, a desert shrub |
-| Steppe | grass | feather grass, sagebrush |
-| Tundra / alpine | none | dwarf birch, dwarf willow, cottongrass |
+| Community | Presets |
+|---|---|
+| Boreal forest | spruce, Scots pine, birch, larch, aspen, rowan, juniper |
+| Temperate broadleaf | oak, beech, hornbeam, lime, ash, birch, hazel, holly, elder, hawthorn, dog rose, ivy, fern |
+| Montane / subalpine | spruce, silver fir, mountain pine, green alder |
+| Riverside and wetland | willow, poplar, alder, reed, bulrush, lotus |
+| Heath and poor sandy soil | Scots pine, birch, heather, bilberry, gorse |
+| Mediterranean | holm oak, cork oak, stone pine, olive, cypress, lentisk; agave, aloe (as planted exotics) |
+| Savanna | baobab, umbrella thorn, marula, fever tree, doum palm, savanna grass |
+| Tropical rainforest | kapok, canopy tree, banyan, palm, tree fern, liana, mangrove, banana, bamboo, monstera, orchid, fern |
+| Desert | cactus, prickly pear, agave, dragon tree, date palm, tamarisk, creosote bush |
+| Steppe | grass, feather grass, sagebrush |
+| Tundra / alpine | dwarf birch, dwarf willow, cottongrass |
 
-Several wait on parameters above: larch and juniper on scale leaves and short-shoot whorls
-(9), reed and bulrush on scapes (10), mangrove on stilt roots (7), kapok on buttresses that
-are there.
+Some stand in for a form the parameters above will give them:
+
+- Larch bears its needles singly along the shoots, not in whorls on short shoots (9).
+- Juniper, cypress and tamarisk draw their scale leaves as short needles on green twigs (9).
+- Reed's plumes stand straight at the tips of its canes; they do not lean one way (10).
+- Mangrove lets props down from trunk and boughs; no roots arch out from the bole (7).
+- Liana climbs a post that stands in for its host tree.
+- Dwarf willow keeps one short upright stem among its creeping ones.
