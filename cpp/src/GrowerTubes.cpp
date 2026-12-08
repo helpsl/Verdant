@@ -336,7 +336,7 @@ TubeSet Grower::collectTubes() {
     const Params& settings = orderSettings(settingsOrder(branch));
     if (settings.dieback > 0.02 && branch.deadFrom > 1 && diedBack(settings, branch, node.axisFraction)) return 0;
     const double live = (1 + settings.stemChlorophyll * Clamp(0.35 + node.axisFraction * 0.65 + branch.order * 0.25, 0, 1)) / 3;
-    if (!(medium.diebackShare > 0)) return live;
+    if (!(site.diebackShare > 0)) return live;
     // the tint runs dead bark, bark, green: a rotted foot is bark's, a dying tip turns through it to dead
     const MediumDamage damage = mediumDamage(branch, node.axisFraction);
     return Mix(Mix(live, 1.0 / 3, damage.rotted), 0, damage.dead);

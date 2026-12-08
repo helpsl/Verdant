@@ -32,6 +32,8 @@ void PackFrond(Tape& tape, const OrganSet& organSet, const std::vector<const Org
 void WriteMesh(Tape& tape, const MeshBuffer& m);
 // The materials (PlantOutput.materials) of these parameters
 void WriteMaterials(Tape& tape, const Params& config);
+// PlantOutput.site: the plant's vigor on its site and in its rooting medium, and what sets it
+void WriteSite(Tape& tape, const Params& config);
 
 // A recorded organ set as bytes: the RecordedOrganSet's form (Form.cpp).
 void WriteOrganSet(const OrganSet& organSet, std::vector<uint8_t>& out);

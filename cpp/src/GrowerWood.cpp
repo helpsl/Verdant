@@ -185,12 +185,12 @@ Grower::SoilGravitropism Grower::soilGravitropism() const {
 }
 
 Vec3 Grower::paleRootColor() const {
-  const bool ownsTheColor = medium.inSoil() || std::any_of(aerialRoots.begin(), aerialRoots.end(), [](const Branch* root) { return root->isEpiphyte || root->isStolon; });
+  const bool ownsTheColor = site.inSoil() || std::any_of(aerialRoots.begin(), aerialRoots.end(), [](const Branch* root) { return root->isEpiphyte || root->isStolon; });
   return HexRgb(ownsTheColor ? config.velamenColor.view() : HYDROPONIC_ROOT_COLOR);
 }
 
 const Grower::BareRootForm* Grower::bareRootForm() const {
-  switch (medium.medium) {
+  switch (site.medium) {
   case RootMedium::WaterCulture:
     return &WATER_CULTURE_ROOTS;
   case RootMedium::Mist:
@@ -258,9 +258,9 @@ void Grower::lateralRoots() {
   if (soilCount < 1) return;
   const double count = bare ? Clamp(js::Round(soilCount * bare->countScale), 1, MAX_BARE_ROOTS) : soilCount;
   const double soilReach = js::Max(0.02, orAuto(config.lateralRootLength, Clamp(plantHeight * (woody ? 0.45 : 0.35), 0.05, woody ? 12 : 1.5)));
-  const double reach = bare || medium.stunted ? soilReach * (bare ? bare->reachScale : 1) * medium.rootExtent : soilReach;
+  const double reach = bare || site.stunted ? soilReach * (bare ? bare->reachScale : 1) * site.rootExtent : soilReach;
   const SoilGravitropism response = bare ? bareRootGravitropism(*bare) : soilGravitropism();
-  const double dip = DegreesToRadians(bare ? bare->dipDeg : Clamp(orAuto(config.lateralRootDipDeg, woody ? 12 : 45), 0, 80)) * response.dipGain;
+  const double dip = DegreesToRadians(bare ? bare->dipDeg : Clamp(orAuto(config.lateralRootDipDeg, woody ? 12 : 45) * site.rootDipScale, 0, 80)) * response.dipGain;
   const double ageShare = Clamp(ageYears / yearsToMaturity, 0, 1);
   PRNG rootRandom(js::OrElse(Hash32(config.seed, 0x6c7274), 1));
   struct Start {
@@ -353,7 +353,7 @@ void Grower::stolons() {
   const double depth = js::Max(0.02, config.tuberDepth) * response.dipGain, fullRun = js::Max(0.02, config.tuberStolonLength);
   // a plant weak in its medium sets fewer tubers, as it sets fewer flowers
   const int fullCount = static_cast<int>(Clamp(js::Round(config.tuberCount), 1, 40));
-  const int count = medium.stunted ? static_cast<int>(js::Round(fullCount * medium.floweringShare)) : fullCount;
+  const int count = site.stunted ? static_cast<int>(js::Round(fullCount * site.floweringShare)) : fullCount;
   const double initiation = Clamp(config.tuberInitiation, 0, 0.95);
   PRNG stolonRandom(js::OrElse(Hash32(config.seed, 0x73746f6c), 1));
   for (int rank = 0; rank < count; rank++) {

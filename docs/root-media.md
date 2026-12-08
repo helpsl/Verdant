@@ -80,7 +80,8 @@ Presets set a tolerance only where it differs from the default.
 
 - The medium itself: no pot, channel, water line or mist is drawn or collided with. The page
   draws a ring at the collar in place of the soil's grid.
-- Water and nutrients as quantities: drought, waterlogging, salinity and deficiency are all
-  one number per medium.
+- Water and nutrients in a medium as quantities: one number per medium stands for them. For
+  roots in soil, the site's moisture, depth, fertility and pH act on their own
+  (docs/site.md).
 - Recovery, and a date for the die-back within the plant's life.
 - Roots shaped by a container, and root colour by health (a rotting root is drawn pale).

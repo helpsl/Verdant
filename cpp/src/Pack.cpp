@@ -1174,6 +1174,22 @@ void Materials(Tape& tape, const Params& config) {
 
 void WriteMaterials(Tape& tape, const Params& config) { Materials(tape, config); }
 
+void WriteSite(Tape& tape, const Params& config) {
+  static constexpr const char* LIMITS[] = {nullptr, "RootMedium", "CoolSummer", "HotSummer", "Frost", "MildWinter",
+                                           "Drought", "Waterlogging", "ThinSoil", "PoorSoil", "AcidSoil", "LimySoil"};
+  const Grower::SiteResponse site = Grower::siteResponse(config);
+  tape.writeObject(3);
+  tape.writeKey("vigor");
+  tape.writeNumber(site.vigor);
+  tape.writeKey("limitedBy");
+  if (const char* limit = LIMITS[static_cast<size_t>(site.limitedBy)])
+    tape.writeString(limit);
+  else
+    tape.writeNull();
+  tape.writeKey("dead");
+  tape.writeBoolean(site.diebackShare >= 1);
+}
+
 void PackPlant(Tape& tape, Grower& grower) {
   const Params& config = grower.config;
   // the organs' box first
@@ -1434,7 +1450,7 @@ void PackPlant(Tape& tape, Grower& grower) {
   tape.writeArray(packTemplates.size());
   for (const PackTemplate& packTemplate : packTemplates) WriteTempl(tape, packTemplate);
   tape.writeKey("plant");
-  tape.writeObject(12 + (grower.hasCropLoad ? 2 : 0) + (config.organsAsMesh ? 1 : 0));
+  tape.writeObject(13 + (grower.hasCropLoad ? 2 : 0) + (config.organsAsMesh ? 1 : 0));
   if (config.organsAsMesh) {
     tape.writeKey("organMesh");
     WriteStream(tape, organStream);
@@ -1544,6 +1560,8 @@ void PackPlant(Tape& tape, Grower& grower) {
   tape.writeNumber(grower.collider.height);
   tape.writeKey("materials");
   Materials(tape, config);
+  tape.writeKey("site");
+  WriteSite(tape, grower.plantParams.cfg);
   if (grower.hasCropLoad) {
     tape.writeKey("cropLoad");
     tape.writeNumbers(grower.cropLoad.begin(), grower.cropLoad.end());

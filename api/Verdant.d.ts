@@ -72,8 +72,14 @@
  * in winter. growth.shootDieDownTimeYears (null: never) and PlantOutput.tubes.dieDown: a
  * herbaceous plant's green stems stand dead from then till spring. A shoot that the wood of
  * a much thicker axis has grown over dies, and such wood bears no leaves or short shoots.
- * Every plant's key changes with the new parameters. */
-export type ApiVersion = 27;
+ * Every plant's key changes with the new parameters.
+ * 28: the site (docs/site.md): environment.warmestMonthMeanC, coldestMonthMeanC,
+ * soilMoisture01, soilDepthM, soilFertility01 and soilPH (each null: not given), and what a
+ * species tolerates of them (`ecology`). PlantOutput.site, and `site` / `sited` (the client's
+ * site()) without growing the plant, give its vigor there and what sets it. No site value
+ * given: every plant is as before. Described.presets is gone: the example presets belong to
+ * the test page (presets/), not to the API. Every plant's key changes with the new parameters. */
+export type ApiVersion = 28;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {
@@ -701,6 +707,8 @@ export interface PlantOutput {
   cropMassKg?: number;
   /** Each material's surface, by the names template parts and organ sets use. */
   materials: { wood: Material; leaves: Material; reproductive: Material; support: Material };
+  /** How the plant fares where it grows. */
+  site: SiteVigor;
   /** The box round the plant at its age (plant frame, m): its supports, tubes
    * (each point and its radius), every instance there at the age (its template's box
    * placed), its organs (loose round them: each within its reach of its base); each
@@ -731,10 +739,26 @@ export interface Supports {
   boxes: { center: [number, number, number]; halfAxes: [[number, number, number], [number, number, number], [number, number, number]]; color: [number, number, number] }[];
 }
 
+/**
+ * A plant's vigor on its site (environment.warmestMonthMeanC and the values beside it, against
+ * the species' `ecology`) and in its rooting medium (docs/site.md, docs/root-media.md). A world
+ * placing plants asks this of each candidate species at a spot, without growing any.
+ */
+export interface SiteVigor {
+  /** 0 (cannot live there) .. 1 (thrives): the least of its vigor in the medium and under each site factor. */
+  vigor: number;
+  /** What sets the vigor; null at vigor 1. */
+  limitedBy: 'RootMedium' | 'CoolSummer' | 'HotSummer' | 'Frost' | 'MildWinter' | 'Drought' | 'Waterlogging' | 'ThinSoil' | 'PoorSoil' | 'AcidSoil' | 'LimySoil' | null;
+  /** The plant generated is a dead seedling: nothing of this species stands here. */
+  dead: boolean;
+}
+
 /** Page → worker. `id`s are chosen by the sender and echoed in replies. */
 export type ToWorker =
-  /** Ask for the engine, its defaults and the example presets. */
+  /** Ask for the engine and its defaults. */
   | { type: 'describe'; id: number }
+  /** Ask for a plant's vigor on its site, without growing it (answered `sited`, or `error`). */
+  | { type: 'site'; id: number; params: ParamsPatch }
   /** Build a plant. One build at a time; only the newest request waits, and a replaced
    * one is answered `cancelled`. params need only differ from Described.defaults. */
   | { type: 'generate'; id: number; params: ParamsPatch; options?: GenerateOptions }
@@ -752,8 +776,6 @@ export interface Described {
   /** "VerdantWasm" (the C++ core as WebAssembly). */
   engine: string;
   defaults: PlantParams;
-  /** Example parameter sets by name: each holds only the values that differ from the defaults. */
-  presets: { [name: string]: Preset };
 }
 
 /** Worker → page. */
@@ -761,6 +783,7 @@ export type FromWorker =
   /** Sent once when the worker has loaded. */
   | { type: 'ready'; apiVersion: ApiVersion; engine: string }
   | ({ type: 'described'; id: number } & Described)
+  | { type: 'sited'; id: number; site: SiteVigor }
   /** Building: `pass` names the stage; fraction 0..1 of the expected work. */
   | { type: 'progress'; id: number; pass: string; fraction: number }
   /** The plant and the templates this worker hasn't sent before (a new worker resends

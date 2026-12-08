@@ -11,7 +11,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const { scripts } = require('./PageJs.js');
 
 const root = path.join(__dirname, '..');
-const FILES = { 'VerdantConstants': 'cpp/build/generated/js/VerdantConstants.js', 'VerdantParams': 'src/VerdantParams.js', 'VerdantPresets': 'src/VerdantPresets.js', 'VerdantOutput': 'src/VerdantOutput.js', 'ParamsPack': 'cpp/build/generated/js/ParamsPack.js', 'VerdantWasm': 'src/VerdantWasm.js' };
+const FILES = { 'VerdantConstants': 'cpp/build/generated/js/VerdantConstants.js', 'VerdantParams': 'src/VerdantParams.js', 'VerdantPresets': 'cpp/build/generated/js/VerdantPresets.js', 'VerdantOutput': 'src/VerdantOutput.js', 'ParamsPack': 'cpp/build/generated/js/ParamsPack.js', 'VerdantWasm': 'src/VerdantWasm.js' };
 
 function load(html) {
   const ctx = vm.createContext({ console, Math, Date, performance, WebAssembly, TextEncoder, atob });

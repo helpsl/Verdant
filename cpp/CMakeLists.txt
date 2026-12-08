@@ -32,6 +32,7 @@ FetchContent_MakeAvailable(v8_ieee754 v8_license)
 # Generated sources: none are in the repository; every build makes them.
 # GenerateParams.mjs: Params.hpp and ParamsPack.js, from the flat parameters' types and defaults.
 # GenerateConstants.mjs: VerdantConstants.h, .js and .d.ts, from include/VerdantConstants.hpp.
+# GeneratePresets.mjs: VerdantPresets.js, the test page's and the tools' presets, from presets/*.json.
 # They go to cpp/build/generated, where the page and the type checks also read them.
 find_program(VERDANT_NODE node REQUIRED)
 set(VERDANT_GENERATED_DIR ${CMAKE_CURRENT_SOURCE_DIR}/build/generated CACHE PATH "Where the generated sources go")
@@ -47,8 +48,14 @@ add_custom_command(
   COMMAND ${VERDANT_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/GenerateConstants.mjs ${VERDANT_GENERATED_DIR}
   DEPENDS tools/GenerateConstants.mjs include/VerdantConstants.hpp
   COMMENT "Generating VerdantConstants.h, .js, .d.ts" VERBATIM)
+file(GLOB _presets CONFIGURE_DEPENDS ${_root}/presets/*.json)
+add_custom_command(
+  OUTPUT ${VERDANT_GENERATED_DIR}/js/VerdantPresets.js
+  COMMAND ${VERDANT_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/GeneratePresets.mjs ${VERDANT_GENERATED_DIR}
+  DEPENDS tools/GeneratePresets.mjs ${_presets}
+  COMMENT "Generating VerdantPresets.js" VERBATIM)
 add_custom_target(verdant-generated DEPENDS
-  ${VERDANT_GENERATED_DIR}/src/Params.hpp ${VERDANT_GENERATED_DIR}/js/ParamsPack.js
+  ${VERDANT_GENERATED_DIR}/src/Params.hpp ${VERDANT_GENERATED_DIR}/js/ParamsPack.js ${VERDANT_GENERATED_DIR}/js/VerdantPresets.js
   ${VERDANT_GENERATED_DIR}/include/VerdantConstants.h ${VERDANT_GENERATED_DIR}/js/VerdantConstants.js
   ${VERDANT_GENERATED_DIR}/api/VerdantConstants.d.ts)
 

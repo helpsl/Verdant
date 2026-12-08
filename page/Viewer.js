@@ -1733,7 +1733,7 @@ function makeVerdantWorker() {
     if (!makeVerdantWorker.url) {
       const bin = document.getElementById('verdant-wasm-bin');
       const pre = bin ? 'self.VERDANT_WASM_BASE64 = ' + JSON.stringify(bin.textContent.trim()) + ';\n' : '';
-      const ids = ['VerdantConstants', 'VerdantParams', 'VerdantPresets', 'VerdantOutput', 'VerdantWasm', 'ParamsPack', 'VerdantWorker'];
+      const ids = ['VerdantConstants', 'VerdantParams', 'VerdantOutput', 'VerdantWasm', 'ParamsPack', 'VerdantWorker'];
       const src = pre + ids.map(id => document.getElementById(id).textContent).join('\n;\n');
       makeVerdantWorker.url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     }
@@ -1838,6 +1838,7 @@ function applyPlant(plant, playback = false) {
     document.getElementById('st-tris').textContent = Math.round(plant.stats.triangles).toLocaleString();
     document.getElementById('st-br').textContent = plant.stats.branches;
     document.getElementById('st-lf').textContent = plant.stats.leaves;
+    document.getElementById('st-vg').textContent = plant.site.vigor.toFixed(2) + (plant.site.limitedBy ? ' (' + plant.site.limitedBy + (plant.site.dead ? ', dead' : '') + ')' : '');
     document.getElementById('st-ms').textContent = plant.stats.ms.toFixed(1) + 'ms';
   } catch (err) {
     showError('Display Error: ' + err.message);
@@ -1880,6 +1881,13 @@ const SECTIONS = [
       { type: 'select', k: 'rootMedium', lbl: 'Root Medium', opts: [['soil', 'Soil'], ['water_culture', 'Water Culture (Hydroponic)'], ['mist', 'Mist (Aeroponic)'], ['none', 'None (Bare-Rooted, Dry)']] },
       { type: 'range', k: 'groundSlope', lbl: 'Ground Slope (roots)', min: 0, max: 60, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'groundAspect', lbl: 'Ground Aspect (downhill)', min: 0, max: 360, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'head', lbl: 'Site (not given until moved)' },
+      { type: 'range', k: 'warmestMonthC', lbl: 'Warmest Month Mean', min: 0, max: 40, step: 0.5, fmt: v => v == null ? 'not given' : v.toFixed(1) + ' °C' },
+      { type: 'range', k: 'coldestMonthC', lbl: 'Coldest Month Mean', min: -50, max: 30, step: 0.5, fmt: v => v == null ? 'not given' : v.toFixed(1) + ' °C' },
+      { type: 'range', k: 'soilMoisture', lbl: 'Soil Moisture (0 Dry .. 1 Waterlogged)', min: 0, max: 1, step: 0.01, fmt: v => v == null ? 'not given' : v.toFixed(2) },
+      { type: 'range', k: 'soilDepth', lbl: 'Soil Depth', min: 0, max: 3, step: 0.05, fmt: v => v == null ? 'not given' : v.toFixed(2) + ' m' },
+      { type: 'range', k: 'soilFertility', lbl: 'Soil Fertility (0 Barren .. 1 Rich)', min: 0, max: 1, step: 0.01, fmt: v => v == null ? 'not given' : v.toFixed(2) },
+      { type: 'range', k: 'soilPH', lbl: 'Soil pH', min: 3, max: 9, step: 0.1, fmt: v => v == null ? 'not given' : v.toFixed(1) },
       { type: 'range', k: 'substrateTilt', lbl: 'Epiphyte Substrate Tilt', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' }
     ]
   },
@@ -2058,6 +2066,17 @@ const SECTIONS = [
       { type: 'range', k: 'vigorInMist', lbl: 'Vigor in Mist', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'stemWaterStorage', lbl: 'Stem Water Storage (Succulence)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'vigorBareRooted', lbl: 'Vigor Bare-Rooted (No Medium, Dry)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Tolerance of the Site' },
+      { type: 'range', k: 'warmestMonthMin', lbl: 'Warmest Month: Coolest It Lives In', min: 0, max: 30, step: 0.5, fmt: v => v == null ? 'no limit' : v.toFixed(1) + ' °C' },
+      { type: 'range', k: 'warmestMonthMax', lbl: 'Warmest Month: Hottest It Lives In', min: 10, max: 45, step: 0.5, fmt: v => v == null ? 'no limit' : v.toFixed(1) + ' °C' },
+      { type: 'range', k: 'coldestMonthMin', lbl: 'Coldest Month: Coldest It Lives In', min: -50, max: 25, step: 0.5, fmt: v => v == null ? 'no limit' : v.toFixed(1) + ' °C' },
+      { type: 'range', k: 'coldestMonthMax', lbl: 'Coldest Month: Mildest It Lives In', min: -20, max: 30, step: 0.5, fmt: v => v == null ? 'no limit' : v.toFixed(1) + ' °C' },
+      { type: 'range', k: 'soilMoistureMin', lbl: 'Driest Soil It Lives In', min: 0, max: 1, step: 0.01, fmt: v => v == null ? 'no limit' : v.toFixed(2) },
+      { type: 'range', k: 'soilMoistureMax', lbl: 'Wettest Soil It Lives In', min: 0, max: 1, step: 0.01, fmt: v => v == null ? 'no limit' : v.toFixed(2) },
+      { type: 'range', k: 'soilDepthNeeded', lbl: 'Soil Depth Needed', min: 0, max: 3, step: 0.05, fmt: v => v.toFixed(2) + ' m' },
+      { type: 'range', k: 'soilFertilityNeeded', lbl: 'Soil Fertility Needed', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'soilPHMin', lbl: 'Most Acid Soil It Lives In (pH)', min: 3, max: 9, step: 0.1, fmt: v => v == null ? 'no limit' : v.toFixed(2) },
+      { type: 'range', k: 'soilPHMax', lbl: 'Most Alkaline Soil It Lives In (pH)', min: 3, max: 9, step: 0.1, fmt: v => v == null ? 'no limit' : v.toFixed(2) },
       { type: 'head', lbl: 'Stolons & Tubers' },
       { type: 'range', k: 'tuberCount', lbl: 'Tubers (One per Stolon, Whole Plant)', min: 1, max: 40, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'tuberStolonLength', lbl: 'Stolon Length', min: 0.02, max: 0.6, step: 0.01, fmt: v => (v * 100).toFixed(0) + ' cm' },
@@ -2349,6 +2368,7 @@ rule('burlSize', pos('burlDensity'), 'No burls');
 const inSoil = isSet('rootMedium', 'soil');
 rule('groundSlope groundAspect', inSoil, 'The roots are not in soil (Root Medium)');
 rule('vigorInSoil', inSoil, 'The roots are not in soil (Root Medium)');
+rule('soilMoisture soilDepth soilFertility soilPH', inSoil, 'The roots are not in soil (Root Medium)');
 rule('vigorInWaterCulture', isSet('rootMedium', 'water_culture'), 'The roots are not in water culture (Root Medium)');
 rule('vigorInMist', isSet('rootMedium', 'mist'), 'The roots are not in mist (Root Medium)');
 rule('vigorBareRooted', isSet('rootMedium', 'none'), 'The roots have a medium (Root Medium)');

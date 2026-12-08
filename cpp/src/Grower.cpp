@@ -28,6 +28,16 @@ constexpr double PAD_WIDEST_AT = 0.6, PAD_BASE_STRAIGHTNESS = 0.95, PAD_JOINT_SH
 constexpr std::string_view CHLOROTIC_COLOR = "#c9bd5a";
 constexpr double FLAGGED_TIP_RADIUS = 0.02; // metres: the thickest growing tip the wind trains in full
 constexpr double CHLOROSIS_REACH = 0.65, WILTED_LEAF_DROOP_DEG = 150, FAILING_ROOT_EXTENT = 0.4;
+// a site's stress (docs/site.md; our judgement throughout). How far inside each limit of its
+// tolerance a plant is at full vigor:
+constexpr double SUMMER_MARGIN_C = 4, WINTER_MARGIN_C = 6, MOISTURE_MARGIN = 0.15, PH_MARGIN = 0.75;
+constexpr double POOR_SOIL_STRESS = 0.6;          // on soil with nothing in it
+constexpr double DWARFED_DIES_BELOW_VIGOR = 0.25; // a plant only dwarfed by its site lives down to here
+// at its cold limit a tree is krummholz: shorter again, and trained by the wind
+constexpr double KRUMMHOLZ_LENGTH = 0.6, KRUMMHOLZ_FLAGGING = 0.5;
+// in full drought: smaller and fewer leaves, roots reaching further and steeper down
+constexpr double DROUGHT_LEAF = 0.7, DROUGHT_LEAVES_KEPT = 0.6, DROUGHT_ROOT_REACH = 1.4, DROUGHT_ROOT_DIP = 1.6;
+constexpr double SHALLOW_ROOT_DIP = 0.2; // on soil of no depth, or sodden: a root plate
 
 // '#rrggbb' turned toward another by share, in sRGB; any other form stays as it is
 Str HexToward(const Str& color, std::string_view target, double share) {
@@ -46,50 +56,102 @@ Str HexToward(const Str& color, std::string_view target, double share) {
 }
 } // namespace
 
-Grower::MediumResponse Grower::mediumResponse(const Params& params) {
-  MediumResponse response;
+Grower::SiteResponse Grower::siteResponse(const Params& params) {
+  SiteResponse response;
   response.medium = params.rootMedium;
   const double tolerance = params.rootMedium == RootMedium::Soil ? params.vigorInSoil : params.rootMedium == RootMedium::WaterCulture ? params.vigorInWaterCulture
                                                                                     : params.rootMedium == RootMedium::Mist           ? params.vigorInMist
                                                                                                                                       : params.vigorBareRooted;
-  response.vigor = Clamp(tolerance, 0, 1);
+  const double mediumVigor = Clamp(tolerance, 0, 1);
+  // the site is the soil's: a plant out of soil answers its medium and the air alone
+  SiteStress& stress = response.stress;
+  stress = siteStress(params);
+  if (params.rootMedium != RootMedium::Soil) stress.drought = stress.waterlogging = stress.thinSoil = stress.poorSoil = stress.acidSoil = stress.limySoil = 0;
+  response.vigor = mediumVigor;
+  if (mediumVigor < 1) response.limitedBy = SiteLimit::RootMedium;
+  auto limit = [&](double stressed, SiteLimit by) {
+    if (1 - stressed < response.vigor) {
+      response.vigor = 1 - stressed;
+      response.limitedBy = by;
+    }
+  };
+  limit(stress.coolSummer, SiteLimit::CoolSummer);
+  limit(stress.hotSummer, SiteLimit::HotSummer);
+  limit(stress.frost, SiteLimit::Frost);
+  limit(stress.mildWinter, SiteLimit::MildWinter);
+  limit(stress.drought, SiteLimit::Drought);
+  limit(stress.waterlogging, SiteLimit::Waterlogging);
+  limit(stress.thinSoil, SiteLimit::ThinSoil);
+  limit(stress.poorSoil, SiteLimit::PoorSoil);
+  limit(stress.acidSoil, SiteLimit::AcidSoil);
+  limit(stress.limySoil, SiteLimit::LimySoil);
   if (!(response.vigor < 1)) return response;
   const double vigor = response.vigor;
   response.stunted = true;
-  response.lengthScale = Mix(STUNTED_LENGTH, 1, vigor);
-  response.leafScale = Mix(STUNTED_LEAF, 1, vigor);
+  response.lengthScale = Mix(STUNTED_LENGTH, 1, vigor) * Mix(1, KRUMMHOLZ_LENGTH, stress.coolSummer);
+  response.leafScale = Mix(STUNTED_LEAF, 1, vigor) * Mix(1, DROUGHT_LEAF, stress.drought);
   response.girthScale = Mix(STUNTED_GIRTH, 1, vigor);
   response.floweringShare = Clamp((vigor - FLOWERS_FROM_VIGOR) / (1 - FLOWERS_FROM_VIGOR), 0, 1);
-  response.diebackShare = Clamp(1 - vigor / DIEBACK_BELOW_VIGOR, 0, 1);
+  // what kills from the tips (the medium, frost, heat, drought, sodden soil) does so from a
+  // higher vigor than what only dwarfs (a cool summer, a mild winter, the soil's depth and kind)
+  const double killingVigor = js::Min(js::Min(mediumVigor, 1 - js::Max(stress.frost, stress.hotSummer)), 1 - js::Max(stress.drought, stress.waterlogging));
+  response.diebackShare = js::Max(Clamp(1 - killingVigor / DIEBACK_BELOW_VIGOR, 0, 1), Clamp(1 - vigor / DWARFED_DIES_BELOW_VIGOR, 0, 1));
   response.growthShare = Mix(1, SEEDLING_GROWTH_SHARE, response.diebackShare);
   const double storedWater = Clamp(js::OrElse(params.stemWaterStorage, 0), 0, 1);
   response.tipDieback = response.diebackShare * (1 - storedWater);
   if (response.tipDieback < LEAST_TIP_DIEBACK) response.tipDieback = 0;
-  const bool wet = params.rootMedium == RootMedium::WaterCulture || params.rootMedium == RootMedium::Mist;
-  if (wet) response.basalRot = response.diebackShare * storedWater * BASAL_ROT_REACH;
-  if (params.rootMedium == RootMedium::None) response.girthScale *= 1 - SHRIVELLED_GIRTH * storedWater * (1 - vigor);
-  response.chlorosis = Clamp((1 - vigor) / (1 - FLOWERS_FROM_VIGOR), 0, 1);
+  const bool wetMedium = params.rootMedium == RootMedium::WaterCulture || params.rootMedium == RootMedium::Mist;
+  const double rotting = js::Max(wetMedium ? Clamp(1 - mediumVigor / DIEBACK_BELOW_VIGOR, 0, 1) : 0, Clamp(1 - (1 - stress.waterlogging) / DIEBACK_BELOW_VIGOR, 0, 1));
+  response.basalRot = rotting * storedWater * BASAL_ROT_REACH;
+  const double parched = js::Max(params.rootMedium == RootMedium::None ? 1 - mediumVigor : 0, stress.drought);
+  response.girthScale *= 1 - SHRIVELLED_GIRTH * storedWater * parched;
+  // yellowing is the roots failing to feed the leaves; cold and drought brown them instead
+  const double feedingVigor = js::Min(js::Min(mediumVigor, 1 - stress.waterlogging), 1 - js::Max(stress.poorSoil, js::Max(stress.acidSoil, stress.limySoil)));
+  response.chlorosis = Clamp((1 - feedingVigor) / (1 - FLOWERS_FROM_VIGOR), 0, 1);
   response.browning = response.tipDieback;
-  response.rootExtent = Mix(FAILING_ROOT_EXTENT, 1, vigor);
+  response.rootExtent = Mix(FAILING_ROOT_EXTENT, 1, js::Min(mediumVigor, 1 - js::Max(stress.frost, stress.waterlogging))) * Mix(1, DROUGHT_ROOT_REACH, stress.drought);
+  response.rootDipScale = Mix(1, SHALLOW_ROOT_DIP, js::Max(stress.thinSoil, stress.waterlogging)) * Mix(1, DROUGHT_ROOT_DIP, stress.drought);
+  response.leafCountScale = Mix(1, DROUGHT_LEAVES_KEPT, stress.drought);
+  response.flaggingGain = KRUMMHOLZ_FLAGGING * stress.coolSummer;
   return response;
 }
 
-void Grower::stuntByMedium(Params& settings) const {
-  if (!medium.stunted) return;
-  settings.ontogenyAge *= medium.growthShare;
-  settings.trunkHeight *= medium.lengthScale;
-  if (settings.internodeLength > 0) settings.internodeLength *= medium.lengthScale;
-  settings.stolonLength *= medium.lengthScale;
-  settings.trunkRadius *= medium.girthScale;
-  settings.leafSize *= medium.leafScale;
-  settings.crownRadius *= medium.leafScale;
-  settings.tuberLength *= medium.leafScale;
+Grower::SiteStress Grower::siteStress(const Params& params) {
+  // 0 inside [least + margin, most - margin], rising to 1 at each limit; a null limit is none
+  auto outside = [](double value, double least, double most, double margin, double& below, double& above) {
+    if (IsNull(value)) return;
+    if (!IsNull(least)) below = Clamp((least + margin - value) / margin, 0, 1);
+    if (!IsNull(most)) above = Clamp((value - (most - margin)) / margin, 0, 1);
+  };
+  SiteStress stress;
+  outside(params.warmestMonthC, params.warmestMonthMin, params.warmestMonthMax, SUMMER_MARGIN_C, stress.coolSummer, stress.hotSummer);
+  outside(params.coldestMonthC, params.coldestMonthMin, params.coldestMonthMax, WINTER_MARGIN_C, stress.frost, stress.mildWinter);
+  outside(params.soilMoisture, params.soilMoistureMin, params.soilMoistureMax, MOISTURE_MARGIN, stress.drought, stress.waterlogging);
+  outside(params.soilPH, params.soilPHMin, params.soilPHMax, PH_MARGIN, stress.acidSoil, stress.limySoil);
+  if (!IsNull(params.soilDepth) && params.soilDepthNeeded > 0) stress.thinSoil = Clamp(1 - params.soilDepth / params.soilDepthNeeded, 0, 1);
+  // poor soil dwarfs and yellows a plant; alone it does not kill it
+  if (!IsNull(params.soilFertility) && params.soilFertilityNeeded > 0) stress.poorSoil = POOR_SOIL_STRESS * Clamp(1 - params.soilFertility / params.soilFertilityNeeded, 0, 1);
+  return stress;
+}
+
+void Grower::stuntBySite(Params& settings) const {
+  if (!site.stunted) return;
+  settings.ontogenyAge *= site.growthShare;
+  settings.trunkHeight *= site.lengthScale;
+  if (settings.internodeLength > 0) settings.internodeLength *= site.lengthScale;
+  settings.stolonLength *= site.lengthScale;
+  settings.trunkRadius *= site.girthScale;
+  settings.leafSize *= site.leafScale;
+  settings.crownRadius *= site.leafScale;
+  settings.tuberLength *= site.leafScale;
+  settings.leafDensity *= site.leafCountScale;
+  settings.windFlagging = js::Min(1, settings.windFlagging + site.flaggingGain);
   for (Str* green : {&settings.leafSpringColor, &settings.leafSummerColor, &settings.leafAutumnColor, &settings.variegationColor, &settings.abaxialColor, &settings.sheathColor, &settings.midribColor, &settings.stemGreenColor})
-    *green = HexToward(HexToward(*green, CHLOROTIC_COLOR, CHLOROSIS_REACH * medium.chlorosis), settings.senescentColor.view(), medium.browning);
-  if (medium.diebackShare > 0) {
+    *green = HexToward(HexToward(*green, CHLOROTIC_COLOR, CHLOROSIS_REACH * site.chlorosis), settings.senescentColor.view(), site.browning);
+  if (site.diebackShare > 0) {
     // a rosette dies from its oldest leaves in; a leaf on a dying shoot wilts
-    settings.rosetteDeadFraction = js::Max(settings.rosetteDeadFraction, medium.diebackShare);
-    settings.leafDroopDeg = Mix(settings.leafDroopDeg, js::Max(settings.leafDroopDeg, WILTED_LEAF_DROOP_DEG), medium.diebackShare);
+    settings.rosetteDeadFraction = js::Max(settings.rosetteDeadFraction, site.diebackShare);
+    settings.leafDroopDeg = Mix(settings.leafDroopDeg, js::Max(settings.leafDroopDeg, WILTED_LEAF_DROOP_DEG), site.diebackShare);
   }
 }
 
@@ -104,8 +166,8 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
       reproductionRandom(js::ToUint32(js::ToInt32(config.seed) ^ 0x91E42B)),
       lightField(1, 24),
       foliage(1, 12) {
-  medium = mediumResponse(config);
-  stuntByMedium(config);
+  site = siteResponse(config);
+  stuntBySite(config);
   // gravity in Earth gravities, so its effects vanish at 0 g
   gravityScale = Clamp(config.gravity / 9.81, 0, 2);
   const double senseHalfGravity = js::Max(0, js::OrElse(config.gravSenseHalfG, 0));
@@ -142,7 +204,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
   soilSideX = sideAxisX;
   soilSideZ = sideAxisZ;
   const double groundSlope = DegreesToRadians(Clamp(js::OrElse(config.groundSlope, 0), 0, MAX_GROUND_SLOPE_DEG));
-  if (groundSlope > 0 && medium.inSoil()) {
+  if (groundSlope > 0 && site.inSoil()) {
     const double groundAspect = DegreesToRadians(js::OrElse(config.groundAspect, 0));
     const Vec3 downhill = vector3::Add(vector3::Scale(sideAxisX, js::Cos(groundAspect)), vector3::Scale(sideAxisZ, js::Sin(groundAspect)));
     const Vec3 across = vector3::Add(vector3::Scale(sideAxisX, -js::Sin(groundAspect)), vector3::Scale(sideAxisZ, js::Cos(groundAspect)));
@@ -178,7 +240,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
   // per-order parameters: AUTO gives a key that neither the preset nor perOrder sets
   for (int k = 0; k <= maxOrders + 1; k++) {
     Params settings = OrderSettings(inputParams, k);
-    stuntByMedium(settings);
+    stuntBySite(settings);
     settings.leafyWhenYoung = settings.bearsLeaves != 0;
     if (IsNull(settings.segsPerM)) settings.segsPerM = k == 0 ? 5.5 : 4.5;
     if (IsNull(settings.nutationWavelength)) settings.nutationWavelength = 0.6;
@@ -330,10 +392,10 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   branch->seed = seed;
   branch->length = length;
   branch->early = growingEarly;
-  if (medium.basalRot > 0 && order == 0 && parentBranch == nullptr) branch->rottedTo = medium.basalRot;
-  if (medium.tipDieback > 0) {
+  if (site.basalRot > 0 && order == 0 && parentBranch == nullptr) branch->rottedTo = site.basalRot;
+  if (site.tipDieback > 0) {
     const bool onDeadWood = parentBranch != nullptr && parentBranch->nodes[static_cast<size_t>(parentIndex)]->axisFraction >= parentBranch->deadFrom;
-    branch->deadFrom = onDeadWood ? 0 : 1 - medium.tipDieback;
+    branch->deadFrom = onDeadWood ? 0 : 1 - site.tipDieback;
   }
   branches.push_back(branch);
 

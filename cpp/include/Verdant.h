@@ -66,6 +66,8 @@ const float* VerdantFormCrownPlace(uint32_t form, uint32_t group, double ageFrac
 
 /* Writes the materials (PlantOutput.materials) of the packed parameters to the tape. Returns as VerdantGenerate. */
 enum VerdantDecodeError VerdantMaterials(const double* params, uint32_t paramCount);
+/* Writes the plant's vigor on its site (PlantOutput.site) to the tape, without growing it. Returns as VerdantGenerate. */
+enum VerdantDecodeError VerdantSite(const double* params, uint32_t paramCount);
 
 /* What the host hears while a plant grows: each pass as it starts (its name and the build's
  * fraction done), and each twig-cluster pool baked (for VerdantAdoptPool). A native library

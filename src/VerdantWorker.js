@@ -12,7 +12,7 @@
   const scope = /** @type {DedicatedWorkerGlobalScope} */ (/** @type {unknown} */ (self));
   const g = /** @type {any} */ (scope);
   if (!g.VerdantConstants) scope.importScripts('../cpp/build/generated/js/VerdantConstants.js');
-  if (!g.VerdantParams) scope.importScripts('VerdantParams.js', 'VerdantPresets.js');
+  if (!g.VerdantParams) scope.importScripts('VerdantParams.js');
   if (!g.VerdantOutput) scope.importScripts('VerdantOutput.js');
   if (!g.VerdantWasm) scope.importScripts('VerdantWasm.js');
   if (!g.packParams) scope.importScripts('../cpp/build/generated/js/ParamsPack.js');
@@ -93,8 +93,14 @@
   /** @param {ToWorker} m */
   const receive = (m) => {
     if (m.type === 'describe') {
-      send({ type: 'described', id: m.id, apiVersion: 27, engine: ENGINE,
-        defaults: JSON.parse(JSON.stringify(P.DEFAULT_PARAMS)), presets: JSON.parse(JSON.stringify(P.PRESET_PARAMS)) });
+      send({ type: 'described', id: m.id, apiVersion: 28, engine: ENGINE, defaults: JSON.parse(JSON.stringify(P.DEFAULT_PARAMS)) });
+    } else if (m.type === 'site') {
+      try {
+        if (!wasm) throw new Error('the generator module did not load: ' + failed);
+        send({ type: 'sited', id: m.id, site: wasm.site({ ...P.DEFAULTS, ...P.paramsToFlat(P.mergeParams(P.DEFAULT_PARAMS, m.params)) }) });
+      } catch (err) {
+        send({ type: 'error', id: m.id, message: err instanceof Error ? err.message : String(err) });
+      }
     } else if (m.type === 'generate') {
       if (waiting) send({ type: 'cancelled', id: waiting.id });
       waiting = m;
@@ -107,5 +113,5 @@
       if (wasm) for (const p of m.pools) wasm.adoptPool(p.key, p.pool);
     }
   };
-  send({ type: 'ready', apiVersion: 27, engine: ENGINE });
+  send({ type: 'ready', apiVersion: 28, engine: ENGINE });
 })();
