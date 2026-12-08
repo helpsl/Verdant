@@ -45,7 +45,7 @@ public:
           if (other.axis == axis) continue;
           const double room = (radius + other.radius) * CLEARANCE;
           if (grownLength < 2 * room) continue;
-          const Vec3 gap = Gap(start, end, other.start, other.end);
+          const Vec3 gap = gapBetween(start, end, other.start, other.end);
           const double distance = vector3::Len(gap);
           if (distance >= room || distance < 1e-9) continue;
           if (!deepest || room - distance > deepest->shortfall) deepest = Contact{vector3::Scale(gap, 1 / distance), room - distance};
@@ -71,7 +71,7 @@ private:
       int32_t next;
     };
     struct Slot {
-      uint64_t key;
+      uint64_t key = 0;
       int32_t head = -1;
     };
     std::vector<Slot> slots = std::vector<Slot>(INITIAL_SLOTS);
@@ -100,7 +100,7 @@ private:
   static constexpr size_t INITIAL_SLOTS = 1024;
 
   // from the nearest point of c..d to the nearest of a..b
-  static Vec3 Gap(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d) {
+  static Vec3 gapBetween(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d) {
     const Vec3 first = vector3::Sub(b, a), second = vector3::Sub(d, c), between = vector3::Sub(a, c);
     const double firstSquared = vector3::Dot(first, first), secondSquared = vector3::Dot(second, second), along = vector3::Dot(second, between);
     const double across = vector3::Dot(first, between), both = vector3::Dot(first, second), denominator = firstSquared * secondSquared - both * both;

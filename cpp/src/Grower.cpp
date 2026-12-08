@@ -6,6 +6,7 @@
 #include "Params.hpp"
 #include "PlantParams.hpp"
 #include "Support.hpp"
+#include "WoodSpace.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
