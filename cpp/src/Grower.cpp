@@ -28,6 +28,7 @@ constexpr double PAD_WIDEST_AT = 0.6, PAD_BASE_STRAIGHTNESS = 0.95, PAD_JOINT_SH
 // they brown; the droop its leaves wilt to as its shoots die back; its roots' reach at vigor 0
 constexpr std::string_view CHLOROTIC_COLOR = "#c9bd5a";
 constexpr double MAX_TURN_FROM_WOOD = 0.6;  // radians a step
+constexpr double SPACE_PULL = 5;            // the most space competition bends a tip, as a tropism's weight at weight 1
 constexpr double STEPS_SEEN_AHEAD = 3;      // how far ahead of its tip a growing axis meets wood, in steps
 constexpr double FLAGGED_TIP_RADIUS = 0.02; // metres: the thickest growing tip the wind trains in full
 constexpr double CHLOROSIS_REACH = 0.65, WILTED_LEAF_DROOP_DEG = 150, FAILING_ROOT_EXTENT = 0.4;
@@ -505,7 +506,9 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     // 3. Autotropism
     const Vec3 autotropismForce = vector3::Scale(vector3::Perp(axisArgs.referenceDirection, direction), settings.autotropism * 1.15 * stepLength);
     // 4. 3D space competition
-    const Vec3 spaceForce = growingEarly ? Vec3{0, 0, 0} : vector3::Scale(vector3::Perp(lightField.avoidanceGradient(position), direction), settings.spaceComp * 0.55 * stepLength);
+    // (the pull of emptier space levels off at SPACE_PULL however steep the crowding, so the weight weighs it against the tropisms)
+    const Vec3 crowding = growingEarly ? Vec3{0, 0, 0} : lightField.avoidanceGradient(position);
+    const Vec3 spaceForce = vector3::Scale(vector3::Perp(crowding, direction), settings.spaceComp * stepLength * SPACE_PULL / (vector3::Len(crowding) + SPACE_PULL / 0.55));
     // 5. Nutation's imprint
     const Vec3 binormal = vector3::Cross(direction, normal);
     const double nutationAmplitude = DegreesToRadians(settings.nutationDegPerM) * stepLength * nutationGain;

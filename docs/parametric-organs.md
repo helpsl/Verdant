@@ -36,12 +36,12 @@ exercise each case.
 - **Meshed simple leaves on branching axes**: those an instance can't stand for, a leaf
   low enough for its blade to reach the ground (it follows the floor), and the others
   `canInstanceLeaf` refuses. Kind `recorded`, with years (below). Tested on pumpkin.
-- **Later** (not done; the mesh as before): tendrils, culm sheaths, cladodes and
-  succulent stems. Measured for them: on pumpkin, cactus and
-  opuntia every axis of a build at age a is, node for node, the full-age build's axis cut
-  at a, so their leaves can be anchored as a crown is. On grape and bamboo axes move as the
-  plant grows (bamboo: up to 0.38 m at a = 0.6), so their leaves cannot be exact from the
-  full-age axes.
+- **Since made otherwise** (API 19, no meshes): tendrils are organs with per-node draws;
+  culm sheaths are instances of sleeve templates, with years; cladodes and succulent stems
+  are tubes with a cross-section (`TubeSet.crossSection`). Measured when they were planned: on
+  pumpkin, cactus and opuntia every axis of a build at age a is, node for node, the
+  full-age build's axis cut at a; on grape and bamboo axes move as the plant grows (bamboo:
+  up to 0.38 m at a = 0.6), so their leaves cannot be exact from the full-age axes.
 - **Not made parametric:** the wood (tubes, API 10), instanced leaves (life, API 11),
   and the posture of the whole plant, which comes from a whole-plant simulation, not a
   closed form per point.
