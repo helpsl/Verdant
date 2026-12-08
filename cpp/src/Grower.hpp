@@ -86,6 +86,7 @@ struct TubeSet {
   double years = 0, age = 0;
   double junctionSwell = 0, rootJunctionSwell = 0; // a branch's radius gain where it leaves its parent's bark (the collar and its fillet), a root's (the fillet)
   std::array<Vec3, 4> tintColors{};
+  std::optional<std::array<double, 2>> dieDown; // the span of the year a herbaceous plant's green stems turn dead over
   // a profiled tube's cross-section (its record's bit 5): ribs, a flattened pad, a trunk's buttresses
   double ribCount = 0, ribDepth = 0, padWidth = 1, padThickness = 1, padRadius = 0, buttressCount = 0, buttressReach = 0;
   bool hasCropOffsets = false; // each point's further move under the full crop (3 a point)
@@ -98,6 +99,7 @@ inline constexpr int TUBE_CAP_NONE = 0, TUBE_CAP_FLAT = 1, TUBE_CAP_ROUND = 2;
 inline constexpr int TUBE_ROOT = 16;     // with a tube's end cap: it is a root
 inline constexpr int TUBE_PROFILED = 32; // with a tube's end cap: it takes TubeSet's cross-section
 inline constexpr double TUBE_KEY_TRY = 0.05;
+inline constexpr double PAD_END_POINTS[] = {0.4, 0.7, 0.9}; // where an oval pad's last internode takes extra points, for its round end
 inline constexpr double TRUNK_FLARE_FADE = 4.5;
 inline constexpr double COLLAR_LENGTH_RADII = 1.5; // a branch collar's reach beyond its parent's bark, × the branch's radius
 inline constexpr double JUNCTION_FILLET = 0.35;    // the swelling a junction's fillet adds at the bark, at junction blend 1
@@ -116,6 +118,7 @@ struct Node {
   double stemArea = UNDEFINED_NUMBER;
   bool isNode = false;
   bool hasBuds = false; // only at a node: buds holds its bud azimuths
+  bool inWood = false;  // inside the mature wood of a much thicker axis
   std::vector<double> buds;
   bool supported = false;
   std::optional<Vec3> supportNormal;
@@ -160,6 +163,8 @@ struct Branch {
   std::optional<Sucker> sucker;
   double renewFrom = UNDEFINED_NUMBER;
   bool isAerial = false, inCluster = false;
+  double deadFrom = js::POSITIVE_INFINITY; // the axis fraction its rooting medium kills it from (0: the whole axis)
+  double rottedTo = 0;                     // the axis fraction its foot has rotted to in a wet medium
   // from PASS 1A on: shown dates (shownTime), leaf areas at a time and carried, the pipe
   // model's, playback's
   bool hasShownTime = false;
@@ -183,6 +188,11 @@ struct Branch {
   // an aerial root's
   bool isEpiphyte = false;
   bool isStolon = false; // a tuber's stolon, under the soil
+  // a root out of soil: pale in water or mist, dry with no medium
+  enum class BareRoot : uint8_t { No,
+                                  Pale,
+                                  Dry };
+  BareRoot bareRoot = BareRoot::No;
   double rootStart = 0, thicknessScale = 1, anchoredAt = js::POSITIVE_INFINITY;
   int rootPlanIndex = -1;           // its origin's index in rootPlan, or -1
   const Branch* rootStem = nullptr; // a lateral root's stem
@@ -232,6 +242,7 @@ public:
   // the passes, in order
   void skeleton(); // PASS 1
   void shed();     // PASS 1A
+  void engulf();   // shoots that thickening wood has closed over die; the rest bear no leaves inside it
   void roots();    // PASS 1B
   void lateralRoots();
   void stolons();
@@ -331,6 +342,53 @@ public:
   static constexpr double PHOTOTROPISM_MASKED_FROM_G = 0.3;                              // our fit to Kiss et al. 2012
   double lowGravityInsertion(double insertionAngle) const { return lateralSpread > 0 ? Mix(insertionAngle, js::PI / 2, lateralSpread) : insertionAngle; }
   double gravimorphLength, gravimorphRadius, gravimorphStiffness, gravimorphSag;
+  // How the plant answers its rooting medium (docs/root-media.md), from the vigor its roots
+  // have in it (0 cannot live in it .. 1 thrives). In soil at vigor 1 every value is neutral
+  // and no rule below acts.
+  struct MediumResponse {
+    RootMedium medium = RootMedium::Soil;
+    double vigor = 1;
+    bool stunted = false;                                  // vigor below 1
+    double lengthScale = 1, leafScale = 1, girthScale = 1; // axes, leaves and stems against their full size
+    double floweringShare = 1;                             // the flower sites kept, the tubers set
+    double diebackShare = 0;                               // how far it is dying: 0 not, 1 dead
+    double tipDieback = 0;                                 // the distal share of every axis that is dead: less with stored water
+    double basalRot = 0;                                   // the share of a main stem, from its foot, that has rotted: stored water in a wet medium
+    double growthShare = 1;                                // the share of its age it grew for before it began to die
+    double chlorosis = 0, browning = 0;                    // the leaves' turn to yellow, then to their senescent colour
+    double rootExtent = 1;                                 // the roots' reach against a thriving plant's
+    bool inSoil() const { return medium == RootMedium::Soil; }
+  };
+  static MediumResponse mediumResponse(const Params& params);
+  MediumResponse medium;
+  static constexpr double STUNTED_LENGTH = 0.35, STUNTED_LEAF = 0.6, STUNTED_GIRTH = 0.6; // at vigor 0 (our judgement, as the thresholds)
+  static constexpr double FLOWERS_FROM_VIGOR = 0.4, DIEBACK_BELOW_VIGOR = 0.6;
+  static constexpr double SEEDLING_GROWTH_SHARE = 0.15;                  // at vigor 0 it grows on its seed's reserves, then dies
+  static constexpr double DEAD_LEAVES_KEPT = 0.25;                       // the share of a dead shoot's nodes that keep their dead leaves
+  static constexpr double BASAL_ROT_REACH = 0.5, SHRIVELLED_GIRTH = 0.3; // of a succulent stem, wholly dying: the rotted share; the girth lost dry
+  static constexpr double LEAST_TIP_DIEBACK = 0.05;                      // less than this share and no tip dies: an axis borne at a tip would die whole
+  static constexpr double SHOOT_DIE_DOWN_SPAN = 0.08;                    // of the year
+  // how far a herbaceous plant's green stems have died down at the season
+  double diedDownAt(double season) const { return IsNull(config.shootDieDownTime) ? 0 : SmoothStep(config.shootDieDownTime, config.shootDieDownTime + SHOOT_DIE_DOWN_SPAN, season); }
+  static constexpr double DYING_MARGIN = 0.12; // the axis fraction live tissue turns to dead over
+  // how dead the stem's surface is by its medium, 0 live .. 1 dead: toward its dead tip, and (rotted) toward a rotting foot
+  struct MediumDamage {
+    double dead = 0, rotted = 0;
+  };
+  static MediumDamage mediumDamage(const Branch& branch, double axisFraction) {
+    MediumDamage damage;
+    if (branch.deadFrom < 1) damage.dead = SmoothStep(branch.deadFrom - DYING_MARGIN, branch.deadFrom, axisFraction);
+    if (branch.rottedTo > 0) damage.rotted = 1 - SmoothStep(branch.rottedTo, branch.rottedTo + DYING_MARGIN, axisFraction);
+    return damage;
+  }
+  // the parameters a plant of this vigor grows by: smaller, wilting, its greens turned
+  void stuntByMedium(Params& settings) const;
+  // an axis is dead past the fraction its medium kills it from (Branch::deadFrom), and at a last order's crown dieback
+  bool diedBack(const Params& settings, const Branch& branch, double axisFraction) const {
+    return axisFraction >= branch.deadFrom || (settings.dieback > 0.02 && branch.order >= effectiveMaxOrder - 1 && axisFraction > (1 - settings.dieback * 0.85));
+  }
+  // a node on dead wood that keeps its dead leaves
+  static bool keepsDeadLeaves(const Branch& branch, double nodeKey) { return Hash32(branch.seed, nodeKey, 0x646c66) / 4294967296.0 < DEAD_LEAVES_KEPT; }
   std::optional<Support> support;
   std::optional<double> minShootRadius;
   Vec3 lightDirection{}, windDirection{};
@@ -385,8 +443,19 @@ public:
     bool earthGravity;
     double dipGain, wander, depthSeeking;
     double levelling; // the slope it takes per metre off its target height
+    bool outOfSoil;   // it hangs free: depthSeeking is its pull plumb, and it holds no depth
   };
   SoilGravitropism soilGravitropism() const;
+  // The roots a plant makes out of soil, against its roots in soil: how many, how long and
+  // how thick, the dip they leave the collar at, their wander, their pull plumb, their surface
+  struct BareRootForm {
+    double countScale, reachScale, radiusScale, dipDeg, wanderShare, plumbPull;
+    Branch::BareRoot surface;
+  };
+  const BareRootForm* bareRootForm() const; // nullptr in soil
+  // the colour of velamen, stolons and pale bare roots: out of soil, a plant with neither velamen nor stolons has cream roots
+  Vec3 paleRootColor() const;
+  SoilGravitropism bareRootGravitropism(const BareRootForm& form) const;
   struct SoilAxisTip {
     Vec3 position, direction, normal;
   };
@@ -608,6 +677,8 @@ public:
 
   static double inverseGrowth(double fraction) { return -js::Log(1 - js::Pow(fraction, 1 / GROWTH_CURVE_POWER) * (1 - js::Exp(-GROWTH_CURVE_RATE))) / GROWTH_CURVE_RATE; }
   double cladodeScale(double axisFraction) const;
+  // where a pad borne at this node is seated: out toward the rim of the oval pad it grows from
+  Vec3 padRimSeat(const Node& node, const Vec3& radial, double tipRadiusFraction) const;
   std::array<double, 2> padAxes(double r);
   double heightOf(const Vec3& point) const { return vector3::Dot(point, upAxis); }
   Vec3 liftTo(const Vec3& point, double floor) const { return vector3::AddScaled(point, upAxis, floor - heightOf(point)); }

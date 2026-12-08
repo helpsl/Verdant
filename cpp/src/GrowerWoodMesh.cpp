@@ -51,7 +51,8 @@ void Grower::woodMesh() {
   const Vec3 barkColor = HexRgb(config.barkColor.view());
   const Vec3 deadBarkColor = HexRgb(config.deadBarkColor.view());
   const Vec3 greenStemColor = HexRgb(config.stemGreenColor.view());
-  const Vec3 velamenColor = HexRgb(config.velamenColor.view());
+  const Vec3 velamenColor = paleRootColor();
+  const double diedDown = diedDownAt(config.season);
   const bool isRibbed = config.crossSectionMode == CrossSectionMode::Ribbed;
   const bool isCladode = config.crossSectionMode == CrossSectionMode::CladodeFlat;
   std::vector<Branch*> allStems = branches;
@@ -141,6 +142,18 @@ void Grower::woodMesh() {
         const double collarProgress = Clamp((nodeDistances[i] - parentRadius) / js::Max(1e-4, COLLAR_LENGTH_RADII * branch.nodes[0]->radius), 0, 1);
         radiusScale *= 1 + config.branchCollar * (1 - collarProgress) * (1 - collarProgress);
       }
+      if (isCladode && config.cladodeProfile > 0 && !branch.isAerial && i > 0) {
+        const Node& previous = *branch.nodes[i - 1];
+        auto outlineRing = [&](double along) {
+          const double axisFraction = Mix(previous.axisFraction, node.axisFraction, along);
+          rings.push_back({vector3::Lerp(previous.position, node.position, along), vector3::Norm(vector3::Lerp(previous.direction, node.direction, along)), previous.normal,
+                           Mix(previous.radius, node.radius, along) * cladodeScale(axisFraction / js::Max(1e-6, branch.nodes[nodeCount - 1]->axisFraction)), axisFraction, previous.wind, previous.occlusion, 0, &previous});
+        };
+        if (i + 1 < nodeCount)
+          outlineRing(0.5);
+        else
+          for (const double along : PAD_END_POINTS) outlineRing(along);
+      }
       if (hasWaist && i > 0) {
         const Node& previous = *branch.nodes[i - 1];
         rings.push_back({vector3::Lerp(previous.position, node.position, 0.5), vector3::Norm(vector3::Lerp(previous.direction, node.direction, 0.5)), previous.normal,
@@ -172,8 +185,13 @@ void Grower::woodMesh() {
     for (const Ring& ring : rings) {
       const Vec3 binormal = vector3::Cross(ring.direction, ring.normal);
       const double chlorophyll = branch.isAerial ? 0 : settings.stemChlorophyll * Clamp(0.35 + ring.axisFraction * 0.65 + branch.order * 0.25, 0, 1);
-      const bool isDeadTip = !branch.isAerial && settings.dieback > 0.02 && branch.order >= effectiveMaxOrder - 1 && ring.axisFraction > (1 - settings.dieback * 0.85);
-      const Vec3 stemBaseColor = branch.isEpiphyte || branch.isStolon ? velamenColor : (isDeadTip ? deadBarkColor : vector3::Lerp(barkColor, greenStemColor, chlorophyll));
+      const bool isDeadTip = branch.isAerial ? branch.bareRoot == Branch::BareRoot::Dry : diedBack(settings, branch, ring.axisFraction);
+      Vec3 stemBaseColor = branch.isEpiphyte || branch.isStolon || branch.bareRoot == Branch::BareRoot::Pale ? velamenColor : (isDeadTip ? deadBarkColor : vector3::Lerp(barkColor, greenStemColor, chlorophyll));
+      if (!branch.isAerial && chlorophyll > 0 && diedDown > 0) stemBaseColor = vector3::Lerp(stemBaseColor, deadBarkColor, diedDown);
+      if (!branch.isAerial && medium.diebackShare > 0) {
+        const MediumDamage damage = mediumDamage(branch, ring.axisFraction);
+        stemBaseColor = vector3::Lerp(vector3::Lerp(stemBaseColor, barkColor, damage.rotted), deadBarkColor, damage.dead);
+      }
       const double ribFade = js::Cos(ring.capTilt);
       setCar(carOf(ring.node));
       const double buttFade = hasButtress ? js::Pow(js::Max(0, 1 - ring.axisFraction / 0.45), 1.8) * ribFade : 0;

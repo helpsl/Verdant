@@ -234,6 +234,7 @@ const VS_TUBE = `#version 300 es
   uniform vec4 uRib;                       // TubeSet.crossSection: ribCount, ribDepth, buttressCount, buttressReach
   uniform vec3 uPad;                       // and padWidth, padThickness, padRadius
   uniform vec3 uTint[4];
+  uniform float uSeason; uniform vec2 uDieDown;   // tubes.dieDown, or a span past the year's end
   uniform vec2 uPhRange;
   uniform float uSwayMax, uGrow;
   uniform mat4 uVP;
@@ -365,7 +366,10 @@ const VS_TUBE = `#version 300 es
     p.z += cos(uTime * 1.3 + ph * 1.4) * sway * uWind * 0.16;
     gl_Position = uVP * vec4(p, 1.0);
     vP = p; vN = n;
-    vC = tintColour(mix(float(b.y >> 24), float(b1.y >> 24), w) / 255.0) * shade;
+    float tint = mix(float(b.y >> 24), float(b1.y >> 24), w) / 255.0;
+    vec3 stem = tintColour(tint);
+    if (tint > 0.34 && tint < 0.995) stem = mix(stem, uTint[0], smoothstep(uDieDown.x, uDieDown.y, uSeason));
+    vC = stem * shade;
     vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu);
     vAO = mix(bAO(kp, float((b.y >> 16) & 0xffu) / 255.0), bAO(k, float((b1.y >> 16) & 0xffu) / 255.0), w);
   }`;
@@ -825,6 +829,7 @@ function uploadTubes(ts) {
   // (tubeLod): a whole tube at one count, so its rings always meet.
   const formedAt = (i) => src.getUint16(i * 28 + 8, true) / 65535 * ts.timeMax;
   const cs = ts.crossSection || { ribCount: 0, buttressCount: 0 };
+  const padSides = cs.padRadius > 0 && cs.padWidth > 2 * cs.padThickness ? PAD_SIDES : 0;   // (a flat pad's faces and rim want more sides than a round stem of its order)
   const segs = [], tips = [];
   const tFirst = new Uint32Array(nt), tCount = new Uint16Array(nt), tMaxS = new Uint8Array(nt), tR = new Float32Array(nt), tSeg = new Float32Array(nt);
   for (let i = 0; i < nt; i++) {
@@ -832,10 +837,16 @@ function uploadTubes(ts) {
     tFirst[i] = first; tCount[i] = count; tMaxS[i] = order === 0 ? 12 : order === 1 ? 8 : 6;
     // (a profiled tube: enough sides for its ribs or buttresses)
     if (ts.tubes[i * 16 + 15] & 32) {
-      const want = Math.max(tMaxS[i], cs.ribCount ? Math.min(48, Math.max(16, cs.ribCount * 4)) : 0, order === 0 ? cs.buttressCount * 6 : 0);
+      const want = Math.max(tMaxS[i], cs.ribCount ? Math.min(48, Math.max(16, cs.ribCount * 4)) : 0, order === 0 ? cs.buttressCount * 6 : 0, padSides);
       tMaxS[i] = TUBE_SIDES.find(S => S >= want) || 48;
     }
     tR[i] = src.getUint16(first * 28 + 10, true) / 65535 * ts.radiusMax;   // (its base's largest radius key)
+    if (padSides && ts.tubes[i * 16 + 15] & 32) {
+      // (a pad is narrow at its joint: its widest point's half width)
+      let widest = 0;
+      for (let k = 0; k < count; k++) widest = Math.max(widest, src.getUint16((first + k) * 28 + 10, true));
+      tR[i] = Math.min(widest / 65535 * ts.radiusMax, cs.padRadius) * cs.padWidth;
+    }
     // mean point spacing
     let L = 0;
     for (let j = 0; j + 1 < count; j++) {
@@ -963,6 +974,7 @@ const TUBE_SIDES = [3, 4, 6, 8, 12, 16, 24, 32, 48], TUBE_ERR_PX = 1;
 // a tube drawn with this many sides or more (large on screen) curves between its points
 // and fillets into its parent smoothly: its segments of TUBE_CURVE_RINGS rings, not two
 const TUBE_CURVE_SIDES = 8, TUBE_CURVE_RINGS = 4;
+const PAD_SIDES = 16;
 // and the points a segment may span: as many as keep it within TUBE_SEG_PX on screen
 // (a bend between points shows at about that length), at three sides only
 const TUBE_STEPS = [1, 2, 4, 8], TUBE_SEG_PX = 10;
@@ -1639,9 +1651,12 @@ function moveAnchored(m, g) {
 function buildLines(lightDir, collider) {
   const lp = [], lc = [];
   const seg = (a, b, c) => { lp.push(...a, ...b); lc.push(...c, ...c); };
-  for (let i = -6; i <= 6; i++) {
-    const c = i === 0 ? [0.22, 0.30, 0.42] : [0.13, 0.18, 0.26];
-    seg([i, 0, -6], [i, 0, 6], c); seg([-6, 0, i], [6, 0, i], c);
+  // the soil's surface as a grid; out of soil only the holder's ring round the collar
+  if (state.rootMedium === 'soil') {
+    for (let i = -6; i <= 6; i++) {
+      const c = i === 0 ? [0.22, 0.30, 0.42] : [0.13, 0.18, 0.26];
+      seg([i, 0, -6], [i, 0, 6], c); seg([-6, 0, i], [6, 0, i], c);
+    }
   }
   if (state.showLightDirection) {
     const lo = [0, Math.max(1.5, cam.targetY), 0];
@@ -1655,6 +1670,11 @@ function buildLines(lightDir, collider) {
     }
   };
 
+  if (state.rootMedium !== 'soil') {
+    const holderRadius = Math.max(0.08, 1.2 * state.crownRadius, 0.04 * state.camDist);
+    circle(0, 0, 0, holderRadius, [0.22, 0.30, 0.42], 32);
+    circle(0, 0, 0, holderRadius * 1.5, [0.13, 0.18, 0.26], 32);
+  }
   const oc = [0.25, 0.72, 0.95];
   if (state.waterLevel > 0.02) {
     const wc = [0.16, 0.72, 0.88];
@@ -1857,6 +1877,7 @@ const SECTIONS = [
       { type: 'range', k: 'fluidCurrent', lbl: 'Fluid Current', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'buoyancy', lbl: 'Aquatic Buoyancy at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'head', lbl: 'Ground & Substrate' },
+      { type: 'select', k: 'rootMedium', lbl: 'Root Medium', opts: [['soil', 'Soil'], ['water_culture', 'Water Culture (Hydroponic)'], ['mist', 'Mist (Aeroponic)'], ['none', 'None (Bare-Rooted, Dry)']] },
       { type: 'range', k: 'groundSlope', lbl: 'Ground Slope (roots)', min: 0, max: 60, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'groundAspect', lbl: 'Ground Aspect (downhill)', min: 0, max: 360, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'substrateTilt', lbl: 'Epiphyte Substrate Tilt', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' }
@@ -1879,6 +1900,7 @@ const SECTIONS = [
       { type: 'range', k: 'leafOutTime', lbl: 'Leaf Flush (Bud Burst, Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'leafAutumnTime', lbl: 'Autumn Senescence (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'leafFallTime', lbl: 'Leaf Fall (Abscission, Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'shootDieDownTime', lbl: 'Shoots Die Down (Herbaceous; null = Never)', min: 0, max: 1, step: 0.01, regen: true, fmt: v => v == null ? 'never' : v.toFixed(2) },
       { type: 'head', lbl: 'Flowering & Fruiting' },
       // the plant's year (season units; past 1 is next year): flowers and fruit follow
       // the Season slider by these
@@ -2030,6 +2052,12 @@ const SECTIONS = [
       { type: 'range', k: 'lateralRootCount', lbl: 'Lateral Roots', min: -1, max: 24, step: 1, fmt: v => (v < 0 ? 'Auto' : Math.round(v)) },
       { type: 'range', k: 'lateralRootLength', lbl: 'Lateral Root Reach (m)', min: -1, max: 20, step: 0.05, fmt: v => (v < 0 ? 'Auto' : v.toFixed(2)) },
       { type: 'range', k: 'lateralRootDipDeg', lbl: 'Lateral Root Dip (deg)', min: -1, max: 80, step: 1, fmt: v => (v < 0 ? 'Auto' : v.toFixed(0)) },
+      { type: 'head', lbl: 'Tolerance of Rooting Media' },
+      { type: 'range', k: 'vigorInSoil', lbl: 'Vigor in Soil (0 Dies, 1 Thrives)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'vigorInWaterCulture', lbl: 'Vigor in Water Culture', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'vigorInMist', lbl: 'Vigor in Mist', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'stemWaterStorage', lbl: 'Stem Water Storage (Succulence)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'vigorBareRooted', lbl: 'Vigor Bare-Rooted (No Medium, Dry)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'head', lbl: 'Stolons & Tubers' },
       { type: 'range', k: 'tuberCount', lbl: 'Tubers (One per Stolon, Whole Plant)', min: 1, max: 40, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'tuberStolonLength', lbl: 'Stolon Length', min: 0.02, max: 0.6, step: 0.01, fmt: v => (v * 100).toFixed(0) + ' cm' },
@@ -2318,9 +2346,18 @@ rule('ribCount ribDepth', isSet('crossSectionMode', 'ribbed'), 'Only for ribbed 
 rule('caudexPeak', pos('caudexSwelling', 0.01), 'No caudex swelling');
 rule('buttressReach', pos('buttressCount'), 'No buttresses');
 rule('burlSize', pos('burlDensity'), 'No burls');
-rule('lateralRootLength lateralRootDipDeg', (s) => s.lateralRootCount !== 0, 'No lateral roots');
-rule('tuberCount tuberStolonLength tuberDepth tuberLength tuberElongation tuberInitiation', (s) => s.subterranean === 'stolon_tubers' && s.meristemLayout === 'branching_axes',
+const inSoil = isSet('rootMedium', 'soil');
+rule('groundSlope groundAspect', inSoil, 'The roots are not in soil (Root Medium)');
+rule('vigorInSoil', inSoil, 'The roots are not in soil (Root Medium)');
+rule('vigorInWaterCulture', isSet('rootMedium', 'water_culture'), 'The roots are not in water culture (Root Medium)');
+rule('vigorInMist', isSet('rootMedium', 'mist'), 'The roots are not in mist (Root Medium)');
+rule('vigorBareRooted', isSet('rootMedium', 'none'), 'The roots have a medium (Root Medium)');
+rule('lateralRootLength', (s) => s.lateralRootCount !== 0, 'No lateral roots');
+rule('lateralRootDipDeg', (s) => s.lateralRootCount !== 0 && inSoil(s), 'No lateral roots in soil: out of it they hang');
+rule('tuberCount tuberStolonLength tuberLength tuberElongation tuberInitiation', (s) => s.subterranean === 'stolon_tubers' && s.meristemLayout === 'branching_axes',
   'Only for stolons with tubers (Storage Organ) on a plant of branching axes');
+rule('tuberDepth', (s) => s.subterranean === 'stolon_tubers' && s.meristemLayout === 'branching_axes' && inSoil(s),
+  'Only for stolons with tubers (Storage Organ) on a plant of branching axes, in soil');
 rule('aerialRootSpread', pos('aerialRootDensity', 0.02), 'No aerial roots');
 rule('needlesPerM needleAngleDeg fascicleSize needleSegmentLength', lcIs('needle'), 'Only for needle foliage');
 rule('pinnaePairs', lcIs('pinnate', 'palmate'), 'Only for compound (pinnate or palmate) leaves');
@@ -2750,7 +2787,7 @@ function initApp() {
           gl.uniform1i(u('uPts0'), 0); gl.uniform1i(u('uPts1'), 1); gl.uniform1i(u('uTubes'), 2); gl.uniform1i(u('uLoad'), 3); gl.uniform1i(u('uAoK'), 4);
           gl.uniform1i(u('uHasLoad'), tubeGL.hasLoad ? 1 : 0); gl.uniform1i(u('uHasAoK'), tubeGL.aoTex ? 1 : 0);
           gl.uniform3fv(u('uPosMin'), ts.positionMin); gl.uniform3fv(u('uPosRange'), ts.positionRange);
-          gl.uniform3fv(u('uTint'), ts.tintColors.flat());
+          gl.uniform3fv(u('uTint'), ts.tintColors.flat()); gl.uniform2fv(u('uDieDown'), ts.dieDown || [2, 3]); gl.uniform1f(u('uSeason'), state.season);
           gl.uniform2fv(u('uPhRange'), ts.phaseRange);
           gl.uniform1f(u('uTimeMax'), ts.timeMax); gl.uniform1f(u('uAge'), ts.age); gl.uniform1f(u('uRadiusMax'), ts.radiusMax);
           gl.uniform1f(u('uSwayMax'), ts.swayMax); gl.uniform1f(u('uLoadMax'), ts.loadOffsetMax || 0);

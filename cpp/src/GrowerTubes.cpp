@@ -332,10 +332,14 @@ TubeSet Grower::collectTubes() {
   };
   const Vec3 barkColor = HexRgb(config.barkColor.view());
   auto tintOf = [&](const Branch& branch, const Node& node) -> double {
-    if (branch.isAerial) return branch.isEpiphyte || branch.isStolon ? 1 : 1.0 / 3;
+    if (branch.isAerial) return branch.isEpiphyte || branch.isStolon || branch.bareRoot == Branch::BareRoot::Pale ? 1 : (branch.bareRoot == Branch::BareRoot::Dry ? 0 : 1.0 / 3);
     const Params& settings = orderSettings(settingsOrder(branch));
-    const bool dead = settings.dieback > 0.02 && branch.order >= effectiveMaxOrder - 1 && node.axisFraction > (1 - settings.dieback * 0.85);
-    return dead ? 0 : (1 + settings.stemChlorophyll * Clamp(0.35 + node.axisFraction * 0.65 + branch.order * 0.25, 0, 1)) / 3;
+    if (settings.dieback > 0.02 && branch.deadFrom > 1 && diedBack(settings, branch, node.axisFraction)) return 0;
+    const double live = (1 + settings.stemChlorophyll * Clamp(0.35 + node.axisFraction * 0.65 + branch.order * 0.25, 0, 1)) / 3;
+    if (!(medium.diebackShare > 0)) return live;
+    // the tint runs dead bark, bark, green: a rotted foot is bark's, a dying tip turns through it to dead
+    const MediumDamage damage = mediumDamage(branch, node.axisFraction);
+    return Mix(Mix(live, 1.0 / 3, damage.rotted), 0, damage.dead);
   };
   auto pointAt = [&](Node* node, const Vec3& position, const double* keys, double radiusScale, double tint, double occlusion) {
     tubePointNode.push_back(node);
@@ -348,6 +352,7 @@ TubeSet Grower::collectTubes() {
   std::map<const Branch*, std::vector<size_t>>& nodePoints = tubeNodePoints;
   nodePoints.clear();
   const bool isRibbed = config.crossSectionMode == CrossSectionMode::Ribbed, isCladode = config.crossSectionMode == CrossSectionMode::CladodeFlat;
+  const bool hasPadOutline = isCladode && config.cladodeProfile > 0;
   // a ring swells the stem at each node, between shoulders; a waist narrows it midway
   // between two nodes
   const bool hasNodalRing = config.nodalRingBulge > 0.01, hasWaist = config.internodeConstriction > 0.01;
@@ -396,6 +401,19 @@ TubeSet Grower::collectTubes() {
         fitRadiusKeys(branch, static_cast<int>(i) - 1, waistFormed, xEnd, previousRule, waistKeys);
         pointAt(nodes[i - 1], vector3::Lerp(nodes[i - 1]->position, node->position, 0.5), waistKeys, radiusScale * waistScale, previousTint, previousOcclusion);
         if (waistFormed > xEnd) break;
+      }
+      if (hasPadOutline && i > 0) {
+        // the pad's curved outline between nodes, and its round end
+        double outlineKeys[2 * TUBE_KEYS];
+        fitRadiusKeys(branch, static_cast<int>(i) - 1, previousAppearTime, xEnd, previousRule, outlineKeys);
+        const double padEnd = js::Max(1e-6, nodes.back()->axisFraction);
+        auto outlinePoint = [&](double along) {
+          pointAt(nodes[i - 1], vector3::Lerp(nodes[i - 1]->position, node->position, along), outlineKeys, cladodeScale(Mix(nodes[i - 1]->axisFraction, node->axisFraction, along) / padEnd), previousTint, previousOcclusion);
+        };
+        if (i + 1 < nodes.size())
+          outlinePoint(0.5);
+        else
+          for (const double along : PAD_END_POINTS) outlinePoint(along);
       }
       fitRadiusKeys(branch, static_cast<int>(i), appearTime, xEnd, rule, keys);
       previousRule = rule;
@@ -488,7 +506,8 @@ TubeSet Grower::collectTubes() {
     out.buttressCount = js::Round(config.buttressCount);
     out.buttressReach = config.buttressReach;
   }
-  out.tintColors = {HexRgb(config.deadBarkColor.view()), barkColor, HexRgb(config.stemGreenColor.view()), HexRgb(config.velamenColor.view())};
+  if (!IsNull(config.shootDieDownTime)) out.dieDown = {config.shootDieDownTime, config.shootDieDownTime + SHOOT_DIE_DOWN_SPAN};
+  out.tintColors = {HexRgb(config.deadBarkColor.view()), barkColor, HexRgb(config.stemGreenColor.view()), paleRootColor()};
   return out;
 }
 

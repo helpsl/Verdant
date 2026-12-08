@@ -8,8 +8,10 @@
 #include "Support.hpp"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 namespace verdant {
@@ -17,7 +19,79 @@ namespace verdant {
 namespace {
 // a row-planted stem's stray off the row's line, as a share of the basal ring's offset
 constexpr double ROW_STRAY = 0.25;
+// an oval pad (cladode): where it is widest, how straight its sides run from the joint
+// (1 a wedge, 0.5 round), its width at the joint and at the tip as shares of its widest,
+// and how far out toward its rim a pad on it is seated
+constexpr double PAD_WIDEST_AT = 0.6, PAD_BASE_STRAIGHTNESS = 0.95, PAD_JOINT_SHARE = 0.16, PAD_TIP_SHARE = 0.04, PAD_RIM_SEAT = 0.82;
+// a plant failing in its rooting medium: the yellow its greens turn to and how far, before
+// they brown; the droop its leaves wilt to as its shoots die back; its roots' reach at vigor 0
+constexpr std::string_view CHLOROTIC_COLOR = "#c9bd5a";
+constexpr double FLAGGED_TIP_RADIUS = 0.02; // metres: the thickest growing tip the wind trains in full
+constexpr double CHLOROSIS_REACH = 0.65, WILTED_LEAF_DROOP_DEG = 150, FAILING_ROOT_EXTENT = 0.4;
+
+// '#rrggbb' turned toward another by share, in sRGB; any other form stays as it is
+Str HexToward(const Str& color, std::string_view target, double share) {
+  const std::string_view hex = color.view();
+  if (color.null || hex.size() != 7 || target.size() != 7 || hex[0] != '#' || target[0] != '#') return color;
+  constexpr char DIGITS[] = "0123456789abcdef";
+  char mixed[7] = {'#'};
+  for (size_t channel = 0; channel < 3; channel++) {
+    const double from = detail::ParseHex2(hex.substr(1 + 2 * channel, 2)), toward = detail::ParseHex2(target.substr(1 + 2 * channel, 2));
+    if (std::isnan(from) || std::isnan(toward)) return color;
+    const auto byte = static_cast<unsigned>(Clamp(js::Round(Mix(from, toward, share)), 0, 255));
+    mixed[1 + 2 * channel] = DIGITS[byte >> 4];
+    mixed[2 + 2 * channel] = DIGITS[byte & 15];
+  }
+  return Str(std::string_view(mixed, sizeof mixed));
+}
 } // namespace
+
+Grower::MediumResponse Grower::mediumResponse(const Params& params) {
+  MediumResponse response;
+  response.medium = params.rootMedium;
+  const double tolerance = params.rootMedium == RootMedium::Soil ? params.vigorInSoil : params.rootMedium == RootMedium::WaterCulture ? params.vigorInWaterCulture
+                                                                                    : params.rootMedium == RootMedium::Mist           ? params.vigorInMist
+                                                                                                                                      : params.vigorBareRooted;
+  response.vigor = Clamp(tolerance, 0, 1);
+  if (!(response.vigor < 1)) return response;
+  const double vigor = response.vigor;
+  response.stunted = true;
+  response.lengthScale = Mix(STUNTED_LENGTH, 1, vigor);
+  response.leafScale = Mix(STUNTED_LEAF, 1, vigor);
+  response.girthScale = Mix(STUNTED_GIRTH, 1, vigor);
+  response.floweringShare = Clamp((vigor - FLOWERS_FROM_VIGOR) / (1 - FLOWERS_FROM_VIGOR), 0, 1);
+  response.diebackShare = Clamp(1 - vigor / DIEBACK_BELOW_VIGOR, 0, 1);
+  response.growthShare = Mix(1, SEEDLING_GROWTH_SHARE, response.diebackShare);
+  const double storedWater = Clamp(js::OrElse(params.stemWaterStorage, 0), 0, 1);
+  response.tipDieback = response.diebackShare * (1 - storedWater);
+  if (response.tipDieback < LEAST_TIP_DIEBACK) response.tipDieback = 0;
+  const bool wet = params.rootMedium == RootMedium::WaterCulture || params.rootMedium == RootMedium::Mist;
+  if (wet) response.basalRot = response.diebackShare * storedWater * BASAL_ROT_REACH;
+  if (params.rootMedium == RootMedium::None) response.girthScale *= 1 - SHRIVELLED_GIRTH * storedWater * (1 - vigor);
+  response.chlorosis = Clamp((1 - vigor) / (1 - FLOWERS_FROM_VIGOR), 0, 1);
+  response.browning = response.tipDieback;
+  response.rootExtent = Mix(FAILING_ROOT_EXTENT, 1, vigor);
+  return response;
+}
+
+void Grower::stuntByMedium(Params& settings) const {
+  if (!medium.stunted) return;
+  settings.ontogenyAge *= medium.growthShare;
+  settings.trunkHeight *= medium.lengthScale;
+  if (settings.internodeLength > 0) settings.internodeLength *= medium.lengthScale;
+  settings.stolonLength *= medium.lengthScale;
+  settings.trunkRadius *= medium.girthScale;
+  settings.leafSize *= medium.leafScale;
+  settings.crownRadius *= medium.leafScale;
+  settings.tuberLength *= medium.leafScale;
+  for (Str* green : {&settings.leafSpringColor, &settings.leafSummerColor, &settings.leafAutumnColor, &settings.variegationColor, &settings.abaxialColor, &settings.sheathColor, &settings.midribColor, &settings.stemGreenColor})
+    *green = HexToward(HexToward(*green, CHLOROTIC_COLOR, CHLOROSIS_REACH * medium.chlorosis), settings.senescentColor.view(), medium.browning);
+  if (medium.diebackShare > 0) {
+    // a rosette dies from its oldest leaves in; a leaf on a dying shoot wilts
+    settings.rosetteDeadFraction = js::Max(settings.rosetteDeadFraction, medium.diebackShare);
+    settings.leafDroopDeg = Mix(settings.leafDroopDeg, js::Max(settings.leafDroopDeg, WILTED_LEAF_DROOP_DEG), medium.diebackShare);
+  }
+}
 
 Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, const ClusterContext* inputClusterContext)
     : plantParams(inputParams),
@@ -30,6 +104,8 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
       reproductionRandom(js::ToUint32(js::ToInt32(config.seed) ^ 0x91E42B)),
       lightField(1, 24),
       foliage(1, 12) {
+  medium = mediumResponse(config);
+  stuntByMedium(config);
   // gravity in Earth gravities, so its effects vanish at 0 g
   gravityScale = Clamp(config.gravity / 9.81, 0, 2);
   const double senseHalfGravity = js::Max(0, js::OrElse(config.gravSenseHalfG, 0));
@@ -66,7 +142,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
   soilSideX = sideAxisX;
   soilSideZ = sideAxisZ;
   const double groundSlope = DegreesToRadians(Clamp(js::OrElse(config.groundSlope, 0), 0, MAX_GROUND_SLOPE_DEG));
-  if (groundSlope > 0) {
+  if (groundSlope > 0 && medium.inSoil()) {
     const double groundAspect = DegreesToRadians(js::OrElse(config.groundAspect, 0));
     const Vec3 downhill = vector3::Add(vector3::Scale(sideAxisX, js::Cos(groundAspect)), vector3::Scale(sideAxisZ, js::Sin(groundAspect)));
     const Vec3 across = vector3::Add(vector3::Scale(sideAxisX, -js::Sin(groundAspect)), vector3::Scale(sideAxisZ, js::Cos(groundAspect)));
@@ -102,6 +178,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
   // per-order parameters: AUTO gives a key that neither the preset nor perOrder sets
   for (int k = 0; k <= maxOrders + 1; k++) {
     Params settings = OrderSettings(inputParams, k);
+    stuntByMedium(settings);
     settings.leafyWhenYoung = settings.bearsLeaves != 0;
     if (IsNull(settings.segsPerM)) settings.segsPerM = k == 0 ? 5.5 : 4.5;
     if (IsNull(settings.nutationWavelength)) settings.nutationWavelength = 0.6;
@@ -136,9 +213,18 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
 }
 
 double Grower::cladodeScale(double axisFraction) const {
-  return config.crossSectionMode == CrossSectionMode::CladodeFlat && config.cladodeProfile > 0
-             ? Mix(1, 0.16 + 0.84 * js::Pow(js::Sin(js::PI * Clamp(axisFraction, 0, 1)), 0.5), Clamp(config.cladodeProfile, 0, 1))
-             : 1;
+  if (config.crossSectionMode != CrossSectionMode::CladodeFlat || config.cladodeProfile <= 0) return 1;
+  // obovate: a wedge from the joint, widest past the middle, a round end
+  const double along = Clamp(axisFraction, 0, 1), skew = js::Log(0.5) / js::Log(PAD_WIDEST_AT);
+  const double outline = js::Pow(js::Sin(js::PI * js::Pow(along, skew)), Mix(PAD_BASE_STRAIGHTNESS, 0.5, along));
+  const double endShare = Mix(PAD_JOINT_SHARE, PAD_TIP_SHARE, along);
+  return Mix(1, endShare + (1 - endShare) * outline, Clamp(config.cladodeProfile, 0, 1));
+}
+
+Vec3 Grower::padRimSeat(const Node& node, const Vec3& radial, double tipRadiusFraction) const {
+  if (config.crossSectionMode != CrossSectionMode::CladodeFlat || config.cladodeProfile <= 0) return node.position;
+  const double shootRadius = trunkRadius * (IsNull(tipRadiusFraction) ? 1 : tipRadiusFraction);
+  return vector3::AddScaled(node.position, radial, PAD_RIM_SEAT * shootRadius * config.cladodeWidth * cladodeScale(node.axisFraction));
 }
 
 std::array<double, 2> Grower::padAxes(double radius) {
@@ -232,6 +318,9 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   const int configOrder = axisArgs.settingsOrder ? *axisArgs.settingsOrder : order;
   const Params &settings = orderSettings(configOrder), &childSettings = orderSettings(configOrder + 1);
   PRNG axisRandom(seed); // this axis's own stream
+  // the wind trains a shoot while its growing tip is slender: a thick tip (a succulent's) stands against it
+  const double growingTipRadius = trunkRadius * js::OrElse(settings.tipRadiusFraction, 0);
+  const double windFlagging = settings.windFlagging * (growingTipRadius > FLAGGED_TIP_RADIUS ? js::Pow(FLAGGED_TIP_RADIUS / growingTipRadius, 2) : 1);
   Branch* branch = newBranch();
   branch->order = order;
   branch->settingsOrder = configOrder;
@@ -241,6 +330,11 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   branch->seed = seed;
   branch->length = length;
   branch->early = growingEarly;
+  if (medium.basalRot > 0 && order == 0 && parentBranch == nullptr) branch->rottedTo = medium.basalRot;
+  if (medium.tipDieback > 0) {
+    const bool onDeadWood = parentBranch != nullptr && parentBranch->nodes[static_cast<size_t>(parentIndex)]->axisFraction >= parentBranch->deadFrom;
+    branch->deadFrom = onDeadWood ? 0 : 1 - medium.tipDieback;
+  }
   branches.push_back(branch);
 
   const double internode = settings.internodeLength > 0 ? js::Max(0.005, settings.internodeLength * gravimorphLength)
@@ -356,7 +450,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       totalForce = vector3::Add(totalForce, vector3::Add(buoyancyForce, currentForce));
     }
     // 5c. Prevailing wind flagging
-    if (settings.windFlagging > 0.01) totalForce = vector3::Add(totalForce, vector3::Scale(vector3::Perp(windDirection, direction), settings.windFlagging * settings.windFlagWeight * stepLength));
+    if (windFlagging > 0.01) totalForce = vector3::Add(totalForce, vector3::Scale(vector3::Perp(windDirection, direction), windFlagging * settings.windFlagWeight * stepLength));
     // 6. Prostrate ground conformance
     if (effectiveProstration > 0.02) {
       const Vec3 horizontal = vector3::Norm(vector3::AddScaled(direction, upAxis, -vector3::Dot(direction, upAxis)));
@@ -544,7 +638,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
         const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budAzimuth + axisRandom.nextSigned() * DegreesToRadians(settings.azimuthJitter));
         const double insertionAngle = lowGravityInsertion(DegreesToRadians(childSettings.insertionAngle + axisRandom.nextSigned() * childSettings.insertionJitter));
         const Vec3 childDirection = vector3::Norm(vector3::Add(vector3::Scale(node.direction, js::Cos(insertionAngle)), vector3::Scale(radial, js::Sin(insertionAngle))));
-        if (settings.windFlagging > 0.05 && vector3::Dot(childDirection, windDirection) < -0.15 && axisRandom.next() < settings.windFlagging * 0.85) continue;
+        if (windFlagging > 0.05 && vector3::Dot(childDirection, windDirection) < -0.15 && axisRandom.next() < windFlagging * 0.85) continue;
         const double lengthWeight = Mix(js::Max(0.03, 1.05 - node.axisFraction * settings.lateralLengthTaper), 0.45 + js::Sin(node.axisFraction * js::PI) * 0.65, settings.acrotony);
         const double childLength = length * childSettings.lengthRatio * lengthWeight * axisRandom.range(childSettings.lateralLengthMin, childSettings.lateralLengthMax);
         const double complementCount = js::Max(1, js::Round(settings.branchComplement));
@@ -557,7 +651,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
           if (settings.crossSectionMode == CrossSectionMode::CladodeFlat)
             childNormal = vector3::RotAxis(Transport(node.direction, node.normal, complementDirection), complementDirection, (Hash32(seed, nodeIndex, 300 + static_cast<double>(budIndex)) / 4294967296.0 - 0.5) * 0.7);
           const double childSeed = j == 0 ? Hash32(seed, nodeIndex, static_cast<double>(budIndex)) : Hash32(seed, nodeIndex, static_cast<double>(budIndex) * 31 + j);
-          queueAxis(branch, nodeIndex, {order + 1, node.position, complementDirection, complementDirection, complementLength, node.radius * (complementCount > 1 ? 0.5 : 0.65), branch, nodeIndex, node.wind[0], childSeed, childNormal, std::nullopt});
+          queueAxis(branch, nodeIndex, {order + 1, padRimSeat(node, radial, settings.tipRadiusFraction), complementDirection, complementDirection, complementLength, node.radius * (complementCount > 1 ? 0.5 : 0.65), branch, nodeIndex, node.wind[0], childSeed, childNormal, std::nullopt});
         }
       }
     }

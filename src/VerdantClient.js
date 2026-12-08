@@ -133,8 +133,10 @@ class VerdantClient {
     this.settleForgets();
   }
 
-  settleForgets() {
-    for (const id of this.forgetLater) this.templates.delete(id);
+  /** @param {Set<TemplateId>} [stillUsed] the templates of the plant that just arrived: forgotten
+   * while it was being built, it may refer to them without the worker having sent them again */
+  settleForgets(stillUsed) {
+    for (const id of this.forgetLater) if (!stillUsed || !stillUsed.has(id)) this.templates.delete(id);
     this.forgetLater = [];
   }
 
@@ -192,7 +194,7 @@ class VerdantClient {
     if (!r || m.id !== r.id) return;   // from an abandoned build
     if (m.type === 'progress') { if (r.req.onProgress) r.req.onProgress(m.pass, m.fraction); return; }
     this.running = null;
-    this.settleForgets();
+    this.settleForgets(m.type === 'result' ? new Set(m.plant.instanceSets.map(set => set.template)) : undefined);
     if (this.abandonTimer) { clearTimeout(this.abandonTimer); this.abandonTimer = null; }
     if (m.type === 'result') r.resolve(m.plant);
     else if (m.type === 'error') r.reject(new Error(m.message));

@@ -26,6 +26,7 @@ function fromPaths(paths) {
 
 const PRESET_PARAMS = {
   oak: fromPaths({
+    'roots.vigorInWaterCulture01': 0.5, 'roots.vigorInMist01': 0.5,   // a woody plant out of soil: slow and small
     'habit.clusterMaxSizeRatio': 0.1,   // twig clusters where they pay
     'orders[0].leaf.outlineJitter01': 0.5,
     'wood.woodAreaPerLeafArea': 0.00012,   // a 100-year open-grown oak: 18 m, crown 24 m, trunk 83 cm
@@ -50,6 +51,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 18.2, 'view.targetHeightM': 5.4,
   }),
   spruce: fromPaths({
+    'roots.vigorInWaterCulture01': 0.5, 'roots.vigorInMist01': 0.5,   // a woody plant out of soil: slow and small
     'habit.clusterMaxSizeRatio': 0.06,   // twig clusters where they pay
     'fruit.variantCount': 3, 'fruit.asymmetry01': 0.25,
     // a 25-year Norway spruce: 10.5 m, crown 5.6 m, trunk 19 cm
@@ -104,6 +106,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 18.3, 'view.targetHeightM': 5.1,
   }),
   bush: fromPaths({
+    'roots.vigorInWaterCulture01': 0.5, 'roots.vigorInMist01': 0.5,   // a woody plant out of soil: slow and small
     'habit.clusterMaxSizeRatio': 0.15,   // twig clusters where they pay
     'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'flower.petalJitter01': 0.35, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'inflorescence.maxCount': 600, 'fruit.setFraction01': 0.6,   // hundreds of flowers, most set berries
@@ -135,6 +138,7 @@ const PRESET_PARAMS = {
     'rosette.emergingLeaves01': 0.14, 'orders[0].leaf.circinateCoil': 7, 'rosette.deadLeaves01': 0.1,
   }),
   palm: fromPaths({
+    'roots.vigorInWaterCulture01': 0.5, 'roots.vigorInMist01': 0.5,   // a woody plant out of soil: slow and small
     'flower.variantCount': 3, 'flower.petalJitter01': 0.2, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'flower.petalLengthM': 0.009,   // small flowers, about 1.5 cm
     'material.leafCuticleGloss01': 0.3, 'material.woodRoughness01': 0.8, 'material.leafRoughness01': 0.4, 'material.leafTranslucency01': 0.3, 'material.reproductiveRoughness01': 0.6, 'material.reproductiveTranslucency01': 0,   // waxy fronds
@@ -155,6 +159,7 @@ const PRESET_PARAMS = {
     'fruit.immatureColor': rgb('#6b8a2c'), 'fruit.matureColor': rgb('#8a6a34'), 'environment.season01': 0.7, 'growth.bloomTimeYears': 0.3, 'growth.floweringTimeYears': 0.1, 'growth.ripeTimeYears': 1.3,
   }),
   cactus: fromPaths({
+    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3, 'wood.stemWaterStorage01': 0.9,   // a succulent: rots at the foot in standing water, lasts long dry
     'flower.variantCount': 3, 'flower.petalJitter01': 0.25, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'fruit.setFraction01': 0.6,   // about 60% of the flowers set fruit
     'flower.petalLengthM': 0.032,   // flowers about 7 cm across
@@ -165,6 +170,7 @@ const PRESET_PARAMS = {
     'orders[0].tropism.gravitropism': -0.95, 'orders[0].tropism.selfWeightSag': 0.02, 'orders[0].tropism.phototropism': 0.12, 'orders[0].tropism.autotropism01': 0.12, 'orders[0].leaf.complexity': 'SpineCluster',
     'orders[0].leaf.leafDensity': 1.1, 'orders[0].leaf.abscission01': 0.0, 'orders[0].lengthM': 3.6, 'orders[0].radiusScaleM': 0.16, 'orders[0].insertionAngleDeg': 88,
     'orders[0].bifurcationProb01': 0, 'orders[0].leaf.sizeM': 0.035, 'view.distanceM': 7.4, 'view.targetHeightM': 1.9,
+    'roots.lateralRootDipDeg': 10,   // shallow roots, spreading wide just under the surface
     // Areoles: felt pad, ~14 radial spines near the surface, 4 longer dark central ones
     'orders[0].spines.radialCount': 14, 'orders[0].spines.radialSpreadDeg': 68, 'orders[0].spines.centralCount': 4, 'orders[0].spines.centralSpreadDeg': 22,
     'orders[0].spines.centralLengthRatio': 1.7, 'orders[0].spines.lengthJitter01': 0.45, 'orders[0].spines.baseWidthRatio': 0.05, 'orders[0].spines.areoleRatio': 0.16,
@@ -211,6 +217,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 6.2, 'view.targetHeightM': 2.0,
   }),
   lettuce: fromPaths({
+    'roots.vigorInWaterCulture01': 1, 'roots.vigorInMist01': 1,   // a crop grown in hydroponics and aeroponics
     'flower.variantCount': 3, 'flower.petalJitter01': 0.35,
     'fruit.setFraction01': 0.9,   // nearly all set seed
     'fruit.radiusM': 0.004, 'fruit.elongation': 1.5,   // real fruit size
@@ -224,6 +231,7 @@ const PRESET_PARAMS = {
     'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.4, 'growth.floweringTimeYears': 0.04, 'growth.ripeTimeYears': 0.5, 'view.distanceM': 0.75, 'view.targetHeightM': 0.1,
   }),
   strawberry: fromPaths({
+    'roots.vigorInWaterCulture01': 1, 'roots.vigorInMist01': 1,   // a crop grown in hydroponics and aeroponics
     'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.35, 'flower.variantCount': 3, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.25,
     // Garden strawberry: a low crown of long-stalked trifoliate leaves of toothed leaflets; reddish
     // runners creep out over the ground, each rooting a daughter plant at its tip
@@ -241,6 +249,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 1.4, 'view.targetHeightM': 0.06,
   }),
   cabbage: fromPaths({
+    'roots.vigorInWaterCulture01': 1, 'roots.vigorInMist01': 1,   // a crop grown in hydroponics and aeroponics
     'material.leafGlaucousness01': 0.25, 'material.leafRoughness01': 0.6, 'material.leafTranslucency01': 0.1,   // waxy leaves, thick
     // A closed head of overlapping leaves inside a ring of broad, waxy, blue-green
     // wrapper leaves cupped upward (Brassica oleracea var. capitata)
@@ -254,6 +263,7 @@ const PRESET_PARAMS = {
     'inflorescence.layout': 'None', 'view.distanceM': 1.1, 'view.targetHeightM': 0.14,
   }),
   chilli: fromPaths({
+    'roots.vigorInWaterCulture01': 1, 'roots.vigorInMist01': 1,   // a crop grown in hydroponics and aeroponics
     'orders[0].leaf.outlineJitter01': 0.25, 'flower.variantCount': 3, 'flower.petalJitter01': 0.35, 'fruit.variantCount': 4, 'fruit.asymmetry01': 0.6,
     'fruit.setFraction01': 0.8,   // most flowers set
     'flower.petalLengthM': 0.008,   // flowers about 1.3 cm
@@ -300,6 +310,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 7.4, 'view.targetHeightM': 2.35,
   }),
   pumpkin: fromPaths({
+    'roots.vigorInWaterCulture01': 1, 'roots.vigorInMist01': 1,   // a crop grown in hydroponics and aeroponics
     'orders[0].leaf.outlineJitter01': 0.35, 'flower.variantCount': 3, 'flower.petalJitter01': 0.4, 'fruit.variantCount': 4, 'fruit.asymmetry01': 0.6,
     'fruit.setFraction01': 0.5,   // more flowers than fruit
     'flower.petalLengthM': 0.06,   // flowers about 10 cm
@@ -322,6 +333,7 @@ const PRESET_PARAMS = {
     'fruit.immatureColor': rgb('#2e6620'), 'fruit.matureColor': rgb('#e86a12'), 'view.distanceM': 5.2, 'view.targetHeightM': 0.65,
   }),
   grape: fromPaths({
+    'roots.vigorInWaterCulture01': 0.5, 'roots.vigorInMist01': 0.5,   // a woody plant out of soil: slow and small
     'orders[0].leaf.outlineJitter01': 0.35, 'flower.variantCount': 3, 'flower.petalJitter01': 0.2, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.25,
     'inflorescence.maxCount': 10, 'fruit.setFraction01': 0.4,   // ten bunches, about 40% of the flowers set berries
     'flower.petalLengthM': 0.005,   // tiny flowers, under 1 cm
@@ -358,6 +370,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 5.0, 'view.targetHeightM': 1.2,
   }),
   aloe: fromPaths({
+    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3, 'wood.stemWaterStorage01': 0.9,   // a succulent: rots at the foot in standing water, lasts long dry
     'flower.variantCount': 3, 'flower.petalJitter01': 0.25, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'fruit.setFraction01': 0.3,   // few flowers set capsules
     'material.leafGlaucousness01': 0.3, 'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.15,   // succulent leaves
@@ -375,6 +388,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 1.9, 'view.targetHeightM': 0.38,
   }),
   agave: fromPaths({
+    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3, 'wood.stemWaterStorage01': 0.9,   // a succulent: rots at the foot in standing water, lasts long dry
     'flower.variantCount': 3, 'flower.petalJitter01': 0.2, 'fruit.variantCount': 3, 'fruit.setFraction01': 0.4, 'fruit.densityKgPerM3': 300,
     'material.leafGlaucousness01': 0.8, 'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.08,   // thick, waxy blue-grey leaves
     // Century plant (Agave americana): a huge rosette of stiff, toothed, spine-tipped leaves that after
@@ -404,37 +418,42 @@ const PRESET_PARAMS = {
     'environment.season01': 0.28, 'orders[0].leaf.normalUpBias01': 0.22, 'orders[0].leaf.sizeM': 0.4, 'view.distanceM': 1.15, 'view.targetHeightM': 0.24,
   }),
   baobab: fromPaths({
+    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3, 'wood.stemWaterStorage01': 0.6,   // a succulent: rots at the foot in standing water, lasts long dry
     'habit.clusterMaxSizeRatio': 0.15,   // twig clusters where they pay
     'orders[0].leaf.outlineJitter01': 0.3,
-    // a 60-year baobab (Adansonia digitata): 13 m, a 2.5 m barrel trunk forking at 6.5 m
-    // into a few thick limbs that spread near level, crown 16 m
+    // a 60-year baobab (Adansonia digitata): 13 m, a bottle trunk 2.6 m through that narrows
+    // to its top at 6.5 m, stout limbs rising off its shoulder, crown 12 m
     'material.woodRoughness01': 0.6,   // smooth bark
-    'seed': 48201, 'growth.yearsToMaturity': 60, 'growth.foliageSeasons': 1, 'orders[0].shortShoots.share01': 0.2, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.18, 'orderCount': 5, 'maxAxes': 6000, 'orders[0].acrotony01': 0.88,
-    // the barrel: wood for its leaves (woodAreaPerLeafArea, pipe exponent 2) with little
+    'seed': 48201, 'growth.yearsToMaturity': 60, 'growth.foliageSeasons': 1, 'orders[0].shortShoots.share01': 0.2, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.18, 'orderCount': 4, 'maxAxes': 6000, 'orders[0].acrotony01': 0.88,
+    // the bottle: wood for its leaves (woodAreaPerLeafArea, pipe exponent 2) with little
     // of it disused (the old trunk would outgrow its limbs, ending in a stump), a swelling
-    // low on it, a flared, fluted foot
-    'wood.woodAreaPerLeafArea': 0.0009, 'wood.pipeModelExponent': 2.0, 'wood.disusedPipesPerYear': 0.12, 'wood.junctionRadiusSmoothing': 3,
+    // low on it (little smoothing, which would level it), a flared, fluted foot; smooth
+    // bark, the limbs leaving it without a collar
+    'wood.woodAreaPerLeafArea': 0.0013, 'wood.pipeModelExponent': 2.0, 'wood.disusedPipesPerYear': 0.12, 'wood.junctionRadiusSmoothing': 0.8, 'wood.junctionWeld': 0.25,
     'wood.caudexSwelling': 0.9, 'wood.caudexPeakHeight01': 0.3, 'wood.rootFlareRatio': 1.25, 'wood.buttressFlangeCount': 6, 'wood.buttressReachRatio': 0.18,
-    // the trunk stands straight (no lean to the light or the wind) and forks at its top
-    // into three limbs, wide apart
+    // the trunk stands straight (no lean to the light or the wind), bears limbs over its
+    // upper half and forks at its top into three, wide apart
     'orders[0].dieback01': 0.16, 'orders[0].tropism.gravitropism': -0.6, 'orders[0].tropism.autotropism01': 0.6, 'orders[0].tropism.selfWeightSag': 0.18, 'orders[0].tropism.phototropism': 0.05,
     'orders[0].lengthM': 8, 'orders[0].radiusScaleM': 0.68, 'orders[0].insertionAngleDeg': 58,
     'orders[0].bifurcationProb01': 0.38, 'orders[0].forkShootCount': 3, 'orders[0].forkAngleDeg': 62, 'orders[0].forkLengthRatioMin': 0.6, 'orders[0].forkLengthRatioMax': 0.75,
     // digitate leaves: seven narrow leaflets, a sparse wet-season crown
     'orders[0].leaf.complexity': 'Palmate', 'orders[0].leaf.pinnaPairCount': 7, 'orders[0].leaf.laminaAspect': 0.38, 'orders[0].leaf.palmateHalfSpreadDeg': 80,
     'orders[0].leaf.sizeM': 0.26, 'orders[0].leaf.leafDensity': 1.1,
+    // in leaf for the wet season only: the leaves yellow and are shed as it ends
+    'orders[0].leaf.autumnColor': rgb('#b9a640'), 'growth.leafAutumnTimeYears': 0.48, 'growth.leafFallTimeYears': 0.54,
     'environment.season01': 0.44,
-    'orders[0].branchingStart01': 0.72, 'orders[0].earlyShootStart01': 0.72,
-    // limbs: out near level, sagging a little and crooked, wind-flagged; their shoots rise
-    'orders[1].branchingStart01': 0.1, 'orders[1].lengthRatio': 0.6, 'orders[1].insertionAngleDeg': 85, 'orders[1].budBreakProb01': 0.6, 'orders[1].nodeDeflectionDeg': 16,
-    'orders[1].tropism.gravitropism': 0.12, 'orders[1].tropism.selfWeightSag': 0.3, 'orders[1].tropism.phototropism': 0.25, 'orders[1].tropism.autotropism01': 0.15, 'orders[1].windFlagging01': 0.22,
+    'orders[0].branchingStart01': 0.55, 'orders[0].earlyShootStart01': 0.55, 'orders[0].budBreakProb01': 0.5,
+    // limbs: short, rising, crooked, wind-flagged; few orders of stubby twigs
+    'orders[1].branchingStart01': 0.1, 'orders[1].lengthRatio': 0.45, 'orders[1].insertionAngleDeg': 62, 'orders[1].budBreakProb01': 0.6, 'orders[1].nodeDeflectionDeg': 16,
+    'orders[1].tropism.gravitropism': -0.12, 'orders[1].tropism.selfWeightSag': 0.12, 'orders[1].tropism.phototropism': 0.25, 'orders[1].tropism.autotropism01': 0.15, 'orders[1].windFlagging01': 0.22,
     'orders[1].bifurcationProb01': 0.209, 'orders[1].forkShootCount': null, 'orders[1].forkAngleDeg': null,
-    'orders[2].lengthRatio': 0.5, 'orders[2].internodeLengthM': 0.1, 'orders[2].budBreakProb01': 0.35, 'orders[2].insertionAngleDeg': 60, 'orders[2].tropism.gravitropism': -0.1,
+    'orders[2].lengthRatio': 0.5, 'orders[2].internodeLengthM': 0.1, 'orders[2].budBreakProb01': 0.5, 'orders[2].insertionAngleDeg': 60, 'orders[2].tropism.gravitropism': -0.1,
     'orders[3].lengthRatio': 0.45, 'orders[3].internodeLengthM': 0.06, 'orders[3].budBreakProb01': 0.5,
     'orders[4].lengthRatio': 0.4, 'orders[4].internodeLengthM': 0.04,
     'view.distanceM': 21, 'view.targetHeightM': 6.2,
   }),
   banyan: fromPaths({
+    'roots.vigorInWaterCulture01': 0.5, 'roots.vigorInMist01': 0.5,   // a woody plant out of soil: slow and small
     'habit.clusterMaxSizeRatio': 0.15,   // twig clusters where they pay
     'orders[0].leaf.outlineJitter01': 0.25,
     // a 30-year banyan: 15 m, crown 23 m
@@ -476,6 +495,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 9.8, 'view.targetHeightM': 2.9,
   }),
   lotus: fromPaths({
+    'roots.vigorInWaterCulture01': 1,   // an aquatic
     'flower.variantCount': 3, 'flower.petalJitter01': 0.2,
     'flower.petalLengthM': 0.1452,
     'material.leafGlaucousness01': 0.5, 'material.leafRoughness01': 0.7, 'material.leafTranslucency01': 0.2, 'material.reproductiveRoughness01': 0.6, 'material.reproductiveTranslucency01': 0.4,   // water-repellent leaves look matte
@@ -491,6 +511,8 @@ const PRESET_PARAMS = {
     'view.distanceM': 3.5, 'view.targetHeightM': 0.95,
   }),
   orchid: fromPaths({
+    // an epiphyte, shown as it grows: its roots in humid air; potting soil smothers them
+    'environment.rootMedium': 'Mist', 'roots.vigorInSoil01': 0.4, 'roots.vigorInMist01': 1, 'roots.vigorInWaterCulture01': 0.3, 'roots.vigorBareRooted01': 0.7,
     'flower.variantCount': 2, 'flower.petalJitter01': 0.12, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'fruit.setFraction01': 0.1,   // rarely pollinated: a capsule now and then
     'material.leafCuticleGloss01': 0.35, 'material.leafRoughness01': 0.35, 'material.leafTranslucency01': 0.15, 'material.reproductiveRoughness01': 0.55, 'material.reproductiveTranslucency01': 0.45,   // thick waxy leaves
@@ -507,6 +529,7 @@ const PRESET_PARAMS = {
     'flower.petalLengthM': 0.055,   // flowers about 6 x 9 cm
   }),
   monstera: fromPaths({
+    'roots.vigorInMist01': 1, 'roots.vigorInWaterCulture01': 0.9, 'roots.vigorBareRooted01': 0.2,   // a hemiepiphyte: its aerial roots take to water and humid air
     'material.leafCuticleGloss01': 0.45, 'material.leafRoughness01': 0.35, 'material.leafTranslucency01': 0.25,   // glossy leaves
     // Hemiepiphytic climber on a moss pole: one thick stem clinging by aerial roots,
     // huge heart-shaped leaves on long petioles, split from the margin and holed
@@ -523,6 +546,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 3.2, 'view.targetHeightM': 0.95,
   }),
   birch: fromPaths({
+    'roots.vigorInWaterCulture01': 0.5, 'roots.vigorInMist01': 0.5,   // a woody plant out of soil: slow and small
     'habit.clusterMaxSizeRatio': 0.1,   // twig clusters where they pay
     'orders[0].leaf.outlineJitter01': 0.35,
     'wood.woodAreaPerLeafArea': 0.00009, 'wood.pipeModelExponent': 2.4,   // a 40-year silver birch: 20 m, narrow crown 12 m, trunk 34 cm
@@ -546,6 +570,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 22.6, 'view.targetHeightM': 8.7,
   }),
   pine: fromPaths({
+    'roots.vigorInWaterCulture01': 0.5, 'roots.vigorInMist01': 0.5,   // a woody plant out of soil: slow and small
     'habit.clusterMaxSizeRatio': 0.06,   // twig clusters where they pay
     'fruit.variantCount': 3, 'fruit.asymmetry01': 0.25,
     'wood.woodAreaPerLeafArea': 0.00009,   // a 60-year Scots pine: 20 m, trunk 35 cm
@@ -572,6 +597,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 25.8, 'view.targetHeightM': 10.3,
   }),
   apple: fromPaths({
+    'roots.vigorInWaterCulture01': 0.5, 'roots.vigorInMist01': 0.5,   // a woody plant out of soil: slow and small
     'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'flower.petalJitter01': 0.3, 'fruit.variantCount': 4, 'fruit.asymmetry01': 0.45,
     'inflorescence.flowersPerApex': 5, 'fruit.setFraction01': 0.15,   // clusters of five blossoms, about one in seven sets fruit
     'flower.petalLengthM': 0.022,   // blossom about 3.5 cm
@@ -619,6 +645,8 @@ const PRESET_PARAMS = {
     'view.distanceM': 5, 'view.targetHeightM': 0.9,
   }),
   tomato: fromPaths({
+    'growth.shootDieDownTimeYears': 0.7,   // herbaceous: the shoots die with the season
+    'roots.vigorInWaterCulture01': 1, 'roots.vigorInMist01': 1,   // a crop grown in hydroponics and aeroponics
     'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'flower.petalJitter01': 0.4, 'fruit.variantCount': 4, 'fruit.asymmetry01': 0.5,
     'fruit.setFraction01': 0.7,   // trusses of 8 flowers, most set
     'flower.petalLengthM': 0.012,   // flowers about 2 cm
@@ -640,6 +668,8 @@ const PRESET_PARAMS = {
     'view.distanceM': 3, 'view.targetHeightM': 0.8,
   }),
   potato: fromPaths({
+    'growth.shootDieDownTimeYears': 0.7,   // herbaceous: the shoots die with the season
+    'roots.vigorInWaterCulture01': 0.6, 'roots.vigorInMist01': 1, 'roots.vigorBareRooted01': 0.15,   // grown in aeroponics; its tubers do poorly under water; bare, it sprouts on the seed tuber's reserves, then withers
     'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'flower.petalJitter01': 0.2, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.2,
     'fruit.setFraction01': 0.25,   // cymes of nine flowers, few set berries
     'flower.petalLengthM': 0.017,   // a rotate corolla about 3 cm across (drawn 0.82 x in a cyme)
@@ -670,6 +700,8 @@ const PRESET_PARAMS = {
     'view.distanceM': 2, 'view.targetHeightM': 0.25,
   }),
   bean: fromPaths({
+    'growth.shootDieDownTimeYears': 0.7,   // herbaceous: the shoots die with the season
+    'roots.vigorInWaterCulture01': 1, 'roots.vigorInMist01': 1,   // a crop grown in hydroponics and aeroponics
     'orders[0].leaf.outlineJitter01': 0.25, 'flower.variantCount': 3, 'flower.petalJitter01': 0.3, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'fruit.setFraction01': 0.35,   // racemes of 16 flowers, about a third set pods
     'flower.petalLengthM': 0.016,   // flowers about 2 cm
@@ -709,6 +741,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 5, 'view.targetHeightM': 1.6,
   }),
   sunflower: fromPaths({
+    'growth.shootDieDownTimeYears': 0.7,   // herbaceous: the shoots die with the season
     'flower.petalLengthM': 0.07425,
     'material.leafPubescence01': 0.6, 'material.woodRoughness01': 0.8, 'material.leafRoughness01': 0.8, 'material.leafTranslucency01': 0.35, 'material.reproductiveRoughness01': 0.7,   // rough hairy leaves
     // Sunflower: one stout unbranched stem, big rough heart-shaped leaves, one large
@@ -748,6 +781,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 1.8, 'view.targetHeightM': 0.35,
   }),
   elder: fromPaths({
+    'roots.vigorInWaterCulture01': 0.5, 'roots.vigorInMist01': 0.5,   // a woody plant out of soil: slow and small
     'habit.clusterMaxSizeRatio': 0.15, 'orders[0].leaf.outlineJitter01': 0.25, 'flower.variantCount': 3, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.15,
     'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.25, 'material.reproductiveTranslucency01': 0.4, 'fruit.densityKgPerM3': 1000,
     // Black elder (Sambucus nigra 'Black Lace'): a deciduous shrub of many arching stems from the
@@ -771,6 +805,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 6, 'view.targetHeightM': 1.2,
   }),
   hedgerow: fromPaths({
+    'roots.vigorInWaterCulture01': 0.5, 'roots.vigorInMist01': 0.5,   // a woody plant out of soil: slow and small
     'habit.clusterMaxSizeRatio': 0.15, 'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.2,
     'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.4, 'fruit.densityKgPerM3': 1000,
     // A field hedgerow of hawthorn (Crataegus monogyna): a row of shrubs planted close, grown up
@@ -792,6 +827,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 11, 'view.targetHeightM': 1.2,
   }),
   bonsai: fromPaths({
+    'roots.vigorInWaterCulture01': 0.5, 'roots.vigorInMist01': 0.5,   // a woody plant out of soil: slow and small
     'habit.clusterMaxSizeRatio': 0.12, 'orders[0].leaf.outlineJitter01': 0.2,
     'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.45,
     // A large trident maple bonsai (Acer buergerianum), about a metre: an old dwarfed tree, root
@@ -829,6 +865,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 0.9, 'view.targetHeightM': 0.2,
   }),
   opuntia: fromPaths({
+    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3, 'wood.stemWaterStorage01': 0.9,   // a succulent: rots at the foot in standing water, lasts long dry
     'flower.variantCount': 3, 'flower.petalJitter01': 0.3, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.4,
     'fruit.setFraction01': 0.8,   // most flowers set
     'flower.petalLengthM': 0.03,   // flowers about 7 cm
@@ -841,9 +878,9 @@ const PRESET_PARAMS = {
     // pipeExp 3 and no disused pipes, so lower pads stay close to the upper ones)
     'orders[0].leaf.abscission01': 0.0,   // pads are kept
     'seed': 37465, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].bifurcationProb01': 0.323, 'orders[0].phyllotaxis': 'Distichous', 'orders[0].apicalDominance01': 0.3, 'orderCount': 4, 'maxAxes': 200,
-    'orders[0].crossSection': 'CladodeFlat', 'orders[0].leaf.cladodeWidthRatio': 6, 'orders[0].leaf.cladodeThicknessRatio': 0.5, 'orders[0].leaf.cladodeOvalProfile01': 1,
+    'orders[0].crossSection': 'CladodeFlat', 'orders[0].leaf.cladodeWidthRatio': 3.6, 'orders[0].leaf.cladodeThicknessRatio': 0.4, 'orders[0].leaf.cladodeOvalProfile01': 1,
     'wood.pipeModel': 'Tips', 'wood.pipeModelExponent': 3, 'wood.disusedPipesPerYear': 0, 'orders[0].tipRadiusRatio': 1, 'orders[0].lateralLengthTaper': 0, 'orders[0].acrotony01': 0,
-    'wood.jointConstriction01': 0, 'wood.branchCollar01': 0, 'wood.junctionWeld': 0,
+    'wood.jointConstriction01': 0, 'wood.branchCollar01': 0, 'wood.junctionWeld': 0, 'wood.rootFlareRatio': 1,
     'orders[0].stemChlorophyll01': 0.95, 'wood.greenStemColor': rgb('#5f8a44'), 'orders[0].tropism.gravitropism': -0.5, 'orders[0].tropism.selfWeightSag': 0.02, 'orders[0].tropism.phototropism': 0.3, 'orders[0].tropism.autotropism01': 0.3, 'orders[0].torsionDegPerM': 0,
     'orders[0].lengthM': 0.38, 'orders[0].radiusScaleM': 0.034, 'orders[0].insertionAngleDeg': 35,
     'orders[0].leaf.complexity': 'SpineCluster', 'orders[0].leaf.sizeM': 0.018, 'orders[0].leaf.leafDensity': 1, 'orders[0].internodeLengthM': 0.04, 'orders[0].leaf.leavesPerCluster': 3,
@@ -860,6 +897,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 3.2, 'view.targetHeightM': 0.75,
   }),
   echeveria: fromPaths({
+    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3, 'wood.stemWaterStorage01': 0.9,   // a succulent: rots at the foot in standing water, lasts long dry
     'flower.variantCount': 3, 'flower.petalJitter01': 0.25, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.2,
     'fruit.setFraction01': 0.5,   // about half set
     'flower.petalLengthM': 0.008,   // bell flowers about 1 cm
@@ -878,6 +916,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 0.6, 'view.targetHeightM': 0.1,
   }),
   dragon: fromPaths({
+    'roots.vigorInWaterCulture01': 0.1, 'roots.vigorInMist01': 0.4, 'roots.vigorBareRooted01': 0.3, 'wood.stemWaterStorage01': 0.5,   // a succulent: rots at the foot in standing water, lasts long dry
     'material.leafGlaucousness01': 0.55, 'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.15, 'material.woodRoughness01': 0.7,   // stiff waxy leaves, smooth grey bark
     // Dragon tree (Dracaena draco): a thick trunk forking again and again into a dense
     // upturned umbrella, each fork ending in a tuft of stiff sword leaves and bare below it
@@ -910,6 +949,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 42, 'view.targetHeightM': 11,
   }),
   maple: fromPaths({
+    'roots.vigorInWaterCulture01': 0.5, 'roots.vigorInMist01': 0.5,   // a woody plant out of soil: slow and small
     'habit.clusterMaxSizeRatio': 0.1, 'orders[0].leaf.outlineJitter01': 0.2,
     'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.5,
     // Japanese maple (Acer palmatum): opposite (decussate) branching in layered, wider
@@ -928,6 +968,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 9, 'view.targetHeightM': 2.2,
   }),
   araucaria: fromPaths({
+    'roots.vigorInWaterCulture01': 0.5, 'roots.vigorInMist01': 0.5,   // a woody plant out of soil: slow and small
     'material.leafRoughness01': 0.4, 'material.leafTranslucency01': 0.05, 'material.leafTwoSided': false,
     // Monkey puzzle (Araucaria araucana): a straight trunk with tiers of five limbs,
     // level then turning up at the ends, every limb and the trunk clad in stiff
@@ -943,6 +984,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 18, 'view.targetHeightM': 5,
   }),
   maize: fromPaths({
+    'roots.vigorInWaterCulture01': 1, 'roots.vigorInMist01': 1,   // a crop grown in hydroponics and aeroponics
     'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.45,
     // Maize (Zea mays): one unbranched culm 2.4 m, two ranks of long arching strap
     // leaves sheathing the stem, a tassel at the top and a husked ear in an axil
@@ -957,6 +999,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 4.5, 'view.targetHeightM': 1.3,
   }),
   kelp: fromPaths({
+    'roots.vigorInWaterCulture01': 1,   // an alga, at home in water (the holdfast only anchors it)
     'material.leafRoughness01': 0.3, 'material.leafTranslucency01': 0.55, 'material.leafCuticleGloss01': 0.6,   // slick, thin fronds
     // Bull kelp (Nereocystis): a holdfast on the seabed, a single slender stipe rising
     // 6 m to a floating bulb at the surface, long ribbon blades trailing in the current
@@ -971,6 +1014,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 9, 'view.targetHeightM': 3.2,
   }),
   acacia: fromPaths({
+    'roots.vigorInWaterCulture01': 0.5, 'roots.vigorInMist01': 0.5,   // a woody plant out of soil: slow and small
     'habit.clusterMaxSizeRatio': 0.12,
     'material.leafRoughness01': 0.55, 'material.leafTranslucency01': 0.3,
     // Umbrella thorn (Vachellia tortilis): a short trunk, limbs from low on it that rise

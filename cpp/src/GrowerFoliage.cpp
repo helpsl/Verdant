@@ -17,7 +17,7 @@
 namespace verdant {
 
 namespace {
-constexpr double LEAF_FALL_SPAN = 0.35, LEAF_OUT_STAGGER = 0.03, LEAF_OUT_SPAN = 0.07;
+constexpr double LEAF_FALL_SPAN = 0.12, LEAF_OUT_STAGGER = 0.03, LEAF_OUT_SPAN = 0.07;
 inline double JsMod(double a, double b) { return std::fmod(a, b); }
 } // namespace
 
