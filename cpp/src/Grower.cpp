@@ -26,6 +26,7 @@ constexpr double PAD_WIDEST_AT = 0.6, PAD_BASE_STRAIGHTNESS = 0.95, PAD_JOINT_SH
 // a plant failing in its rooting medium: the yellow its greens turn to and how far, before
 // they brown; the droop its leaves wilt to as its shoots die back; its roots' reach at vigor 0
 constexpr std::string_view CHLOROTIC_COLOR = "#c9bd5a";
+constexpr double MAX_TURN_FROM_WOOD = 0.6;  // radians a step
 constexpr double FLAGGED_TIP_RADIUS = 0.02; // metres: the thickest growing tip the wind trains in full
 constexpr double CHLOROSIS_REACH = 0.65, WILTED_LEAF_DROOP_DEG = 150, FAILING_ROOT_EXTENT = 0.4;
 // a site's stress (docs/site.md; our judgement throughout). How far inside each limit of its
@@ -383,6 +384,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   // the wind trains a shoot while its growing tip is slender: a thick tip (a succulent's) stands against it
   const double growingTipRadius = trunkRadius * js::OrElse(settings.tipRadiusFraction, 0);
   const double windFlagging = settings.windFlagging * (growingTipRadius > FLAGGED_TIP_RADIUS ? js::Pow(FLAGGED_TIP_RADIUS / growingTipRadius, 2) : 1);
+  if (!woodSpace) woodSpace.emplace(trunkRadius);
   Branch* branch = newBranch();
   branch->order = order;
   branch->settingsOrder = configOrder;
@@ -573,6 +575,21 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     }
     if (js::Abs(torsionStep) > 1e-5) normal = vector3::Norm(vector3::RotAxis(normal, direction, torsionStep));
 
+    // 8. Around wood already grown: the tip turns aside by what the step would overlap
+    const double stepRadius = baseRadius * (1 - 0.55 * axisFraction);
+    if (!growingEarly) {
+      const std::optional<WoodSpace::Contact> contact = woodSpace->contact(position, vector3::AddScaled(position, direction, stepLength), stepRadius, branch, arcLength);
+      const Vec3 aside = contact ? vector3::Perp(contact->away, direction) : Vec3{0, 0, 0};
+      const double asideLength = vector3::Len(aside);
+      if (asideLength > 1e-6) {
+        const double turn = js::Min(MAX_TURN_FROM_WOOD, js::Atan2(contact->shortfall, stepLength));
+        const Vec3 nextDirection = vector3::Norm(vector3::Add(vector3::Scale(direction, js::Cos(turn)), vector3::Scale(aside, js::Sin(turn) / asideLength)));
+        normal = Transport(direction, normal, nextDirection);
+        direction = nextDirection;
+      }
+    }
+
+    const Vec3 stepStart = position;
     position = vector3::AddScaled(position, direction, stepLength);
 
     // Ground clamp so weeping/prostrate limbs stay above floor
@@ -609,6 +626,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     }
 
     if (!growingEarly) lightField.add(position, (0.25 + (order > 0 ? 0.18 : 0.1)) * js::Min(1, stepLength / 0.22));
+    if (!growingEarly) woodSpace->add(stepStart, position, stepRadius, branch);
     const double stemArea = 2 * baseRadius * (1 - 0.55 * axisFraction) * stepLength;
     if (!growingEarly) foliage.add(position, stemArea);
     const double swayAmount = Clamp(baseWind + axisFraction * (0.24 + order * 0.22), 0, 1);

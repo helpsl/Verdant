@@ -28,6 +28,7 @@
 #include "Params.hpp"
 #include "PlantParams.hpp"
 #include "Support.hpp"
+#include "WoodSpace.hpp"
 
 namespace verdant {
 
@@ -435,6 +436,7 @@ public:
   bool isGroundRosette;
   double fieldExtent;
   LightField3D lightField;
+  std::optional<WoodSpace> woodSpace; // the axes grown so far, for those after to grow around
   int foliageResolution;
   FoliageLight foliage;
   double lightExtinction;
