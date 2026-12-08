@@ -185,12 +185,12 @@ Grower::SoilGravitropism Grower::soilGravitropism() const {
 }
 
 Vec3 Grower::paleRootColor() const {
-  const bool ownsTheColor = medium.inSoil() || std::any_of(aerialRoots.begin(), aerialRoots.end(), [](const Branch* root) { return root->isEpiphyte || root->isStolon; });
+  const bool ownsTheColor = site.inSoil() || std::any_of(aerialRoots.begin(), aerialRoots.end(), [](const Branch* root) { return root->isEpiphyte || root->isStolon; });
   return HexRgb(ownsTheColor ? config.velamenColor.view() : HYDROPONIC_ROOT_COLOR);
 }
 
 const Grower::BareRootForm* Grower::bareRootForm() const {
-  switch (medium.medium) {
+  switch (site.medium) {
   case RootMedium::WaterCulture:
     return &WATER_CULTURE_ROOTS;
   case RootMedium::Mist:
@@ -258,9 +258,9 @@ void Grower::lateralRoots() {
   if (soilCount < 1) return;
   const double count = bare ? Clamp(js::Round(soilCount * bare->countScale), 1, MAX_BARE_ROOTS) : soilCount;
   const double soilReach = js::Max(0.02, orAuto(config.lateralRootLength, Clamp(plantHeight * (woody ? 0.45 : 0.35), 0.05, woody ? 12 : 1.5)));
-  const double reach = bare || medium.stunted ? soilReach * (bare ? bare->reachScale : 1) * medium.rootExtent : soilReach;
+  const double reach = bare || site.stunted ? soilReach * (bare ? bare->reachScale : 1) * site.rootExtent : soilReach;
   const SoilGravitropism response = bare ? bareRootGravitropism(*bare) : soilGravitropism();
-  const double dip = DegreesToRadians(bare ? bare->dipDeg : Clamp(orAuto(config.lateralRootDipDeg, woody ? 12 : 45), 0, 80)) * response.dipGain;
+  const double dip = DegreesToRadians(bare ? bare->dipDeg : Clamp(orAuto(config.lateralRootDipDeg, woody ? 12 : 45) * site.rootDipScale, 0, 80)) * response.dipGain;
   const double ageShare = Clamp(ageYears / yearsToMaturity, 0, 1);
   PRNG rootRandom(js::OrElse(Hash32(config.seed, 0x6c7274), 1));
   struct Start {
@@ -268,6 +268,7 @@ void Grower::lateralRoots() {
     double radius, length, arrival;
     int rank;
     const Branch* stem; // (a main root's: its stem; none for forks and a rosette's)
+    const Branch* collarStem;
   };
   std::vector<Start> starts;
   const size_t stemCount = rosette ? 1 : stems.size();
@@ -283,14 +284,14 @@ void Grower::lateralRoots() {
         // from under the collar, a woody plant's roots thicker
         const Vec3 base = vector3::AddScaled(vector3::AddScaled(collar, radial, collarRadius * 0.5), upAxis, -collarRadius * 0.3);
         const double thickness = (woody ? rootRandom.range(0.26, 0.36) : rootRandom.range(0.12, 0.2)) * bare->radiusScale;
-        starts.push_back({base, vector3::Norm(vector3::AddScaled(vector3::Scale(radial, js::Cos(dip)), soilAxis, -js::Sin(dip))), collarRadius * thickness, rootReach, 0, 0, rosette ? nullptr : stems[stem]});
+        starts.push_back({base, vector3::Norm(vector3::AddScaled(vector3::Scale(radial, js::Cos(dip)), soilAxis, -js::Sin(dip))), collarRadius * thickness, rootReach, 0, 0, rosette ? nullptr : stems[stem], rosette ? nullptr : stems[stem]});
       } else if (woody) {
         lateralRootBearings[stems[stem]].push_back(radial);
-        const Vec3 shoulder = vector3::AddScaled(vector3::AddScaled(collar, radial, collarRadius * 0.25), upAxis, collarRadius * 0.3);
-        starts.push_back({shoulder, vector3::Norm(vector3::AddScaled(radial, soilAxis, -0.45)), collarRadius * rootRandom.range(0.26, 0.36), rootReach, 0, 0, stems[stem]});
+        // from the stem's axis at the soil, so it leaves a collar of any age at its surface
+        starts.push_back({collar, radial, collarRadius * rootRandom.range(0.26, 0.36), rootReach, 0, 0, stems[stem], stems[stem]});
       } else {
         const Vec3 base = vector3::AddScaled(vector3::AddScaled(collar, radial, collarRadius * 0.5), upAxis, -collarRadius * 0.3);
-        starts.push_back({base, vector3::Norm(vector3::AddScaled(vector3::Scale(radial, js::Cos(dip)), soilAxis, -js::Sin(dip))), collarRadius * rootRandom.range(0.12, 0.2), rootReach, 0, 0, rosette ? nullptr : stems[stem]});
+        starts.push_back({base, vector3::Norm(vector3::AddScaled(vector3::Scale(radial, js::Cos(dip)), soilAxis, -js::Sin(dip))), collarRadius * rootRandom.range(0.12, 0.2), rootReach, 0, 0, rosette ? nullptr : stems[stem], rosette ? nullptr : stems[stem]});
       }
     }
   }
@@ -318,7 +319,7 @@ void Grower::lateralRoots() {
       if (start.rank < 2 && (segment == LATERAL_ROOT_SEGMENTS / 3 || segment == 2 * LATERAL_ROOT_SEGMENTS / 3)) {
         const double side = rootRandom.next() < 0.5 ? -1 : 1, turn = side * rootRandom.range(0.5, 0.9);
         // (a hanging root forks about its own normal: a turn about the plumb line would leave it where it is)
-        starts.push_back({tip.position, vector3::Norm(vector3::RotAxis(tip.direction, bare ? tip.normal : soilAxis, turn)), node->radius * 0.6, start.length * (1 - fraction) * 0.75, node->arrivalTime, start.rank + 1, nullptr});
+        starts.push_back({tip.position, vector3::Norm(vector3::RotAxis(tip.direction, bare ? tip.normal : soilAxis, turn)), node->radius * 0.6, start.length * (1 - fraction) * 0.75, node->arrivalTime, start.rank + 1, nullptr, start.collarStem});
       }
     }
     Branch* root = newBranch();
@@ -330,6 +331,7 @@ void Grower::lateralRoots() {
     root->thicknessScale = Mix(0.4, 1, ageShare);
     root->anchoredAt = js::POSITIVE_INFINITY;
     root->rootStem = start.stem;
+    root->collarStem = start.collarStem;
     if (bare) root->bareRoot = bare->surface;
     aerialRoots.push_back(root);
   }
@@ -353,7 +355,7 @@ void Grower::stolons() {
   const double depth = js::Max(0.02, config.tuberDepth) * response.dipGain, fullRun = js::Max(0.02, config.tuberStolonLength);
   // a plant weak in its medium sets fewer tubers, as it sets fewer flowers
   const int fullCount = static_cast<int>(Clamp(js::Round(config.tuberCount), 1, 40));
-  const int count = medium.stunted ? static_cast<int>(js::Round(fullCount * medium.floweringShare)) : fullCount;
+  const int count = site.stunted ? static_cast<int>(js::Round(fullCount * site.floweringShare)) : fullCount;
   const double initiation = Clamp(config.tuberInitiation, 0, 0.95);
   PRNG stolonRandom(js::OrElse(Hash32(config.seed, 0x73746f6c), 1));
   for (int rank = 0; rank < count; rank++) {

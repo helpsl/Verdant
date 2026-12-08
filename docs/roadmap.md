@@ -90,3 +90,41 @@ visible the trait is.
     medium's own shape (a net pot, a channel, a water line), roots that follow a container,
     waterlogged and dry soil as degrees of one medium, and a die-back that sets in during
     playback at its own date.
+15. **Site**: `environment.warmestMonthMeanC`, `coldestMonthMeanC`, `soilMoisture01`,
+    `soilDepthM`, `soilFertility01`, `soilPH` and the `ecology` tolerances are in (API 28):
+    a plant dwarfed, thinned, yellowed or killed back by where it grows, and its vigor there
+    without growing it (`docs/site.md`). Still to do: a season's length from the
+    temperature (leaf-out, leaf fall and flowering dates), salt, snow, and the rest of a
+    species' ecology as data a world can read: shade tolerance as a site factor, pioneer or
+    climax, mature height, floristic region, usual associates. Those would let a world build
+    its community tables from the species files instead of keeping its own.
+16. **Forest-grown form** (`environment.standDensity01`, or the neighbours' height and
+    distance): a tree in a closed stand has a long bare trunk and a narrow high crown; in
+    the open it is broad and low. The light field and the shedding of shaded branches are
+    there; what is missing is shade from the sides and the race upward it causes.
+17. **Age classes**: saplings, mature and old trees of one species. `growth.ontogenyAge01`
+    builds a plant young, but presets are tuned at maturity: young ones need checking
+    species by species (the baobab's young roots are a known fault), and an old tree needs
+    what age adds (a broken top, dead limbs, a hollowing trunk).
+
+## Species to add
+
+By the communities a world needs. "Have" are presets in `presets/`.
+
+| Community | Have | To add |
+|---|---|---|
+| Boreal forest | spruce, Scots pine, birch | larch, aspen, rowan, juniper |
+| Temperate broadleaf | oak, birch, elder, hawthorn, dog rose, ivy, fern | beech, hornbeam, lime, ash, hazel, holly |
+| Montane / subalpine | spruce | silver fir, mountain pine (low, twisted), green alder |
+| Riverside and wetland | willow, poplar, lotus | alder, common reed, bulrush |
+| Heath and poor sandy soil | Scots pine, birch | heather, bilberry, gorse |
+| Mediterranean | agave, aloe (as planted exotics) | holm oak, cork oak, stone pine, olive, cypress, a maquis shrub |
+| Savanna | baobab, umbrella thorn | marula or mopane, fever tree, doum palm, tall savanna grass |
+| Tropical rainforest | banyan, palm, banana, bamboo, monstera, orchid, fern | kapok (buttressed emergent), a tall canopy tree, tree fern, liana, mangrove |
+| Desert | cactus, prickly pear, agave, dragon tree | date palm (oases), tamarisk, a desert shrub |
+| Steppe | grass | feather grass, sagebrush |
+| Tundra / alpine | none | dwarf birch, dwarf willow, cottongrass |
+
+Several wait on parameters above: larch and juniper on scale leaves and short-shoot whorls
+(9), reed and bulrush on scapes (10), mangrove on stilt roots (7), kapok on buttresses that
+are there.

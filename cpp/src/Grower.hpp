@@ -28,6 +28,7 @@
 #include "Params.hpp"
 #include "PlantParams.hpp"
 #include "Support.hpp"
+#include "WoodSpace.hpp"
 
 namespace verdant {
 
@@ -103,6 +104,7 @@ inline constexpr double PAD_END_POINTS[] = {0.4, 0.7, 0.9}; // where an oval pad
 inline constexpr double TRUNK_FLARE_FADE = 4.5;
 inline constexpr double COLLAR_LENGTH_RADII = 1.5; // a branch collar's reach beyond its parent's bark, × the branch's radius
 inline constexpr double JUNCTION_FILLET = 0.35;    // the swelling a junction's fillet adds at the bark, at junction blend 1
+inline constexpr double RIB_FADE_REACH = 2.5;      // base radii of a branch, along its ribbed parent, in which the parent's ribs fade round it
 inline constexpr double BURIED_BUD_RADII = 1.0;    // nodes nearer a limb's base than this × its parent's radius lie inside the parent's wood and bear no buds
 // a plant this long to mature has woody, structural roots; quicker ones, fibrous
 inline constexpr double WOODY_MATURITY_YEARS = 3; // the root flare is gone by 1/4.5 of the trunk's length
@@ -194,8 +196,9 @@ struct Branch {
                                   Dry };
   BareRoot bareRoot = BareRoot::No;
   double rootStart = 0, thicknessScale = 1, anchoredAt = js::POSITIVE_INFINITY;
-  int rootPlanIndex = -1;           // its origin's index in rootPlan, or -1
-  const Branch* rootStem = nullptr; // a lateral root's stem
+  int rootPlanIndex = -1;             // its origin's index in rootPlan, or -1
+  const Branch* rootStem = nullptr;   // a lateral root's stem
+  const Branch* collarStem = nullptr; // the stem whose collar a lateral root or its fork thickens with
   // twig clusters
   Branch* clusterRoot = nullptr;
   std::optional<ClusterDesc> cluster;
@@ -342,12 +345,36 @@ public:
   static constexpr double PHOTOTROPISM_MASKED_FROM_G = 0.3;                              // our fit to Kiss et al. 2012
   double lowGravityInsertion(double insertionAngle) const { return lateralSpread > 0 ? Mix(insertionAngle, js::PI / 2, lateralSpread) : insertionAngle; }
   double gravimorphLength, gravimorphRadius, gravimorphStiffness, gravimorphSag;
-  // How the plant answers its rooting medium (docs/root-media.md), from the vigor its roots
-  // have in it (0 cannot live in it .. 1 thrives). In soil at vigor 1 every value is neutral
-  // and no rule below acts.
-  struct MediumResponse {
+  // what sets a plant's vigor on its site
+  enum class SiteLimit : uint8_t { None,
+                                   RootMedium,
+                                   CoolSummer,
+                                   HotSummer,
+                                   Frost,
+                                   MildWinter,
+                                   Drought,
+                                   Waterlogging,
+                                   ThinSoil,
+                                   PoorSoil,
+                                   AcidSoil,
+                                   LimySoil };
+  // What limits a plant on its site (docs/site.md): each 0 (within the plant's tolerance, or
+  // the site's value not given) .. 1 (at or past the limit it cannot live beyond)
+  struct SiteStress {
+    double coolSummer = 0, hotSummer = 0, frost = 0, mildWinter = 0;
+    double drought = 0, waterlogging = 0;
+    double thinSoil = 0, poorSoil = 0, acidSoil = 0, limySoil = 0;
+  };
+  static SiteStress siteStress(const Params& params);
+  // How the plant answers its rooting medium (docs/root-media.md) and its site (docs/site.md),
+  // from its vigor there (0 cannot live there .. 1 thrives): the least of its vigor in the
+  // medium and of 1 - each stress. In soil at vigor 1 on a site within its tolerance every
+  // value is neutral and no rule below acts.
+  struct SiteResponse {
     RootMedium medium = RootMedium::Soil;
+    SiteStress stress;
     double vigor = 1;
+    SiteLimit limitedBy = SiteLimit::None;                 // what sets the vigor
     bool stunted = false;                                  // vigor below 1
     double lengthScale = 1, leafScale = 1, girthScale = 1; // axes, leaves and stems against their full size
     double floweringShare = 1;                             // the flower sites kept, the tubers set
@@ -357,10 +384,13 @@ public:
     double growthShare = 1;                                // the share of its age it grew for before it began to die
     double chlorosis = 0, browning = 0;                    // the leaves' turn to yellow, then to their senescent colour
     double rootExtent = 1;                                 // the roots' reach against a thriving plant's
+    double rootDipScale = 1;                               // how steeply roots in soil run down: shallow on thin or sodden soil, deep on dry
+    double leafCountScale = 1;                             // the leaves kept in drought
+    double flaggingGain = 0;                               // added wind flagging: a tree dwarfed by cool summers is trained by the wind
     bool inSoil() const { return medium == RootMedium::Soil; }
   };
-  static MediumResponse mediumResponse(const Params& params);
-  MediumResponse medium;
+  static SiteResponse siteResponse(const Params& params);
+  SiteResponse site;
   static constexpr double STUNTED_LENGTH = 0.35, STUNTED_LEAF = 0.6, STUNTED_GIRTH = 0.6; // at vigor 0 (our judgement, as the thresholds)
   static constexpr double FLOWERS_FROM_VIGOR = 0.4, DIEBACK_BELOW_VIGOR = 0.6;
   static constexpr double SEEDLING_GROWTH_SHARE = 0.15;                  // at vigor 0 it grows on its seed's reserves, then dies
@@ -382,7 +412,7 @@ public:
     return damage;
   }
   // the parameters a plant of this vigor grows by: smaller, wilting, its greens turned
-  void stuntByMedium(Params& settings) const;
+  void stuntBySite(Params& settings) const;
   // an axis is dead past the fraction its medium kills it from (Branch::deadFrom), and at a last order's crown dieback
   bool diedBack(const Params& settings, const Branch& branch, double axisFraction) const {
     return axisFraction >= branch.deadFrom || (settings.dieback > 0.02 && branch.order >= effectiveMaxOrder - 1 && axisFraction > (1 - settings.dieback * 0.85));
@@ -407,6 +437,7 @@ public:
   bool isGroundRosette;
   double fieldExtent;
   LightField3D lightField;
+  std::optional<WoodSpace> woodSpace; // the axes grown so far, for those after to grow around
   int foliageResolution;
   FoliageLight foliage;
   double lightExtinction;
@@ -636,6 +667,7 @@ public:
     std::vector<int32_t> car;
     int instanceCount = 0;
     bool hasCollider = false;
+    bool swells = false; // its instances swell from the year each appears to maturity (tubers)
     double colliderRadius = 0, colliderHeight = 0, massKg = 0;
     double length = UNDEFINED_NUMBER, tipZ = UNDEFINED_NUMBER;
     std::vector<double> cropOffsets;

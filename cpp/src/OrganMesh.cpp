@@ -588,7 +588,7 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
     double bladeU = 0, halfWidth = widthAt(u, bladeU);
     // (a coarse level's inner rows: the mean width over the row's span, so a few rows keep
     // the blade's area rather than landing on its petiole or a lobe's sinus)
-    if (bladeLod >= 2 && row > 0 && row < segmentCount) {
+    if (bladeLod >= 1 && row > 0 && row < segmentCount) {
       constexpr int SPAN_SAMPLES = 24;
       double sum = 0, ignored = 0;
       for (int k = 0; k < SPAN_SAMPLES; k++) sum += widthAt(u + ((k + 0.5) / SPAN_SAMPLES - 0.5) * segmentFraction, ignored);

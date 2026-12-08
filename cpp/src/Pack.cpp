@@ -369,7 +369,7 @@ struct QuantisedSet {
   bool hasTimeline = false, timelineStream = false;
   std::array<double, 4> timelineMin{}, timelineRange{};
   std::vector<uint8_t> timelineBytes;
-  bool hasLife = false;
+  bool hasLife = false, swells = false;
   std::vector<uint16_t> life;
   double lifeMax = 0;
   bool hasAnchor = false;
@@ -1174,6 +1174,22 @@ void Materials(Tape& tape, const Params& config) {
 
 void WriteMaterials(Tape& tape, const Params& config) { Materials(tape, config); }
 
+void WriteSite(Tape& tape, const Params& config) {
+  static constexpr const char* LIMITS[] = {nullptr, "RootMedium", "CoolSummer", "HotSummer", "Frost", "MildWinter",
+                                           "Drought", "Waterlogging", "ThinSoil", "PoorSoil", "AcidSoil", "LimySoil"};
+  const Grower::SiteResponse site = Grower::siteResponse(config);
+  tape.writeObject(3);
+  tape.writeKey("vigor");
+  tape.writeNumber(site.vigor);
+  tape.writeKey("limitedBy");
+  if (const char* limit = LIMITS[static_cast<size_t>(site.limitedBy)])
+    tape.writeString(limit);
+  else
+    tape.writeNull();
+  tape.writeKey("dead");
+  tape.writeBoolean(site.diebackShare >= 1);
+}
+
 void PackPlant(Tape& tape, Grower& grower) {
   const Params& config = grower.config;
   // the organs' box first
@@ -1193,6 +1209,7 @@ void PackPlant(Tape& tape, Grower& grower) {
     int templateIndex;
     bool timed, bends;
     std::vector<Chunk> chunks;
+    bool swells = false;
   };
   std::vector<SetAccumulator> sets;
   std::map<int, size_t> setOf;
@@ -1302,6 +1319,7 @@ void PackPlant(Tape& tape, Grower& grower) {
     for (const double anchor : reproductionSet.anchor)
       if (anchor >= 0) anyAnchor = true;
     addTo(id, true, true, {&reproductionSet.instances, reproductionSet.instanceCount, ifPresent(reproductionSet.timeline, true), ifPresent(reproductionSet.cropOffsets, reproductionSet.hasCropOffsets), ifPresent(reproductionSet.life, true), anyAnchor ? &reproductionSet.anchor : nullptr});
+    if (reproductionSet.swells) sets[setOf[id]].swells = true;
   }
   // one set per template and normal up-bias, in the order they first appear
   const double tubeAge = grower.tubes.age;
@@ -1320,7 +1338,10 @@ void PackPlant(Tape& tape, Grower& grower) {
         }
         byUp[upIndex].push_back({chunk.instances, size_t(j), chunk.timeline, chunk.cropOffsets, chunk.life, chunk.anchor});
       }
-    for (size_t upIndex = 0; upIndex < ups.size(); upIndex++) quantisedSets.push_back(QuantiseSet(accumulated.templateIndex, byUp[upIndex], accumulated.timed, accumulated.bends, ups[upIndex], tubeAge));
+    for (size_t upIndex = 0; upIndex < ups.size(); upIndex++) {
+      quantisedSets.push_back(QuantiseSet(accumulated.templateIndex, byUp[upIndex], accumulated.timed, accumulated.bends, ups[upIndex], tubeAge));
+      quantisedSets.back().swells = accumulated.swells && quantisedSets.back().hasLife;
+    }
   }
   // the seasons in which the plant drawn changes: of the instances there at its age,
   // their templates, and the organ sets
@@ -1434,7 +1455,7 @@ void PackPlant(Tape& tape, Grower& grower) {
   tape.writeArray(packTemplates.size());
   for (const PackTemplate& packTemplate : packTemplates) WriteTempl(tape, packTemplate);
   tape.writeKey("plant");
-  tape.writeObject(12 + (grower.hasCropLoad ? 2 : 0) + (config.organsAsMesh ? 1 : 0));
+  tape.writeObject(13 + (grower.hasCropLoad ? 2 : 0) + (config.organsAsMesh ? 1 : 0));
   if (config.organsAsMesh) {
     tape.writeKey("organMesh");
     WriteStream(tape, organStream);
@@ -1471,7 +1492,7 @@ void PackPlant(Tape& tape, Grower& grower) {
   tape.writeKey("instanceSets");
   tape.writeArray(quantisedSets.size());
   for (QuantisedSet& set : quantisedSets) {
-    tape.writeObject(9 + (set.hasTimeline ? 2 + static_cast<int>(set.timelineStream) : 0) + (set.hasLife ? 2 : 0) + static_cast<int>(set.hasAnchor) + (set.bendMax > 0 ? 2 : 0) + (set.loadMax > 0 ? 2 : 0));
+    tape.writeObject(9 + (set.hasTimeline ? 2 + static_cast<int>(set.timelineStream) : 0) + (set.hasLife ? 2 : 0) + static_cast<int>(set.swells) + static_cast<int>(set.hasAnchor) + (set.bendMax > 0 ? 2 : 0) + (set.loadMax > 0 ? 2 : 0));
     tape.writeKey("template");
     tape.writeNumber(set.templateIndex);
     tape.writeKey("count");
@@ -1505,6 +1526,10 @@ void PackPlant(Tape& tape, Grower& grower) {
       tape.writeTypedArray(BufferType::U16, set.life.data(), set.life.size());
       tape.writeKey("lifeMax");
       tape.writeNumber(set.lifeMax);
+    }
+    if (set.swells) {
+      tape.writeKey("swells");
+      tape.writeBoolean(true);
     }
     if (set.hasAnchor) {
       tape.writeKey("anchorTube");
@@ -1544,6 +1569,8 @@ void PackPlant(Tape& tape, Grower& grower) {
   tape.writeNumber(grower.collider.height);
   tape.writeKey("materials");
   Materials(tape, config);
+  tape.writeKey("site");
+  WriteSite(tape, grower.plantParams.cfg);
   if (grower.hasCropLoad) {
     tape.writeKey("cropLoad");
     tape.writeNumbers(grower.cropLoad.begin(), grower.cropLoad.end());

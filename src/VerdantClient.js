@@ -48,6 +48,8 @@ class VerdantClient {
     /** @type {Pending | null} */ this.waiting = null;
     /** @type {Map<number, { resolve: (d: Described) => void, reject: (e: Error) => void }>} */
     this.describes = new Map();
+    /** @type {Map<number, { resolve: (s: import('../api/Verdant').SiteVigor) => void, reject: (e: Error) => void }>} */
+    this.sites = new Map();
     /** @type {ReturnType<typeof setTimeout> | null} */ this.abandonTimer = null;
     /** @type {Map<TemplateId, Template>} */ this.templates = new Map();
     // forgotten during a build whose result may still use them; dropped once it settles
@@ -60,7 +62,18 @@ class VerdantClient {
 
   get busy() { return !!(this.running || this.waiting); }
 
-  /** The engine, its defaults and the example presets. @returns {Promise<Described>} */
+  /** The plant's vigor on its site and in its rooting medium, without growing it: what a world asks to
+   * choose which species grow where. @param {import('../api/Verdant').ParamsPatch} params
+   * @returns {Promise<import('../api/Verdant').SiteVigor>} */
+  site(params) {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.sites.set(id, { resolve, reject });
+      this.post({ type: 'site', id, params });
+    });
+  }
+
+  /** The engine and its defaults. @returns {Promise<Described>} */
   describe() {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
@@ -120,6 +133,8 @@ class VerdantClient {
     const r = this.running; this.running = null;
     for (const d of this.describes.values()) d.reject(new Error(why));
     this.describes.clear();
+    for (const s of this.sites.values()) s.reject(new Error(why));
+    this.sites.clear();
     this.restart();
     if (r) r.reject(new Error(why));
     this.startWaiting();
@@ -179,7 +194,13 @@ class VerdantClient {
     if (m.type === 'described') {
       const d = this.describes.get(m.id); if (!d) return;
       this.describes.delete(m.id);
-      d.resolve({ apiVersion: m.apiVersion, engine: m.engine, defaults: m.defaults, presets: m.presets });
+      d.resolve({ apiVersion: m.apiVersion, engine: m.engine, defaults: m.defaults });
+      return;
+    }
+    if (m.type === 'sited' || (m.type === 'error' && this.sites.has(m.id))) {
+      const s = this.sites.get(m.id); if (!s) return;
+      this.sites.delete(m.id);
+      if (m.type === 'sited') s.resolve(m.site); else s.reject(new Error(m.message));
       return;
     }
     if (m.type === 'clusterPool') {

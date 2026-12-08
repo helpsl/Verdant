@@ -241,3 +241,12 @@ extern "C" VerdantDecodeError VerdantMaterials(const double* params, uint32_t pa
   verdant::WriteMaterials(*gTape, plantParams.cfg);
   return VerdantDecodeErrorNone;
 }
+extern "C" VerdantDecodeError VerdantSite(const double* params, uint32_t paramCount) {
+  gTape.reset();
+  verdant::PlantParams plantParams;
+  const verdant::DecodeError decodeError = verdant::DecodeParams({params, paramCount}, plantParams);
+  if (decodeError != verdant::DecodeError::None) return AsCEnum(decodeError);
+  gTape = std::make_unique<verdant::Tape>();
+  verdant::WriteSite(*gTape, plantParams.cfg);
+  return VerdantDecodeErrorNone;
+}

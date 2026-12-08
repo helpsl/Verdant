@@ -77,6 +77,18 @@ export interface FlatParams {
   groundAspect: number;
   /** Root Medium: what the roots grow in. Default "soil". */
   rootMedium: RootMedium;
+  /** Site: Warmest Month's Mean Temperature (°C; null = not given). Default null. */
+  warmestMonthC: number | null;
+  /** Site: Coldest Month's Mean Temperature (°C; null = not given). Default null. */
+  coldestMonthC: number | null;
+  /** Site: Soil Moisture (0 dry .. 1 waterlogged; null = not given). Range 0 .. 1. Default null. */
+  soilMoisture: number | null;
+  /** Site: Soil Depth (m; null = not given). Default null. */
+  soilDepth: number | null;
+  /** Site: Soil Fertility (0 barren .. 1 rich; null = not given). Range 0 .. 1. Default null. */
+  soilFertility: number | null;
+  /** Site: Soil pH (null = not given). Range 3 .. 9. Default null. */
+  soilPH: number | null;
   /** Growth Form. Default "branching_axes". */
   meristemLayout: MeristemLayout;
   /** Branching Pattern. Default "sympodial". */
@@ -143,6 +155,26 @@ export interface FlatParams {
   vigorInMist: number;
   /** Vigor Bare-Rooted, with no medium and no water. Range 0 .. 1. Default 0. */
   vigorBareRooted: number;
+  /** Tolerance: coolest warmest month it lives in (°C). Default 10. */
+  warmestMonthMin: number | null;
+  /** Tolerance: hottest warmest month it lives in (°C). Default 30. */
+  warmestMonthMax: number | null;
+  /** Tolerance: coldest coldest month it lives in (°C). Default -20. */
+  coldestMonthMin: number | null;
+  /** Tolerance: mildest coldest month it lives in (°C; null = any). Default null. */
+  coldestMonthMax: number | null;
+  /** Tolerance: driest soil it lives in. Range 0 .. 1. Default 0.25. */
+  soilMoistureMin: number | null;
+  /** Tolerance: wettest soil it lives in. Range 0 .. 1. Default 0.8. */
+  soilMoistureMax: number | null;
+  /** Tolerance: the soil depth it needs for its full size (m). Default 0.5. */
+  soilDepthNeeded: number;
+  /** Tolerance: the soil fertility it needs for its full size. Range 0 .. 1. Default 0.4. */
+  soilFertilityNeeded: number;
+  /** Tolerance: most acid soil it lives in (pH). Default 5. */
+  soilPHMin: number | null;
+  /** Tolerance: most alkaline soil it lives in (pH). Default 7.5. */
+  soilPHMax: number | null;
   /** Wind Flagging (Krummholz). Range 0 .. 1. Default 0. */
   windFlagging: number;
   /** Crown Dieback. Range 0 .. 1. Default 0. */

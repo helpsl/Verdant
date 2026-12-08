@@ -215,7 +215,15 @@
       if (e !== DecodeError.None) throw parametersNotReadError(e);
       return readTape();
     }
-    return { generate, adoptPool, form, materials, exports: W };
+    /** PlantOutput.site of these flat parameters, without growing the plant @param {Record<string, unknown>} flat */
+    function site(flat) {
+      const packed = root.packParams(flat), p = put(packed);
+      const e = W.VerdantSite(p, packed.length);
+      W.VerdantFree(p);
+      if (e !== DecodeError.None) throw parametersNotReadError(e);
+      return readTape();
+    }
+    return { generate, adoptPool, form, materials, site, exports: W };
   }
 
   /** @param {BufferSource | Response | Promise<Response>} src */

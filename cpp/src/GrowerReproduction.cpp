@@ -1155,9 +1155,9 @@ void ReproductionPass::run() {
   const double ageYears = grower.ageYears, yearsToMaturity = grower.yearsToMaturity, age = grower.age;
   std::vector<Branch*>& branches = grower.branches;
   PRNG& siteRandom = grower.reproductionRandom;
-  const Grower::MediumResponse& medium = grower.medium;
+  const Grower::SiteResponse& site = grower.site;
   // a plant weak in its rooting medium flowers on fewer sites, or not at all
-  const double flowerOn = medium.stunted ? Clamp((age - 0.45) / 0.25, 0, 1) * medium.floweringShare : Clamp((age - 0.45) / 0.25, 0, 1);
+  const double flowerOn = site.stunted ? Clamp((age - 0.45) / 0.25, 0, 1) * site.floweringShare : Clamp((age - 0.45) / 0.25, 0, 1);
   if (!(config.inflorescenceType != InflorescenceType::None && flowerOn > 0)) return;
   // the candidates point at the very sites later steps move and key, so they must not relocate
   std::deque<Site> store;
@@ -1471,7 +1471,7 @@ void ReproductionPass::run() {
       add(site);
     }
   }
-  if (medium.tipDieback > 0) std::erase_if(sites, [](const Site* site) { return site->branch != nullptr && site->node != nullptr && site->node->axisFraction >= site->branch->deadFrom; });
+  if (site.tipDieback > 0) std::erase_if(sites, [](const Site* site) { return site->branch != nullptr && site->node != nullptr && site->node->axisFraction >= site->branch->deadFrom; });
   if (flowerOn < 1) {
     size_t writeIndex = 0;
     for (size_t k = 0; k < sites.size(); k++) {
@@ -1577,7 +1577,7 @@ void Grower::taproot() {
   ReproductionPass reproductionPass(*this);
   reproductionPass.matureColor = HexRgb(config.fruitMatureColor.view());
   ReproductionPass::PericarpOptions options;
-  options.maxRadius = js::Max(0.055, config.fruitScale * 1.4) * medium.lengthScale;
+  options.maxRadius = js::Max(0.055, config.fruitScale * 1.4) * site.lengthScale;
   options.elongation = js::Max(1.2, config.fruitElongation);
   options.peak = 0.22;
   options.taper = js::Max(0.65, config.fruitTaper);
@@ -1595,7 +1595,7 @@ void Grower::taproot() {
 // A tuber's length at the age: it swells from its stolon's arrival to maturity, the first
 // stolon's the largest; 0 while too small to draw
 double Grower::tuberLength(int rank, double arrival) const {
-  constexpr double SMALLEST_SHARE = 0.45, LEAST_GROWTH = 0.05;
+  constexpr double SMALLEST_SHARE = 0.45, LEAST_GROWTH = 0.05; // (LEAST_GROWTH: InstanceSet.swells, api/Verdant.d.ts)
   const double swelling = Clamp((ageYears - arrival) / js::Max(1e-6, yearsToMaturity - arrival), 0, 1), growth = swelling * swelling * (3 - 2 * swelling);
   if (growth < LEAST_GROWTH) return 0;
   const double sizeShare = rank == 0 ? 1 : Mix(SMALLEST_SHARE, 1, Hash32(config.seed, rank, 0x74756272) / 4294967296.0);
@@ -1637,6 +1637,7 @@ void Grower::tubers() {
     const ReproductionPass::Sock sock{site.position, direction, std::nullopt, {0, 0, 0}, 0, 0.6};
     reproductionPass.appearTime = site.arrival;
     reproductionPass.organInstance(Tuber, variant, 0, build, site.position, vector3::Scale(side, length), vector3::Scale(binormal, length), vector3::Scale(direction, length), NO_BEND, ALWAYS, sock, false);
+    reproductionPass.findSet(Tuber, variant)->swells = true;
   }
 }
 

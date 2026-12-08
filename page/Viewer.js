@@ -1,7 +1,7 @@
 // The viewer page (index.html): WebGL2 renderer, controls and generator client. Loaded after
 // the src/ scripts, whose globals it uses.
 'use strict';
-const { DEFAULTS, DEFAULT_PARAMS, paramsToFlat, flatToParams, mergeParams, orderSettings } = VerdantParams;
+const { DEFAULTS, DEFAULT_PARAMS, PRESETS, paramsToFlat, flatToParams, mergeParams, orderSettings } = VerdantParams;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const deg2rad = (d) => d * Math.PI / 180;
 const V3 = {
@@ -114,8 +114,10 @@ const VS_INST = `#version 300 es
   // it appears until it is gone. uLifeMode 1: both in iBend's slot (a set with no bend:
   // unorm16 x 2 over uLifeMax, 65535 never gone); 2: appear only, in the record's spare
   // byte 23 (iPhOrd.w, x uLifeMax / 255: flowers and fruit that bend). uLeafScale: the
-  // leaves' size for the age; uGrowIn (years): a twig cluster grows in over this
-  uniform float uGrow, uLifeMode, uLifeMax, uLeafScale, uGrowIn;
+  // leaves' size for the age; uGrowIn (years): a twig cluster grows in over this;
+  // uSwellUntil (years, 0: off): InstanceSet.swells
+  uniform float uGrow, uLifeMode, uLifeMax, uLeafScale, uGrowIn, uSwellUntil;
+  float swelling(float at, float appear) { float s = clamp((at - appear) / max(1e-6, uSwellUntil - appear), 0.0, 1.0); return s * s * (3.0 - 2.0 * s); }
   vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
   ${SEASON_GLSL}
   out vec3 vN, vC, vW, vP;
@@ -134,6 +136,7 @@ const VS_INST = `#version 300 es
     if (uVTime > 0.5) size *= organSize(aTL, uSeason) > 0.0 ? 1.0 : 0.0;
     size *= uLeafScale;
     if (uGrowIn > 0.0) size *= clamp((uGrow - appear) / uGrowIn, 0.15, 1.0);
+    if (uSwellUntil > 0.0) { float now = swelling(uGrow, appear); size *= now < 0.05 ? 0.0 : now / max(1e-6, swelling(uLifeMax, appear)); }
     if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
     vec3 q = aPos, n = aNorm;
     float th = uLifeMode > 0.5 && uLifeMode < 1.5 ? 0.0 : (iBend.z + iBend.w * 256.0) / 65535.0 * uBendMax;
@@ -160,6 +163,7 @@ const VS_INST = `#version 300 es
     vN = wn; vC = clamp(col * mix(uColRange.x, uColRange.y, iMisc.y), 0.0, 1.0); vW = w; vOrd = iPhOrd.z / 20.0; vAO = iMisc.x * aUVOA.w;
   }`;
 
+const RIB_FADE_REACH = 2.5;   // (base radii of a branch, along its parent)
 const TUBE_TEX_W = 2048;   // texels a row in the tube textures (VS_TUBE, uploadTubes)
 // Tubes (PlantOutput.tubes, TubeSet): the wood drawn from its
 // points at the growth time uGrow (years) with no mesh. Points and tubes are integer
@@ -299,7 +303,8 @@ const VS_TUBE = `#version 300 es
     // where it leaves its parent's bark: the collar and the fillet into it (TubeSet.junctionSwell)
     uint parent = (T.y >> 16) | ((T.z & 0xffffu) << 16);
     float swell = ((T.w >> 24) & 16u) != 0u ? uRootJunction : uJunction;
-    if (swell > 0.0 && parent != 0xffffffffu && k0 - first < 8u) {
+    float ribsIn = 1.0;   // (a profiled tube's ribs rise out of a round base as it leaves its parent)
+    if (swell > 0.0 && parent != 0xffffffffu && k0 - first < 12u) {
       uvec4 PT = texelFetch(uTubes, at(parent), 0);
       uint pc = PT.w & 0xffffu, pk0 = PT.x + (T.z >> 16);
       float pend = min(uAge, pc == 0xffffu ? 1e9 : float(pc) / 65534.0 * uAge);
@@ -311,11 +316,14 @@ const VS_TUBE = `#version 300 es
         vec3 pt = normalize(bPos(min(pk0 + 1u, plast)) - bPos(pk0 > pfirst ? pk0 - 1u : pk0) + vec3(0.0, 1e-9, 0.0));
         float along = dot(c - pp, pt);
         if (pk0 == plast) along = min(along, 0.0);
-        float d = length(c - pp - pt * along), x = clamp((d - rp) / max(1e-6, 1.5 * rb), 0.0, 1.0);
+        // (the bark of a ribbed parent: its ribs' valleys, so the collar starts where the tube first shows)
+        float bark = rp * (((PT.w >> 24) & 32u) != 0u ? 1.0 - uRib.y : 1.0);
+        float d = length(c - pp - pt * along), x = clamp((d - bark) / max(1e-6, 1.5 * rb), 0.0, 1.0);
         // (a branch leaving along its parent swells less: its collar lies in the parent's wood)
         float lean = dot(normalize(bPos(min(first + 1u, last)) - bPos(first) + vec3(0.0, 1e-9, 0.0)), pt);
-        r = min(r * (1.0 + swell * (1.0 - lean * lean) * (1.0 - x) * (1.0 - x)), max(r, 0.9 * rp)); // a fork swells no wider than its parent
-        if (d < rp) r = min(r, rp * (0.7 + 0.2 * d / rp) * (((PT.w >> 24) & 32u) != 0u ? 1.0 - uRib.y : 1.0));   // (within the parent: under its bark, and its ribs' valleys)
+        r = min(r * (1.0 + swell * (1.0 - lean * lean) * (1.0 - x) * (1.0 - x)), max(r, 0.9 * bark)); // a fork swells no wider than its parent
+        if (d < bark) r = min(r, bark * (0.7 + 0.2 * d / bark));   // (within the parent: under its bark)
+        ribsIn = x * x * (3.0 - 2.0 * x);
       }
     }
     vec3 nf = s > 0.0 && s < 1.0 ? mix(frameNormal(k0), frameNormal(k), s) : frameNormal(k);
@@ -329,7 +337,18 @@ const VS_TUBE = `#version 300 es
     if (((T.w >> 24) & 32u) != 0u) {
       float fade = cos(phi);
       if (uRib.x > 0.0) {
-        float depth = uRib.y * fade * clamp((float(uSides) - 2.0 * uRib.x) / (2.0 * uRib.x), 0.0, 1.0);   // (no ribs where too few sides to show them)
+        // a ribbed tube's ribs fade round the base of a branch it bears
+        uint borne = texelFetch(uPts1, at(kp), 0).w;
+        if (borne != 0u) {
+          uvec4 BT = texelFetch(uTubes, at(borne - 1u), 0);
+          uint bfirst = BT.x, blast = BT.x + (BT.y & 0xffffu) - 1u, bdc = BT.w & 0xffffu;
+          if (bFormed(bfirst) <= t) {
+            vec3 pj = bPos(bfirst), out_ = normalize(bPos(min(bfirst + 1u, blast)) - pj + vec3(0.0, 1e-9, 0.0)), rel = c + (nf * ct + bf * st) * r - pj;
+            float rb2 = bRadius(bfirst, min(uAge, bdc == 0xffffu ? 1e9 : float(bdc) / 65534.0 * uAge));
+            ribsIn *= smoothstep(1.1 * rb2, 2.2 * rb2, length(rel - out_ * max(0.0, dot(rel, out_))));
+          }
+        }
+        float depth = uRib.y * fade * ribsIn * clamp((float(uSides) - 2.0 * uRib.x) / (2.0 * uRib.x), 0.0, 1.0);   // (no ribs where too few sides to show them)
         rx = ry = r * (1.0 + depth * cos(th * uRib.x));
         slope = -r * depth * uRib.x * sin(th * uRib.x);
         shade = 0.86 + 0.14 * cos(th * uRib.x) * fade;
@@ -700,7 +719,9 @@ const FS_LINE = `#version 300 es
 let gl, progMain, progInst, progLine, progTube, progOrgan, progFrond, supportGL = null, instMeshes = [], organGL = [], frondGL = [], linearGL = [], recGL = [], lineVAO, lineCount = 0;
 let tubeGL = null;   // the plant's tubes on the GPU
 let bakeOn = true;   // the tube points' values baked a growth time (bakeTubes); off: worked out at each vertex (to compare)
-const cam = { yaw: 0.65, pitch: 0.34, dist: 10.5, targetY: 3.1 };
+// (panX, panZ: the orbit's centre moved off the plant's axis)
+const cam = { yaw: 0.65, pitch: 0.34, dist: 10.5, targetY: 3.1, panX: 0, panZ: 0 };
+const camTarget = () => [cam.panX, cam.targetY, cam.panZ];
 let ontogenyPlaying = false;
 // years since germination (a preset loads at the season of its last year)
 let timeYears = 0;
@@ -805,6 +826,24 @@ function uploadTubes(ts) {
     for (let k = 0; k < 3; k++) p1[i * 4 + k] = src.getUint32(i * 28 + 16 + k * 4, true);
   }
   const nt = ts.tubeCount, tr = rows(nt), tv = new DataView(ts.tubes.buffer, ts.tubes.byteOffset);
+  // a ribbed tube's points near a branch's base: the branch (its tube + 1; the thickest in
+  // reach), in the point record's spare word, for the ribs' fading round it (TubeSet.crossSection)
+  if (ts.crossSection && ts.crossSection.ribCount > 0) {
+    const at = (i) => [0, 1, 2].map((k) => ts.positionMin[k] + src.getUint16(i * 28 + k * 2, true) / 65535 * ts.positionRange[k]);
+    const baseRadius = (tube) => src.getUint16(tv.getUint32(tube * 16, true) * 28 + 10, true) / 65535 * ts.radiusMax;
+    const thickest = new Float32Array(np);
+    for (let tube = 0; tube < nt; tube++) {
+      const parent = tv.getUint32(tube * 16 + 6, true), flags = tv.getUint8(tube * 16 + 15);
+      if (parent === 0xffffffff || (flags & 16) || !(tv.getUint8(parent * 16 + 15) & 32)) continue;
+      const pFirst = tv.getUint32(parent * 16, true), pCount = tv.getUint16(parent * 16 + 4, true), junction = at(pFirst + tv.getUint16(tube * 16 + 10, true));
+      const radius = baseRadius(tube), reach = RIB_FADE_REACH * radius;
+      for (let i = pFirst; i < pFirst + pCount; i++) {
+        const p = at(i);
+        if (Math.hypot(p[0] - junction[0], p[1] - junction[1], p[2] - junction[2]) > reach || radius <= thickest[i]) continue;
+        thickest[i] = radius; p1[i * 4 + 3] = tube + 1;
+      }
+    }
+  }
   const tb = new Uint32Array(tr * W * 4);
   for (let i = 0; i < nt * 4; i++) tb[i] = tv.getUint32(i * 4, true);
   const texs = [tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, p0, 4), tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, p1, 4),
@@ -948,12 +987,12 @@ const lodPxPerRad = (canvas) => (canvas.clientHeight || canvas.height) / (2 * Ma
 const CULL_MOVE = 0.3, CULL_TURN = 0.3;
 let cullOn = true;   // (off: everything drawn, to compare)
 const VIEW_FOV = deg2rad(46);
-const viewOf = (eye, targetY, aspect, dist) => ({ eye: [...eye], ty: targetY, aspect, dist });
+const viewOf = (eye, target, aspect, dist) => ({ eye: [...eye], target: [...target], aspect, dist });
 // how far one view is from another, in the eye's distances (an aspect's change as its log)
-const viewMoved = (a, b) => (Math.hypot(a.eye[0] - b.eye[0], a.eye[1] - b.eye[1], a.eye[2] - b.eye[2]) + Math.abs(a.ty - b.ty)) / Math.max(0.05, b.dist) + Math.abs(Math.log(a.aspect / b.aspect));
+const viewMoved = (a, b) => (Math.hypot(a.eye[0] - b.eye[0], a.eye[1] - b.eye[1], a.eye[2] - b.eye[2]) + Math.hypot(a.target[0] - b.target[0], a.target[1] - b.target[1], a.target[2] - b.target[2])) / Math.max(0.05, b.dist) + Math.abs(Math.log(a.aspect / b.aspect));
 function cullFrustum(v) {
   if (!cullOn) return null;
-  const f = V3.norm(V3.sub([0, v.ty, 0], v.eye)), rt = V3.norm(V3.cross(f, Math.abs(f[1]) > 0.999 ? [1, 0, 0] : [0, 1, 0])), up = V3.cross(rt, f);
+  const f = V3.norm(V3.sub(v.target, v.eye)), rt = V3.norm(V3.cross(f, Math.abs(f[1]) > 0.999 ? [1, 0, 0] : [0, 1, 0])), up = V3.cross(rt, f);
   const tv = Math.tan(VIEW_FOV / 2), back = CULL_MOVE * v.dist / Math.min(tv, tv * v.aspect);
   const aV = Math.min(1.5, VIEW_FOV / 2 + CULL_TURN), aH = Math.min(1.5, Math.atan(tv * v.aspect) + CULL_TURN);
   return { o: V3.sub(v.eye, V3.scale(f, back)), f, rt, up, cV: Math.cos(aV), sV: Math.sin(aV), cH: Math.cos(aH), sH: Math.sin(aH) };
@@ -1313,7 +1352,7 @@ function setUniforms(set) {
   const tm = set.timelineMin || [0, 0, 0, 0], tr = set.timelineRange || [0, 0, 0, 0];
   return { posMin: set.positionMin, posRange: set.positionRange, colRange: set.colorRange, phRange: set.phaseRange,
     swayMax: set.swayMax, normalUp: set.normalUp, bendMax: set.bend ? set.bendMax : 0, loadMax: set.loadOffset ? set.loadOffsetMax : 0, tMin: tm, tRange: tr, tStream: set.timeline ? 1 : 0,
-    lifeMode: lifeMode(set), lifeMax: set.lifeMax || 0, foliage: set.tkind === 'leaf', cluster: set.tkind === 'cluster' };   // (a needle instance is a shoot's segment: scaled, its shoot would gap; it keeps its size)
+    lifeMode: lifeMode(set), lifeMax: set.lifeMax || 0, foliage: set.tkind === 'leaf', cluster: set.tkind === 'cluster', swells: !!set.swells };   // (a needle instance is a shoot's segment: scaled, its shoot would gap; it keeps its size)
 }
 // Growth playback (InstanceSet.life) on the GPU: in the bend's slot (lifeMode 1), or for a
 // set that bends, its appear year in the record's spare byte (2; flowers and fruit,
@@ -1415,13 +1454,14 @@ function uploadLods(set) {
 // few years' needles, longer, never gone: LIFE_CLASS upper bounds, years), each class a
 // range in appear order: a long-lived instance early in the order would otherwise keep
 // every later short-lived one in the range drawn; a class wastes at most its own span
-// Pruning (stochastic simplification): a leaf or needle shoot smaller than PRUNE_PX on
-// screen (its length, its reach) is one of a share of them drawn, a half, a quarter or an
+// Pruning (stochastic simplification): a needle shoot smaller than PRUNE_PX on screen (its
+// length, its reach), or a leaf smaller than LEAF_PRUNE_PX (a blade twice the size shows
+// its growing as the eye moves), is one of a share of them drawn, a half, a quarter or an
 // eighth (PRUNE_STEPS), each scaled up by the root of the share's inverse so the crown
 // covers what it did. Which ones: frac(j × golden ratio) < share, so a quarter's are
 // among the half's and spread through the set. Leaves at a few pixels are most of a big
 // crown's instances (oak: 334 000 leaves, spruce: 204 000 shoots at the default view)
-const PRUNE_PX = 6, PRUNE_STEPS = 3, PHI = 0.6180339887498949;
+const PRUNE_PX = 6, LEAF_PRUNE_PX = 3, PRUNE_STEPS = 3, PHI = 0.6180339887498949;
 const LIFE_CLASS = [0.6, 1.1, 1.6, 2.5, 4, 8, 16, 32, Infinity], NLC = LIFE_CLASS.length + 1;
 const lifeClass = (d) => { let c = 0; while (c < LIFE_CLASS.length && !(d < LIFE_CLASS[c])) c++; return c; };
 const SORT_MS = 4;   // a frame's time for sort jobs, over all sets
@@ -1449,7 +1489,7 @@ function sortStep(nm, budget) {
       // (small: one of a share kept, scaled up, or not drawn)
       let q = 0;
       if (nm.prunes) {
-        const share = ((Sc[j] * nm.reach / dist) * pxPerRad / PRUNE_PX) ** 2;
+        const share = ((Sc[j] * nm.reach / dist) * pxPerRad / (nm.set.tkind === 'leaf' ? LEAF_PRUNE_PX : PRUNE_PX)) ** 2;
         while (q < PRUNE_STEPS && share < 2 ** -(q + 1)) q++;
       }
       const grow = Math.SQRT2 ** q;
@@ -1659,7 +1699,7 @@ function buildLines(lightDir, collider) {
     }
   }
   if (state.showLightDirection) {
-    const lo = [0, Math.max(1.5, cam.targetY), 0];
+    const lo = [cam.panX, Math.max(1.5, cam.targetY), cam.panZ];
     seg(lo, V3.addS(lo, lightDir, 2.2), [1.0, 0.86, 0.25]);
   }
 
@@ -1733,7 +1773,7 @@ function makeVerdantWorker() {
     if (!makeVerdantWorker.url) {
       const bin = document.getElementById('verdant-wasm-bin');
       const pre = bin ? 'self.VERDANT_WASM_BASE64 = ' + JSON.stringify(bin.textContent.trim()) + ';\n' : '';
-      const ids = ['VerdantConstants', 'VerdantParams', 'VerdantPresets', 'VerdantOutput', 'VerdantWasm', 'ParamsPack', 'VerdantWorker'];
+      const ids = ['VerdantConstants', 'VerdantParams', 'VerdantOutput', 'VerdantWasm', 'ParamsPack', 'VerdantWorker'];
       const src = pre + ids.map(id => document.getElementById(id).textContent).join('\n;\n');
       makeVerdantWorker.url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     }
@@ -1838,6 +1878,7 @@ function applyPlant(plant, playback = false) {
     document.getElementById('st-tris').textContent = Math.round(plant.stats.triangles).toLocaleString();
     document.getElementById('st-br').textContent = plant.stats.branches;
     document.getElementById('st-lf').textContent = plant.stats.leaves;
+    document.getElementById('st-vg').textContent = plant.site.vigor.toFixed(2) + (plant.site.limitedBy ? ' (' + plant.site.limitedBy + (plant.site.dead ? ', dead' : '') + ')' : '');
     document.getElementById('st-ms').textContent = plant.stats.ms.toFixed(1) + 'ms';
   } catch (err) {
     showError('Display Error: ' + err.message);
@@ -1880,6 +1921,13 @@ const SECTIONS = [
       { type: 'select', k: 'rootMedium', lbl: 'Root Medium', opts: [['soil', 'Soil'], ['water_culture', 'Water Culture (Hydroponic)'], ['mist', 'Mist (Aeroponic)'], ['none', 'None (Bare-Rooted, Dry)']] },
       { type: 'range', k: 'groundSlope', lbl: 'Ground Slope (roots)', min: 0, max: 60, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'groundAspect', lbl: 'Ground Aspect (downhill)', min: 0, max: 360, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'head', lbl: 'Site (not given until moved)' },
+      { type: 'range', k: 'warmestMonthC', lbl: 'Warmest Month Mean', min: 0, max: 40, step: 0.5, fmt: v => v == null ? 'not given' : v.toFixed(1) + ' °C' },
+      { type: 'range', k: 'coldestMonthC', lbl: 'Coldest Month Mean', min: -50, max: 30, step: 0.5, fmt: v => v == null ? 'not given' : v.toFixed(1) + ' °C' },
+      { type: 'range', k: 'soilMoisture', lbl: 'Soil Moisture (0 Dry .. 1 Waterlogged)', min: 0, max: 1, step: 0.01, fmt: v => v == null ? 'not given' : v.toFixed(2) },
+      { type: 'range', k: 'soilDepth', lbl: 'Soil Depth', min: 0, max: 3, step: 0.05, fmt: v => v == null ? 'not given' : v.toFixed(2) + ' m' },
+      { type: 'range', k: 'soilFertility', lbl: 'Soil Fertility (0 Barren .. 1 Rich)', min: 0, max: 1, step: 0.01, fmt: v => v == null ? 'not given' : v.toFixed(2) },
+      { type: 'range', k: 'soilPH', lbl: 'Soil pH', min: 3, max: 9, step: 0.1, fmt: v => v == null ? 'not given' : v.toFixed(1) },
       { type: 'range', k: 'substrateTilt', lbl: 'Epiphyte Substrate Tilt', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' }
     ]
   },
@@ -2058,6 +2106,17 @@ const SECTIONS = [
       { type: 'range', k: 'vigorInMist', lbl: 'Vigor in Mist', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'stemWaterStorage', lbl: 'Stem Water Storage (Succulence)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'vigorBareRooted', lbl: 'Vigor Bare-Rooted (No Medium, Dry)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'head', lbl: 'Tolerance of the Site' },
+      { type: 'range', k: 'warmestMonthMin', lbl: 'Warmest Month: Coolest It Lives In', min: 0, max: 30, step: 0.5, fmt: v => v == null ? 'no limit' : v.toFixed(1) + ' °C' },
+      { type: 'range', k: 'warmestMonthMax', lbl: 'Warmest Month: Hottest It Lives In', min: 10, max: 45, step: 0.5, fmt: v => v == null ? 'no limit' : v.toFixed(1) + ' °C' },
+      { type: 'range', k: 'coldestMonthMin', lbl: 'Coldest Month: Coldest It Lives In', min: -50, max: 25, step: 0.5, fmt: v => v == null ? 'no limit' : v.toFixed(1) + ' °C' },
+      { type: 'range', k: 'coldestMonthMax', lbl: 'Coldest Month: Mildest It Lives In', min: -20, max: 30, step: 0.5, fmt: v => v == null ? 'no limit' : v.toFixed(1) + ' °C' },
+      { type: 'range', k: 'soilMoistureMin', lbl: 'Driest Soil It Lives In', min: 0, max: 1, step: 0.01, fmt: v => v == null ? 'no limit' : v.toFixed(2) },
+      { type: 'range', k: 'soilMoistureMax', lbl: 'Wettest Soil It Lives In', min: 0, max: 1, step: 0.01, fmt: v => v == null ? 'no limit' : v.toFixed(2) },
+      { type: 'range', k: 'soilDepthNeeded', lbl: 'Soil Depth Needed', min: 0, max: 3, step: 0.05, fmt: v => v.toFixed(2) + ' m' },
+      { type: 'range', k: 'soilFertilityNeeded', lbl: 'Soil Fertility Needed', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'soilPHMin', lbl: 'Most Acid Soil It Lives In (pH)', min: 3, max: 9, step: 0.1, fmt: v => v == null ? 'no limit' : v.toFixed(2) },
+      { type: 'range', k: 'soilPHMax', lbl: 'Most Alkaline Soil It Lives In (pH)', min: 3, max: 9, step: 0.1, fmt: v => v == null ? 'no limit' : v.toFixed(2) },
       { type: 'head', lbl: 'Stolons & Tubers' },
       { type: 'range', k: 'tuberCount', lbl: 'Tubers (One per Stolon, Whole Plant)', min: 1, max: 40, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'tuberStolonLength', lbl: 'Stolon Length', min: 0.02, max: 0.6, step: 0.01, fmt: v => (v * 100).toFixed(0) + ' cm' },
@@ -2349,6 +2408,7 @@ rule('burlSize', pos('burlDensity'), 'No burls');
 const inSoil = isSet('rootMedium', 'soil');
 rule('groundSlope groundAspect', inSoil, 'The roots are not in soil (Root Medium)');
 rule('vigorInSoil', inSoil, 'The roots are not in soil (Root Medium)');
+rule('soilMoisture soilDepth soilFertility soilPH', inSoil, 'The roots are not in soil (Root Medium)');
 rule('vigorInWaterCulture', isSet('rootMedium', 'water_culture'), 'The roots are not in water culture (Root Medium)');
 rule('vigorInMist', isSet('rootMedium', 'mist'), 'The roots are not in mist (Root Medium)');
 rule('vigorBareRooted', isSet('rootMedium', 'none'), 'The roots have a medium (Root Medium)');
@@ -2436,7 +2496,7 @@ function buildDrawer() {
   pSec.querySelectorAll('[data-preset]').forEach(btn => btn.addEventListener('click', () => {
     activePreset = btn.dataset.preset;
     Object.assign(state, DEFAULTS, PRESETS[activePreset]);
-    cam.dist = state.camDist; cam.targetY = state.camTargetY;
+    cam.dist = state.camDist; cam.targetY = state.camTargetY; cam.panX = cam.panZ = 0;
     cam.yaw = state.supportMode === 'wall' ? -Math.abs(cam.yaw) : Math.abs(cam.yaw);   // a wall's face is towards -x
     pSec.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('active', b === btn));
     timeFromState(); syncUI(); regenerate();
@@ -2601,24 +2661,50 @@ function showError(msg) {
 }
 
 function initCamera(canvas) {
-  let dragging = false, lx = 0, ly = 0, pinchD = 0;
-  canvas.addEventListener('pointerdown', (e) => { dragging = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
+  const PAN_LIMIT = 30;
+  let dragging = false, panning = false, lx = 0, ly = 0, pinchD = 0, pinchX = 0, pinchY = 0;
+  const touches = new Set();
+  // moves the orbit's centre in the screen's plane, so what is under the pointer stays under it
+  const pan = (dx, dy) => {
+    const perPixel = 2 * cam.dist * Math.tan(VIEW_FOV / 2) / Math.max(1, canvas.clientHeight);
+    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    cam.panX = clamp(cam.panX + (-cy * dx - sp * sy * dy) * perPixel, -PAN_LIMIT, PAN_LIMIT);
+    cam.targetY = clamp(cam.targetY + cp * dy * perPixel, -PAN_LIMIT, PAN_LIMIT);
+    cam.panZ = clamp(cam.panZ + (sy * dx - sp * cy * dy) * perPixel, -PAN_LIMIT, PAN_LIMIT);
+  };
+  // drag: orbit; right or middle button, or Shift: pan; two fingers: pan and pinch
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') touches.add(e.pointerId);
+    dragging = true; panning = e.button === 1 || e.button === 2 || e.shiftKey;
+    lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId);
+  });
   canvas.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    cam.yaw -= (e.clientX - lx) * 0.007;
-    cam.pitch = clamp(cam.pitch + (e.clientY - ly) * 0.006, -0.25, 1.45);
+    if (!dragging || touches.size > 1) return;
+    if (panning) pan(e.clientX - lx, e.clientY - ly);
+    else {
+      cam.yaw -= (e.clientX - lx) * 0.007;
+      cam.pitch = clamp(cam.pitch + (e.clientY - ly) * 0.006, -0.25, 1.45);
+    }
     lx = e.clientX; ly = e.clientY;
   });
-  canvas.addEventListener('pointerup', () => { dragging = false; });
+  const release = (e) => { touches.delete(e.pointerId); dragging = touches.size > 0; };
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); cam.dist = clamp(cam.dist * (1 + e.deltaY * 0.001), 0.7, 26); }, { passive: false });
   canvas.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 2) pinchD = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    if (e.touches.length !== 2) return;
+    pinchD = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    pinchX = (e.touches[0].clientX + e.touches[1].clientX) / 2; pinchY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
   }, { passive: true });
   canvas.addEventListener('touchmove', (e) => {
     if (e.touches.length === 2) {
       const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
       if (pinchD > 0) cam.dist = clamp(cam.dist * (pinchD / d), 0.7, 26);
       pinchD = d;
+      const x = (e.touches[0].clientX + e.touches[1].clientX) / 2, y = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      pan(x - pinchX, y - pinchY);
+      pinchX = x; pinchY = y;
     }
   }, { passive: true });
 }
@@ -2728,13 +2814,14 @@ function initApp() {
       gl.clearColor(0.055, 0.075, 0.115, 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
+      const target = camTarget();
       const eye = [
-        Math.cos(cam.pitch) * Math.sin(cam.yaw) * cam.dist,
-        cam.targetY + Math.sin(cam.pitch) * cam.dist,
-        Math.cos(cam.pitch) * Math.cos(cam.yaw) * cam.dist
+        target[0] + Math.cos(cam.pitch) * Math.sin(cam.yaw) * cam.dist,
+        target[1] + Math.sin(cam.pitch) * cam.dist,
+        target[2] + Math.cos(cam.pitch) * Math.cos(cam.yaw) * cam.dist
       ];
-      const vp = M4.mul(M4.persp(deg2rad(46), canvas.width / canvas.height, 0.05, 80), M4.lookAt(eye, [0, cam.targetY, 0], [0, 1, 0]));
-      const view = viewOf(eye, cam.targetY, canvas.width / canvas.height, cam.dist);
+      const vp = M4.mul(M4.persp(VIEW_FOV, canvas.width / canvas.height, 0.05, 80), M4.lookAt(eye, target, [0, 1, 0]));
+      const view = viewOf(eye, target, canvas.width / canvas.height, cam.dist);
       // the tubes' sides by size on screen, and what's in view: again once the view has
       // moved a tenth of the eye's distance (before any drawing: that frame sorts no
       // instances, so the two never share one)
@@ -2887,7 +2974,7 @@ function initApp() {
           const pxPerRad = lodPxPerRad(canvas);
           const uKindLoc = gl.getUniformLocation(prog, 'uKind');
           const U = {};
-          for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange', 'uTStream', 'uLifeMode', 'uLifeMax', 'uLeafScale', 'uGrowIn']) U[k] = gl.getUniformLocation(prog, k);
+          for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange', 'uTStream', 'uLifeMode', 'uLifeMax', 'uLeafScale', 'uGrowIn', 'uSwellUntil']) U[k] = gl.getUniformLocation(prog, k);
           const g = growNow();
           const leafK = leafMul(g) / leafMul(curTop), growIn = Math.max(0.5, 0.1 * curYears);
           gl.uniform1f(gl.getUniformLocation(prog, 'uGrow'), g);
@@ -2905,6 +2992,7 @@ function initApp() {
             gl.uniform4fv(U.uTMin, u.tMin); gl.uniform4fv(U.uTRange, u.tRange); gl.uniform1f(U.uTStream, u.tStream);
             gl.uniform1f(U.uLifeMode, u.lifeMode); gl.uniform1f(U.uLifeMax, u.lifeMax);
             gl.uniform1f(U.uLeafScale, u.foliage && curPlayback ? leafK : 1); gl.uniform1f(U.uGrowIn, u.cluster && curPlayback ? growIn : 0);
+            gl.uniform1f(U.uSwellUntil, u.swells && curPlayback ? curYears : 0);
             for (const m of im.lod ? im.lods : [im]) {
               if (!m || !m.instances) continue;
               gl.uniform1f(U.uLeafScale, (u.foliage && curPlayback ? leafK : 1) * (m.prune || 1));

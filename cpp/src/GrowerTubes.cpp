@@ -16,6 +16,8 @@
 
 namespace verdant {
 
+constexpr int COLLAR_SAMPLES = 16; // of a stem's collar radius over a root's life
+
 void FitKeys(const std::vector<double>& times, const std::vector<double>& radii, double* out) {
   constexpr int K = TUBE_KEYS;
   int count = static_cast<int>(times.size());
@@ -336,7 +338,7 @@ TubeSet Grower::collectTubes() {
     const Params& settings = orderSettings(settingsOrder(branch));
     if (settings.dieback > 0.02 && branch.deadFrom > 1 && diedBack(settings, branch, node.axisFraction)) return 0;
     const double live = (1 + settings.stemChlorophyll * Clamp(0.35 + node.axisFraction * 0.65 + branch.order * 0.25, 0, 1)) / 3;
-    if (!(medium.diebackShare > 0)) return live;
+    if (!(site.diebackShare > 0)) return live;
     // the tint runs dead bark, bark, green: a rotted foot is bark's, a dying tip turns through it to dead
     const MediumDamage damage = mediumDamage(branch, node.axisFraction);
     return Mix(Mix(live, 1.0 / 3, damage.rotted), 0, damage.dead);
@@ -455,13 +457,26 @@ TubeSet Grower::collectTubes() {
     for (Node* node : aerialRoot->nodes) {
       const double appearTime = js::Min(ageYears, node->arrivalTime), k = 1 / aerialRoot->thicknessScale, thinRadius = node->unthickenedRadius * k, pillarRadius = node->radius * k;
       const double anchorTime = ageYears > appearTime ? appearTime + js::Round((js::Max(appearTime, aerialRoot->anchoredAt) - appearTime) / (ageYears - appearTime) * 255) / 255 * (ageYears - appearTime) : appearTime;
+      double keys[2 * TUBE_KEYS];
+      if (aerialRoot->collarStem && ageYears > appearTime) {
+        // as thick a share of its stem's collar at every age as at this one
+        const Branch& stem = *aerialRoot->collarStem;
+        const double shareOfCollar = node->radius / woodRadius(stem, *stem.nodes[0], ageYears);
+        std::vector<double> times, radii;
+        for (int sample = 0; sample <= COLLAR_SAMPLES; sample++) {
+          times.push_back(Mix(appearTime, ageYears, static_cast<double>(sample) / COLLAR_SAMPLES));
+          radii.push_back(shareOfCollar * woodRadius(stem, *stem.nodes[0], times.back()));
+        }
+        FitKeys(times, radii, keys);
+        point(node, keys, tintOf(*aerialRoot, *node), node->occlusion);
+        continue;
+      }
       std::vector<std::array<double, 2>> radiusKeys;
       if (anchorTime < ageYears)
         radiusKeys = {{appearTime, (anchorTime > appearTime ? thinRadius : pillarRadius) * thick(appearTime)}, {anchorTime, thinRadius * thick(anchorTime)}, {anchorTime, pillarRadius * thick(anchorTime)}, {ageYears, node->radius}};
       else
         radiusKeys = {{appearTime, thinRadius * thick(appearTime)}, {ageYears, node->radius}};
       while (radiusKeys.size() < TUBE_KEYS) radiusKeys.push_back(radiusKeys.back());
-      double keys[2 * TUBE_KEYS];
       for (int key = 0; key < TUBE_KEYS; key++) {
         keys[key] = radiusKeys[key][0];
         keys[TUBE_KEYS + key] = radiusKeys[key][1];

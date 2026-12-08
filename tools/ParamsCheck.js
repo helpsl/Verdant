@@ -10,7 +10,7 @@
 // same default, DEFAULTS' own; and a page control (page/Viewer.js) spans that range.
 const fs = require('fs'), os = require('os'), path = require('path'), { execFileSync } = require('child_process');
 const root = path.join(__dirname, '..');
-for (const f of ['VerdantParams.js', 'VerdantPresets.js']) require(path.join(root, 'src', f));
+for (const f of ['src/VerdantParams.js', 'cpp/build/generated/js/VerdantPresets.js']) require(path.join(root, f));
 const { DEFAULTS, PRESETS, DEFAULT_PARAMS, PRESET_PARAMS, VIEW_ONLY: VIEW } = globalThis.VerdantParams;
 const defaults = { ...DEFAULTS };
 for (const k of VIEW) delete defaults[k];

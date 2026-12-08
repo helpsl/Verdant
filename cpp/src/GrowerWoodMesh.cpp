@@ -188,7 +188,7 @@ void Grower::woodMesh() {
       const bool isDeadTip = branch.isAerial ? branch.bareRoot == Branch::BareRoot::Dry : diedBack(settings, branch, ring.axisFraction);
       Vec3 stemBaseColor = branch.isEpiphyte || branch.isStolon || branch.bareRoot == Branch::BareRoot::Pale ? velamenColor : (isDeadTip ? deadBarkColor : vector3::Lerp(barkColor, greenStemColor, chlorophyll));
       if (!branch.isAerial && chlorophyll > 0 && diedDown > 0) stemBaseColor = vector3::Lerp(stemBaseColor, deadBarkColor, diedDown);
-      if (!branch.isAerial && medium.diebackShare > 0) {
+      if (!branch.isAerial && site.diebackShare > 0) {
         const MediumDamage damage = mediumDamage(branch, ring.axisFraction);
         stemBaseColor = vector3::Lerp(vector3::Lerp(stemBaseColor, barkColor, damage.rotted), deadBarkColor, damage.dead);
       }
