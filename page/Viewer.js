@@ -1,7 +1,7 @@
 // The viewer page (index.html): WebGL2 renderer, controls and generator client. Loaded after
 // the src/ scripts, whose globals it uses.
 'use strict';
-const { DEFAULTS, DEFAULT_PARAMS, paramsToFlat, flatToParams, mergeParams, orderSettings } = VerdantParams;
+const { DEFAULTS, DEFAULT_PARAMS, PRESETS, paramsToFlat, flatToParams, mergeParams, orderSettings } = VerdantParams;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const deg2rad = (d) => d * Math.PI / 180;
 const V3 = {
