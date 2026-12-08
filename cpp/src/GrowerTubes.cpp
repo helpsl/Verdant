@@ -16,6 +16,8 @@
 
 namespace verdant {
 
+constexpr int COLLAR_SAMPLES = 16; // of a stem's collar radius over a root's life
+
 void FitKeys(const std::vector<double>& times, const std::vector<double>& radii, double* out) {
   constexpr int K = TUBE_KEYS;
   int count = static_cast<int>(times.size());
@@ -455,13 +457,26 @@ TubeSet Grower::collectTubes() {
     for (Node* node : aerialRoot->nodes) {
       const double appearTime = js::Min(ageYears, node->arrivalTime), k = 1 / aerialRoot->thicknessScale, thinRadius = node->unthickenedRadius * k, pillarRadius = node->radius * k;
       const double anchorTime = ageYears > appearTime ? appearTime + js::Round((js::Max(appearTime, aerialRoot->anchoredAt) - appearTime) / (ageYears - appearTime) * 255) / 255 * (ageYears - appearTime) : appearTime;
+      double keys[2 * TUBE_KEYS];
+      if (aerialRoot->collarStem && ageYears > appearTime) {
+        // as thick a share of its stem's collar at every age as at this one
+        const Branch& stem = *aerialRoot->collarStem;
+        const double shareOfCollar = node->radius / woodRadius(stem, *stem.nodes[0], ageYears);
+        std::vector<double> times, radii;
+        for (int sample = 0; sample <= COLLAR_SAMPLES; sample++) {
+          times.push_back(Mix(appearTime, ageYears, static_cast<double>(sample) / COLLAR_SAMPLES));
+          radii.push_back(shareOfCollar * woodRadius(stem, *stem.nodes[0], times.back()));
+        }
+        FitKeys(times, radii, keys);
+        point(node, keys, tintOf(*aerialRoot, *node), node->occlusion);
+        continue;
+      }
       std::vector<std::array<double, 2>> radiusKeys;
       if (anchorTime < ageYears)
         radiusKeys = {{appearTime, (anchorTime > appearTime ? thinRadius : pillarRadius) * thick(appearTime)}, {anchorTime, thinRadius * thick(anchorTime)}, {anchorTime, pillarRadius * thick(anchorTime)}, {ageYears, node->radius}};
       else
         radiusKeys = {{appearTime, thinRadius * thick(appearTime)}, {ageYears, node->radius}};
       while (radiusKeys.size() < TUBE_KEYS) radiusKeys.push_back(radiusKeys.back());
-      double keys[2 * TUBE_KEYS];
       for (int key = 0; key < TUBE_KEYS; key++) {
         keys[key] = radiusKeys[key][0];
         keys[TUBE_KEYS + key] = radiusKeys[key][1];

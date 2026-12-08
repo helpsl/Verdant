@@ -268,6 +268,7 @@ void Grower::lateralRoots() {
     double radius, length, arrival;
     int rank;
     const Branch* stem; // (a main root's: its stem; none for forks and a rosette's)
+    const Branch* collarStem;
   };
   std::vector<Start> starts;
   const size_t stemCount = rosette ? 1 : stems.size();
@@ -283,14 +284,14 @@ void Grower::lateralRoots() {
         // from under the collar, a woody plant's roots thicker
         const Vec3 base = vector3::AddScaled(vector3::AddScaled(collar, radial, collarRadius * 0.5), upAxis, -collarRadius * 0.3);
         const double thickness = (woody ? rootRandom.range(0.26, 0.36) : rootRandom.range(0.12, 0.2)) * bare->radiusScale;
-        starts.push_back({base, vector3::Norm(vector3::AddScaled(vector3::Scale(radial, js::Cos(dip)), soilAxis, -js::Sin(dip))), collarRadius * thickness, rootReach, 0, 0, rosette ? nullptr : stems[stem]});
+        starts.push_back({base, vector3::Norm(vector3::AddScaled(vector3::Scale(radial, js::Cos(dip)), soilAxis, -js::Sin(dip))), collarRadius * thickness, rootReach, 0, 0, rosette ? nullptr : stems[stem], rosette ? nullptr : stems[stem]});
       } else if (woody) {
         lateralRootBearings[stems[stem]].push_back(radial);
-        const Vec3 shoulder = vector3::AddScaled(vector3::AddScaled(collar, radial, collarRadius * 0.25), upAxis, collarRadius * 0.3);
-        starts.push_back({shoulder, vector3::Norm(vector3::AddScaled(radial, soilAxis, -0.45)), collarRadius * rootRandom.range(0.26, 0.36), rootReach, 0, 0, stems[stem]});
+        // from the stem's axis at the soil, so it leaves a collar of any age at its surface
+        starts.push_back({collar, radial, collarRadius * rootRandom.range(0.26, 0.36), rootReach, 0, 0, stems[stem], stems[stem]});
       } else {
         const Vec3 base = vector3::AddScaled(vector3::AddScaled(collar, radial, collarRadius * 0.5), upAxis, -collarRadius * 0.3);
-        starts.push_back({base, vector3::Norm(vector3::AddScaled(vector3::Scale(radial, js::Cos(dip)), soilAxis, -js::Sin(dip))), collarRadius * rootRandom.range(0.12, 0.2), rootReach, 0, 0, rosette ? nullptr : stems[stem]});
+        starts.push_back({base, vector3::Norm(vector3::AddScaled(vector3::Scale(radial, js::Cos(dip)), soilAxis, -js::Sin(dip))), collarRadius * rootRandom.range(0.12, 0.2), rootReach, 0, 0, rosette ? nullptr : stems[stem], rosette ? nullptr : stems[stem]});
       }
     }
   }
@@ -318,7 +319,7 @@ void Grower::lateralRoots() {
       if (start.rank < 2 && (segment == LATERAL_ROOT_SEGMENTS / 3 || segment == 2 * LATERAL_ROOT_SEGMENTS / 3)) {
         const double side = rootRandom.next() < 0.5 ? -1 : 1, turn = side * rootRandom.range(0.5, 0.9);
         // (a hanging root forks about its own normal: a turn about the plumb line would leave it where it is)
-        starts.push_back({tip.position, vector3::Norm(vector3::RotAxis(tip.direction, bare ? tip.normal : soilAxis, turn)), node->radius * 0.6, start.length * (1 - fraction) * 0.75, node->arrivalTime, start.rank + 1, nullptr});
+        starts.push_back({tip.position, vector3::Norm(vector3::RotAxis(tip.direction, bare ? tip.normal : soilAxis, turn)), node->radius * 0.6, start.length * (1 - fraction) * 0.75, node->arrivalTime, start.rank + 1, nullptr, start.collarStem});
       }
     }
     Branch* root = newBranch();
@@ -330,6 +331,7 @@ void Grower::lateralRoots() {
     root->thicknessScale = Mix(0.4, 1, ageShare);
     root->anchoredAt = js::POSITIVE_INFINITY;
     root->rootStem = start.stem;
+    root->collarStem = start.collarStem;
     if (bare) root->bareRoot = bare->surface;
     aerialRoots.push_back(root);
   }

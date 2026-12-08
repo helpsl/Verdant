@@ -700,7 +700,9 @@ const FS_LINE = `#version 300 es
 let gl, progMain, progInst, progLine, progTube, progOrgan, progFrond, supportGL = null, instMeshes = [], organGL = [], frondGL = [], linearGL = [], recGL = [], lineVAO, lineCount = 0;
 let tubeGL = null;   // the plant's tubes on the GPU
 let bakeOn = true;   // the tube points' values baked a growth time (bakeTubes); off: worked out at each vertex (to compare)
-const cam = { yaw: 0.65, pitch: 0.34, dist: 10.5, targetY: 3.1 };
+// (panX, panZ: the orbit's centre moved off the plant's axis)
+const cam = { yaw: 0.65, pitch: 0.34, dist: 10.5, targetY: 3.1, panX: 0, panZ: 0 };
+const camTarget = () => [cam.panX, cam.targetY, cam.panZ];
 let ontogenyPlaying = false;
 // years since germination (a preset loads at the season of its last year)
 let timeYears = 0;
@@ -948,12 +950,12 @@ const lodPxPerRad = (canvas) => (canvas.clientHeight || canvas.height) / (2 * Ma
 const CULL_MOVE = 0.3, CULL_TURN = 0.3;
 let cullOn = true;   // (off: everything drawn, to compare)
 const VIEW_FOV = deg2rad(46);
-const viewOf = (eye, targetY, aspect, dist) => ({ eye: [...eye], ty: targetY, aspect, dist });
+const viewOf = (eye, target, aspect, dist) => ({ eye: [...eye], target: [...target], aspect, dist });
 // how far one view is from another, in the eye's distances (an aspect's change as its log)
-const viewMoved = (a, b) => (Math.hypot(a.eye[0] - b.eye[0], a.eye[1] - b.eye[1], a.eye[2] - b.eye[2]) + Math.abs(a.ty - b.ty)) / Math.max(0.05, b.dist) + Math.abs(Math.log(a.aspect / b.aspect));
+const viewMoved = (a, b) => (Math.hypot(a.eye[0] - b.eye[0], a.eye[1] - b.eye[1], a.eye[2] - b.eye[2]) + Math.hypot(a.target[0] - b.target[0], a.target[1] - b.target[1], a.target[2] - b.target[2])) / Math.max(0.05, b.dist) + Math.abs(Math.log(a.aspect / b.aspect));
 function cullFrustum(v) {
   if (!cullOn) return null;
-  const f = V3.norm(V3.sub([0, v.ty, 0], v.eye)), rt = V3.norm(V3.cross(f, Math.abs(f[1]) > 0.999 ? [1, 0, 0] : [0, 1, 0])), up = V3.cross(rt, f);
+  const f = V3.norm(V3.sub(v.target, v.eye)), rt = V3.norm(V3.cross(f, Math.abs(f[1]) > 0.999 ? [1, 0, 0] : [0, 1, 0])), up = V3.cross(rt, f);
   const tv = Math.tan(VIEW_FOV / 2), back = CULL_MOVE * v.dist / Math.min(tv, tv * v.aspect);
   const aV = Math.min(1.5, VIEW_FOV / 2 + CULL_TURN), aH = Math.min(1.5, Math.atan(tv * v.aspect) + CULL_TURN);
   return { o: V3.sub(v.eye, V3.scale(f, back)), f, rt, up, cV: Math.cos(aV), sV: Math.sin(aV), cH: Math.cos(aH), sH: Math.sin(aH) };
@@ -1659,7 +1661,7 @@ function buildLines(lightDir, collider) {
     }
   }
   if (state.showLightDirection) {
-    const lo = [0, Math.max(1.5, cam.targetY), 0];
+    const lo = [cam.panX, Math.max(1.5, cam.targetY), cam.panZ];
     seg(lo, V3.addS(lo, lightDir, 2.2), [1.0, 0.86, 0.25]);
   }
 
@@ -2456,7 +2458,7 @@ function buildDrawer() {
   pSec.querySelectorAll('[data-preset]').forEach(btn => btn.addEventListener('click', () => {
     activePreset = btn.dataset.preset;
     Object.assign(state, DEFAULTS, PRESETS[activePreset]);
-    cam.dist = state.camDist; cam.targetY = state.camTargetY;
+    cam.dist = state.camDist; cam.targetY = state.camTargetY; cam.panX = cam.panZ = 0;
     cam.yaw = state.supportMode === 'wall' ? -Math.abs(cam.yaw) : Math.abs(cam.yaw);   // a wall's face is towards -x
     pSec.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('active', b === btn));
     timeFromState(); syncUI(); regenerate();
@@ -2621,24 +2623,50 @@ function showError(msg) {
 }
 
 function initCamera(canvas) {
-  let dragging = false, lx = 0, ly = 0, pinchD = 0;
-  canvas.addEventListener('pointerdown', (e) => { dragging = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
+  const PAN_LIMIT = 30;
+  let dragging = false, panning = false, lx = 0, ly = 0, pinchD = 0, pinchX = 0, pinchY = 0;
+  const touches = new Set();
+  // moves the orbit's centre in the screen's plane, so what is under the pointer stays under it
+  const pan = (dx, dy) => {
+    const perPixel = 2 * cam.dist * Math.tan(VIEW_FOV / 2) / Math.max(1, canvas.clientHeight);
+    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    cam.panX = clamp(cam.panX + (-cy * dx - sp * sy * dy) * perPixel, -PAN_LIMIT, PAN_LIMIT);
+    cam.targetY = clamp(cam.targetY + cp * dy * perPixel, -PAN_LIMIT, PAN_LIMIT);
+    cam.panZ = clamp(cam.panZ + (sy * dx - sp * cy * dy) * perPixel, -PAN_LIMIT, PAN_LIMIT);
+  };
+  // drag: orbit; right or middle button, or Shift: pan; two fingers: pan and pinch
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') touches.add(e.pointerId);
+    dragging = true; panning = e.button === 1 || e.button === 2 || e.shiftKey;
+    lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId);
+  });
   canvas.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    cam.yaw -= (e.clientX - lx) * 0.007;
-    cam.pitch = clamp(cam.pitch + (e.clientY - ly) * 0.006, -0.25, 1.45);
+    if (!dragging || touches.size > 1) return;
+    if (panning) pan(e.clientX - lx, e.clientY - ly);
+    else {
+      cam.yaw -= (e.clientX - lx) * 0.007;
+      cam.pitch = clamp(cam.pitch + (e.clientY - ly) * 0.006, -0.25, 1.45);
+    }
     lx = e.clientX; ly = e.clientY;
   });
-  canvas.addEventListener('pointerup', () => { dragging = false; });
+  const release = (e) => { touches.delete(e.pointerId); dragging = touches.size > 0; };
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); cam.dist = clamp(cam.dist * (1 + e.deltaY * 0.001), 0.7, 26); }, { passive: false });
   canvas.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 2) pinchD = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    if (e.touches.length !== 2) return;
+    pinchD = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    pinchX = (e.touches[0].clientX + e.touches[1].clientX) / 2; pinchY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
   }, { passive: true });
   canvas.addEventListener('touchmove', (e) => {
     if (e.touches.length === 2) {
       const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
       if (pinchD > 0) cam.dist = clamp(cam.dist * (pinchD / d), 0.7, 26);
       pinchD = d;
+      const x = (e.touches[0].clientX + e.touches[1].clientX) / 2, y = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      pan(x - pinchX, y - pinchY);
+      pinchX = x; pinchY = y;
     }
   }, { passive: true });
 }
@@ -2748,13 +2776,14 @@ function initApp() {
       gl.clearColor(0.055, 0.075, 0.115, 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
+      const target = camTarget();
       const eye = [
-        Math.cos(cam.pitch) * Math.sin(cam.yaw) * cam.dist,
-        cam.targetY + Math.sin(cam.pitch) * cam.dist,
-        Math.cos(cam.pitch) * Math.cos(cam.yaw) * cam.dist
+        target[0] + Math.cos(cam.pitch) * Math.sin(cam.yaw) * cam.dist,
+        target[1] + Math.sin(cam.pitch) * cam.dist,
+        target[2] + Math.cos(cam.pitch) * Math.cos(cam.yaw) * cam.dist
       ];
-      const vp = M4.mul(M4.persp(deg2rad(46), canvas.width / canvas.height, 0.05, 80), M4.lookAt(eye, [0, cam.targetY, 0], [0, 1, 0]));
-      const view = viewOf(eye, cam.targetY, canvas.width / canvas.height, cam.dist);
+      const vp = M4.mul(M4.persp(VIEW_FOV, canvas.width / canvas.height, 0.05, 80), M4.lookAt(eye, target, [0, 1, 0]));
+      const view = viewOf(eye, target, canvas.width / canvas.height, cam.dist);
       // the tubes' sides by size on screen, and what's in view: again once the view has
       // moved a tenth of the eye's distance (before any drawing: that frame sorts no
       // instances, so the two never share one)

@@ -11,6 +11,8 @@ tools/BuildPage.js verdant.html` makes a standalone copy, one file, that runs an
 
 The page: `index.html` (markup), `page/viewer.css`, `page/Viewer.js` (the WebGL2 renderer
 and the controls), and the generator's scripts in `src/`, each its own file.
+Drag orbits; the wheel or a pinch zooms; a right or middle drag, Shift and drag, or two
+fingers pan (choosing a plant centres it again).
 
 ## Using the generator elsewhere
 

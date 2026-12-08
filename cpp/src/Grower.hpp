@@ -194,8 +194,9 @@ struct Branch {
                                   Dry };
   BareRoot bareRoot = BareRoot::No;
   double rootStart = 0, thicknessScale = 1, anchoredAt = js::POSITIVE_INFINITY;
-  int rootPlanIndex = -1;           // its origin's index in rootPlan, or -1
-  const Branch* rootStem = nullptr; // a lateral root's stem
+  int rootPlanIndex = -1;             // its origin's index in rootPlan, or -1
+  const Branch* rootStem = nullptr;   // a lateral root's stem
+  const Branch* collarStem = nullptr; // the stem whose collar a lateral root or its fork thickens with
   // twig clusters
   Branch* clusterRoot = nullptr;
   std::optional<ClusterDesc> cluster;
