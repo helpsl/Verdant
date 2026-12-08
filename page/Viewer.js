@@ -1420,13 +1420,14 @@ function uploadLods(set) {
 // few years' needles, longer, never gone: LIFE_CLASS upper bounds, years), each class a
 // range in appear order: a long-lived instance early in the order would otherwise keep
 // every later short-lived one in the range drawn; a class wastes at most its own span
-// Pruning (stochastic simplification): a leaf or needle shoot smaller than PRUNE_PX on
-// screen (its length, its reach) is one of a share of them drawn, a half, a quarter or an
+// Pruning (stochastic simplification): a needle shoot smaller than PRUNE_PX on screen (its
+// length, its reach), or a leaf smaller than LEAF_PRUNE_PX (a blade twice the size shows
+// its growing as the eye moves), is one of a share of them drawn, a half, a quarter or an
 // eighth (PRUNE_STEPS), each scaled up by the root of the share's inverse so the crown
 // covers what it did. Which ones: frac(j × golden ratio) < share, so a quarter's are
 // among the half's and spread through the set. Leaves at a few pixels are most of a big
 // crown's instances (oak: 334 000 leaves, spruce: 204 000 shoots at the default view)
-const PRUNE_PX = 6, PRUNE_STEPS = 3, PHI = 0.6180339887498949;
+const PRUNE_PX = 6, LEAF_PRUNE_PX = 3, PRUNE_STEPS = 3, PHI = 0.6180339887498949;
 const LIFE_CLASS = [0.6, 1.1, 1.6, 2.5, 4, 8, 16, 32, Infinity], NLC = LIFE_CLASS.length + 1;
 const lifeClass = (d) => { let c = 0; while (c < LIFE_CLASS.length && !(d < LIFE_CLASS[c])) c++; return c; };
 const SORT_MS = 4;   // a frame's time for sort jobs, over all sets
@@ -1454,7 +1455,7 @@ function sortStep(nm, budget) {
       // (small: one of a share kept, scaled up, or not drawn)
       let q = 0;
       if (nm.prunes) {
-        const share = ((Sc[j] * nm.reach / dist) * pxPerRad / PRUNE_PX) ** 2;
+        const share = ((Sc[j] * nm.reach / dist) * pxPerRad / (nm.set.tkind === 'leaf' ? LEAF_PRUNE_PX : PRUNE_PX)) ** 2;
         while (q < PRUNE_STEPS && share < 2 ** -(q + 1)) q++;
       }
       const grow = Math.SQRT2 ** q;
