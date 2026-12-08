@@ -1498,6 +1498,50 @@ void Grower::axisFoliage() {
     const auto startIndex = static_cast<size_t>(js::Max(1, js::Floor(branch.matureNodeCount * settings.foliageStart)));
     std::set<int> childAt;
     for (const Child& child : branch.children) childAt.insert(child.nodeIndex);
+    // a ribbed stem's ribs fade where a branch joins it (TubeSet.crossSection); what stands on them comes down with them
+    struct Borne {
+      const Branch* branch;
+      Vec3 junction;
+      double radius, from;
+    };
+    std::vector<Borne> borne;
+    const bool ribsFade = isRibbed && config.ribDepth > 0 && !branch.isAerial;
+    if (ribsFade) {
+      auto bear = [&](const Branch& kid, int at) {
+        const auto& kidNodes = nodesOf(kid);
+        if (kid.isAerial || kidNodes.size() < 2 || at < 0 || at >= static_cast<int>(nodes.size())) return;
+        borne.push_back({&kid, nodes[static_cast<size_t>(at)]->position, kidNodes[0]->radius * (1 - config.jointConstriction), playbackOn ? axisInterval(kid)[0] : -js::POSITIVE_INFINITY});
+      };
+      if (playbackOn)
+        for (const auto& [at, kids] : branch.kidsAt)
+          for (const Branch* kid : kids) bear(*kid, at);
+      else
+        for (const Child& child : branch.children) bear(*child.branch, child.nodeIndex);
+    }
+    // how far the ribs stand (0..1) under a point on the round of `node`, at time `when`
+    auto ribsStand = [&](const Node& node, const Vec3& onRound, double when) {
+      double stand = 1;
+      if (branch.parentBranch && !branch.parentBranch->isAerial && config.branchCollar + JUNCTION_FILLET * config.junctionBlend > 0) {
+        const Branch& parent = *branch.parentBranch;
+        const auto& parentNodes = branch.parentIndex < static_cast<int>(parent.nodes.size()) ? parent.nodes : parent.nodesAll;
+        const Node& parentNode = *parentNodes[static_cast<size_t>(branch.parentIndex)];
+        const Vec3 offset = vector3::Sub(node.position, parentNode.position);
+        double along = vector3::Dot(offset, parentNode.direction);
+        if (&parentNode == parentNodes.back()) along = js::Min(along, 0);
+        const double bark = parentNode.radius * (1 - config.ribDepth), baseRadius = nodes[0]->radius * (1 - config.jointConstriction);
+        stand = SmoothStep(0, 1, (vector3::Len(vector3::AddScaled(offset, parentNode.direction, -along)) - bark) / js::Max(1e-6, 1.5 * baseRadius));
+      }
+      const Borne* thickest = nullptr;
+      for (const Borne& kid : borne)
+        if (kid.from <= when && (thickest == nullptr || kid.radius > thickest->radius) && vector3::Len(vector3::Sub(node.position, kid.junction)) <= RIB_FADE_REACH * kid.radius) thickest = &kid;
+      if (thickest != nullptr) {
+        const auto& kidNodes = nodesOf(*thickest->branch);
+        const Vec3 out = vector3::Norm(vector3::Sub(kidNodes[1]->position, kidNodes[0]->position)), offset = vector3::Sub(onRound, kidNodes[0]->position);
+        const double fromRay = vector3::Len(vector3::AddScaled(offset, out, -js::Max(0, vector3::Dot(offset, out))));
+        stand *= SmoothStep(1.1 * thickest->radius, 2.2 * thickest->radius, fromRay);
+      }
+      return stand;
+    };
     for (size_t i = startIndex; i < nodes.size(); i++) {
       Node& node = *nodes[i];
       if (!node.isNode) continue;
@@ -1519,6 +1563,16 @@ void Grower::axisFoliage() {
         pieces = {{-js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, false}};
       else
         pieces = {{-js::POSITIVE_INFINITY, kidInterval[0], false}, {kidInterval[0], kidInterval[1], true}, {kidInterval[1], js::POSITIVE_INFINITY, false}};
+      // (and a piece from each branch that comes to fade the ribs here)
+      for (const Borne& kid : borne) {
+        if (!playbackOn || vector3::Len(vector3::Sub(node.position, kid.junction)) > RIB_FADE_REACH * kid.radius) continue;
+        for (size_t at = 0; at < pieces.size(); at++)
+          if (pieces[at].start < kid.from && kid.from < pieces[at].end) {
+            pieces.insert(pieces.begin() + static_cast<std::ptrdiff_t>(at) + 1, {kid.from, pieces[at].end, pieces[at].kid});
+            pieces[at].end = kid.from;
+            break;
+          }
+      }
       const double radiusNow = node.radius;
       for (const Piece& piece : pieces) {
         const bool here = !shed && ageYears >= piece.start && ageYears < piece.end;
@@ -1555,7 +1609,8 @@ void Grower::axisFoliage() {
             azimuth = (ribIndex / config.ribCount) * js::PI * 2;
           }
           Vec3 radial = vector3::RotAxis(node.normal, node.direction, azimuth);
-          const double off = node.radius * (isRibbed ? 1 + config.ribDepth * 0.95 : 0.92);
+          const double ribs = ribsFade ? ribsStand(node, vector3::AddScaled(node.position, radial, node.radius), piece.start) : 1;
+          const double off = node.radius * (isRibbed ? 1 + config.ribDepth * 0.95 * ribs : 0.92);
           Vec3 basePoint = vector3::AddScaled(node.position, radial, off);
           if (isCladode && !branch.isAerial) {
             const double padRadius = node.radius * cladodeScale(node.axisFraction / js::Max(1e-6, nodes.back()->axisFraction));

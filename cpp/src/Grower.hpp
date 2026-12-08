@@ -104,6 +104,7 @@ inline constexpr double PAD_END_POINTS[] = {0.4, 0.7, 0.9}; // where an oval pad
 inline constexpr double TRUNK_FLARE_FADE = 4.5;
 inline constexpr double COLLAR_LENGTH_RADII = 1.5; // a branch collar's reach beyond its parent's bark, × the branch's radius
 inline constexpr double JUNCTION_FILLET = 0.35;    // the swelling a junction's fillet adds at the bark, at junction blend 1
+inline constexpr double RIB_FADE_REACH = 2.5;      // base radii of a branch, along its ribbed parent, in which the parent's ribs fade round it
 inline constexpr double BURIED_BUD_RADII = 1.0;    // nodes nearer a limb's base than this × its parent's radius lie inside the parent's wood and bear no buds
 // a plant this long to mature has woody, structural roots; quicker ones, fibrous
 inline constexpr double WOODY_MATURITY_YEARS = 3; // the root flare is gone by 1/4.5 of the trunk's length
