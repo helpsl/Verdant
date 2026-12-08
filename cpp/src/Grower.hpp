@@ -734,6 +734,7 @@ public:
 
   // the pipe model
   void pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf);
+  double pipeTipRadius(const Branch& branch) const;
   double rootFlare(double axisFraction) const;
   double trunkSwelling(double axisFraction) const;
   bool isSwellingTrunk(const Branch& branch) const;

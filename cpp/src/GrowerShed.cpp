@@ -35,19 +35,24 @@ bool Grower::isSwellingTrunk(const Branch& branch) const {
          config.crossSectionMode == CrossSectionMode::Circular;
 }
 
+// the radius the pipe model starts an axis's tip from
+double Grower::pipeTipRadius(const Branch& branch) const {
+  const double tipFraction = orderSettings(settingsOrder(branch)).tipRadiusFraction;
+  if (!IsNull(tipFraction)) return trunkRadius * tipFraction;
+  if (config.pipeModel == PipeModel::LeafArea) return 0.003;
+  if (branch.order == 0 && meristem == MeristemLayout::ApicalRosette) return branch.baseRadius * 0.58;
+  const double baseTipRadius = config.crossSectionMode == CrossSectionMode::Ribbed ? trunkRadius * 0.62 : js::Max(0.008, trunkRadius * 0.085);
+  return baseTipRadius * js::Pow(0.78, branch.order);
+}
+
 // the pipe model (da Vinci's rule), for the mature plant
 void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf) {
   auto pipeEnd = [&](const Branch& branch) { return js::Min(branch.death, yearsToMaturity); };
   const bool useLeafPipes = config.pipeModel == PipeModel::LeafArea;
   const double pipeExponent = Clamp(config.pipeExp, 1.8, 3.0);
-  const double baseTipRadius = config.crossSectionMode == CrossSectionMode::Ribbed ? trunkRadius * 0.62 : js::Max(0.008, trunkRadius * 0.085);
   for (size_t branchIndex = branches.size(); branchIndex-- > 0;) {
     Branch& branch = *branches[branchIndex];
-    const double tipFraction = orderSettings(settingsOrder(branch)).tipRadiusFraction;
-    const double tipRadius = !IsNull(tipFraction) ? trunkRadius * tipFraction
-                                                  : (useLeafPipes ? 0.003
-                                                                  : (branch.order == 0 && meristem == MeristemLayout::ApicalRosette ? branch.baseRadius * 0.58
-                                                                                                                                    : baseTipRadius * js::Pow(0.78, branch.order)));
+    const double tipRadius = pipeTipRadius(branch);
     double pipeSum = js::Pow(tipRadius, pipeExponent);
     std::vector<double> leafAreas;
     if (useLeafPipes) leafAreas = leafAreasOf(branch);

@@ -28,6 +28,7 @@ constexpr double PAD_WIDEST_AT = 0.6, PAD_BASE_STRAIGHTNESS = 0.95, PAD_JOINT_SH
 // they brown; the droop its leaves wilt to as its shoots die back; its roots' reach at vigor 0
 constexpr std::string_view CHLOROTIC_COLOR = "#c9bd5a";
 constexpr double MAX_TURN_FROM_WOOD = 0.6;  // radians a step
+constexpr double STEPS_SEEN_AHEAD = 3;      // how far ahead of its tip a growing axis meets wood, in steps
 constexpr double FLAGGED_TIP_RADIUS = 0.02; // metres: the thickest growing tip the wind trains in full
 constexpr double CHLOROSIS_REACH = 0.65, WILTED_LEAF_DROOP_DEG = 150, FAILING_ROOT_EXTENT = 0.4;
 // a site's stress (docs/site.md; our judgement throughout). How far inside each limit of its
@@ -482,6 +483,11 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     branch->nodes.push_back(node);
   }
 
+  // the wood this axis is expected to make, for those after to keep clear of: the pipe model has
+  // yet to run, and leaves a side axis far slenderer than the radius it grows at
+  const double tipRadius = js::Min(baseRadius, pipeTipRadius(*branch));
+  const double ordersBorne = js::Max(0, effectiveMaxOrder - 1 - order); // (the more orders it will bear, the nearer its growing radius)
+  const double expectedRadius = order == 0 ? baseRadius : js::Min(baseRadius, (ordersBorne > 0 ? 1 : 2) * tipRadius * js::Pow(baseRadius / tipRadius, ordersBorne / (ordersBorne + 1)));
   int i = 0;
   double freeFrom = 0;
   for (; i < segmentCount; i++) {
@@ -577,9 +583,9 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     if (js::Abs(torsionStep) > 1e-5) normal = vector3::Norm(vector3::RotAxis(normal, direction, torsionStep));
 
     // 8. Around wood already grown: the tip turns aside by what the step would overlap
-    const double stepRadius = baseRadius * (1 - 0.55 * axisFraction);
+    const double stepRadius = expectedRadius * (1 - 0.55 * axisFraction);
     if (!growingEarly) {
-      const std::optional<WoodSpace::Contact> contact = woodSpace->contact(position, vector3::AddScaled(position, direction, stepLength), stepRadius, branch, arcLength);
+      const std::optional<WoodSpace::Contact> contact = woodSpace->contact(position, vector3::AddScaled(position, direction, STEPS_SEEN_AHEAD * stepLength), stepRadius, branch, arcLength);
       const Vec3 aside = contact ? vector3::Perp(contact->away, direction) : Vec3{0, 0, 0};
       const double asideLength = vector3::Len(aside);
       if (asideLength > 1e-6) {
@@ -707,12 +713,15 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   size_t firstClear = 1;
   while (firstClear + 1 < branch->nodes.size() && vector3::Len(vector3::Sub(branch->nodes[firstClear]->position, branch->nodes[0]->position)) < buriedReach) firstClear++;
   if (order < effectiveMaxOrder - 1 && pendingAxes() < static_cast<size_t>(maxBranches)) {
+    int shootsAt = -1;
     for (size_t k = 1; k < branch->nodes.size(); k++) {
       const Node& node = *branch->nodes[std::max(k, firstClear)];
       const int nodeIndex = static_cast<int>(std::max(k, firstClear));
       if (!branch->nodes[k]->isNode || node.axisFraction < settings.spawnStart) continue;
       if (!growingEarly && order > 0 && settings.shadeTol < 1 && lightAt(node.position) < (1 - settings.shadeTol) * 0.32) continue;
       if (axisRandom.next() > settings.budBreakProb) continue;
+      if (nodeIndex == shootsAt) continue; // (a node's buds break once)
+      shootsAt = nodeIndex;
       for (size_t budIndex = 0; budIndex < node.buds.size(); budIndex++) {
         if (pendingAxes() >= static_cast<size_t>(maxBranches)) break;
         const double budAzimuth = settings.crossSectionMode == CrossSectionMode::CladodeFlat ? (js::Cos(node.buds[budIndex]) >= 0 ? 0 : js::PI) : node.buds[budIndex];
@@ -739,10 +748,13 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   }
   // Early shoots below spawnStart (earlyShootStart)
   if (order < effectiveMaxOrder - 1 && settings.earlyShootStart < settings.spawnStart) {
+    int shootsAt = -1;
     for (size_t k = 1; k < branch->nodes.size(); k++) {
       const Node& node = *branch->nodes[std::max(k, firstClear)];
       const int nodeIndex = static_cast<int>(std::max(k, firstClear));
       if (!branch->nodes[k]->isNode || node.axisFraction < settings.earlyShootStart || node.axisFraction >= settings.spawnStart) continue;
+      if (nodeIndex == shootsAt) continue;
+      shootsAt = nodeIndex;
       auto hashFraction = [&](double budSlot, double salt) { return Hash32(seed, nodeIndex * 64 + budSlot, salt) / 4294967296.0; };
       if (hashFraction(0, 0x657262) > settings.budBreakProb) continue;
       for (size_t budIndex = 0; budIndex < node.buds.size(); budIndex++) {
