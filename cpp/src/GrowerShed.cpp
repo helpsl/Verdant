@@ -325,6 +325,112 @@ FoliageLight Grower::foliageAt(double yearTime) {
 }
 
 // PASS 1A: self-shading shed, then the cut back to the age
+// A shoot starts at its parent's pith, and the plant is laid out as slender axes. As an axis
+// thickens it closes over the base of each shoot on it, and over whatever else lies within
+// its girth: a shoot mostly covered, or with its tip covered, dies when the last of that is
+// reached; the rest bear no leaves inside the wood. Only an axis much thicker than the shoot
+// covers it, so limbs of a fork do not cover one another.
+void Grower::engulf() {
+  constexpr double CELL_SIZE = 0.5, LEAST_COVERING_RADIUS = 0.02, COVERING_RADIUS_RATIO = 3, DEAD_COVERED_SHARE = 0.5;
+  constexpr double LEAST_SPUR_BURYING_RADIUS = 0.04, SPUR_BURYING_RADIUS_RATIO = 1.5;
+  constexpr int DATE_STEPS = 12;
+  struct Segment {
+    const Branch* branch;
+    const Node *from, *to;
+    double fromRadius, toRadius;
+  };
+  std::vector<Segment> segments;
+  std::map<std::array<int, 3>, std::vector<size_t>> cells;
+  auto cellOf = [](double coordinate) { return static_cast<int>(js::Floor(coordinate / CELL_SIZE)); };
+  for (const Branch* branch : branches) {
+    if (branch->isAerial || branch->death <= yearsToMaturity) continue;
+    for (size_t i = 0; i + 1 < branch->nodes.size(); i++) {
+      const Node &from = *branch->nodes[i], &to = *branch->nodes[i + 1];
+      const double fromRadius = woodRadius(*branch, from, yearsToMaturity), toRadius = woodRadius(*branch, to, yearsToMaturity), reach = js::Max(fromRadius, toRadius);
+      if (reach < LEAST_COVERING_RADIUS) continue;
+      segments.push_back({branch, &from, &to, fromRadius, toRadius});
+      std::array<int, 3> low{}, high{};
+      for (size_t axis = 0; axis < 3; axis++) {
+        low[axis] = cellOf(js::Min(from.position[axis], to.position[axis]) - reach);
+        high[axis] = cellOf(js::Max(from.position[axis], to.position[axis]) + reach);
+      }
+      for (int x = low[0]; x <= high[0]; x++)
+        for (int y = low[1]; y <= high[1]; y++)
+          for (int z = low[2]; z <= high[2]; z++) cells[{x, y, z}].push_back(segments.size() - 1);
+    }
+  }
+  // how deep the point lies in the segment's wood at the age, as a share of its radius there (above 0: inside)
+  auto depthIn = [&](const Segment& segment, const Vec3& point, double atAge) {
+    const Vec3 along = vector3::Sub(segment.to->position, segment.from->position);
+    const double t = Clamp(vector3::Dot(vector3::Sub(point, segment.from->position), along) / js::Max(1e-12, vector3::Dot(along, along)), 0, 1);
+    const double radius = atAge >= yearsToMaturity ? Mix(segment.fromRadius, segment.toRadius, t) : Mix(woodRadius(*segment.branch, *segment.from, atAge), woodRadius(*segment.branch, *segment.to, atAge), t);
+    return radius > 0 ? 1 - vector3::Len(vector3::Sub(point, vector3::AddScaled(segment.from->position, along, t))) / radius : -1;
+  };
+  for (Branch* branch : branches) {
+    if (branch->parentBranch == nullptr || branch->isAerial || branch->death <= branch->birth) continue;
+    std::vector<const Segment*> covering(branch->nodes.size(), nullptr);
+    double coveredLength = 0, length = 0;
+    for (size_t i = 0; i < branch->nodes.size(); i++) {
+      Node& node = *branch->nodes[i];
+      const double ownRadius = woodRadius(*branch, node, yearsToMaturity);
+      const auto cell = cells.find({cellOf(node.position[0]), cellOf(node.position[1]), cellOf(node.position[2])});
+      if (cell != cells.end()) {
+        double deepest = 0;
+        for (const size_t index : cell->second) {
+          const Segment& segment = segments[index];
+          if (segment.branch == branch || js::Max(segment.fromRadius, segment.toRadius) < ownRadius * COVERING_RADIUS_RATIO) continue;
+          const double depth = depthIn(segment, node.position, yearsToMaturity);
+          if (depth > deepest) {
+            deepest = depth;
+            covering[i] = &segment;
+          }
+        }
+      }
+      node.inWood = covering[i] != nullptr;
+      if (i > 0) {
+        const double step = vector3::Len(vector3::Sub(node.position, branch->nodes[i - 1]->position));
+        length += step;
+        if (node.inWood && branch->nodes[i - 1]->inWood) coveredLength += step;
+      }
+    }
+    if (!(branch->nodes.back()->inWood || coveredLength >= length * DEAD_COVERED_SHARE)) continue;
+    auto covered = [&](double atAge) {
+      for (size_t i = 0; i < branch->nodes.size(); i++)
+        if (covering[i] != nullptr && branch->nodes[i]->formedAt <= atAge && !(depthIn(*covering[i], branch->nodes[i]->position, atAge) > 0)) return false;
+      return true;
+    };
+    double clearAt = branch->birth, coveredAt = yearsToMaturity;
+    for (int step = 0; step < DATE_STEPS; step++) {
+      const double middle = (clearAt + coveredAt) / 2;
+      (covered(middle) ? coveredAt : clearAt) = middle;
+    }
+    std::vector<Branch*> dying{branch};
+    while (!dying.empty()) {
+      Branch* dead = dying.back();
+      dying.pop_back();
+      if (dead->death <= coveredAt) continue;
+      dead->death = coveredAt;
+      for (const Child& child : dead->children) dying.push_back(child.branch);
+    }
+  }
+  // a short shoot lengthens little: the bark of thickening wood closes over it
+  for (Branch* branch : branches) {
+    const Params& settings = orderSettings(settingsOrder(*branch));
+    if (!(settings.shortShootFraction > 0)) continue;
+    const double buriedRadius = js::Max(LEAST_SPUR_BURYING_RADIUS, settings.leafSize * settings.shortShootLengthFrac * SPUR_BURYING_RADIUS_RATIO);
+    for (Node* node : branch->nodes) {
+      if (!node->isNode || woodRadius(*branch, *node, yearsToMaturity) < buriedRadius) continue;
+      double clearAt = node->formedAt, buriedAt = yearsToMaturity;
+      for (int step = 0; step < DATE_STEPS; step++) {
+        const double middle = (clearAt + buriedAt) / 2;
+        (woodRadius(*branch, *node, middle) < buriedRadius ? clearAt : buriedAt) = middle;
+      }
+      buriedAt = js::Max(buriedAt, node->formedAt + foliageYears);
+      if (IsUndef(node->spurOff) || node->spurOff > buriedAt) node->spurOff = buriedAt;
+    }
+  }
+}
+
 void Grower::shed() {
   pass("shading history", 0.18);
   auto ownKidsEmpty = [](const Branch& branch) { return std::ranges::all_of(branch.children, [](const Child& child) { return child.branch->early; }); };
@@ -590,6 +696,7 @@ void Grower::shed() {
     if (rootPlan.size() > 28) rootPlan.resize(28);
   }
 
+  engulf();
   for (Branch* branch : branches)
     if (branch->death > yearsToMaturity) {
       matureList.push_back(branch);

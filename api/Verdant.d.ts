@@ -70,7 +70,9 @@
  * its tips, or with a succulent stem from a rotting foot or by shrivelling. Leaves fall over
  * 0.12 of the year from growth.leafFallTimeYears (was 0.35), so a deciduous plant is bare
  * in winter. growth.shootDieDownTimeYears (null: never) and PlantOutput.tubes.dieDown: a
- * herbaceous plant's green stems stand dead from then till spring. Every plant's key changes with the new parameters. */
+ * herbaceous plant's green stems stand dead from then till spring. A shoot that the wood of
+ * a much thicker axis has grown over dies, and such wood bears no leaves or short shoots.
+ * Every plant's key changes with the new parameters. */
 export type ApiVersion = 27;
 
 /** An axis-aligned box: its least and greatest corners. */

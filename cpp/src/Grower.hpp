@@ -118,6 +118,7 @@ struct Node {
   double stemArea = UNDEFINED_NUMBER;
   bool isNode = false;
   bool hasBuds = false; // only at a node: buds holds its bud azimuths
+  bool inWood = false;  // inside the mature wood of a much thicker axis
   std::vector<double> buds;
   bool supported = false;
   std::optional<Vec3> supportNormal;
@@ -241,6 +242,7 @@ public:
   // the passes, in order
   void skeleton(); // PASS 1
   void shed();     // PASS 1A
+  void engulf();   // shoots that thickening wood has closed over die; the rest bear no leaves inside it
   void roots();    // PASS 1B
   void lateralRoots();
   void stolons();
