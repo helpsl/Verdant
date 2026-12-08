@@ -115,8 +115,9 @@ API and the presets are kept.
   field guide would.
 - Sizes, counts and colours are taken from the real plant. A value chosen for looks rather
   than botany gets a trailing comment saying so.
-- The page's label in `PRESET_LIST` names the plant as a gardener would:
+- The page's label in `PRESET_GROUPS` names the plant as a gardener would:
   `Dahlia 'Yellow Hammer'`, `Black Elder`.
+  Each preset sits in the one group that says what kind of plant it is.
 - After changing a preset, look at it in the page at its default view and close up.
 
 ## Repository
