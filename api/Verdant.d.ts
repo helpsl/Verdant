@@ -406,13 +406,13 @@ export interface TubeSet {
    * lateral root from its stem's base) swells where it leaves the parent's bark, its collar
    * and the fillet joining the two: its radius × (1 + junctionSwell × (1 - c²) × (1 - x)²),
    * x = clamp((d - R) / (1.5 r), 0, 1), d the distance from the parent's axis at that
-   * point (past the parent's tip, from the tip), R the parent's radius there, r the tube's
+   * point (past the parent's tip, from the tip), R the parent's radius there (a ribbed
+   * parent's: × (1 - ribDepth), its ribs' valleys), r the tube's
    * base radius (all at the time drawn) and c the cosine between the tube's first segment
    * and the parent's axis (a branch leaving along its parent has its collar in the
    * parent's wood), but no wider than 0.9 R where the tube is narrower than that (a fork
-   * does not bulge). Within the parent (d < R) it is no wider than R × (0.7 + 0.2 d / R),
-   * less its ribs' depth where the parent is ribbed: under the bark, at its width where it
-   * comes out through it. A root (its record's bit 4) swells by rootJunctionSwell
+   * does not bulge). Within the parent (d < R) it is no wider than R × (0.7 + 0.2 d / R):
+   * under the bark, at its width where it comes out through it. A root (its record's bit 4) swells by rootJunctionSwell
    * instead: a fillet, no collar.
    */
   junctionSwell: number;

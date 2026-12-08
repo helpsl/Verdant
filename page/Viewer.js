@@ -314,11 +314,13 @@ const VS_TUBE = `#version 300 es
         vec3 pt = normalize(bPos(min(pk0 + 1u, plast)) - bPos(pk0 > pfirst ? pk0 - 1u : pk0) + vec3(0.0, 1e-9, 0.0));
         float along = dot(c - pp, pt);
         if (pk0 == plast) along = min(along, 0.0);
-        float d = length(c - pp - pt * along), x = clamp((d - rp) / max(1e-6, 1.5 * rb), 0.0, 1.0);
+        // (the bark of a ribbed parent: its ribs' valleys, so the collar starts where the tube first shows)
+        float bark = rp * (((PT.w >> 24) & 32u) != 0u ? 1.0 - uRib.y : 1.0);
+        float d = length(c - pp - pt * along), x = clamp((d - bark) / max(1e-6, 1.5 * rb), 0.0, 1.0);
         // (a branch leaving along its parent swells less: its collar lies in the parent's wood)
         float lean = dot(normalize(bPos(min(first + 1u, last)) - bPos(first) + vec3(0.0, 1e-9, 0.0)), pt);
-        r = min(r * (1.0 + swell * (1.0 - lean * lean) * (1.0 - x) * (1.0 - x)), max(r, 0.9 * rp)); // a fork swells no wider than its parent
-        if (d < rp) r = min(r, rp * (0.7 + 0.2 * d / rp) * (((PT.w >> 24) & 32u) != 0u ? 1.0 - uRib.y : 1.0));   // (within the parent: under its bark, and its ribs' valleys)
+        r = min(r * (1.0 + swell * (1.0 - lean * lean) * (1.0 - x) * (1.0 - x)), max(r, 0.9 * bark)); // a fork swells no wider than its parent
+        if (d < bark) r = min(r, bark * (0.7 + 0.2 * d / bark));   // (within the parent: under its bark)
       }
     }
     vec3 nf = s > 0.0 && s < 1.0 ? mix(frameNormal(k0), frameNormal(k), s) : frameNormal(k);
