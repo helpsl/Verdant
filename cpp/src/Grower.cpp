@@ -26,6 +26,7 @@ constexpr double PAD_WIDEST_AT = 0.6, PAD_BASE_STRAIGHTNESS = 0.95, PAD_JOINT_SH
 // a plant failing in its rooting medium: the yellow its greens turn to and how far, before
 // they brown; the droop its leaves wilt to as its shoots die back; its roots' reach at vigor 0
 constexpr std::string_view CHLOROTIC_COLOR = "#c9bd5a";
+constexpr double FLAGGED_TIP_RADIUS = 0.02; // metres: the thickest growing tip the wind trains in full
 constexpr double CHLOROSIS_REACH = 0.65, WILTED_LEAF_DROOP_DEG = 150, FAILING_ROOT_EXTENT = 0.4;
 
 // '#rrggbb' turned toward another by share, in sRGB; any other form stays as it is
@@ -317,6 +318,9 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   const int configOrder = axisArgs.settingsOrder ? *axisArgs.settingsOrder : order;
   const Params &settings = orderSettings(configOrder), &childSettings = orderSettings(configOrder + 1);
   PRNG axisRandom(seed); // this axis's own stream
+  // the wind trains a shoot while its growing tip is slender: a thick tip (a succulent's) stands against it
+  const double growingTipRadius = trunkRadius * js::OrElse(settings.tipRadiusFraction, 0);
+  const double windFlagging = settings.windFlagging * (growingTipRadius > FLAGGED_TIP_RADIUS ? js::Pow(FLAGGED_TIP_RADIUS / growingTipRadius, 2) : 1);
   Branch* branch = newBranch();
   branch->order = order;
   branch->settingsOrder = configOrder;
@@ -446,7 +450,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       totalForce = vector3::Add(totalForce, vector3::Add(buoyancyForce, currentForce));
     }
     // 5c. Prevailing wind flagging
-    if (settings.windFlagging > 0.01) totalForce = vector3::Add(totalForce, vector3::Scale(vector3::Perp(windDirection, direction), settings.windFlagging * settings.windFlagWeight * stepLength));
+    if (windFlagging > 0.01) totalForce = vector3::Add(totalForce, vector3::Scale(vector3::Perp(windDirection, direction), windFlagging * settings.windFlagWeight * stepLength));
     // 6. Prostrate ground conformance
     if (effectiveProstration > 0.02) {
       const Vec3 horizontal = vector3::Norm(vector3::AddScaled(direction, upAxis, -vector3::Dot(direction, upAxis)));
@@ -634,7 +638,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
         const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budAzimuth + axisRandom.nextSigned() * DegreesToRadians(settings.azimuthJitter));
         const double insertionAngle = lowGravityInsertion(DegreesToRadians(childSettings.insertionAngle + axisRandom.nextSigned() * childSettings.insertionJitter));
         const Vec3 childDirection = vector3::Norm(vector3::Add(vector3::Scale(node.direction, js::Cos(insertionAngle)), vector3::Scale(radial, js::Sin(insertionAngle))));
-        if (settings.windFlagging > 0.05 && vector3::Dot(childDirection, windDirection) < -0.15 && axisRandom.next() < settings.windFlagging * 0.85) continue;
+        if (windFlagging > 0.05 && vector3::Dot(childDirection, windDirection) < -0.15 && axisRandom.next() < windFlagging * 0.85) continue;
         const double lengthWeight = Mix(js::Max(0.03, 1.05 - node.axisFraction * settings.lateralLengthTaper), 0.45 + js::Sin(node.axisFraction * js::PI) * 0.65, settings.acrotony);
         const double childLength = length * childSettings.lengthRatio * lengthWeight * axisRandom.range(childSettings.lateralLengthMin, childSettings.lateralLengthMax);
         const double complementCount = js::Max(1, js::Round(settings.branchComplement));

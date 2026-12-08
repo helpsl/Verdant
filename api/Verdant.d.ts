@@ -69,7 +69,8 @@
  * plant is as before. wood.stemWaterStorage01 (0: none) says how a failing plant dies: from
  * its tips, or with a succulent stem from a rotting foot or by shrivelling. Leaves fall over
  * 0.12 of the year from growth.leafFallTimeYears (was 0.35), so a deciduous plant is bare
- * in winter. Every plant's key changes with the new parameters. */
+ * in winter. growth.shootDieDownTimeYears (null: never) and PlantOutput.tubes.dieDown: a
+ * herbaceous plant's green stems stand dead from then till spring. Every plant's key changes with the new parameters. */
 export type ApiVersion = 27;
 
 /** An axis-aligned box: its least and greatest corners. */
@@ -416,6 +417,10 @@ export interface TubeSet {
   crossSection: { ribCount: number; ribDepth: number; padWidth: number; padThickness: number; padRadius: number; buttressCount: number; buttressReach: number };
   /** Linear RGB stops a point's tint runs along: dead bark, bark, green stem, velamen. */
   tintColors: [number, number, number][];
+  /** A herbaceous plant's shoots die down: over this span of the year [from, to] a point whose
+   * tint lies between bark and velamen (a green stem's) turns from its colour to tintColors[0],
+   * and stays so to the year's end. null: never. */
+  dieDown: [number, number] | null;
   /** pointCount × 3 snorm16 × loadOffsetMax: each point's move under the full crop (as
    * MeshStream.loadOffset, metres), added times the crop's weight at the season. Present
    * when some point moves. */

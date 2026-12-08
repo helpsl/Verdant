@@ -644,6 +644,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 5, 'view.targetHeightM': 0.9,
   }),
   tomato: fromPaths({
+    'growth.shootDieDownTimeYears': 0.7,   // herbaceous: the shoots die with the season
     'roots.vigorInWaterCulture01': 1, 'roots.vigorInMist01': 1,   // a crop grown in hydroponics and aeroponics
     'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'flower.petalJitter01': 0.4, 'fruit.variantCount': 4, 'fruit.asymmetry01': 0.5,
     'fruit.setFraction01': 0.7,   // trusses of 8 flowers, most set
@@ -666,7 +667,8 @@ const PRESET_PARAMS = {
     'view.distanceM': 3, 'view.targetHeightM': 0.8,
   }),
   potato: fromPaths({
-    'roots.vigorInWaterCulture01': 0.6, 'roots.vigorInMist01': 1,   // grown in aeroponics; its tubers do poorly under water
+    'growth.shootDieDownTimeYears': 0.7,   // herbaceous: the shoots die with the season
+    'roots.vigorInWaterCulture01': 0.6, 'roots.vigorInMist01': 1, 'roots.vigorBareRooted01': 0.15,   // grown in aeroponics; its tubers do poorly under water; bare, it sprouts on the seed tuber's reserves, then withers
     'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'flower.petalJitter01': 0.2, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.2,
     'fruit.setFraction01': 0.25,   // cymes of nine flowers, few set berries
     'flower.petalLengthM': 0.017,   // a rotate corolla about 3 cm across (drawn 0.82 x in a cyme)
@@ -697,6 +699,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 2, 'view.targetHeightM': 0.25,
   }),
   bean: fromPaths({
+    'growth.shootDieDownTimeYears': 0.7,   // herbaceous: the shoots die with the season
     'roots.vigorInWaterCulture01': 1, 'roots.vigorInMist01': 1,   // a crop grown in hydroponics and aeroponics
     'orders[0].leaf.outlineJitter01': 0.25, 'flower.variantCount': 3, 'flower.petalJitter01': 0.3, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'fruit.setFraction01': 0.35,   // racemes of 16 flowers, about a third set pods
@@ -737,6 +740,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 5, 'view.targetHeightM': 1.6,
   }),
   sunflower: fromPaths({
+    'growth.shootDieDownTimeYears': 0.7,   // herbaceous: the shoots die with the season
     'flower.petalLengthM': 0.07425,
     'material.leafPubescence01': 0.6, 'material.woodRoughness01': 0.8, 'material.leafRoughness01': 0.8, 'material.leafTranslucency01': 0.35, 'material.reproductiveRoughness01': 0.7,   // rough hairy leaves
     // Sunflower: one stout unbranched stem, big rough heart-shaped leaves, one large

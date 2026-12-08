@@ -197,6 +197,8 @@ export interface VerdantGrowth {
   leafAutumnTimeYears: number;
   /** Leaves start falling (the share abscission says, over the next 0.12). At 0 g nothing falls: a shed leaf stays in place till the next takes it, so the plant is in leaf all year. Default 0.65. */
   leafFallTimeYears: number;
+  /** A herbaceous plant's shoots die down: from this time of year its green stems turn to wood.deadBarkColor over the next 0.08, standing dead till spring (PlantOutput.tubes.dieDown). null = never (a woody or evergreen plant). Range 0 .. 1. Default null. */
+  shootDieDownTimeYears: number | null;
 }
 
 /** Plant-level architecture. */

@@ -234,6 +234,7 @@ const VS_TUBE = `#version 300 es
   uniform vec4 uRib;                       // TubeSet.crossSection: ribCount, ribDepth, buttressCount, buttressReach
   uniform vec3 uPad;                       // and padWidth, padThickness, padRadius
   uniform vec3 uTint[4];
+  uniform float uSeason; uniform vec2 uDieDown;   // tubes.dieDown, or a span past the year's end
   uniform vec2 uPhRange;
   uniform float uSwayMax, uGrow;
   uniform mat4 uVP;
@@ -365,7 +366,10 @@ const VS_TUBE = `#version 300 es
     p.z += cos(uTime * 1.3 + ph * 1.4) * sway * uWind * 0.16;
     gl_Position = uVP * vec4(p, 1.0);
     vP = p; vN = n;
-    vC = tintColour(mix(float(b.y >> 24), float(b1.y >> 24), w) / 255.0) * shade;
+    float tint = mix(float(b.y >> 24), float(b1.y >> 24), w) / 255.0;
+    vec3 stem = tintColour(tint);
+    if (tint > 0.34 && tint < 0.995) stem = mix(stem, uTint[0], smoothstep(uDieDown.x, uDieDown.y, uSeason));
+    vC = stem * shade;
     vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu);
     vAO = mix(bAO(kp, float((b.y >> 16) & 0xffu) / 255.0), bAO(k, float((b1.y >> 16) & 0xffu) / 255.0), w);
   }`;
@@ -1896,6 +1900,7 @@ const SECTIONS = [
       { type: 'range', k: 'leafOutTime', lbl: 'Leaf Flush (Bud Burst, Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'leafAutumnTime', lbl: 'Autumn Senescence (Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'leafFallTime', lbl: 'Leaf Fall (Abscission, Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'shootDieDownTime', lbl: 'Shoots Die Down (Herbaceous; null = Never)', min: 0, max: 1, step: 0.01, regen: true, fmt: v => v == null ? 'never' : v.toFixed(2) },
       { type: 'head', lbl: 'Flowering & Fruiting' },
       // the plant's year (season units; past 1 is next year): flowers and fruit follow
       // the Season slider by these
@@ -2782,7 +2787,7 @@ function initApp() {
           gl.uniform1i(u('uPts0'), 0); gl.uniform1i(u('uPts1'), 1); gl.uniform1i(u('uTubes'), 2); gl.uniform1i(u('uLoad'), 3); gl.uniform1i(u('uAoK'), 4);
           gl.uniform1i(u('uHasLoad'), tubeGL.hasLoad ? 1 : 0); gl.uniform1i(u('uHasAoK'), tubeGL.aoTex ? 1 : 0);
           gl.uniform3fv(u('uPosMin'), ts.positionMin); gl.uniform3fv(u('uPosRange'), ts.positionRange);
-          gl.uniform3fv(u('uTint'), ts.tintColors.flat());
+          gl.uniform3fv(u('uTint'), ts.tintColors.flat()); gl.uniform2fv(u('uDieDown'), ts.dieDown || [2, 3]); gl.uniform1f(u('uSeason'), state.season);
           gl.uniform2fv(u('uPhRange'), ts.phaseRange);
           gl.uniform1f(u('uTimeMax'), ts.timeMax); gl.uniform1f(u('uAge'), ts.age); gl.uniform1f(u('uRadiusMax'), ts.radiusMax);
           gl.uniform1f(u('uSwayMax'), ts.swayMax); gl.uniform1f(u('uLoadMax'), ts.loadOffsetMax || 0);

@@ -52,6 +52,7 @@ void Grower::woodMesh() {
   const Vec3 deadBarkColor = HexRgb(config.deadBarkColor.view());
   const Vec3 greenStemColor = HexRgb(config.stemGreenColor.view());
   const Vec3 velamenColor = paleRootColor();
+  const double diedDown = diedDownAt(config.season);
   const bool isRibbed = config.crossSectionMode == CrossSectionMode::Ribbed;
   const bool isCladode = config.crossSectionMode == CrossSectionMode::CladodeFlat;
   std::vector<Branch*> allStems = branches;
@@ -186,6 +187,7 @@ void Grower::woodMesh() {
       const double chlorophyll = branch.isAerial ? 0 : settings.stemChlorophyll * Clamp(0.35 + ring.axisFraction * 0.65 + branch.order * 0.25, 0, 1);
       const bool isDeadTip = branch.isAerial ? branch.bareRoot == Branch::BareRoot::Dry : diedBack(settings, branch, ring.axisFraction);
       Vec3 stemBaseColor = branch.isEpiphyte || branch.isStolon || branch.bareRoot == Branch::BareRoot::Pale ? velamenColor : (isDeadTip ? deadBarkColor : vector3::Lerp(barkColor, greenStemColor, chlorophyll));
+      if (!branch.isAerial && chlorophyll > 0 && diedDown > 0) stemBaseColor = vector3::Lerp(stemBaseColor, deadBarkColor, diedDown);
       if (!branch.isAerial && medium.diebackShare > 0) {
         const MediumDamage damage = mediumDamage(branch, ring.axisFraction);
         stemBaseColor = vector3::Lerp(vector3::Lerp(stemBaseColor, barkColor, damage.rotted), deadBarkColor, damage.dead);

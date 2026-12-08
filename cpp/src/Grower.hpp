@@ -86,6 +86,7 @@ struct TubeSet {
   double years = 0, age = 0;
   double junctionSwell = 0, rootJunctionSwell = 0; // a branch's radius gain where it leaves its parent's bark (the collar and its fillet), a root's (the fillet)
   std::array<Vec3, 4> tintColors{};
+  std::optional<std::array<double, 2>> dieDown; // the span of the year a herbaceous plant's green stems turn dead over
   // a profiled tube's cross-section (its record's bit 5): ribs, a flattened pad, a trunk's buttresses
   double ribCount = 0, ribDepth = 0, padWidth = 1, padThickness = 1, padRadius = 0, buttressCount = 0, buttressReach = 0;
   bool hasCropOffsets = false; // each point's further move under the full crop (3 a point)
@@ -364,7 +365,10 @@ public:
   static constexpr double DEAD_LEAVES_KEPT = 0.25;                       // the share of a dead shoot's nodes that keep their dead leaves
   static constexpr double BASAL_ROT_REACH = 0.5, SHRIVELLED_GIRTH = 0.3; // of a succulent stem, wholly dying: the rotted share; the girth lost dry
   static constexpr double LEAST_TIP_DIEBACK = 0.05;                      // less than this share and no tip dies: an axis borne at a tip would die whole
-  static constexpr double DYING_MARGIN = 0.12;                           // the axis fraction live tissue turns to dead over
+  static constexpr double SHOOT_DIE_DOWN_SPAN = 0.08;                    // of the year
+  // how far a herbaceous plant's green stems have died down at the season
+  double diedDownAt(double season) const { return IsNull(config.shootDieDownTime) ? 0 : SmoothStep(config.shootDieDownTime, config.shootDieDownTime + SHOOT_DIE_DOWN_SPAN, season); }
+  static constexpr double DYING_MARGIN = 0.12; // the axis fraction live tissue turns to dead over
   // how dead the stem's surface is by its medium, 0 live .. 1 dead: toward its dead tip, and (rotted) toward a rotting foot
   struct MediumDamage {
     double dead = 0, rotted = 0;

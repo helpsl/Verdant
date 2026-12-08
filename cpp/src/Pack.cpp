@@ -731,7 +731,7 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
   return packed;
 }
 void WriteTubes(Tape& tape, PackedTubes& packed, const TubeSet& tint) {
-  tape.writeObject(16 + (packed.hasLoad ? 2 : 0) + static_cast<int>(packed.hasOcclusionKeys));
+  tape.writeObject(17 + (packed.hasLoad ? 2 : 0) + static_cast<int>(packed.hasOcclusionKeys));
   if (packed.hasLoad) {
     tape.writeKey("loadOffset");
     tape.writeTypedArray(BufferType::I16, packed.load.data(), packed.load.size());
@@ -773,6 +773,11 @@ void WriteTubes(Tape& tape, PackedTubes& packed, const TubeSet& tint) {
   tape.writeKey("tintColors");
   tape.writeArray(4);
   for (const Vec3& tubeSet : tint.tintColors) tape.writeVec3(tubeSet);
+  tape.writeKey("dieDown");
+  if (tint.dieDown)
+    tape.writeNumbers(tint.dieDown->begin(), tint.dieDown->end());
+  else
+    tape.writeNull();
   tape.writeKey("crossSection");
   tape.writeObject(7);
   tape.writeKey("ribCount");
@@ -1345,6 +1350,7 @@ void PackPlant(Tape& tape, Grower& grower) {
     }
   }
   if (config.organsAsMesh) seasonSpans.mesh(*grower.leaves);
+  if (grower.tubes.dieDown) seasonSpans.add((*grower.tubes.dieDown)[0], (*grower.tubes.dieDown)[1]);
   const std::vector<std::array<double, 2>> seasonChanges = seasonSpans.merged(grower.seasonKeys);
   const SupportShapes supports = SupportPrimitives(grower.support, config);
   // (the organs built into one mesh: only for organsAsMesh, the page's exporter)

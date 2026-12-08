@@ -40,7 +40,7 @@ const DEFAULTS = {
   inflorescenceType: 'none', inflPos: 'terminal', terminalOrgan: 'none',
   // Times as fractions of the year; fruitFallTime null = a quarter year after ripe.
   // season only selects what's drawn.
-  bloomTime: 0.25, floweringTime: 0.06, ripeTime: 0.55, fruitFallTime: null, leafOutTime: 0.1, leafAutumnTime: 0.42, leafFallTime: 0.65,
+  bloomTime: 0.25, floweringTime: 0.06, ripeTime: 0.55, fruitFallTime: null, leafOutTime: 0.1, leafAutumnTime: 0.42, leafFallTime: 0.65, shootDieDownTime: null,
   petalCount: 5, petalLength: 0.074, corollaWhorls: 1, corollaFusion: 0.0, floralSymmetry: 'actinomorphic',
   spatheWrap: 0.0, petalColor: '#fae8ee',
   peduncleLen: 0.16, peduncleGrav: 0.45, scapeHeightRatio: null, scapeRadius: 0.012, scapeCount: null, whorlTiers: 4, unitsPerTier: 6, panicleClusterSize: 1,
@@ -151,6 +151,7 @@ const PARAM_TABLE = [
   ['leafOutTime', 'growth.leafOutTimeYears', 'n'],
   ['leafAutumnTime', 'growth.leafAutumnTimeYears', 'n'],
   ['leafFallTime', 'growth.leafFallTimeYears', 'n'],
+  ['shootDieDownTime', 'growth.shootDieDownTimeYears', 'n'],
   ['meristemLayout', 'habit.meristemLayout', 'e:VerdantMeristemLayout'],
   ['stemCount', 'habit.basalStemCount', 'n'],
   ['crownRadius', 'habit.basalCrownRadiusM', 'n'],

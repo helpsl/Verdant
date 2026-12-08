@@ -239,6 +239,8 @@ export interface FlatParams {
   leafOutTime: number;
   leafAutumnTime: number;
   leafFallTime: number;
+  /** Shoots Die Down (Time of Year); null = never. Range 0 .. 1. Default null. */
+  shootDieDownTime: number | null;
   /** Petal / Tepal Count. Range 3 .. 40. Default 5. */
   petalCount: number;
   /** Petal Length (m). Range 0.003 .. 0.35. Default 0.074. */
