@@ -304,6 +304,7 @@ const VS_TUBE = `#version 300 es
     uint parent = (T.y >> 16) | ((T.z & 0xffffu) << 16);
     float swell = ((T.w >> 24) & 16u) != 0u ? uRootJunction : uJunction;
     float ribsIn = 1.0;   // (a profiled tube's ribs rise out of a round base as it leaves its parent)
+    vec3 seat = vec3(0.0), seatAxis = vec3(0.0); float seatBark = 0.0, seatRadius = 0.0; bool seatAtTip = false;   // (the parent's axis there, for the surface's turn into its bark)
     if (swell > 0.0 && parent != 0xffffffffu && k0 - first < 12u) {
       uvec4 PT = texelFetch(uTubes, at(parent), 0);
       uint pc = PT.w & 0xffffu, pk0 = PT.x + (T.z >> 16);
@@ -324,6 +325,7 @@ const VS_TUBE = `#version 300 es
         r = min(r * (1.0 + swell * (1.0 - lean * lean) * (1.0 - x) * (1.0 - x)), max(r, 0.9 * bark)); // a fork swells no wider than its parent
         if (d < bark) r = min(r, bark * (0.7 + 0.2 * d / bark));   // (within the parent: under its bark)
         ribsIn = x * x * (3.0 - 2.0 * x);
+        seat = pp; seatAxis = pt; seatBark = bark; seatRadius = max(rb, 1e-5); seatAtTip = pk0 == plast;
       }
     }
     vec3 nf = s > 0.0 && s < 1.0 ? mix(frameNormal(k0), frameNormal(k), s) : frameNormal(k);
@@ -376,6 +378,14 @@ const VS_TUBE = `#version 300 es
       n = normalize(n * cos(phi) + tan * sin(phi));
     } else {
       p = c + rim;
+    }
+    // where it comes out of its parent its surface turns into the parent's bark (TubeSet.junctionSwell)
+    if (seatRadius > 0.0 && uTip != 1) {
+      vec3 q = p - seat;
+      float past = dot(q, seatAxis);
+      vec3 fromAxis = q - seatAxis * (seatAtTip ? min(past, 0.0) : past);
+      float away = length(fromAxis);
+      n = normalize(mix(n, fromAxis / max(away, 1e-6), 0.85 * (1.0 - smoothstep(seatBark, seatBark + 1.2 * seatRadius, away))));
     }
     uvec4 b = P1(kp), b1 = P1(k);
     float w = kp == k ? 0.0 : s;
@@ -1885,19 +1895,65 @@ function applyPlant(plant, playback = false) {
   }
 }
 
-const PRESET_LIST = [
-  ['apple', 'Apple'], ['oak', 'Oak'], ['spruce', 'Spruce'], ['willow', 'Willow'], ['bush', 'Shrub'],
-  ['fern', 'Fern'], ['palm', 'Palm'], ['cactus', 'Cactus'], ['grass', 'Grass'],
-  ['orbital', '0g Vine'], ['lettuce', 'Lettuce'], ['cabbage', 'Cabbage'], ['chilli', 'Chilli'],
-  ['banana', 'Banana'], ['pumpkin', 'Pumpkin'], ['grape', 'Grape'],
-  ['aloe', 'Aloe'], ['pitcher', 'Pitcher'], ['baobab', 'Baobab'],
-  ['banyan', 'Banyan'], ['bamboo', 'Bamboo'], ['lotus', 'Lotus'], ['orchid', 'Orchid'],
-  ['monstera', 'Monstera (Moss Pole)'], ['birch', 'Birch'], ['pine', 'Scots Pine'], ['rose', 'Dog Rose'],
-  ['tomato', 'Tomato (Staked)'], ['potato', 'Potato'], ['bean', 'Runner Bean'], ['ivy', 'Ivy (Wall)'], ['sunflower', 'Sunflower'], ['tulip', 'Tulip'],
-  ['opuntia', 'Prickly Pear'], ['echeveria', 'Echeveria'], ['dragon', 'Dragon Tree'], ['poplar', 'Lombardy Poplar'],
-  ['maple', 'Japanese Maple'], ['araucaria', 'Monkey Puzzle'], ['maize', 'Maize'], ['kelp', 'Bull Kelp'], ['acacia', 'Umbrella Thorn'], ['strawberry', 'Strawberry'], ['agave', 'Agave (Mast)'],
-  ['dahlia', "Dahlia 'Yellow Hammer'"], ['elder', 'Black Elder'], ['hedgerow', 'Hawthorn Hedgerow'], ['bonsai', 'Bonsai (Trident Maple)']
+// The presets by kind of plant, as the drawer groups them (each preset in one group)
+const PRESET_GROUPS = [
+  ['Broadleaf trees', [
+    ['oak', 'Oak'], ['willow', 'Willow'], ['birch', 'Birch'], ['poplar', 'Lombardy Poplar'], ['maple', 'Japanese Maple'],
+    ['aspen', 'Aspen'], ['rowan', 'Rowan'], ['beech', 'Beech'], ['hornbeam', 'Hornbeam'], ['lime', 'Lime'],
+    ['ash', 'Ash'], ['alder', 'Alder'], ['elder', 'Black Elder'], ['holmoak', 'Holm oak'], ['corkoak', 'Cork oak'],
+    ['baobab', 'Baobab'], ['banyan', 'Banyan'], ['acacia', 'Umbrella Thorn'], ['marula', 'Marula'], ['fevertree', 'Fever tree'],
+    ['kapok', 'Kapok'], ['canopytree', 'Canopy tree'], ['mangrove', 'Mangrove']
+  ]],
+  ['Conifers', [
+    ['spruce', 'Spruce'], ['pine', 'Scots Pine'], ['larch', 'Larch'], ['silverfir', 'Silver fir'], ['mountainpine', 'Mountain pine'],
+    ['stonepine', 'Stone pine'], ['juniper', 'Juniper'], ['cypress', 'Cypress'], ['araucaria', 'Monkey Puzzle']
+  ]],
+  ['Fruit trees', [
+    ['apple', 'Apple'], ['pear', 'Pear'], ['cherry', 'Cherry'], ['plum', 'Plum'], ['peach', 'Peach'],
+    ['fig', 'Fig'], ['pomegranate', 'Pomegranate'], ['olive', 'Olive'], ['orange', 'Orange'], ['lemon', 'Lemon'],
+    ['mango', 'Mango'], ['avocado', 'Avocado'], ['papaya', 'Papaya'], ['banana', 'Banana'], ['cocoa', 'Cocoa'],
+    ['coffee', 'Coffee']
+  ]],
+  ['Soft fruit and vines', [
+    ['strawberry', 'Strawberry'], ['raspberry', 'Raspberry'], ['blackcurrant', 'Blackcurrant'], ['gooseberry', 'Gooseberry'], ['blueberry', 'Blueberry'],
+    ['grape', 'Grape'], ['kiwi', 'Kiwifruit'], ['pineapple', 'Pineapple']
+  ]],
+  ['Fruiting vegetables', [
+    ['tomato', 'Tomato (Staked)'], ['chilli', 'Chilli'], ['bellpepper', 'Bell pepper'], ['aubergine', 'Aubergine'], ['cucumber', 'Cucumber'],
+    ['courgette', 'Courgette'], ['pumpkin', 'Pumpkin'], ['watermelon', 'Watermelon'], ['melon', 'Melon'], ['bean', 'Runner Bean'],
+    ['pea', 'Pea']
+  ]],
+  ['Roots, leaves and heads', [
+    ['potato', 'Potato'], ['sweetpotato', 'Sweet potato'], ['cassava', 'Cassava'], ['carrot', 'Carrot'], ['beetroot', 'Beetroot'],
+    ['sugarbeet', 'Sugar beet'], ['radish', 'Radish'], ['onion', 'Onion'], ['leek', 'Leek'], ['lettuce', 'Lettuce'],
+    ['cabbage', 'Cabbage'], ['spinach', 'Spinach'], ['kale', 'Kale'], ['chard', 'Chard'], ['celery', 'Celery'],
+    ['rhubarb', 'Rhubarb'], ['cauliflower', 'Cauliflower'], ['broccoli', 'Broccoli'], ['artichoke', 'Artichoke']
+  ]],
+  ['Cereals and field crops', [
+    ['wheat', 'Wheat'], ['barley', 'Barley'], ['oats', 'Oats'], ['rye', 'Rye'], ['rice', 'Rice'],
+    ['maize', 'Maize'], ['sorghum', 'Sorghum'], ['millet', 'Pearl millet'], ['sugarcane', 'Sugarcane'], ['soybean', 'Soybean'],
+    ['peanut', 'Peanut'], ['rapeseed', 'Rapeseed'], ['sunflower', 'Sunflower'], ['tea', 'Tea'], ['hops', 'Hops']
+  ]],
+  ['Shrubs', [
+    ['bush', 'Shrub'], ['rose', 'Dog Rose'], ['hazel', 'Hazel'], ['holly', 'Holly'], ['hedgerow', 'Hawthorn Hedgerow'],
+    ['greenalder', 'Green alder'], ['heather', 'Heather'], ['bilberry', 'Bilberry'], ['gorse', 'Gorse'], ['lentisk', 'Lentisk'],
+    ['tamarisk', 'Tamarisk'], ['creosote', 'Creosote bush'], ['sagebrush', 'Sagebrush'], ['dwarfbirch', 'Dwarf birch'], ['dwarfwillow', 'Dwarf willow']
+  ]],
+  ['Palms and succulents', [
+    ['palm', 'Palm'], ['datepalm', 'Date palm'], ['doumpalm', 'Doum palm'], ['dragon', 'Dragon Tree'], ['cactus', 'Cactus'],
+    ['opuntia', 'Prickly Pear'], ['agave', 'Agave (Mast)'], ['aloe', 'Aloe'], ['echeveria', 'Echeveria']
+  ]],
+  ['Grasses, reeds and water plants', [
+    ['grass', 'Grass'], ['savannagrass', 'Savanna grass'], ['feathergrass', 'Feather grass'], ['cottongrass', 'Cottongrass'], ['bamboo', 'Bamboo'],
+    ['reed', 'Reed'], ['bulrush', 'Bulrush'], ['lotus', 'Lotus'], ['kelp', 'Bull Kelp']
+  ]],
+  ['Ferns, climbers and flowers', [
+    ['fern', 'Fern'], ['treefern', 'Tree fern'], ['ivy', 'Ivy (Wall)'], ['liana', 'Liana'], ['monstera', 'Monstera (Moss Pole)'],
+    ['orchid', 'Orchid'], ['pitcher', 'Pitcher'], ['tulip', 'Tulip'], ['dahlia', "Dahlia 'Yellow Hammer'"], ['bonsai', 'Bonsai (Trident Maple)'],
+    ['orbital', '0g Vine']
+  ]]
 ];
+const PRESET_LIST = PRESET_GROUPS.flatMap(([, list]) => list);
 
 // the surface sliders change only how the plant is drawn: no rebuild
 function liveMaterials() { if (pageCore) curMaterials = pageCore.materials(flatOf(presetParams())); return false; }
@@ -2487,8 +2543,11 @@ function buildDrawer() {
   const body = document.getElementById('drawer-body');
 
   const pSec = document.createElement('section'); pSec.className = 'section';
+  const presetButton = ([id, n]) => `<button class="btn${id === activePreset ? ' active' : ''}" data-preset="${id}" type="button">${n}</button>`;
   pSec.innerHTML = `<div class="section-title">Parameter Presets (Data Only)</div>
-    <div class="grid-3">${PRESET_LIST.map(([id, n]) => `<button class="btn${id === activePreset ? ' active' : ''}" data-preset="${id}" type="button">${n}</button>`).join('')}</div>
+    <input type="search" class="preset-filter" id="preset-filter" placeholder="Find among ${PRESET_LIST.length} plants" autocomplete="off" />
+    ${PRESET_GROUPS.map(([title, list]) => `<details class="preset-group"${list.some(([id]) => id === activePreset) ? ' open' : ''}>
+      <summary>${title} <span class="preset-count">${list.length}</span></summary><div class="grid-3">${list.map(presetButton).join('')}</div></details>`).join('')}
     <div class="ctrl"><div class="ctrl-head"><span>Seed</span><div class="row"><span class="ctrl-val" id="v-seed"></span><button class="btn btn-sm" id="reseed" type="button">Random</button></div></div>
     <input type="range" id="i-seed" min="1" max="99999" step="1" /></div>`;
   body.appendChild(pSec);
@@ -2501,6 +2560,26 @@ function buildDrawer() {
     pSec.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('active', b === btn));
     timeFromState(); syncUI(); regenerate();
   }));
+
+  // typing filters across every group (a group with no match hides; the others open);
+  // cleared, the groups go back to how they were left
+  const filterIn = pSec.querySelector('#preset-filter'), groupEls = [...pSec.querySelectorAll('.preset-group')];
+  let openBefore = null;
+  filterIn.addEventListener('input', () => {
+    const query = filterIn.value.trim().toLowerCase();
+    if (query && !openBefore) openBefore = groupEls.map(group => group.open);
+    groupEls.forEach((group, index) => {
+      let shown = 0;
+      group.querySelectorAll('[data-preset]').forEach(btn => {
+        const match = !query || btn.textContent.toLowerCase().includes(query) || btn.dataset.preset.includes(query);
+        btn.hidden = !match;
+        if (match) shown++;
+      });
+      group.hidden = shown === 0;
+      group.open = query ? shown > 0 : openBefore ? openBefore[index] : group.open;
+    });
+    if (!query) openBefore = null;
+  });
 
   const seedIn = pSec.querySelector('#i-seed'), seedVal = pSec.querySelector('#v-seed');
   seedIn.addEventListener('input', () => { state.seed = +seedIn.value; seedVal.textContent = state.seed; regenerateLive(); });

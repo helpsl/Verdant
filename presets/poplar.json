@@ -1,5 +1,6 @@
 {
  "notes": [
+  "orders[0].spaceCompetition: fastigiate: its limbs hold up against the trunk however crowded",
   "ecology.warmestMonthMinC: its site: riversides and floodplains",
   "Lombardy poplar (Populus nigra 'Italica'): fastigiate, every limb held steeply up against the trunk in a column five times taller than wide",
   "triangular leaves on long flattened petioles"
@@ -34,6 +35,7 @@
   "orders[0].tropism.gravitropism": -1.2,
   "orders[0].tropism.selfWeightSag": 0.1,
   "orders[0].tropism.phototropism": 0.1,
+  "orders[0].spaceCompetition": 0,
   "orders[0].branchingStart01": 0.06,
   "orders[0].budBreakProb01": 0.95,
   "orders[0].internodeLengthM": 0.2,

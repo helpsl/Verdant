@@ -29,18 +29,19 @@ const fnv = (h, bytes) => {
 };
 const u32 = (v) => new Uint8Array(new Uint32Array([v]).buffer);
 const mem = () => new Uint8Array(W.memory.buffer);
-const out = () => { const p = W.VerdantAlloc(4); return [p, () => new Uint32Array(W.memory.buffer, p, 1)[0]]; };
+// (a pointer past 2 GB comes back negative: the heap grows that far over a run of every preset)
+const out = () => { const p = W.VerdantAlloc(4) >>> 0; return [p, () => new Uint32Array(W.memory.buffer, p, 1)[0]]; };
 function tapeHash() {
   let h = 0xcbf29ce484222325n;
   const [np, n] = out();
-  const ops = W.VerdantTapeOps(np);
+  const ops = W.VerdantTapeOps(np) >>> 0;
   h = fnv(h, u32(n())); h = fnv(h, mem().subarray(ops, ops + n() * 8));
-  const chars = W.VerdantTapeChars(np);
+  const chars = W.VerdantTapeChars(np) >>> 0;
   h = fnv(h, u32(n())); h = fnv(h, mem().subarray(chars, chars + n()));
   const [tp, type] = out(), [cp, count] = out();
   const nb = W.VerdantTapeBufferCount();
   for (let i = 0; i < nb; i++) {
-    const b = W.VerdantTapeBuffer(i, tp, cp);
+    const b = W.VerdantTapeBuffer(i, tp, cp) >>> 0;
     h = fnv(h, u32(type())); h = fnv(h, u32(count()));
     h = fnv(h, mem().subarray(b, b + (type() < 7 ? ELEM[type()] * count() : 0)));
   }
@@ -49,19 +50,19 @@ function tapeHash() {
 }
 function wasmLines(packed) {
   const lines = [];
-  const p = W.VerdantAlloc(packed.byteLength);
+  const p = W.VerdantAlloc(packed.byteLength) >>> 0;
   new Float64Array(W.memory.buffer, p, packed.length).set(packed);
   const e = W.VerdantGenerate(p, packed.length);
   if (e) return ['error ' + e];
   lines.push('build ' + W.VerdantBuildVersion(), 'plant ' + tapeHash());
   const forms = [], [tp, type] = out(), [cp, count] = out();
   for (let i = 0, nb = W.VerdantTapeBufferCount(); i < nb; i++) {
-    const b = W.VerdantTapeBuffer(i, tp, cp);
+    const b = W.VerdantTapeBuffer(i, tp, cp) >>> 0;
     if (type() === 1 && count() >= 4 && String.fromCharCode(...mem().subarray(b, b + 4)) === 'form') forms.push(mem().slice(b, b + count()));
   }
   W.VerdantFree(tp); W.VerdantFree(cp);
   forms.forEach((bytes, i) => {
-    const q = W.VerdantAlloc(bytes.length);
+    const q = W.VerdantAlloc(bytes.length) >>> 0;
     mem().set(bytes, q);
     const h = W.VerdantFormLoad(q, bytes.length);
     W.VerdantFree(q);
