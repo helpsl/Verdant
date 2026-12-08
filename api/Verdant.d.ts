@@ -427,6 +427,11 @@ export interface TubeSet {
    * - a trunk (order 0) with buttresses (buttressCount > 0) adds r × buttressReach × fade ×
    *   max(0, cos(buttressCount θ))⁵, fade = max(0, 1 - a / 0.45)^1.8, a the point's
    *   fraction along the tube.
+   * Ribs fade at a junction, depth × f: on a ribbed tube leaving its parent, f = x² (3 - 2 x), x as
+   * for junctionSwell (a round base, the ribs rising over 1.5 r); on a ribbed tube round the base
+   * of a branch it bears (not a root; at a point within 2.5 r of the junction, the thickest such
+   * branch, once it has formed), f = smoothstep(1.1 r, 2.2 r, q), q the distance of the tube's
+   * surface there from the branch's first segment's ray and r the branch's base radius.
    * A tip's dome fades ribs and buttresses by cos of its angle up the dome. A node's ring (the
    * node's point swollen, a shoulder point 0.12 of an internode either side) and an
    * internode's waist (a point midway between two nodes) are points of their own, the radius

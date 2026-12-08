@@ -163,6 +163,7 @@ const VS_INST = `#version 300 es
     vN = wn; vC = clamp(col * mix(uColRange.x, uColRange.y, iMisc.y), 0.0, 1.0); vW = w; vOrd = iPhOrd.z / 20.0; vAO = iMisc.x * aUVOA.w;
   }`;
 
+const RIB_FADE_REACH = 2.5;   // (base radii of a branch, along its parent)
 const TUBE_TEX_W = 2048;   // texels a row in the tube textures (VS_TUBE, uploadTubes)
 // Tubes (PlantOutput.tubes, TubeSet): the wood drawn from its
 // points at the growth time uGrow (years) with no mesh. Points and tubes are integer
@@ -302,7 +303,8 @@ const VS_TUBE = `#version 300 es
     // where it leaves its parent's bark: the collar and the fillet into it (TubeSet.junctionSwell)
     uint parent = (T.y >> 16) | ((T.z & 0xffffu) << 16);
     float swell = ((T.w >> 24) & 16u) != 0u ? uRootJunction : uJunction;
-    if (swell > 0.0 && parent != 0xffffffffu && k0 - first < 8u) {
+    float ribsIn = 1.0;   // (a profiled tube's ribs rise out of a round base as it leaves its parent)
+    if (swell > 0.0 && parent != 0xffffffffu && k0 - first < 12u) {
       uvec4 PT = texelFetch(uTubes, at(parent), 0);
       uint pc = PT.w & 0xffffu, pk0 = PT.x + (T.z >> 16);
       float pend = min(uAge, pc == 0xffffu ? 1e9 : float(pc) / 65534.0 * uAge);
@@ -321,6 +323,7 @@ const VS_TUBE = `#version 300 es
         float lean = dot(normalize(bPos(min(first + 1u, last)) - bPos(first) + vec3(0.0, 1e-9, 0.0)), pt);
         r = min(r * (1.0 + swell * (1.0 - lean * lean) * (1.0 - x) * (1.0 - x)), max(r, 0.9 * bark)); // a fork swells no wider than its parent
         if (d < bark) r = min(r, bark * (0.7 + 0.2 * d / bark));   // (within the parent: under its bark)
+        ribsIn = x * x * (3.0 - 2.0 * x);
       }
     }
     vec3 nf = s > 0.0 && s < 1.0 ? mix(frameNormal(k0), frameNormal(k), s) : frameNormal(k);
@@ -334,7 +337,18 @@ const VS_TUBE = `#version 300 es
     if (((T.w >> 24) & 32u) != 0u) {
       float fade = cos(phi);
       if (uRib.x > 0.0) {
-        float depth = uRib.y * fade * clamp((float(uSides) - 2.0 * uRib.x) / (2.0 * uRib.x), 0.0, 1.0);   // (no ribs where too few sides to show them)
+        // a ribbed tube's ribs fade round the base of a branch it bears
+        uint borne = texelFetch(uPts1, at(kp), 0).w;
+        if (borne != 0u) {
+          uvec4 BT = texelFetch(uTubes, at(borne - 1u), 0);
+          uint bfirst = BT.x, blast = BT.x + (BT.y & 0xffffu) - 1u, bdc = BT.w & 0xffffu;
+          if (bFormed(bfirst) <= t) {
+            vec3 pj = bPos(bfirst), out_ = normalize(bPos(min(bfirst + 1u, blast)) - pj + vec3(0.0, 1e-9, 0.0)), rel = c + (nf * ct + bf * st) * r - pj;
+            float rb2 = bRadius(bfirst, min(uAge, bdc == 0xffffu ? 1e9 : float(bdc) / 65534.0 * uAge));
+            ribsIn *= smoothstep(1.1 * rb2, 2.2 * rb2, length(rel - out_ * max(0.0, dot(rel, out_))));
+          }
+        }
+        float depth = uRib.y * fade * ribsIn * clamp((float(uSides) - 2.0 * uRib.x) / (2.0 * uRib.x), 0.0, 1.0);   // (no ribs where too few sides to show them)
         rx = ry = r * (1.0 + depth * cos(th * uRib.x));
         slope = -r * depth * uRib.x * sin(th * uRib.x);
         shade = 0.86 + 0.14 * cos(th * uRib.x) * fade;
@@ -812,6 +826,24 @@ function uploadTubes(ts) {
     for (let k = 0; k < 3; k++) p1[i * 4 + k] = src.getUint32(i * 28 + 16 + k * 4, true);
   }
   const nt = ts.tubeCount, tr = rows(nt), tv = new DataView(ts.tubes.buffer, ts.tubes.byteOffset);
+  // a ribbed tube's points near a branch's base: the branch (its tube + 1; the thickest in
+  // reach), in the point record's spare word, for the ribs' fading round it (TubeSet.crossSection)
+  if (ts.crossSection && ts.crossSection.ribCount > 0) {
+    const at = (i) => [0, 1, 2].map((k) => ts.positionMin[k] + src.getUint16(i * 28 + k * 2, true) / 65535 * ts.positionRange[k]);
+    const baseRadius = (tube) => src.getUint16(tv.getUint32(tube * 16, true) * 28 + 10, true) / 65535 * ts.radiusMax;
+    const thickest = new Float32Array(np);
+    for (let tube = 0; tube < nt; tube++) {
+      const parent = tv.getUint32(tube * 16 + 6, true), flags = tv.getUint8(tube * 16 + 15);
+      if (parent === 0xffffffff || (flags & 16) || !(tv.getUint8(parent * 16 + 15) & 32)) continue;
+      const pFirst = tv.getUint32(parent * 16, true), pCount = tv.getUint16(parent * 16 + 4, true), junction = at(pFirst + tv.getUint16(tube * 16 + 10, true));
+      const radius = baseRadius(tube), reach = RIB_FADE_REACH * radius;
+      for (let i = pFirst; i < pFirst + pCount; i++) {
+        const p = at(i);
+        if (Math.hypot(p[0] - junction[0], p[1] - junction[1], p[2] - junction[2]) > reach || radius <= thickest[i]) continue;
+        thickest[i] = radius; p1[i * 4 + 3] = tube + 1;
+      }
+    }
+  }
   const tb = new Uint32Array(tr * W * 4);
   for (let i = 0; i < nt * 4; i++) tb[i] = tv.getUint32(i * 4, true);
   const texs = [tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, p0, 4), tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, p1, 4),
