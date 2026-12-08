@@ -133,3 +133,29 @@ Some stand in for a form the parameters above will give them:
 - Mangrove lets props down from trunk and boughs; no roots arch out from the bole (7).
 - Liana climbs a post that stands in for its host tree.
 - Dwarf willow keeps one short upright stem among its creeping ones.
+
+### Food crops
+
+The plants a farmed world grows, by how they are used.
+
+| Crop | Presets |
+|---|---|
+| Orchard fruit | apple, pear, cherry, plum, peach, fig, pomegranate, olive |
+| Citrus and tropical fruit | orange, lemon, mango, avocado, papaya, pineapple, banana, date palm |
+| Soft fruit and vines | strawberry, raspberry, blackcurrant, gooseberry, blueberry, grape, kiwi |
+| Fruiting vegetables | tomato, chilli, bell pepper, aubergine, cucumber, courgette, pumpkin, watermelon, melon |
+| Pulses and oilseeds | bean, pea, soybean, peanut, rapeseed, sunflower |
+| Roots and tubers | potato, sweet potato, cassava, carrot, beetroot, sugar beet, radish, onion, leek |
+| Leaves, stalks and heads | lettuce, cabbage, spinach, kale, chard, celery, rhubarb, cauliflower, broccoli, artichoke |
+| Cereals and canes | wheat, barley, oats, rye, rice, maize, sorghum, pearl millet, sugarcane |
+| Drinks | coffee, cocoa, tea, hops |
+
+Their stand-ins:
+
+- Onion's bulb, and the storage roots of carrot, beetroot, sugar beet and radish, are one swollen taproot; sweet potato, cassava and peanut bear theirs as tubers on short underground stems.
+- Cauliflower's curd and broccoli's head are one disc flower head on a short stalk.
+- Leek's shank is a pseudostem of leaf sheaths; its leaves spiral round it, not in two ranks.
+- Courgette is a rosette of stalked leaves with its fruit on a short stalk at the centre; it has no stem.
+- A cereal's ear or panicle is one tiered spike of spikelets; barley and rye have no awns.
+- Tea is a free-grown bush, not a plucked table.
+- Hops climb a single pole.
