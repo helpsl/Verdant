@@ -304,6 +304,7 @@ const VS_TUBE = `#version 300 es
     uint parent = (T.y >> 16) | ((T.z & 0xffffu) << 16);
     float swell = ((T.w >> 24) & 16u) != 0u ? uRootJunction : uJunction;
     float ribsIn = 1.0;   // (a profiled tube's ribs rise out of a round base as it leaves its parent)
+    vec3 seat = vec3(0.0), seatAxis = vec3(0.0); float seatBark = 0.0, seatRadius = 0.0; bool seatAtTip = false;   // (the parent's axis there, for the surface's turn into its bark)
     if (swell > 0.0 && parent != 0xffffffffu && k0 - first < 12u) {
       uvec4 PT = texelFetch(uTubes, at(parent), 0);
       uint pc = PT.w & 0xffffu, pk0 = PT.x + (T.z >> 16);
@@ -324,6 +325,7 @@ const VS_TUBE = `#version 300 es
         r = min(r * (1.0 + swell * (1.0 - lean * lean) * (1.0 - x) * (1.0 - x)), max(r, 0.9 * bark)); // a fork swells no wider than its parent
         if (d < bark) r = min(r, bark * (0.7 + 0.2 * d / bark));   // (within the parent: under its bark)
         ribsIn = x * x * (3.0 - 2.0 * x);
+        seat = pp; seatAxis = pt; seatBark = bark; seatRadius = max(rb, 1e-5); seatAtTip = pk0 == plast;
       }
     }
     vec3 nf = s > 0.0 && s < 1.0 ? mix(frameNormal(k0), frameNormal(k), s) : frameNormal(k);
@@ -376,6 +378,14 @@ const VS_TUBE = `#version 300 es
       n = normalize(n * cos(phi) + tan * sin(phi));
     } else {
       p = c + rim;
+    }
+    // where it comes out of its parent its surface turns into the parent's bark (TubeSet.junctionSwell)
+    if (seatRadius > 0.0 && uTip != 1) {
+      vec3 q = p - seat;
+      float past = dot(q, seatAxis);
+      vec3 fromAxis = q - seatAxis * (seatAtTip ? min(past, 0.0) : past);
+      float away = length(fromAxis);
+      n = normalize(mix(n, fromAxis / max(away, 1e-6), 0.85 * (1.0 - smoothstep(seatBark, seatBark + 1.2 * seatRadius, away))));
     }
     uvec4 b = P1(kp), b1 = P1(k);
     float w = kp == k ? 0.0 : s;
