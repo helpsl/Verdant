@@ -314,7 +314,7 @@ const VS_TUBE = `#version 300 es
     float swell = ((T.w >> 24) & 16u) != 0u ? uRootJunction : uJunction;
     float ribsIn = 1.0;   // (a profiled tube's ribs rise out of a round base as it leaves its parent)
     vec3 seat = vec3(0.0), seatAxis = vec3(0.0); float seatBark = 0.0, seatRadius = 0.0; bool seatAtTip = false;   // (the parent's axis there, for the surface's turn into its bark)
-    if (swell > 0.0 && parent != 0xffffffffu && k0 - first < 12u && uStep == 1) {
+    if (swell > 0.0 && parent != 0xffffffffu && k0 - first < 12u && uStep == 1 && uSides != 2) {   // (not a ribbon's: under a pixel)
       uvec4 PT = texelFetch(uTubes, at(parent), 0);
       uint pc = PT.w & 0xffffu, pk0 = PT.x + (T.z >> 16);
       float pend = min(uAge, pc == 0xffffu ? 1e9 : float(pc) / 65534.0 * uAge);
