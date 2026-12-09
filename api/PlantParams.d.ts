@@ -19,6 +19,7 @@ export type VerdantDistichousPlane = 'Random' | 'Horizontal';
 export type VerdantFloralSymmetry = 'Actinomorphic' | 'Zygomorphic';
 export type VerdantInflorescenceLayout = 'None' | 'Solitary' | 'Raceme' | 'TieredWhorl' | 'Panicle' | 'Umbel' | 'Capitulum' | 'Strobilus' | 'Spike';
 export type VerdantSpikeFloret = 'Scale' | 'Spikelet' | 'Flower';
+export type VerdantBarkPattern = 'Smooth' | 'Furrowed' | 'Plated' | 'Scaly' | 'PeelingPapery' | 'ExfoliatingPatches' | 'Fibrous' | 'Lenticellate' | 'RingScarred' | 'LeafBases';
 export type VerdantInflorescencePosition = 'Terminal' | 'Axillary' | 'Cauliflorous';
 export type VerdantLeafComplexity = 'Simple' | 'Pinnate' | 'Palmate' | 'Needle' | 'SpineCluster';
 export type VerdantMeristemLayout = 'BranchingAxes' | 'BasalRosette' | 'ApicalRosette' | 'CaespitoseTussock';
@@ -305,6 +306,25 @@ export interface VerdantWood {
   barkColor: VerdantRgb;
   /** Colour: dead bark. Default [0.1779, 0.162, 0.1329]. */
   deadBarkColor: VerdantRgb;
+  /** Bark Pattern: what the bark's surface is, for the shader (the wood material's
+   * extras.bark; the tubes' geometry does not change). Smooth: none. Furrowed: long ridges
+   * and furrows along the stem (oak, ash, poplar). Plated: plates longer than wide between
+   * fissures (pine, old pear). Scaly: small overlapping flakes (spruce, apple). PeelingPapery:
+   * thin sheets marked by horizontal lines (birch). ExfoliatingPatches: smooth bark shed in
+   * patches over fresh bark (plane, eucalyptus). Fibrous: fine strands along the stem
+   * (redwood, juniper, vines). Lenticellate: smooth with horizontal lenticels (cherry).
+   * RingScarred: a leaf scar round the stem every barkPatternScaleM (palms, bamboo, papaya).
+   * LeafBases: a lattice of old leaf bases (date palm, cycad). Default "Smooth". */
+  barkPattern: VerdantBarkPattern;
+  /** Bark Pattern Size (m): a plate's or a flake's width, the spacing of furrows, lenticel
+   * lines, rings or leaf bases. Stems thinner than a fifth of it are smooth, the pattern full
+   * on those wider than four fifths. Range 0.002 .. 0.5. Default 0.03. */
+  barkPatternScaleM: number;
+  /** Bark Relief: how deep the pattern is, 0 colour alone. Range 0 .. 1. Default 0.5. */
+  barkRelief01: number;
+  /** Colour: the bark pattern's second colour: furrows and fissures, the fresh bark under
+   * shed patches, lenticels, scars. Default [0.02732, 0.016, 0.009134]. */
+  barkSecondaryColor: VerdantRgb;
   /** Colour: stem green. Default [0.03955, 0.1946, 0.03955]. */
   greenStemColor: VerdantRgb;
 }

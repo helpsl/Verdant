@@ -65,8 +65,11 @@ visible the trait is.
    `pneumatophoreHeightM`): mangroves, Pandanus, stilt palms, bald-cypress knees.
 8. **Bark** (`wood.barkPattern`: Smooth, Furrowed, Plated, Scaly, PeelingPapery,
    ExfoliatingPatches, Fibrous, Lenticellate, RingScarred, LeafBases; `barkPatternScaleM`,
-   `barkRelief01`, `barkSecondaryColor`): passed through with the wood's material for the
-   engine's shader. Birch, plane, pine, palm and cycad trunks now differ by tint alone.
+   `barkRelief01`, `barkSecondaryColor`) is in (API 30): passed with the wood's material
+   as `extras.bark` for the engine's shader, and drawn by the page's. 44 woody presets
+   name theirs. Still to do: bark that changes along one tree (a birch's black, fissured
+   base under its white trunk; a pine's orange upper trunk), a plane's or eucalyptus's
+   preset, and relief in the silhouette (a cork oak's is a centimetre deep).
 9. **Scale leaves and short-shoot whorls** (`leaf.complexity: 'Scale'` with
    `needles.scaleShootWidthM`, `sprayFlatness01`; `needles.onShortShoots`): cypress,
    juniper and thuja sprays; larch and cedar needle whorls.

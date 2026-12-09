@@ -8,7 +8,8 @@
   "fruit.densityKgPerM3: apples float",
   "Apple: a short clear trunk under a rounded spreading crown (branching as the oak's, sagging more), round red pomes at the ends of the outer shoots",
   "growth.leafOutTimeYears: apple: flowers as its leaves unfold",
-  "growth.leafAutumnTimeYears: still green at harvest"
+  "growth.leafAutumnTimeYears: still green at harvest",
+  "wood.barkPattern: grey-brown, flaking in small scales"
  ],
  "params": {
   "ecology.warmestMonthMinC": 14,
@@ -54,6 +55,9 @@
   "orders[0].radiusScaleM": 0.15,
   "orders[0].insertionAngleDeg": 68,
   "wood.barkColor": "#6a5848",
+  "wood.barkPattern": "Scaly",
+  "wood.barkPatternScaleM": 0.025,
+  "wood.barkRelief01": 0.5,
   "orders[0].leaf.sizeM": 0.08,
   "orders[0].leaf.laminaAspect": 0.6,
   "orders[0].leaf.laminaPeakPos01": 0.45,

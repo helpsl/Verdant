@@ -8,7 +8,8 @@
   "Fronds: a short petiole, many narrow pinnae drooping from the rachis",
   "a full crown: the spear leaf upright, old fronds hanging below the horizontal, the oldest dead; a grey-brown trunk on a swollen bole",
   "Coconuts: clusters in the axils of the crown's leaves, hanging under the crown",
-  "inflorescence.tierCount: tight bunches"
+  "inflorescence.tierCount: tight bunches",
+  "wood.barkPattern: ringed with leaf scars"
  ],
  "params": {
   "ecology.warmestMonthMinC": 22,
@@ -57,6 +58,10 @@
   "rosette.crownDroopDeg": 108,
   "rosette.deadLeaves01": 0.1,
   "wood.barkColor": "#6f6455",
+  "wood.barkPattern": "RingScarred",
+  "wood.barkPatternScaleM": 0.07,
+  "wood.barkRelief01": 0.4,
+  "wood.barkSecondaryColor": "#3a342c",
   "wood.rootFlareRatio": 1.7,
   "orders[0].lengthM": 5.8,
   "orders[0].radiusScaleM": 0.24,

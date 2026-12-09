@@ -2,7 +2,8 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: hot dry savanna and desert rivers, groundwater within reach",
   "orders[0].branchingHabit: the palm that forks: each trunk splits in two, each arm ends in a head of stiff fans",
-  "roots.vigorInWaterCulture01: a succulent: rots at the foot in standing water, lasts long dry"
+  "roots.vigorInWaterCulture01: a succulent: rots at the foot in standing water, lasts long dry",
+  "wood.barkPattern: ringed with leaf scars"
  ],
  "params": {
   "ecology.warmestMonthMinC": 26,
@@ -36,6 +37,10 @@
   "wood.disusedPipesPerYear": 0,
   "wood.rootFlareRatio": 1.2,
   "wood.barkColor": "#6a5e52",
+  "wood.barkPattern": "RingScarred",
+  "wood.barkPatternScaleM": 0.06,
+  "wood.barkRelief01": 0.5,
+  "wood.barkSecondaryColor": "#3a342c",
   "orders[0].lengthM": 4.2,
   "orders[0].radiusScaleM": 0.2,
   "orders[0].tropism.gravitropism": -0.7,

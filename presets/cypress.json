@@ -2,7 +2,8 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: Mediterranean hills, dry stony limy soil",
   "orders[0].insertionAngleDeg: every limb held against the trunk: a dark spire",
-  "orders[0].needles.perM: tiny pressed leaves as short needles; scale leaves on sprays wait on leaf.complexity Scale"
+  "orders[0].needles.perM: tiny pressed leaves as short needles; scale leaves on sprays wait on leaf.complexity Scale",
+  "wood.barkPattern: stringy, in long strips"
  ],
  "params": {
   "ecology.warmestMonthMinC": 21,
@@ -28,6 +29,9 @@
   "wood.woodAreaPerLeafArea": 0.0001,
   "wood.disusedPipesPerYear": 0.03,
   "wood.barkColor": "#7a6a5c",
+  "wood.barkPattern": "Fibrous",
+  "wood.barkPatternScaleM": 0.02,
+  "wood.barkRelief01": 0.6,
   "orders[0].lengthM": 18,
   "orders[0].radiusScaleM": 0.26,
   "orders[0].acrotony01": 0.3,

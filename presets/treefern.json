@@ -2,7 +2,8 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: wet forest gullies, cloud forest; never dry air",
   "orders[0].leaf.circinateCoil: a fibrous trunk under a crown of fern fronds; new fronds unroll, dead ones hang as a skirt",
-  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small"
+  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
+  "wood.barkPattern: a mantle of old roots"
  ],
  "params": {
   "ecology.warmestMonthMinC": 14,
@@ -48,6 +49,9 @@
   "rosette.crownDroopDeg": 88,
   "rosette.deadLeaves01": 0.15,
   "wood.barkColor": "#3a2e26",
+  "wood.barkPattern": "Fibrous",
+  "wood.barkPatternScaleM": 0.02,
+  "wood.barkRelief01": 0.8,
   "wood.rootFlareRatio": 1.25,
   "orders[0].lengthM": 3.2,
   "orders[0].radiusScaleM": 0.12,

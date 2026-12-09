@@ -2,7 +2,8 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: desert oases: head in the fire, feet in water",
   "orders[0].leaf.pinnaDroopDeg: stiff grey-green fronds of folded leaflets, old ones hanging dead under the crown; dates in heavy bunches",
-  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small"
+  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
+  "wood.barkPattern: clad in the stubs of cut fronds"
  ],
  "params": {
   "ecology.warmestMonthMinC": 28,
@@ -54,6 +55,9 @@
   "rosette.crownDroopDeg": 100,
   "rosette.deadLeaves01": 0.25,
   "wood.barkColor": "#7a6a58",
+  "wood.barkPattern": "LeafBases",
+  "wood.barkPatternScaleM": 0.09,
+  "wood.barkRelief01": 0.9,
   "wood.rootFlareRatio": 1.7,
   "orders[0].lengthM": 12,
   "orders[0].radiusScaleM": 0.22,

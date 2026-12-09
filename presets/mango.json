@@ -2,7 +2,8 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: monsoon tropics with a dry season",
   "inflorescence.peduncleLengthM: a dense dark evergreen dome; long hanging leaves; fruit dangling on long stalks",
-  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small"
+  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
+  "wood.barkPattern: rough, shallowly fissured"
  ],
  "params": {
   "ecology.warmestMonthMinC": 24,
@@ -49,6 +50,9 @@
   "orders[0].radiusScaleM": 0.36,
   "orders[0].insertionAngleDeg": 68,
   "wood.barkColor": "#5a5048",
+  "wood.barkPattern": "Furrowed",
+  "wood.barkPatternScaleM": 0.03,
+  "wood.barkRelief01": 0.4,
   "orders[0].leaf.sizeM": 0.22,
   "orders[0].leaf.laminaAspect": 0.2,
   "orders[0].leaf.laminaPeakPos01": 0.45,

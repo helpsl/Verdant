@@ -9,7 +9,8 @@
   "Scots pine: an open, irregular, rounded crown high on a long bare trunk (lower limbs shed in shade); needles in pairs, in tufts on the last years' shoots, which turn up",
   "orders[0].leaf.abscission01: evergreen: needles kept",
   "(needles from a shoot's base: foliageSeasons already bares the older wood, and a young pine's short shoots never reached a mature-length foliageStart)",
-  "stiff, short shoots: the long thin ones looped round under gravitropism and sag"
+  "stiff, short shoots: the long thin ones looped round under gravitropism and sag",
+  "wood.barkPattern: thick plates between deep fissures"
  ],
  "params": {
   "ecology.warmestMonthMinC": 9,
@@ -55,6 +56,9 @@
   "orders[0].radiusScaleM": 0.3,
   "orders[0].insertionAngleDeg": 70,
   "wood.barkColor": "#8a5a3a",
+  "wood.barkPattern": "Plated",
+  "wood.barkPatternScaleM": 0.07,
+  "wood.barkRelief01": 0.8,
   "orders[0].leaf.complexity": "Needle",
   "orders[0].leaf.sizeM": 0.07,
   "orders[0].leaf.laminaAspect": 0.04,

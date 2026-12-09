@@ -4,7 +4,8 @@
   "orders[0].leaf.abscission01: the one deciduous conifer here: soft needles that turn gold and fall",
   "orders[0].needles.perM: needles set singly along the shoots; whorls on short shoots wait on needles.onShortShoots",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "wood.barkPattern: scaly plates, reddish beneath"
  ],
  "params": {
   "ecology.warmestMonthMinC": 9,
@@ -109,6 +110,9 @@
   "view.distanceM": 22.01,
   "view.targetHeightM": 6.69,
   "orders[0].leaf.autumnColor": "#d9a62a",
-  "wood.barkColor": "#7a6456"
+  "wood.barkColor": "#7a6456",
+  "wood.barkPattern": "Plated",
+  "wood.barkPatternScaleM": 0.04,
+  "wood.barkRelief01": 0.6
  }
 }

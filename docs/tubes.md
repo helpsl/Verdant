@@ -191,6 +191,16 @@ shader works the values out itself.
 - **Bark textures.** Use `u` around (from the frame normal, so the bark doesn't twist
   along the tube) and `v` the arc length in metres. Divide `v` by the circumference for
   square texels.
+- **Bark pattern** (`materials.wood.extras.bark`, API 30; absent for smooth bark): which
+  of nine patterns the bark has (`pattern`), its size (`scaleM`), depth (`relief01`) and
+  second colour (`secondaryColor`: furrows, fresh patches, lenticels, scars), for the
+  engine's own bark shader or texture set. It belongs on points tinted bark or dead bark,
+  not on green stems, and on stems wide enough to have it: the page fades it in from a
+  radius of a fifth of `scaleM` to four fifths. The page draws each as solid noise at the
+  surface point in the tube's own space (its place on the cross-section and the arc
+  length, both over `scaleM`), which has no seam round the tube and none where it
+  tapers, with the height's slope as the normal (`BARK_GLSL` in page/Viewer.js). The
+  tubes themselves are the same with or without a pattern.
 
 ## Not yet in tubes
 

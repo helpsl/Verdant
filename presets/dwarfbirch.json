@@ -3,7 +3,8 @@
   "ecology.warmestMonthMinC: its site: tundra, bog and high moor",
   "orders[0].leaf.sizeM: knee-high and spreading; round scalloped leaves the size of a fingernail, red in autumn",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "wood.barkPattern: smooth and dark with pale lenticels"
  ],
  "params": {
   "ecology.warmestMonthMinC": 5,
@@ -77,6 +78,10 @@
   "orders[0].leaf.springColor": "#6aa040",
   "orders[0].leaf.summerColor": "#4f8a34",
   "orders[0].leaf.autumnColor": "#c84a1c",
-  "wood.barkColor": "#4a3a34"
+  "wood.barkColor": "#4a3a34",
+  "wood.barkPattern": "Lenticellate",
+  "wood.barkPatternScaleM": 0.01,
+  "wood.barkRelief01": 0.3,
+  "wood.barkSecondaryColor": "#b8a080"
  }
 }

@@ -2,7 +2,8 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: boreal and upland woods, acid soil",
   "inflorescence.layout: flat heads of small white flowers, then bunches of red berries",
-  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small"
+  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
+  "wood.barkPattern: smooth, grey, with lenticels"
  ],
  "params": {
   "ecology.warmestMonthMinC": 8,
@@ -49,6 +50,10 @@
   "orders[0].radiusScaleM": 0.11,
   "orders[0].insertionAngleDeg": 48,
   "wood.barkColor": "#8b8478",
+  "wood.barkPattern": "Lenticellate",
+  "wood.barkPatternScaleM": 0.03,
+  "wood.barkRelief01": 0.3,
+  "wood.barkSecondaryColor": "#b8a080",
   "orders[0].leaf.sizeM": 0.17,
   "orders[0].leaf.laminaAspect": 0.32,
   "orders[0].leaf.laminaPeakPos01": 0.45,

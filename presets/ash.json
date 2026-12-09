@@ -3,7 +3,8 @@
   "ecology.warmestMonthMinC: its site: temperate woodland on moist, limy soil",
   "orders[0].phyllotaxis: opposite buds, stout upturned twigs and an open crown of feathered leaves",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "wood.barkPattern: a net of ridges and furrows"
  ],
  "params": {
   "ecology.warmestMonthMinC": 14,
@@ -66,6 +67,9 @@
   "orders[0].shadeTolerance01": 0.35,
   "orders[3].tropism.gravitropism": -0.6,
   "wood.barkColor": "#8d8a80",
+  "wood.barkPattern": "Furrowed",
+  "wood.barkPatternScaleM": 0.035,
+  "wood.barkRelief01": 0.6,
   "orders[0].leaf.complexity": "Pinnate",
   "orders[0].leaf.pinnaPairCount": 5,
   "orders[0].leaf.terminalLeaflet": true,

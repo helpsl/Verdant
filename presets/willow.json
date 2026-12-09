@@ -6,7 +6,8 @@
   "growth.leafOutTimeYears: willow early",
   "wood.disusedPipesPerYear: about a 42 cm trunk at 12 years",
   "Real leaves (11 cm, ~28k) on pendulous whips: the last order turns toward gravity (gravTrop > 0) with no autotropism, phototropism or space competition to hold it up",
-  "yellow-green, a veil of fine whips (2 mm) to near the ground, leaves hanging along them"
+  "yellow-green, a veil of fine whips (2 mm) to near the ground, leaves hanging along them",
+  "wood.barkPattern: deep, crossing ridges"
  ],
  "params": {
   "ecology.warmestMonthMinC": 9,
@@ -19,6 +20,9 @@
   "material.leafTranslucency01": 0.45,
   "growth.leafOutTimeYears": 0.07,
   "wood.disusedPipesPerYear": 0.35,
+  "wood.barkPattern": "Furrowed",
+  "wood.barkPatternScaleM": 0.04,
+  "wood.barkRelief01": 0.7,
   "seed": 19408,
   "growth.yearsToMaturity": 12,
   "growth.foliageSeasons": 1,

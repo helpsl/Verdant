@@ -3,7 +3,8 @@
   "ecology.warmestMonthMinC: its site: Mediterranean coasts, sand and dry hills",
   "orders[0].branchingStart01: a bare bole and limbs that all rise to one level: the umbrella",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "wood.barkPattern: broad orange plates between dark fissures"
  ],
  "params": {
   "ecology.warmestMonthMinC": 21,
@@ -50,6 +51,9 @@
   "orders[0].radiusScaleM": 0.38,
   "orders[0].insertionAngleDeg": 52,
   "wood.barkColor": "#9a6a48",
+  "wood.barkPattern": "Plated",
+  "wood.barkPatternScaleM": 0.09,
+  "wood.barkRelief01": 0.8,
   "orders[0].leaf.complexity": "Needle",
   "orders[0].leaf.sizeM": 0.12,
   "orders[0].leaf.laminaAspect": 0.04,

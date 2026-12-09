@@ -3,7 +3,8 @@
   "ecology.soilDepthNeededM: its site: temperate woodland edge and understorey",
   "habit.basalStemCount: a stool of many straight rods",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "wood.barkPattern: smooth with pale lenticels"
  ],
  "params": {
   "ecology.warmestMonthMinC": 13,
@@ -69,6 +70,10 @@
   "view.targetHeightM": 2.95,
   "orders[0].branchingStart01": 0.3,
   "wood.barkColor": "#7a6a58",
+  "wood.barkPattern": "Lenticellate",
+  "wood.barkPatternScaleM": 0.02,
+  "wood.barkRelief01": 0.3,
+  "wood.barkSecondaryColor": "#b8a080",
   "orders[0].leaf.laminaAspect": 0.88,
   "orders[0].leaf.laminaPeakPos01": 0.58,
   "orders[0].leaf.laminaBaseRoundness01": 0.8,

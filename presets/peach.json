@@ -2,7 +2,8 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: warm-summer orchards, drained soil",
   "orders[0].leaf.laminaAspect: long folded leaves that hang; pink blossom on bare wood; downy fruit",
-  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small"
+  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
+  "wood.barkPattern: smooth with pale lenticels"
  ],
  "params": {
   "ecology.warmestMonthMinC": 19,
@@ -50,6 +51,10 @@
   "orders[0].radiusScaleM": 0.12,
   "orders[0].insertionAngleDeg": 55,
   "wood.barkColor": "#5a4640",
+  "wood.barkPattern": "Lenticellate",
+  "wood.barkPatternScaleM": 0.03,
+  "wood.barkRelief01": 0.3,
+  "wood.barkSecondaryColor": "#b8a080",
   "orders[0].leaf.sizeM": 0.13,
   "orders[0].leaf.laminaAspect": 0.22,
   "orders[0].leaf.laminaPeakPos01": 0.4,

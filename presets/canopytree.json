@@ -3,7 +3,8 @@
   "ecology.warmestMonthMinC: its site: lowland rainforest, in the closed canopy",
   "orders[0].branchingStart01: a straight bole clear to the crown; glossy evergreen leaves drawn to a drip tip",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "wood.barkPattern: thin, flaking"
  ],
  "params": {
   "ecology.warmestMonthMinC": 23,
@@ -68,6 +69,9 @@
   "wood.buttressFlangeCount": 4,
   "wood.buttressReachRatio": 0.35,
   "wood.barkColor": "#6e665c",
+  "wood.barkPattern": "Scaly",
+  "wood.barkPatternScaleM": 0.04,
+  "wood.barkRelief01": 0.3,
   "orders[0].leaf.droopDeg": 25,
   "material.leafCuticleGloss01": 0.6,
   "orders[0].leaf.springColor": "#5a9a3a",

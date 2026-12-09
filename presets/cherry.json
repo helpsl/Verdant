@@ -2,7 +2,8 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: temperate orchards and wood edges",
   "inflorescence.peduncleLengthM: fruit in twos and threes on long stalks; glossy banded bark",
-  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small"
+  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
+  "wood.barkPattern: glossy, banded with pale lenticels"
  ],
  "params": {
   "ecology.warmestMonthMinC": 15,
@@ -50,6 +51,10 @@
   "orders[0].radiusScaleM": 0.17,
   "orders[0].insertionAngleDeg": 52,
   "wood.barkColor": "#6a3a30",
+  "wood.barkPattern": "Lenticellate",
+  "wood.barkPatternScaleM": 0.04,
+  "wood.barkRelief01": 0.4,
+  "wood.barkSecondaryColor": "#c8a078",
   "orders[0].leaf.sizeM": 0.11,
   "orders[0].leaf.laminaAspect": 0.48,
   "orders[0].leaf.laminaPeakPos01": 0.5,

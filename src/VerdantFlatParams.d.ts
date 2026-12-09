@@ -14,6 +14,7 @@ export type ClimbingMode = 'none' | 'twining' | 'adventitious_cling' | 'tied';
 export type LeafComplexity = 'simple' | 'pinnate' | 'palmate' | 'needle' | 'spine_cluster';
 export type InflorescenceType = 'none' | 'solitary' | 'raceme' | 'tiered_whorl' | 'panicle' | 'umbel' | 'capitulum' | 'strobilus' | 'spike';
 export type SpikeFloret = 'scale' | 'spikelet' | 'flower';
+export type BarkPattern = 'smooth' | 'furrowed' | 'plated' | 'scaly' | 'peeling_papery' | 'exfoliating_patches' | 'fibrous' | 'lenticellate' | 'ring_scarred' | 'leaf_bases';
 export type InflPos = 'terminal' | 'axillary' | 'cauliflorous';
 export type TerminalOrgan = 'none' | 'bract_bud' | 'vegetative_crown';
 export type FloralSymmetry = 'actinomorphic' | 'zygomorphic';
@@ -739,6 +740,14 @@ export interface FlatParams {
   barkColor: HexColor;
   /** Colour: dead bark. Default "#757066". */
   deadBarkColor: HexColor;
+  /** Bark Pattern (the wood material's extras.bark, for the shader). Default "smooth". */
+  barkPattern: BarkPattern;
+  /** Bark Pattern Size (m): a plate, a furrow's spacing, a ring's. Range 0.002 .. 0.5. Default 0.03. */
+  barkPatternScale: number;
+  /** Bark Relief. Range 0 .. 1. Default 0.5. */
+  barkRelief: number;
+  /** Colour: the bark pattern's second colour (furrows, fresh patches, lenticels, scars). Default "#2e2218". */
+  barkSecondaryColor: HexColor;
   /** Colour: stem green. Default "#387a38". */
   stemGreenColor: HexColor;
   /** Colour: velamen (an epiphyte's aerial roots), and a tuber plant's stolons. Default "#9ead8f". */

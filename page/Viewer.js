@@ -164,6 +164,7 @@ const VS_INST = `#version 300 es
   }`;
 
 const RIB_FADE_REACH = 2.5;   // (base radii of a branch, along its parent)
+const BARK_PATTERNS = ['Smooth', 'Furrowed', 'Plated', 'Scaly', 'PeelingPapery', 'ExfoliatingPatches', 'Fibrous', 'Lenticellate', 'RingScarred', 'LeafBases'];   // wood.barkPattern, BARK_GLSL's kinds
 const TUBE_TEX_W = 2048;   // texels a row in the tube textures (VS_TUBE, uploadTubes)
 // Tubes (PlantOutput.tubes, TubeSet): the wood drawn from its
 // points at the growth time uGrow (years) with no mesh. Points and tubes are integer
@@ -233,6 +234,7 @@ const VS_TUBE = `#version 300 es
   layout(location=0) in uvec2 iSeg;        // a segment: its first point, its tube; a tip: its tube
   uniform usampler2D uTubes;               // tube records
   uniform sampler2D uBakeA, uBakeB;        // baked at uGrow: position and radius; formed time and AO
+  uniform sampler2D uLen;                  // each point's length along its tube from the tube's base (m)
   uniform int uSides, uTip, uStep, uBaked, uCone, uRings;
   uniform float uJunction, uRootJunction;  // TubeSet.junctionSwell, rootJunctionSwell
   uniform vec4 uRib;                       // TubeSet.crossSection: ribCount, ribDepth, buttressCount, buttressReach
@@ -245,14 +247,16 @@ const VS_TUBE = `#version 300 es
   uniform float uTime, uWind;
   out vec3 vN, vC, vW, vP;
   out float vOrd, vAO;
+  out vec4 vBark;                          // for the bark's pattern (BARK_GLSL)
   ${TUBE_FUNCS}
+  float bLen(uint i) { return texelFetch(uLen, at(i), 0).x; }
   // a point's values at uGrow: baked (once a growth time, not at every vertex) or worked out
   vec3 bPos(uint i) { return uBaked == 1 ? texelFetch(uBakeA, at(i), 0).xyz : pos(i); }
   float bFormed(uint i) { return uBaked == 1 ? texelFetch(uBakeB, at(i), 0).x : formed(i); }
   float bRadius(uint i, float end) { return uBaked == 1 ? texelFetch(uBakeA, at(i), 0).w : radius(i, end, uGrow); }
   float bAO(uint i, float rec) { return uBaked == 1 ? texelFetch(uBakeB, at(i), 0).y : aoAt(i, rec, uGrow); }
   vec3 tintColour(float x) { float s = clamp(x, 0.0, 1.0) * 3.0; int k = min(int(s), 2); return mix(uTint[k], uTint[k + 1], s - float(k)); }
-  void hide() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; }
+  void hide() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; vBark = vec4(0.0); }
   void main() {
     uint tube = uTip == 1 ? iSeg.x : iSeg.y;
     uvec4 T = texelFetch(uTubes, at(tube), 0);
@@ -399,6 +403,8 @@ const VS_TUBE = `#version 300 es
     vec3 stem = tintColour(tint);
     if (tint > 0.34 && tint < 0.995) stem = mix(stem, uTint[0], smoothstep(uDieDown.x, uDieDown.y, uSeason));
     vC = stem * shade;
+    // (each tube's pattern starts at its own place; bark and dead bark, not green stems)
+    vBark = vec4(ct * rx, st * ry, mix(bLen(kp), bLen(k), w) + float(tube % 89u) * 0.731, 1.0 - smoothstep(0.38, 0.6, tint));
     vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu);
     vAO = mix(bAO(kp, float((b.y >> 16) & 0xffu) / 255.0), bAO(k, float((b1.y >> 16) & 0xffu) / 255.0), w);
   }`;
@@ -643,7 +649,92 @@ const VS_FROND = `#version 300 es
     emitVertex(b + nr * r, nr, clamp(g1, 0.0, 1.0), clamp(g2, 0.0, 1.0), clamp(g3, 0.0, 1.0), base, timed, r6, vec3(wind.x, wind.y * t, wind.z), 1.0, ao);
   }`;
 
-const FS_MAIN = `#version 300 es
+// The bark's pattern (the wood material's extras.bark, wood.barkPattern) on a tube's
+// surface: FS_MAIN's for tubes. A height (1 the outer bark, 0 a furrow's floor) and how
+// much of the second colour shows, from solid noise at the surface point in the tube's own
+// space (across its section and along its length, in pattern sizes), so it has no seam
+// round the tube and none where the tube tapers.
+const BARK_GLSL = `
+  in vec4 vBark;                       // on the cross-section (m, xy), along the tube (m), how much its tint is bark's
+  uniform vec3 uBark;                  // pattern (0 none), size (m), relief
+  uniform vec3 uBark2;                 // the second colour (linear)
+  float bHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+  vec3 bHash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
+  float bNoise(vec3 p) {
+    vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(bHash(i), bHash(i + vec3(1, 0, 0)), f.x), mix(bHash(i + vec3(0, 1, 0)), bHash(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(bHash(i + vec3(0, 0, 1)), bHash(i + vec3(1, 0, 1)), f.x), mix(bHash(i + vec3(0, 1, 1)), bHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+  }
+  // cells: the distance to the nearest cell's point, how far inside its border, its hash
+  vec3 bCells(vec3 p) {
+    vec3 i = floor(p), f = fract(p); float d1 = 9.0, d2 = 9.0, id = 0.0;
+    for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+      vec3 g = vec3(float(x), float(y), float(z)), o = bHash3(i + g), r = g + o - f;
+      float d = dot(r, r);
+      if (d < d1) { d2 = d1; d1 = d; id = o.x; } else if (d < d2) d2 = d;
+    }
+    d1 = sqrt(d1); d2 = sqrt(d2);
+    return vec3(d1, d2 - d1, id);
+  }
+  // (x: the height; y: the second colour's share; z: the first colour's brightness)
+  vec3 barkAt(vec3 q, int kind) {
+    float h = 1.0, m = 0.0, tone = 1.0;
+    if (kind == 1) {          // furrowed: long ridges that part and join, furrows between
+      vec3 c = bCells(q * vec3(1.3, 1.3, 0.13) + 0.3 * bNoise(q * vec3(0.9, 0.9, 0.5)));
+      float rough = bNoise(q * vec3(5.0, 5.0, 1.1));
+      h = smoothstep(0.0, 0.34, c.y) * (0.75 + 0.25 * rough);
+      m = 1.0 - smoothstep(0.03, 0.24, c.y);
+      tone = 0.8 + 0.25 * c.z + 0.15 * rough;
+    } else if (kind == 2) {   // plated: cells longer than wide, fissures between
+      vec3 c = bCells(q * vec3(1.0, 1.0, 0.42) + 0.25 * bNoise(q * 1.3));
+      h = smoothstep(0.0, 0.18, c.y) * (0.7 + 0.3 * c.z);
+      m = 1.0 - smoothstep(0.02, 0.12, c.y);
+      tone = 0.8 + 0.4 * c.z;
+    } else if (kind == 3) {   // scaly: small flakes, each at its own height
+      vec3 c = bCells(q * vec3(1.3, 1.3, 0.9));
+      h = smoothstep(0.0, 0.12, c.y) * (0.45 + 0.55 * c.z);
+      m = (1.0 - smoothstep(0.0, 0.09, c.y)) * 0.8;
+      tone = 0.75 + 0.5 * c.z;
+    } else if (kind == 4 || kind == 7) {   // papery, lenticellate: lines across the stem
+      bool papery = kind == 4;
+      vec3 c = bCells(q * vec3(0.45, 0.45, papery ? 5.0 : 3.2));
+      float dash = (1.0 - smoothstep(0.1, 0.3, c.x)) * step(papery ? 0.45 : 0.3, c.z);
+      if (papery) {
+        // dark patches where the sheets have gone, and the edges of those that curl
+        float patch_ = smoothstep(0.7, 0.78, bNoise(q * vec3(0.55, 0.55, 0.22) + 3.0));
+        float edge = 1.0 - smoothstep(0.0, 0.035, abs(bNoise(q * vec3(0.3, 0.3, 1.9) + 5.0) - 0.5));
+        m = max(dash, max(patch_, edge * 0.5));
+        h = 1.0 - 0.5 * dash - 0.7 * patch_ - 0.4 * edge;
+      } else {
+        m = dash; h = 0.6 + 0.4 * dash;
+      }
+    } else if (kind == 5) {   // exfoliating: two ages of fresh bark under the old
+      float n = 0.6 * bNoise(q * vec3(0.9, 0.9, 0.55)) + 0.4 * bNoise(q * vec3(2.1, 2.1, 1.3) + 4.0);
+      float fresh = smoothstep(0.52, 0.54, n), recent = smoothstep(0.40, 0.42, n);
+      m = max(fresh, recent * 0.4);
+      h = 1.0 - 0.35 * recent - 0.35 * fresh;
+    } else if (kind == 6) {   // fibrous: strands along the stem
+      float coarse = bNoise(q * vec3(2.2, 2.2, 0.07)), fine = bNoise(q * vec3(8.0, 8.0, 0.14) + 1.5 * bNoise(q * vec3(1.0, 1.0, 0.3)));
+      h = 0.6 * coarse + 0.4 * fine;
+      m = 1.0 - smoothstep(0.2, 0.55, h);
+      tone = 0.85 + 0.3 * fine;
+    } else if (kind == 8) {   // ring scars: a line round the stem every pattern size
+      float f = fract(q.z + 0.05 * bNoise(q * vec3(1.5, 1.5, 0.0))), d = min(f, 1.0 - f);
+      float line = 1.0 - smoothstep(0.03, 0.09, d);
+      h = 1.0 - line; m = line * 0.9; tone = 0.9 + 0.2 * f;
+    } else if (kind == 9) {   // leaf bases: two crossing spirals of them
+      float around = max(3.0, floor(6.2832 * length(q.xy) + 0.5));
+      float a = atan(q.y, q.x) / 6.2832 * around, fu = fract(a + q.z * 0.7), fw = fract(a - q.z * 0.7);
+      float inside = min(1.0 - abs(2.0 * fu - 1.0), 1.0 - abs(2.0 * fw - 1.0));
+      h = smoothstep(0.0, 0.4, inside) * mix(1.0, 0.45, clamp(0.5 + 0.5 * (fu - fw), 0.0, 1.0));
+      m = 1.0 - smoothstep(0.0, 0.22, inside);
+      tone = 0.85 + 0.3 * bHash(vec3(floor(a + q.z * 0.7), floor(a - q.z * 0.7), 1.0));
+    }
+    return vec3(h, m, tone);
+  }
+`;
+
+const fsMain = (bark) => `#version 300 es
   precision highp float;
   in vec3 vN, vC, vW, vP;
   in float vOrd, vAO;
@@ -655,6 +746,7 @@ const FS_MAIN = `#version 300 es
   uniform vec2 uCoat;                  // KHR_materials_clearcoat: factor, roughness
   uniform float uNormalUp;             // instances: their normals' tilt to the sky for diffuse light (InstanceSet.normalUp)
   out vec4 oCol;
+  ${bark ? BARK_GLSL : ''}
   vec3 V0() { return normalize(uEye - vP); }
   void main() {
     // a sheet is lit on the side facing the viewer; a closed solid by its own normals
@@ -663,6 +755,26 @@ const FS_MAIN = `#version 300 es
     bool backFace = uMat.z > 0.5 && !gl_FrontFacing;
     vec3 n0 = normalize(vN), nb = normalize(mix(n0, vec3(0.0, 1.0, 0.0), uNormalUp));
     vec3 n = backFace ? -nb : nb, ns = backFace ? -n0 : n0;
+    vec3 albedo = vC; float cavity = 1.0;
+    ${bark ? `
+    // bark: full on stems wider than four fifths of the pattern's size, none under a fifth,
+    // and fading where a pattern cell is smaller than a pixel
+    float barkShare = uBark.x > 0.5 ? vBark.w * smoothstep(0.2, 0.8, length(vBark.xy) / uBark.y) : 0.0;
+    if (barkShare > 0.01) {
+      vec3 q = vBark.xyz / uBark.y;
+      float sharp = 1.0 - smoothstep(0.2, 0.6, max(length(dFdx(q)), length(dFdy(q))));
+      vec3 b = barkAt(q, int(uBark.x + 0.5));
+      float share = barkShare * sharp, height = (b.x - 1.0) * share * uBark.z * uBark.y * 0.16;
+      albedo = mix(vC * mix(1.0, b.z, share), uBark2, mix(0.12 * barkShare, b.y * barkShare, sharp));
+      cavity = 1.0 - 0.5 * (1.0 - b.x) * share * uBark.z;
+      // the height's slope across the surface, from its change between pixels
+      vec3 dpx = dFdx(vP), dpy = dFdy(vP), r1 = cross(dpy, ns), r2 = cross(ns, dpx);
+      float det = dot(dpx, r1);
+      if (abs(det) > 1e-14) {
+        vec3 slope = (dFdx(height) * r1 + dFdy(height) * r2) / det;
+        ns = normalize(ns - clamp(slope, -1.5, 1.5)); n = ns;
+      }
+    }` : ''}
     if (uDebug == 1) { oCol = vec4(n * 0.5 + 0.5, 1.0); return; }
     if (uDebug == 2) { oCol = vec4(vW.x, vW.y, 0.2, 1.0); return; }
     if (uDebug == 3) {
@@ -680,7 +792,7 @@ const FS_MAIN = `#version 300 es
     vec3 sun = vec3(1.05, 0.99, 0.90) * (0.35 + 0.65 * vAO);
     // diffuse: the vertex colour (COLOR_0, linear) reflected; KHR_materials_diffuse_transmission
     // mixes in, by its factor, the light through the sheet from behind, of its own colour
-    vec3 lit = vC * (hemi * (0.45 + 0.55 * vAO) + sun * (ndl * 0.72 + wrap * 0.22));
+    vec3 lit = albedo * cavity * (hemi * (0.45 + 0.55 * vAO) + sun * (ndl * 0.72 + wrap * 0.22));
     float back = max(-dot(n, uLightDir), 0.0), into = pow(max(dot(-V0(), uLightDir), 0.0), 4.0);
     vec3 hemiB = mix(vec3(0.18, 0.20, 0.26), vec3(0.42, 0.50, 0.62), -n.y * 0.5 + 0.5);
     vec3 thru = uSSS * (hemiB * (0.45 + 0.55 * vAO) * 0.5 + sun * (back * 0.75 + into * 0.25));
@@ -713,6 +825,7 @@ const FS_MAIN = `#version 300 es
     }
     oCol = vec4(pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
   }`;
+const FS_MAIN = fsMain(false);
 
 const VS_LINE = `#version 300 es
   layout(location=0) in vec3 aPos;
@@ -943,6 +1056,11 @@ function uploadTubes(ts) {
   // each tube's points, for its distance from the eye
   const pts = new Float32Array(np * 3);
   for (let i = 0; i < np; i++) for (let k = 0; k < 3; k++) pts[i * 3 + k] = ts.positionMin[k] + src.getUint16(i * 28 + k * 2, true) / 65535 * ts.positionRange[k];
+  // each point's length along its tube, for the bark's pattern (BARK_GLSL)
+  const along = new Float32Array(pr * W);
+  for (let i = 0; i < nt; i++) for (let q = tFirst[i] + 1; q < tFirst[i] + tCount[i]; q++) along[q] = along[q - 1] + Math.hypot(pts[q * 3] - pts[q * 3 - 3], pts[q * 3 + 1] - pts[q * 3 - 2], pts[q * 3 + 2] - pts[q * 3 - 1]);
+  const lenTex = tex(gl.R32F, gl.RED, gl.FLOAT, along, 1);
+  texs.push(lenTex);
   // the bake's targets (bakeTubes), and its input: each point's tube's end (the age, or
   // its death if before). Without float targets (EXT_color_buffer_float) the vertices
   // work every value out
@@ -980,7 +1098,7 @@ function uploadTubes(ts) {
     for (let k = 0; k < 3; k++) tBound[i * 4 + k] = (lo[k] + hi[k]) / 2;
     tBound[i * 4 + 3] = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + tR[i] + give;
   }
-  const tg = { texs, bufs, vaos, draws, set: ts, hasLoad: !!ts.loadOffset, loadTex, aoTex, all, bake, tBound, tFirst, tCount, tMaxS, tR, tSeg, pts, tS: new Uint8Array(nt), tStep: new Uint8Array(nt), view: null, pxAt: 0 };
+  const tg = { texs, bufs, vaos, draws, set: ts, hasLoad: !!ts.loadOffset, loadTex, aoTex, lenTex, all, bake, tBound, tFirst, tCount, tMaxS, tR, tSeg, pts, tS: new Uint8Array(nt), tStep: new Uint8Array(nt), view: null, pxAt: 0 };
   tubeLod(tg, null, 0);
   return tg;
 }
@@ -2371,6 +2489,10 @@ const SECTIONS = [
       { type: 'head', lbl: 'Stem & Root' },
       { type: 'range', k: 'woodRoughness', lbl: 'Bark Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
       { type: 'colors', lbl: 'Bark & Dead Wood', k0: 'barkColor', k1: 'deadBarkColor' },
+      { type: 'select', k: 'barkPattern', lbl: 'Bark Pattern', opts: [['smooth', 'Smooth'], ['furrowed', 'Furrowed (Oak, Ash)'], ['plated', 'Plated (Pine)'], ['scaly', 'Scaly (Spruce, Apple)'], ['peeling_papery', 'Peeling, Papery (Birch)'], ['exfoliating_patches', 'Exfoliating Patches (Plane)'], ['fibrous', 'Fibrous (Redwood, Juniper)'], ['lenticellate', 'Lenticellate (Cherry)'], ['ring_scarred', 'Ring-Scarred (Palm, Bamboo)'], ['leaf_bases', 'Leaf Bases (Date Palm, Cycad)']] },
+      { type: 'range', k: 'barkPatternScale', lbl: 'Bark Pattern Size (m)', min: 0.002, max: 0.5, step: 0.002, regen: liveMaterials, fmt: v => v.toFixed(3) },
+      { type: 'range', k: 'barkRelief', lbl: 'Bark Relief', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'colors', lbl: 'Bark Pattern Second Colour', k0: 'barkSecondaryColor' },
       { type: 'colors', lbl: 'Green Stem & Velamen Roots / Tuber Stolons', k0: 'stemGreenColor', k1: 'velamenColor' },
       { type: 'colors', lbl: 'Armature (Stipular Spines & Prickles)', k0: 'armatureColor' },
       { type: 'colors', lbl: 'Stolons (Runners) & Tuber Skin', k0: 'stolonColor', k1: 'tuberColor' },
@@ -2518,6 +2640,7 @@ rule('inflHeightBias inflHeightMin floralSymmetry corollaTubeWidth labellumScale
   flowers, 'No flowers (Inflorescence Type is None)');
 rule('rayCount rayWhorls rayWidthRatio rayInnerCupDeg capitulumRadius rayLengthRatio', both(flowers, isSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
 rule('spikeLength spikeRadius spikeFloretsPerM spikeTaper spikeFloret spikeRows', both(flowers, isSet('inflorescenceType', 'spike')), 'Only for a spike');
+rule('barkPatternScale barkRelief barkSecondaryColor', (s) => s.barkPattern !== 'smooth', 'Only with a bark pattern');
 rule('spikeAwnLength', both(flowers, both(isSet('inflorescenceType', 'spike'), isSet('spikeFloret', 'spikelet'))), 'Only for a spike of spikelets');
 rule('panicleClusterSize', both(flowers, isSet('inflorescenceType', 'panicle', 'umbel')), 'Only for a panicle or umbel');
 rule('whorlTiers', both(flowers, isSet('inflorescenceType', 'tiered_whorl', 'panicle', 'raceme')), 'Only for a tiered whorl, panicle or raceme');
@@ -2807,7 +2930,7 @@ function initApp() {
     progMain = makeProg(VS_MAIN, FS_MAIN);
     progInst = makeProg(VS_INST, FS_MAIN);
     progLine = makeProg(VS_LINE, FS_LINE);
-    progTube = makeProg(VS_TUBE, FS_MAIN);
+    progTube = makeProg(VS_TUBE, fsMain(true));
     progTubeBake = makeProg(VS_TUBE_BAKE, FS_TUBE_BAKE);
     progOrgan = makeProg(VS_ORGAN, FS_MAIN);
     progFrond = makeProg(VS_FROND, FS_MAIN);
@@ -2958,7 +3081,11 @@ function initApp() {
           const ts = tubeGL.set, u = (k) => gl.getUniformLocation(prog, k);
           setMat('wood');
           const bk = tubeGL.bake;
-          [tubeGL.texs[0], tubeGL.texs[1], tubeGL.texs[2], tubeGL.loadTex, tubeGL.aoTex, bk && bk.a, bk && bk.b].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
+          [tubeGL.texs[0], tubeGL.texs[1], tubeGL.texs[2], tubeGL.loadTex, tubeGL.aoTex, bk && bk.a, bk && bk.b, tubeGL.lenTex].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
+          const bark = curMaterials && curMaterials.wood && curMaterials.wood.extras && curMaterials.wood.extras.bark;
+          gl.uniform1i(u('uLen'), 7);
+          gl.uniform3f(u('uBark'), bark ? BARK_PATTERNS.indexOf(bark.pattern) : 0, bark ? bark.scaleM : 1, bark ? bark.relief01 : 0);
+          gl.uniform3fv(u('uBark2'), bark ? bark.secondaryColor : [0, 0, 0]);
           gl.uniform1i(u('uBakeA'), 5); gl.uniform1i(u('uBakeB'), 6); gl.uniform1i(u('uBaked'), bk && bakeOn ? 1 : 0);
           gl.uniform1i(u('uPts0'), 0); gl.uniform1i(u('uPts1'), 1); gl.uniform1i(u('uTubes'), 2); gl.uniform1i(u('uLoad'), 3); gl.uniform1i(u('uAoK'), 4);
           gl.uniform1i(u('uHasLoad'), tubeGL.hasLoad ? 1 : 0); gl.uniform1i(u('uHasAoK'), tubeGL.aoTex ? 1 : 0);

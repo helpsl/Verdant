@@ -3,7 +3,8 @@
   "ecology.warmestMonthMinC: its site: boreal and montane clearings, suckering pioneer",
   "orders[0].leaf.petioleLengthRatio: round leaves on long stalks",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "wood.barkPattern: smooth and pale, marked with dark lenticels"
  ],
  "params": {
   "ecology.warmestMonthMinC": 9,
@@ -43,6 +44,10 @@
   "orders[0].radiusScaleM": 0.19,
   "orders[0].insertionAngleDeg": 55,
   "wood.barkColor": "#c2c6b2",
+  "wood.barkPattern": "Lenticellate",
+  "wood.barkPatternScaleM": 0.05,
+  "wood.barkRelief01": 0.2,
+  "wood.barkSecondaryColor": "#2a2a26",
   "orders[0].leaf.sizeM": 0.055,
   "orders[0].leaf.laminaAspect": 0.98,
   "orders[0].leaf.laminaPeakPos01": 0.42,

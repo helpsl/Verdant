@@ -3,7 +3,8 @@
   "ecology.warmestMonthMinC: its site: western Mediterranean, acid sandy soil, fire-prone",
   "orders[1].nodeDeflectionDeg: a short thick bole in deep cork and a few crooked limbs under an open crown",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "wood.barkPattern: thick cork, deeply furrowed"
  ],
  "params": {
   "ecology.warmestMonthMinC": 20,
@@ -64,6 +65,9 @@
   "view.targetHeightM": 5.74,
   "orders[0].leaf.abscission01": 0,
   "wood.barkColor": "#8a7460",
+  "wood.barkPattern": "Furrowed",
+  "wood.barkPatternScaleM": 0.06,
+  "wood.barkRelief01": 1,
   "orders[0].leaf.marginSerration01": 0.15,
   "orders[0].leaf.marginToothCount": 10,
   "orders[0].leaf.abaxialColor": "#a3aa98",

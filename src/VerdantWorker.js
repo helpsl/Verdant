@@ -93,7 +93,7 @@
   /** @param {ToWorker} m */
   const receive = (m) => {
     if (m.type === 'describe') {
-      send({ type: 'described', id: m.id, apiVersion: 29, engine: ENGINE, defaults: JSON.parse(JSON.stringify(P.DEFAULT_PARAMS)) });
+      send({ type: 'described', id: m.id, apiVersion: 30, engine: ENGINE, defaults: JSON.parse(JSON.stringify(P.DEFAULT_PARAMS)) });
     } else if (m.type === 'site') {
       try {
         if (!wasm) throw new Error('the generator module did not load: ' + failed);
@@ -113,5 +113,5 @@
       if (wasm) for (const p of m.pools) wasm.adoptPool(p.key, p.pool);
     }
   };
-  send({ type: 'ready', apiVersion: 29, engine: ENGINE });
+  send({ type: 'ready', apiVersion: 30, engine: ENGINE });
 })();
