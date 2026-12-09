@@ -653,7 +653,7 @@ struct ReproductionPass {
     const double azimuth = rows > 0 ? (JsMod(index, rows) / rows) * js::PI * 2 : index * GOLDEN_ANGLE;
     const double taper = 1 - Clamp(config.spikeTaper, 0, 1) * js::Pow(u, 1.5), shoulder = js::Min(1, 0.5 + u / 0.12 * 0.5);
     const Vec3 radial = {js::Cos(azimuth), js::Sin(azimuth), 0};
-    SpikeFloretPlace place;
+    SpikeFloretPlace place{};
     place.radial = radial;
     place.side = {-radial[1], radial[0], 0};
     place.outward = vector3::Norm(vector3::Add(vector3::Scale(radial, js::Sin(SPIKE_FLORET_LEAN)), {0, 0, js::Cos(SPIKE_FLORET_LEAN)}));
