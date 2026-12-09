@@ -146,6 +146,12 @@ moves (a tenth of its distance):
 - **Tips**: a dome of three rings; at 3 or 4 sides a cone (its base ring and apex),
   6 triangles at 3 sides, not 18. On a spruce the domes over its twigs' tips were 640 000
   of its 1.05 M bark triangles.
+  A tube under a pixel in radius has no tip drawn, and its segments that span several
+  points no collar worked out where they leave their parent.
+- **Thin tubes**: none is drawn thinner than a quarter of a pixel in radius, and of those
+  thinner, the share that covers as much (a tenth as thick, one in ten; by the tube's
+  number, so the same ones as the eye moves). A birch at its default view: 250 000 pieces
+  to 74 000, 1.5 M triangles to 0.45 M.
 
 Drawn triangles for the wood at the default view (960 × 640, before the coarser rules and cones): oak 3.37 M to 0.83 M, birch 6.08 M to
 0.97 M, spruce 5.57 M to 1.26 M; the pictures match. At 1440 × 900 with them, the wood of the oak is 0.55 M (was 1.06 M), the spruce 0.62 M (1.32 M). Any renderer can do the same from

@@ -245,6 +245,7 @@ const VS_TUBE = `#version 300 es
   uniform float uSwayMax, uGrow;
   uniform mat4 uVP;
   uniform float uTime, uWind;
+  uniform vec3 uEye; uniform float uThin;  // the thinnest a tube is drawn, in radians at the eye (TUBE_THIN_PX)
   out vec3 vN, vC, vW, vP;
   out float vOrd, vAO;
   out vec4 vBark;                          // for the bark's pattern (BARK_GLSL)
@@ -309,7 +310,7 @@ const VS_TUBE = `#version 300 es
     float swell = ((T.w >> 24) & 16u) != 0u ? uRootJunction : uJunction;
     float ribsIn = 1.0;   // (a profiled tube's ribs rise out of a round base as it leaves its parent)
     vec3 seat = vec3(0.0), seatAxis = vec3(0.0); float seatBark = 0.0, seatRadius = 0.0; bool seatAtTip = false;   // (the parent's axis there, for the surface's turn into its bark)
-    if (swell > 0.0 && parent != 0xffffffffu && k0 - first < 12u) {
+    if (swell > 0.0 && parent != 0xffffffffu && k0 - first < 12u && uStep == 1) {
       uvec4 PT = texelFetch(uTubes, at(parent), 0);
       uint pc = PT.w & 0xffffu, pk0 = PT.x + (T.z >> 16);
       float pend = min(uAge, pc == 0xffffu ? 1e9 : float(pc) / 65534.0 * uAge);
@@ -332,6 +333,7 @@ const VS_TUBE = `#version 300 es
         seat = pp; seatAxis = pt; seatBark = bark; seatRadius = max(rb, 1e-5); seatAtTip = pk0 == plast;
       }
     }
+    r = max(r, uThin * distance(c, uEye));
     vec3 nf = s > 0.0 && s < 1.0 ? mix(frameNormal(k0), frameNormal(k), s) : frameNormal(k);
     nf = nf - tan * dot(nf, tan);
     nf = dot(nf, nf) > 1e-8 ? normalize(nf) : normalize(cross(tan, abs(tan.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
@@ -670,10 +672,11 @@ const BARK_GLSL = `
   // cells: the distance to the nearest cell's point, how far inside its border, its hash;
   // toPoint: from here to that point
   vec3 bCells(vec3 p, out vec3 toPoint) {
-    vec3 i = floor(p), f = fract(p); float d1 = 9.0, d2 = 9.0, id = 0.0;
+    // (the eight cells round the nearest corner: their points keep off their cells' edges, so the nearest two are among them)
+    vec3 i = floor(p - 0.5), f = p - i; float d1 = 9.0, d2 = 9.0, id = 0.0;
     toPoint = vec3(0.0);
-    for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-      vec3 g = vec3(float(x), float(y), float(z)), o = bHash3(i + g), r = g + o - f;
+    for (int z = 0; z <= 1; z++) for (int y = 0; y <= 1; y++) for (int x = 0; x <= 1; x++) {
+      vec3 g = vec3(float(x), float(y), float(z)), o = bHash3(i + g), r = g + 0.2 + 0.6 * o - f;
       float d = dot(r, r);
       if (d < d1) { d2 = d1; d1 = d; id = o.x; toPoint = r; } else if (d < d2) d2 = d;
     }
@@ -793,7 +796,8 @@ const fsMain = (bark) => `#version 300 es
       float pixel = max(length(dqx), length(dqy)), reach = max(pixel, 0.012 * uBark.y);
       float sharp = 1.0 - smoothstep(0.2, 0.6, pixel / uBark.y);
       int kind = int(uBark.x + 0.5);
-      vec3 b = barkAt(q / uBark.y, kind);
+      // (too far off to show: the bark's colour with a little of its second, and no more work)
+      vec3 b = sharp > 0.0 ? barkAt(q / uBark.y, kind) : vec3(1.0, 0.0, 1.0);
       float share = barkShare * sharp;
       vec3 outer = vC * mix(1.0, b.z, share);
       outer = mix(outer, vec3(dot(outer, vec3(0.3, 0.6, 0.1))) * 1.08, 0.2 * share);   // (weathered: greyer)
@@ -1131,7 +1135,7 @@ function uploadTubes(ts) {
     for (let k = 0; k < 3; k++) tBound[i * 4 + k] = (lo[k] + hi[k]) / 2;
     tBound[i * 4 + 3] = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + tR[i] + give;
   }
-  const tg = { texs, bufs, vaos, draws, set: ts, hasLoad: !!ts.loadOffset, loadTex, aoTex, lenTex, all, bake, tBound, tFirst, tCount, tMaxS, tR, tSeg, pts, tS: new Uint8Array(nt), tStep: new Uint8Array(nt), view: null, pxAt: 0 };
+  const tg = { texs, bufs, vaos, draws, set: ts, hasLoad: !!ts.loadOffset, loadTex, aoTex, lenTex, all, bake, tBound, tFirst, tCount, tMaxS, tR, tSeg, pts, tS: new Uint8Array(nt), tTip: new Uint8Array(nt), tStep: new Uint8Array(nt), view: null, pxAt: 0 };
   tubeLod(tg, null, 0);
   return tg;
 }
@@ -1178,6 +1182,12 @@ const PAD_SIDES = 16;
 // and the points a segment may span: as many as keep it within TUBE_SEG_PX on screen
 // (a bend between points shows at about that length), at three sides only
 const TUBE_STEPS = [1, 2, 4, 8], TUBE_SEG_PX = 10;
+// a tube under this many pixels in radius is drawn without the dome over its tip (smaller
+// than a pixel), and where it spans several points a segment without its collar's swell
+const TUBE_CAP_PX = 1;
+// no tube is drawn thinner than this many pixels in radius (a thinner one only flickers),
+// and of the tubes thinner than that, the share that covers as much: a tenth as thick, one in ten
+const TUBE_THIN_PX = 0.25;
 const TUBE_MAX_PX = TUBE_SIDES.map(S => TUBE_ERR_PX / (1 - Math.cos(Math.PI / S)));
 // Each tube's side count for the eye (null: the most each may have), and each draw's
 // instances: the segments and tips of the tubes at its count, in forming order. Again
@@ -1197,6 +1207,8 @@ function tubeLod(tg, view, pxPerRad) {
       }
       d = Math.sqrt(d);
       const rPx = tg.tR[i] / Math.max(0.05, d) * pxPerRad;
+      // (which of the thin ones: by the tube's number, so the same ones as the eye moves)
+      if (rPx < TUBE_THIN_PX && ((Math.imul(i + 1, 0x9e3779b1) >>> 0) / 4294967296) * TUBE_THIN_PX > rPx) { tg.tS[i] = 0; continue; }
       let k = 0;
       while (k < TUBE_SIDES.length - 1 && rPx > TUBE_MAX_PX[k]) k++;
       S = Math.min(S, TUBE_SIDES[k]);
@@ -1204,14 +1216,15 @@ function tubeLod(tg, view, pxPerRad) {
       let st = 0;
       if (S === 3) while (st < TUBE_STEPS.length - 1 && segPx * TUBE_STEPS[st + 1] <= TUBE_SEG_PX) st++;
       tg.tStep[i] = TUBE_STEPS[st];
-    } else tg.tStep[i] = 1;
+      tg.tTip[i] = rPx < TUBE_CAP_PX ? 0 : 1;
+    } else { tg.tStep[i] = 1; tg.tTip[i] = 1; }
     tg.tS[i] = S;
   }
   // (each piece to its draw in one pass a kind, counted then filled: in forming order)
   const D = tg.draws, slot = new Map(D.map((d, i) => [d.sides * 100 + d.tip * 50 + d.step, i]));
   // (each tube's draw, a kind: -1 not drawn)
   const tk = [new Int16Array(nt), new Int16Array(nt)];
-  for (let i = 0; i < nt; i++) { const S = tg.tS[i]; tk[0][i] = S ? slot.get(S * 100 + tg.tStep[i]) : -1; tk[1][i] = S ? slot.get(S * 100 + 51) : -1; }
+  for (let i = 0; i < nt; i++) { const S = tg.tS[i]; tk[0][i] = S ? slot.get(S * 100 + tg.tStep[i]) : -1; tk[1][i] = S && tg.tTip[i] ? slot.get(S * 100 + 51) : -1; }
   for (const tip of [0, 1]) {
     const src = tg.all[tip], L2 = src.list, n2 = src.formed.length, at = new Int16Array(n2), cnt = new Uint32Array(D.length), T = tk[tip], St = tg.tStep, Fi = tg.tFirst;
     for (let q = 0; q < n2; q++) {
@@ -3117,6 +3130,7 @@ function initApp() {
           [tubeGL.texs[0], tubeGL.texs[1], tubeGL.texs[2], tubeGL.loadTex, tubeGL.aoTex, bk && bk.a, bk && bk.b, tubeGL.lenTex].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
           const bark = curMaterials && curMaterials.wood && curMaterials.wood.extras && curMaterials.wood.extras.bark;
           gl.uniform1i(u('uLen'), 7);
+          gl.uniform1f(u('uThin'), TUBE_THIN_PX / lodPxPerRad(canvas));
           gl.uniform3f(u('uBark'), bark ? BARK_PATTERNS.indexOf(bark.pattern) : 0, bark ? bark.scaleM : 1, bark ? bark.relief01 : 0);
           gl.uniform3fv(u('uBark2'), bark ? bark.secondaryColor : [0, 0, 0]);
           gl.uniform1i(u('uBakeA'), 5); gl.uniform1i(u('uBakeB'), 6); gl.uniform1i(u('uBaked'), bk && bakeOn ? 1 : 0);
