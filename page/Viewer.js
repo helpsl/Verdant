@@ -3051,6 +3051,21 @@ function initApp() {
 
     let lastT = performance.now(), ageAcc = 0;
     let drawnShown = -1;
+    // the GPU's time for each pass, where the browser measures it (EXT_disjoint_timer_query_webgl2):
+    // a frame in GPU_TIMED_EVERY timed, read back some frames later
+    const GPU_TIMED_EVERY = 30;
+    const timerExt = gl.getExtension('EXT_disjoint_timer_query_webgl2'), gpuEl = document.getElementById('st-gpu');
+    /** @type {{ name: string, query: WebGLQuery }[]} */
+    let gpuPending = [];
+    let frameNo = 0, gpuShown = '';
+    if (!timerExt && gpuEl) gpuEl.textContent = 'not measured';
+    const readGpuTimes = () => {
+      if (!gpuPending.length || !gpuPending.every(e => gl.getQueryParameter(e.query, gl.QUERY_RESULT_AVAILABLE))) return;
+      const ok = !gl.getParameter(timerExt.GPU_DISJOINT_EXT);
+      const txt = gpuPending.map(e => e.name + ' ' + (gl.getQueryParameter(e.query, gl.QUERY_RESULT) / 1e6).toFixed(1)).join(', ') + ' ms';
+      gpuPending.forEach(e => gl.deleteQuery(e.query)); gpuPending = [];
+      if (ok && txt !== gpuShown && gpuEl) { gpuShown = txt; gpuEl.textContent = txt; }
+    };
     const loop = (now) => {
       const dt = Math.min(0.05, (now - lastT) * 0.001);
       if (now > lastT && now - lastT < 250) adaptScale(now - lastT);   // (not a hidden tab's gap)
@@ -3083,6 +3098,8 @@ function initApp() {
       // the tubes' sides by size on screen, and what's in view: again once the view has
       // moved a tenth of the eye's distance (before any drawing: that frame sorts no
       // instances, so the two never share one)
+      if (timerExt) readGpuTimes();
+      const timed = timerExt && !gpuPending.length && ++frameNo % GPU_TIMED_EVERY === 0;
       let tubesPicked = false;
       if (tubeGL) {
         const pxPerRad = lodPxPerRad(canvas);
@@ -3101,6 +3118,11 @@ function initApp() {
         if (prog === progOrgan && !organGL.length && !recGL.some(e => e.blades)) continue;
         if (prog === progFrond && !frondGL.length && !recGL.some(e => e.gpu)) continue;
         gl.useProgram(prog);
+        if (timed) {
+          const query = gl.createQuery();
+          gpuPending.push({ name: prog === progTube ? 'wood' : prog === progInst ? 'leaves' : prog === progMain ? 'meshes' : 'organs', query });
+          gl.beginQuery(timerExt.TIME_ELAPSED_EXT, query);
+        }
         gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uVP'), false, vp);
         gl.uniform1f(gl.getUniformLocation(prog, 'uTime'), now * 0.001);
         gl.uniform1f(gl.getUniformLocation(prog, 'uWind'), state.wind);
@@ -3276,6 +3298,7 @@ function initApp() {
             }
           }
         }
+        if (timed) gl.endQuery(timerExt.TIME_ELAPSED_EXT);
       }
       gl.bindVertexArray(null);
       if (drawnTris !== drawnShown) { drawnShown = drawnTris; document.getElementById('st-drawn').textContent = Math.round(drawnTris).toLocaleString(); }
