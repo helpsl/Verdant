@@ -5,6 +5,10 @@
 //   VerdantClient.js     VerdantClient and VerdantCancelled, as globals
 //   verdant-core.wasm
 //   *.d.ts               the messages, the parameters and the shared constants
+//   params.mjs, output.mjs, mesh.mjs   for a page of controls and a viewer, as ES modules: the
+//                        flat parameters and their mapping, the output's readers, the plant as
+//                        triangles (each with its .d.ts)
+//   presets.json         the example plants (presets/), keyed by struct path, in their order
 'use strict';
 const fs = require('fs'), path = require('path');
 
@@ -26,6 +30,17 @@ const worker = [
   ...WORKER_SCRIPTS.map((file) => `// ---- ${file}\n${read(file)}`),
 ].join('\n');
 
+// An ES module of scripts that each define a global: the scripts, then the global's members exported.
+const moduleOf = (scripts, global, names) => [
+  `// Verdant ${version}: ${scripts.join(', ')} as an ES module.`,
+  ...scripts.map((file) => `// ---- ${file}\n${read(file)}`),
+  `const exported = globalThis.${global};`,
+  ...names.map((name) => `export const ${name} = exported.${name};`),
+].join('\n') + '\n';
+const CONSTANTS = 'cpp/build/generated/js/VerdantConstants.js';
+const presetOrder = JSON.parse(read('presets/index.json'));
+const presets = { order: presetOrder, presets: Object.fromEntries(presetOrder.map((name) => [name, JSON.parse(read(`presets/${name}.json`)).params])) };
+
 const packageJson = {
   name: PACKAGE_NAME,
   version,
@@ -38,8 +53,12 @@ const packageJson = {
     './worker': './VerdantWorker.js',
     './verdant-core.wasm': './verdant-core.wasm',
     './constants': { types: './VerdantConstants.d.ts' },
+    './params': { types: './params.d.ts', default: './params.mjs' },
+    './output': { types: './output.d.ts', default: './output.mjs' },
+    './mesh': { types: './mesh.d.ts', default: './mesh.mjs' },
+    './presets.json': './presets.json',
   },
-  files: ['*.js', '*.d.ts', '*.wasm', 'LICENSE*', 'README.md'],
+  files: ['*.js', '*.mjs', '*.d.ts', '*.wasm', '*.json', 'LICENSE*', 'README.md'],
   publishConfig: { access: 'public' },
 };
 
@@ -63,6 +82,14 @@ const files = {
   'Verdant.d.ts': read('api/Verdant.d.ts'),
   'PlantParams.d.ts': read('api/PlantParams.d.ts'),
   'VerdantConstants.d.ts': read('cpp/build/generated/api/VerdantConstants.d.ts'),
+  'VerdantFlatParams.d.ts': read('src/VerdantFlatParams.d.ts'),
+  'params.mjs': moduleOf([CONSTANTS, 'src/VerdantParams.js'], 'VerdantParams', ['DEFAULTS', 'DEFAULT_PARAMS', 'VIEW_ONLY', 'PARAM_ENUMS', 'paramsToFlat', 'flatToParams', 'mergeParams', 'orderSettings', 'hexToRgb', 'rgbToHex']),
+  'params.d.ts': read('api/params.d.ts'),
+  'output.mjs': moduleOf([CONSTANTS, 'src/VerdantOutput.js'], 'VerdantOutput', ['ORGAN_STRIDE', 'FROND_STRIDE', 'cropWeightAt', 'lifeYears', 'decodeInstance', 'decodeTube', 'decodeTubePoint', 'tubeRadius']) + 'export const YEARS_NEVER = globalThis.VerdantConstants.YEARS_NEVER;\n',
+  'output.d.ts': read('api/output.d.ts'),
+  'mesh.mjs': moduleOf([CONSTANTS, 'src/VerdantOutput.js', 'docs/tubes-to-mesh.js', 'src/VerdantMesh.js'], 'VerdantMesh', ['supportMesh', 'plantGlb']),
+  'mesh.d.ts': read('api/mesh.d.ts'),
+  'presets.json': JSON.stringify(presets) + '\n',
   'LICENSE': read('LICENSE'),
   'LICENSE.v8': read('cpp/build/wasm/_deps/v8_license-src/LICENSE'),
   'README.md': README,
