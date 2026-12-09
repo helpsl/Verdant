@@ -57,7 +57,7 @@
   "orders[0].insertionAngleDeg": 70,
   "wood.barkColor": "#8a5a3a",
   "wood.barkPattern": "Plated",
-  "wood.barkPatternScaleM": 0.07,
+  "wood.barkPatternScaleM": 0.045,
   "wood.barkRelief01": 0.8,
   "orders[0].leaf.complexity": "Needle",
   "orders[0].leaf.sizeM": 0.07,

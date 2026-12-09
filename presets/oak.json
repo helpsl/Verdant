@@ -30,6 +30,7 @@
   "material.leafTranslucency01": 0.35,
   "growth.leafOutTimeYears": 0.16,
   "wood.disusedPipesPerYear": 0.04,
+  "wood.barkColor": "#6e665a",
   "wood.barkPattern": "Furrowed",
   "wood.barkPatternScaleM": 0.04,
   "wood.barkRelief01": 0.7,

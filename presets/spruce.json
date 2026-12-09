@@ -70,6 +70,7 @@
   "orders[0].lateralLengthTaper": 1,
   "orders[0].branchingStart01": 0.04,
   "wood.disusedPipesPerYear": 0.05,
+  "wood.barkColor": "#6a5a50",
   "wood.barkPattern": "Scaly",
   "wood.barkPatternScaleM": 0.025,
   "wood.barkRelief01": 0.6,

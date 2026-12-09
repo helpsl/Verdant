@@ -658,6 +658,7 @@ const BARK_GLSL = `
   in vec4 vBark;                       // on the cross-section (m, xy), along the tube (m), how much its tint is bark's
   uniform vec3 uBark;                  // pattern (0 none), size (m), relief
   uniform vec3 uBark2;                 // the second colour (linear)
+  const float BARK_DEPTH = 0.35;       // the deepest furrow at full relief, in pattern sizes
   float bHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
   vec3 bHash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
   float bNoise(vec3 p) {
@@ -665,63 +666,83 @@ const BARK_GLSL = `
     return mix(mix(mix(bHash(i), bHash(i + vec3(1, 0, 0)), f.x), mix(bHash(i + vec3(0, 1, 0)), bHash(i + vec3(1, 1, 0)), f.x), f.y),
                mix(mix(bHash(i + vec3(0, 0, 1)), bHash(i + vec3(1, 0, 1)), f.x), mix(bHash(i + vec3(0, 1, 1)), bHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
   }
-  // cells: the distance to the nearest cell's point, how far inside its border, its hash
-  vec3 bCells(vec3 p) {
+  float bFbm(vec3 p) { return 0.5 * bNoise(p) + 0.3 * bNoise(p * 2.07 + 11.3) + 0.2 * bNoise(p * 4.3 + 27.1); }
+  // cells: the distance to the nearest cell's point, how far inside its border, its hash;
+  // toPoint: from here to that point
+  vec3 bCells(vec3 p, out vec3 toPoint) {
     vec3 i = floor(p), f = fract(p); float d1 = 9.0, d2 = 9.0, id = 0.0;
+    toPoint = vec3(0.0);
     for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
       vec3 g = vec3(float(x), float(y), float(z)), o = bHash3(i + g), r = g + o - f;
       float d = dot(r, r);
-      if (d < d1) { d2 = d1; d1 = d; id = o.x; } else if (d < d2) d2 = d;
+      if (d < d1) { d2 = d1; d1 = d; id = o.x; toPoint = r; } else if (d < d2) d2 = d;
     }
     d1 = sqrt(d1); d2 = sqrt(d2);
     return vec3(d1, d2 - d1, id);
   }
-  // (x: the height; y: the second colour's share; z: the first colour's brightness)
+  // (x: the height, 1 the outer bark; y: the second colour's share; z: the first colour's brightness)
   vec3 barkAt(vec3 q, int kind) {
-    float h = 1.0, m = 0.0, tone = 1.0;
-    if (kind == 1) {          // furrowed: long ridges that part and join, furrows between
-      vec3 c = bCells(q * vec3(1.3, 1.3, 0.13) + 0.3 * bNoise(q * vec3(0.9, 0.9, 0.5)));
-      float rough = bNoise(q * vec3(5.0, 5.0, 1.1));
-      h = smoothstep(0.0, 0.34, c.y) * (0.75 + 0.25 * rough);
-      m = 1.0 - smoothstep(0.03, 0.24, c.y);
-      tone = 0.8 + 0.25 * c.z + 0.15 * rough;
-    } else if (kind == 2) {   // plated: cells longer than wide, fissures between
-      vec3 c = bCells(q * vec3(1.0, 1.0, 0.42) + 0.25 * bNoise(q * 1.3));
-      h = smoothstep(0.0, 0.18, c.y) * (0.7 + 0.3 * c.z);
-      m = 1.0 - smoothstep(0.02, 0.12, c.y);
-      tone = 0.8 + 0.4 * c.z;
-    } else if (kind == 3) {   // scaly: small flakes, each at its own height
-      vec3 c = bCells(q * vec3(1.3, 1.3, 0.9));
-      h = smoothstep(0.0, 0.12, c.y) * (0.45 + 0.55 * c.z);
-      m = (1.0 - smoothstep(0.0, 0.09, c.y)) * 0.8;
-      tone = 0.75 + 0.5 * c.z;
-    } else if (kind == 4 || kind == 7) {   // papery, lenticellate: lines across the stem
+    float h = 1.0, m = 0.0, tone = 1.0, rough = 1.0;
+    vec3 to;
+    if (kind == 1) {          // furrowed: long ridges that part and join over V-shaped furrows, their tops cracked across
+      vec3 c = bCells(q * vec3(1.15, 1.15, 0.1) + 0.35 * bNoise(q * vec3(0.8, 0.8, 0.45)), to);
+      float ridge = smoothstep(0.0, 0.32, c.y);
+      vec3 k = bCells(q * vec3(2.4, 2.4, 0.75) + c.z * 9.0, to);
+      float crack = (1.0 - smoothstep(0.0, 0.1, k.y)) * ridge, strand = bNoise(q * vec3(10.0, 10.0, 0.45));
+      // (fine fissures along the ridges' tops)
+      float fissure = (1.0 - smoothstep(0.0, 0.16, abs(bNoise(q * vec3(6.0, 6.0, 0.3) + 2.0) - 0.5) * 2.0)) * ridge;
+      h = sqrt(ridge) * (0.75 + 0.25 * c.z) - 0.22 * crack - 0.2 * fissure - 0.1 * strand * ridge;
+      m = 1.0 - smoothstep(0.0, 0.55, ridge) + 0.35 * crack + 0.3 * fissure;
+      tone = 0.92 + 0.3 * c.z + 0.2 * (strand - 0.5);
+    } else if (kind == 2) {   // plated: plates longer than wide between fissures, each flaking in layers
+      vec3 c = bCells(q * vec3(0.85, 0.85, 0.34) + 0.3 * bNoise(q * 1.2), to);
+      float layer = bNoise(q * vec3(2.2, 2.2, 0.9) + c.z * 13.0) * 3.0;
+      float steps = (floor(layer) + smoothstep(0.42, 0.58, fract(layer))) / 3.0;
+      h = smoothstep(0.0, 0.13, c.y) * (0.5 + 0.25 * c.z + 0.25 * steps);
+      m = 1.0 - smoothstep(0.02, 0.16, c.y);
+      tone = 0.85 + 0.3 * c.z + 0.25 * steps;
+    } else if (kind == 3) {   // scaly: small flakes, each lifting at its lower edge
+      vec3 c = bCells(q * vec3(1.35, 1.35, 0.8), to);
+      h = smoothstep(0.0, 0.1, c.y) * clamp(0.55 + 0.3 * c.z + 0.9 * to.z, 0.15, 1.0);
+      m = (1.0 - smoothstep(0.0, 0.1, c.y)) * 0.85;
+      tone = 0.82 + 0.45 * c.z;
+    } else if (kind == 4 || kind == 7) {   // papery, lenticellate: lenticels, short lines across the stem, of two sizes
       bool papery = kind == 4;
-      vec3 c = bCells(q * vec3(0.45, 0.45, papery ? 5.0 : 3.2));
-      float dash = (1.0 - smoothstep(0.1, 0.3, c.x)) * step(papery ? 0.45 : 0.3, c.z);
+      vec3 c = bCells(q * vec3(0.5, 0.5, papery ? 6.0 : 3.4), to);
+      vec3 c2 = bCells(q * vec3(1.3, 1.3, papery ? 14.0 : 8.0) + 5.0, to);
+      float dash = max((1.0 - smoothstep(0.08, 0.26, c.x)) * step(0.5, c.z), (1.0 - smoothstep(0.1, 0.3, c2.x)) * step(0.6, c2.z) * 0.7);
+      rough = 0.25;
       if (papery) {
-        // dark patches where the sheets have gone, and the edges of those that curl
-        float patch_ = smoothstep(0.7, 0.78, bNoise(q * vec3(0.55, 0.55, 0.22) + 3.0));
-        float edge = 1.0 - smoothstep(0.0, 0.035, abs(bNoise(q * vec3(0.3, 0.3, 1.9) + 5.0) - 0.5));
-        m = max(dash, max(patch_, edge * 0.5));
-        h = 1.0 - 0.5 * dash - 0.7 * patch_ - 0.4 * edge;
+        // sheets one over another, dark along their curling edges; scars wider than tall
+        float sheet = bNoise(q * vec3(0.3, 0.3, 1.2) + 5.0) * 2.0, over = step(0.5, fract(sheet));
+        float edge = 1.0 - smoothstep(0.0, 0.025, abs(fract(sheet) - 0.5));
+        float scar = smoothstep(0.8, 0.86, bNoise(q * vec3(0.3, 0.3, 1.6) + 3.0));
+        m = max(dash * 0.85, max(scar, edge * 0.4));
+        h = 1.0 - 0.3 * dash - 0.6 * scar - 0.4 * edge - 0.1 * over;
+        tone = 0.93 + 0.12 * over;
       } else {
-        m = dash; h = 0.6 + 0.4 * dash;
+        m = dash; h = 0.7 + 0.3 * dash;
+        tone = 0.82 + 0.36 * bNoise(q * vec3(0.3, 0.3, 4.0));   // (bands round the stem)
       }
     } else if (kind == 5) {   // exfoliating: two ages of fresh bark under the old
       float n = 0.6 * bNoise(q * vec3(0.9, 0.9, 0.55)) + 0.4 * bNoise(q * vec3(2.1, 2.1, 1.3) + 4.0);
-      float fresh = smoothstep(0.52, 0.54, n), recent = smoothstep(0.40, 0.42, n);
+      float fresh = smoothstep(0.52, 0.535, n), recent = smoothstep(0.40, 0.415, n);
       m = max(fresh, recent * 0.4);
-      h = 1.0 - 0.35 * recent - 0.35 * fresh;
-    } else if (kind == 6) {   // fibrous: strands along the stem
-      float coarse = bNoise(q * vec3(2.2, 2.2, 0.07)), fine = bNoise(q * vec3(8.0, 8.0, 0.14) + 1.5 * bNoise(q * vec3(1.0, 1.0, 0.3)));
-      h = 0.6 * coarse + 0.4 * fine;
-      m = 1.0 - smoothstep(0.2, 0.55, h);
-      tone = 0.85 + 0.3 * fine;
+      h = 1.0 - 0.4 * recent - 0.4 * fresh;
+      tone = 0.9 + 0.2 * bNoise(q * vec3(1.5, 1.5, 0.6) + 8.0);
+      rough = 0.3;
+    } else if (kind == 6) {   // fibrous: strips along the stem, of fine strands
+      float strip = bNoise(q * vec3(2.4, 2.4, 0.06) + 0.8 * bNoise(q * vec3(0.9, 0.9, 0.35)));
+      float fine = bNoise(q * vec3(9.0, 9.0, 0.16)), ridge = abs(strip - 0.5) * 2.0;
+      h = 0.25 + 0.5 * smoothstep(0.0, 0.5, ridge) + 0.25 * fine;
+      m = 1.0 - smoothstep(0.0, 0.3, ridge);
+      tone = 0.8 + 0.35 * fine;
+      rough = 0.5;
     } else if (kind == 8) {   // ring scars: a line round the stem every pattern size
       float f = fract(q.z + 0.05 * bNoise(q * vec3(1.5, 1.5, 0.0))), d = min(f, 1.0 - f);
       float line = 1.0 - smoothstep(0.03, 0.09, d);
       h = 1.0 - line; m = line * 0.9; tone = 0.9 + 0.2 * f;
+      rough = 0.5;
     } else if (kind == 9) {   // leaf bases: two crossing spirals of them
       float around = max(3.0, floor(6.2832 * length(q.xy) + 0.5));
       float a = atan(q.y, q.x) / 6.2832 * around, fu = fract(a + q.z * 0.7), fw = fract(a - q.z * 0.7);
@@ -730,7 +751,12 @@ const BARK_GLSL = `
       m = 1.0 - smoothstep(0.0, 0.22, inside);
       tone = 0.85 + 0.3 * bHash(vec3(floor(a + q.z * 0.7), floor(a - q.z * 0.7), 1.0));
     }
-    return vec3(h, m, tone);
+    // every bark: its grain, and slow patches of weathering
+    float grain = bFbm(q * vec3(7.0, 7.0, 2.2)), weather = bNoise(q * vec3(0.4, 0.4, 0.17) + 17.0);
+    float pits = bNoise(q * vec3(19.0, 19.0, 7.0) + 31.0);
+    tone *= (1.0 - 0.2 * rough + 0.3 * rough * grain + 0.1 * rough * pits) * (0.86 + 0.28 * weather) * mix(1.0, 0.82 + 0.3 * h, rough);
+    h = clamp(h - rough * (0.26 * grain + 0.1 * pits), 0.0, 1.0);
+    return vec3(h, clamp(m, 0.0, 1.0), tone);
   }
 `;
 
@@ -761,18 +787,25 @@ const fsMain = (bark) => `#version 300 es
     // and fading where a pattern cell is smaller than a pixel
     float barkShare = uBark.x > 0.5 ? vBark.w * smoothstep(0.2, 0.8, length(vBark.xy) / uBark.y) : 0.0;
     if (barkShare > 0.01) {
-      vec3 q = vBark.xyz / uBark.y;
-      float sharp = 1.0 - smoothstep(0.2, 0.6, max(length(dFdx(q)), length(dFdy(q))));
-      vec3 b = barkAt(q, int(uBark.x + 0.5));
-      float share = barkShare * sharp, height = (b.x - 1.0) * share * uBark.z * uBark.y * 0.16;
-      albedo = mix(vC * mix(1.0, b.z, share), uBark2, mix(0.12 * barkShare, b.y * barkShare, sharp));
-      cavity = 1.0 - 0.5 * (1.0 - b.x) * share * uBark.z;
-      // the height's slope across the surface, from its change between pixels
-      vec3 dpx = dFdx(vP), dpy = dFdy(vP), r1 = cross(dpy, ns), r2 = cross(ns, dpx);
-      float det = dot(dpx, r1);
-      if (abs(det) > 1e-14) {
-        vec3 slope = (dFdx(height) * r1 + dFdy(height) * r2) / det;
-        ns = normalize(ns - clamp(slope, -1.5, 1.5)); n = ns;
+      // the height at this point and a step round the stem and along it, for its slope
+      vec3 q = vBark.xyz, dqx = dFdx(q), dqy = dFdy(q), dpx = dFdx(vP), dpy = dFdy(vP);
+      vec3 round_ = normalize(vec3(-q.y, q.x, 1e-9)), up = vec3(0.0, 0.0, 1.0);
+      float pixel = max(length(dqx), length(dqy)), reach = max(pixel, 0.012 * uBark.y);
+      float sharp = 1.0 - smoothstep(0.2, 0.6, pixel / uBark.y);
+      int kind = int(uBark.x + 0.5);
+      vec3 b = barkAt(q / uBark.y, kind);
+      float share = barkShare * sharp;
+      vec3 outer = vC * mix(1.0, b.z, share);
+      outer = mix(outer, vec3(dot(outer, vec3(0.3, 0.6, 0.1))) * 1.08, 0.2 * share);   // (weathered: greyer)
+      albedo = mix(outer, uBark2, mix(0.1 * barkShare, b.y * barkShare, sharp));
+      cavity = 1.0 - 0.6 * (1.0 - b.x) * share * uBark.z;
+      // (the surface's directions round and along, from how the pattern's place and the point change between pixels)
+      float ux = dot(dqx, round_), uy = dot(dqy, round_), vx = dot(dqx, up), vy = dot(dqy, up), det = ux * vy - uy * vx;
+      if (share > 0.02 && abs(det) > 1e-20) {
+        vec3 alongRound = (vy * dpx - vx * dpy) / det, alongUp = (ux * dpy - uy * dpx) / det;
+        float hRound = barkAt((q + round_ * reach) / uBark.y, kind).x, hUp = barkAt((q + up * reach) / uBark.y, kind).x;
+        vec3 slope = (normalize(alongRound) * (hRound - b.x) + normalize(alongUp) * (hUp - b.x)) * (share * uBark.z * uBark.y * BARK_DEPTH / reach);
+        ns = normalize(ns - slope); n = ns;
       }
     }` : ''}
     if (uDebug == 1) { oCol = vec4(n * 0.5 + 0.5, 1.0); return; }

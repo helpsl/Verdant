@@ -47,6 +47,7 @@
   "growth.leafAutumnTimeYears": 0.6,
   "wood.disusedPipesPerYear": 0.1,
   "wood.woodAreaPerLeafArea": 0.00005,
+  "wood.barkColor": "#5a4636",
   "wood.barkPattern": "Fibrous",
   "wood.barkPatternScaleM": 0.01,
   "wood.barkRelief01": 0.7,
