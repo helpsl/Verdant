@@ -8,7 +8,9 @@
   "fruit.densityKgPerM3: prickly pears",
   "Prickly pear: a shrub of flat oval pads (cladodes) jointed end to end, each new pad from the rim of the last; tufts of spines on the faces, yellow flowers and red fruit along the top rims (each axis is one pad: forks at the rim, side pads as long as their parent; pipeExp 3 and no disused pipes, so lower pads stay close to the upper ones)",
   "orders[0].leaf.abscission01: pads are kept",
-  "pads sprout at the narrow top joint"
+  "pads sprout at the narrow top joint",
+  "inflorescence.flowersPerApex: flowers and fruit along a pad's upper rim",
+  "growth.floweringTimeYears: a pad's flowers open over some weeks"
  ],
  "params": {
   "ecology.warmestMonthMinC": 18,
@@ -87,7 +89,7 @@
   "orders[3].lengthRatio": 0.95,
   "inflorescence.layout": "Solitary",
   "inflorescence.position": "Terminal",
-  "inflorescence.flowersPerApex": 3,
+  "inflorescence.flowersPerApex": 5,
   "inflorescence.apexFlowerProb01": 0.6,
   "flower.petalCount": 12,
   "flower.corollaWhorlCount": 2,
@@ -99,7 +101,7 @@
   "fruit.gravitropism": 0,
   "environment.season01": 0.24,
   "growth.bloomTimeYears": 0.22,
-  "growth.floweringTimeYears": 0.04,
+  "growth.floweringTimeYears": 0.08,
   "growth.ripeTimeYears": 0.5,
   "fruit.elongation": 1.4,
   "fruit.immatureColor": "#6a9a3a",

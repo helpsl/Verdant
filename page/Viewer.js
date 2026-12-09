@@ -1509,7 +1509,7 @@ function uploadLods(set) {
     if (!m) return null;
     // (empty until the first sort: each level gets its share of every stream)
     instanceBuffers(m, { rec: new Uint8Array(0), bend: set.bend ? new Uint8Array(0) : null, load: set.loadOffset ? new Int16Array(0) : null, time: set.timeline ? new Uint8Array(0) : null, life: lifeStream(set) ? new Uint16Array(0) : null }, gl.DYNAMIC_DRAW);
-    if (set.timelineKind) m.kind = 1;
+    if (set.timelineKind) m.kind = set.timelineKind === 'fruit' ? 2 : 1;
     m.instances = 0;
     return m;
   });
@@ -1559,7 +1559,7 @@ function uploadLods(set) {
     const m = lods[L] && uploadMesh(set.lods[L]);
     if (m) {
       instanceBuffers(m, { rec: new Uint8Array(0), bend: set.bend ? new Uint8Array(0) : null, load: set.loadOffset ? new Int16Array(0) : null, time: set.timeline ? new Uint8Array(0) : null, life: lifeStream(set) ? new Uint16Array(0) : null }, gl.DYNAMIC_DRAW);
-      if (set.timelineKind) m.kind = 1;
+      if (set.timelineKind) m.kind = set.timelineKind === 'fruit' ? 2 : 1;
       m.instances = 0; m.prune = Math.SQRT2 ** q;   // (its size: a share of 2^-q keeps the area)
     }
     lods.push(m);

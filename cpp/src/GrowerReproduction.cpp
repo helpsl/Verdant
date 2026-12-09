@@ -46,6 +46,8 @@ constexpr double RAY_TIP_LIGHTEN = 1.3;
 constexpr double CLUSTER_SPREAD = 1.1, GOLDEN_ANGLE = 2.39996;
 constexpr double UMBEL_RING_STEP = 0.3;
 constexpr double RACEME_PEDICEL_RATIO = 0.6; // a raceme's pedicel, in petal lengths
+// a flat pad's flowers: the stretch of its rim that bears them (shares of its length) and how far they lean out from its axis there
+constexpr double PAD_RIM_TOP = 0.96, PAD_RIM_LOW = 0.72, PAD_RIM_TOP_LEAN_DEG = 15, PAD_RIM_LOW_LEAN_DEG = 65;
 // a spike: how far its florets lean from its axis (radians), and its awns; its axis' radius
 // in spike radii; the most flowers one bears
 constexpr double SPIKE_FLORET_LEAN = 0.6, SPIKE_AWN_LEAN = 0.28, SPIKE_AXIS_RATIO = 0.16, SPIKE_MAX_FLOWERS = 60;
@@ -1346,9 +1348,30 @@ void ReproductionPass::run() {
           push(site);
           continue;
         }
+        const double flowerCount = js::Max(1, js::Round(config.flowersPerApex));
+        if (config.crossSectionMode == CrossSectionMode::CladodeFlat && config.cladodeProfile > 0 && !branch.isAerial) {
+          // a flat pad bears them along its upper rim, to either side of its tip
+          const double endFraction = js::Max(1e-6, matureNodes.back()->axisFraction), perSide = js::Ceil(flowerCount / 2);
+          for (double flower = 0; flower < flowerCount && siteCount() < siteLimit; flower++) {
+            const double down = Clamp((js::Floor(flower / 2) + 0.5 + siteRandom.nextSigned() * 0.3) / perSide, 0, 1), along = Mix(PAD_RIM_TOP, PAD_RIM_LOW, down);
+            Node* node = matureNodes.back();
+            for (Node* candidate : matureNodes)
+              if (js::Abs(candidate->axisFraction / endFraction - along) < js::Abs(node->axisFraction / endFraction - along)) node = candidate;
+            const double halfWidth = grower.padAxes(node->radius * grower.cladodeScale(node->axisFraction / endFraction))[0], lean = DegreesToRadians(Mix(PAD_RIM_TOP_LEAN_DEG, PAD_RIM_LOW_LEAN_DEG, down));
+            const Vec3 outward = vector3::Scale(node->normal, static_cast<int>(flower) % 2 ? -1 : 1);
+            Site site;
+            site.position = vector3::AddScaled(node->position, outward, halfWidth);
+            site.direction = vector3::Norm(vector3::Add(vector3::Scale(node->direction, js::Cos(lean)), vector3::Scale(outward, js::Sin(lean))));
+            site.wind = node->wind;
+            site.order = branch.order + 0.8;
+            site.occlusion = node->occlusion;
+            site.node = node;
+            push(site);
+          }
+          continue;
+        }
         Node* node = matureNodes.back();
         const double capLength = node->radius * (isRibbed ? 0.95 : 0.65);
-        const double flowerCount = js::Max(1, js::Round(config.flowersPerApex));
         if (flowerCount == 1) {
           Vec3 flowerDirection = node->direction;
           if (config.apexFlowerTiltDeg > 0) {

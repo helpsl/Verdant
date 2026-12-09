@@ -32,7 +32,8 @@ constexpr double SPACE_PULL = 5;           // the most space competition bends a
 constexpr double STEPS_SEEN_AHEAD = 3;     // how far ahead of its tip a growing axis meets wood, in steps
 // a stiff pad finding room: the pieces its length is tried in, the swings about its parent's axis and the twists about its own it tries, and the steps between them (radians)
 constexpr int PAD_PIECES = 10, PAD_SWINGS = 9, PAD_TWISTS = 5;
-constexpr double PAD_SWING_STEP = 0.4, PAD_TWIST_STEP = 0.75;
+// (a pad's joint is narrow: the stretch at its base that may touch the wood it grew from is a round stem's, divided by PAD_JOINT_TIGHTNESS)
+constexpr double PAD_SWING_STEP = 0.4, PAD_TWIST_STEP = 0.75, PAD_JOINT_TIGHTNESS = 2.5;
 constexpr double FLAGGED_TIP_RADIUS = 0.02; // metres: the thickest growing tip the wind trains in full
 constexpr double CHLOROSIS_REACH = 0.65, WILTED_LEAF_DROOP_DEG = 150, FAILING_ROOT_EXTENT = 0.4;
 // a site's stress (docs/site.md; our judgement throughout). How far inside each limit of its
@@ -461,7 +462,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       for (int piece = 0; piece < PAD_PIECES; piece++) {
         const double from = length * piece / PAD_PIECES, until = length * (piece + 1) / PAD_PIECES;
         const std::optional<WoodSpace::Contact> contact = woodSpace->contact(vector3::AddScaled(position, swungDirection, from), vector3::AddScaled(position, swungDirection, until),
-                                                                             padSection(swungNormal, (from + until) / (2 * length)), branch, from);
+                                                                             padSection(swungNormal, (from + until) / (2 * length)), branch, from * PAD_JOINT_TIGHTNESS);
         if (contact) overlap = js::Max(overlap, contact->shortfall);
       }
       if (overlap < leastOverlap) {

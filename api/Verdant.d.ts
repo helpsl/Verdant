@@ -90,7 +90,8 @@
  * the wood's material as Material.extras.bark for the engine's shader. Every plant's key
  * changes with the new parameters. A flat pad (orders.crossSection CladodeFlat) keeps clear
  * of other wood by its width, and stiffly: it sets off swung and twisted to where it has
- * room instead of bending, so a plant of pads changes shape. */
+ * room instead of bending, and bears its flowers along its upper rim, so a plant of pads
+ * changes shape. */
 export type ApiVersion = 30;
 
 /** An axis-aligned box: its least and greatest corners. */
