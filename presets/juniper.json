@@ -1,7 +1,8 @@
 {
  "notes": [
   "ecology.warmestMonthMinC: its site: boreal heath to dry chalk, open ground",
-  "orders[0].needles.perM: short sharp needles; scale leaves on flat sprays wait on leaf.complexity Scale"
+  "orders[0].needles.perM: short sharp needles; scale leaves on flat sprays wait on leaf.complexity Scale",
+  "wood.barkPattern: thin, shredding in strips"
  ],
  "params": {
   "ecology.warmestMonthMinC": 8,
@@ -27,6 +28,9 @@
   "wood.woodAreaPerLeafArea": 0.0001,
   "wood.disusedPipesPerYear": 0.03,
   "wood.barkColor": "#6a5448",
+  "wood.barkPattern": "Fibrous",
+  "wood.barkPatternScaleM": 0.015,
+  "wood.barkRelief01": 0.6,
   "orders[0].lengthM": 4,
   "orders[0].radiusScaleM": 0.07,
   "orders[0].acrotony01": 0.3,

@@ -5,8 +5,7 @@
   "license": "MIT",
   "type": "commonjs",
   "scripts": {
-    "typecheck": "bash typecheck.sh",
-    "check-page": "node BuildPage.js --check"
+    "typecheck": "bash typecheck.sh"
   },
   "devDependencies": {
     "typescript": "7.0.2"

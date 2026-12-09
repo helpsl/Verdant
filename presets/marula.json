@@ -3,7 +3,8 @@
   "ecology.warmestMonthMinC: its site: frost-free wooded savanna, leafless through the dry season",
   "orders[0].leaf.pinnaPairCount: feathered leaves bunched at the ends of thick twigs; yellow plums",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "wood.barkPattern: flaking in patches over paler bark"
  ],
  "params": {
   "ecology.warmestMonthMinC": 24,
@@ -64,6 +65,10 @@
   "view.targetHeightM": 6.6,
   "orders[0].branchingStart01": 0.4,
   "wood.barkColor": "#9a948a",
+  "wood.barkPattern": "ExfoliatingPatches",
+  "wood.barkPatternScaleM": 0.08,
+  "wood.barkRelief01": 0.3,
+  "wood.barkSecondaryColor": "#b0a488",
   "orders[0].leaf.complexity": "Pinnate",
   "orders[0].leaf.pinnaPairCount": 5,
   "orders[0].leaf.terminalLeaflet": true,

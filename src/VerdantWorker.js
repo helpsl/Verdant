@@ -1,6 +1,6 @@
 // @ts-check
 // The generator worker: answers the messages in api/Verdant.d.ts. The module comes from
-// self.VERDANT_WASM_BASE64 (the standalone page, tools/BuildPage.js), else is fetched from
+// self.VERDANT_WASM_BASE64 (a page that inlines it), else is fetched from
 // self.VERDANT_WASM_URL (default ../cpp/build/verdant-core.wasm). If it fails to load, every
 // build answers `error`. One build at a time; only the newest waiting request is kept.
 /** @typedef {import('../api/Verdant').ToWorker} ToWorker */
@@ -93,7 +93,7 @@
   /** @param {ToWorker} m */
   const receive = (m) => {
     if (m.type === 'describe') {
-      send({ type: 'described', id: m.id, apiVersion: 28, engine: ENGINE, defaults: JSON.parse(JSON.stringify(P.DEFAULT_PARAMS)) });
+      send({ type: 'described', id: m.id, apiVersion: 30, engine: ENGINE, defaults: JSON.parse(JSON.stringify(P.DEFAULT_PARAMS)) });
     } else if (m.type === 'site') {
       try {
         if (!wasm) throw new Error('the generator module did not load: ' + failed);
@@ -113,5 +113,5 @@
       if (wasm) for (const p of m.pools) wasm.adoptPool(p.key, p.pool);
     }
   };
-  send({ type: 'ready', apiVersion: 28, engine: ENGINE });
+  send({ type: 'ready', apiVersion: 30, engine: ENGINE });
 })();

@@ -1042,12 +1042,17 @@ void PackOrgans(Tape& tape, const Grower& grower) {
   }
 }
 
+// wood.barkPattern's names, in its order
+constexpr std::array<const char*, 10> BARK_PATTERN_NAMES = {"Smooth", "Furrowed", "Plated", "Scaly", "PeelingPapery", "ExfoliatingPatches", "Fibrous", "Lenticellate", "RingScarred", "LeafBases"};
+
+// bark: the wood's, its pattern written as extras.bark
 void Material(Tape& tape, const char* name, double roughness, bool doubleSided, double transmission, const Vec3& transmissionColor, double hairs = 0,
-              double bloom = 0, double gloss = 0) {
+              double bloom = 0, double gloss = 0, const Params* bark = nullptr) {
   const double transmissionFactor = Clamp(js::OrElse(transmission, 0), 0, 1), hairFactor = Clamp(js::OrElse(hairs, 0), 0, 1), bloomFactor = Clamp(js::OrElse(bloom, 0), 0, 1),
                glossFactor = Clamp(js::OrElse(gloss, 0), 0, 1);
   const int extensionCount = static_cast<int>(transmissionFactor > 0) + static_cast<int>(hairFactor > 0 || bloomFactor > 0) + static_cast<int>(glossFactor > 0);
-  tape.writeObject(4 + static_cast<int>(extensionCount > 0));
+  const bool patterned = bark != nullptr && bark->barkPattern != BarkPattern::Smooth;
+  tape.writeObject(4 + static_cast<int>(patterned) + static_cast<int>(extensionCount > 0));
   tape.writeKey("name");
   tape.writeString(name);
   tape.writeKey("pbrMetallicRoughness");
@@ -1062,6 +1067,20 @@ void Material(Tape& tape, const char* name, double roughness, bool doubleSided, 
   tape.writeBoolean(doubleSided);
   tape.writeKey("alphaMode");
   tape.writeString("OPAQUE");
+  if (patterned) {
+    tape.writeKey("extras");
+    tape.writeObject(1);
+    tape.writeKey("bark");
+    tape.writeObject(4);
+    tape.writeKey("pattern");
+    tape.writeString(BARK_PATTERN_NAMES.at(static_cast<size_t>(bark->barkPattern)));
+    tape.writeKey("scaleM");
+    tape.writeNumber(Clamp(bark->barkPatternScale, 0.002, 0.5));
+    tape.writeKey("relief01");
+    tape.writeNumber(Clamp(bark->barkRelief, 0, 1));
+    tape.writeKey("secondaryColor");
+    tape.writeVec3(HexRgb(bark->barkSecondaryColor.view()));
+  }
   if (!extensionCount) return;
   tape.writeKey("extensions");
   tape.writeObject(size_t(extensionCount));
@@ -1159,7 +1178,7 @@ Vec3 LeafTransmissionColor(const Params& config) {
 void Materials(Tape& tape, const Params& config) {
   tape.writeObject(4);
   tape.writeKey("wood");
-  Material(tape, "wood", config.woodRoughness, false, 0, {0, 0, 0});
+  Material(tape, "wood", config.woodRoughness, false, 0, {0, 0, 0}, 0, 0, 0, &config);
   tape.writeKey("leaves");
   Material(tape, "leaves", config.leafRoughness, config.leafTwoSided, config.leafTranslucency, LeafTransmissionColor(config), config.leafPubescence,
            config.leafGlaucousness, config.leafCuticleGloss);

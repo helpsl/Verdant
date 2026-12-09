@@ -27,9 +27,13 @@ constexpr double PAD_WIDEST_AT = 0.6, PAD_BASE_STRAIGHTNESS = 0.95, PAD_JOINT_SH
 // a plant failing in its rooting medium: the yellow its greens turn to and how far, before
 // they brown; the droop its leaves wilt to as its shoots die back; its roots' reach at vigor 0
 constexpr std::string_view CHLOROTIC_COLOR = "#c9bd5a";
-constexpr double MAX_TURN_FROM_WOOD = 0.6;  // radians a step
-constexpr double SPACE_PULL = 5;            // the most space competition bends a tip, as a tropism's weight at weight 1
-constexpr double STEPS_SEEN_AHEAD = 3;      // how far ahead of its tip a growing axis meets wood, in steps
+constexpr double MAX_TURN_FROM_WOOD = 0.6; // radians a step
+constexpr double SPACE_PULL = 5;           // the most space competition bends a tip, as a tropism's weight at weight 1
+constexpr double STEPS_SEEN_AHEAD = 3;     // how far ahead of its tip a growing axis meets wood, in steps
+// a stiff pad finding room: the pieces its length is tried in, the swings about its parent's axis and the twists about its own it tries, and the steps between them (radians)
+constexpr int PAD_PIECES = 10, PAD_SWINGS = 9, PAD_TWISTS = 5;
+// (a pad's joint is narrow: the stretch at its base that may touch the wood it grew from is a round stem's, divided by PAD_JOINT_TIGHTNESS)
+constexpr double PAD_SWING_STEP = 0.4, PAD_TWIST_STEP = 0.75, PAD_JOINT_TIGHTNESS = 2.5;
 constexpr double FLAGGED_TIP_RADIUS = 0.02; // metres: the thickest growing tip the wind trains in full
 constexpr double CHLOROSIS_REACH = 0.65, WILTED_LEAF_DROOP_DEG = 150, FAILING_ROOT_EXTENT = 0.4;
 // a site's stress (docs/site.md; our judgement throughout). How far inside each limit of its
@@ -436,6 +440,39 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   Vec3 position = axisArgs.startPosition, direction = vector3::Norm(axisArgs.startDirection);
   Vec3 normal = axisArgs.startNormal ? vector3::Norm(vector3::Perp(*axisArgs.startNormal, direction)) : InitialNormal(direction);
 
+  // A flat pad fills its width, and is stiff: it does not bend round wood in its way but
+  // sets off where it has room, swung about its parent's axis by the least that clears.
+  const bool flatAxis = settings.crossSectionMode == CrossSectionMode::CladodeFlat;
+  const double padSpaceRadius = growingTipRadius > 0 ? growingTipRadius : baseRadius;
+  auto padSection = [&](const Vec3& across, double fraction) {
+    return WoodSpace::Section{across, padSpaceRadius * config.cladodeWidth * cladodeScale(fraction), padSpaceRadius * config.cladodeThickness};
+  };
+  if (flatAxis && !growingEarly && parentBranch && !parentBranch->nodes.empty()) {
+    const Vec3 pivot = parentBranch->nodes[std::min(static_cast<size_t>(std::max(parentIndex, 0)), parentBranch->nodes.size() - 1)]->direction;
+    const Vec3 plannedDirection = direction, plannedNormal = normal;
+    double leastOverlap = js::POSITIVE_INFINITY;
+    for (int trial = 0; trial < PAD_SWINGS * PAD_TWISTS && leastOverlap > 0; trial++) {
+      const int swingTrial = trial / PAD_TWISTS, twistTrial = trial % PAD_TWISTS;
+      // (each to one side then the other, further each time: 0, 1, -1, 2, -2 steps)
+      const int swingSteps = (swingTrial + 1) / 2 * (swingTrial % 2 ? 1 : -1), twistSteps = (twistTrial + 1) / 2 * (twistTrial % 2 ? 1 : -1);
+      const double swing = swingSteps * PAD_SWING_STEP, twist = twistSteps * PAD_TWIST_STEP;
+      const Vec3 swungDirection = vector3::Norm(vector3::RotAxis(plannedDirection, pivot, swing));
+      const Vec3 swungNormal = vector3::RotAxis(vector3::Norm(vector3::Perp(vector3::RotAxis(plannedNormal, pivot, swing), swungDirection)), swungDirection, twist);
+      double overlap = 0;
+      for (int piece = 0; piece < PAD_PIECES; piece++) {
+        const double from = length * piece / PAD_PIECES, until = length * (piece + 1) / PAD_PIECES;
+        const std::optional<WoodSpace::Contact> contact = woodSpace->contact(vector3::AddScaled(position, swungDirection, from), vector3::AddScaled(position, swungDirection, until),
+                                                                             padSection(swungNormal, (from + until) / (2 * length)), branch, from * PAD_JOINT_TIGHTNESS);
+        if (contact) overlap = js::Max(overlap, contact->shortfall);
+      }
+      if (overlap < leastOverlap) {
+        leastOverlap = overlap;
+        direction = swungDirection;
+        normal = swungNormal;
+      }
+    }
+  }
+
   // Phyllotaxis: the bud azimuths at node j, about the node's normal
   const double firstBudAzimuth = axisRandom.range(0, js::PI * 2), divergenceAngle = DegreesToRadians(settings.divAngle);
   auto budsAt = [&](int j) -> std::vector<double> {
@@ -587,8 +624,11 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
 
     // 8. Around wood already grown: the tip turns aside by what the step would overlap
     const double stepRadius = expectedRadius * (1 - 0.55 * axisFraction);
-    if (!growingEarly) {
-      const std::optional<WoodSpace::Contact> contact = woodSpace->contact(position, vector3::AddScaled(position, direction, STEPS_SEEN_AHEAD * stepLength), stepRadius, branch, arcLength);
+    // (a flat pad: as wide and as thick as it will be drawn there)
+    const bool flatStep = flatAxis && !branch->isAerial;
+    const WoodSpace::Section stepSection = flatStep ? padSection(normal, axisFraction) : WoodSpace::Section{normal, stepRadius, stepRadius};
+    if (!growingEarly && !flatStep) {
+      const std::optional<WoodSpace::Contact> contact = woodSpace->contact(position, vector3::AddScaled(position, direction, STEPS_SEEN_AHEAD * stepLength), stepSection, branch, arcLength);
       const Vec3 aside = contact ? vector3::Perp(contact->away, direction) : Vec3{0, 0, 0};
       const double asideLength = vector3::Len(aside);
       if (asideLength > 1e-6) {
@@ -636,7 +676,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     }
 
     if (!growingEarly) lightField.add(position, (0.25 + (order > 0 ? 0.18 : 0.1)) * js::Min(1, stepLength / 0.22));
-    if (!growingEarly) woodSpace->add(stepStart, position, stepRadius, branch);
+    if (!growingEarly) woodSpace->add(stepStart, position, stepSection, branch);
     const double stemArea = 2 * baseRadius * (1 - 0.55 * axisFraction) * stepLength;
     if (!growingEarly) foliage.add(position, stemArea);
     const double swayAmount = Clamp(baseWind + axisFraction * (0.24 + order * 0.22), 0, 1);

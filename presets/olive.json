@@ -2,7 +2,8 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: Mediterranean hills, long dry summers, limy soil",
   "orders[0].leaf.abaxialColor: narrow grey-green leaves, silver beneath, on a gnarled fluted bole",
-  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small"
+  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
+  "wood.barkPattern: gnarled and fissured"
  ],
  "params": {
   "ecology.warmestMonthMinC": 21,
@@ -50,6 +51,9 @@
   "orders[0].radiusScaleM": 0.3,
   "orders[0].insertionAngleDeg": 68,
   "wood.barkColor": "#7a756c",
+  "wood.barkPattern": "Furrowed",
+  "wood.barkPatternScaleM": 0.025,
+  "wood.barkRelief01": 0.6,
   "orders[0].leaf.sizeM": 0.06,
   "orders[0].leaf.laminaAspect": 0.2,
   "orders[0].leaf.laminaPeakPos01": 0.5,

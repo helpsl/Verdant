@@ -3,7 +3,8 @@
   "ecology.warmestMonthMinC: its site: temperate woodland on rich soil",
   "orders[0].leaf.laminaBaseRoundness01: heart-shaped leaves; the lower boughs arch down",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "wood.barkPattern: fine, even ridges"
  ],
  "params": {
   "ecology.warmestMonthMinC": 15,
@@ -65,6 +66,9 @@
   "orders[0].shadeTolerance01": 0.75,
   "orders[1].tropism.selfWeightSag": 0.6,
   "wood.barkColor": "#6f695f",
+  "wood.barkPattern": "Furrowed",
+  "wood.barkPatternScaleM": 0.025,
+  "wood.barkRelief01": 0.5,
   "orders[0].leaf.laminaBaseRoundness01": 0.9,
   "orders[0].leaf.marginSerration01": 0.1,
   "orders[0].leaf.marginToothCount": 14,

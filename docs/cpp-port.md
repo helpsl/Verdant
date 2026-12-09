@@ -14,7 +14,7 @@ the same `BUILD_VERSION` (17): every ported piece was compared with its JavaScri
 for bit, on many inputs, then whole plants, all 34 presets (the parity tests, in the
 history before the JavaScript core was removed). Those plants' hashes are now the
 reference (`cpp/test/Golden.mjs`), and pages are compared by their output hashes
-(`tools/CompareHashes.js`). What made the bit-for-bit port possible, and still keeps the
+(a tool since removed with the page; `cpp/test/Golden.mjs` holds the hashes now). What made the bit-for-bit port possible, and still keeps the
 plant the same everywhere:
 
 - **Math.** `Math.sin`, `cos`, `tan`, `exp`, `log`, `pow`, `atan2` and the rest are V8's
@@ -58,9 +58,9 @@ cmake --preset native -DVERDANT_CLANG_TIDY=ON         # clang-tidy (cpp/.clang-t
 Nothing built or generated is in the repository. The build generates `Params.hpp`,
 `ParamsPack.js` and the constants' C, JavaScript and TypeScript into `cpp/build/generated/`
 (it needs node), and the page and the type checks read them there: build the module before
-opening the page or running `tools/typecheck.sh`. `.github/workflows/build.yml` builds and
-checks every platform (the module; Windows, macOS, Linux x64 and arm64 against it; Android)
-and deploys the page, as one file, to GitHub Pages from `main`. Publishing a GitHub release
+running `tools/typecheck.sh`. `.github/workflows/build.yml` builds and
+checks every platform (the module; Windows, macOS, Linux x64 and arm64 against it; Android).
+Publishing a GitHub release
 (tag `v1.2.3`) attaches the npm package and a zip of each platform's library and headers to
 it, and publishes the package to npm when the repository has an `NPM_TOKEN` secret.
 
@@ -229,7 +229,7 @@ new C++ is compared with the JavaScript before the next step starts.
    `VerdantOnPass`, called synchronously mid-build, and the worker posts it there and then.
    Twig-cluster pools: the module keeps the last three. Each new one goes to the host as
    bytes (`VerdantOnClusterPool`, `clusterPool`), and a replacement worker takes them back
-   (`clusterPools`, `VerdantAdoptPool`). A standalone page (`tools/BuildPage.js`) carries
+   (`clusterPools`, `VerdantAdoptPool`). A standalone page carries
    the module inlined. `pack-parity.mjs` checked, on all 34 presets, that the output and
    the passes equalled the JavaScript's, and that an adopted pool grows the same plant.
 

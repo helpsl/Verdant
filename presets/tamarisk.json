@@ -4,7 +4,8 @@
   "orders[0].needles.perM: slender arching rods clothed in tiny grey-green leaves; plumes of pink flowers",
   "orders[0].leaf.complexity: scale leaves drawn as minute needles until leaf.complexity Scale",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "wood.barkPattern: ridged and furrowed"
  ],
  "params": {
   "ecology.warmestMonthMinC": 24,
@@ -85,6 +86,9 @@
   "orders[3].stemChlorophyll01": 0.9,
   "wood.greenStemColor": "#6c8a6c",
   "wood.barkColor": "#6a4a40",
+  "wood.barkPattern": "Furrowed",
+  "wood.barkPatternScaleM": 0.02,
+  "wood.barkRelief01": 0.5,
   "flower.petalCount": 5,
   "flower.petalColor": "#e6a4bc",
   "fruit.immatureColor": "#8a8a6a",

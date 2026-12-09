@@ -9,7 +9,8 @@
   "wood.disusedPipesPerYear: a 1.3 m trunk at 100 years under the fuller crown",
   "Real leaf size (0.11 m) and count (~150k): six orders with internodes shortening to 2.5 cm on the twigs, and 60% of the buds growing spurs of seven leaves; leaves clumped on their shoots (clumpingIndex) so inner spurs keep their light. Lobed, obovate leaves with a blunt tip on a very short petiole.",
   "Open-grown habit: heavy limbs spreading wide and crooked, a crown wider than tall",
-  "enough bud break to fill the crown between the limbs (it was see-through)"
+  "enough bud break to fill the crown between the limbs (it was see-through)",
+  "wood.barkPattern: deeply furrowed"
  ],
  "params": {
   "ecology.warmestMonthMinC": 13,
@@ -29,6 +30,10 @@
   "material.leafTranslucency01": 0.35,
   "growth.leafOutTimeYears": 0.16,
   "wood.disusedPipesPerYear": 0.04,
+  "wood.barkColor": "#6e665a",
+  "wood.barkPattern": "Furrowed",
+  "wood.barkPatternScaleM": 0.04,
+  "wood.barkRelief01": 0.7,
   "seed": 40921,
   "growth.yearsToMaturity": 100,
   "growth.foliageSeasons": 1,

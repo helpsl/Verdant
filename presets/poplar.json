@@ -3,7 +3,8 @@
   "orders[0].spaceCompetition: fastigiate: its limbs hold up against the trunk however crowded",
   "ecology.warmestMonthMinC: its site: riversides and floodplains",
   "Lombardy poplar (Populus nigra 'Italica'): fastigiate, every limb held steeply up against the trunk in a column five times taller than wide",
-  "triangular leaves on long flattened petioles"
+  "triangular leaves on long flattened petioles",
+  "wood.barkPattern: deeply furrowed with age"
  ],
  "params": {
   "ecology.warmestMonthMinC": 12,
@@ -29,6 +30,9 @@
   "wood.woodAreaPerLeafArea": 0.0001,
   "wood.disusedPipesPerYear": 0.03,
   "wood.barkColor": "#6e675e",
+  "wood.barkPattern": "Furrowed",
+  "wood.barkPatternScaleM": 0.05,
+  "wood.barkRelief01": 0.7,
   "orders[0].lengthM": 24,
   "orders[0].radiusScaleM": 0.3,
   "orders[0].acrotony01": 0.3,

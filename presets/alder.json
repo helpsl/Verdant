@@ -3,7 +3,8 @@
   "ecology.warmestMonthMinC: its site: riverbanks and fens: roots in standing water",
   "orders[0].leaf.laminaApexRoundness01: round leaves blunt or notched at the tip, dropped green; small woody cones",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "wood.barkPattern: fissured into small plates with age"
  ],
  "params": {
   "ecology.warmestMonthMinC": 12,
@@ -43,6 +44,9 @@
   "orders[0].radiusScaleM": 0.24,
   "orders[0].insertionAngleDeg": 62,
   "wood.barkColor": "#4f4840",
+  "wood.barkPattern": "Plated",
+  "wood.barkPatternScaleM": 0.03,
+  "wood.barkRelief01": 0.4,
   "orders[0].leaf.sizeM": 0.08,
   "orders[0].leaf.laminaAspect": 0.92,
   "orders[0].leaf.laminaPeakPos01": 0.58,

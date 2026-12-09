@@ -46,6 +46,11 @@ constexpr double RAY_TIP_LIGHTEN = 1.3;
 constexpr double CLUSTER_SPREAD = 1.1, GOLDEN_ANGLE = 2.39996;
 constexpr double UMBEL_RING_STEP = 0.3;
 constexpr double RACEME_PEDICEL_RATIO = 0.6; // a raceme's pedicel, in petal lengths
+// a flat pad's flowers: the stretch of its rim that bears them (shares of its length) and how far they lean out from its axis there
+constexpr double PAD_RIM_TOP = 0.96, PAD_RIM_LOW = 0.72, PAD_RIM_TOP_LEAN_DEG = 15, PAD_RIM_LOW_LEAN_DEG = 65;
+// a spike: how far its florets lean from its axis (radians), and its awns; its axis' radius
+// in spike radii; the most flowers one bears
+constexpr double SPIKE_FLORET_LEAN = 0.6, SPIKE_AWN_LEAN = 0.28, SPIKE_AXIS_RATIO = 0.16, SPIKE_MAX_FLOWERS = 60;
 constexpr uint32_t COROLLA_CONE_SIDES = 6;
 // a petal's area over its length times its width; its width at mid length over its greatest
 constexpr double PETAL_FILL = 0.66, PETAL_MID_WIDTH = 0.94;
@@ -59,7 +64,8 @@ enum Name { Flower,
             Spikelet,
             Disc,
             TerminalBud,
-            Tuber };
+            Tuber,
+            Spike };
 
 double MeshVolume(const MeshBuffer& mesh) {
   const auto& positions = mesh.positions;
@@ -633,6 +639,73 @@ struct ReproductionPass {
     organInstance(TerminalBud, 0, 0, build, position, vector3::Scale(side, scale), vector3::Scale(binormal, scale), vector3::Scale(direction, scale), NO_BEND, stalkTimeline, sock, false);
   }
 
+  // A spike: an unbranched axis of stalkless florets, one template an ear (its axis from 0
+  // along +Z, in metres). Scales and spikelets ripen and stand as a grass's spikelets do; a
+  // flowering spike keeps its calyces and bears a flower over each.
+  struct SpikeFloretPlace {
+    Vec3 base, radial, side, outward;
+    double reach, spacing;
+  };
+  SpikeFloretPlace spikeFloretAt(double index, double count) const {
+    const double rows = IsNull(config.spikeRows) ? 0 : Clamp(js::Round(config.spikeRows), 1, 12);
+    // more than two ranks stand in rings (a maize ear's rows); one or two alternate up the axis
+    const bool rings = rows > 2;
+    const double ringCount = rings ? js::Max(1, js::Ceil(count / rows)) : count;
+    const double u = ((rings ? js::Floor(index / rows) : index) + 0.5) / ringCount;
+    const double azimuth = rows > 0 ? (JsMod(index, rows) / rows) * js::PI * 2 : index * GOLDEN_ANGLE;
+    const double taper = 1 - Clamp(config.spikeTaper, 0, 1) * js::Pow(u, 1.5), shoulder = js::Min(1, 0.5 + u / 0.12 * 0.5);
+    const Vec3 radial = {js::Cos(azimuth), js::Sin(azimuth), 0};
+    SpikeFloretPlace place{};
+    place.radial = radial;
+    place.side = {-radial[1], radial[0], 0};
+    place.outward = vector3::Norm(vector3::Add(vector3::Scale(radial, js::Sin(SPIKE_FLORET_LEAN)), {0, 0, js::Cos(SPIKE_FLORET_LEAN)}));
+    place.reach = config.spikeRadius * taper * shoulder;
+    place.base = vector3::Add(vector3::Scale(radial, config.spikeRadius * SPIKE_AXIS_RATIO * 0.6), {0, 0, u * config.spikeLength});
+    place.spacing = config.spikeLength / ringCount;
+    return place;
+  }
+  void spikeInstance(const Vec3& position, const Vec3& direction, const Vec3& normal, const Sock& sock) {
+    const double length = config.spikeLength, radius = config.spikeRadius, axisRadius = js::Max(0.0006, radius * SPIKE_AXIS_RATIO);
+    const double floretCount = Clamp(js::Round(config.spikeFloretsPerM * length), 4, 600);
+    const bool flowering = config.spikeFloret == SpikeFloret::Flower;
+    const Vec3 spikeletColor = HexRgb(config.spikeletColor.view());
+    const Color floretColor = Cat(spikeletColor, HexRgb(config.spikeletRipeColor.view()));
+    const Color floretTipColor = color3::Scale(floretColor, 1.15);
+    auto build = [&]() {
+      stalk({0, 0, 0}, {0, 0, length}, axisRadius, axisRadius * 0.5, floretColor, {0, 0, 0}, 0, 1, 0, std::nullopt, 2);
+      for (double index = 0; index < floretCount; index++) {
+        const SpikeFloretPlace place = spikeFloretAt(index, floretCount);
+        const double floretLength = place.reach / js::Sin(SPIKE_FLORET_LEAN);
+        if (config.spikeFloret == SpikeFloret::Spikelet) {
+          const double halfWidth = js::Min(floretLength * 0.34, js::Max(floretLength * 0.2, place.spacing * 0.9));
+          emitSphereAxis(vector3::AddScaled(place.base, place.outward, floretLength * 0.5), place.outward, halfWidth, floretLength * 0.5, floretColor, {0, 0, 0}, 0, 1, 3, 5);
+          if (config.spikeAwnLength > 0) {
+            const Vec3 awnDirection = vector3::Norm(vector3::Add(vector3::Scale(place.radial, js::Sin(SPIKE_AWN_LEAN)), {0, 0, js::Cos(SPIKE_AWN_LEAN)}));
+            const Vec3 awnBase = vector3::AddScaled(place.base, place.outward, floretLength * 0.9);
+            stalk(awnBase, vector3::AddScaled(awnBase, awnDirection, config.spikeAwnLength), js::Max(0.00025, halfWidth * 0.12), 0.0001, floretTipColor, {0, 0, 0}, 0, 1, 0, std::nullopt, 1);
+          }
+        } else {
+          // a bract: wide enough to lap its neighbours; a flowering spike's calyx is shorter
+          const double scaleLength = floretLength * (flowering ? 0.6 : 1);
+          emitPetal(place.base, place.outward, place.side, scaleLength, js::Max(scaleLength * 0.3, js::Min(scaleLength * 0.6, place.spacing * 1.4)), floretColor, floretTipColor, {0, 0, 0}, 0, 1, -0.1);
+        }
+      }
+    };
+    const double sizeDraw = Mix(0.88, 1.08, Hash32(config.seed, 0x73706b, siteSeed, 0) / 4294967296.0);
+    const auto frame = petalFrame(direction, normal, sizeDraw);
+    organInstance(Spike, 0, 1, build, position, frame[0], frame[1], frame[2], NO_BEND, spikeletTimeline, sock, false);
+    if (!flowering) return;
+    // each flower its own instance, so it opens in its place
+    const double flowerCount = js::Min(floretCount, SPIKE_MAX_FLOWERS);
+    auto placed = [&](const Vec3& local) { return vector3::Add(vector3::Scale(frame[0], local[0]), vector3::Add(vector3::Scale(frame[1], local[1]), vector3::Scale(frame[2], local[2]))); };
+    for (double index = 0; index < flowerCount; index++) {
+      const SpikeFloretPlace place = spikeFloretAt(index * (floretCount / flowerCount), floretCount);
+      const Vec3 flowerBase = vector3::Add(position, placed(vector3::AddScaled(place.base, place.outward, place.reach / js::Sin(SPIKE_FLORET_LEAN) * 0.55)));
+      const Vec3 flowerDirection = vector3::Norm(placed(vector3::Add(place.radial, {0, 0, 0.45})));
+      emitUnit({flowerBase, flowerDirection, vector3::Norm(placed(place.side)), sock.wind, sock.order, sock.occlusion}, 1, -1, 0);
+    }
+  }
+
   // A flower's level for one a few pixels across: a cone of COROLLA_CONE_SIDES sides from
   // its base to the height of its outer whorl's petal tips, as wide as those petals reach
   // (a cupped petal's middle further than its tip), drawn in to the petals' area where
@@ -919,7 +992,10 @@ struct ReproductionPass {
     }
     const bool spikelets = type == InflorescenceType::Raceme && site.hasCulm && grower.meristem == MeristemLayout::CaespitoseTussock;
     const int steps = 9;
-    const double rachisLength = spikelets ? js::Max(0.28, grower.effectiveLeafSize * 0.32) : config.peduncleLen;
+    // a spike on a scape stands on its top: no stalk of its own
+    const bool onScape = type == InflorescenceType::Spike && site.hasCulm;
+    const double rachisLength = spikelets ? js::Max(0.28, grower.effectiveLeafSize * 0.32) : onScape ? 0
+                                                                                                     : config.peduncleLen;
     Vec3 rachisPosition = site.position, rachisDirection = vector3::Norm(site.direction), rachisNormal = InitialNormal(rachisDirection);
     std::vector<Vec3> points = {rachisPosition}, directions = {rachisDirection}, normals = {rachisNormal};
     for (int s = 1; s <= steps; s++) {
@@ -927,7 +1003,7 @@ struct ReproductionPass {
       const Vec3 steer = vector3::Add(vector3::Scale(vector3::Perp(grower.gravityDirection, rachisDirection), grower.sensedGravity * config.peduncleGrav * (0.65 + u * 1.45) * 0.85),
                                       vector3::Scale(vector3::Perp(grower.lightDirection, rachisDirection), (1 - js::Abs(config.peduncleGrav) * Clamp(grower.sensedGravity, 0, 1)) * 0.25));
       const double steerSize = vector3::Len(steer);
-      if (steerSize > 1e-5) {
+      if (steerSize > 1e-5 && !onScape) {
         const double angle = js::Min(0.45, steerSize);
         const Vec3 nextDirection = vector3::Norm(vector3::Add(vector3::Scale(rachisDirection, js::Cos(angle)), vector3::Scale(vector3::Scale(steer, 1 / steerSize), js::Sin(angle))));
         rachisNormal = Transport(rachisDirection, rachisNormal, nextDirection);
@@ -943,6 +1019,7 @@ struct ReproductionPass {
     const double scapeGirth = type == InflorescenceType::Panicle && site.hasCulm ? config.scapeRadius : 0;
     const double rachisRadius = type == InflorescenceType::TieredWhorl ? 0.028
                                 : type == InflorescenceType::Panicle   ? js::Max({0.007, config.fruitScale * 0.16, scapeGirth * 0.5})
+                                : type == InflorescenceType::Spike     ? js::Max(0.0008, config.spikeRadius * SPIKE_AXIS_RATIO * 1.2)
                                 : site.hasCulm && !spikelets           ? config.scapeRadius * 0.5
                                                                        : 0.007;
     const double pedicelRadius = js::Max({0.0025, config.fruitScale * 0.07, scapeGirth * 0.15});
@@ -1044,6 +1121,9 @@ struct ReproductionPass {
         const RachisSample tip = sample(1);
         emitTermOrgan(tip.position, tip.direction, rachisLength * 0.32, config.terminalOrgan, site.wind, site.order, site.occlusion);
       }
+    } else if (type == InflorescenceType::Spike) {
+      const RachisSample tip = sample(1);
+      spikeInstance(tip.position, tip.direction, tip.normal, siteSock);
     }
   }
 
@@ -1268,9 +1348,30 @@ void ReproductionPass::run() {
           push(site);
           continue;
         }
+        const double flowerCount = js::Max(1, js::Round(config.flowersPerApex));
+        if (config.crossSectionMode == CrossSectionMode::CladodeFlat && config.cladodeProfile > 0 && !branch.isAerial) {
+          // a flat pad bears them along its upper rim, to either side of its tip
+          const double endFraction = js::Max(1e-6, matureNodes.back()->axisFraction), perSide = js::Ceil(flowerCount / 2);
+          for (double flower = 0; flower < flowerCount && siteCount() < siteLimit; flower++) {
+            const double down = Clamp((js::Floor(flower / 2) + 0.5 + siteRandom.nextSigned() * 0.3) / perSide, 0, 1), along = Mix(PAD_RIM_TOP, PAD_RIM_LOW, down);
+            Node* node = matureNodes.back();
+            for (Node* candidate : matureNodes)
+              if (js::Abs(candidate->axisFraction / endFraction - along) < js::Abs(node->axisFraction / endFraction - along)) node = candidate;
+            const double halfWidth = grower.padAxes(node->radius * grower.cladodeScale(node->axisFraction / endFraction))[0], lean = DegreesToRadians(Mix(PAD_RIM_TOP_LEAN_DEG, PAD_RIM_LOW_LEAN_DEG, down));
+            const Vec3 outward = vector3::Scale(node->normal, static_cast<int>(flower) % 2 ? -1 : 1);
+            Site site;
+            site.position = vector3::AddScaled(node->position, outward, halfWidth);
+            site.direction = vector3::Norm(vector3::Add(vector3::Scale(node->direction, js::Cos(lean)), vector3::Scale(outward, js::Sin(lean))));
+            site.wind = node->wind;
+            site.order = branch.order + 0.8;
+            site.occlusion = node->occlusion;
+            site.node = node;
+            push(site);
+          }
+          continue;
+        }
         Node* node = matureNodes.back();
         const double capLength = node->radius * (isRibbed ? 0.95 : 0.65);
-        const double flowerCount = js::Max(1, js::Round(config.flowersPerApex));
         if (flowerCount == 1) {
           Vec3 flowerDirection = node->direction;
           if (config.apexFlowerTiltDeg > 0) {

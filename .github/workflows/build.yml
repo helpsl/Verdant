@@ -1,5 +1,5 @@
-# Builds the core for every platform, checks each against the WebAssembly module, and
-# deploys the page (one self-contained file) to GitHub Pages from main. Publishing a GitHub
+# Builds the core for every platform and checks each against the WebAssembly module.
+# Publishing a GitHub
 # release (tag v1.2.3) attaches the npm package and a zip of the library for each platform
 # to it. Nothing built or generated is committed: every job makes what it needs.
 name: Build
@@ -46,11 +46,6 @@ jobs:
           node cpp/test/Native.mjs
       - name: Format (cpp/.clang-format)
         run: cmake --build cpp/build/native --target format-check
-      - name: The page, as one file
-        run: |
-          mkdir -p site
-          node tools/BuildPage.js site/index.html
-          node tools/PageRun.js site/index.html palm
       - uses: actions/upload-artifact@v4
         with:
           name: verdant-linux-x64
@@ -62,9 +57,6 @@ jobs:
             cpp/build/verdant-core.wasm
             cpp/build/generated/js
             cpp/build/generated/api
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
 
   tidy:
     name: Static checks (clang-tidy)
@@ -151,21 +143,6 @@ jobs:
         with:
           name: verdant-android-${{ matrix.abi }}
           path: dist
-
-  deploy:
-    name: Deploy the page
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [web, native]
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
 
   release:
     name: Release

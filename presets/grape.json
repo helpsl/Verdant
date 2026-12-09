@@ -14,7 +14,8 @@
   "orders[0].climbing.tendrilProb01: leaf-opposed tendrils",
   "Simple leaves, palmately lobed with a heart-shaped base and toothed margin",
   "one leaf a node (no spur rosettes), 12 cm internodes",
-  "Bunches: a dense cone of berries about 20 cm long"
+  "Bunches: a dense cone of berries about 20 cm long",
+  "wood.barkPattern: shredding in strips"
  ],
  "params": {
   "ecology.warmestMonthMinC": 16,
@@ -46,6 +47,10 @@
   "growth.leafAutumnTimeYears": 0.6,
   "wood.disusedPipesPerYear": 0.1,
   "wood.woodAreaPerLeafArea": 0.00005,
+  "wood.barkColor": "#5a4636",
+  "wood.barkPattern": "Fibrous",
+  "wood.barkPatternScaleM": 0.01,
+  "wood.barkRelief01": 0.7,
   "orders[0].tipRadiusRatio": 0.02,
   "seed": 81409,
   "growth.yearsToMaturity": 6,

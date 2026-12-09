@@ -8,7 +8,7 @@ it, and both make the same geometry:
 
 - `docs/tubes-to-mesh.js`: a CPU conversion to a triangle mesh at a growth time. Use it
   when there is no GPU tube pass, or to keep or bake a mesh. It is not part of the API.
-- `page/Viewer.js`, `VS_TUBE` and `uploadTubes`: the prototype's WebGL2 renderer, with
+- The viewer (helpsl/spider-net, src/verdant-viewer: Shaders.ts's `VsTube`, Tubes.ts's `UploadTubes`): the reference WebGL2 renderer, with
   instancing and no compute.
 
 `src/VerdantMesh.js` (the page's .glb export, `tools/Gltf.js`) and the picture tools use `tubesToMesh` for the wood. (The checks of the
@@ -133,19 +133,32 @@ plus their radius at `t`. The wind and crop moves are small and bounded by `sway
 ## Level of detail
 
 Tubes are most of a big tree's triangles, and most of them belong to twigs a pixel or two
-wide. The reference renderer (page/Viewer.js, `tubeLod`) picks, per tube, as the eye
+wide. The reference renderer (the viewer's Tubes.ts, `TubeLod`) picks, per tube, as the eye
 moves (a tenth of its distance):
 
 - **Sides**: the fewest of 3, 4, 6, 8, 12 whose polygon stays within a pixel of
   the circle (a polygon of S sides falls short by r (1 - cos(pi / S))), at most the
   order's (12 trunk, 8 branches, 6 beyond). The tube's base radius and its nearest point
   (base, middle or tip) decide. One count for the whole tube, so its rings always meet.
-- **Span**: a tube at 3 sides is drawn over every 2nd, 4th or 8th point while a segment
-  stays under 10 px on screen. Growing (playback), a segment's far ring stops at the last
-  point formed by then, as a one-point segment's does.
+- **Span**: a tube whose segments are straight (under 8 sides) is drawn over every 2nd,
+  4th … 32nd point, as many as leave the points passed within half a pixel of the
+  segment on screen: a straight twig is one piece, a curling one many. Growing (playback),
+  a segment's far ring stops at the last point formed by then, as a one-point segment's does.
 - **Tips**: a dome of three rings; at 3 or 4 sides a cone (its base ring and apex),
   6 triangles at 3 sides, not 18. On a spruce the domes over its twigs' tips were 640 000
   of its 1.05 M bark triangles.
+  A tube under a pixel in radius has no tip drawn, and its segments that span several
+  points no collar worked out where they leave their parent.
+- **Ribbons**: a tube under a pixel in radius is two triangles facing the eye, as wide
+  as the tube is seen from there and with a round stem's normals: 4 vertices a piece, not
+  8. Tubes of three sides or fewer are drawn without the bark's pattern (too small to
+  show it; its colours' mean), and a vertex looks up no more than it needs: nothing of
+  when its points formed once the plant is grown. A birch on a phone (426 × 772, 11 m):
+  1.78 M vertices of wood to 0.62 M.
+- **Thin tubes**: none is drawn thinner than a quarter of a pixel in radius, and of those
+  thinner, the share that covers as much (a tenth as thick, one in ten; by the tube's
+  number, so the same ones as the eye moves). A birch at its default view: 250 000 pieces
+  to 74 000, 1.5 M triangles to 0.45 M.
 
 Drawn triangles for the wood at the default view (960 × 640, before the coarser rules and cones): oak 3.37 M to 0.83 M, birch 6.08 M to
 0.97 M, spruce 5.57 M to 1.26 M; the pictures match. At 1440 × 900 with them, the wood of the oak is 0.55 M (was 1.06 M), the spruce 0.62 M (1.32 M). Any renderer can do the same from
@@ -191,6 +204,16 @@ shader works the values out itself.
 - **Bark textures.** Use `u` around (from the frame normal, so the bark doesn't twist
   along the tube) and `v` the arc length in metres. Divide `v` by the circumference for
   square texels.
+- **Bark pattern** (`materials.wood.extras.bark`, API 30; absent for smooth bark): which
+  of nine patterns the bark has (`pattern`), its size (`scaleM`), depth (`relief01`) and
+  second colour (`secondaryColor`: furrows, fresh patches, lenticels, scars), for the
+  engine's own bark shader or texture set. It belongs on points tinted bark or dead bark,
+  not on green stems, and on stems wide enough to have it: the page fades it in from a
+  radius of a fifth of `scaleM` to four fifths. The page draws each as solid noise at the
+  surface point in the tube's own space (its place on the cross-section and the arc
+  length, both over `scaleM`), which has no seam round the tube and none where it
+  tapers, with the height's slope as the normal (`BarkGlsl` in the viewer's Shaders.ts). The
+  tubes themselves are the same with or without a pattern.
 
 ## Not yet in tubes
 

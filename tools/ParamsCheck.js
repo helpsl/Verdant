@@ -7,7 +7,7 @@
 // the values (in the OS temp folder) and runs tsc on it. Run by typecheck.sh.
 // And against their documented ranges: a field's "Range a .. b" holds DEFAULTS and every
 // preset's value, each perOrder entry too; the two d.ts files state the same range and the
-// same default, DEFAULTS' own; and a page control (page/Viewer.js) spans that range.
+// same default, DEFAULTS' own.
 const fs = require('fs'), os = require('os'), path = require('path'), { execFileSync } = require('child_process');
 const root = path.join(__dirname, '..');
 for (const f of ['src/VerdantParams.js', 'cpp/build/generated/js/VerdantPresets.js']) require(path.join(root, f));
@@ -54,12 +54,9 @@ function apiDocOf(key) {
   return field ? field.doc : '';
 }
 const RANGE = /Range (-?\d+(?:\.\d+)?) \.\. (-?\d+(?:\.\d+)?)/, DEFAULT = /Default (null|-?\d+(?:\.\d+)?)/;
-const CONTROL = /\{ type: 'range', k: '(\w+)', .*?\bmin: (-?\d+(?:\.\d+)?), max: (-?\d+(?:\.\d+)?),/g;
 const rangeIn = (doc) => { const m = RANGE.exec(doc); return m ? [+m[1], +m[2]] : null; };
-const controls = {};
-for (const m of fs.readFileSync(path.join(root, 'page/Viewer.js'), 'utf8').matchAll(CONTROL)) controls[m[1]] = [+m[2], +m[3]];
 const ROUNDING = 1e-9;
-let rangeCount = 0, controlCount = 0;
+let rangeCount = 0;
 for (const key of Object.keys(defaults)) {
   if (key === 'perOrder') continue;
   const values = [['DEFAULTS', DEFAULTS[key]]];
@@ -78,13 +75,8 @@ for (const key of Object.keys(defaults)) {
     if (outside(ranges[i])) rangeFault(key + ': outside ' + file + "'s Range " + ranges[i].join(' .. ') + ': ' + outside(ranges[i]));
   });
   if (ranges[0] && ranges[1] && ranges[0].join() !== ranges[1].join()) rangeFault(key + ': Range ' + ranges[0].join(' .. ') + ' in ' + docs[0][0] + ', ' + ranges[1].join(' .. ') + ' in ' + docs[1][0]);
-  const control = controls[key], documented = ranges[0] || ranges[1];
-  if (!control) continue;
-  controlCount++;
-  if (documented && documented.join() !== control.join()) rangeFault(key + ": page/Viewer.js's control spans " + control.join(' .. ') + ', its documented Range is ' + documented.join(' .. '));
-  else if (outside(control)) rangeFault(key + ": outside page/Viewer.js's control (" + control.join(' .. ') + '): ' + outside(control));
 }
-if (!rangeFaults) console.log('ranges OK: the defaults and presets lie within the ' + rangeCount + ' documented ranges and the ' + controlCount + ' page controls, which agree');
+if (!rangeFaults) console.log('ranges OK: the defaults and presets lie within the ' + rangeCount + ' documented ranges');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'verdant-params-'));
 const api = path.join(root, 'api/PlantParams').replace(/\\/g, '/');

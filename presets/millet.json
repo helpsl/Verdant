@@ -1,7 +1,7 @@
 {
  "notes": [
   "ecology.warmestMonthMinC: its site: the hottest, driest, sandiest farmland",
-  "inflorescence.peduncleLengthM: tall tillering canes, each ending in a long dense candle of grain",
+  "inflorescence.spikeLengthM: tall tillering canes, each ending in a long dense candle of grain",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
  ],
  "params": {
@@ -51,26 +51,29 @@
   "orders[0].leaf.foliageStart01": 0.1,
   "orders[0].leaf.abscission01": 0,
   "orders[0].leaf.summerColor": "#6a9a44",
-  "inflorescence.layout": "Panicle",
+  "inflorescence.layout": "Spike",
   "inflorescence.position": "Terminal",
   "inflorescence.maxCount": 3,
-  "inflorescence.tierCount": 16,
-  "inflorescence.unitsPerTier": 8,
-  "inflorescence.peduncleLengthM": 0.3,
+  "inflorescence.peduncleLengthM": 0.06,
   "inflorescence.peduncleGravitropism": -0.95,
-  "flower.petalLengthM": 0.006,
-  "flower.petalColor": "#b8a878",
   "fruit.setFraction01": 0,
   "environment.season01": 0.58,
   "growth.bloomTimeYears": 0.3,
   "growth.floweringTimeYears": 0.1,
-  "view.distanceM": 3.64,
-  "view.targetHeightM": 1.0,
+  "view.distanceM": 4.4,
+  "view.targetHeightM": 1.2,
   "habit.basalStemCount": 3,
   "habit.basalCrownRadiusM": 0.03,
   "habit.basalSpreadAngleDeg": 6,
   "orders[0].leaf.springColor": "#6a9a44",
   "orders[0].leaf.autumnColor": "#c8b068",
-  "wood.greenStemColor": "#6a9a44"
+  "wood.greenStemColor": "#6a9a44",
+  "inflorescence.spikeLengthM": 0.3,
+  "inflorescence.spikeRadiusM": 0.012,
+  "inflorescence.spikeFloretsPerM": 2000,
+  "inflorescence.spikeTaper01": 0.2,
+  "inflorescence.spikeFloret": "Spikelet",
+  "inflorescence.spikeletColor": "#8a9a5a",
+  "inflorescence.spikeletRipeColor": "#b8a878"
  }
 }

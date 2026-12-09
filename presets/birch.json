@@ -8,7 +8,8 @@
   "Silver birch: a slender white trunk, a narrow open crown, fine twigs hanging from the outer limbs; small toothed triangular leaves",
   "growth.leafOutTimeYears: birch early",
   "limbs short and ascending: a narrow crown",
-  "twigs hang"
+  "twigs hang",
+  "wood.barkPattern: white papery sheets with dark lines and patches"
  ],
  "params": {
   "ecology.warmestMonthMinC": 8,
@@ -47,6 +48,10 @@
   "orders[0].radiusScaleM": 0.2,
   "orders[0].insertionAngleDeg": 50,
   "wood.barkColor": "#ddd8cf",
+  "wood.barkPattern": "PeelingPapery",
+  "wood.barkPatternScaleM": 0.05,
+  "wood.barkRelief01": 0.5,
+  "wood.barkSecondaryColor": "#2a2622",
   "orders[0].leaf.sizeM": 0.05,
   "orders[0].leaf.laminaAspect": 0.75,
   "orders[0].leaf.laminaPeakPos01": 0.3,

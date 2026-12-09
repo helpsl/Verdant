@@ -3,7 +3,8 @@
   "ecology.warmestMonthMinC: its site: the tree line: snow, wind and scree",
   "habit.basalStemCount: several stems that lie out from the base and turn up; never a tall trunk",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "wood.barkPattern: dark, scaly"
  ],
  "params": {
   "ecology.warmestMonthMinC": 7,
@@ -50,6 +51,9 @@
   "orders[0].radiusScaleM": 0.09,
   "orders[0].insertionAngleDeg": 70,
   "wood.barkColor": "#5a4a40",
+  "wood.barkPattern": "Scaly",
+  "wood.barkPatternScaleM": 0.02,
+  "wood.barkRelief01": 0.6,
   "orders[0].leaf.complexity": "Needle",
   "orders[0].leaf.sizeM": 0.045,
   "orders[0].leaf.laminaAspect": 0.04,

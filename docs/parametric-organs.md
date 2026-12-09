@@ -227,7 +227,7 @@ evaluates: `VerdantWasm`'s `form(bytes).evaluate(x)` (`VerdantFormEvaluate`).
 - **The core:** `evalOrgan(set, organ, x, buf)` and `expandOrgans` (cpp/src/OrganSet.cpp;
   until API 17 the JavaScript core's). It is the same `bladeMesh` code with the inputs
   evaluated at x.
-- **GLSL (the page):** `VS_ORGAN` in page/Viewer.js. There is one instanced draw per set
+- **GLSL (the page):** `VsOrgan` in the viewer (spider-net's src/verdant-viewer/Shaders.ts). There is one instanced draw per set
   (the grid's triangles, `gl_InstanceID` the organ). The organs live in an RGBA32F texture,
   11 texels an organ. Each vertex walks its blade's frames from the base to its row,
   step for step as `bladeMesh`. The JS evaluator takes about 100 ms a frame on lettuce;

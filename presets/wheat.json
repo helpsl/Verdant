@@ -1,7 +1,7 @@
 {
  "notes": [
   "ecology.warmestMonthMinC: its site: temperate plains; the staple of bread",
-  "habit.basalStemCount: a few tillers from one seed, each a jointed straw ending in a stiff upright ear",
+  "inflorescence.spikeRowCount: a few tillers from one seed, each a jointed straw ending in a stiff upright ear of two ranks",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
  ],
  "params": {
@@ -51,15 +51,11 @@
   "orders[0].leaf.foliageStart01": 0.1,
   "orders[0].leaf.abscission01": 0,
   "orders[0].leaf.summerColor": "#7aa84a",
-  "inflorescence.layout": "Panicle",
+  "inflorescence.layout": "Spike",
   "inflorescence.position": "Terminal",
   "inflorescence.maxCount": 5,
-  "inflorescence.tierCount": 12,
-  "inflorescence.unitsPerTier": 2,
-  "inflorescence.peduncleLengthM": 0.1,
+  "inflorescence.peduncleLengthM": 0.12,
   "inflorescence.peduncleGravitropism": -0.9,
-  "flower.petalLengthM": 0.006,
-  "flower.petalColor": "#d8b85a",
   "fruit.setFraction01": 0,
   "environment.season01": 0.6,
   "growth.bloomTimeYears": 0.3,
@@ -71,6 +67,14 @@
   "habit.basalSpreadAngleDeg": 6,
   "orders[0].leaf.springColor": "#7aa84a",
   "orders[0].leaf.autumnColor": "#d8c070",
-  "wood.greenStemColor": "#7aa84a"
+  "wood.greenStemColor": "#7aa84a",
+  "inflorescence.spikeLengthM": 0.1,
+  "inflorescence.spikeRadiusM": 0.008,
+  "inflorescence.spikeFloretsPerM": 220,
+  "inflorescence.spikeTaper01": 0.3,
+  "inflorescence.spikeFloret": "Spikelet",
+  "inflorescence.spikeRowCount": 2,
+  "inflorescence.spikeletColor": "#8aa850",
+  "inflorescence.spikeletRipeColor": "#d8b85a"
  }
 }

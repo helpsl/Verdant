@@ -1,7 +1,7 @@
 {
  "notes": [
   "ecology.warmestMonthMinC: its site: cooler, drier and saltier ground than wheat will take",
-  "inflorescence.peduncleGravitropism: the ear bows over as it ripens; long awns (drawn as a longer, looser ear)",
+  "inflorescence.spikeAwnLengthM: a two-row ear with long awns, bowing over as it ripens",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
  ],
  "params": {
@@ -51,15 +51,11 @@
   "orders[0].leaf.foliageStart01": 0.1,
   "orders[0].leaf.abscission01": 0,
   "orders[0].leaf.summerColor": "#8ab050",
-  "inflorescence.layout": "Panicle",
+  "inflorescence.layout": "Spike",
   "inflorescence.position": "Terminal",
   "inflorescence.maxCount": 6,
-  "inflorescence.tierCount": 12,
-  "inflorescence.unitsPerTier": 2,
   "inflorescence.peduncleLengthM": 0.16,
   "inflorescence.peduncleGravitropism": 0.35,
-  "flower.petalLengthM": 0.006,
-  "flower.petalColor": "#e0c878",
   "fruit.setFraction01": 0,
   "environment.season01": 0.6,
   "growth.bloomTimeYears": 0.3,
@@ -71,6 +67,15 @@
   "habit.basalSpreadAngleDeg": 6,
   "orders[0].leaf.springColor": "#8ab050",
   "orders[0].leaf.autumnColor": "#dcc880",
-  "wood.greenStemColor": "#8ab050"
+  "wood.greenStemColor": "#8ab050",
+  "inflorescence.spikeLengthM": 0.09,
+  "inflorescence.spikeRadiusM": 0.006,
+  "inflorescence.spikeFloretsPerM": 300,
+  "inflorescence.spikeTaper01": 0.2,
+  "inflorescence.spikeFloret": "Spikelet",
+  "inflorescence.spikeRowCount": 2,
+  "inflorescence.spikeAwnLengthM": 0.12,
+  "inflorescence.spikeletColor": "#9ab860",
+  "inflorescence.spikeletRipeColor": "#e0c878"
  }
 }

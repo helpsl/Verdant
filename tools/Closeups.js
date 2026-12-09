@@ -1,8 +1,8 @@
-// node Closeups.js <html> <preset> <out.png>: 3x2 sheet of 450px views: whole side, whole
+// node Closeups.js <preset> <out.png>: 3x2 sheet of 450px views: whole side, whole
 // high, base, densest repro cluster, a crown leaf, age 0.5 (same frame as whole)
 const fs=require('fs'), zlib=require('zlib');
-const [file,preset,out]=process.argv.slice(2);
-const V=require(__dirname+'/VerdantNode.js').load(file), {plantMesh}=require(__dirname+'/../src/VerdantMesh.js');
+const [preset,out]=process.argv.slice(2);
+const V=require(__dirname+'/VerdantNode.js').load(), {plantMesh}=require(__dirname+'/../src/VerdantMesh.js');
 const cfg=V.flat(preset,{organsAsMesh:true});
 const gen=(c)=>{const o=V.build(c);return plantMesh(o.plant,o.templates,{maxTris:2e7});};
 const r=gen(cfg), rY=gen({...cfg,ontogenyAge:0.5});

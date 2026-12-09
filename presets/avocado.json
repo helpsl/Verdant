@@ -2,7 +2,8 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: frost-free uplands, drained soil",
   "fruit.peakPos01: an evergreen with broad leathery leaves; pear-shaped dark fruit hanging in the shade of the crown",
-  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small"
+  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
+  "wood.barkPattern: shallowly furrowed"
  ],
  "params": {
   "ecology.warmestMonthMinC": 20,
@@ -49,6 +50,9 @@
   "orders[0].radiusScaleM": 0.24,
   "orders[0].insertionAngleDeg": 68,
   "wood.barkColor": "#6a6054",
+  "wood.barkPattern": "Furrowed",
+  "wood.barkPatternScaleM": 0.025,
+  "wood.barkRelief01": 0.4,
   "orders[0].leaf.sizeM": 0.16,
   "orders[0].leaf.laminaAspect": 0.48,
   "orders[0].leaf.laminaPeakPos01": 0.5,

@@ -2,7 +2,8 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: temperate orchards, deep soil",
   "orders[0].apicalDominance01: taller and narrower than an apple, the limbs steep; fruit widest toward the eye",
-  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small"
+  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
+  "wood.barkPattern: cracked into small square plates"
  ],
  "params": {
   "ecology.warmestMonthMinC": 15,
@@ -50,6 +51,9 @@
   "orders[0].radiusScaleM": 0.16,
   "orders[0].insertionAngleDeg": 42,
   "wood.barkColor": "#5a5048",
+  "wood.barkPattern": "Plated",
+  "wood.barkPatternScaleM": 0.03,
+  "wood.barkRelief01": 0.5,
   "orders[0].leaf.sizeM": 0.07,
   "orders[0].leaf.laminaAspect": 0.68,
   "orders[0].leaf.laminaPeakPos01": 0.42,

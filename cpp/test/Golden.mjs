@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const { load } = require('../../tools/VerdantNode.js');
-const V = load(null);
+const V = load();
 const goldenPath = path.join(here, 'golden.json');
 
 /** a value's bytes, in a canonical walk, into a hash */
@@ -65,7 +65,7 @@ for (const name of names.length ? names : V.presets) {
   const ms = performance.now() - t0;
   let d = null;
   if (pools.length) {
-    const fresh = load(null), passes = [];
+    const fresh = load(), passes = [];
     if (!fresh.core.adoptPool(pools[0][0], pools[0][1])) d = 'pool not adopted';
     else {
       const again = fresh.build(fresh.flat(name), { onPass: (p) => passes.push(p) });

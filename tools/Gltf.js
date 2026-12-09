@@ -2,7 +2,7 @@
 // Export .glb button writes it (src/VerdantMesh.js plantGlb). Not part of the API.
 'use strict';
 const fs = require('fs');
-const V = require('./VerdantNode.js').load(null);
+const V = require('./VerdantNode.js').load();
 const { plantGlb } = require('../src/VerdantMesh.js');
 
 const [preset, out, ageS, seasonS] = process.argv.slice(2);

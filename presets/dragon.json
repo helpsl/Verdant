@@ -4,7 +4,8 @@
   "roots.vigorInWaterCulture01: a succulent: rots at the foot in standing water, lasts long dry",
   "material.leafGlaucousness01: stiff waxy leaves, smooth grey bark",
   "Dragon tree (Dracaena draco): a thick trunk forking again and again into a dense upturned umbrella, each fork ending in a tuft of stiff sword leaves and bare below it",
-  "seed: forks only"
+  "seed: forks only",
+  "wood.barkPattern: smooth, with fine leaf scars"
  ],
  "params": {
   "ecology.warmestMonthMinC": 18,
@@ -37,6 +38,10 @@
   "wood.disusedPipesPerYear": 0,
   "wood.rootFlareRatio": 1.4,
   "wood.barkColor": "#9a9286",
+  "wood.barkPattern": "RingScarred",
+  "wood.barkPatternScaleM": 0.03,
+  "wood.barkRelief01": 0.3,
+  "wood.barkSecondaryColor": "#4a4238",
   "orders[0].lengthM": 3.2,
   "orders[0].radiusScaleM": 0.45,
   "orders[0].tropism.gravitropism": -0.5,

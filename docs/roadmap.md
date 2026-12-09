@@ -20,7 +20,7 @@ measurement; "unchecked" ones were found but not yet confirmed.
 | Flowers and fruit never thin (checked) | elder framed whole in 900 pixels: 11,340 flowers and 9,100 fruit about a pixel each, 141k triangles at their last levels (a cone, an octahedron) | prune them in the viewer as leaves are |
 | Tubes under a pixel (unchecked) | sub-pixel twigs and their tips are most of the wood at every distance in the viewer | a size floor per tube in the viewer and in docs/tubes.md |
 | Tube vertex shader (unchecked) | 14–19 texel fetches a vertex where 4–5 would do | bake the ring frame per point |
-| Level thresholds (unchecked) | only in Viewer.js constants | state each `lodKind`'s rule and thresholds in the API |
+| Level thresholds (unchecked) | only in the viewer's constants (spider-net) | state each `lodKind`'s rule and thresholds in the API |
 
 A fault the preset check shows: a twig cluster on a branch that sags to the ground is
 drawn through it (poplar: 4,438 leaf vertices to 1.7 m below; hedgerow a few). Branches and
@@ -37,10 +37,13 @@ builds without NaN.
 Each defaults to what the model does now. Ranked by how many species it opens up and how
 visible the trait is.
 
-1. **Spike** (`inflorescence.layout: 'Spike'`): an unbranched rachis of sessile florets
-   drawn as one template: catkins (aments), spadices, cereal ears, cattails, lavender.
-   With `spikeRadiusM`, `spikeFloretsPerM`, `spikeTaper01`, `spikeFloret: 'Scale' |
-   'Spikelet' | 'Flower'`.
+1. **Spike** (`inflorescence.layout: 'Spike'`) is in (API 29): an unbranched axis of
+   stalkless florets drawn as one template an ear, with `spikeLengthM`, `spikeRadiusM`,
+   `spikeFloretsPerM`, `spikeTaper01`, `spikeFloret: 'Scale' | 'Spikelet' | 'Flower'`,
+   `spikeRowCount` and `spikeAwnLengthM`. Wheat, barley, rye, pearl millet and bulrush use
+   it. Still to do: a spike that bends along its own length (a catkin hangs straight from
+   its stalk; a foxtail does not arch), a spadix's bare tip, and catkins on the trees that
+   bear them, which wait for the staminate structures below.
 2. **Palmate lobing** (`orders.leaf.lobing: 'Pinnate' | 'Palmate'`, `lobeTaper01`): lobes
    radiating from the blade's base, each with its own primary vein. Maple, plane,
    sweetgum, grape, fig, ivy and currant now have pinnate lobes along one midrib.
@@ -62,8 +65,11 @@ visible the trait is.
    `pneumatophoreHeightM`): mangroves, Pandanus, stilt palms, bald-cypress knees.
 8. **Bark** (`wood.barkPattern`: Smooth, Furrowed, Plated, Scaly, PeelingPapery,
    ExfoliatingPatches, Fibrous, Lenticellate, RingScarred, LeafBases; `barkPatternScaleM`,
-   `barkRelief01`, `barkSecondaryColor`): passed through with the wood's material for the
-   engine's shader. Birch, plane, pine, palm and cycad trunks now differ by tint alone.
+   `barkRelief01`, `barkSecondaryColor`) is in (API 30): passed with the wood's material
+   as `extras.bark` for the engine's shader, and drawn by the page's. 44 woody presets
+   name theirs. Still to do: bark that changes along one tree (a birch's black, fissured
+   base under its white trunk; a pine's orange upper trunk), a plane's or eucalyptus's
+   preset, and relief in the silhouette (a cork oak's is a centimetre deep).
 9. **Scale leaves and short-shoot whorls** (`leaf.complexity: 'Scale'` with
    `needles.scaleShootWidthM`, `sprayFlatness01`; `needles.onShortShoots`): cypress,
    juniper and thuja sprays; larch and cedar needle whorls.
@@ -156,6 +162,6 @@ Their stand-ins:
 - Cauliflower's curd and broccoli's head are one disc flower head on a short stalk.
 - Leek's shank is a pseudostem of leaf sheaths; its leaves spiral round it, not in two ranks.
 - Courgette is a rosette of stalked leaves with its fruit on a short stalk at the centre; it has no stem.
-- A cereal's ear or panicle is one tiered spike of spikelets; barley and rye have no awns.
+- Oats, rice, sorghum and maize bear their grain on a panicle of single units, not of spikelets.
 - Tea is a free-grown bush, not a plucked table.
 - Hops climb a single pole.

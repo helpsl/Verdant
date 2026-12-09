@@ -3,7 +3,8 @@
   "ecology.warmestMonthMinC: its site: montane forest, moist air, deep shade when young",
   "orders[0].needles.angleDeg: flat ranks of blunt needles on level boughs; cones stand upright at the top",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "wood.barkPattern: smooth when young, then scaly"
  ],
  "params": {
   "ecology.warmestMonthMinC": 12,
@@ -109,6 +110,9 @@
   "fruit.matureColor": "#7a5a3c",
   "view.distanceM": 25.11,
   "view.targetHeightM": 7.65,
-  "wood.barkColor": "#a6a69e"
+  "wood.barkColor": "#a6a69e",
+  "wood.barkPattern": "Scaly",
+  "wood.barkPatternScaleM": 0.03,
+  "wood.barkRelief01": 0.4
  }
 }

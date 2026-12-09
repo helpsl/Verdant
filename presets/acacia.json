@@ -3,7 +3,8 @@
   "ecology.warmestMonthMinC: its site: hot dry savanna",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "Umbrella thorn (Vachellia tortilis): a short trunk, limbs from low on it that rise and spread into a broad flat-topped crown; tiny bipinnate leaves",
-  "orders[0].armature.stipularSpineLengthM: paired white stipular spines"
+  "orders[0].armature.stipularSpineLengthM: paired white stipular spines",
+  "wood.barkPattern: rough, fissured bark"
  ],
  "params": {
   "ecology.warmestMonthMinC": 24,
@@ -30,6 +31,9 @@
   "wood.woodAreaPerLeafArea": 0.00015,
   "wood.disusedPipesPerYear": 0.06,
   "wood.barkColor": "#4e4238",
+  "wood.barkPattern": "Furrowed",
+  "wood.barkPatternScaleM": 0.03,
+  "wood.barkRelief01": 0.6,
   "material.woodRoughness01": 0.9,
   "orders[0].lengthM": 4,
   "orders[0].radiusScaleM": 0.22,

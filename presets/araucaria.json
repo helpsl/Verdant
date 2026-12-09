@@ -2,7 +2,8 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: cool, wet mountain slopes",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "Monkey puzzle (Araucaria araucana): a straight trunk with tiers of five limbs, level then turning up at the ends, every limb and the trunk clad in stiff overlapping triangular leaves; the lower tiers shed, leaving an umbrella crown"
+  "Monkey puzzle (Araucaria araucana): a straight trunk with tiers of five limbs, level then turning up at the ends, every limb and the trunk clad in stiff overlapping triangular leaves; the lower tiers shed, leaving an umbrella crown",
+  "wood.barkPattern: ridged in rings where the old leaves stood"
  ],
  "params": {
   "ecology.warmestMonthMinC": 12,
@@ -29,6 +30,10 @@
   "maxAxes": 3000,
   "wood.woodAreaPerLeafArea": 0.00012,
   "wood.barkColor": "#7a6a5e",
+  "wood.barkPattern": "RingScarred",
+  "wood.barkPatternScaleM": 0.06,
+  "wood.barkRelief01": 0.5,
+  "wood.barkSecondaryColor": "#3a3026",
   "orders[0].lengthM": 13,
   "orders[0].radiusScaleM": 0.3,
   "orders[0].tropism.gravitropism": -1,
