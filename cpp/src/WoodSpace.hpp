@@ -57,8 +57,35 @@ public:
     return deepest;
   }
 
+  // A flattened axis (a pad, a cladode) fills its width: as round strands of its half
+  // thickness side by side along `across` (unit, over the axis), out to its half width.
+  struct Section {
+    Vec3 across;
+    double halfWidth, halfThickness;
+    int strands() const { return halfWidth > halfThickness * 1.2 ? static_cast<int>(js::Min(MAX_STRANDS, 1 + js::Ceil((halfWidth - halfThickness) / halfThickness))) : 1; }
+    // (strand `index` of `count`: its place across, from one edge to the other)
+    Vec3 offset(int index, int count) const { return count > 1 ? vector3::Scale(across, (halfWidth - halfThickness) * (2.0 * index / (count - 1) - 1)) : Vec3{0, 0, 0}; }
+  };
+  void add(const Vec3& start, const Vec3& end, const Section& section, const void* axis) {
+    const int count = section.strands();
+    for (int index = 0; index < count; index++) {
+      const Vec3 offset = section.offset(index, count);
+      add(vector3::Add(start, offset), vector3::Add(end, offset), section.halfThickness, axis);
+    }
+  }
+  std::optional<Contact> contact(const Vec3& start, const Vec3& end, const Section& section, const void* axis, double grownLength) const {
+    std::optional<Contact> deepest;
+    const int count = section.strands();
+    for (int index = 0; index < count; index++) {
+      const Vec3 offset = section.offset(index, count);
+      const std::optional<Contact> found = contact(vector3::Add(start, offset), vector3::Add(end, offset), section.halfThickness, axis, grownLength);
+      if (found && (!deepest || found->shortfall > deepest->shortfall)) deepest = found;
+    }
+    return deepest;
+  }
+
 private:
-  static constexpr double COARSE_CELLS = 6;
+  static constexpr double COARSE_CELLS = 6, MAX_STRANDS = 9;
   struct Segment {
     Vec3 start, end;
     double radius;
