@@ -1,10 +1,10 @@
-// node Render.js <html> <preset> <out.png> [jsonOverrides] [yawDeg] [pitchDeg]
+// node Render.js <preset> <out.png> [jsonOverrides] [yawDeg] [pitchDeg]
 // Software z-buffer render of wood+leaves+repro with vertex colours and a sun term; PNG via zlib.
-// html: the page whose module builds the plant (index.html or a standalone copy).
+// The plant is built by the module in cpp/build.
 const fs=require('fs'), zlib=require('zlib');
-const [file,preset,out,ovr,yawS,pitchS]=process.argv.slice(2);
+const [preset,out,ovr,yawS,pitchS]=process.argv.slice(2);
 // instances at their finest level, or coarser past 20M triangles; LOD=n draws all at level n
-const V=require(__dirname+'/VerdantNode.js').load(file);
+const V=require(__dirname+'/VerdantNode.js').load();
 const cfg=V.flat(preset,{...(ovr?JSON.parse(ovr):{}),organsAsMesh:true});
 const out0=V.build(cfg);
 const r=require(__dirname+'/../src/VerdantMesh.js').plantMesh(out0.plant,out0.templates,process.env.LOD?{lod:+process.env.LOD}:{maxTris:2e7});

@@ -18,7 +18,7 @@ const { load } = require(path.join(here, '..', '..', 'tools', 'VerdantNode.js'))
 
 const args = process.argv.slice(2);
 const exe = args[0] && fs.existsSync(args[0]) ? path.resolve(args.shift()) : path.join(here, '..', 'build', 'native', process.platform === 'win32' ? 'verdant-check.exe' : 'verdant-check');
-const V = load(null);
+const V = load();
 const W = V.core.exports;
 const names = args.length ? args : V.presets;
 

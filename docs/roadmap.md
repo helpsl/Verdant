@@ -20,7 +20,7 @@ measurement; "unchecked" ones were found but not yet confirmed.
 | Flowers and fruit never thin (checked) | elder framed whole in 900 pixels: 11,340 flowers and 9,100 fruit about a pixel each, 141k triangles at their last levels (a cone, an octahedron) | prune them in the viewer as leaves are |
 | Tubes under a pixel (unchecked) | sub-pixel twigs and their tips are most of the wood at every distance in the viewer | a size floor per tube in the viewer and in docs/tubes.md |
 | Tube vertex shader (unchecked) | 14–19 texel fetches a vertex where 4–5 would do | bake the ring frame per point |
-| Level thresholds (unchecked) | only in Viewer.js constants | state each `lodKind`'s rule and thresholds in the API |
+| Level thresholds (unchecked) | only in the viewer's constants (spider-net) | state each `lodKind`'s rule and thresholds in the API |
 
 A fault the preset check shows: a twig cluster on a branch that sags to the ground is
 drawn through it (poplar: 4,438 leaf vertices to 1.7 m below; hedgerow a few). Branches and

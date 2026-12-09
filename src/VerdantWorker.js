@@ -1,6 +1,6 @@
 // @ts-check
 // The generator worker: answers the messages in api/Verdant.d.ts. The module comes from
-// self.VERDANT_WASM_BASE64 (the standalone page, tools/BuildPage.js), else is fetched from
+// self.VERDANT_WASM_BASE64 (a page that inlines it), else is fetched from
 // self.VERDANT_WASM_URL (default ../cpp/build/verdant-core.wasm). If it fails to load, every
 // build answers `error`. One build at a time; only the newest waiting request is kept.
 /** @typedef {import('../api/Verdant').ToWorker} ToWorker */

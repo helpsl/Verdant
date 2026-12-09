@@ -1,16 +1,14 @@
-// node PresetCheck.js [html] [preset ...] [key=value ...]: builds every preset (or those
-// named) with the page's module (default index.html) and prints a row each: triangles per
+// node PresetCheck.js [preset ...] [key=value ...]: builds every preset (or those
+// named) with the module (cpp/build) and prints a row each: triangles per
 // mesh, non-finite positions or normals, degenerate triangles, each mesh's lowest point and
 // vertices below ground (y < -2 cm). AGE=0.5 builds at that age; G=0 in weightlessness;
 // key=value sets any flat parameter (JSON values). Exits 1 if a build throws or on any NaN.
 'use strict';
-const path = require('path');
 const { load, overrides } = require('./VerdantNode.js');
 const { plantMesh } = require('../src/VerdantMesh.js');
 
 const args = process.argv.slice(2);
-const html = args[0] && args[0].endsWith('.html') ? args.shift() : path.join(__dirname, '..', 'index.html');
-const V = load(html);
+const V = load();
 const over = overrides(args.filter((a) => a.includes('=')));
 if (process.env.AGE) over.ontogenyAge = +process.env.AGE;
 if (process.env.G) over.gravity = +process.env.G;

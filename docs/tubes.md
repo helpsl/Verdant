@@ -8,7 +8,7 @@ it, and both make the same geometry:
 
 - `docs/tubes-to-mesh.js`: a CPU conversion to a triangle mesh at a growth time. Use it
   when there is no GPU tube pass, or to keep or bake a mesh. It is not part of the API.
-- `page/Viewer.js`, `VS_TUBE` and `uploadTubes`: the prototype's WebGL2 renderer, with
+- The viewer (helpsl/spider-net, src/verdant-viewer: Shaders.ts's `VsTube`, Tubes.ts's `UploadTubes`): the reference WebGL2 renderer, with
   instancing and no compute.
 
 `src/VerdantMesh.js` (the page's .glb export, `tools/Gltf.js`) and the picture tools use `tubesToMesh` for the wood. (The checks of the
@@ -133,7 +133,7 @@ plus their radius at `t`. The wind and crop moves are small and bounded by `sway
 ## Level of detail
 
 Tubes are most of a big tree's triangles, and most of them belong to twigs a pixel or two
-wide. The reference renderer (page/Viewer.js, `tubeLod`) picks, per tube, as the eye
+wide. The reference renderer (the viewer's Tubes.ts, `TubeLod`) picks, per tube, as the eye
 moves (a tenth of its distance):
 
 - **Sides**: the fewest of 3, 4, 6, 8, 12 whose polygon stays within a pixel of
@@ -212,7 +212,7 @@ shader works the values out itself.
   radius of a fifth of `scaleM` to four fifths. The page draws each as solid noise at the
   surface point in the tube's own space (its place on the cross-section and the arc
   length, both over `scaleM`), which has no seam round the tube and none where it
-  tapers, with the height's slope as the normal (`BARK_GLSL` in page/Viewer.js). The
+  tapers, with the height's slope as the normal (`BarkGlsl` in the viewer's Shaders.ts). The
   tubes themselves are the same with or without a pattern.
 
 ## Not yet in tubes

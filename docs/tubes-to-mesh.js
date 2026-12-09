@@ -1,7 +1,7 @@
 // tubes-to-mesh.js: a Verdant TubeSet (api/Verdant.d.ts, API 10) as a triangle mesh, on the
 // CPU, at a growth time. A reference for engines: one that has no GPU tube pass, or wants a
 // mesh to keep or bake, ports this. It is not part of Verdant's API (the API exports tubes
-// only) and has no dependencies. Its geometry is the reference shader's (index.html,
+// only) and has no dependencies. Its geometry is the reference shader's (the viewer,
 // VS_TUBE), so a mesh made here and tubes drawn there match; docs/tubes.md explains both.
 //
 //   const mesh = tubesToMesh(plant.tubes, { time: plant.tubes.age, crop: 0 });
