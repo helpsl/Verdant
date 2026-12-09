@@ -140,14 +140,21 @@ moves (a tenth of its distance):
   the circle (a polygon of S sides falls short by r (1 - cos(pi / S))), at most the
   order's (12 trunk, 8 branches, 6 beyond). The tube's base radius and its nearest point
   (base, middle or tip) decide. One count for the whole tube, so its rings always meet.
-- **Span**: a tube at 3 sides is drawn over every 2nd, 4th or 8th point while a segment
-  stays under 10 px on screen. Growing (playback), a segment's far ring stops at the last
-  point formed by then, as a one-point segment's does.
+- **Span**: a tube whose segments are straight (under 8 sides) is drawn over every 2nd,
+  4th … 32nd point, as many as leave the points passed within half a pixel of the
+  segment on screen: a straight twig is one piece, a curling one many. Growing (playback),
+  a segment's far ring stops at the last point formed by then, as a one-point segment's does.
 - **Tips**: a dome of three rings; at 3 or 4 sides a cone (its base ring and apex),
   6 triangles at 3 sides, not 18. On a spruce the domes over its twigs' tips were 640 000
   of its 1.05 M bark triangles.
   A tube under a pixel in radius has no tip drawn, and its segments that span several
   points no collar worked out where they leave their parent.
+- **Ribbons**: a tube under a pixel in radius is two triangles facing the eye, as wide
+  as the tube is seen from there and with a round stem's normals: 4 vertices a piece, not
+  8. Tubes of three sides or fewer are drawn without the bark's pattern (too small to
+  show it; its colours' mean), and a vertex looks up no more than it needs: nothing of
+  when its points formed once the plant is grown. A birch on a phone (426 × 772, 11 m):
+  1.78 M vertices of wood to 0.62 M.
 - **Thin tubes**: none is drawn thinner than a quarter of a pixel in radius, and of those
   thinner, the share that covers as much (a tenth as thick, one in ten; by the tube's
   number, so the same ones as the eye moves). A birch at its default view: 250 000 pieces

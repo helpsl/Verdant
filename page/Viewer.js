@@ -236,6 +236,7 @@ const VS_TUBE = `#version 300 es
   uniform sampler2D uBakeA, uBakeB;        // baked at uGrow: position and radius; formed time and AO
   uniform sampler2D uLen;                  // each point's length along its tube from the tube's base (m)
   uniform int uSides, uTip, uStep, uBaked, uCone, uRings;
+  uniform int uGrown;                      // 1: every point has formed by uGrow (not looked up)
   uniform float uJunction, uRootJunction;  // TubeSet.junctionSwell, rootJunctionSwell
   uniform vec4 uRib;                       // TubeSet.crossSection: ribCount, ribDepth, buttressCount, buttressReach
   uniform vec3 uPad;                       // and padWidth, padThickness, padRadius
@@ -263,15 +264,17 @@ const VS_TUBE = `#version 300 es
     uvec4 T = texelFetch(uTubes, at(tube), 0);
     uint first = T.x, last = T.x + (T.y & 0xffffu) - 1u, dc = T.w & 0xffffu;
     float death = dc == 0xffffu ? 1e9 : float(dc) / 65534.0 * uAge, end = min(uAge, death), t = uGrow;
-    if (death <= t || bFormed(first) > t) { hide(); return; }
-    int ring = gl_VertexID / (uSides + 1), side = gl_VertexID - ring * (uSides + 1);
+    bool grown = uGrown == 1;
+    if (death <= t || (!grown && bFormed(first) > t)) { hide(); return; }
+    int around = uSides == 2 ? 2 : uSides + 1;   // (a ribbon: its two edges)
+    int ring = gl_VertexID / around, side = gl_VertexID - ring * around;
     if (uCone == 1 && ring == 1) ring = 3;   // (a small tube's tip: a cone, its rings 0 and 3)
     // the ring's point k (and, growing, how far toward the next): a segment's ring 0 or
     // its last, or the tip (the last point formed by t); between, a segment's rings at s
     // along a Catmull-Rom curve through its points k0 and k
     uint k, k0 = iSeg.x; float grow = 1.0, s = 0.0;
     if (uTip == 1) {
-      uint lo = first, hi = last;   // (formed times rise along a tube)
+      uint lo = grown ? last : first, hi = last;   // (formed times rise along a tube)
       while (lo < hi) { uint mid = (lo + hi + 1u) / 2u; if (bFormed(mid) <= t) lo = mid; else hi = mid - 1u; }
       k = lo;
       if (k < last) { float f0 = bFormed(k), f1 = bFormed(k + 1u); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 1.0; k = k + 1u; }
@@ -280,8 +283,8 @@ const VS_TUBE = `#version 300 es
       // (a segment spans uStep points: a small tube far off is drawn over fewer)
       s = float(ring) / float(uRings - 1);
       k = min(k0 + uint(uStep), last);
-      if (bFormed(k0) > t) { hide(); return; }
-      if (bFormed(k) > t) {
+      if (!grown && bFormed(k0) > t) { hide(); return; }
+      if (!grown && bFormed(k) > t) {
         uint q = k0;   // (the last point formed by t, and toward the next)
         while (q + 1u < k && bFormed(q + 1u) <= t) q++;
         float f0 = bFormed(q), f1 = bFormed(q + 1u); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 0.0; k = q + 1u;
@@ -289,8 +292,9 @@ const VS_TUBE = `#version 300 es
         if (ring == 0) { k = k0; grow = 1.0; }
       } else if (ring == 0) k = k0;
     }
-    vec3 pk = bPos(k), c = pk, tan;
-    float r = bRadius(k, end);
+    vec3 pk, c, tan; float r;
+    if (uBaked == 1) { vec4 baked = texelFetch(uBakeA, at(k), 0); pk = baked.xyz; r = baked.w; } else { pk = pos(k); r = radius(k, end, uGrow); }
+    c = pk;
     uint kp = k;   // (the point whose wind, tint and AO the ring takes; between, both mixed)
     if (s > 0.0 && s < 1.0) {
       vec3 a = bPos(k0), m0 = (pk - bPos(k0 > first ? k0 - 1u : k0)) * 0.5, m1 = (bPos(min(k + 1u, last)) - a) * 0.5;
@@ -334,7 +338,8 @@ const VS_TUBE = `#version 300 es
       }
     }
     r = max(r, uThin * distance(c, uEye));
-    vec3 nf = s > 0.0 && s < 1.0 ? mix(frameNormal(k0), frameNormal(k), s) : frameNormal(k);
+    vec3 nf = vec3(0.0, 1.0, 0.0);   // (a round ribbon has no use for its frame)
+    if (uSides != 2 || ((T.w >> 24) & 32u) != 0u) nf = s > 0.0 && s < 1.0 ? mix(frameNormal(k0), frameNormal(k), s) : frameNormal(k);
     nf = nf - tan * dot(nf, tan);
     nf = dot(nf, nf) > 1e-8 ? normalize(nf) : normalize(cross(tan, abs(tan.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
     vec3 bf = cross(tan, nf);
@@ -379,6 +384,13 @@ const VS_TUBE = `#version 300 es
       n = abs(slope) > 1e-7 ? normalize(cross(around, tan)) : normalize(nf * (ct / max(1e-5, rx)) + bf * (st / max(1e-5, ry)));
     }
     vec3 rim = nf * (ct * rx) + bf * (st * ry);
+    if (uSides == 2) {
+      // a ribbon facing the eye, as wide as the tube is seen from there, its normals a round stem's
+      vec3 toEye = normalize(uEye - c), across = normalize(cross(tan, toEye) + vec3(1e-9, 0.0, 0.0));
+      float edge = side == 0 ? -1.0 : 1.0;
+      rim = across * (edge * length(vec2(rx * dot(across, nf), ry * dot(across, bf))));
+      n = normalize(across * (edge * 0.8) + toEye * 0.6);
+    }
     if (uTip == 1) {   // a dome over the tip, as the mesh's three cap rings
       p = c + tan * (sin(phi) * max(rx, ry) * 0.65) + rim * max(1e-4, cos(phi));
       n = normalize(n * cos(phi) + tan * sin(phi));
@@ -393,7 +405,8 @@ const VS_TUBE = `#version 300 es
       float away = length(fromAxis);
       n = normalize(mix(n, fromAxis / max(away, 1e-6), 0.85 * (1.0 - smoothstep(seatBark, seatBark + 1.2 * seatRadius, away))));
     }
-    uvec4 b = P1(kp), b1 = P1(k);
+    uvec4 b = P1(kp), b1 = b;
+    if (kp != k) b1 = P1(k);
     float w = kp == k ? 0.0 : s;
     float sway = mix(float(b.z & 0xffu), float(b1.z & 0xffu), w) / 255.0 * uSwayMax, flut = mix(float((b.z >> 8) & 0xffu), float((b1.z >> 8) & 0xffu), w) / 255.0;
     float ph = uPhRange.x + mix(float((b.z >> 16) & 0xffu), float((b1.z >> 16) & 0xffu), w) / 255.0 * (uPhRange.y - uPhRange.x);
@@ -406,9 +419,12 @@ const VS_TUBE = `#version 300 es
     if (tint > 0.34 && tint < 0.995) stem = mix(stem, uTint[0], smoothstep(uDieDown.x, uDieDown.y, uSeason));
     vC = stem * shade;
     // (each tube's pattern starts at its own place; bark and dead bark, not green stems)
-    vBark = vec4(ct * rx, st * ry, mix(bLen(kp), bLen(k), w) + float(tube % 89u) * 0.731, 1.0 - smoothstep(0.38, 0.6, tint));
+    float along = 0.0;   // (three sides or fewer: no pattern to place, progTubeFar)
+    if (uSides > 3) { along = bLen(kp); if (kp != k) along = mix(along, bLen(k), w); }
+    vBark = vec4(ct * rx, st * ry, along + float(tube % 89u) * 0.731, 1.0 - smoothstep(0.38, 0.6, tint));
     vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu);
-    vAO = mix(bAO(kp, float((b.y >> 16) & 0xffu) / 255.0), bAO(k, float((b1.y >> 16) & 0xffu) / 255.0), w);
+    vAO = bAO(kp, float((b.y >> 16) & 0xffu) / 255.0);
+    if (kp != k) vAO = mix(vAO, bAO(k, float((b1.y >> 16) & 0xffu) / 255.0), w);
   }`;
 
 // The bake (bakeTubes): each point's values at the growth time, once, into float
@@ -775,7 +791,7 @@ const fsMain = (bark) => `#version 300 es
   uniform vec2 uCoat;                  // KHR_materials_clearcoat: factor, roughness
   uniform float uNormalUp;             // instances: their normals' tilt to the sky for diffuse light (InstanceSet.normalUp)
   out vec4 oCol;
-  ${bark ? BARK_GLSL : ''}
+  ${bark === 'far' ? 'in vec4 vBark; uniform vec3 uBark, uBark2;' : bark ? BARK_GLSL : ''}
   vec3 V0() { return normalize(uEye - vP); }
   void main() {
     // a sheet is lit on the side facing the viewer; a closed solid by its own normals
@@ -785,7 +801,9 @@ const fsMain = (bark) => `#version 300 es
     vec3 n0 = normalize(vN), nb = normalize(mix(n0, vec3(0.0, 1.0, 0.0), uNormalUp));
     vec3 n = backFace ? -nb : nb, ns = backFace ? -n0 : n0;
     vec3 albedo = vC; float cavity = 1.0;
-    ${bark ? `
+    ${bark === 'far' ? `
+    // (bark too small on screen for its pattern: its colours' mean, as fsMain(true) far off)
+    albedo = mix(vC, uBark2, uBark.x > 0.5 ? 0.1 * vBark.w * smoothstep(0.2, 0.8, length(vBark.xy) / uBark.y) : 0.0);` : bark ? `
     // bark: full on stems wider than four fifths of the pattern's size, none under a fifth,
     // and fading where a pattern cell is smaller than a pixel
     float barkShare = uBark.x > 0.5 ? vBark.w * smoothstep(0.2, 0.8, length(vBark.xy) / uBark.y) : 0.0;
@@ -876,7 +894,7 @@ const FS_LINE = `#version 300 es
   in vec3 vC; out vec4 oCol;
   void main() { oCol = vec4(vC, 1.0); }`;
 
-let gl, progMain, progInst, progLine, progTube, progOrgan, progFrond, supportGL = null, instMeshes = [], organGL = [], frondGL = [], linearGL = [], recGL = [], lineVAO, lineCount = 0;
+let gl, progMain, progInst, progLine, progTube, progTubeFar, progOrgan, progFrond, supportGL = null, instMeshes = [], organGL = [], frondGL = [], linearGL = [], recGL = [], lineVAO, lineCount = 0;
 let tubeGL = null;   // the plant's tubes on the GPU
 let bakeOn = true;   // the tube points' values baked a growth time (bakeTubes); off: worked out at each vertex (to compare)
 // (panX, panZ: the orbit's centre moved off the plant's axis)
@@ -1030,7 +1048,7 @@ function uploadTubes(ts) {
   const cs = ts.crossSection || { ribCount: 0, buttressCount: 0 };
   const padSides = cs.padRadius > 0 && cs.padWidth > 2 * cs.padThickness ? PAD_SIDES : 0;   // (a flat pad's faces and rim want more sides than a round stem of its order)
   const segs = [], tips = [];
-  const tFirst = new Uint32Array(nt), tCount = new Uint16Array(nt), tMaxS = new Uint8Array(nt), tR = new Float32Array(nt), tSeg = new Float32Array(nt);
+  const tFirst = new Uint32Array(nt), tCount = new Uint16Array(nt), tMaxS = new Uint8Array(nt), tR = new Float32Array(nt);
   for (let i = 0; i < nt; i++) {
     const first = tv.getUint32(i * 16, true), count = tv.getUint16(i * 16 + 4, true), order = ts.tubes[i * 16 + 14];
     tFirst[i] = first; tCount[i] = count; tMaxS[i] = order === 0 ? 12 : order === 1 ? 8 : 6;
@@ -1046,14 +1064,6 @@ function uploadTubes(ts) {
       for (let k = 0; k < count; k++) widest = Math.max(widest, src.getUint16((first + k) * 28 + 10, true));
       tR[i] = Math.min(widest / 65535 * ts.radiusMax, cs.padRadius) * cs.padWidth;
     }
-    // mean point spacing
-    let L = 0;
-    for (let j = 0; j + 1 < count; j++) {
-      let d2 = 0;
-      for (let k = 0; k < 3; k++) { const a = src.getUint16((first + j) * 28 + k * 2, true), b = src.getUint16((first + j + 1) * 28 + k * 2, true); d2 += ((b - a) / 65535 * ts.positionRange[k]) ** 2; }
-      L += Math.sqrt(d2);
-    }
-    tSeg[i] = count > 1 ? L / (count - 1) : 0;
     for (let j = 0; j + 1 < count; j++) segs.push(first + j, i);
     if (((ts.tubes[i * 16 + 15] >> 2) & 3) === 2) tips.push(i, 0);
   }
@@ -1067,7 +1077,8 @@ function uploadTubes(ts) {
   };
   const all = [sortByFormed(segs, 0), sortByFormed(tips, 1)];
   const bufs = [], vaos = [], draws = [];
-  const grid = (S, rings) => {   // quads between consecutive rings of S + 1 vertices
+  const grid = (S, rings) => {   // quads between consecutive rings of S + 1 vertices (a ribbon: of its two)
+    if (S === TUBE_RIBBON) return new Uint16Array([0, 1, 3, 0, 3, 2]);
     const idx = [];
     for (let r = 0; r + 1 < rings; r++) for (let j = 0; j < S; j++) {
       const a = r * (S + 1) + j, b = a + 1, c2 = a + S + 1, d = c2 + 1;
@@ -1076,7 +1087,8 @@ function uploadTubes(ts) {
     return new Uint16Array(idx);
   };
   // a draw per side count, kind and step, its instances filled by tubeLod
-  for (const S of TUBE_SIDES) for (const [tip, step] of [[1, 1], ...TUBE_STEPS.map(st => [0, st])]) {
+  for (const S of [TUBE_RIBBON, ...TUBE_SIDES]) for (const [tip, step] of [[1, 1], ...TUBE_STEPS.map(st => [0, st])]) {
+    if (tip && S === TUBE_RIBBON) continue;
     const vao = gl.createVertexArray(); gl.bindVertexArray(vao); vaos.push(vao);
     const ib = gl.createBuffer(); bufs.push(ib);
     gl.bindBuffer(gl.ARRAY_BUFFER, ib);
@@ -1093,6 +1105,20 @@ function uploadTubes(ts) {
   // each tube's points, for its distance from the eye
   const pts = new Float32Array(np * 3);
   for (let i = 0; i < np; i++) for (let k = 0; k < 3; k++) pts[i * 3 + k] = ts.positionMin[k] + src.getUint16(i * 28 + k * 2, true) / 65535 * ts.positionRange[k];
+  // how far a tube's points lie from segments spanning TUBE_STEPS[1..] of them, at most (m)
+  const NL = TUBE_STEPS.length - 1, tDev = new Float32Array(nt * NL);
+  for (let i = 0; i < nt; i++) for (let l = 1; l <= NL; l++) {
+    const st = TUBE_STEPS[l], end = tFirst[i] + tCount[i] - 1;
+    let worst = 0;
+    for (let a = tFirst[i]; a < end; a += st) {
+      const b = Math.min(a + st, end), ax = pts[a * 3], ay = pts[a * 3 + 1], az = pts[a * 3 + 2], ux = pts[b * 3] - ax, uy = pts[b * 3 + 1] - ay, uz = pts[b * 3 + 2] - az, uu = ux * ux + uy * uy + uz * uz;
+      for (let q = a + 1; q < b; q++) {
+        const vx = pts[q * 3] - ax, vy = pts[q * 3 + 1] - ay, vz = pts[q * 3 + 2] - az, k = uu > 0 ? Math.min(1, Math.max(0, (vx * ux + vy * uy + vz * uz) / uu)) : 0;
+        worst = Math.max(worst, (vx - ux * k) ** 2 + (vy - uy * k) ** 2 + (vz - uz * k) ** 2);
+      }
+    }
+    tDev[i * NL + l - 1] = Math.sqrt(worst);
+  }
   // each point's length along its tube, for the bark's pattern (BARK_GLSL)
   const along = new Float32Array(pr * W);
   for (let i = 0; i < nt; i++) for (let q = tFirst[i] + 1; q < tFirst[i] + tCount[i]; q++) along[q] = along[q - 1] + Math.hypot(pts[q * 3] - pts[q * 3 - 3], pts[q * 3 + 1] - pts[q * 3 - 2], pts[q * 3 + 2] - pts[q * 3 - 1]);
@@ -1135,7 +1161,7 @@ function uploadTubes(ts) {
     for (let k = 0; k < 3; k++) tBound[i * 4 + k] = (lo[k] + hi[k]) / 2;
     tBound[i * 4 + 3] = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + tR[i] + give;
   }
-  const tg = { texs, bufs, vaos, draws, set: ts, hasLoad: !!ts.loadOffset, loadTex, aoTex, lenTex, all, bake, tBound, tFirst, tCount, tMaxS, tR, tSeg, pts, tS: new Uint8Array(nt), tTip: new Uint8Array(nt), tStep: new Uint8Array(nt), view: null, pxAt: 0 };
+  const tg = { texs, bufs, vaos, draws, set: ts, hasLoad: !!ts.loadOffset, loadTex, aoTex, lenTex, all, bake, tBound, tFirst, tCount, tMaxS, tR, tDev, pts, tS: new Uint8Array(nt), tTip: new Uint8Array(nt), tStep: new Uint8Array(nt), view: null, pxAt: 0 };
   tubeLod(tg, null, 0);
   return tg;
 }
@@ -1180,9 +1206,13 @@ const TUBE_SIDES = [3, 4, 6, 8, 12, 16, 24, 32, 48], TUBE_ERR_PX = 1;
 // and fillets into its parent smoothly: its segments of TUBE_CURVE_RINGS rings, not two
 const TUBE_CURVE_SIDES = 8, TUBE_CURVE_RINGS = 4;
 const PAD_SIDES = 16;
-// and the points a segment may span: as many as keep it within TUBE_SEG_PX on screen
-// (a bend between points shows at about that length), at three sides only
-const TUBE_STEPS = [1, 2, 4, 8], TUBE_SEG_PX = 10;
+// and the points a segment may span: as many as leave the points it passes within
+// TUBE_BEND_PX of it on screen (a straight twig is one piece, a curling one many), where
+// its segments are straight (under TUBE_CURVE_SIDES)
+const TUBE_STEPS = [1, 2, 4, 8, 16, 32], TUBE_BEND_PX = 0.5;
+// a tube under TUBE_CAP_PX in radius is a ribbon facing the eye (TUBE_RIBBON, its "sides");
+// one of TUBE_FAR_SIDES or fewer is too small for its bark's pattern (progTubeFar)
+const TUBE_RIBBON = 2, TUBE_FAR_SIDES = 3;
 // a tube under this many pixels in radius is drawn without the dome over its tip (smaller
 // than a pixel), and where it spans several points a segment without its collar's swell
 const TUBE_CAP_PX = 1;
@@ -1213,11 +1243,14 @@ function tubeLod(tg, view, pxPerRad) {
       let k = 0;
       while (k < TUBE_SIDES.length - 1 && rPx > TUBE_MAX_PX[k]) k++;
       S = Math.min(S, TUBE_SIDES[k]);
-      const segPx = tg.tSeg[i] / Math.max(0.05, d) * pxPerRad;
       let st = 0;
-      if (S === 3) while (st < TUBE_STEPS.length - 1 && segPx * TUBE_STEPS[st + 1] <= TUBE_SEG_PX) st++;
+      if (S < TUBE_CURVE_SIDES) {
+        const bend = TUBE_BEND_PX * Math.max(0.05, d) / pxPerRad, NL = TUBE_STEPS.length - 1;
+        for (let l = NL; l > 0; l--) if (tg.tDev[i * NL + l - 1] <= bend) { st = l; break; }
+      }
       tg.tStep[i] = TUBE_STEPS[st];
       tg.tTip[i] = rPx < TUBE_CAP_PX ? 0 : 1;
+      if (!tg.tTip[i]) S = TUBE_RIBBON;
     } else { tg.tStep[i] = 1; tg.tTip[i] = 1; }
     tg.tS[i] = S;
   }
@@ -2978,6 +3011,7 @@ function initApp() {
     progInst = makeProg(VS_INST, FS_MAIN);
     progLine = makeProg(VS_LINE, FS_LINE);
     progTube = makeProg(VS_TUBE, fsMain(true));
+    progTubeFar = makeProg(VS_TUBE, fsMain('far'));   // (tubes of TUBE_FAR_SIDES or fewer)
     progTubeBake = makeProg(VS_TUBE_BAKE, FS_TUBE_BAKE);
     progOrgan = makeProg(VS_ORGAN, FS_MAIN);
     progFrond = makeProg(VS_FROND, FS_MAIN);
@@ -3183,9 +3217,10 @@ function initApp() {
         gl.bindVertexArray(lineVAO);
         gl.drawArrays(gl.LINES, 0, lineCount);
       }
-      for (const prog of [progMain, progInst, progTube, progOrgan, progFrond]) {
-        if (only !== undefined && prog !== only) continue;
-        if (prog === progTube && !tubeGL) continue;
+      for (const prog of [progMain, progInst, progTube, progTubeFar, progOrgan, progFrond]) {
+        const tubePass = prog === progTube || prog === progTubeFar;
+        if (only !== undefined && (tubePass ? progTube : prog) !== only) continue;
+        if (tubePass && !tubeGL) continue;
         if (prog === progOrgan && !organGL.length && !recGL.some(e => e.blades)) continue;
         if (prog === progFrond && !frondGL.length && !recGL.some(e => e.gpu)) continue;
         gl.useProgram(prog);
@@ -3211,7 +3246,7 @@ function initApp() {
           gl.uniform4f(uSheenLoc, ...(sh ? sh.sheenColorFactor : [0, 0, 0]), sh ? sh.sheenRoughnessFactor : 0);
           gl.uniform2f(uCoatLoc, cc ? cc.clearcoatFactor : 0, cc ? cc.clearcoatRoughnessFactor : 0);
         };
-        if (prog === progTube) {
+        if (tubePass) {
           const ts = tubeGL.set, u = (k) => gl.getUniformLocation(prog, k);
           setMat('wood');
           const bk = tubeGL.bake;
@@ -3219,6 +3254,7 @@ function initApp() {
           const bark = curMaterials && curMaterials.wood && curMaterials.wood.extras && curMaterials.wood.extras.bark;
           gl.uniform1i(u('uLen'), 7);
           gl.uniform1f(u('uThin'), TUBE_THIN_PX / lodPxPerRad(canvas));
+          gl.uniform1i(u('uGrown'), growNow() >= ts.timeMax ? 1 : 0);
           gl.uniform3f(u('uBark'), bark && !perfNoBark ? BARK_PATTERNS.indexOf(bark.pattern) : 0, bark ? bark.scaleM : 1, bark ? bark.relief01 : 0);
           gl.uniform3fv(u('uBark2'), bark ? bark.secondaryColor : [0, 0, 0]);
           gl.uniform1i(u('uBakeA'), 5); gl.uniform1i(u('uBakeB'), 6); gl.uniform1i(u('uBaked'), bk && bakeOn ? 1 : 0);
@@ -3239,7 +3275,7 @@ function initApp() {
             // (the pieces formed by the growth time: a prefix of the list, binary search)
             let lo = 0, hi = d.instances;
             while (lo < hi) { const mid = (lo + hi) >> 1; if (d.formed[mid] <= gT) lo = mid + 1; else hi = mid; }
-            if (!lo) continue;
+            if (!lo || (d.sides <= TUBE_FAR_SIDES) !== (prog === progTubeFar)) continue;
             gl.uniform1i(u('uSides'), d.sides); gl.uniform1i(u('uTip'), d.tip); gl.uniform1i(u('uStep'), d.step); gl.uniform1i(u('uCone'), d.cone ? 1 : 0); gl.uniform1i(u('uRings'), d.rings);
             gl.bindVertexArray(d.vao);
             gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_SHORT, 0, lo);
