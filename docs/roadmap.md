@@ -37,10 +37,13 @@ builds without NaN.
 Each defaults to what the model does now. Ranked by how many species it opens up and how
 visible the trait is.
 
-1. **Spike** (`inflorescence.layout: 'Spike'`): an unbranched rachis of sessile florets
-   drawn as one template: catkins (aments), spadices, cereal ears, cattails, lavender.
-   With `spikeRadiusM`, `spikeFloretsPerM`, `spikeTaper01`, `spikeFloret: 'Scale' |
-   'Spikelet' | 'Flower'`.
+1. **Spike** (`inflorescence.layout: 'Spike'`) is in (API 29): an unbranched axis of
+   stalkless florets drawn as one template an ear, with `spikeLengthM`, `spikeRadiusM`,
+   `spikeFloretsPerM`, `spikeTaper01`, `spikeFloret: 'Scale' | 'Spikelet' | 'Flower'`,
+   `spikeRowCount` and `spikeAwnLengthM`. Wheat, barley, rye, pearl millet and bulrush use
+   it. Still to do: a spike that bends along its own length (a catkin hangs straight from
+   its stalk; a foxtail does not arch), a spadix's bare tip, and catkins on the trees that
+   bear them, which wait for the staminate structures below.
 2. **Palmate lobing** (`orders.leaf.lobing: 'Pinnate' | 'Palmate'`, `lobeTaper01`): lobes
    radiating from the blade's base, each with its own primary vein. Maple, plane,
    sweetgum, grape, fig, ivy and currant now have pinnate lobes along one midrib.
@@ -156,6 +159,6 @@ Their stand-ins:
 - Cauliflower's curd and broccoli's head are one disc flower head on a short stalk.
 - Leek's shank is a pseudostem of leaf sheaths; its leaves spiral round it, not in two ranks.
 - Courgette is a rosette of stalked leaves with its fruit on a short stalk at the centre; it has no stem.
-- A cereal's ear or panicle is one tiered spike of spikelets; barley and rye have no awns.
+- Oats, rice, sorghum and maize bear their grain on a panicle of single units, not of spikelets.
 - Tea is a free-grown bush, not a plucked table.
 - Hops climb a single pole.

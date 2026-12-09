@@ -2,6 +2,7 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: cold winters and poor sandy soil",
   "orders[0].lengthM: taller than a person in old varieties; a long slender nodding ear on blue-green straw",
+  "inflorescence.spikeAwnLengthM: short awns on a long slender ear",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
  ],
  "params": {
@@ -51,15 +52,11 @@
   "orders[0].leaf.foliageStart01": 0.1,
   "orders[0].leaf.abscission01": 0,
   "orders[0].leaf.summerColor": "#7a9a7a",
-  "inflorescence.layout": "Panicle",
+  "inflorescence.layout": "Spike",
   "inflorescence.position": "Terminal",
   "inflorescence.maxCount": 5,
-  "inflorescence.tierCount": 14,
-  "inflorescence.unitsPerTier": 2,
   "inflorescence.peduncleLengthM": 0.14,
   "inflorescence.peduncleGravitropism": 0.2,
-  "flower.petalLengthM": 0.006,
-  "flower.petalColor": "#c8b070",
   "fruit.setFraction01": 0,
   "environment.season01": 0.6,
   "growth.bloomTimeYears": 0.3,
@@ -71,6 +68,15 @@
   "habit.basalSpreadAngleDeg": 6,
   "orders[0].leaf.springColor": "#7a9a7a",
   "orders[0].leaf.autumnColor": "#cfc088",
-  "wood.greenStemColor": "#7a9a7a"
+  "wood.greenStemColor": "#7a9a7a",
+  "inflorescence.spikeLengthM": 0.13,
+  "inflorescence.spikeRadiusM": 0.005,
+  "inflorescence.spikeFloretsPerM": 280,
+  "inflorescence.spikeTaper01": 0.25,
+  "inflorescence.spikeFloret": "Spikelet",
+  "inflorescence.spikeRowCount": 2,
+  "inflorescence.spikeAwnLengthM": 0.05,
+  "inflorescence.spikeletColor": "#8aa878",
+  "inflorescence.spikeletRipeColor": "#c8b070"
  }
 }

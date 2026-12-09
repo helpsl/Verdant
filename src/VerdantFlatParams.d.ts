@@ -12,7 +12,8 @@ export type Phyllo = 'spiral' | 'distichous' | 'decussate' | 'whorled';
 export type CrossSectionMode = 'circular' | 'ribbed' | 'cladode_flat';
 export type ClimbingMode = 'none' | 'twining' | 'adventitious_cling' | 'tied';
 export type LeafComplexity = 'simple' | 'pinnate' | 'palmate' | 'needle' | 'spine_cluster';
-export type InflorescenceType = 'none' | 'solitary' | 'raceme' | 'tiered_whorl' | 'panicle' | 'umbel' | 'capitulum' | 'strobilus';
+export type InflorescenceType = 'none' | 'solitary' | 'raceme' | 'tiered_whorl' | 'panicle' | 'umbel' | 'capitulum' | 'strobilus' | 'spike';
+export type SpikeFloret = 'scale' | 'spikelet' | 'flower';
 export type InflPos = 'terminal' | 'axillary' | 'cauliflorous';
 export type TerminalOrgan = 'none' | 'bract_bud' | 'vegetative_crown';
 export type FloralSymmetry = 'actinomorphic' | 'zygomorphic';
@@ -305,6 +306,20 @@ export interface FlatParams {
   unitsPerTier: number;
   /** Flowers in the cluster at each side branch's tip (panicle) or spoke's tip (umbel). Range 1 .. 40. Default 1. */
   panicleClusterSize: number;
+  /** A spike's length (m): the part of its axis that bears florets. Range 0.005 .. 0.6. Default 0.08. */
+  spikeLength: number;
+  /** A spike's radius at its widest, florets included (m). Range 0.001 .. 0.06. Default 0.008. */
+  spikeRadius: number;
+  /** A spike's florets per metre of its length (4 to 600 are drawn). Range 20 .. 3000. Default 400. */
+  spikeFloretsPerM: number;
+  /** How far a spike narrows toward its tip (0 a cylinder, 1 to a point). Range 0 .. 1. Default 0.3. */
+  spikeTaper: number;
+  /** What a spike's florets are. scale, spikelet, flower. Default "spikelet". */
+  spikeFloret: SpikeFloret;
+  /** Ranks the florets of a spike stand in (2 a wheat ear's, 6 a six-row barley's). Range 1 .. 12. null = a spiral. Default null. */
+  spikeRows: number | null;
+  /** The awn (bristle) at each floret's tip (m); 0 = awnless. Range 0 .. 0.25. Default 0. */
+  spikeAwnLength: number;
   /** Fruit Structure. Default "simple". */
   fruitAggregation: FruitAggregation;
   /** Fruit Radius (m). Range 0.002 .. 0.32. Default 0.045. */

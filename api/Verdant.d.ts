@@ -81,8 +81,12 @@
  * the test page (presets/), not to the API. Every plant's key changes with the new parameters.
  * InstanceSet.swells (tubers swell in growth playback); a lateral root's radius over time
  * follows its stem's collar. A growing axis turns aside from wood already grown, so branches
- * no longer pass through each other: branching plants' shapes change a little. */
-export type ApiVersion = 28;
+ * no longer pass through each other: branching plants' shapes change a little.
+ * 29: inflorescence.layout "Spike": an unbranched axis of stalkless florets (a cereal ear,
+ * a catkin, a cattail), one template an ear, with inflorescence.spikeLengthM, spikeRadiusM,
+ * spikeFloretsPerM, spikeTaper01, spikeFloret (Scale, Spikelet, Flower), spikeRowCount and
+ * spikeAwnLengthM. Every plant's key changes with the new parameters. */
+export type ApiVersion = 29;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {

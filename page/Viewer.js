@@ -2283,7 +2283,7 @@ const SECTIONS = [
   {
     title: 'Inflorescence', items: [
       { type: 'head', lbl: 'Type & Position' },
-      { type: 'select', k: 'inflorescenceType', lbl: 'Inflorescence Type', opts: [['none', 'None'], ['solitary', 'Solitary'], ['raceme', 'Raceme / Spike'], ['tiered_whorl', 'Tiered Whorl (Hands)'], ['panicle', 'Panicle (Cluster)'], ['umbel', 'Umbel'], ['capitulum', 'Capitulum'], ['strobilus', 'Strobilus (Cone)']] },
+      { type: 'select', k: 'inflorescenceType', lbl: 'Inflorescence Type', opts: [['none', 'None'], ['solitary', 'Solitary'], ['raceme', 'Raceme'], ['tiered_whorl', 'Tiered Whorl (Hands)'], ['panicle', 'Panicle (Cluster)'], ['umbel', 'Umbel'], ['capitulum', 'Capitulum'], ['strobilus', 'Strobilus (Cone)'], ['spike', 'Spike (Ear, Catkin)']] },
       { type: 'select', k: 'inflPos', lbl: 'Inflorescence Position', opts: [['terminal', 'Terminal'], ['axillary', 'Axillary (Forks)'], ['cauliflorous', 'Cauliflorous (Trunk)']] },
       { type: 'range', k: 'inflHeightBias', lbl: 'Borne Low .. High in Crown (null = First Found)', min: -1, max: 1, step: 0.05, fmt: v => v == null ? 'first found' : v.toFixed(2) },
       { type: 'range', k: 'inflHeightMin', lbl: 'Borne Only Above (Fraction of Crown)', min: 0, max: 0.95, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
@@ -2299,6 +2299,14 @@ const SECTIONS = [
       { type: 'range', k: 'whorlTiers', lbl: 'Tiers along the Rachis', min: 1, max: 16, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'unitsPerTier', lbl: 'Flowers / Branches / Rays per Tier', min: 1, max: 20, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'panicleClusterSize', lbl: 'Flowers per Cluster (Branch or Spoke Tip)', min: 1, max: 40, step: 1, fmt: v => Math.round(v) },
+      { type: 'head', lbl: 'Spike' },
+      { type: 'range', k: 'spikeLength', lbl: 'Spike Length (m)', min: 0.005, max: 0.6, step: 0.005, fmt: v => v.toFixed(3) },
+      { type: 'range', k: 'spikeRadius', lbl: 'Spike Radius (m)', min: 0.001, max: 0.06, step: 0.0005, fmt: v => v.toFixed(4) },
+      { type: 'range', k: 'spikeFloretsPerM', lbl: 'Florets per Metre of Spike', min: 20, max: 3000, step: 10, fmt: v => Math.round(v) },
+      { type: 'range', k: 'spikeTaper', lbl: 'Spike Taper (0 Cylinder .. 1 Point)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'select', k: 'spikeFloret', lbl: 'Spike Floret', opts: [['scale', 'Scale (Catkin, Cattail)'], ['spikelet', 'Spikelet (Cereal Ear)'], ['flower', 'Flower (Lavender)']] },
+      { type: 'range', k: 'spikeRows', lbl: 'Floret Ranks (null = Spiral)', min: 1, max: 12, step: 1, fmt: v => v == null ? 'spiral' : Math.round(v) },
+      { type: 'range', k: 'spikeAwnLength', lbl: 'Awn Length (m)', min: 0, max: 0.25, step: 0.005, fmt: v => v.toFixed(3) },
       { type: 'head', lbl: 'Terminal Flowers' },
       { type: 'range', k: 'flowersPerApex', lbl: 'Flowers per Apex (Terminal)', min: 1, max: 24, step: 1, fmt: v => Math.round(v) },
       { type: 'range', k: 'apexFlowerProb', lbl: 'Apex Flowering Chance', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
@@ -2509,6 +2517,8 @@ rule('inflHeightBias inflHeightMin floralSymmetry corollaTubeWidth labellumScale
   + ' subunitCount fruitAggregation fruitScale fruitElongation fruitDensity fruitSet fruitPeak fruitTaper fruitBluntness fruitPolarIndent fruitRibCount fruitRibDepth fruitFlatness fruitLoment fruitGrav fruitCurve reproRoughness reproTranslucency',
   flowers, 'No flowers (Inflorescence Type is None)');
 rule('rayCount rayWhorls rayWidthRatio rayInnerCupDeg capitulumRadius rayLengthRatio', both(flowers, isSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
+rule('spikeLength spikeRadius spikeFloretsPerM spikeTaper spikeFloret spikeRows', both(flowers, isSet('inflorescenceType', 'spike')), 'Only for a spike');
+rule('spikeAwnLength', both(flowers, both(isSet('inflorescenceType', 'spike'), isSet('spikeFloret', 'spikelet'))), 'Only for a spike of spikelets');
 rule('panicleClusterSize', both(flowers, isSet('inflorescenceType', 'panicle', 'umbel')), 'Only for a panicle or umbel');
 rule('whorlTiers', both(flowers, isSet('inflorescenceType', 'tiered_whorl', 'panicle', 'raceme')), 'Only for a tiered whorl, panicle or raceme');
 rule('unitsPerTier', both(flowers, isSet('inflorescenceType', 'tiered_whorl', 'panicle', 'umbel')), 'Only for a tiered whorl, panicle or umbel');
