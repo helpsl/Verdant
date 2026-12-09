@@ -35,6 +35,8 @@ const worker = [
 // exported (no global named: the scripts' own declarations).
 const moduleOf = (scripts, global, names) => [
   `// Verdant ${version}: ${scripts.join(', ')} as an ES module.`,
+  '// (the scripts\' CommonJS ways out, for Node, find nothing here: a bundler must not follow them)',
+  'const module = undefined, require = undefined;',
   ...scripts.map((file) => `// ---- ${file}\n${read(file)}`),
   ...(global ? [`const exported = globalThis.${global};`, ...names.map((name) => `export const ${name} = exported.${name};`)] : [`export { ${names.join(', ')} };`]),
 ].join('\n') + '\n';
