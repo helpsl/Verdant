@@ -1141,6 +1141,7 @@ function uploadTubes(ts) {
 }
 // Pixels per radian for picking levels of detail, in CSS pixels: a high-DPI screen picks the
 // same levels as a standard one, since twice the detail can't be seen at that density.
+let perfNoBark = false;   // (the performance report: wood drawn without its bark's pattern)
 const lodPxPerRad = (canvas) => (canvas.clientHeight || canvas.height) / (2 * Math.tan(deg2rad(46) / 2));
 // Culling: what can't be on screen is left out when the levels of detail are picked
 // (tubeLod, the instance sorts), for the view then, widened so it still holds everything
@@ -3051,22 +3052,92 @@ function initApp() {
 
     let lastT = performance.now(), ageAcc = 0;
     let drawnShown = -1;
-    // the GPU's time for each pass, where the browser measures it (EXT_disjoint_timer_query_webgl2):
-    // a frame in GPU_TIMED_EVERY timed, read back some frames later
-    const GPU_TIMED_EVERY = 30;
-    const timerExt = gl.getExtension('EXT_disjoint_timer_query_webgl2'), gpuEl = document.getElementById('st-gpu');
-    /** @type {{ name: string, query: WebGLQuery }[]} */
-    let gpuPending = [];
-    let frameNo = 0, gpuShown = '';
-    if (!timerExt && gpuEl) gpuEl.textContent = 'not measured';
-    const readGpuTimes = () => {
-      if (!gpuPending.length || !gpuPending.every(e => gl.getQueryParameter(e.query, gl.QUERY_RESULT_AVAILABLE))) return;
-      const ok = !gl.getParameter(timerExt.GPU_DISJOINT_EXT);
-      const txt = gpuPending.map(e => e.name + ' ' + (gl.getQueryParameter(e.query, gl.QUERY_RESULT) / 1e6).toFixed(1)).join(', ') + ' ms';
-      gpuPending.forEach(e => gl.deleteQuery(e.query)); gpuPending = [];
-      if (ok && txt !== gpuShown && gpuEl) { gpuShown = txt; gpuEl.textContent = txt; }
+    // The GPU's time for a part of a frame: drawn alone a few times and waited for (a
+    // pixel read back), then the frame drawn as ever over it. `only`: a pass's program,
+    // null for none of them, undefined for all; `scale`: the picture's side as a share of
+    // the canvas's (the same triangles over fewer pixels); `noBark`: without bark's pattern
+    const GPU_SAMPLES = 5, GPU_SETTLE_FRAMES = 90;
+    const gpuEl = document.getElementById('st-gpu'), pixel = new Uint8Array(4);
+    /** @type {{ only: WebGLProgram | null | undefined, scale: number, noBark: boolean, times: number[], done: (ms: number) => void }[]} */
+    const gpuJobs = [];
+    const gpuTime = (only, scale = 1, noBark = false) => new Promise((done) => { gpuJobs.push({ only, scale, noBark, times: [], done }); });
+    const median = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1];
+    // (in the stats bar: once for each plant shown, and again on a click)
+    let gpuFor = null, gpuWait = 0, reporting = false;
+    const showGpu = async () => {
+      const none = await gpuTime(null), leaves = await gpuTime(progInst), wood = await gpuTime(progTube), all = await gpuTime(undefined);
+      if (gpuEl) gpuEl.textContent = 'leaves ' + Math.max(0, leaves - none).toFixed(1) + ', wood ' + Math.max(0, wood - none).toFixed(1) + ', frame ' + all.toFixed(1) + ' ms';
     };
+    if (gpuEl) gpuEl.parentElement.addEventListener('click', () => { gpuFor = null; });
+    /** @type {number[]} */
+    let cpuTimes = [];   // the frame callback's own time, the last frames'
+
+    // The performance report: the machine, the plant, and at three views the frame rate,
+    // what is drawn and each part's time on the GPU
+    const framesPass = (n) => new Promise((done) => { const f = () => { if (--n <= 0) done(undefined); else requestAnimationFrame(f); }; requestAnimationFrame(f); });
+    const settled = async () => {
+      for (let i = 0; i < 600; i++) { await framesPass(1); if (i > 30 && !instMeshes.some(m => m && m.job)) break; }
+      await framesPass(10);
+    };
+    const fpsOver = (ms) => new Promise((done) => { let n = 0; const t0 = performance.now(); const f = () => { n++; const t = performance.now() - t0; if (t >= ms) done(n * 1000 / t); else requestAnimationFrame(f); }; requestAnimationFrame(f); });
+    const perfReport = async (say) => {
+      const L = [], f1 = (x) => x.toFixed(1), text = (id) => document.getElementById(id).textContent;
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      L.push('Verdant performance report');
+      L.push('browser: ' + navigator.userAgent);
+      L.push('gpu: ' + gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER) + '; cores ' + (navigator.hardwareConcurrency || '?'));
+      L.push('window ' + window.innerWidth + ' x ' + window.innerHeight + ' css px, device pixel ratio ' + (window.devicePixelRatio || 1) + ', canvas ' + canvas.width + ' x ' + canvas.height + ', samples ' + gl.getParameter(gl.SAMPLES));
+      L.push('plant: ' + activePreset + '; tris ' + text('st-tris') + ', branches ' + text('st-br') + ', leaves ' + text('st-lf') + ', generated in ' + text('st-ms') + '; season ' + state.season + ', wind ' + state.wind);
+      if (tubeGL) L.push('tubes ' + tubeGL.tS.length + ', points ' + tubeGL.pts.length / 3 + '; instance sets ' + instMeshes.filter(Boolean).length);
+      const keep = { ...cam };
+      const views = [['as shown', {}], ['half the distance', { dist: keep.dist * 0.5 }], ['trunk close-up', { dist: 1.6, targetY: 1.0, pitch: 0.05 }]];
+      for (const [label, change] of views) {
+        say('Measuring: ' + label + ' …');
+        Object.assign(cam, keep, change);
+        await settled();
+        cpuTimes = [];
+        const fps = await fpsOver(2500), cpu = cpuTimes.slice();
+        L.push('', '== ' + label + ' (distance ' + f1(cam.dist) + ' m) ==');
+        L.push('fps ' + f1(fps) + ' (shown: ' + text('st-fps') + '), canvas ' + canvas.width + ' x ' + canvas.height + '; frame callback cpu median ' + (cpu.length ? median(cpu).toFixed(2) : '?') + ' ms, max ' + (cpu.length ? Math.max(...cpu).toFixed(2) : '?') + ' ms');
+        L.push('drawn triangles ' + text('st-drawn'));
+        if (tubeGL) {
+          L.push('wood pieces (sides/tip/step: count): ' + tubeGL.draws.filter(d => d.instances).map(d => d.sides + '/' + d.tip + '/' + d.step + ': ' + d.instances).join(', '));
+          const t0 = performance.now(); tubeLod(tubeGL, tubeGL.view, tubeGL.pxAt);
+          L.push('picking the wood\'s detail (when the view moves): ' + f1(performance.now() - t0) + ' ms');
+        }
+        const byTris = new Map();
+        for (const im of instMeshes) for (const m of im ? (im.lod ? im.lods : [im]) : []) if (m && m.instances) byTris.set(m.count / 3, (byTris.get(m.count / 3) || 0) + m.instances);
+        L.push('instances in their levels (triangles each: count, before any not yet grown are left out): ' + [...byTris].sort((a, b) => a[0] - b[0]).map(([t, n]) => t + ': ' + n).join(', '));
+        const none = await gpuTime(null), row = async (name, only, scale, noBark) => { const ms = await gpuTime(only, scale, noBark); L.push('gpu ' + name + ': ' + f1(ms) + ' ms' + (only === undefined ? '' : ' (less the empty frame: ' + f1(Math.max(0, ms - none)) + ')')); };
+        L.push('gpu empty frame (clear, read back): ' + f1(none) + ' ms');
+        await row('whole frame', undefined, 1, false);
+        await row('whole frame over a quarter of the pixels', undefined, 0.5, false);
+        await row('whole frame without bark pattern', undefined, 1, true);
+        await row('leaves and other instances', progInst, 1, false);
+        await row('leaves over a quarter of the pixels', progInst, 0.5, false);
+        await row('wood', progTube, 1, false);
+        await row('wood over a quarter of the pixels', progTube, 0.5, false);
+        await row('wood without bark pattern', progTube, 1, true);
+        await row('meshes', progMain, 1, false);
+        await row('organs', progOrgan, 1, false);
+        await row('fronds', progFrond, 1, false);
+      }
+      Object.assign(cam, keep);
+      return L.join('\n');
+    };
+    const reportBtn = document.getElementById('perf-report'), reportPanel = document.getElementById('perf-panel');
+    const reportText = /** @type {HTMLTextAreaElement} */ (document.getElementById('perf-text'));
+    reportBtn.addEventListener('click', async () => {
+      if (reporting) return;
+      reporting = true;
+      const label = reportBtn.textContent;
+      try { reportText.value = await perfReport((msg) => { reportBtn.textContent = msg; }); reportPanel.classList.add('show'); reportText.select(); }
+      finally { reporting = false; reportBtn.textContent = label; }
+    });
+    document.getElementById('perf-copy').addEventListener('click', () => { reportText.select(); document.execCommand('copy'); showToast('Copied the report'); });
+    document.getElementById('perf-close').addEventListener('click', () => reportPanel.classList.remove('show'));
     const loop = (now) => {
+      const cpuFrom = performance.now();
       const dt = Math.min(0.05, (now - lastT) * 0.001);
       if (now > lastT && now - lastT < 250) adaptScale(now - lastT);   // (not a hidden tab's gap)
       lastT = now;
@@ -3098,31 +3169,26 @@ function initApp() {
       // the tubes' sides by size on screen, and what's in view: again once the view has
       // moved a tenth of the eye's distance (before any drawing: that frame sorts no
       // instances, so the two never share one)
-      if (timerExt) readGpuTimes();
-      const timed = timerExt && !gpuPending.length && ++frameNo % GPU_TIMED_EVERY === 0;
       let tubesPicked = false;
       if (tubeGL) {
         const pxPerRad = lodPxPerRad(canvas);
         if (!tubeGL.view || viewMoved(view, tubeGL.view) > 0.1 || Math.abs(pxPerRad - tubeGL.pxAt) > 0.1 * pxPerRad) { tubeLod(tubeGL, view, pxPerRad); tubesPicked = true; }
       }
 
-      if (lineVAO && lineCount > 0) {
+      // (only: one pass alone, or none of them; else all)
+      const drawPasses = (only) => {
+      if (only === undefined && lineVAO && lineCount > 0) {
         gl.useProgram(progLine);
         gl.uniformMatrix4fv(gl.getUniformLocation(progLine, 'uVP'), false, vp);
         gl.bindVertexArray(lineVAO);
         gl.drawArrays(gl.LINES, 0, lineCount);
       }
-
       for (const prog of [progMain, progInst, progTube, progOrgan, progFrond]) {
+        if (only !== undefined && prog !== only) continue;
         if (prog === progTube && !tubeGL) continue;
         if (prog === progOrgan && !organGL.length && !recGL.some(e => e.blades)) continue;
         if (prog === progFrond && !frondGL.length && !recGL.some(e => e.gpu)) continue;
         gl.useProgram(prog);
-        if (timed) {
-          const query = gl.createQuery();
-          gpuPending.push({ name: prog === progTube ? 'wood' : prog === progInst ? 'leaves' : prog === progMain ? 'meshes' : 'organs', query });
-          gl.beginQuery(timerExt.TIME_ELAPSED_EXT, query);
-        }
         gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uVP'), false, vp);
         gl.uniform1f(gl.getUniformLocation(prog, 'uTime'), now * 0.001);
         gl.uniform1f(gl.getUniformLocation(prog, 'uWind'), state.wind);
@@ -3153,7 +3219,7 @@ function initApp() {
           const bark = curMaterials && curMaterials.wood && curMaterials.wood.extras && curMaterials.wood.extras.bark;
           gl.uniform1i(u('uLen'), 7);
           gl.uniform1f(u('uThin'), TUBE_THIN_PX / lodPxPerRad(canvas));
-          gl.uniform3f(u('uBark'), bark ? BARK_PATTERNS.indexOf(bark.pattern) : 0, bark ? bark.scaleM : 1, bark ? bark.relief01 : 0);
+          gl.uniform3f(u('uBark'), bark && !perfNoBark ? BARK_PATTERNS.indexOf(bark.pattern) : 0, bark ? bark.scaleM : 1, bark ? bark.relief01 : 0);
           gl.uniform3fv(u('uBark2'), bark ? bark.secondaryColor : [0, 0, 0]);
           gl.uniform1i(u('uBakeA'), 5); gl.uniform1i(u('uBakeB'), 6); gl.uniform1i(u('uBaked'), bk && bakeOn ? 1 : 0);
           gl.uniform1i(u('uPts0'), 0); gl.uniform1i(u('uPts1'), 1); gl.uniform1i(u('uTubes'), 2); gl.uniform1i(u('uLoad'), 3); gl.uniform1i(u('uAoK'), 4);
@@ -3298,9 +3364,30 @@ function initApp() {
             }
           }
         }
-        if (timed) gl.endQuery(timerExt.TIME_ELAPSED_EXT);
       }
+      };
+      // a plant new on screen, once it stands still: measured over the next frames
+      if (tubeGL !== gpuFor) { gpuFor = tubeGL; gpuWait = GPU_SETTLE_FRAMES; }
+      if (gpuWait > 0 && tubeGL && !reporting && !ontogenyPlaying && !(verdant && verdant.busy) && --gpuWait === 0) showGpu();
+      const job = gpuJobs[0];
+      if (job) {
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);   // (what was under way: done)
+        const t0 = performance.now();
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.viewport(0, 0, Math.max(1, Math.floor(canvas.width * job.scale)), Math.max(1, Math.floor(canvas.height * job.scale)));
+        perfNoBark = job.noBark;
+        drawPasses(job.only);
+        perfNoBark = false;
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        job.times.push(performance.now() - t0);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        drawnTris = 0;
+        if (job.times.length === GPU_SAMPLES) { gpuJobs.shift(); job.done(median(job.times)); }
+      }
+      drawPasses();
       gl.bindVertexArray(null);
+      if (!gpuJobs.length && cpuTimes.push(performance.now() - cpuFrom) > 600) cpuTimes = [];
       if (drawnTris !== drawnShown) { drawnShown = drawnTris; document.getElementById('st-drawn').textContent = Math.round(drawnTris).toLocaleString(); }
       requestAnimationFrame(loop);
     };

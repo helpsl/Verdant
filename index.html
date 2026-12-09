@@ -23,7 +23,7 @@
       <span>Vigor: <strong id="st-vg">1</strong></span><span>|</span>
       <span>Gen: <strong id="st-ms">0.0ms</strong></span><span>|</span>
       <span title="Frames a second, and the render scale (pixels per CSS pixel): lowered while frames are slow, never below 1">FPS: <strong id="st-fps">–</strong></span><span>|</span>
-      <span title="The graphics card's time for each pass of a frame, where the browser measures it">GPU: <strong id="st-gpu">–</strong></span>
+      <span style="cursor:pointer" title="The graphics card's time to draw the leaves alone, the wood alone and a whole frame, measured once the plant is shown. Click to measure again">GPU: <strong id="st-gpu">–</strong></span>
     </div>
   </div>
 
@@ -40,6 +40,11 @@
     <div class="drawer-body" id="drawer-body"></div>
   </aside>
 
+  <button class="hud-btn" id="perf-report" type="button" title="Measures this plant's drawing at three views and shows a report to copy">Performance Report</button>
+  <div id="perf-panel">
+    <div class="row"><strong>Performance report</strong><span style="flex:1"></span><button class="btn btn-sm" id="perf-copy" type="button">Copy</button><button class="btn btn-sm" id="perf-close" type="button">✕</button></div>
+    <textarea id="perf-text" readonly spellcheck="false"></textarea>
+  </div>
   <div id="toast">Copied preset JSON</div>
   <div id="error-banner"></div>
 
