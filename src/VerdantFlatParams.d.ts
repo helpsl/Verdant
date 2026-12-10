@@ -12,6 +12,7 @@ export type Phyllo = 'spiral' | 'distichous' | 'decussate' | 'whorled';
 export type CrossSectionMode = 'circular' | 'ribbed' | 'cladode_flat';
 export type ClimbingMode = 'none' | 'twining' | 'adventitious_cling' | 'tied';
 export type LeafComplexity = 'simple' | 'pinnate' | 'palmate' | 'needle' | 'spine_cluster';
+export type Lobing = 'pinnate' | 'palmate';
 export type InflorescenceType = 'none' | 'solitary' | 'raceme' | 'tiered_whorl' | 'panicle' | 'umbel' | 'capitulum' | 'strobilus' | 'spike';
 export type SpikeFloret = 'scale' | 'spikelet' | 'flower';
 export type BarkPattern = 'smooth' | 'furrowed' | 'plated' | 'scaly' | 'peeling_papery' | 'exfoliating_patches' | 'fibrous' | 'lenticellate' | 'ring_scarred' | 'leaf_bases';
@@ -157,6 +158,8 @@ export interface FlatParams {
   vigorInMist: number;
   /** Vigor Bare-Rooted, with no medium and no water. Range 0 .. 1. Default 0. */
   vigorBareRooted: number;
+  /** Roots Output Below the Soil. Default true. */
+  rootsBelowGround: boolean;
   /** Tolerance: coolest warmest month it lives in (°C). Default 10. */
   warmestMonthMin: number | null;
   /** Tolerance: hottest warmest month it lives in (°C). Default 30. */
@@ -582,6 +585,10 @@ export interface FlatParams {
   marginLobes: number;
   /** Lobe Sinus Depth (to Midrib). Range 0 .. 0.95. Default 0.5. */
   marginLobeDepth: number;
+  /** Lobing: pinnate (along the midrib) or palmate (2N + 1 lobes from the petiole's top). Default "pinnate". */
+  lobing: Lobing;
+  /** Palmate Lobing: Outer Lobes Shorter by. Range 0 .. 0.9. Default 0.35. */
+  lobeTaper: number;
   leafVariants: number;
   leafOutlineJitter: number;
   /** Sinus angle (degrees) at a peltate pad's notch (0 = entire). null: derived (auto). Default null. */
@@ -724,7 +731,7 @@ export interface FlatParams {
   capitulumRadius: number | null;
   /** Ray Length (x Disc Radius). Range 0.2 .. 4. Default 2.2. */
   rayLengthRatio: number;
-  /** Palmate Fan Half-Spread. Range 15 .. 175. Default 65.89. */
+  /** Palmate Fan Half-Spread (leaflets, or a palmately lobed blade's lobes). Range 15 .. 175. Default 65.89. */
   palmateSpreadDeg: number;
   /** Most inflorescences on the plant. null: derived (auto). Default null. */
   maxInflorescences: number | null;

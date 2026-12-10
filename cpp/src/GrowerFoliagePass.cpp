@@ -1173,7 +1173,7 @@ void Grower::axisFoliage() {
     const double shootLength = leafSize * settings.shortShootLengthFrac * spurRandom.range(0.7, 1.3);
     const Vec3 shootBase = vector3::AddScaled(node.position, radial, node.radius * 0.85), shootTip = vector3::AddScaled(shootBase, shootDirection, shootLength);
     const double radius = js::Max(0.0012, js::Min(node.radius * 0.45, shootLength * 0.12));
-    if (shownNow) addShootTube(branch, node, {node.position, shootBase, vector3::Lerp(shootBase, shootTip, 0.5), shootTip}, radius, radius * 0.8, node.occlusion);
+    if (shownNow) addShootTube(branch, node, {node.position, shootBase, shootTip}, radius, radius * 0.8, node.occlusion);
     const double shootLeafCount = js::Max(1, js::Round(settings.shortShootLeaves));
     const double leafAngle = DegreesToRadians(settings.shortShootLeafAngleDeg);
     const Vec3 referenceNormal = InitialNormal(shootDirection);

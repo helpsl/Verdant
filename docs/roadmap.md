@@ -13,18 +13,21 @@ measurement; "unchecked" ones were found but not yet confirmed.
 | Twig-cluster pool spread thin (checked) | about 30 templates × 2 parts a tree; half the draws serve under 10% of the clusters | fewer templates by default (the game sets `habit.clusterTemplateCount` 8); merge a cluster's wood and leaf parts where a viewer draws both with one program |
 | Compound leaves bottom out high (checked) | 50–62 triangles a leaf at the last level; a bipinnate leaf's level 1 is a copy of level 0 (acacia 3.5M triangles at the coarsest) | a last level of one blade per pinna, then one per leaf |
 | Blade clusters never thin (checked) | every leaf stays a three-triangle kite: an oak's least is 1.16M triangles | a cluster level that keeps a share of its leaves, each grown to keep the area (as the viewer's pruning does for free leaves) |
-| Tube points on straight runs (checked) | one point a node; every spur twig has a collinear midpoint | leave out a point within a tolerance of the line between its neighbours, unless a child leaves from it |
 | Sheaths and spine clusters without levels (checked) | bamboo's least is 935k triangles | levels as the leaves' |
-| Roots below ground (checked) | 19 points a root whatever its length; 98–100% underground | an option to cut root tubes at the soil; segments by length |
 | Template vertex data (checked) | 64–104 bytes a vertex, constant streams included: 16–80 MB a clustered species | quantised positions and normals; constant streams as one value |
 | Flowers and fruit never thin (checked) | elder framed whole in 900 pixels: 11,340 flowers and 9,100 fruit about a pixel each, 141k triangles at their last levels (a cone, an octahedron) | prune them in the viewer as leaves are |
 | Tubes under a pixel (unchecked) | sub-pixel twigs and their tips are most of the wood at every distance in the viewer | a size floor per tube in the viewer and in docs/tubes.md |
 | Tube vertex shader (unchecked) | 14–19 texel fetches a vertex where 4–5 would do | bake the ring frame per point |
 | Level thresholds (unchecked) | only in the viewer's constants (spider-net) | state each `lodKind`'s rule and thresholds in the API |
 
-A fault the preset check shows: a twig cluster on a branch that sags to the ground is
-drawn through it (poplar: 4,438 leaf vertices to 1.7 m below; hedgerow a few). Branches and
-the clusters on them need to stop at the soil.
+Done (API 31): a wood point on a straight run is left out (within 8% of its radius of the
+line between the points kept either side, its radius and the time it forms on the line's
+too, and no axis or root leaving from it), and a spur has no midpoint: birch 308k points
+to 185k, poplar 248k to 139k, spruce 198k to 83k, pine 213k to 155k, apple 48k to 42k. A
+twig cluster that would reach into the ground is swung up about its base until it clears
+it (banyan, mangrove, bush and silver fir had leaves to 0.5 m below). `roots.belowGround`
+false ends each root in soil at its first point under the surface (apple 798 root points
+to 14; a lettuce's roots all go).
 
 ## Parameters
 
@@ -44,9 +47,13 @@ visible the trait is.
    it. Still to do: a spike that bends along its own length (a catkin hangs straight from
    its stalk; a foxtail does not arch), a spadix's bare tip, and catkins on the trees that
    bear them, which wait for the staminate structures below.
-2. **Palmate lobing** (`orders.leaf.lobing: 'Pinnate' | 'Palmate'`, `lobeTaper01`): lobes
-   radiating from the blade's base, each with its own primary vein. Maple, plane,
-   sweetgum, grape, fig, ivy and currant now have pinnate lobes along one midrib.
+2. **Palmate lobing** (`orders.leaf.lobing: 'Pinnate' | 'Palmate'`, `lobeTaper01`) is in
+   (API 31): 2N + 1 lobes for `marginLobeCount` N, radiating from the petiole's top, each a
+   blade with its own midrib, overlapping its neighbours out to the sinus
+   (`marginLobeDepth01`), the outermost `palmateHalfSpreadDeg` from the middle one. Maple,
+   trident maple, grape, fig, ivy, hops, the currants, the cucurbits, papaya and cassava
+   use it. Still to do: lobes that are themselves lobed (a plane's, a sycamore's), and a
+   plane and a sweetgum preset.
 3. **Staminate structures** (a `staminate` group: `layout`, `position`, `maxCount`,
    `lengthM`, `gravitropism`, `color`, `bloomTimeYears`, `sheddingTimeYears`): a second,
    flower-only structure for monoecious plants. Oak, birch and hazel catkins, pollen cones,

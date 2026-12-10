@@ -511,7 +511,10 @@ public:
   };
   Recorder woodRecorder{true}, foliageRecorder{false};
   std::vector<const Node*> tubePointNode;
-  std::map<const Branch*, std::vector<size_t>> tubeNodePoints; // each tube's point at each node of its axis (node rings add points between)
+  // each tube's point at each node of its axis (node rings add points between; a node left
+  // out on a straight run has the point before it), and when the tube grows to each node
+  std::map<const Branch*, std::vector<size_t>> tubeNodePoints;
+  std::map<const Branch*, std::vector<float>> tubeNodeFormed;
   TubeSet tubes;
   std::vector<Carrier> cars;
   std::map<const void*, int32_t> carIds;

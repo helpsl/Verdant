@@ -91,8 +91,14 @@
  * changes with the new parameters. A flat pad (orders.crossSection CladodeFlat) keeps clear
  * of other wood by its width, and stiffly: it sets off swung and twisted to where it has
  * room instead of bending, and bears its flowers along its upper rim, so a plant of pads
- * changes shape. */
-export type ApiVersion = 30;
+ * changes shape.
+ * 31: orders.leaf.lobing "Palmate": a simple blade's lobes radiate from the petiole's top,
+ * each with its own midrib (a maple's, a grape's, a fig's), with orders.leaf.lobeTaper01.
+ * Every plant's key changes with the new parameters. A tube leaves out its points on
+ * straight runs (a node's point is no longer always there; an axis's or a root's parent
+ * point is), and a twig cluster that would reach into the ground is swung clear of it.
+ * roots.belowGround false leaves roots out below the soil. */
+export type ApiVersion = 31;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {

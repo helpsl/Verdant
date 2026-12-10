@@ -485,6 +485,48 @@ struct PetioleCentre {
 };
 } // namespace
 
+// A palmately lobed leaf: a round petiole, then its lobes fanned in the blade's plane from the
+// petiole's top, each a blade with its own midrib. Neighbours overlap from the base out to
+// the sinus between them, so the lamina is whole there. marginLobeDepth is the sinus's
+// depth (of the lobe's length), palmateSpreadDeg the outermost lobes' angle from the middle
+// one, lobeTaper how much shorter they are.
+static void PalmateLobedMesh(LeafContext& leafContext, int lobeCount, const Vec3& basePoint, const Vec3& startDirection, const Vec3& sideHint, double length,
+                             double archAmount, double camberAmount, double ruffleAmount, double petioleRatio, const Vec3& wind, double order,
+                             double colorTint) {
+  const Params& leafSettings = *leafContext.leafSettings;
+  const Vec3 direction = vector3::Norm(startDirection);
+  Vec3 side = vector3::Scale(vector3::Norm(vector3::Perp(sideHint, direction)), -1);
+  if (vector3::Len(side) < 1e-4) side = InitialNormal(direction);
+  const Vec3 upward = vector3::Norm(vector3::Cross(side, direction));
+  const double petioleLength = petioleRatio > 0.01 ? length * petioleRatio : 0;
+  const Vec3 fanBase = vector3::AddScaled(basePoint, direction, petioleLength);
+  if (petioleLength > 0) {
+    const double radius = leafSettings.petioleThickness > 0 ? 0.5 * leafSettings.petioleThickness * length : js::Max(0.0015, length * 0.01);
+    LeafTube(*leafContext.leaves, basePoint, fanBase, radius * 1.15, radius * 0.85, color3::Scale(leafContext.baseLeafColor, colorTint * 0.8), wind, order,
+             Clamp(leafContext.lightAt(basePoint), 0.22, 1.0), PETIOLE_LOD_SEGMENTS[leafContext.bladeLod], PETIOLE_LOD_SIDES[leafContext.bladeLod]);
+  }
+  const int perSide = (lobeCount - 1) / 2;
+  const double halfSpread = DegreesToRadians(Clamp(leafSettings.palmateSpreadDeg, 5, 170));
+  const double halfStep = js::Min(halfSpread / perSide / 2, DegreesToRadians(60));
+  const double sinusAt = 1 - Clamp(leafSettings.marginLobeDepth, 0, 0.95);
+  const double sinusWarped = js::Pow(sinusAt, leafContext.peakPow), sinusEndShape = sinusWarped > 0.5 ? leafSettings.laminaApexShape : leafSettings.laminaBaseShape;
+  const double sinusEnvelope = js::Pow(js::Sin(sinusWarped * js::PI), 1 - 0.85 * Clamp(sinusEndShape, 0, 1));
+  const double bladeLength = length - petioleLength;
+  leafContext.palmateLobe = true;
+  for (int k = 0; k < lobeCount; k++) {
+    const double offset = static_cast<double>(k - perSide) / perSide;
+    const double angle = offset * halfSpread;
+    const Vec3 lobeDirection = vector3::Norm(vector3::Add(vector3::Scale(direction, js::Cos(angle)), vector3::Scale(side, js::Sin(angle))));
+    const double lobeLength = bladeLength * (1 - Clamp(leafSettings.lobeTaper, 0, 0.9) * js::Abs(offset));
+    // (wide enough to meet its neighbour's margin at the sinus)
+    const double halfWidth = js::Min(lobeLength * 0.75, sinusAt * lobeLength * js::Tan(halfStep) / js::Max(0.05, sinusEnvelope));
+    // (the middle lobe uppermost, each pair a little under the one inside it)
+    const Vec3 lobeBase = vector3::AddScaled(fanBase, upward, -0.0015 * bladeLength * js::Abs(k - perSide));
+    BladeMesh(leafContext, lobeBase, lobeDirection, vector3::Scale(side, -1), lobeLength, halfWidth, archAmount, camberAmount, ruffleAmount, 0, wind, order, colorTint);
+  }
+  leafContext.palmateLobe = false;
+}
+
 void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, const Vec3& sideHint, double length, double maxHalfWidth,
                double archAmount, double camberAmount, double ruffleAmount, double petioleRatio, const Vec3& wind, double order,
                double colorTint) {
@@ -496,6 +538,13 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
   const double vernationCoil = leafContext.vernationCoil, peakPow = leafContext.peakPow, waterY = leafContext.waterY;
   if (leafSettings.petioleInsertion > 0.32 && leafSettings.leafComplexity == LeafComplexity::Simple) {
     PeltateMesh(leafContext, basePoint, startDirection, length, maxHalfWidth * 0.58, wind, order, colorTint);
+    return;
+  }
+  // (its two coarsest levels: one blade, the leaf's width)
+  const int palmateLobes = leafContext.palmateLobe || leafContext.bladeLod >= 3 ? 0 : PalmateLobeCount(leafSettings);
+  if (palmateLobes > 0) {
+    PalmateLobedMesh(leafContext, palmateLobes, basePoint, startDirection, sideHint, length, archAmount, camberAmount, ruffleAmount, petioleRatio, wind, order,
+                     colorTint);
     return;
   }
   // furl: a leaf still rolled up, a tight tube tapering to a point; wilt: a dead leaf
@@ -522,7 +571,7 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
   const double serrationRows = js::Ceil(teeth * 2 / js::Max(0.05, 1 - petioleRatio));
   if (leafSettings.marginSerration > 0.01) neededSegments = js::Max(neededSegments, serrationRows);
   if (leafSettings.laminaApexShape > 0.05 || leafSettings.laminaBaseShape > 0.05) neededSegments = js::Max(neededSegments, 12);
-  const int lobes = isTubular ? 0 : static_cast<int>(js::Max(0, js::Round(js::OrElse(leafSettings.marginLobes, 0))));
+  const int lobes = isTubular || leafSettings.lobing == Lobing::Palmate ? 0 : static_cast<int>(js::Max(0, js::Round(js::OrElse(leafSettings.marginLobes, 0))));
   if (lobes > 0) neededSegments = js::Max(neededSegments, js::Ceil(lobes * 6 / js::Max(0.05, 1 - petioleRatio)));
   if (tearCount > 0) neededSegments = js::Max(neededSegments, js::Ceil((tearCount + 1) * 3 / js::Max(0.05, 1 - petioleRatio)));
   // Fenestration (laminaHoles a side): holes are grid cells left out

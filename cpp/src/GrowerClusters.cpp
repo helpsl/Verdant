@@ -333,6 +333,8 @@ Vec3 Grower::ClusterInst::direction(const Vec3& localDirection) const {
 }
 Vec3 Grower::ClusterInst::world(const Vec3& localPoint) const { return vector3::Add(base, vector3::Scale(direction(localPoint), scale)); }
 
+constexpr int CLUSTER_GROUND_PASSES = 4;        // swings tried: another vertex can be the lowest after one
+constexpr double CLUSTER_GROUND_MARGIN = 0.02; // rad past the angle that brings the lowest vertex to the ground
 // Each cluster as an instance of its nearest template (22 floats, as a leaf's: no bend,
 // colour 1, its order, AO 1, the wind sway and phase of its base), its size fitted within
 // CLUSTER_SCALE_MIN..MAX, turned so its base leaves the parent along the real twig's
@@ -341,6 +343,35 @@ void Grower::placeClusters() {
   const std::vector<ClusterTemplate>& pool = *clusterContext->pool;
   std::vector<int> setOf(pool.size(), -1);
   std::vector<ClusterSet> sets;
+  // a template's outermost vertices (its wood's and leaves', one each way of 26), in its own frame
+  std::vector<std::vector<Vec3>> outermost(pool.size());
+  auto outermostOf = [&](size_t templateIndex) -> const std::vector<Vec3>& {
+    std::vector<Vec3>& points = outermost[templateIndex];
+    if (!points.empty()) return points;
+    const ClusterTemplate& clusterTemplate = pool[templateIndex];
+    for (int x = -1; x <= 1; x++)
+      for (int y = -1; y <= 1; y++)
+        for (int z = -1; z <= 1; z++) {
+          if (x == 0 && y == 0 && z == 0) continue;
+          const Vec3 way{static_cast<double>(x), static_cast<double>(y), static_cast<double>(z)};
+          double furthest = -js::POSITIVE_INFINITY;
+          Vec3 found{0, 0, 0};
+          auto scan = [&](const MeshBuffer& mesh) {
+            for (size_t k = 0; k + 2 < mesh.positions.size(); k += 3) {
+              const Vec3 position{mesh.positions[k], mesh.positions[k + 1], mesh.positions[k + 2]};
+              const double along = vector3::Dot(position, way);
+              if (along > furthest) {
+                furthest = along;
+                found = position;
+              }
+            }
+          };
+          scan(clusterTemplate.wood);
+          if (!clusterTemplate.levels.empty()) scan(clusterTemplate.levels[0]);
+          points.push_back(found);
+        }
+    return points;
+  };
   for (Branch* branch : clusterRoots) {
     const ClusterDesc& cluster = *branch->cluster; // NOLINT(bugprone-unchecked-optional-access): every cluster root has its cluster (cutClusters)
     const auto description = DescribeCluster(cluster);
@@ -358,6 +389,30 @@ void Grower::placeClusters() {
     instance.right = turnedFrame[0];
     instance.upward = turnedFrame[1];
     instance.heading = turnedFrame[2];
+    // A cluster that would reach into the ground (its branch sags, and the template is not
+    // the twig that grew there) is swung up about its base until it clears it.
+    for (int pass = 0; pass < CLUSTER_GROUND_PASSES; pass++) {
+      const double baseHeight = heightOf(instance.base);
+      if (baseHeight <= LEAF_FLOOR) break;
+      double lowest = js::POSITIVE_INFINITY;
+      Vec3 lowestPoint{};
+      for (const Vec3& localPoint : outermostOf(best)) {
+        const Vec3 point = instance.world(localPoint);
+        if (heightOf(point) < lowest) {
+          lowest = heightOf(point);
+          lowestPoint = point;
+        }
+      }
+      if (!(lowest < LEAF_FLOOR)) break;
+      const Vec3 arm = vector3::Sub(lowestPoint, instance.base), level = vector3::Perp(arm, upAxis);
+      const double armLength = vector3::Len(arm), levelLength = vector3::Len(level);
+      if (armLength < 1e-9 || levelLength < 1e-9) break;
+      const Vec3 axis = vector3::Norm(vector3::Cross(level, upAxis));
+      const double swing = js::Asin(Clamp((LEAF_FLOOR - baseHeight) / armLength, -1, 1)) - js::Asin(Clamp((lowest - baseHeight) / armLength, -1, 1)) + CLUSTER_GROUND_MARGIN;
+      instance.right = vector3::RotAxis(instance.right, axis, swing);
+      instance.upward = vector3::RotAxis(instance.upward, axis, swing);
+      instance.heading = vector3::RotAxis(instance.heading, axis, swing);
+    }
     if (setOf[best] < 0) {
       setOf[best] = static_cast<int>(sets.size());
       sets.push_back({});

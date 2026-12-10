@@ -812,7 +812,7 @@ void WriteBladeShape(Tape& tape, const OrganSet& organSet) {
   tape.writeKey("baseShape");
   tape.writeNumber(leafSettings.laminaBaseShape);
   tape.writeKey("lobes");
-  tape.writeNumber(js::Max(0, js::Round(js::OrElse(leafSettings.marginLobes, 0))));
+  tape.writeNumber(leafSettings.lobing == Lobing::Palmate ? 0 : js::Max(0, js::Round(js::OrElse(leafSettings.marginLobes, 0))));
   tape.writeKey("lobeDepth");
   tape.writeNumber(leafSettings.marginLobeDepth);
   tape.writeKey("serration");

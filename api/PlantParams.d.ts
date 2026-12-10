@@ -22,6 +22,7 @@ export type VerdantSpikeFloret = 'Scale' | 'Spikelet' | 'Flower';
 export type VerdantBarkPattern = 'Smooth' | 'Furrowed' | 'Plated' | 'Scaly' | 'PeelingPapery' | 'ExfoliatingPatches' | 'Fibrous' | 'Lenticellate' | 'RingScarred' | 'LeafBases';
 export type VerdantInflorescencePosition = 'Terminal' | 'Axillary' | 'Cauliflorous';
 export type VerdantLeafComplexity = 'Simple' | 'Pinnate' | 'Palmate' | 'Needle' | 'SpineCluster';
+export type VerdantLobing = 'Pinnate' | 'Palmate';
 export type VerdantMeristemLayout = 'BranchingAxes' | 'BasalRosette' | 'ApicalRosette' | 'CaespitoseTussock';
 export type VerdantPericarpAggregation = 'Simple' | 'PackedDrupelets';
 export type VerdantPhyllotaxis = 'Spiral' | 'Distichous' | 'Decussate' | 'Whorled';
@@ -339,6 +340,10 @@ export interface VerdantRoots {
   lateralRootLengthM: number;
   /** How steeply lateral roots dip below the soil surface (degrees) at 1 g, down to a fifth of it at 0 g; a negative value = auto (12 woody, 45 fibrous). Range -1 .. 80. Default -1. */
   lateralRootDipDeg: number;
+  /** Whether roots in soil are output below its surface. false: a root ends at its first point
+   * deeper than its own radius and one that starts deeper is left out, for a scene whose ground
+   * hides them (a tuber's stolon, and roots out of soil, are output whole). Default true. */
+  belowGround: boolean;
   /** Vigor with the roots in soil (environment.rootMedium 'Soil'): 0 = cannot live in it, 1 = thrives. Below 1 the plant is stunted and bears less, below about 0.6 its shoots die back from their tips, at 0 it dies as a seedling. With 1 in soil the plant is exactly as without these tolerances. Range 0 .. 1. Default 1. */
   vigorInSoil01: number;
   /** Vigor with the roots in aerated nutrient solution ('WaterCulture'), as vigorInSoil01: low for a plant that rots in standing water. Range 0 .. 1. Default 0.8. */
@@ -885,6 +890,13 @@ export interface VerdantLeaf {
   marginLobeCount: number;
   /** Lobe Sinus Depth (to the midrib). Range 0 .. 0.95. Default 0.5. */
   marginLobeDepth01: number;
+  /** How a simple blade's lobes are arranged. Pinnate: along the one midrib. Palmate: 2N + 1
+   * lobes for marginLobeCount N, radiating from the petiole's top, each with its own midrib,
+   * the outermost palmateHalfSpreadDeg from the middle one; marginLobeDepth01 is then the
+   * sinus's depth of a lobe's length. Default "Pinnate". */
+  lobing: VerdantLobing;
+  /** Palmate lobing: how much shorter the outermost lobes are than the middle one. Range 0 .. 0.9. Default 0.35. */
+  lobeTaper01: number;
   /** Leaf Variants: how many templates each leaf kind has; each leaf takes one by its own
    * draw. Range 1 .. 16. Default 4. */
   variantCount: number;
@@ -943,7 +955,7 @@ export interface VerdantLeaf {
   pinnaDroopDeg: number;
   /** Interjected leaflets: one small pair between each two pinna pairs of a once-pinnate leaf on a branching axis (a potato's, a tomato's), each this share of the leaflet envelope's length there. 0 = none. Range 0 .. 0.6. Default 0. */
   interjectedLeafletRatio: number;
-  /** Palmate Fan Half-Spread. Range 15 .. 175. Default 65.89. */
+  /** Palmate Fan Half-Spread: of a palmate leaf's leaflets, and of a palmately lobed blade's lobes. Range 15 .. 175. Default 65.89. */
   palmateHalfSpreadDeg: number;
   /** Crozier turns on young fronds. Range 0 .. 14. Default 0. */
   circinateCoil: number;
