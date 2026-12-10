@@ -12,7 +12,7 @@
   "wood.barkPattern: white papery sheets with dark lines and patches"
  ],
  "params": {
-  "wood.oldBarkFromRadiusM": 0.11,
+  "wood.oldBarkFromRadiusM": 0.15,
   "wood.oldBarkPattern": "Furrowed",
   "wood.oldBarkColor": "#2e2a26",
   "staminate.layout": "Catkin",
