@@ -483,14 +483,12 @@ struct PetioleCentre {
   Vec3 position, side, upward;
   double u;
 };
-} // namespace
-
 // A palmately lobed leaf: a round petiole, then its lobes fanned in the blade's plane from the
 // petiole's top, each a blade with its own midrib. Neighbours overlap from the base out to
 // the sinus between them, so the lamina is whole there. marginLobeDepth is the sinus's
 // depth (of the lobe's length), palmateSpreadDeg the outermost lobes' angle from the middle
 // one, lobeTaper how much shorter they are.
-static void PalmateLobedMesh(LeafContext& leafContext, int lobeCount, const Vec3& basePoint, const Vec3& startDirection, const Vec3& sideHint, double length,
+void PalmateLobedMesh(LeafContext& leafContext, int lobeCount, const Vec3& basePoint, const Vec3& startDirection, const Vec3& sideHint, double length,
                              double archAmount, double camberAmount, double ruffleAmount, double petioleRatio, const Vec3& wind, double order,
                              double colorTint) {
   const Params& leafSettings = *leafContext.leafSettings;
@@ -526,6 +524,7 @@ static void PalmateLobedMesh(LeafContext& leafContext, int lobeCount, const Vec3
   }
   leafContext.palmateLobe = false;
 }
+} // namespace
 
 void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, const Vec3& sideHint, double length, double maxHalfWidth,
                double archAmount, double camberAmount, double ruffleAmount, double petioleRatio, const Vec3& wind, double order,

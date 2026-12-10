@@ -258,7 +258,7 @@ void Grower::addShootTube(const Branch& branch, const Node& node, const std::vec
     tubes.points.insert(tubes.points.end(), {static_cast<float>(path[j][0]), static_cast<float>(path[j][1]), static_cast<float>(path[j][2]), static_cast<float>(frameNormal[0]),
                                              static_cast<float>(frameNormal[1]), static_cast<float>(frameNormal[2])});
     // (a node left out on a straight run has the point before it: the spur waits for the tip to reach its own node)
-    for (int k = 0; k < TUBE_KEYS; k++) tubes.points.push_back(js::Max(parent[6 + k], formed));
+    for (int k = 0; k < TUBE_KEYS; k++) tubes.points.push_back(static_cast<float>(js::Max(parent[6 + k], formed)));
     for (int k = 0; k < TUBE_KEYS; k++) tubes.points.push_back(static_cast<float>(radius));
     tubes.points.insert(tubes.points.end(), {static_cast<float>(occlusion), parent[6 + 2 * TUBE_KEYS + 1], parent[6 + 2 * TUBE_KEYS + 2], parent[6 + 2 * TUBE_KEYS + 3], parent[6 + 2 * TUBE_KEYS + 4]});
     if (tubes.hasOcclusionKeys)
