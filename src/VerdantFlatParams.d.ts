@@ -367,6 +367,18 @@ export interface FlatParams {
   fruitGrav: number;
   /** Fruit Curvature. Range 0 .. 1. Default 0. */
   fruitCurve: number;
+  /** Wings per Fruit (a Samara's: 1 an ash's, 2 a maple's pair, 3 a birch-like ring). Range 0 .. 5. Default 0. */
+  fruitWingCount: number;
+  /** Wing Length (in fruit lengths, from the fruit's base). Range 0.3 .. 6. Default 1.5. */
+  fruitWingLength: number;
+  /** Wing Width (in wing lengths). Range 0.05 .. 1.2. Default 0.3. */
+  fruitWingWidth: number;
+  /** Wing Lean off the Fruit's Axis. Range 0 .. 90. Default 0. */
+  fruitWingSpreadDeg: number;
+  /** Cupule (the share of the fruit a cup covers from its base: an acorn's cup, a husk, a burr). Range 0 .. 1. Default 0. */
+  fruitCupuleCover: number;
+  /** Cupule Spines (0 a smooth cup .. 1 a chestnut's burr). Range 0 .. 1. Default 0. */
+  fruitCupuleSpines: number;
   /** Colour: fruit immature. Default "#3d8229". */
   fruitImmatureColor: HexColor;
   /** Colour: fruit mature. Default "#dc2626". */

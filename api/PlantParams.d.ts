@@ -689,6 +689,18 @@ export interface VerdantFruit {
   gravitropism: number;
   /** Fruit Curvature. Range 0 .. 1. Default 0. */
   curvature01: number;
+  /** Wings per Fruit (a Samara's: 1 an ash's, 2 a maple's pair, 3 a birch-like ring). Range 0 .. 5. Default 0. */
+  wingCount: number;
+  /** Wing Length (in fruit lengths, from the fruit's base). Range 0.3 .. 6. Default 1.5. */
+  wingLengthRatio: number;
+  /** Wing Width (in wing lengths). Range 0.05 .. 1.2. Default 0.3. */
+  wingWidthRatio: number;
+  /** Wing Lean off the Fruit's Axis. Range 0 .. 90. Default 0. */
+  wingSpreadDeg: number;
+  /** Cupule (the share of the fruit a cup covers from its base: an acorn's cup, a husk, a burr). Range 0 .. 1. Default 0. */
+  cupuleCover01: number;
+  /** Cupule Spines (0 a smooth cup .. 1 a chestnut's burr). Range 0 .. 1. Default 0. */
+  cupuleSpines01: number;
   /** Colour: fruit immature. Default [0.04667, 0.2232, 0.02217]. */
   immatureColor: VerdantRgb;
   /** Colour: fruit mature. Default [0.7157, 0.01938, 0.01938]. */

@@ -52,6 +52,10 @@ constexpr double PAD_RIM_TOP = 0.96, PAD_RIM_LOW = 0.72, PAD_RIM_TOP_LEAN_DEG = 
 // in spike radii; the most flowers one bears
 constexpr double SPIKE_FLORET_LEAN = 0.6, SPIKE_AWN_LEAN = 0.28, SPIKE_AXIS_RATIO = 0.16, SPIKE_MAX_FLOWERS = 60;
 constexpr uint32_t COROLLA_CONE_SIDES = 6;
+constexpr int FRUIT_WINGS_MAX = 5;
+constexpr double FRUIT_WING_TINT = 1.12;
+// a cupule stands off the fruit it holds; its spines lean back toward the stalk
+constexpr double CUPULE_FIT = 1.06, CUPULE_WALL = 0.05, CUPULE_SPINES_MAX = 48, CUPULE_SPINE_LENGTH = 0.55, CUPULE_SPINE_FOOT = 0.16, CUPULE_SPINE_RECURVE = 0.35;
 // a petal's area over its length times its width; its width at mid length over its greatest
 constexpr double PETAL_FILL = 0.66, PETAL_MID_WIDTH = 0.94;
 double VariantDraw(int variant, uint32_t salt, int i) { return Hash32(0x5eed5eed, salt, variant, i) / 4294967296.0 * 2 - 1; }
@@ -110,6 +114,7 @@ struct ReproductionPass {
   struct PericarpOptions {
     double maxRadius = 0, elongation = 1, peak = 0.5, taper = 0, polarIndent = 0, ribCount = 0, ribDepth = 0, flat = 0, loment = 0, gravityBend = 0, curvature = 0;
     bool packed = false, groundRest = false, noCalyx = false;
+    double wingCount = 0, wingLength = 1.5, wingWidth = 0.3, wingSpreadDeg = 0, cupuleCover = 0, cupuleSpines = 0;
     std::optional<double> endExponent; // how pointed the ends are (1 a spindle, 0.5 an ellipsoid); unset: the fruit's
     int ringCount = 0, sideCount = 0;  // 0: by its size and ribs
   };
@@ -520,7 +525,7 @@ struct ReproductionPass {
       direction = {0, -1, 0};
       normal = {1, 0, 0};
     }
-    if (!options.noCalyx) emitSphere(point, maxRadius * (polarIndent > 0.1 ? 0.28 : 0.58), maxRadius * 0.26, HexRgb(config.calyxColor.view()), wind, order, occlusion, 3, 5);
+    if (!options.noCalyx && !(options.cupuleCover > 0)) emitSphere(point, maxRadius * (polarIndent > 0.1 ? 0.28 : 0.58), maxRadius * 0.26, HexRgb(config.calyxColor.view()), wind, order, occlusion, 3, 5);
     MeshBuffer& mesh = reproduction();
     const double ringStep = length / rings;
     const uint32_t baseVertex = mesh.count;
@@ -596,6 +601,70 @@ struct ReproductionPass {
         const SpinePoint& spinePoint = spine[static_cast<size_t>(spineIndex)];
         const Vec3 radial = vector3::RotAxis(spinePoint.normal, spinePoint.direction, k * 2.39996);
         emitSphere(vector3::AddScaled(spinePoint.position, radial, spinePoint.radius * 0.88), maxRadius * 0.28, maxRadius * 0.24, color3::Scale(color, 1.05), wind, order, occlusion, 3, 5);
+      }
+    }
+    // wings: papery blades from the fruit's base, each leaning wingSpreadDeg off its axis
+    const int wingCount = static_cast<int>(Clamp(js::Round(options.wingCount), 0, FRUIT_WINGS_MAX));
+    if (wingCount > 0 && options.wingLength > 0) {
+      const SpinePoint& base = spine.front();
+      const double wingLength = length * options.wingLength, spread = DegreesToRadians(Clamp(options.wingSpreadDeg, 0, 90));
+      const Color wingColor = color3::Scale(color, FRUIT_WING_TINT);
+      for (int k = 0; k < wingCount; k++) {
+        const Vec3 radial = vector3::RotAxis(base.normal, base.direction, k * 2 * js::PI / wingCount);
+        const Vec3 wingDirection = vector3::Norm(vector3::Add(vector3::Scale(base.direction, js::Cos(spread)), vector3::Scale(radial, js::Sin(spread))));
+        // (its face turned so the blade's plane holds the axis: a samara's wing stands edge on to its seed's side)
+        Vec3 wingSide = vector3::Cross(wingDirection, vector3::Cross(base.direction, radial));
+        wingSide = vector3::Len(wingSide) > 1e-6 ? vector3::Norm(wingSide) : radial;
+        emitPetal(base.position, wingDirection, wingSide, wingLength, wingLength * options.wingWidth * 0.5, wingColor, wingColor, wind, order, occlusion, 0, 0.7);
+      }
+    }
+    // a cupule: a cup over the fruit's base, following its outline, smooth or set with spines
+    const double cupuleCover = Clamp(options.cupuleCover, 0, 1);
+    if (cupuleCover > 0) {
+      const Color cupuleColor = HexRgb(config.calyxColor.view());
+      const double coveredRings = cupuleCover * rings;
+      const int cupRings = static_cast<int>(js::Ceil(coveredRings));
+      auto cupPoint = [&](double ringAt) {
+        const auto lower = static_cast<size_t>(js::Min(rings - 1, js::Floor(ringAt)));
+        const double share = ringAt - static_cast<double>(lower);
+        const SpinePoint &from = spine[lower], &to = spine[lower + 1];
+        return SpinePoint{vector3::Lerp(from.position, to.position, share), vector3::Norm(vector3::Lerp(from.direction, to.direction, share)), vector3::Norm(vector3::Lerp(from.normal, to.normal, share)),
+                          Mix(from.radius, to.radius, share) * CUPULE_FIT + maxRadius * CUPULE_WALL};
+      };
+      const uint32_t cupBase = mesh.count;
+      for (int i = 0; i <= cupRings; i++) {
+        const SpinePoint ring = cupPoint(js::Min(coveredRings, i));
+        const Vec3 binormal = vector3::Cross(ring.direction, ring.normal);
+        const double radius = i == 0 ? ring.radius * 0.5 : ring.radius;
+        for (int j = 0; j <= sides; j++) {
+          const double theta = (static_cast<double>(j) / sides) * js::PI * 2;
+          const Vec3 radial = vector3::Add(vector3::Scale(ring.normal, js::Cos(theta)), vector3::Scale(binormal, js::Sin(theta)));
+          mesh.addVertex(vector3::AddScaled(ring.position, radial, radius), i == 0 ? vector3::Scale(ring.direction, -1) : radial, static_cast<double>(j) / sides, static_cast<double>(i) / cupRings,
+                         color3::Scale(cupuleColor, 0.9 + 0.1 * i / cupRings), wind, order, occlusion);
+        }
+      }
+      for (int i = 0; i < cupRings; i++)
+        for (int j = 0; j < sides; j++) {
+          const uint32_t lower = cupBase + static_cast<uint32_t>(i * stride + j), upper = lower + static_cast<uint32_t>(stride);
+          mesh.quad(lower, lower + 1, upper, upper + 1);
+        }
+      const double spines = Clamp(options.cupuleSpines, 0, 1);
+      const int spineCount = static_cast<int>(js::Round(spines * CUPULE_SPINES_MAX * cupuleCover));
+      for (int k = 0; k < spineCount; k++) {
+        const SpinePoint ring = cupPoint(coveredRings * js::Sqrt((k + 0.5) / spineCount));
+        const Vec3 radial = vector3::RotAxis(ring.normal, ring.direction, k * 2.39996);
+        const Vec3 outward = vector3::Norm(vector3::AddScaled(radial, ring.direction, -CUPULE_SPINE_RECURVE));
+        const Vec3 across = vector3::Norm(vector3::Cross(outward, ring.direction)), along = vector3::Cross(outward, across);
+        const Vec3 foot = vector3::AddScaled(ring.position, radial, ring.radius * 0.96);
+        const double spineLength = maxRadius * CUPULE_SPINE_LENGTH * spines, footRadius = spineLength * CUPULE_SPINE_FOOT;
+        const uint32_t spineBase = mesh.count;
+        for (int corner = 0; corner < 3; corner++) {
+          const double angle = corner * 2 * js::PI / 3;
+          const Vec3 cornerDirection = vector3::Add(vector3::Scale(across, js::Cos(angle)), vector3::Scale(along, js::Sin(angle)));
+          mesh.addVertex(vector3::AddScaled(foot, cornerDirection, footRadius), cornerDirection, 0, 0, cupuleColor, wind, order, occlusion);
+        }
+        mesh.addVertex(vector3::AddScaled(foot, outward, spineLength), outward, 0, 1, color3::Scale(cupuleColor, 1.1), wind, order, occlusion);
+        for (uint32_t corner = 0; corner < 3; corner++) mesh.tri(spineBase + corner, spineBase + (corner + 1) % 3, spineBase + 3);
       }
     }
     return {point, direction};
@@ -885,6 +954,12 @@ struct ReproductionPass {
       options.packed = config.fruitAggregation == FruitAggregation::PackedDrupelets;
       options.groundRest = !asTemplate && config.prostrate > 0.35 && fruitRadius > 0.08;
       options.noCalyx = config.inflorescenceType == InflorescenceType::Strobilus;
+      options.wingCount = config.fruitWingCount;
+      options.wingLength = config.fruitWingLength;
+      options.wingWidth = config.fruitWingWidth;
+      options.wingSpreadDeg = config.fruitWingSpreadDeg;
+      options.cupuleCover = config.fruitCupuleCover;
+      options.cupuleSpines = config.fruitCupuleSpines;
       const Tip pericarpTip = emitPericarp(sock.position, organDirection, options, fruitColor, sock.wind, sock.order, sock.occlusion);
       if (config.inflorescenceType == InflorescenceType::Solitary && config.terminalOrgan == TerminalOrgan::VegetativeCrown)
         emitTermOrgan(pericarpTip.tipPosition, pericarpTip.tipDirection, fruitRadius * 2.2, TerminalOrgan::VegetativeCrown, sock.wind, sock.order, sock.occlusion);

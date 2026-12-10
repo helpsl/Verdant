@@ -69,8 +69,11 @@ visible the trait is.
    `epitony`): rhythmic growth, with laterals clustered at each unit's end (Rauh's and
    Scarrone's models) and bud break biased to the upper or lower side of leaning axes.
 6. **Fruit accessories** (`fruit.wingCount`, `wingLengthRatio`, `wingWidthRatio`,
-   `wingSpreadDeg`; `fruit.cupuleCover01`, `cupuleSpines01`): samaras (maple, ash, elm),
-   acorn cups, hazel husks, chestnut and beech burrs.
+   `wingSpreadDeg`; `fruit.cupuleCover01`, `cupuleSpines01`) are in (API 31): papery wings
+   from a fruit's base, and a cup over it in `flower.calyxColor`, smooth or spined. Maple
+   and ash bear samaras, the oaks acorns in their cups, hazel its husked nut, beech its
+   burr. Still to do: a cup's overlapping scales, a husk's ragged rim, a lime's bract, and
+   presets for elm and chestnut.
 7. **Stilt roots and pneumatophores** (`roots.stiltRootCount`, `stiltRootHeight01`,
    `stiltRootSpreadRatio`, `stiltRootArch01`; `roots.pneumatophoreDensity`,
    `pneumatophoreHeightM`): mangroves, Pandanus, stilt palms, bald-cypress knees.
