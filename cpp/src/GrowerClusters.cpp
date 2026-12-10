@@ -24,9 +24,9 @@ namespace {
 constexpr int LEAF_INST_STRIDE = 22;
 constexpr double CLUSTER_SCALE_MIN = 0.8, CLUSTER_SCALE_MAX = 1.25;
 constexpr double CLUSTER_REF_SEED = 0x5EEDC1;
-constexpr int CLUSTER_LEVELS = 5; // BLADE_LOD_ROWS, NEEDLE_LOD_STEPS: 5 each
-constexpr int CLUSTER_THIN_LEVELS = 2;           // further levels of a blade cluster, each keeping half the leaves of the one before
-constexpr double CLUSTER_THIN_LEAVES_MIN = 4;    // a cluster of fewer leaves has none
+constexpr int CLUSTER_LEVELS = 5;             // BLADE_LOD_ROWS, NEEDLE_LOD_STEPS: 5 each
+constexpr int CLUSTER_THIN_LEVELS = 2;        // further levels of a blade cluster, each keeping half the leaves of the one before
+constexpr double CLUSTER_THIN_LEAVES_MIN = 4; // a cluster of fewer leaves has none
 constexpr double CLUSTER_LEVEL_TRIANGLE_BUDGET = 40000;
 // The wood at the foliage's levels 2 on: every WOOD_SIDE_STEP'th side of a twig's sweep,
 // and its line within WOOD_LINE_TOLERANCE × lodSize (half a pixel where a viewer picks the
@@ -357,7 +357,7 @@ Vec3 Grower::ClusterInst::direction(const Vec3& localDirection) const {
 }
 Vec3 Grower::ClusterInst::world(const Vec3& localPoint) const { return vector3::Add(base, vector3::Scale(direction(localPoint), scale)); }
 
-constexpr int CLUSTER_GROUND_PASSES = 4;        // swings tried: another vertex can be the lowest after one
+constexpr int CLUSTER_GROUND_PASSES = 4;       // swings tried: another vertex can be the lowest after one
 constexpr double CLUSTER_GROUND_MARGIN = 0.02; // rad past the angle that brings the lowest vertex to the ground
 // Each cluster as an instance of its nearest template (22 floats, as a leaf's: no bend,
 // colour 1, its order, AO 1, the wind sway and phase of its base), its size fitted within

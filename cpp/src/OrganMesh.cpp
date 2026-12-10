@@ -489,8 +489,8 @@ struct PetioleCentre {
 // depth (of the lobe's length), palmateSpreadDeg the outermost lobes' angle from the middle
 // one, lobeTaper how much shorter they are.
 void PalmateLobedMesh(LeafContext& leafContext, int lobeCount, const Vec3& basePoint, const Vec3& startDirection, const Vec3& sideHint, double length,
-                             double archAmount, double camberAmount, double ruffleAmount, double petioleRatio, const Vec3& wind, double order,
-                             double colorTint) {
+                      double archAmount, double camberAmount, double ruffleAmount, double petioleRatio, const Vec3& wind, double order,
+                      double colorTint) {
   const Params& leafSettings = *leafContext.leafSettings;
   const Vec3 direction = vector3::Norm(startDirection);
   Vec3 side = vector3::Scale(vector3::Norm(vector3::Perp(sideHint, direction)), -1);
