@@ -97,7 +97,8 @@
  * Every plant's key changes with the new parameters. A tube leaves out its points on
  * straight runs (a node's point is no longer always there; an axis's or a root's parent
  * point is), and a twig cluster that would reach into the ground is swung clear of it.
- * roots.belowGround false leaves roots out below the soil. */
+ * roots.belowGround false leaves roots out below the soil. A compound leaf and a cluster
+ * of blades have levels past the kite (Template.lodRows 0.5, 0.25). */
 export type ApiVersion = 31;
 
 /** An axis-aligned box: its least and greatest corners. */
@@ -184,7 +185,10 @@ export interface Template {
    * shape; a level may be null where it would not be coarser than the one before. */
   parts: { material: 'wood' | 'leaves' | 'reproductive'; lods: (MeshStream | null)[] }[];
   /** How a viewer picks a level. "rows": a blade, drawn at the coarsest level whose rows
-   * (lodRows[level], 0 = all; the coarsest is a two-triangle kite) are a few pixels apart.
+   * (lodRows[level], 0 = all; 1 is a two-triangle kite) are a few pixels apart. Levels past
+   * the kite have a share of a row (0.5, 0.25), drawn where the kite's one row would be that
+   * share of those pixels: a compound leaf as one blade as wide as keeps its area, and a
+   * cluster of blades keeping every 2nd then every 4th leaf, each grown to keep the area.
    * "needles": a needle shoot keeping every 1st, 2nd, 4th, 8th, 16th needle while one
    * needle (needleWidth, m) stays a pixel wide; each kept needle widened by its step, a
    * four-sided spike at the first three levels and a flat blade at the last two (two

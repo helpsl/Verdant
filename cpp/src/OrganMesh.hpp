@@ -51,6 +51,12 @@ inline constexpr int BLADE_LOD_ROWS[5] = {0, 8, 4, 2, 1};
 // a palmate leaf's petiole at each of its blades' levels
 inline constexpr int PETIOLE_LOD_SEGMENTS[5] = {5, 3, 2, 1, 1}, PETIOLE_LOD_SIDES[5] = {5, 4, 3, 3, 3};
 inline constexpr int BLADE_LOD_LEVELS = 5;
+// Template.lodRows: a blade's rows at each level, then the levels past its kite, drawn where
+// a kite's one row would be this share of the pixels a row is drawn at: a compound leaf as
+// one blade, and a twig cluster keeping every 2nd then every 4th leaf, each grown to keep
+// the area.
+inline constexpr int TEMPLATE_LOD_LEVELS_MAX = 7;
+inline constexpr double TEMPLATE_LOD_ROWS[TEMPLATE_LOD_LEVELS_MAX] = {0, 8, 4, 2, 1, 0.5, 0.25};
 
 // Where an organ's random draws come from: the build's leaf stream, a replay of the draws
 // a build made (a parametric organ: the same at every age), or one fixed value for every

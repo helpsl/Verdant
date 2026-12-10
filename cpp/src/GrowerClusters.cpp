@@ -25,6 +25,8 @@ constexpr int LEAF_INST_STRIDE = 22;
 constexpr double CLUSTER_SCALE_MIN = 0.8, CLUSTER_SCALE_MAX = 1.25;
 constexpr double CLUSTER_REF_SEED = 0x5EEDC1;
 constexpr int CLUSTER_LEVELS = 5; // BLADE_LOD_ROWS, NEEDLE_LOD_STEPS: 5 each
+constexpr int CLUSTER_THIN_LEVELS = 2;           // further levels of a blade cluster, each keeping half the leaves of the one before
+constexpr double CLUSTER_THIN_LEAVES_MIN = 4;    // a cluster of fewer leaves has none
 constexpr double CLUSTER_LEVEL_TRIANGLE_BUDGET = 40000;
 // The wood at the foliage's levels 2 on: every WOOD_SIDE_STEP'th side of a twig's sweep,
 // and its line within WOOD_LINE_TOLERANCE × lodSize (half a pixel where a viewer picks the
@@ -204,6 +206,26 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
     }
     clusterTemplate.levels.push_back(std::move(mesh));
   }
+  // past the kites: every 2nd leaf, then every 4th, each grown to keep the cluster's leaf
+  // area (a needle shoot's levels thin its needles already)
+  for (int thinning = 1; thinning <= CLUSTER_THIN_LEVELS && !clusterTemplate.needles && bladeCount >= CLUSTER_THIN_LEAVES_MIN; thinning++) {
+    const size_t step = size_t{1} << thinning;
+    const double growth = js::Sqrt(static_cast<double>(step));
+    MeshBuffer mesh;
+    for (const Branch* branch : cluster.branches) copyRanges(mesh, *referenceTree.leaves, branch->foliageRanges);
+    size_t leafIndex = 0;
+    std::vector<double> grown(LEAF_INST_STRIDE);
+    for (const Run& run : runs) {
+      const MeshBuffer* lodMesh = lodMeshOf(run, CLUSTER_LEVELS - 1 + thinning);
+      for (size_t j = run.first; j < run.end; j++) {
+        if (leafIndex++ % step != 0) continue;
+        std::copy_n(run.leafSet->instances.begin() + static_cast<std::ptrdiff_t>(j * LEAF_INST_STRIDE), LEAF_INST_STRIDE, grown.begin());
+        for (size_t axis = 3; axis < 12; axis++) grown[axis] *= growth;
+        ExpandLeafInstance(mesh, *lodMesh, grown, 0, &cluster, &run.leafSet->timeline, j * 4);
+      }
+    }
+    clusterTemplate.levels.push_back(std::move(mesh));
+  }
   clusterTemplate.lodSize = (bladeCount + needleCount) != 0 ? (sizeSum / (bladeCount + needleCount)) * frame.inverseSize : 0;
   for (int level = 1; level < CLUSTER_LEVELS; level++) {
     MeshBuffer mesh;
@@ -231,6 +253,8 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
     if (mesh.indices.size() >= previousIndexCount) mesh = MeshBuffer{};
     clusterTemplate.woodLevels.push_back(std::move(mesh));
   }
+  // (the thinned levels: the wood of the level before)
+  while (clusterTemplate.woodLevels.size() + 1 < clusterTemplate.levels.size()) clusterTemplate.woodLevels.emplace_back();
   for (const MeshBuffer* mesh : {&clusterTemplate.wood, clusterTemplate.levels.data()})
     for (uint32_t vertex = 0; vertex < mesh->count; vertex++) clusterTemplate.bound = js::Max(clusterTemplate.bound, js::Hypot(mesh->positions[vertex * 3], mesh->positions[vertex * 3 + 1], mesh->positions[vertex * 3 + 2]));
   // its flower and fruit sites, each with last year's place, in the frame

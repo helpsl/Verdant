@@ -11,8 +11,7 @@ measurement; "unchecked" ones were found but not yet confirmed.
 | Item | Measured | Change |
 |---|---|---|
 | Twig-cluster pool spread thin (checked) | about 30 templates × 2 parts a tree; half the draws serve under 10% of the clusters | fewer templates by default (the game sets `habit.clusterTemplateCount` 8); merge a cluster's wood and leaf parts where a viewer draws both with one program |
-| Compound leaves bottom out high (checked) | 50–62 triangles a leaf at the last level; a bipinnate leaf's level 1 is a copy of level 0 (acacia 3.5M triangles at the coarsest) | a last level of one blade per pinna, then one per leaf |
-| Blade clusters never thin (checked) | every leaf stays a three-triangle kite: an oak's least is 1.16M triangles | a cluster level that keeps a share of its leaves, each grown to keep the area (as the viewer's pruning does for free leaves) |
+| Bipinnate leaves' level 1 (checked) | a copy of level 0 (acacia: 440M triangles at level 1 against 28M at level 2) | a level of its own between them |
 | Sheaths and spine clusters without levels (checked) | bamboo's least is 935k triangles | levels as the leaves' |
 | Template vertex data (checked) | 64–104 bytes a vertex, constant streams included: 16–80 MB a clustered species | quantised positions and normals; constant streams as one value |
 | Flowers and fruit never thin (checked) | elder framed whole in 900 pixels: 11,340 flowers and 9,100 fruit about a pixel each, 141k triangles at their last levels (a cone, an octahedron) | prune them in the viewer as leaves are |
@@ -27,7 +26,9 @@ to 185k, poplar 248k to 139k, spruce 198k to 83k, pine 213k to 155k, apple 48k t
 twig cluster that would reach into the ground is swung up about its base until it clears
 it (banyan, mangrove, bush and silver fir had leaves to 0.5 m below). `roots.belowGround`
 false ends each root in soil at its first point under the surface (apple 798 root points
-to 14; a lettuce's roots all go).
+to 14; a lettuce's roots all go). A compound leaf has a last level of one blade (ash 65M
+triangles at its coarsest to 1.4M, acacia 14M to 0.46M, rowan 3.4M to 57k), and a cluster
+of blades two more that keep every 2nd then every 4th leaf (`Template.lodRows` 0.5, 0.25).
 
 ## Parameters
 

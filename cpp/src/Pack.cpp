@@ -274,7 +274,8 @@ void WriteTempl(Tape& tape, const PackTemplate& packTemplate) {
   }
   if (packTemplate.hasLodRows) {
     tape.writeKey("lodRows");
-    tape.writeNumbers({0, 8, 4, 2, 1});
+    const size_t levelCount = std::clamp(packTemplate.parts.back().lods.size(), size_t{BLADE_LOD_LEVELS}, size_t{TEMPLATE_LOD_LEVELS_MAX});
+    tape.writeNumbers(TEMPLATE_LOD_ROWS, TEMPLATE_LOD_ROWS + levelCount);
   }
   if (!packTemplate.sizeFirst && !IsUndef(packTemplate.lodSize)) {
     tape.writeKey("lodSize");
