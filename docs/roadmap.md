@@ -13,11 +13,16 @@ measurement; "unchecked" ones were found but not yet confirmed.
 | Twig-cluster pool spread thin (checked) | about 30 templates × 2 parts a tree; half the draws serve under 10% of the clusters | fewer templates by default (the game sets `habit.clusterTemplateCount` 8); merge a cluster's wood and leaf parts where a viewer draws both with one program |
 | Bipinnate leaves' level 1 (checked) | a copy of level 0 (acacia: 440M triangles at level 1 against 28M at level 2) | a level of its own between them |
 | Sheaths and spine clusters without levels (checked) | bamboo's least is 935k triangles | levels as the leaves' |
-| Template vertex data (checked) | 64–104 bytes a vertex, constant streams included: 16–80 MB a clustered species | quantised positions and normals; constant streams as one value |
 | Flowers and fruit never thin (checked) | elder framed whole in 900 pixels: 11,340 flowers and 9,100 fruit about a pixel each, 141k triangles at their last levels (a cone, an octahedron) | prune them in the viewer as leaves are |
 | Tubes under a pixel (unchecked) | sub-pixel twigs and their tips are most of the wood at every distance in the viewer | a size floor per tube in the viewer and in docs/tubes.md |
 | Tube vertex shader (unchecked) | 14–19 texel fetches a vertex where 4–5 would do | bake the ring frame per point |
 | Level thresholds (unchecked) | only in the viewer's constants (spider-net) | state each `lodKind`'s rule and thresholds in the API |
+
+Done (API 32): a template's levels are integers (`TemplateMesh`: 16-bit positions in the
+level's box, octahedral normals, 8-bit colours as square roots, wind, order and AO; 16-bit
+indices where they reach), 33–37 bytes a vertex with the indices where the floats took
+about 115: an ash's templates 141 MB → 44 MB, an oak's 44 → 14. A viewer hands them to the
+GPU as they are; `decodeTemplateMesh` (output) gives floats.
 
 Done (API 31): a wood point on a straight run is left out (within 8% of its radius of the
 line between the points kept either side, its radius and the time it forms on the line's

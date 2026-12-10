@@ -106,9 +106,9 @@
     if (plant.tubes) add(tubesToMesh(plant.tubes, { time: age }), 'wood');
     add(plant.organMesh, 'leaves');
     add(supportMesh(plant.supports), 'support');
-    const live = liveInstances(plant, templates);
+    const live = liveInstances(plant, templates), O = output();
     // a part at level k: the one before where it is null (no coarser than that one)
-    const levelOf = (p, k) => { let L = Math.min(k, p.lods.length - 1); while (L > 0 && !p.lods[L]) L--; return p.lods[L]; };
+    const levelOf = (p, k) => { let L = Math.min(k, p.lods.length - 1); while (L > 0 && !p.lods[L]) L--; return p.lods[L] && O.decodeTemplateMesh(p.lods[L]); };
     const trisAt = (k) => live.reduce((a, { t, d }) => a + (t ? d.length * t.parts.reduce((b, p) => { const l = levelOf(p, k); return b + (l ? l.index.length / 3 : 0); }, 0) : 0), 0);
     let lod = opts.lod != null ? opts.lod : 0;
     if (opts.lod == null && opts.maxTris) while (lod < 3 && trisAt(lod) > opts.maxTris) lod++;
@@ -196,7 +196,7 @@
         const ql = Math.hypot(...q);
         T.push(...x.pos); R.push(...q.map((v) => v / ql)); Sc.push(s, s, s);
       }
-      const prims = t.parts.map((p) => (p.lods[0] ? primitive(p.lods[0], p.material) : null));
+      const prims = t.parts.map((p) => (p.lods[0] ? primitive(output().decodeTemplateMesh(p.lods[0]), p.material) : null));
       extensionsUsed.add('EXT_mesh_gpu_instancing');
       addMesh(t.kind + ' ' + si, prims, { extensions: { EXT_mesh_gpu_instancing: { attributes: {
         TRANSLATION: accessor(new Float32Array(T), 3), ROTATION: accessor(new Float32Array(R), 4), SCALE: accessor(new Float32Array(Sc), 3) } } } });

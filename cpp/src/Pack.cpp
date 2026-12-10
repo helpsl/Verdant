@@ -189,6 +189,8 @@ void StreamBounds(const Stream& stream, Vec3& boundsMin, Vec3& boundsMax) {
     }
 }
 
+void WriteTemplateStream(Tape& tape, const Stream& stream);
+
 struct Part {
   const char* material;
   std::vector<std::optional<Stream>> lods;
@@ -261,7 +263,7 @@ void WriteTempl(Tape& tape, const PackTemplate& packTemplate) {
     tape.writeArray(part.lods.size());
     for (const auto& lod : part.lods) {
       if (lod)
-        WriteStream(tape, *lod);
+        WriteTemplateStream(tape, *lod);
       else
         tape.writeNull();
     }
@@ -342,6 +344,150 @@ double Snorm(double value, double max) { return js::Round(js::Min(1, js::Max(-1,
 constexpr double ALWAYS_AT = -1, NEVER_AT = 1e6;
 int TimeKind(double time) { return time <= ALWAYS_AT ? 0 : time >= NEVER_AT ? 255
                                                                             : -1; }
+
+// A template level as integers (api/Verdant.d.ts TemplateMesh): positions and uv over the
+// level's own ranges, a unit normal folded onto an octahedron, colours as square roots (so
+// the dark ones keep their steps), times as an instance set's are (InstanceSet.timeline)
+constexpr double TEMPLATE_ORDER_STEPS = 20;
+void WriteTemplateStream(Tape& tape, const Stream& stream) {
+  const size_t count = stream.vertexCount;
+  auto rangeOf = [&](const std::vector<float>& values, size_t width, std::vector<double>& low, std::vector<double>& span) {
+    low.assign(width, js::POSITIVE_INFINITY);
+    std::vector<double> high(width, -js::POSITIVE_INFINITY);
+    for (size_t i = 0; i < values.size(); i++) {
+      low[i % width] = js::Min(low[i % width], values[i]);
+      high[i % width] = js::Max(high[i % width], values[i]);
+    }
+    span.assign(width, 0);
+    for (size_t k = 0; k < width; k++) {
+      if (!(low[k] <= high[k])) low[k] = high[k] = 0;
+      span[k] = high[k] - low[k];
+    }
+  };
+  auto unorm16 = [&](const std::vector<float>& values, size_t width, const std::vector<double>& low, const std::vector<double>& span) {
+    std::vector<uint16_t> codes(values.size());
+    for (size_t i = 0; i < values.size(); i++) codes[i] = static_cast<uint16_t>(Unorm(values[i], low[i % width], span[i % width], 65535));
+    return codes;
+  };
+  std::vector<double> positionMin, positionRange, uvMin, uvRange, windMin, windRange;
+  rangeOf(stream.position, 3, positionMin, positionRange);
+  rangeOf(stream.uv, 2, uvMin, uvRange);
+  rangeOf(stream.wind, 3, windMin, windRange);
+  double colorMax = 1;
+  for (const std::vector<float>* colors : {&stream.color, &stream.color2, &stream.color3})
+    for (const float value : *colors) colorMax = js::Max(colorMax, value);
+  auto colorCodes = [&](const std::vector<float>& values) {
+    std::vector<uint8_t> codes(values.size());
+    for (size_t i = 0; i < values.size(); i++) codes[i] = static_cast<uint8_t>(js::Round(js::Sqrt(Clamp(values[i] / colorMax, 0, 1)) * 255));
+    return codes;
+  };
+  std::vector<int8_t> normals(count * 2);
+  for (size_t i = 0; i < count; i++) {
+    const double x = stream.normal[i * 3], y = stream.normal[i * 3 + 1], z = stream.normal[i * 3 + 2], sum = js::Abs(x) + js::Abs(y) + js::Abs(z);
+    double u = sum > 0 ? x / sum : 0, v = sum > 0 ? y / sum : 0;
+    if (z < 0) {
+      const double foldedU = (1 - js::Abs(v)) * (u >= 0 ? 1 : -1), foldedV = (1 - js::Abs(u)) * (v >= 0 ? 1 : -1);
+      u = foldedU;
+      v = foldedV;
+    }
+    normals[i * 2] = static_cast<int8_t>(Snorm(u, 127));
+    normals[i * 2 + 1] = static_cast<int8_t>(Snorm(v, 127));
+  }
+  std::vector<uint8_t> wind(stream.wind.size()), order(count), occlusion(count);
+  for (size_t i = 0; i < stream.wind.size(); i++) wind[i] = static_cast<uint8_t>(Unorm(stream.wind[i], windMin[i % 3], windRange[i % 3], 255));
+  for (size_t i = 0; i < count; i++) {
+    order[i] = static_cast<uint8_t>(Clamp(js::Round(stream.order[i] * TEMPLATE_ORDER_STEPS), 0, 255));
+    occlusion[i] = static_cast<uint8_t>(Unorm(stream.occlusion[i], 0, 1, 255));
+  }
+  std::array<double, 4> timelineMin{}, timelineRange{};
+  std::vector<uint8_t> timeline;
+  if (stream.hasTimeline) {
+    std::array<double, 4> timelineMax{};
+    timelineMin.fill(js::POSITIVE_INFINITY);
+    timelineMax.fill(-js::POSITIVE_INFINITY);
+    for (size_t i = 0; i < stream.timeline.size(); i++)
+      if (TimeKind(stream.timeline[i]) < 0) {
+        timelineMin[i % 4] = js::Min(timelineMin[i % 4], stream.timeline[i]);
+        timelineMax[i % 4] = js::Max(timelineMax[i % 4], stream.timeline[i]);
+      }
+    for (size_t k = 0; k < 4; k++) {
+      if (!(timelineMin[k] <= timelineMax[k])) timelineMin[k] = timelineMax[k] = 0;
+      timelineRange[k] = timelineMax[k] - timelineMin[k];
+    }
+    timeline.resize(stream.timeline.size());
+    for (size_t i = 0; i < timeline.size(); i++) {
+      const int timeKind = TimeKind(stream.timeline[i]);
+      timeline[i] = static_cast<uint8_t>(timeKind >= 0 ? timeKind : 1 + Unorm(stream.timeline[i], timelineMin[i % 4], timelineRange[i % 4], 253, (i % 4) % 2 ? 1 : -1));
+    }
+  }
+  const size_t fieldCount = 16 + static_cast<int>(stream.hasColor2) + static_cast<int>(stream.hasColor3) + 3 * static_cast<int>(stream.hasTimeline) + static_cast<int>(stream.hasOrigin) + static_cast<int>(stream.hasLoad);
+  tape.writeObject(fieldCount);
+  tape.writeKey("vertexCount");
+  tape.writeNumber(stream.vertexCount);
+  tape.writeKey("position");
+  const std::vector<uint16_t> positions = unorm16(stream.position, 3, positionMin, positionRange);
+  tape.writeTypedArray(BufferType::U16, positions.data(), positions.size());
+  tape.writeKey("positionMin");
+  tape.writeNumbers(positionMin.begin(), positionMin.end());
+  tape.writeKey("positionRange");
+  tape.writeNumbers(positionRange.begin(), positionRange.end());
+  tape.writeKey("normal");
+  tape.writeTypedArray(BufferType::I8, normals.data(), normals.size());
+  tape.writeKey("uv");
+  const std::vector<uint16_t> uvs = unorm16(stream.uv, 2, uvMin, uvRange);
+  tape.writeTypedArray(BufferType::U16, uvs.data(), uvs.size());
+  tape.writeKey("uvMin");
+  tape.writeNumbers(uvMin.begin(), uvMin.end());
+  tape.writeKey("uvRange");
+  tape.writeNumbers(uvRange.begin(), uvRange.end());
+  tape.writeKey("color");
+  const std::vector<uint8_t> colors = colorCodes(stream.color);
+  tape.writeTypedArray(BufferType::U8, colors.data(), colors.size());
+  tape.writeKey("colorMax");
+  tape.writeNumber(colorMax);
+  tape.writeKey("wind");
+  tape.writeTypedArray(BufferType::U8, wind.data(), wind.size());
+  tape.writeKey("windMin");
+  tape.writeNumbers(windMin.begin(), windMin.end());
+  tape.writeKey("windRange");
+  tape.writeNumbers(windRange.begin(), windRange.end());
+  tape.writeKey("order");
+  tape.writeTypedArray(BufferType::U8, order.data(), order.size());
+  tape.writeKey("ao");
+  tape.writeTypedArray(BufferType::U8, occlusion.data(), occlusion.size());
+  tape.writeKey("index");
+  if (count <= 65536) {
+    const std::vector<uint16_t> narrow(stream.index.begin(), stream.index.end());
+    tape.writeTypedArray(BufferType::U16, narrow.data(), narrow.size());
+  } else
+    tape.writeTypedArray(BufferType::U32, stream.index.data(), stream.index.size());
+  if (stream.hasColor2) {
+    tape.writeKey("color2");
+    const std::vector<uint8_t> codes = colorCodes(stream.color2);
+    tape.writeTypedArray(BufferType::U8, codes.data(), codes.size());
+  }
+  if (stream.hasColor3) {
+    tape.writeKey("color3");
+    const std::vector<uint8_t> codes = colorCodes(stream.color3);
+    tape.writeTypedArray(BufferType::U8, codes.data(), codes.size());
+  }
+  if (stream.hasTimeline) {
+    tape.writeKey("timeline");
+    tape.writeTypedArray(BufferType::U8, timeline.data(), timeline.size());
+    tape.writeKey("timelineMin");
+    tape.writeNumbers(timelineMin.begin(), timelineMin.end());
+    tape.writeKey("timelineRange");
+    tape.writeNumbers(timelineRange.begin(), timelineRange.end());
+  }
+  if (stream.hasOrigin) {
+    tape.writeKey("origin");
+    tape.writeFloat32Array(stream.origin);
+  }
+  if (stream.hasLoad) {
+    tape.writeKey("loadOffset");
+    tape.writeFloat32Array(stream.loadOffset);
+  }
+}
 
 template <class T>
 void Put(std::vector<uint8_t>& buffer, size_t offset, T value) { std::memcpy(buffer.data() + offset, &value, sizeof(T)); }
