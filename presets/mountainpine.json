@@ -7,6 +7,16 @@
   "wood.barkPattern: dark, scaly"
  ],
  "params": {
+  "staminate.layout": "Catkin",
+  "staminate.position": "Axillary",
+  "staminate.countPerShoot": 10,
+  "staminate.shootShare01": 0.45,
+  "staminate.lengthM": 0.012,
+  "staminate.radiusM": 0.003,
+  "staminate.pendulous01": 0,
+  "staminate.color": "#d8c060",
+  "staminate.bloomTimeYears": 0.2,
+  "staminate.sheddingTimeYears": 0.28,
   "ecology.warmestMonthMinC": 7,
   "ecology.warmestMonthMaxC": 20,
   "ecology.coldestMonthMinC": -35,

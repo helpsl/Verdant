@@ -70,6 +70,8 @@
   "view.distanceM": 16.07,
   "view.targetHeightM": 4.75,
   "orders[0].leaf.pinnaPairCount": 22,
+  "orders[0].leaf.palmateFusion01": 0.55,
+  "orders[0].leaf.plicationDeg": 25,
   "orders[0].leaf.palmateHalfSpreadDeg": 75
  }
 }

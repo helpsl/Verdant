@@ -7,6 +7,16 @@
   "wood.barkPattern: deeply furrowed with age"
  ],
  "params": {
+  "staminate.layout": "Catkin",
+  "staminate.position": "Axillary",
+  "staminate.countPerShoot": 2,
+  "staminate.shootShare01": 0.45,
+  "staminate.lengthM": 0.07,
+  "staminate.radiusM": 0.005,
+  "staminate.pendulous01": 1,
+  "staminate.color": "#a04a52",
+  "staminate.bloomTimeYears": 0.08,
+  "staminate.sheddingTimeYears": 0.16,
   "ecology.warmestMonthMinC": 12,
   "ecology.warmestMonthMaxC": 32,
   "ecology.coldestMonthMinC": -35,

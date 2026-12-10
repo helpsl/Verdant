@@ -21,8 +21,16 @@ inline bool BladeIsOpen(const Params& leafSettings) {
   return !(js::OrElse(leafSettings.laminaClosure, 0) > 0.12) && !(js::Round(js::OrElse(leafSettings.laminaTears, 0)) > 0) &&
          !(js::Round(js::OrElse(leafSettings.laminaHoles, 0)) > 0);
 }
+// A palmately lobed blade's lobes (leaf.lobing Palmate: 2 x marginLobes + 1, each with its
+// own midrib, radiating from the petiole's top), or 0: a tubular lamina has none.
+inline int PalmateLobeCount(const Params& leafSettings) {
+  if (leafSettings.lobing != Lobing::Palmate || js::OrElse(leafSettings.laminaClosure, 0) > 0.12) return 0;
+  const int perSide = static_cast<int>(js::Max(0, js::Round(js::OrElse(leafSettings.marginLobes, 0))));
+  return perSide > 0 ? 2 * perSide + 1 : 0;
+}
 inline bool BladeIsFlat(const Params& leafSettings) {
   return leafSettings.leafComplexity == LeafComplexity::Simple && !(leafSettings.petioleInsertion > 0.32) && BladeIsOpen(leafSettings) &&
+         PalmateLobeCount(leafSettings) == 0 &&
          !(leafSettings.petioleThickness > 0 && leafSettings.petioleRatio > 0.01) && !(leafSettings.midribRadius > 0);
 }
 
@@ -43,6 +51,12 @@ inline constexpr int BLADE_LOD_ROWS[5] = {0, 8, 4, 2, 1};
 // a palmate leaf's petiole at each of its blades' levels
 inline constexpr int PETIOLE_LOD_SEGMENTS[5] = {5, 3, 2, 1, 1}, PETIOLE_LOD_SIDES[5] = {5, 4, 3, 3, 3};
 inline constexpr int BLADE_LOD_LEVELS = 5;
+// Template.lodRows: a blade's rows at each level, then the levels past its kite, drawn where
+// a kite's one row would be this share of the pixels a row is drawn at: a compound leaf as
+// one blade, and a twig cluster keeping every 2nd then every 4th leaf, each grown to keep
+// the area.
+inline constexpr int TEMPLATE_LOD_LEVELS_MAX = 7;
+inline constexpr double TEMPLATE_LOD_ROWS[TEMPLATE_LOD_LEVELS_MAX] = {0, 8, 4, 2, 1, 0.5, 0.25};
 
 // Where an organ's random draws come from: the build's leaf stream, a replay of the draws
 // a build made (a parametric organ: the same at every age), or one fixed value for every
@@ -121,6 +135,7 @@ struct LeafContext {
   // organ's row count is set by. 0: none.
   double furl = 0, wilt = 0, coilRows = 0;
   double interjectedLeafletRatio = 0; // an axis's pinnate leaf: its interjected leaflets, of the envelope's length
+  bool palmateLobe = false;           // the blade being made is one lobe of a palmately lobed leaf
   FnRef<double(const Vec3&)> heightOf;
   FnRef<double(const Vec3&)> lightAt;
   FnRef<Vec3(const Vec3&, double)> liftTo;

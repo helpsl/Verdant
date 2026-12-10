@@ -24,7 +24,9 @@ namespace {
 constexpr int LEAF_INST_STRIDE = 22;
 constexpr double CLUSTER_SCALE_MIN = 0.8, CLUSTER_SCALE_MAX = 1.25;
 constexpr double CLUSTER_REF_SEED = 0x5EEDC1;
-constexpr int CLUSTER_LEVELS = 5; // BLADE_LOD_ROWS, NEEDLE_LOD_STEPS: 5 each
+constexpr int CLUSTER_LEVELS = 5;             // BLADE_LOD_ROWS, NEEDLE_LOD_STEPS: 5 each
+constexpr int CLUSTER_THIN_LEVELS = 2;        // further levels of a blade cluster, each keeping half the leaves of the one before
+constexpr double CLUSTER_THIN_LEAVES_MIN = 4; // a cluster of fewer leaves has none
 constexpr double CLUSTER_LEVEL_TRIANGLE_BUDGET = 40000;
 // The wood at the foliage's levels 2 on: every WOOD_SIDE_STEP'th side of a twig's sweep,
 // and its line within WOOD_LINE_TOLERANCE × lodSize (half a pixel where a viewer picks the
@@ -204,6 +206,26 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
     }
     clusterTemplate.levels.push_back(std::move(mesh));
   }
+  // past the kites: every 2nd leaf, then every 4th, each grown to keep the cluster's leaf
+  // area (a needle shoot's levels thin its needles already)
+  for (int thinning = 1; thinning <= CLUSTER_THIN_LEVELS && !clusterTemplate.needles && bladeCount >= CLUSTER_THIN_LEAVES_MIN; thinning++) {
+    const size_t step = size_t{1} << thinning;
+    const double growth = js::Sqrt(static_cast<double>(step));
+    MeshBuffer mesh;
+    for (const Branch* branch : cluster.branches) copyRanges(mesh, *referenceTree.leaves, branch->foliageRanges);
+    size_t leafIndex = 0;
+    std::vector<double> grown(LEAF_INST_STRIDE);
+    for (const Run& run : runs) {
+      const MeshBuffer* lodMesh = lodMeshOf(run, CLUSTER_LEVELS - 1 + thinning);
+      for (size_t j = run.first; j < run.end; j++) {
+        if (leafIndex++ % step != 0) continue;
+        std::copy_n(run.leafSet->instances.begin() + static_cast<std::ptrdiff_t>(j * LEAF_INST_STRIDE), LEAF_INST_STRIDE, grown.begin());
+        for (size_t axis = 3; axis < 12; axis++) grown[axis] *= growth;
+        ExpandLeafInstance(mesh, *lodMesh, grown, 0, &cluster, &run.leafSet->timeline, j * 4);
+      }
+    }
+    clusterTemplate.levels.push_back(std::move(mesh));
+  }
   clusterTemplate.lodSize = (bladeCount + needleCount) != 0 ? (sizeSum / (bladeCount + needleCount)) * frame.inverseSize : 0;
   for (int level = 1; level < CLUSTER_LEVELS; level++) {
     MeshBuffer mesh;
@@ -231,6 +253,8 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
     if (mesh.indices.size() >= previousIndexCount) mesh = MeshBuffer{};
     clusterTemplate.woodLevels.push_back(std::move(mesh));
   }
+  // (the thinned levels: the wood of the level before)
+  while (clusterTemplate.woodLevels.size() + 1 < clusterTemplate.levels.size()) clusterTemplate.woodLevels.emplace_back();
   for (const MeshBuffer* mesh : {&clusterTemplate.wood, clusterTemplate.levels.data()})
     for (uint32_t vertex = 0; vertex < mesh->count; vertex++) clusterTemplate.bound = js::Max(clusterTemplate.bound, js::Hypot(mesh->positions[vertex * 3], mesh->positions[vertex * 3 + 1], mesh->positions[vertex * 3 + 2]));
   // its flower and fruit sites, each with last year's place, in the frame
@@ -333,6 +357,8 @@ Vec3 Grower::ClusterInst::direction(const Vec3& localDirection) const {
 }
 Vec3 Grower::ClusterInst::world(const Vec3& localPoint) const { return vector3::Add(base, vector3::Scale(direction(localPoint), scale)); }
 
+constexpr int CLUSTER_GROUND_PASSES = 4;       // swings tried: another vertex can be the lowest after one
+constexpr double CLUSTER_GROUND_MARGIN = 0.02; // rad past the angle that brings the lowest vertex to the ground
 // Each cluster as an instance of its nearest template (22 floats, as a leaf's: no bend,
 // colour 1, its order, AO 1, the wind sway and phase of its base), its size fitted within
 // CLUSTER_SCALE_MIN..MAX, turned so its base leaves the parent along the real twig's
@@ -341,6 +367,35 @@ void Grower::placeClusters() {
   const std::vector<ClusterTemplate>& pool = *clusterContext->pool;
   std::vector<int> setOf(pool.size(), -1);
   std::vector<ClusterSet> sets;
+  // a template's outermost vertices (its wood's and leaves', one each way of 26), in its own frame
+  std::vector<std::vector<Vec3>> outermost(pool.size());
+  auto outermostOf = [&](size_t templateIndex) -> const std::vector<Vec3>& {
+    std::vector<Vec3>& points = outermost[templateIndex];
+    if (!points.empty()) return points;
+    const ClusterTemplate& clusterTemplate = pool[templateIndex];
+    for (int x = -1; x <= 1; x++)
+      for (int y = -1; y <= 1; y++)
+        for (int z = -1; z <= 1; z++) {
+          if (x == 0 && y == 0 && z == 0) continue;
+          const Vec3 way{static_cast<double>(x), static_cast<double>(y), static_cast<double>(z)};
+          double furthest = -js::POSITIVE_INFINITY;
+          Vec3 found{0, 0, 0};
+          auto scan = [&](const MeshBuffer& mesh) {
+            for (size_t k = 0; k + 2 < mesh.positions.size(); k += 3) {
+              const Vec3 position{mesh.positions[k], mesh.positions[k + 1], mesh.positions[k + 2]};
+              const double along = vector3::Dot(position, way);
+              if (along > furthest) {
+                furthest = along;
+                found = position;
+              }
+            }
+          };
+          scan(clusterTemplate.wood);
+          if (!clusterTemplate.levels.empty()) scan(clusterTemplate.levels[0]);
+          points.push_back(found);
+        }
+    return points;
+  };
   for (Branch* branch : clusterRoots) {
     const ClusterDesc& cluster = *branch->cluster; // NOLINT(bugprone-unchecked-optional-access): every cluster root has its cluster (cutClusters)
     const auto description = DescribeCluster(cluster);
@@ -358,6 +413,30 @@ void Grower::placeClusters() {
     instance.right = turnedFrame[0];
     instance.upward = turnedFrame[1];
     instance.heading = turnedFrame[2];
+    // A cluster that would reach into the ground (its branch sags, and the template is not
+    // the twig that grew there) is swung up about its base until it clears it.
+    for (int pass = 0; pass < CLUSTER_GROUND_PASSES; pass++) {
+      const double baseHeight = heightOf(instance.base);
+      if (baseHeight <= LEAF_FLOOR) break;
+      double lowest = js::POSITIVE_INFINITY;
+      Vec3 lowestPoint{};
+      for (const Vec3& localPoint : outermostOf(best)) {
+        const Vec3 point = instance.world(localPoint);
+        if (heightOf(point) < lowest) {
+          lowest = heightOf(point);
+          lowestPoint = point;
+        }
+      }
+      if (!(lowest < LEAF_FLOOR)) break;
+      const Vec3 arm = vector3::Sub(lowestPoint, instance.base), level = vector3::Perp(arm, upAxis);
+      const double armLength = vector3::Len(arm), levelLength = vector3::Len(level);
+      if (armLength < 1e-9 || levelLength < 1e-9) break;
+      const Vec3 axis = vector3::Norm(vector3::Cross(level, upAxis));
+      const double swing = js::Asin(Clamp((LEAF_FLOOR - baseHeight) / armLength, -1, 1)) - js::Asin(Clamp((lowest - baseHeight) / armLength, -1, 1)) + CLUSTER_GROUND_MARGIN;
+      instance.right = vector3::RotAxis(instance.right, axis, swing);
+      instance.upward = vector3::RotAxis(instance.upward, axis, swing);
+      instance.heading = vector3::RotAxis(instance.heading, axis, swing);
+    }
     if (setOf[best] < 0) {
       setOf[best] = static_cast<int>(sets.size());
       sets.push_back({});

@@ -1,5 +1,7 @@
 // PASS 4's helpers: playback's intervals, the leaf settings, meshed leaves, leaf templates
 // and instances. The pass itself is in GrowerFoliagePass.cpp.
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +19,7 @@
 namespace verdant {
 
 namespace {
+constexpr double FAN_WEB_SHADE = 0.92, FAN_CREASE_SHADE = 0.8;
 constexpr double LEAF_FALL_SPAN = 0.12, LEAF_OUT_STAGGER = 0.03, LEAF_OUT_SPAN = 0.07;
 inline double JsMod(double a, double b) { return std::fmod(a, b); }
 } // namespace
@@ -282,6 +285,30 @@ void Grower::emitFoliarOrganBody(const Vec3& basePoint, const Vec3& outDirection
                PETIOLE_LOD_SIDES[bladeLod]);
     }
     const Vec3 fanAxis = vector3::Norm(vector3::Cross(sideHint, outDirection));
+    auto lobeDirectionAt = [&](double k) {
+      return vector3::Norm(vector3::RotAxis(outDirection, fanAxis, (lobes > 1 ? (k / (lobes - 1)) * 2 - 1 : 0) * DegreesToRadians(leafSettings->palmateSpreadDeg)));
+    };
+    auto lobeLengthAt = [&](double k) { return size * (1 - leafSettings->petioleRatio) * (1 - 0.32 * js::Abs(lobes > 1 ? (k / (lobes - 1)) * 2 - 1 : 0)); };
+    // a fan leaf: each segment joined to the next out to the fused share of its length, the
+    // blade between them folded down to a crease
+    const double fusion = Clamp(leafSettings->palmateFusion, 0, 1);
+    if (fusion > 0 && lobes > 1) {
+      MeshBuffer& mesh = *leaves;
+      const double fold = js::Tan(DegreesToRadians(Clamp(leafSettings->plicationDeg, 0, 60)));
+      const double occlusion = Clamp(lightAt(fanBase), 0.22, 1.0);
+      const Color webColor = color3::Scale(baseLeafColor, FAN_WEB_SHADE);
+      for (double k = 0; k + 1 < lobes; k++) {
+        const Vec3 rib = vector3::AddScaled(fanBase, lobeDirectionAt(k), lobeLengthAt(k) * fusion), nextRib = vector3::AddScaled(fanBase, lobeDirectionAt(k + 1), lobeLengthAt(k + 1) * fusion);
+        const Vec3 crease = vector3::AddScaled(vector3::Lerp(rib, nextRib, 0.5), fanAxis, -0.5 * vector3::Len(vector3::Sub(nextRib, rib)) * fold);
+        const uint32_t baseVertex = mesh.count;
+        mesh.addVertex(fanBase, fanAxis, 0.5, 0, webColor, wind, order, occlusion);
+        mesh.addVertex(rib, fanAxis, 0, fusion, webColor, wind, order, occlusion);
+        mesh.addVertex(crease, fanAxis, 0.5, fusion, color3::Scale(webColor, FAN_CREASE_SHADE), wind, order, occlusion);
+        mesh.addVertex(nextRib, fanAxis, 1, fusion, webColor, wind, order, occlusion);
+        mesh.tri(baseVertex, baseVertex + 1, baseVertex + 2);
+        mesh.tri(baseVertex, baseVertex + 2, baseVertex + 3);
+      }
+    }
     for (double k = 0; k < lobes; k++) {
       const double lobeOffset = lobes > 1 ? (k / (lobes - 1)) * 2 - 1 : 0;
       const Vec3 lobeDirection = vector3::Norm(vector3::RotAxis(outDirection, fanAxis, lobeOffset * DegreesToRadians(leafSettings->palmateSpreadDeg)));
@@ -306,6 +333,59 @@ double MeshArea(const MeshBuffer& mesh) {
     area += 0.5 * vector3::Len(vector3::Cross(vector3::Sub(second, first), vector3::Sub(third, first)));
   }
   return area;
+}
+
+// A compound leaf's last level: the whole leaf as one kite along its length (+Z), its
+// corners at the mean height and colour of the coarse level's vertices near them, as wide
+// as keeps the full leaf's area.
+MeshBuffer OneBladeLevel(const MeshBuffer& full, const MeshBuffer& coarse) {
+  MeshBuffer kite;
+  if (coarse.count < 3) return kite;
+  double startZ = js::POSITIVE_INFINITY, endZ = -js::POSITIVE_INFINITY;
+  for (uint32_t vertex = 0; vertex < coarse.count; vertex++) {
+    startZ = js::Min(startZ, coarse.positions[vertex * 3 + 2]);
+    endZ = js::Max(endZ, coarse.positions[vertex * 3 + 2]);
+  }
+  const double length = endZ - startZ;
+  if (!(length > 1e-9)) return kite;
+  // the leaf in thirds along its length: each third's mean vertex
+  struct Mean {
+    Vec3 position{}, normal{}, wind{};
+    Color color = Color::sized(Color::MAX_KEYS * 3); // every colour key's sum
+    double order = 0, occlusion = 0, count = 0;
+  };
+  const int keyCount = coarse.hasColorKeys ? static_cast<int>(std::min(coarse.colorKeys.size(), size_t{Color::MAX_KEYS - 1})) : 0;
+  std::array<Mean, 3> thirds{};
+  for (uint32_t vertex = 0; vertex < coarse.count; vertex++) {
+    Mean& mean = thirds[static_cast<size_t>(Clamp(js::Floor((coarse.positions[vertex * 3 + 2] - startZ) / length * 3), 0, 2))];
+    for (int axis = 0; axis < 3; axis++) {
+      mean.position[axis] += coarse.positions[vertex * 3 + axis];
+      mean.normal[axis] += coarse.normals[vertex * 3 + axis];
+      mean.color[axis] += coarse.colors[vertex * 3 + axis];
+      for (int key = 0; key < keyCount; key++) mean.color[3 * (key + 1) + axis] += coarse.colorKeys[static_cast<size_t>(key)][vertex * 3 + axis];
+      mean.wind[axis] += coarse.wind[vertex * 3 + axis];
+    }
+    mean.order += coarse.order[vertex];
+    mean.occlusion += coarse.occlusion[vertex];
+    mean.count++;
+  }
+  for (size_t third = 0; third < 3; third++) {
+    if (!(thirds[third].count > 0)) thirds[third] = thirds[third == 0 ? 1 : third - 1];
+    if (!(thirds[third].count > 0)) return kite;
+  }
+  const double halfWidth = MeshArea(full) / length;
+  auto corner = [&](const Mean& mean, double x, double z, double u, double v) {
+    const double share = 1 / mean.count;
+    Color color = Color::sized(3 * (keyCount + 1));
+    for (int k = 0; k < 3 * (keyCount + 1); k++) color[k] = mean.color[k] * share;
+    kite.addVertex({x, mean.position[1] * share, z}, vector3::Norm(mean.normal), u, v, color, vector3::Scale(mean.wind, share), mean.order * share, mean.occlusion * share);
+  };
+  corner(thirds[0], 0, startZ, 0.5, 0);
+  corner(thirds[1], -halfWidth, startZ + length * 0.5, 0, 0.5);
+  corner(thirds[1], halfWidth, startZ + length * 0.5, 1, 0.5);
+  corner(thirds[2], 0, endZ, 0.5, 1);
+  kite.indices = {0, 2, 1, 1, 2, 3};
+  return kite;
 }
 double VariantDraw(int variant, uint32_t salt, int i) {
   return Hash32(0x5eed5eed, salt, variant, i) / 4294967296.0 * 2 - 1;
@@ -369,6 +449,10 @@ std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<dou
     }
     bladeLod = meshBladeLod;
     const bool compound = settings->leafComplexity == LeafComplexity::Pinnate || settings->leafComplexity == LeafComplexity::Palmate;
+    if (compound) {
+      MeshBuffer oneBlade = OneBladeLevel(lods[0], lods.back());
+      if (!oneBlade.indices.empty() && oneBlade.indices.size() < lods.back().indices.size()) lods.push_back(std::move(oneBlade));
+    }
     const double lodSize = compound && bladeLengthMaxValue > 0 && bladeLengthMaxValue < 1 ? bladeLengthMaxValue : UNDEFINED_NUMBER;
     bladeContext.bladeLengthMax = nullptr;
     ids.push_back(static_cast<int>(leafSets.size()));

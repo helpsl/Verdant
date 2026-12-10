@@ -7,6 +7,16 @@
   "wood.barkPattern: smooth when young, then scaly"
  ],
  "params": {
+  "staminate.layout": "Catkin",
+  "staminate.position": "Axillary",
+  "staminate.countPerShoot": 4,
+  "staminate.shootShare01": 0.4,
+  "staminate.lengthM": 0.018,
+  "staminate.radiusM": 0.0045,
+  "staminate.pendulous01": 0.8,
+  "staminate.color": "#c8b85a",
+  "staminate.bloomTimeYears": 0.16,
+  "staminate.sheddingTimeYears": 0.24,
   "ecology.warmestMonthMinC": 12,
   "ecology.warmestMonthMaxC": 22,
   "ecology.coldestMonthMinC": -28,

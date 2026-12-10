@@ -7,6 +7,16 @@
   "wood.barkPattern: broad orange plates between dark fissures"
  ],
  "params": {
+  "staminate.layout": "Catkin",
+  "staminate.position": "Axillary",
+  "staminate.countPerShoot": 10,
+  "staminate.shootShare01": 0.45,
+  "staminate.lengthM": 0.014,
+  "staminate.radiusM": 0.0035,
+  "staminate.pendulous01": 0,
+  "staminate.color": "#d8c060",
+  "staminate.bloomTimeYears": 0.18,
+  "staminate.sheddingTimeYears": 0.26,
   "ecology.warmestMonthMinC": 21,
   "ecology.warmestMonthMaxC": 34,
   "ecology.coldestMonthMinC": -8,

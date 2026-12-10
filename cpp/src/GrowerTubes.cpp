@@ -234,7 +234,7 @@ double Grower::tubeReaches(const Branch& branch, const Node& node) const {
   const auto at = std::find(nodes.begin(), nodes.end(), &node);
   const auto nodeIndex = static_cast<size_t>(at - nodes.begin());
   if (at == nodes.end() || nodeIndex >= found->second.size()) return js::NOT_A_NUMBER;
-  return tubes.points[found->second[nodeIndex] * TUBE_POINT_STRIDE + 6];
+  return tubeNodeFormed.at(&branch)[nodeIndex];
 }
 
 // a short shoot (a spur) as a tube of its own from a node of a branch's tube: its points
@@ -247,6 +247,7 @@ void Grower::addShootTube(const Branch& branch, const Node& node, const std::vec
   const auto nodeIndex = static_cast<size_t>(at - nodes.begin());
   if (at == nodes.end() || nodeIndex >= found->second.size()) return;
   const size_t parentPoint = found->second[nodeIndex], parentTube = static_cast<size_t>(branch.tubeIndex);
+  const float formed = tubeNodeFormed.at(&branch)[nodeIndex];
   const std::vector<float> parent(tubes.points.begin() + static_cast<std::ptrdiff_t>(parentPoint * TUBE_POINT_STRIDE), tubes.points.begin() + static_cast<std::ptrdiff_t>((parentPoint + 1) * TUBE_POINT_STRIDE));
   const size_t firstPoint = tubes.points.size() / TUBE_POINT_STRIDE;
   const auto first = static_cast<float>(firstPoint);
@@ -256,7 +257,8 @@ void Grower::addShootTube(const Branch& branch, const Node& node, const std::vec
     tubePointNode.push_back(&node);
     tubes.points.insert(tubes.points.end(), {static_cast<float>(path[j][0]), static_cast<float>(path[j][1]), static_cast<float>(path[j][2]), static_cast<float>(frameNormal[0]),
                                              static_cast<float>(frameNormal[1]), static_cast<float>(frameNormal[2])});
-    tubes.points.insert(tubes.points.end(), parent.begin() + 6, parent.begin() + 6 + TUBE_KEYS);
+    // (a node left out on a straight run has the point before it: the spur waits for the tip to reach its own node)
+    for (int k = 0; k < TUBE_KEYS; k++) tubes.points.push_back(static_cast<float>(js::Max(parent[6 + k], formed)));
     for (int k = 0; k < TUBE_KEYS; k++) tubes.points.push_back(static_cast<float>(radius));
     tubes.points.insert(tubes.points.end(), {static_cast<float>(occlusion), parent[6 + 2 * TUBE_KEYS + 1], parent[6 + 2 * TUBE_KEYS + 2], parent[6 + 2 * TUBE_KEYS + 3], parent[6 + 2 * TUBE_KEYS + 4]});
     if (tubes.hasOcclusionKeys)
@@ -353,6 +355,7 @@ TubeSet Grower::collectTubes() {
   auto point = [&](Node* node, const double* keys, double tint, double occlusion) { pointAt(node, node->position, keys, 1, tint, occlusion); };
   std::map<const Branch*, std::vector<size_t>>& nodePoints = tubeNodePoints;
   nodePoints.clear();
+  tubeNodeFormed.clear();
   const bool isRibbed = config.crossSectionMode == CrossSectionMode::Ribbed, isCladode = config.crossSectionMode == CrossSectionMode::CladodeFlat;
   const bool hasPadOutline = isCladode && config.cladodeProfile > 0;
   // a ring swells the stem at each node, between shoulders; a waist narrows it midway
@@ -362,6 +365,18 @@ TubeSet Grower::collectTubes() {
   const bool hasButtress = config.buttressCount > 0 && config.buttressReach > 0.02;
   const std::set<const Branch*> live(branches.begin(), branches.end());
   const std::vector<Branch*> list = hasTubeAxes ? tubeAxes : branches;
+  // A point on a straight run is left out: one no axis or root leaves from, within STRAIGHT_RUN_TOLERANCE of its radius (half a millimetre at least) of the
+  // line between the points kept either side, its radius and the time it forms within
+  // STRAIGHT_RUN_TOLERANCE of the line's.
+  constexpr double STRAIGHT_RUN_TOLERANCE = 0.08;
+  const bool thinsStraightRuns = !hasNodalRing && !hasWaist && !hasPadOutline && !isRibbed && !isCladode;
+  std::set<std::pair<const Branch*, size_t>> junctions;
+  if (thinsStraightRuns) {
+    for (const Branch* axis : list)
+      if (axis->parentBranch) junctions.insert({axis->parentBranch, static_cast<size_t>(axis->parentIndex)});
+    for (const Branch* aerialRoot : aerialRoots)
+      if (aerialRoot->rootPlanIndex >= 0) junctions.insert({rootPlan[aerialRoot->rootPlanIndex].branch, static_cast<size_t>(rootPlan[aerialRoot->rootPlanIndex].nodeIndex)});
+  }
   for (Branch* tubeAxis : list) {
     Branch& branch = *tubeAxis;
     if (skipCluster(branch)) continue;
@@ -385,6 +400,31 @@ TubeSet Grower::collectTubes() {
       while (liveNodeCount < branch.nodes.size() && branch.nodes[liveNodeCount] == nodes[liveNodeCount]) liveNodeCount++;
     double appearTime = 0, previousTint = 0, previousOcclusion = 0;
     WoodRule previousRule{};
+    // the last point kept and the nodes left out since: (index, time formed, radius at xEnd)
+    struct RunNode {
+      size_t index;
+      double formed, radius;
+    };
+    RunNode keptNode{};
+    std::vector<RunNode> leftOut;
+    auto onStraightRun = [&](const RunNode& candidate, const RunNode& next) {
+      const Vec3& from = nodes[keptNode.index]->position;
+      const Vec3 run = vector3::Sub(nodes[next.index]->position, from);
+      const double runSquared = vector3::Dot(run, run);
+      if (!(runSquared > 1e-12)) return false;
+      auto fits = [&](const RunNode& runNode) {
+        const Vec3 offset = vector3::Sub(nodes[runNode.index]->position, from);
+        const double along = vector3::Dot(offset, run) / runSquared;
+        if (!(along > 0 && along < 1)) return false;
+        const double off = vector3::Len(vector3::Sub(offset, vector3::Scale(run, along)));
+        return off <= js::Max(0.0005, STRAIGHT_RUN_TOLERANCE * runNode.radius) &&
+               js::Abs(runNode.radius - Mix(keptNode.radius, next.radius, along)) <= STRAIGHT_RUN_TOLERANCE * runNode.radius &&
+               js::Abs(runNode.formed - Mix(keptNode.formed, next.formed, along)) <= STRAIGHT_RUN_TOLERANCE * js::Max(1e-9, next.formed - keptNode.formed);
+      };
+      for (const RunNode& runNode : leftOut)
+        if (!fits(runNode)) return false;
+      return fits(candidate);
+    };
     for (size_t i = 0; i < nodes.size(); i++) {
       Node* node = nodes[i];
       const double previousAppearTime = appearTime;
@@ -392,6 +432,22 @@ TubeSet Grower::collectTubes() {
       double keys[2 * TUBE_KEYS];
       const WoodRule rule = woodRule(branch, *node);
       const double tint = tintOf(branch, *node), occlusion = inheritedOcclusion.value_or(nodes[std::min(i, liveNodeCount > 0 ? liveNodeCount - 1 : 0)]->occlusion);
+      tubeNodeFormed[&branch].push_back(static_cast<float>(appearTime));
+      if (thinsStraightRuns) {
+        const RunNode runNode{i, appearTime, radiusAt(branch, static_cast<int>(i), xEnd, rule)};
+        bool leaveOut = i > 0 && i + 1 < nodes.size() && tint == previousTint && static_cast<unsigned int>(junctions.contains({&branch, i})) == 0u;
+        if (leaveOut) {
+          const double nextFormed = js::Max(appearTime, appear(*nodes[i + 1]));
+          leaveOut = nextFormed <= xEnd && onStraightRun(runNode, {i + 1, nextFormed, radiusAt(branch, static_cast<int>(i) + 1, xEnd, woodRule(branch, *nodes[i + 1]))});
+        }
+        if (leaveOut) {
+          leftOut.push_back(runNode);
+          nodePoints[&branch].push_back(pointRecords.size() / TUBE_POINT_STRIDE - 1);
+          continue;
+        }
+        keptNode = runNode;
+        leftOut.clear();
+      }
       // the radius profile along a ribbed or flat stem, its node rings and its waists
       double radiusScale = 1;
       if ((isRibbed || isCladode) && branch.order > 0 && i == 0) radiusScale = 1 - config.jointConstriction;
@@ -452,9 +508,19 @@ TubeSet Grower::collectTubes() {
       auto found = tubeIndex.find(aerialRoot->rootStem);
       if (found != tubeIndex.end()) parentTube = static_cast<double>(found->second);
     }
+    // roots.belowGround false: a root in soil ends at the first point under the surface by
+    // more than its radius, and one that starts there is left out
+    size_t shownNodes = aerialRoot->nodes.size();
+    if (!config.rootsBelowGround && !aerialRoot->isStolon && !bareRootForm()) {
+      size_t buried = 0;
+      while (buried < shownNodes && !(soilHeightOf(aerialRoot->nodes[buried]->position) < -aerialRoot->nodes[buried]->radius)) buried++;
+      if (buried == 0) continue;
+      shownNodes = std::min(shownNodes, buried + 1);
+    }
     const auto first = static_cast<double>(pointRecords.size()) / TUBE_POINT_STRIDE;
     auto thick = [&](double atAge) { return Mix(0.4, 1, Clamp((atAge - aerialRoot->rootStart) / js::Max(1e-6, yearsToMaturity - aerialRoot->rootStart), 0, 1)); };
-    for (Node* node : aerialRoot->nodes) {
+    for (size_t nodeIndex = 0; nodeIndex < shownNodes; nodeIndex++) {
+      Node* node = aerialRoot->nodes[nodeIndex];
       const double appearTime = js::Min(ageYears, node->arrivalTime), k = 1 / aerialRoot->thicknessScale, thinRadius = node->unthickenedRadius * k, pillarRadius = node->radius * k;
       const double anchorTime = ageYears > appearTime ? appearTime + js::Round((js::Max(appearTime, aerialRoot->anchoredAt) - appearTime) / (ageYears - appearTime) * 255) / 255 * (ageYears - appearTime) : appearTime;
       double keys[2 * TUBE_KEYS];
@@ -483,7 +549,7 @@ TubeSet Grower::collectTubes() {
       }
       point(node, keys, tintOf(*aerialRoot, *node), node->occlusion);
     }
-    tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(aerialRoot->nodes.size()), parentTube, originPoint,
+    tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(shownNodes), parentTube, originPoint,
                                            parentTube >= 0 ? tubeRecords[static_cast<size_t>(parentTube) * TUBE_STRIDE + 4] : js::POSITIVE_INFINITY, static_cast<double>(aerialRoot->order),
                                            TUBE_CAP_NONE, TUBE_CAP_ROUND | TUBE_ROOT});
   }

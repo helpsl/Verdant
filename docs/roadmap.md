@@ -11,20 +11,29 @@ measurement; "unchecked" ones were found but not yet confirmed.
 | Item | Measured | Change |
 |---|---|---|
 | Twig-cluster pool spread thin (checked) | about 30 templates × 2 parts a tree; half the draws serve under 10% of the clusters | fewer templates by default (the game sets `habit.clusterTemplateCount` 8); merge a cluster's wood and leaf parts where a viewer draws both with one program |
-| Compound leaves bottom out high (checked) | 50–62 triangles a leaf at the last level; a bipinnate leaf's level 1 is a copy of level 0 (acacia 3.5M triangles at the coarsest) | a last level of one blade per pinna, then one per leaf |
-| Blade clusters never thin (checked) | every leaf stays a three-triangle kite: an oak's least is 1.16M triangles | a cluster level that keeps a share of its leaves, each grown to keep the area (as the viewer's pruning does for free leaves) |
-| Tube points on straight runs (checked) | one point a node; every spur twig has a collinear midpoint | leave out a point within a tolerance of the line between its neighbours, unless a child leaves from it |
+| Bipinnate leaves' level 1 (checked) | a copy of level 0 (acacia: 440M triangles at level 1 against 28M at level 2) | a level of its own between them |
 | Sheaths and spine clusters without levels (checked) | bamboo's least is 935k triangles | levels as the leaves' |
-| Roots below ground (checked) | 19 points a root whatever its length; 98–100% underground | an option to cut root tubes at the soil; segments by length |
-| Template vertex data (checked) | 64–104 bytes a vertex, constant streams included: 16–80 MB a clustered species | quantised positions and normals; constant streams as one value |
 | Flowers and fruit never thin (checked) | elder framed whole in 900 pixels: 11,340 flowers and 9,100 fruit about a pixel each, 141k triangles at their last levels (a cone, an octahedron) | prune them in the viewer as leaves are |
 | Tubes under a pixel (unchecked) | sub-pixel twigs and their tips are most of the wood at every distance in the viewer | a size floor per tube in the viewer and in docs/tubes.md |
 | Tube vertex shader (unchecked) | 14–19 texel fetches a vertex where 4–5 would do | bake the ring frame per point |
 | Level thresholds (unchecked) | only in the viewer's constants (spider-net) | state each `lodKind`'s rule and thresholds in the API |
 
-A fault the preset check shows: a twig cluster on a branch that sags to the ground is
-drawn through it (poplar: 4,438 leaf vertices to 1.7 m below; hedgerow a few). Branches and
-the clusters on them need to stop at the soil.
+Done (API 32): a template's levels are integers (`TemplateMesh`: 16-bit positions in the
+level's box, octahedral normals, 8-bit colours as square roots, wind, order and AO; 16-bit
+indices where they reach), 33–37 bytes a vertex with the indices where the floats took
+about 115: an ash's templates 141 MB → 44 MB, an oak's 44 → 14. A viewer hands them to the
+GPU as they are; `decodeTemplateMesh` (output) gives floats.
+
+Done (API 31): a wood point on a straight run is left out (within 8% of its radius of the
+line between the points kept either side, its radius and the time it forms on the line's
+too, and no axis or root leaving from it), and a spur has no midpoint: birch 308k points
+to 185k, poplar 248k to 139k, spruce 198k to 83k, pine 213k to 155k, apple 48k to 42k. A
+twig cluster that would reach into the ground is swung up about its base until it clears
+it (banyan, mangrove, bush and silver fir had leaves to 0.5 m below). `roots.belowGround`
+false ends each root in soil at its first point under the surface (apple 798 root points
+to 14; a lettuce's roots all go). A compound leaf has a last level of one blade (ash 65M
+triangles at its coarsest to 1.4M, acacia 14M to 0.46M, rowan 3.4M to 57k), and a cluster
+of blades two more that keep every 2nd then every 4th leaf (`Template.lodRows` 0.5, 0.25).
 
 ## Parameters
 
@@ -42,24 +51,36 @@ visible the trait is.
    `spikeFloretsPerM`, `spikeTaper01`, `spikeFloret: 'Scale' | 'Spikelet' | 'Flower'`,
    `spikeRowCount` and `spikeAwnLengthM`. Wheat, barley, rye, pearl millet and bulrush use
    it. Still to do: a spike that bends along its own length (a catkin hangs straight from
-   its stalk; a foxtail does not arch), a spadix's bare tip, and catkins on the trees that
-   bear them, which wait for the staminate structures below.
-2. **Palmate lobing** (`orders.leaf.lobing: 'Pinnate' | 'Palmate'`, `lobeTaper01`): lobes
-   radiating from the blade's base, each with its own primary vein. Maple, plane,
-   sweetgum, grape, fig, ivy and currant now have pinnate lobes along one midrib.
-3. **Staminate structures** (a `staminate` group: `layout`, `position`, `maxCount`,
-   `lengthM`, `gravitropism`, `color`, `bloomTimeYears`, `sheddingTimeYears`): a second,
-   flower-only structure for monoecious plants. Oak, birch and hazel catkins, pollen cones,
-   a maize ear beside its tassel.
-4. **Fan palm leaves** (`orders.leaf.palmateFusion01`, `plicationDeg`, `costaRatio`,
-   `segmentTipDroopDeg`): segments joined into one pleated blade. Washingtonia, Sabal,
-   Livistona, Trachycarpus, Licuala.
+   its stalk; a foxtail does not arch), and a spadix's bare tip.
+2. **Palmate lobing** (`orders.leaf.lobing: 'Pinnate' | 'Palmate'`, `lobeTaper01`) is in
+   (API 31): 2N + 1 lobes for `marginLobeCount` N, radiating from the petiole's top, each a
+   blade with its own midrib, overlapping its neighbours out to the sinus
+   (`marginLobeDepth01`), the outermost `palmateHalfSpreadDeg` from the middle one. Maple,
+   trident maple, grape, fig, ivy, hops, the currants, the cucurbits, papaya and cassava
+   use it. Still to do: lobes that are themselves lobed (a plane's, a sycamore's), and a
+   plane and a sweetgum preset.
+3. **Staminate structures** (the `staminate` group: `layout: 'None' | 'Catkin'`, `position`,
+   `countPerShoot`, `shootShare01`, `lengthM`, `radiusM`, `pendulous01`, `color`,
+   `bloomTimeYears`, `sheddingTimeYears`) are in (API 31): a second, flower-only structure
+   beside the inflorescence, a scaly spike at a shoot's tip or in its last axils, hanging
+   or stiff, drawn as an instance set with the leaves and gone once shed. Birch, alder,
+   hazel, hornbeam, the oaks, poplar, aspen and the willows bear catkins; pine, spruce,
+   fir and larch bear pollen cones. Still to do: a maize ear beside its tassel (a
+   pistillate structure on another axis), and catkins that sway on their own stalk.
+4. **Fan palm leaves** (`orders.leaf.palmateFusion01`, `plicationDeg`) are in (API 31): a
+   palmate compound leaf's segments joined to their neighbours for a share of their length,
+   the blade between them folded to a crease. The doum palm uses it. Still to do: a
+   costapalmate leaf's midrib (`costaRatio`), drooping segment tips (`segmentTipDroopDeg`),
+   and presets for Washingtonia, Sabal, Livistona, Trachycarpus and Licuala.
 5. **Growth units** (`orders.growthUnitNodes`, `unitAcrotony01`, `unitInternodeTaper01`,
    `epitony`): rhythmic growth, with laterals clustered at each unit's end (Rauh's and
    Scarrone's models) and bud break biased to the upper or lower side of leaning axes.
 6. **Fruit accessories** (`fruit.wingCount`, `wingLengthRatio`, `wingWidthRatio`,
-   `wingSpreadDeg`; `fruit.cupuleCover01`, `cupuleSpines01`): samaras (maple, ash, elm),
-   acorn cups, hazel husks, chestnut and beech burrs.
+   `wingSpreadDeg`; `fruit.cupuleCover01`, `cupuleSpines01`) are in (API 31): papery wings
+   from a fruit's base, and a cup over it in `flower.calyxColor`, smooth or spined. Maple
+   and ash bear samaras, the oaks acorns in their cups, hazel its husked nut, beech its
+   burr. Still to do: a cup's overlapping scales, a husk's ragged rim, a lime's bract, and
+   presets for elm and chestnut.
 7. **Stilt roots and pneumatophores** (`roots.stiltRootCount`, `stiltRootHeight01`,
    `stiltRootSpreadRatio`, `stiltRootArch01`; `roots.pneumatophoreDensity`,
    `pneumatophoreHeightM`): mangroves, Pandanus, stilt palms, bald-cypress knees.
@@ -67,12 +88,16 @@ visible the trait is.
    ExfoliatingPatches, Fibrous, Lenticellate, RingScarred, LeafBases; `barkPatternScaleM`,
    `barkRelief01`, `barkSecondaryColor`) is in (API 30): passed with the wood's material
    as `extras.bark` for the engine's shader, and drawn by the page's. 44 woody presets
-   name theirs. Still to do: bark that changes along one tree (a birch's black, fissured
-   base under its white trunk; a pine's orange upper trunk), a plane's or eucalyptus's
-   preset, and relief in the silhouette (a cork oak's is a centimetre deep).
-9. **Scale leaves and short-shoot whorls** (`leaf.complexity: 'Scale'` with
-   `needles.scaleShootWidthM`, `sprayFlatness01`; `needles.onShortShoots`): cypress,
-   juniper and thuja sprays; larch and cedar needle whorls.
+   name theirs. `wood.oldBarkFromRadiusM`, `oldBarkPattern` and `oldBarkColor` are in (API 31): a
+   second bark on stems past a radius (`extras.bark.old`): a birch's black, fissured base
+   under its white trunk, a pine's plates under its orange upper trunk. Still to do: a
+   plane's or eucalyptus's preset, and relief in the silhouette (a cork oak's is a
+   centimetre deep).
+9. **Scale leaves** (`orders.needles.scaleShootWidthM`, `sprayFlatness01`) are in (API 31):
+   a shoot clothed in pressed scale leaves is drawn as one scaly cord a segment, round or
+   flattened and lying level, in place of its needles. Cypress, juniper and tamarisk use
+   it. Still to do: **short-shoot whorls** (`needles.onShortShoots`: larch and cedar needle
+   whorls), sprays that branch in one plane, and a thuja preset.
 10. **Scapes** (`inflorescence.scapeLeanDeg`, `scapeNodeCount`, `scapeLeafRatio`,
     `scapeLengthJitter01`): leafy, jointed flowering stems. Reeds, sedges, cereals.
     `scapeCount` is in (API 22).
