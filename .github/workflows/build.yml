@@ -5,7 +5,9 @@
 name: Build
 
 on:
+  # (branches only: a release's tag is built by its release event, not a second time by the tag's push)
   push:
+    branches: ['**']
   pull_request:
   workflow_dispatch:
   release:
@@ -146,7 +148,12 @@ jobs:
 
   release:
     name: Release
-    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
+    # A native build that got no runner (cancelled while queued) does not hold the release
+    # back: what was built is attached, and re-running that job later runs this one again,
+    # which adds its zip. A native build that failed does.
+    if: >-
+      !cancelled() && github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
+      && needs.web.result == 'success' && needs.android.result == 'success' && needs.native.result != 'failure'
     needs: [web, native, android]
     runs-on: ubuntu-latest
     permissions:
@@ -177,6 +184,9 @@ jobs:
             (cd "$dir" && zip -qr "../../release/$(basename "$dir")-${VERSION#v}.zip" .)
           done
           ls -l release
+          for platform in linux-x64 linux-arm64 windows-x64 macos-arm64; do
+            [ -d "platforms/verdant-$platform" ] || echo "::warning::No $platform build in this run: its zip is not attached. Re-run the failed jobs to add it."
+          done
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -186,4 +196,9 @@ jobs:
         working-directory: package
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish
+        run: |
+          if npm view "$(node -p "require('./package.json').name")@${VERSION#v}" version > /dev/null 2>&1; then
+            echo "${VERSION#v} is on npm already"
+          else
+            npm publish
+          fi
