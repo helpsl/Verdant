@@ -6,6 +6,16 @@
   "habit.clusterMaxSizeRatio: twig clusters where they pay"
  ],
  "params": {
+  "staminate.layout": "Catkin",
+  "staminate.position": "Terminal",
+  "staminate.countPerShoot": 1,
+  "staminate.shootShare01": 0.5,
+  "staminate.lengthM": 0.012,
+  "staminate.radiusM": 0.003,
+  "staminate.pendulous01": 0,
+  "staminate.color": "#c8b050",
+  "staminate.bloomTimeYears": 0.16,
+  "staminate.sheddingTimeYears": 0.24,
   "ecology.warmestMonthMinC": 3,
   "ecology.warmestMonthMaxC": 13,
   "ecology.coldestMonthMinC": -45,

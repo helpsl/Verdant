@@ -19,6 +19,8 @@ export type VerdantDistichousPlane = 'Random' | 'Horizontal';
 export type VerdantFloralSymmetry = 'Actinomorphic' | 'Zygomorphic';
 export type VerdantInflorescenceLayout = 'None' | 'Solitary' | 'Raceme' | 'TieredWhorl' | 'Panicle' | 'Umbel' | 'Capitulum' | 'Strobilus' | 'Spike';
 export type VerdantSpikeFloret = 'Scale' | 'Spikelet' | 'Flower';
+export type VerdantStaminateLayout = 'None' | 'Catkin';
+export type VerdantStaminatePosition = 'Terminal' | 'Axillary';
 export type VerdantBarkPattern = 'Smooth' | 'Furrowed' | 'Plated' | 'Scaly' | 'PeelingPapery' | 'ExfoliatingPatches' | 'Fibrous' | 'Lenticellate' | 'RingScarred' | 'LeafBases';
 export type VerdantInflorescencePosition = 'Terminal' | 'Axillary' | 'Cauliflorous';
 export type VerdantLeafComplexity = 'Simple' | 'Pinnate' | 'Palmate' | 'Needle' | 'SpineCluster';
@@ -55,6 +57,7 @@ export interface VerdantPlantParams {
   roots: VerdantRoots;
   ecology: VerdantEcology;
   tubers: VerdantTubers;
+  staminate: VerdantStaminate;
   rosette: VerdantRosette;
   inflorescence: VerdantInflorescence;
   flower: VerdantFlower;
@@ -391,6 +394,35 @@ export interface VerdantEcology {
 }
 
 /** Stolons and their tubers (habit.subterraneanOrgan 'StolonTubers'): a potato's. */
+/** The pollen-bearing structures of a plant that bears them apart from its seed-bearing ones
+ * (a birch's, an oak's or a hazel's catkins, a pine's pollen cones): borne at the tips of
+ * the leafy shoots of a plant old enough to flower, out for a few weeks each year, then
+ * shed. The seed-bearing structures are the inflorescence group's. */
+export interface VerdantStaminate {
+  /** None, or Catkin: a slender spike of scales (a pollen cone is a short, stiff one:
+   * pendulous01 0). Default "None". */
+  layout: VerdantStaminateLayout;
+  /** Terminal: together at the shoot's tip (birch, hazel, alder). Axillary: one at each of
+   * the shoot's last nodes (oak, walnut, a pine's cluster below the new shoot). Default "Terminal". */
+  position: VerdantStaminatePosition;
+  /** Catkins a shoot. Range 1 .. 24. Default 2. */
+  countPerShoot: number;
+  /** The share of shoots that bear them. Range 0 .. 1. Default 0.6. */
+  shootShare01: number;
+  /** A catkin's length (m). Range 0.004 .. 0.3. Default 0.05. */
+  lengthM: number;
+  /** A catkin's radius (m). Range 0.0008 .. 0.02. Default 0.004. */
+  radiusM: number;
+  /** How far it hangs: 0 stands out as its bud points, 1 hangs plumb (less with less gravity). Range 0 .. 1. Default 1. */
+  pendulous01: number;
+  /** Its colour in flower. Default [0.584, 0.456, 0.098]. */
+  color: VerdantRgb;
+  /** When they are fully out (fraction of the year). Range 0 .. 1. Default 0.12. */
+  bloomTimeYears: number;
+  /** When they are shed. Range 0 .. 1.5. Default 0.24. */
+  sheddingTimeYears: number;
+}
+
 export interface VerdantTubers {
   /** Stolons bearing a tuber, on the whole plant, shared round its stems. Range 1 .. 40. Default 8. */
   count: number;

@@ -15,6 +15,8 @@ export type LeafComplexity = 'simple' | 'pinnate' | 'palmate' | 'needle' | 'spin
 export type Lobing = 'pinnate' | 'palmate';
 export type InflorescenceType = 'none' | 'solitary' | 'raceme' | 'tiered_whorl' | 'panicle' | 'umbel' | 'capitulum' | 'strobilus' | 'spike';
 export type SpikeFloret = 'scale' | 'spikelet' | 'flower';
+export type StaminateLayout = 'none' | 'catkin';
+export type StaminatePosition = 'terminal' | 'axillary';
 export type BarkPattern = 'smooth' | 'furrowed' | 'plated' | 'scaly' | 'peeling_papery' | 'exfoliating_patches' | 'fibrous' | 'lenticellate' | 'ring_scarred' | 'leaf_bases';
 export type InflPos = 'terminal' | 'axillary' | 'cauliflorous';
 export type TerminalOrgan = 'none' | 'bract_bud' | 'vegetative_crown';
@@ -374,6 +376,25 @@ export interface FlatParams {
   /** Underground Storage Organ: a taproot, or stolons each ending in a tuber. Default "none". */
   subterranean: Subterranean;
   /** Stolons bearing a tuber, on the whole plant, shared round its stems. Range 1 .. 40. Default 8. */
+  /** Pollen Structures: none or catkins (a pollen cone is a short stiff one). Default "none". */
+  staminateLayout: StaminateLayout;
+  /** Catkins at the Shoot's Tip, or One a Node. Default "terminal". */
+  staminatePosition: StaminatePosition;
+  /** Catkins a Shoot. Range 1 .. 24. Default 2. */
+  staminateCount: number;
+  /** Shoots Bearing Catkins. Range 0 .. 1. Default 0.6. */
+  staminateShootShare: number;
+  /** Catkin Length (m). Range 0.004 .. 0.3. Default 0.05. */
+  staminateLength: number;
+  /** Catkin Radius (m). Range 0.0008 .. 0.02. Default 0.004. */
+  staminateRadius: number;
+  /** Catkin Hang (0 stands, 1 plumb). Range 0 .. 1. Default 1. */
+  staminatePendulous: number;
+  staminateColor: HexColor;
+  /** Catkins Out (Year). Range 0 .. 1. Default 0.12. */
+  staminateBloomTime: number;
+  /** Catkins Shed (Year). Range 0 .. 1.5. Default 0.24. */
+  staminateShedTime: number;
   tuberCount: number;
   /** A tuber stolon's run from its stem's base (m). Range 0.02 .. 0.6. Default 0.12. */
   tuberStolonLength: number;

@@ -8,6 +8,16 @@
   "wood.barkPattern: scaly plates, reddish beneath"
  ],
  "params": {
+  "staminate.layout": "Catkin",
+  "staminate.position": "Axillary",
+  "staminate.countPerShoot": 2,
+  "staminate.shootShare01": 0.4,
+  "staminate.lengthM": 0.008,
+  "staminate.radiusM": 0.004,
+  "staminate.pendulous01": 0.8,
+  "staminate.color": "#d0c060",
+  "staminate.bloomTimeYears": 0.1,
+  "staminate.sheddingTimeYears": 0.18,
   "ecology.warmestMonthMinC": 9,
   "ecology.warmestMonthMaxC": 24,
   "ecology.coldestMonthMinC": -45,

@@ -7,6 +7,16 @@
   "wood.barkPattern: fissured into small plates with age"
  ],
  "params": {
+  "staminate.layout": "Catkin",
+  "staminate.position": "Terminal",
+  "staminate.countPerShoot": 3,
+  "staminate.shootShare01": 0.5,
+  "staminate.lengthM": 0.07,
+  "staminate.radiusM": 0.004,
+  "staminate.pendulous01": 1,
+  "staminate.color": "#a8783c",
+  "staminate.bloomTimeYears": 0.06,
+  "staminate.sheddingTimeYears": 0.15,
   "ecology.warmestMonthMinC": 12,
   "ecology.warmestMonthMaxC": 27,
   "ecology.coldestMonthMinC": -30,

@@ -13,6 +13,16 @@
   "wood.barkPattern: thick plates between deep fissures"
  ],
  "params": {
+  "staminate.layout": "Catkin",
+  "staminate.position": "Axillary",
+  "staminate.countPerShoot": 10,
+  "staminate.shootShare01": 0.45,
+  "staminate.lengthM": 0.012,
+  "staminate.radiusM": 0.003,
+  "staminate.pendulous01": 0,
+  "staminate.color": "#d8c060",
+  "staminate.bloomTimeYears": 0.18,
+  "staminate.sheddingTimeYears": 0.26,
   "ecology.warmestMonthMinC": 9,
   "ecology.warmestMonthMaxC": 28,
   "ecology.coldestMonthMinC": -40,

@@ -7,6 +7,16 @@
   "wood.barkPattern: cracked into small square plates"
  ],
  "params": {
+  "staminate.layout": "Catkin",
+  "staminate.position": "Axillary",
+  "staminate.countPerShoot": 4,
+  "staminate.shootShare01": 0.5,
+  "staminate.lengthM": 0.05,
+  "staminate.radiusM": 0.002,
+  "staminate.pendulous01": 1,
+  "staminate.color": "#c4b04a",
+  "staminate.bloomTimeYears": 0.17,
+  "staminate.sheddingTimeYears": 0.25,
   "ecology.warmestMonthMinC": 20,
   "ecology.warmestMonthMaxC": 34,
   "ecology.coldestMonthMinC": -8,

@@ -46,8 +46,7 @@ visible the trait is.
    `spikeFloretsPerM`, `spikeTaper01`, `spikeFloret: 'Scale' | 'Spikelet' | 'Flower'`,
    `spikeRowCount` and `spikeAwnLengthM`. Wheat, barley, rye, pearl millet and bulrush use
    it. Still to do: a spike that bends along its own length (a catkin hangs straight from
-   its stalk; a foxtail does not arch), a spadix's bare tip, and catkins on the trees that
-   bear them, which wait for the staminate structures below.
+   its stalk; a foxtail does not arch), and a spadix's bare tip.
 2. **Palmate lobing** (`orders.leaf.lobing: 'Pinnate' | 'Palmate'`, `lobeTaper01`) is in
    (API 31): 2N + 1 lobes for `marginLobeCount` N, radiating from the petiole's top, each a
    blade with its own midrib, overlapping its neighbours out to the sinus
@@ -55,10 +54,14 @@ visible the trait is.
    trident maple, grape, fig, ivy, hops, the currants, the cucurbits, papaya and cassava
    use it. Still to do: lobes that are themselves lobed (a plane's, a sycamore's), and a
    plane and a sweetgum preset.
-3. **Staminate structures** (a `staminate` group: `layout`, `position`, `maxCount`,
-   `lengthM`, `gravitropism`, `color`, `bloomTimeYears`, `sheddingTimeYears`): a second,
-   flower-only structure for monoecious plants. Oak, birch and hazel catkins, pollen cones,
-   a maize ear beside its tassel.
+3. **Staminate structures** (the `staminate` group: `layout: 'None' | 'Catkin'`, `position`,
+   `countPerShoot`, `shootShare01`, `lengthM`, `radiusM`, `pendulous01`, `color`,
+   `bloomTimeYears`, `sheddingTimeYears`) are in (API 31): a second, flower-only structure
+   beside the inflorescence, a scaly spike at a shoot's tip or in its last axils, hanging
+   or stiff, drawn as an instance set with the leaves and gone once shed. Birch, alder,
+   hazel, hornbeam, the oaks, poplar, aspen and the willows bear catkins; pine, spruce,
+   fir and larch bear pollen cones. Still to do: a maize ear beside its tassel (a
+   pistillate structure on another axis), and catkins that sway on their own stalk.
 4. **Fan palm leaves** (`orders.leaf.palmateFusion01`, `plicationDeg`, `costaRatio`,
    `segmentTipDroopDeg`): segments joined into one pleated blade. Washingtonia, Sabal,
    Livistona, Trachycarpus, Licuala.

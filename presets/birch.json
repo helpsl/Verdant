@@ -12,6 +12,16 @@
   "wood.barkPattern: white papery sheets with dark lines and patches"
  ],
  "params": {
+  "staminate.layout": "Catkin",
+  "staminate.position": "Terminal",
+  "staminate.countPerShoot": 3,
+  "staminate.shootShare01": 0.5,
+  "staminate.lengthM": 0.06,
+  "staminate.radiusM": 0.0035,
+  "staminate.pendulous01": 1,
+  "staminate.color": "#b9a04a",
+  "staminate.bloomTimeYears": 0.11,
+  "staminate.sheddingTimeYears": 0.2,
   "ecology.warmestMonthMinC": 8,
   "ecology.warmestMonthMaxC": 26,
   "ecology.coldestMonthMinC": -40,

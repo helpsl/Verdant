@@ -16,6 +16,16 @@
   "wood.barkPattern: thin round scales"
  ],
  "params": {
+  "staminate.layout": "Catkin",
+  "staminate.position": "Axillary",
+  "staminate.countPerShoot": 2,
+  "staminate.shootShare01": 0.4,
+  "staminate.lengthM": 0.022,
+  "staminate.radiusM": 0.005,
+  "staminate.pendulous01": 0.6,
+  "staminate.color": "#c05a4a",
+  "staminate.bloomTimeYears": 0.16,
+  "staminate.sheddingTimeYears": 0.24,
   "ecology.warmestMonthMinC": 9,
   "ecology.warmestMonthMaxC": 22,
   "ecology.coldestMonthMinC": -40,

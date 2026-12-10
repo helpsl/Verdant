@@ -10,6 +10,16 @@
   "wood.barkPattern: deep, crossing ridges"
  ],
  "params": {
+  "staminate.layout": "Catkin",
+  "staminate.position": "Axillary",
+  "staminate.countPerShoot": 3,
+  "staminate.shootShare01": 0.5,
+  "staminate.lengthM": 0.04,
+  "staminate.radiusM": 0.0045,
+  "staminate.pendulous01": 0.3,
+  "staminate.color": "#d8cc5a",
+  "staminate.bloomTimeYears": 0.09,
+  "staminate.sheddingTimeYears": 0.18,
   "ecology.warmestMonthMinC": 9,
   "ecology.coldestMonthMinC": -35,
   "ecology.coldestMonthMaxC": 10,

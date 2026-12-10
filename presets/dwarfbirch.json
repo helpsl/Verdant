@@ -7,6 +7,16 @@
   "wood.barkPattern: smooth and dark with pale lenticels"
  ],
  "params": {
+  "staminate.layout": "Catkin",
+  "staminate.position": "Terminal",
+  "staminate.countPerShoot": 1,
+  "staminate.shootShare01": 0.4,
+  "staminate.lengthM": 0.015,
+  "staminate.radiusM": 0.0025,
+  "staminate.pendulous01": 0.2,
+  "staminate.color": "#a8924a",
+  "staminate.bloomTimeYears": 0.14,
+  "staminate.sheddingTimeYears": 0.22,
   "ecology.warmestMonthMinC": 5,
   "ecology.warmestMonthMaxC": 16,
   "ecology.coldestMonthMinC": -45,

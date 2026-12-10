@@ -98,7 +98,9 @@
  * straight runs (a node's point is no longer always there; an axis's or a root's parent
  * point is), and a twig cluster that would reach into the ground is swung clear of it.
  * roots.belowGround false leaves roots out below the soil. A compound leaf and a cluster
- * of blades have levels past the kite (Template.lodRows 0.5, 0.25). */
+ * of blades have levels past the kite (Template.lodRows 0.5, 0.25). The staminate group:
+ * catkins and pollen cones, an instance set of kind "needles" in the leaves' material, with
+ * a timeline (they grow, stand in bloom and are shed within the year). */
 export type ApiVersion = 31;
 
 /** An axis-aligned box: its least and greatest corners. */
