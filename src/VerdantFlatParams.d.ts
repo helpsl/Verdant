@@ -622,6 +622,10 @@ export interface FlatParams {
   lobing: Lobing;
   /** Palmate Lobing: Outer Lobes Shorter by. Range 0 .. 0.9. Default 0.35. */
   lobeTaper: number;
+  /** Fan Leaf: the share of a palmate compound leaf's segments joined to their neighbours from the base (0 free leaflets .. 1 one blade: a fan palm's). Range 0 .. 1. Default 0. */
+  palmateFusion: number;
+  /** Fan Leaf Pleating: how steeply the joined blade folds between its segments. Range 0 .. 60. Default 25. */
+  plicationDeg: number;
   leafVariants: number;
   leafOutlineJitter: number;
   /** Sinus angle (degrees) at a peltate pad's notch (0 = entire). null: derived (auto). Default null. */

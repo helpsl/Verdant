@@ -101,7 +101,8 @@
  * of blades have levels past the kite (Template.lodRows 0.5, 0.25). The staminate group:
  * catkins and pollen cones, an instance set of kind "needles" in the leaves' material, with
  * a timeline (they grow, stand in bloom and are shed within the year). fruit.wingCount and
- * its ratios: a samara's wings; fruit.cupuleCover01, cupuleSpines01: an acorn's cup, a burr. */
+ * its ratios: a samara's wings; fruit.cupuleCover01, cupuleSpines01: an acorn's cup, a burr.
+ * orders.leaf.palmateFusion01, plicationDeg: a fan palm's joined, pleated blade. */
 export type ApiVersion = 31;
 
 /** An axis-aligned box: its least and greatest corners. */

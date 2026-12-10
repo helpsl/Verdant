@@ -62,9 +62,11 @@ visible the trait is.
    hazel, hornbeam, the oaks, poplar, aspen and the willows bear catkins; pine, spruce,
    fir and larch bear pollen cones. Still to do: a maize ear beside its tassel (a
    pistillate structure on another axis), and catkins that sway on their own stalk.
-4. **Fan palm leaves** (`orders.leaf.palmateFusion01`, `plicationDeg`, `costaRatio`,
-   `segmentTipDroopDeg`): segments joined into one pleated blade. Washingtonia, Sabal,
-   Livistona, Trachycarpus, Licuala.
+4. **Fan palm leaves** (`orders.leaf.palmateFusion01`, `plicationDeg`) are in (API 31): a
+   palmate compound leaf's segments joined to their neighbours for a share of their length,
+   the blade between them folded to a crease. The doum palm uses it. Still to do: a
+   costapalmate leaf's midrib (`costaRatio`), drooping segment tips (`segmentTipDroopDeg`),
+   and presets for Washingtonia, Sabal, Livistona, Trachycarpus and Licuala.
 5. **Growth units** (`orders.growthUnitNodes`, `unitAcrotony01`, `unitInternodeTaper01`,
    `epitony`): rhythmic growth, with laterals clustered at each unit's end (Rauh's and
    Scarrone's models) and bud break biased to the upper or lower side of leaning axes.

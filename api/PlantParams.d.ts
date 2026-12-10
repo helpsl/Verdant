@@ -941,6 +941,10 @@ export interface VerdantLeaf {
   lobing: VerdantLobing;
   /** Palmate lobing: how much shorter the outermost lobes are than the middle one. Range 0 .. 0.9. Default 0.35. */
   lobeTaper01: number;
+  /** Fan Leaf: the share of a palmate compound leaf's segments joined to their neighbours from the base (0 free leaflets .. 1 one blade: a fan palm's). Range 0 .. 1. Default 0. */
+  palmateFusion01: number;
+  /** Fan Leaf Pleating: how steeply the joined blade folds between its segments. Range 0 .. 60. Default 25. */
+  plicationDeg: number;
   /** Leaf Variants: how many templates each leaf kind has; each leaf takes one by its own
    * draw. Range 1 .. 16. Default 4. */
   variantCount: number;
