@@ -712,6 +712,10 @@ export interface FlatParams {
   fascicleSize: number;
   /** Needled Segment (Instance) Length. Range 0.01 .. 0.2. Default 0.05. */
   needleSegmentLength: number;
+  /** Scale Leaves: the width of a shoot clothed in pressed scale leaves, drawn as one scaly cord in place of needles (0: needles; a cypress's, a juniper's, a thuja's). Range 0 .. 0.02. Default 0. */
+  scaleShootWidth: number;
+  /** Scale-leaf Spray Flatness (0 a round cord, turned any way .. 1 a flat one, lying level: a thuja's). Range 0 .. 1. Default 0. */
+  sprayFlatness: number;
   /** Foliage Clumping Index (shade share). Range 0.05 .. 1. Default 1. */
   clumpingIndex: number;
   /** Short Shoots (Share of Buds). Range 0 .. 1. Default 0. */

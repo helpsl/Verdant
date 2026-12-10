@@ -2,10 +2,12 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: Mediterranean hills, dry stony limy soil",
   "orders[0].insertionAngleDeg: every limb held against the trunk: a dark spire",
-  "orders[0].needles.perM: tiny pressed leaves as short needles; scale leaves on sprays wait on leaf.complexity Scale",
+  "orders[0].needles.scaleShootWidthM: scale leaves pressed to the shoot, drawn as scaly cords",
   "wood.barkPattern: stringy, in long strips"
  ],
  "params": {
+  "orders[0].needles.scaleShootWidthM": 0.004,
+  "orders[0].needles.sprayFlatness01": 0.25,
   "ecology.warmestMonthMinC": 21,
   "ecology.warmestMonthMaxC": 36,
   "ecology.coldestMonthMinC": -10,

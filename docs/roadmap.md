@@ -86,9 +86,11 @@ visible the trait is.
    name theirs. Still to do: bark that changes along one tree (a birch's black, fissured
    base under its white trunk; a pine's orange upper trunk), a plane's or eucalyptus's
    preset, and relief in the silhouette (a cork oak's is a centimetre deep).
-9. **Scale leaves and short-shoot whorls** (`leaf.complexity: 'Scale'` with
-   `needles.scaleShootWidthM`, `sprayFlatness01`; `needles.onShortShoots`): cypress,
-   juniper and thuja sprays; larch and cedar needle whorls.
+9. **Scale leaves** (`orders.needles.scaleShootWidthM`, `sprayFlatness01`) are in (API 31):
+   a shoot clothed in pressed scale leaves is drawn as one scaly cord a segment, round or
+   flattened and lying level, in place of its needles. Cypress, juniper and tamarisk use
+   it. Still to do: **short-shoot whorls** (`needles.onShortShoots`: larch and cedar needle
+   whorls), sprays that branch in one plane, and a thuja preset.
 10. **Scapes** (`inflorescence.scapeLeanDeg`, `scapeNodeCount`, `scapeLeafRatio`,
     `scapeLengthJitter01`): leafy, jointed flowering stems. Reeds, sedges, cereals.
     `scapeCount` is in (API 22).

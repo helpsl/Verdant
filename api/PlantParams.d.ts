@@ -1057,6 +1057,10 @@ export interface VerdantNeedles {
   perFascicle: number;
   /** Needled Segment (one instance) Length. Range 0.01 .. 0.2. Default 0.05. */
   segmentLengthM: number;
+  /** Scale Leaves: the width of a shoot clothed in pressed scale leaves, drawn as one scaly cord in place of needles (0: needles; a cypress's, a juniper's, a thuja's). Range 0 .. 0.02. Default 0. */
+  scaleShootWidthM: number;
+  /** Scale-leaf Spray Flatness (0 a round cord, turned any way .. 1 a flat one, lying level: a thuja's). Range 0 .. 1. Default 0. */
+  sprayFlatness01: number;
 }
 
 /** Spurs (short shoots) and their leaves. */

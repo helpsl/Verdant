@@ -41,6 +41,9 @@ constexpr int ARMATURE_LOD_SIDES[3] = {6, 4, 3};
 constexpr double STOLON_RUN_SPAN = 0.2, DAUGHTER_LEAF_SHARE = 0.35, DAUGHTER_LEAF_SCALE = 0.75;
 // a stipule's azimuth either side of its bud
 constexpr double STIPULE_AZIMUTH_OFFSET = 0.7;
+// a scale-leaved shoot's levels; how much a flat spray thins it; its scales' relief
+constexpr int SCALE_SHOOT_LOD_SIDES[] = {6, 4, 3};
+constexpr double SCALE_SHOOT_THINNING = 0.75, SCALE_SHOOT_RELIEF = 0.12, SCALES_PER_ROW = 4, SCALE_SHOOT_RINGS_MAX = 16;
 // a catkin's levels; how far its scales stand in and out of its outline; its lean from the
 // shoot's axis at the tip and in an axil (rad); how long it takes to lengthen before it is
 // out, and to drop once shed (years)
@@ -657,6 +660,44 @@ void Grower::axisFoliage() {
     auto& key = needleTemplateCache[&settings];
     auto found = key.find({radiusBin, sizeScale});
     if (found != key.end()) return found->second;
+    if (settings.scaleShootWidth > 0) {
+      // scale leaves: the shoot and the scales pressed to it as one cord from 0 to 1 along +Z,
+      // wide along X and thinned along Y by the spray's flatness, its rings in and out as
+      // the scales overlap
+      const double halfWide = 0.5 * settings.scaleShootWidth * sizeScale / segmentLength, halfThin = halfWide * (1 - SCALE_SHOOT_THINNING * Clamp(settings.sprayFlatness, 0, 1));
+      const double scaleRows = js::Max(2, js::Round(settings.needlesPerM * segmentLength / SCALES_PER_ROW));
+      LeafSet leafSet;
+      for (size_t lod = 0; lod < std::size(NEEDLE_LOD_STEPS); lod++) {
+        const int sides = SCALE_SHOOT_LOD_SIDES[std::min(lod, std::size(SCALE_SHOOT_LOD_SIDES) - 1)];
+        const int rings = lod == 0 ? static_cast<int>(js::Min(SCALE_SHOOT_RINGS_MAX, 2 * scaleRows)) : (lod == 1 ? 2 : 1);
+        MeshBuffer mesh;
+        for (int ring = 0; ring <= rings; ring++) {
+          const double along = static_cast<double>(ring) / rings;
+          const bool relief = lod == 0 && rings > 2;
+          const double swell = relief ? (ring % 2 ? 1 + SCALE_SHOOT_RELIEF : 1 - SCALE_SHOOT_RELIEF) : 1;
+          const Color color = color3::Scale(baseLeafColor, relief ? (ring % 2 ? 1.08 : 0.8) : 0.94);
+          for (int side = 0; side <= sides; side++) {
+            const double angle = static_cast<double>(side) / sides * 2 * js::PI;
+            mesh.addVertex({js::Cos(angle) * halfWide * swell, js::Sin(angle) * halfThin * swell, along}, vector3::Norm({js::Cos(angle) * halfThin, js::Sin(angle) * halfWide, 0}), static_cast<double>(side) / sides, along,
+                           color, {0, 0, 0}, 0, 1);
+          }
+        }
+        const uint32_t stride = static_cast<uint32_t>(sides) + 1;
+        for (uint32_t ring = 0; ring < static_cast<uint32_t>(rings); ring++)
+          for (uint32_t side = 0; side < static_cast<uint32_t>(sides); side++) {
+            const uint32_t corner = ring * stride + side;
+            mesh.tri(corner, corner + 1, corner + stride);
+            mesh.tri(corner + 1, corner + stride + 1, corner + stride);
+          }
+        leafSet.lods.push_back(std::move(mesh));
+      }
+      leafSet.needleWidth = settings.scaleShootWidth * sizeScale;
+      leafSet.needlesPerInstance = static_cast<int>(scaleRows * SCALES_PER_ROW);
+      const int id = static_cast<int>(leafSets.size());
+      leafSets.push_back(std::move(leafSet));
+      key[{radiusBin, sizeScale}] = id;
+      return id;
+    }
     const double stemRadius = 0.0015 * js::Pow(2, radiusBin / 2.0) / segmentLength;
     const double needleLength = settings.leafSize * sizeScale / segmentLength, halfWidth = needleLength * js::Max(0.02, settings.laminaAspect) * 0.5;
     const double sites = js::Max(1, js::Round(settings.needlesPerM * segmentLength / js::Max(1, js::Round(settings.fascicleSize))));
@@ -730,7 +771,11 @@ void Grower::axisFoliage() {
     const int radiusBin = static_cast<int>(Clamp(js::Round(2 * js::Log2(js::Max(radius, 0.0015) / 0.0015)), 0, 16));
     const double sizeScale = shownNow || !instanceSpan ? leafAgeScale : js::Round(Mix(0.38, 1, Clamp((*instanceSpan)[0] / yearsToMaturity, 0.08, 1)) * 20) / 20;
     LeafSet& set = leafSets[static_cast<size_t>(needleTemplate(settings, segmentLength, radiusBin, sizeScale))];
-    const Vec3 frameX = vector3::Norm(vector3::RotAxis(vector3::Perp(referenceNormal, direction), direction, needleRandom.range(0, 6.28)));
+    // (a flat spray lies level: its wide way square to the shoot and to plumb, as far as its flatness goes)
+    const double flatness = settings.scaleShootWidth > 0 ? Clamp(settings.sprayFlatness, 0, 1) : 0;
+    const Vec3 level = vector3::Cross(direction, upAxis);
+    const Vec3 turnFrom = flatness > 0 && vector3::Len(level) > 1e-3 ? vector3::Norm(level) : vector3::Perp(referenceNormal, direction);
+    const Vec3 frameX = vector3::Norm(vector3::RotAxis(turnFrom, direction, needleRandom.range(0, 6.28) * (1 - flatness)));
     const Vec3 frameY = vector3::Cross(direction, frameX);
     const double occlusion = Clamp(instanceLight(position), 0.22, 1.0);
     const double normalBias = leafSettings->normalBias * 0.5, tint = 1 + needleRandom.nextSigned() * 0.08;

@@ -2,12 +2,14 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: desert washes, salt flats and coasts with groundwater",
   "orders[0].needles.perM: slender arching rods clothed in tiny grey-green leaves; plumes of pink flowers",
-  "orders[0].leaf.complexity: scale leaves drawn as minute needles until leaf.complexity Scale",
+  "orders[0].needles.scaleShootWidthM: minute scale leaves clothing the shoots, drawn as scaly cords",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
   "wood.barkPattern: ridged and furrowed"
  ],
  "params": {
+  "orders[0].needles.scaleShootWidthM": 0.0025,
+  "orders[0].needles.sprayFlatness01": 0,
   "ecology.warmestMonthMinC": 24,
   "ecology.warmestMonthMaxC": 44,
   "ecology.coldestMonthMinC": -12,
