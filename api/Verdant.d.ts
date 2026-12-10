@@ -103,7 +103,9 @@
  * a timeline (they grow, stand in bloom and are shed within the year). fruit.wingCount and
  * its ratios: a samara's wings; fruit.cupuleCover01, cupuleSpines01: an acorn's cup, a burr.
  * orders.leaf.palmateFusion01, plicationDeg: a fan palm's joined, pleated blade.
- * orders.needles.scaleShootWidthM, sprayFlatness01: scale-leaved shoots as scaly cords. */
+ * orders.needles.scaleShootWidthM, sprayFlatness01: scale-leaved shoots as scaly cords.
+ * wood.oldBarkFromRadiusM, oldBarkPattern, oldBarkColor: a second bark on wide stems, passed
+ * as Material.extras.bark.old (extras.bark is then written for a Smooth pattern too). */
 export type ApiVersion = 31;
 
 /** An axis-aligned box: its least and greatest corners. */
@@ -507,20 +509,24 @@ export interface Material {
    * solid, its normals point outward. */
   doubleSided: boolean;
   alphaMode: 'OPAQUE';
-  /** The wood's, when wood.barkPattern is not Smooth: the bark's pattern for the engine's
+  /** The wood's, when wood.barkPattern is not Smooth or wood.oldBarkFromRadiusM is set: the bark's pattern for the engine's
    * shader (glTF keeps application data in `extras`). The pattern lies on a tube's surface,
    * by the angle round it and the length along it from its base; it shows on bark and dead
    * bark (a point's tint, TubeSet.tintColors), not on green stems. */
   extras?: {
     bark: {
       /** wood.barkPattern. */
-      pattern: 'Furrowed' | 'Plated' | 'Scaly' | 'PeelingPapery' | 'ExfoliatingPatches' | 'Fibrous' | 'Lenticellate' | 'RingScarred' | 'LeafBases';
+      pattern: 'Smooth' | 'Furrowed' | 'Plated' | 'Scaly' | 'PeelingPapery' | 'ExfoliatingPatches' | 'Fibrous' | 'Lenticellate' | 'RingScarred' | 'LeafBases';
       /** wood.barkPatternScaleM. */
       scaleM: number;
       /** wood.barkRelief01. */
       relief01: number;
       /** wood.barkSecondaryColor, linear RGB. */
       secondaryColor: [number, number, number];
+      /** With wood.oldBarkFromRadiusM: the bark of stems wider than fromRadiusM (a tube's
+       * radius there), in place of the pattern and the point's bark colour; the two meet
+       * over a ragged band about that radius. `color` is wood.oldBarkColor, linear RGB. */
+      old?: { pattern: 'Smooth' | 'Furrowed' | 'Plated' | 'Scaly' | 'PeelingPapery' | 'ExfoliatingPatches' | 'Fibrous' | 'Lenticellate' | 'RingScarred' | 'LeafBases'; fromRadiusM: number; color: [number, number, number] };
     };
   };
   /** Present when the part lets light through. */

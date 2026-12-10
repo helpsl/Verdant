@@ -796,6 +796,12 @@ export interface FlatParams {
   barkRelief: number;
   /** Colour: the bark pattern's second colour (furrows, fresh patches, lenticels, scars). Default "#2e2218". */
   barkSecondaryColor: HexColor;
+  /** Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0: one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper trunk). Range 0 .. 1. Default 0. */
+  oldBarkFromRadius: number;
+  /** Old Bark Pattern. Default "furrowed". */
+  oldBarkPattern: BarkPattern;
+  /** Colour: old bark. Default "#3a322b". */
+  oldBarkColor: HexColor;
   /** Colour: stem green. Default "#387a38". */
   stemGreenColor: HexColor;
   /** Colour: velamen (an epiphyte's aerial roots), and a tuber plant's stolons. Default "#9ead8f". */

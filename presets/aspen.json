@@ -7,6 +7,9 @@
   "wood.barkPattern: smooth and pale, marked with dark lenticels"
  ],
  "params": {
+  "wood.oldBarkFromRadiusM": 0.14,
+  "wood.oldBarkPattern": "Furrowed",
+  "wood.oldBarkColor": "#4a4740",
   "staminate.layout": "Catkin",
   "staminate.position": "Axillary",
   "staminate.countPerShoot": 2,

@@ -1052,7 +1052,8 @@ void Material(Tape& tape, const char* name, double roughness, bool doubleSided, 
   const double transmissionFactor = Clamp(js::OrElse(transmission, 0), 0, 1), hairFactor = Clamp(js::OrElse(hairs, 0), 0, 1), bloomFactor = Clamp(js::OrElse(bloom, 0), 0, 1),
                glossFactor = Clamp(js::OrElse(gloss, 0), 0, 1);
   const int extensionCount = static_cast<int>(transmissionFactor > 0) + static_cast<int>(hairFactor > 0 || bloomFactor > 0) + static_cast<int>(glossFactor > 0);
-  const bool patterned = bark != nullptr && bark->barkPattern != BarkPattern::Smooth;
+  const bool aged = bark != nullptr && bark->oldBarkFromRadius > 0;
+  const bool patterned = bark != nullptr && (bark->barkPattern != BarkPattern::Smooth || aged);
   tape.writeObject(4 + static_cast<int>(patterned) + static_cast<int>(extensionCount > 0));
   tape.writeKey("name");
   tape.writeString(name);
@@ -1072,7 +1073,7 @@ void Material(Tape& tape, const char* name, double roughness, bool doubleSided, 
     tape.writeKey("extras");
     tape.writeObject(1);
     tape.writeKey("bark");
-    tape.writeObject(4);
+    tape.writeObject(4 + static_cast<int>(aged));
     tape.writeKey("pattern");
     tape.writeString(BARK_PATTERN_NAMES.at(static_cast<size_t>(bark->barkPattern)));
     tape.writeKey("scaleM");
@@ -1081,6 +1082,16 @@ void Material(Tape& tape, const char* name, double roughness, bool doubleSided, 
     tape.writeNumber(Clamp(bark->barkRelief, 0, 1));
     tape.writeKey("secondaryColor");
     tape.writeVec3(HexRgb(bark->barkSecondaryColor.view()));
+    if (aged) {
+      tape.writeKey("old");
+      tape.writeObject(3);
+      tape.writeKey("pattern");
+      tape.writeString(BARK_PATTERN_NAMES.at(static_cast<size_t>(bark->oldBarkPattern)));
+      tape.writeKey("fromRadiusM");
+      tape.writeNumber(Clamp(bark->oldBarkFromRadius, 0, 1));
+      tape.writeKey("color");
+      tape.writeVec3(HexRgb(bark->oldBarkColor.view()));
+    }
   }
   if (!extensionCount) return;
   tape.writeKey("extensions");

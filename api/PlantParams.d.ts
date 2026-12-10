@@ -329,6 +329,12 @@ export interface VerdantWood {
   /** Colour: the bark pattern's second colour: furrows and fissures, the fresh bark under
    * shed patches, lenticels, scars. Default [0.02732, 0.016, 0.009134]. */
   barkSecondaryColor: VerdantRgb;
+  /** Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0: one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper trunk). Range 0 .. 1. Default 0. */
+  oldBarkFromRadiusM: number;
+  /** Old Bark Pattern. Default "Furrowed". */
+  oldBarkPattern: VerdantBarkPattern;
+  /** Colour: old bark. Default [0.04231, 0.03190, 0.02416]. */
+  oldBarkColor: VerdantRgb;
   /** Colour: stem green. Default [0.03955, 0.1946, 0.03955]. */
   greenStemColor: VerdantRgb;
 }

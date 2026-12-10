@@ -83,9 +83,11 @@ visible the trait is.
    ExfoliatingPatches, Fibrous, Lenticellate, RingScarred, LeafBases; `barkPatternScaleM`,
    `barkRelief01`, `barkSecondaryColor`) is in (API 30): passed with the wood's material
    as `extras.bark` for the engine's shader, and drawn by the page's. 44 woody presets
-   name theirs. Still to do: bark that changes along one tree (a birch's black, fissured
-   base under its white trunk; a pine's orange upper trunk), a plane's or eucalyptus's
-   preset, and relief in the silhouette (a cork oak's is a centimetre deep).
+   name theirs. `wood.oldBarkFromRadiusM`, `oldBarkPattern` and `oldBarkColor` are in (API 31): a
+   second bark on stems past a radius (`extras.bark.old`): a birch's black, fissured base
+   under its white trunk, a pine's plates under its orange upper trunk. Still to do: a
+   plane's or eucalyptus's preset, and relief in the silhouette (a cork oak's is a
+   centimetre deep).
 9. **Scale leaves** (`orders.needles.scaleShootWidthM`, `sprayFlatness01`) are in (API 31):
    a shoot clothed in pressed scale leaves is drawn as one scaly cord a segment, round or
    flattened and lying level, in place of its needles. Cypress, juniper and tamarisk use
