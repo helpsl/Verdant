@@ -1,5 +1,7 @@
 // PASS 4's helpers: playback's intervals, the leaf settings, meshed leaves, leaf templates
 // and instances. The pass itself is in GrowerFoliagePass.cpp.
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -336,7 +338,7 @@ double MeshArea(const MeshBuffer& mesh) {
 // A compound leaf's last level: the whole leaf as one kite along its length (+Z), its
 // corners at the mean height and colour of the coarse level's vertices near them, as wide
 // as keeps the full leaf's area.
-static MeshBuffer OneBladeLevel(const MeshBuffer& full, const MeshBuffer& coarse) {
+MeshBuffer OneBladeLevel(const MeshBuffer& full, const MeshBuffer& coarse) {
   MeshBuffer kite;
   if (coarse.count < 3) return kite;
   double startZ = js::POSITIVE_INFINITY, endZ = -js::POSITIVE_INFINITY;
@@ -352,15 +354,15 @@ static MeshBuffer OneBladeLevel(const MeshBuffer& full, const MeshBuffer& coarse
     Color color = Color::sized(Color::MAX_KEYS * 3); // every colour key's sum
     double order = 0, occlusion = 0, count = 0;
   };
-  const size_t keyCount = coarse.hasColorKeys ? js::Min(coarse.colorKeys.size(), size_t{Color::MAX_KEYS - 1}) : 0;
+  const int keyCount = coarse.hasColorKeys ? static_cast<int>(std::min(coarse.colorKeys.size(), size_t{Color::MAX_KEYS - 1})) : 0;
   std::array<Mean, 3> thirds{};
   for (uint32_t vertex = 0; vertex < coarse.count; vertex++) {
     Mean& mean = thirds[static_cast<size_t>(Clamp(js::Floor((coarse.positions[vertex * 3 + 2] - startZ) / length * 3), 0, 2))];
-    for (size_t axis = 0; axis < 3; axis++) {
+    for (int axis = 0; axis < 3; axis++) {
       mean.position[axis] += coarse.positions[vertex * 3 + axis];
       mean.normal[axis] += coarse.normals[vertex * 3 + axis];
       mean.color[axis] += coarse.colors[vertex * 3 + axis];
-      for (size_t key = 0; key < keyCount; key++) mean.color[3 * (key + 1) + axis] += coarse.colorKeys[key][vertex * 3 + axis];
+      for (int key = 0; key < keyCount; key++) mean.color[3 * (key + 1) + axis] += coarse.colorKeys[static_cast<size_t>(key)][vertex * 3 + axis];
       mean.wind[axis] += coarse.wind[vertex * 3 + axis];
     }
     mean.order += coarse.order[vertex];
@@ -374,8 +376,8 @@ static MeshBuffer OneBladeLevel(const MeshBuffer& full, const MeshBuffer& coarse
   const double halfWidth = MeshArea(full) / length;
   auto corner = [&](const Mean& mean, double x, double z, double u, double v) {
     const double share = 1 / mean.count;
-    Color color = Color::sized(static_cast<int>(3 * (keyCount + 1)));
-    for (size_t k = 0; k < 3 * (keyCount + 1); k++) color[k] = mean.color[k] * share;
+    Color color = Color::sized(3 * (keyCount + 1));
+    for (int k = 0; k < 3 * (keyCount + 1); k++) color[k] = mean.color[k] * share;
     kite.addVertex({x, mean.position[1] * share, z}, vector3::Norm(mean.normal), u, v, color, vector3::Scale(mean.wind, share), mean.order * share, mean.occlusion * share);
   };
   corner(thirds[0], 0, startZ, 0.5, 0);
