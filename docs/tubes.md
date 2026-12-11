@@ -270,7 +270,9 @@ making any list:
   runs of its list whose tubes may be of its class: a second copy of the lists is
   ordered cell by cell of the set's box (tubes near one another are picked alike, so
   the runs are long), and runs a few tubes apart are joined. A pass over the tubes, no
-  buffer written.
+  buffer written. Run every frame it cost an oak 5 ms a frame; so each tube's classes
+  are all it may be picked for within a move of a tenth of the eye's distance, and the
+  pass runs again only past that.
 
 The pick stays the GPU's either way: the ranges only bound what is sent, and the vertex
 shader drops what was not picked.
