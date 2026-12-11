@@ -306,7 +306,7 @@ void OrganSetBounds(const OrganSet& organSet, double ageFraction, Vec3& boundsMi
     return;
   }
   MeshBuffer mesh;
-  EvalOrganSetBody(organSet, ageFraction, mesh, organSet.kind == OrganKind::Frond ? BLADE_LOD_LEVELS - 1 : 1);
+  EvalOrganSetBody(organSet, ageFraction, mesh, organSet.kind == OrganKind::Frond ? BLADE_LOD_LEVELS - 1 : 2);
   const std::vector<double>& positions = mesh.positions;
   Vec3 minCorner{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, maxCorner{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   for (size_t i = 0; i < positions.size(); i += 3)

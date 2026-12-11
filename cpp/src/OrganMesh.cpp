@@ -107,7 +107,7 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
         Vec3 pinnaDirection = vector3::Norm(vector3::Add(vector3::Scale(side, sign * js::Sin(pinnaAngle)), vector3::Scale(direction, js::Cos(pinnaAngle))));
         pinnaDirection = vector3::Norm(vector3::Add(vector3::Scale(pinnaDirection, js::Cos(droop)), vector3::Scale(upward, -js::Sin(droop))));
         const Vec3 pinnaSide = vector3::Norm(vector3::Cross(upward, pinnaDirection));
-        if (isBipinnate && leafContext.bladeLod >= 2) {
+        if (isBipinnate && leafContext.bladeLod >= 3) {
           // far off a pinna's leaflets read as one feathery strip: a blade over their reach
           BladeMesh(leafContext, position, pinnaDirection, pinnaSide, pinnaLength, pinnaLength * BIPINNATE_PINNA_SPREAD, arch * 0.2, 0, 0, 0, wind, order, tint);
           // (the draws of the leaflets it stands for are still taken, so a replayed frond's run out even)
@@ -138,7 +138,7 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
       const double leafletLength = frondLength * pinnaLengthFraction * js::Sin(js::Pow(leafletU, 0.65) * js::PI) * interjectedRatio;
       const double tint = colorTint * (1 + 0.06 * leafRandom.nextSigned());
       // (too small or too far to show: its blades' draws are taken all the same)
-      if (leafletLength < 0.006 || leafContext.bladeLod >= 1) {
+      if (leafletLength < 0.006 || leafContext.bladeLod >= 2) {
         for (int draw = 0; draw < 2; draw++) leafRandom.range(0, js::PI * 2);
         continue;
       }
@@ -540,7 +540,7 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
     return;
   }
   // (its two coarsest levels: one blade, the leaf's width)
-  const int palmateLobes = leafContext.palmateLobe || leafContext.bladeLod >= 3 ? 0 : PalmateLobeCount(leafSettings);
+  const int palmateLobes = leafContext.palmateLobe || leafContext.bladeLod >= 4 ? 0 : PalmateLobeCount(leafSettings);
   if (palmateLobes > 0) {
     PalmateLobedMesh(leafContext, palmateLobes, basePoint, startDirection, sideHint, length, archAmount, camberAmount, ruffleAmount, petioleRatio, wind, order,
                      colorTint);
@@ -559,7 +559,8 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
   const double ruffleCycles = !IsNull(leafSettings.marginRuffleCycles) ? js::Max(0, leafSettings.marginRuffleCycles) : DEFAULT_RUFFLE_RAD / (js::PI * 2);
   const double ruffleRad = RuffleRad(leafSettings);
   const double teeth = !IsNull(leafSettings.marginTeeth) ? js::Max(1, leafSettings.marginTeeth) : 10;
-  const int tearCount = isTubular || isVolumetric || bladeLod > 0 ? 0 : static_cast<int>(js::Max(0, js::Round(js::OrElse(leafSettings.laminaTears, 0))));
+  // (tears and holes stay at the first coarse level, which then keeps the full blade's rows)
+  const int tearCount = isTubular || isVolumetric || bladeLod > 1 ? 0 : static_cast<int>(js::Max(0, js::Round(js::OrElse(leafSettings.laminaTears, 0))));
   // A parametric organ takes the rows of its curliest age (coilRows), the same at every age.
   double neededSegments = (ruffleAmount > 0.08 || js::Abs(archAmount) > 0.7 || js::Max(vernationCoil, js::OrElse(leafContext.coilRows, 0)) > 0.2 ||
                            leafSettings.marginSerration > 0.05 || isTubular)
@@ -574,17 +575,19 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
   if (lobes > 0) neededSegments = js::Max(neededSegments, js::Ceil(lobes * 6 / js::Max(0.05, 1 - petioleRatio)));
   if (tearCount > 0) neededSegments = js::Max(neededSegments, js::Ceil((tearCount + 1) * 3 / js::Max(0.05, 1 - petioleRatio)));
   // Fenestration (laminaHoles a side): holes are grid cells left out
-  const int holeCount = isTubular || isVolumetric || bladeLod > 0 ? 0 : static_cast<int>(js::Max(0, js::Round(js::OrElse(leafSettings.laminaHoles, 0))));
+  const int holeCount = isTubular || isVolumetric || bladeLod > 1 ? 0 : static_cast<int>(js::Max(0, js::Round(js::OrElse(leafSettings.laminaHoles, 0))));
   if (holeCount > 0) neededSegments = js::Max(neededSegments, js::Ceil(holeCount * 9 / js::Max(0.05, 1 - petioleRatio)));
-  neededSegments = js::Min({96, bladeLod > 0 ? js::Max(2, BLADE_LOD_ROWS[bladeLod]) : 96, neededSegments});
+  const bool isCoarse = bladeLod > 0 && tearCount == 0 && holeCount == 0;
+  neededSegments = js::Min({96, isCoarse ? js::Max(2, BLADE_LOD_ROWS[bladeLod]) : 96, neededSegments});
   const int segmentCount = static_cast<int>(neededSegments);
-  const bool zigzagTeeth = leafSettings.marginSerration > 0.01 && neededSegments == serrationRows;
+  // (the first coarse level keeps a toothed margin: fewer, wider teeth, a row each way)
+  const bool zigzagTeeth = leafSettings.marginSerration > 0.01 && (neededSegments == serrationRows || (isCoarse && bladeLod == 1));
   int bladeRow = 0;
   // (the coarsest level a kite: two rows, the margins only, no midrib: two triangles)
   const int columnCount = isTubular ? 9 : holeCount > 0 ? 25
                                       : tearCount > 0   ? 9
-                                      : bladeLod >= 4   ? 2
-                                      : bladeLod >= 2   ? 3
+                                      : bladeLod >= 5   ? 2
+                                      : bladeLod >= 3   ? 3
                                                         : ((camberAmount != 0 || ruffleAmount > 0.05 || isVolumetric) ? 5 : 3);
   const double centreColumn = (columnCount - 1) / 2.0;
   const double segmentFraction = 1.0 / segmentCount, segmentLength = length * segmentFraction;
@@ -636,7 +639,7 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
     double bladeU = 0, halfWidth = widthAt(u, bladeU);
     // (a coarse level's inner rows: the mean width over the row's span, so a few rows keep
     // the blade's area rather than landing on its petiole or a lobe's sinus)
-    if (bladeLod >= 1 && row > 0 && row < segmentCount) {
+    if (isCoarse && row > 0 && row < segmentCount) {
       constexpr int SPAN_SAMPLES = 24;
       double sum = 0, ignored = 0;
       for (int k = 0; k < SPAN_SAMPLES; k++) sum += widthAt(u + ((k + 0.5) / SPAN_SAMPLES - 0.5) * segmentFraction, ignored);

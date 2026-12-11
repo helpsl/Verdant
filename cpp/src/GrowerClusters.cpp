@@ -24,17 +24,17 @@ namespace {
 constexpr int LEAF_INST_STRIDE = 22;
 constexpr double CLUSTER_SCALE_MIN = 0.8, CLUSTER_SCALE_MAX = 1.25;
 constexpr double CLUSTER_REF_SEED = 0x5EEDC1;
-constexpr int CLUSTER_LEVELS = 5;             // BLADE_LOD_ROWS, NEEDLE_LOD_STEPS: 5 each
+constexpr int NEEDLE_LEVELS = 5;              // NEEDLE_LOD_STEPS (a blade cluster has BLADE_LOD_LEVELS: one more, after the full one)
 constexpr int CLUSTER_THIN_LEVELS = 2;        // further levels of a blade cluster, each keeping half the leaves of the one before
 constexpr double CLUSTER_THIN_LEAVES_MIN = 4; // a cluster of fewer leaves has none
 constexpr double CLUSTER_LEVEL_TRIANGLE_BUDGET = 40000;
-// The wood at the foliage's levels 2 on: every WOOD_SIDE_STEP'th side of a twig's sweep,
+// The wood at a needle shoot's levels 2 on (a blade cluster's 3 on: these by its level less one): every WOOD_SIDE_STEP'th side of a twig's sweep,
 // and its line within WOOD_LINE_TOLERANCE × lodSize (half a pixel where a viewer picks the
 // level: a leaf's rows BLADE_LOD_PX apart, a needle a pixel wide at its step)
 constexpr int WOOD_LEVEL_FIRST = 2;
-constexpr uint32_t WOOD_SIDE_STEP[CLUSTER_LEVELS] = {1, 1, 1, 2, 2};
-constexpr double WOOD_LINE_TOLERANCE_BLADES[CLUSTER_LEVELS] = {0, 0, 1.0 / 32, 1.0 / 16, 1.0 / 8};
-constexpr double WOOD_LINE_TOLERANCE_NEEDLES[CLUSTER_LEVELS] = {0, 0, 1, 2, 4};
+constexpr uint32_t WOOD_SIDE_STEP[NEEDLE_LEVELS] = {1, 1, 1, 2, 2};
+constexpr double WOOD_LINE_TOLERANCE_BLADES[NEEDLE_LEVELS] = {0, 0, 1.0 / 32, 1.0 / 16, 1.0 / 8};
+constexpr double WOOD_LINE_TOLERANCE_NEEDLES[NEEDLE_LEVELS] = {0, 0, 1, 2, 4};
 constexpr uint32_t WOOD_DOME_RINGS = 3; // a sweep's last rings: its tip's dome
 
 Vec3 Sl3(const std::vector<double>& values, uint32_t vertex) { return {values[vertex * 3], values[vertex * 3 + 1], values[vertex * 3 + 2]}; }
@@ -185,6 +185,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
     }
   }
   clusterTemplate.needles = needleCount > bladeCount;
+  const int clusterLevels = clusterTemplate.needles ? NEEDLE_LEVELS : BLADE_LOD_LEVELS;
   auto lodMeshOf = [](const Run& run, int level) {
     for (int lod = std::min(level, static_cast<int>(run.leafSet->lods.size()) - 1); lod >= 0; lod--)
       if (!run.leafSet->lods[size_t(lod)].indices.empty()) return &run.leafSet->lods[size_t(lod)];
@@ -192,12 +193,12 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
   };
   // the finest level whose leaves fit the budget (fine compound leaves would fill memory)
   int finestLevel = 0;
-  for (; finestLevel < CLUSTER_LEVELS - 1; finestLevel++) {
+  for (; finestLevel < clusterLevels - 1; finestLevel++) {
     double triangles = 0;
     for (const Run& run : runs) triangles += static_cast<double>(run.end - run.first) * static_cast<double>(lodMeshOf(run, finestLevel)->indices.size()) / 3;
     if (triangles <= CLUSTER_LEVEL_TRIANGLE_BUDGET) break;
   }
-  for (int level = 0; level < CLUSTER_LEVELS; level++) {
+  for (int level = 0; level < clusterLevels; level++) {
     MeshBuffer mesh;
     for (const Branch* branch : cluster.branches) copyRanges(mesh, *referenceTree.leaves, branch->foliageRanges);
     for (const Run& run : runs) {
@@ -216,7 +217,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
     size_t leafIndex = 0;
     std::vector<double> grown(LEAF_INST_STRIDE);
     for (const Run& run : runs) {
-      const MeshBuffer* lodMesh = lodMeshOf(run, CLUSTER_LEVELS - 1 + thinning);
+      const MeshBuffer* lodMesh = lodMeshOf(run, clusterLevels - 1 + thinning);
       for (size_t j = run.first; j < run.end; j++) {
         if (leafIndex++ % step != 0) continue;
         std::copy_n(run.leafSet->instances.begin() + static_cast<std::ptrdiff_t>(j * LEAF_INST_STRIDE), LEAF_INST_STRIDE, grown.begin());
@@ -227,12 +228,13 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
     clusterTemplate.levels.push_back(std::move(mesh));
   }
   clusterTemplate.lodSize = (bladeCount + needleCount) != 0 ? (sizeSum / (bladeCount + needleCount)) * frame.inverseSize : 0;
-  for (int level = 1; level < CLUSTER_LEVELS; level++) {
+  for (int level = 1; level < clusterLevels; level++) {
     MeshBuffer mesh;
-    if (level >= WOOD_LEVEL_FIRST && clusterTemplate.lodSize > 0) {
-      const double tolerance = clusterTemplate.lodSize * (clusterTemplate.needles ? WOOD_LINE_TOLERANCE_NEEDLES : WOOD_LINE_TOLERANCE_BLADES)[level];
+    const int woodLevel = clusterTemplate.needles ? level : level - 1;
+    if (woodLevel >= WOOD_LEVEL_FIRST && clusterTemplate.lodSize > 0) {
+      const double tolerance = clusterTemplate.lodSize * (clusterTemplate.needles ? WOOD_LINE_TOLERANCE_NEEDLES : WOOD_LINE_TOLERANCE_BLADES)[woodLevel];
       for (const WoodPiece& piece : woodPieces) {
-        const uint32_t stride = piece.sides + 1, sideStep = WOOD_SIDE_STEP[level];
+        const uint32_t stride = piece.sides + 1, sideStep = WOOD_SIDE_STEP[woodLevel];
         if (piece.sides >= 3 * sideStep && piece.sides % sideStep == 0 && piece.vertexCount % stride == 0 && piece.vertexCount / stride >= WOOD_DOME_RINGS + 2) {
           CoarsenSweep(mesh, clusterTemplate.wood, {piece.firstVertex, piece.vertexCount / stride, piece.sides}, sideStep, tolerance);
           continue;
@@ -242,7 +244,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
         for (size_t i = 0; i < piece.indexCount; i++) mesh.indices.push_back(base + clusterTemplate.wood.indices[piece.firstIndex + i] - piece.firstVertex);
       }
       for (const Run& run : woodRuns) {
-        const MeshBuffer* lodMesh = lodMeshOf(run, CLUSTER_LEVELS - 1);
+        const MeshBuffer* lodMesh = lodMeshOf(run, clusterLevels - 1);
         for (size_t j = run.first; j < run.end; j++) ExpandLeafInstance(mesh, *lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, nullptr, 0);
       }
     }
