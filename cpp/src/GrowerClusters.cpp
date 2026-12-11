@@ -198,6 +198,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
     for (const Run& run : runs) triangles += static_cast<double>(run.end - run.first) * static_cast<double>(lodMeshOf(run, finestLevel)->indices.size()) / 3;
     if (triangles <= CLUSTER_LEVEL_TRIANGLE_BUDGET) break;
   }
+  size_t finestIndexCount = 0; // of the last level kept
   for (int level = 0; level < clusterLevels; level++) {
     MeshBuffer mesh;
     for (const Branch* branch : cluster.branches) copyRanges(mesh, *referenceTree.leaves, branch->foliageRanges);
@@ -205,6 +206,9 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
       const MeshBuffer* lodMesh = lodMeshOf(run, std::max(level, finestLevel));
       for (size_t j = run.first; j < run.end; j++) ExpandLeafInstance(mesh, *lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, &run.leafSet->timeline, j * 4);
     }
+    // (no coarser than the level before, its leaves having no such level: that one serves)
+    if (level > 0 && mesh.indices.size() >= finestIndexCount) mesh = MeshBuffer{};
+    if (!mesh.indices.empty()) finestIndexCount = mesh.indices.size();
     clusterTemplate.levels.push_back(std::move(mesh));
   }
   // past the kites: every 2nd leaf, then every 4th, each grown to keep the cluster's leaf
