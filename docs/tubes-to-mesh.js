@@ -1,14 +1,17 @@
-// tubes-to-mesh.js: a Verdant TubeSet (api/Verdant.d.ts, API 10) as a triangle mesh, on the
-// CPU, at a growth time. A reference for engines: one that has no GPU tube pass, or wants a
-// mesh to keep or bake, ports this. It is not part of Verdant's API (the API exports tubes
-// only) and has no dependencies. Its geometry is the reference shader's (the viewer,
-// VS_TUBE), so a mesh made here and tubes drawn there match; docs/tubes.md explains both.
+// tubes-to-mesh.js: a Verdant TubeSet (api/Verdant.d.ts, API 33) as a triangle mesh, on the
+// CPU. A reference for engines: one that has no GPU tube pass, or wants a mesh to keep or
+// bake, ports this. It is not part of Verdant's API (the API exports tubes only) and has no
+// dependencies. Its geometry is the reference shader's (the viewer, VS_TUBE), so a mesh
+// made here and tubes drawn there match; docs/tubes.md explains both.
 //
-//   const mesh = tubesToMesh(plant.tubes, { time: plant.tubes.age, crop: 0 });
+//   const mesh = tubesToMesh(plant.tubes, { crop: 0 });
 //   // mesh.positions, normals, uvs, colors, ao, wind, order (per vertex), indices
 //
+// It meshes the set as it is. A plant at an earlier growth time is the set of that time,
+// made from the set's growth stream: tubesToMesh(tubesAt(plant.tubes, t)), tubesAt from
+// output.js.
+//
 // Options:
-//   time   growth time in years (0 .. set.age; default set.age): what had formed by then
 //   crop   the crop's weight now, 0 .. 1 (PlantOutput.cropLoad at the season; default 0):
 //          adds each point's loadOffset times it
 //   sides  (radius m, order) => sides around a ring (default: 12 on the trunk, 8 on its
@@ -26,40 +29,29 @@
     const pb = set.points, s8 = (b) => Math.max(-1, b / 127);
     return {
       tube(i) {
-        const b = i * 16, d = tv.getUint16(b + 12, true), par = tv.getUint32(b + 6, true), caps = set.tubes[b + 15];
+        const b = i * 16, par = tv.getUint32(b + 6, true), caps = set.tubes[b + 15];
         return {
           first: tv.getUint32(b, true), count: tv.getUint16(b + 4, true),
-          parent: par === 0xffffffff ? -1 : par, parentPoint: tv.getUint16(b + 10, true),
-          death: d === 65535 ? Infinity : d / 65534 * set.age, order: set.tubes[b + 14],
+          parent: par === 0xffffffff ? -1 : par, parentPoint: tv.getUint16(b + 10, true), order: set.tubes[b + 14],
           capStart: caps & 3, capEnd: (caps >> 2) & 3, profiled: (caps & 32) !== 0
         };
       },
       pos(j, crop) {
-        const c = j * 28, p = [0, 1, 2].map((k) => set.positionMin[k] + pv.getUint16(c + k * 2, true) / 65535 * set.positionRange[k]);
+        const c = j * 16, p = [0, 1, 2].map((k) => set.positionMin[k] + pv.getUint16(c + k * 2, true) / 65535 * set.positionRange[k]);
         if (crop && set.loadOffset && set.loadOffsetMax) for (let k = 0; k < 3; k++) p[k] += Math.max(-1, set.loadOffset[j * 3 + k] / 32767) * set.loadOffsetMax * crop;
         return p;
       },
-      formed(j) { return pv.getUint16(j * 28 + 8, true) / 65535 * set.timeMax; },
       frameNormal(j) {   // octahedral
-        const u = s8(pv.getInt8(j * 28 + 6)), v = s8(pv.getInt8(j * 28 + 7)), z = 1 - Math.abs(u) - Math.abs(v);
+        const u = s8(pv.getInt8(j * 16 + 6)), v = s8(pv.getInt8(j * 16 + 7)), z = 1 - Math.abs(u) - Math.abs(v);
         const n = z < 0 ? [(1 - Math.abs(v)) * Math.sign(u || 1), (1 - Math.abs(u)) * Math.sign(v || 1), z] : [u, v, z];
         return norm(n);
       },
-      // the radius at t from the point's six keys: linear between them, held outside
-      radius(j, end, t) {
-        const c = j * 28, f = pv.getUint16(c + 8, true) / 65535 * set.timeMax, span = Math.max(0, end - f);
-        const rl = pv.getUint16(c + 10, true) / 65535 * set.radiusMax;   // the largest key's
-        const T = [f], R = [17, 18, 19, 20, 21, 27].map((b) => rl * (pb[c + b] / 255) ** 2);
-        for (let k = 1; k < 6; k++) T.push(f + pb[c + 11 + k] / 255 * span);
-        if (t <= T[0]) return R[0];
-        for (let k = 0; k < 5; k++) if (t <= T[k + 1]) return T[k + 1] > T[k] ? R[k] + (R[k + 1] - R[k]) * (t - T[k]) / (T[k + 1] - T[k]) : R[k + 1];
-        return R[5];
-      },
+      radius(j) { return pv.getUint16(j * 16 + 8, true) / 65535 * set.radiusMax; },
       misc(j) {
-        const c = j * 28;
+        const c = j * 16;
         return {
-          ao: pb[c + 22] / 255, tint: pb[c + 23] / 255, sway: pb[c + 24] / 255 * set.swayMax, flutter: pb[c + 25] / 255,
-          phase: set.phaseRange[0] + pb[c + 26] / 255 * (set.phaseRange[1] - set.phaseRange[0])
+          ao: pb[c + 10] / 255, tint: pb[c + 11] / 255, sway: pb[c + 12] / 255 * set.swayMax, flutter: pb[c + 13] / 255,
+          phase: set.phaseRange[0] + pb[c + 14] / 255 * (set.phaseRange[1] - set.phaseRange[0])
         };
       }
     };
@@ -77,29 +69,19 @@
   }
 
   function tubesToMesh(set, opts = {}) {
-    const t = opts.time == null ? set.age : opts.time, crop = opts.crop || 0, caps = opts.caps !== false;
+    const crop = opts.crop || 0, caps = opts.caps !== false;
     const sidesOf = opts.sides || ((r, order) => (order === 0 ? 12 : order === 1 ? 8 : 6));
     const R = reader(set);
     const P = [], N = [], UV = [], C = [], AO = [], WD = [], OR = [], I = [];
 
     for (let i = 0; i < set.tubeCount; i++) {
-      const tb = R.tube(i), first = tb.first, last = tb.first + tb.count - 1, end = Math.min(set.age, tb.death);
-      if (tb.death <= t || R.formed(first) > t) continue;   // not yet grown, or shed
-      // the points formed by t, and the growing tip toward the next
-      let k = first;
-      while (k < last && R.formed(k + 1) <= t) k++;
+      const tb = R.tube(i), first = tb.first, last = tb.first + tb.count - 1;
+      if (!tb.count) continue;   // (none drawn: with a growth stream, a tube shed or not begun)
       const ring = [];   // { c, tan, n, r, j (its point) }
       const tangentAt = (j) => norm(sub(R.pos(Math.min(j + 1, last), crop), R.pos(j > first ? j - 1 : j, crop)));
-      for (let j = first; j <= k; j++) ring.push({ c: R.pos(j, crop), tan: tangentAt(j), j });
-      if (k < last) {
-        const f0 = R.formed(k), f1 = R.formed(k + 1), grow = f1 > f0 ? Math.min(1, Math.max(0, (t - f0) / (f1 - f0))) : 1;
-        if (grow > 0) {
-          const a = R.pos(k, crop), b = R.pos(k + 1, crop);
-          ring.push({ c: lerp(a, b, grow), tan: norm(sub(b, a)), j: k + 1 });
-        }
-      }
+      for (let j = first; j <= last; j++) ring.push({ c: R.pos(j, crop), tan: tangentAt(j), j });
       const order = tb.order, cs = set.crossSection || {};
-      let S = Math.max(3, sidesOf(R.radius(first, end, t), order));
+      let S = Math.max(3, sidesOf(R.radius(first), order));
       if (tb.profiled) S = Math.max(S, cs.ribCount ? Math.min(48, Math.max(16, cs.ribCount * 4)) : 0, order === 0 ? (cs.buttressCount || 0) * 6 : 0);
       // a profiled tube's radii across (TubeSet.crossSection) at angle th, its slope round, and its shade
       const section = (r, th, fade, along) => {
@@ -130,7 +112,7 @@
         let n = R.frameNormal(g.j);
         n = sub(n, g.tan.map((v) => v * dot(n, g.tan)));
         n = dot(n, n) > 1e-8 ? norm(n) : norm(cross(g.tan, Math.abs(g.tan[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
-        g.n = n; g.b = cross(g.tan, n); g.r = R.radius(g.j, end, t); g.v = arc; g.m = R.misc(g.j);
+        g.n = n; g.b = cross(g.tan, n); g.r = R.radius(g.j); g.v = arc; g.m = R.misc(g.j);
       }
       // a ring of S + 1 vertices (the seam doubled for uvs); dome rings lean along the tangent
       const emit = (g, phi = 0, along = 0) => {

@@ -78,7 +78,7 @@
 
   /** each instance alive at the plant's age, decoded */
   function liveInstances(plant, templates) {
-    const O = output(), age = plant.tubes ? plant.tubes.age : Infinity;
+    const O = output(), age = plant.age;
     return plant.instanceSets.map((set) => {
       const t = templates.get(set.template), d = [];
       if (t) for (let i = 0; i < set.count; i++) { const x = O.decodeInstance(set, i); if (!x.life || (x.life[0] <= age && age < x.life[1])) d.push(x); }
@@ -87,7 +87,7 @@
   }
 
   function plantMesh(plant, templates, opts = {}) {
-    const season = plant.season, sk = plant.seasonKeys, age = plant.tubes ? plant.tubes.age : Infinity;
+    const season = plant.season, sk = plant.seasonKeys, age = plant.age;
     const out = {};
     for (const k of ['wood', 'leaves', 'reproductive', 'support']) out[k] = { pos: [], norm: [], col: [], ao: [], idx: [] };
     /** each vertex placed by place(p, n) if given */
@@ -179,7 +179,7 @@
       meshes.push({ name: meshName, primitives: p });
       nodes.push({ name: meshName, mesh: meshes.length - 1, ...extra });
     };
-    addMesh('wood', [plant.tubes ? primitive(tubesToMesh(plant.tubes, { time: plant.tubes.age }), 'wood') : null]);
+    addMesh('wood', [plant.tubes ? primitive(tubesToMesh(plant.tubes), 'wood') : null]);
     addMesh('leaves', [primitive(plant.organMesh, 'leaves')]);
     addMesh('support', [primitive(supportMesh(plant.supports), 'support')]);
     liveInstances(plant, templates).forEach(({ t, d }, si) => {
