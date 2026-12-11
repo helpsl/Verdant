@@ -90,7 +90,7 @@ const files = {
   'VerdantFlatParams.d.ts': read('src/VerdantFlatParams.d.ts'),
   'params.mjs': moduleOf([CONSTANTS, 'src/VerdantParams.js'], 'VerdantParams', ['DEFAULTS', 'DEFAULT_PARAMS', 'VIEW_ONLY', 'PARAM_ENUMS', 'paramsToFlat', 'flatToParams', 'mergeParams', 'orderSettings', 'hexToRgb', 'rgbToHex']),
   'params.d.ts': read('api/params.d.ts'),
-  'output.mjs': moduleOf([CONSTANTS, 'src/VerdantOutput.js'], 'VerdantOutput', ['ORGAN_STRIDE', 'FROND_STRIDE', 'cropWeightAt', 'lifeYears', 'decodeInstance', 'decodeTube', 'decodeTubePoint', 'tubeRadius']) + 'export const YEARS_NEVER = globalThis.VerdantConstants.YEARS_NEVER;\n',
+  'output.mjs': moduleOf([CONSTANTS, 'src/VerdantOutput.js'], 'VerdantOutput', ['ORGAN_STRIDE', 'FROND_STRIDE', 'cropWeightAt', 'lifeYears', 'decodeInstance', 'decodeTube', 'decodeTubePoint', 'decodeTubeGrowthPoint', 'tubeRadius', 'tubesAt']) + 'export const YEARS_NEVER = globalThis.VerdantConstants.YEARS_NEVER;\n',
   'output.d.ts': read('api/output.d.ts'),
   'mesh.mjs': moduleOf([CONSTANTS, 'src/VerdantOutput.js', 'docs/tubes-to-mesh.js', 'src/VerdantMesh.js'], 'VerdantMesh', ['supportMesh', 'plantGlb']),
   'mesh.d.ts': read('api/mesh.d.ts'),
