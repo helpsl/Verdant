@@ -312,6 +312,8 @@ std::string EmitTs(const Definition& definition) {
       break;
     }
     case DeclKind::Record:
+    case DeclKind::Event:
+    case DeclKind::Function:
     case DeclKind::Union:
       break;
     case DeclKind::Ts:
@@ -579,6 +581,59 @@ private:
 } // namespace
 
 std::string EmitSchema(const Definition& definition) { return SchemaWriter(definition).write(); }
+
+std::string DefaultsJson(const Definition& definition) {
+  const std::function<std::string(const Struct&)> object = [&](const Struct& declared) {
+    std::string out;
+    for (const Field& field : declared.fields) {
+      std::string value;
+      if (field.base == FieldBase::Struct) {
+        const Struct* inner = definition.findStruct(field.typeName);
+        if (inner->has("page")) continue;
+        value = object(*inner);
+      } else if (field.base == FieldBase::OrderList) {
+        value = "[" + object(*definition.findStruct(ElementName(field))) + "]";
+      } else if (!field.initial) {
+        continue;
+      } else if (*field.initial == "null") {
+        value = "null";
+      } else if (field.base == FieldBase::Number) {
+        value = JsNumber(*field.initial);
+      } else if (field.base == FieldBase::Colour) {
+        const std::string hex = StripQuotes(*field.initial);
+        value = "[";
+        for (int channel = 0; channel < 3; channel++) {
+          const double srgb = static_cast<double>(std::strtol(hex.substr(1 + 2 * static_cast<size_t>(channel), 2).c_str(), nullptr, 16)) / 255.0;
+          const double linear = srgb <= 0.04045 ? srgb / 12.92 : std::pow((srgb + 0.055) / 1.055, 2.4);
+          char buffer[40];
+          std::snprintf(buffer, sizeof buffer, "%.17g", linear);
+          value += std::string(channel ? "," : "") + JsNumber(buffer);
+        }
+        value += "]";
+      } else if (field.base == FieldBase::Boolean) {
+        value = *field.initial;
+      } else {
+        value = JsonString(*field.initial);
+      }
+      out += std::string(out.empty() ? "" : ",") + JsonString(field.name) + ":" + value;
+    }
+    return "{" + out + "}";
+  };
+  const Struct* root = definition.paramsRoot();
+  if (!root) throw DefinitionError(definition.sourceName + ": no @params struct, so no defaults");
+  return object(*root);
+}
+
+std::string EmitDefaults(const Definition& definition) {
+  const std::string json = DefaultsJson(definition);
+  std::string out = Banner(definition);
+  out += "//\n// Every parameter's default as JSON (the @params struct, view left out): VerdantDefaults'.\n";
+  out += "// In pieces: a compiler limits a string literal's length, not a sum of them.\n#pragma once\n\n";
+  out += "namespace " + definition.cppNamespace + " {\n\ninline constexpr char PARAM_DEFAULTS_JSON[] =\n";
+  for (size_t at = 0; at < json.size(); at += 2000) out += "    R\"json(" + json.substr(at, 2000) + ")json\"\n";
+  out += "    \"\";\n\n} // namespace " + definition.cppNamespace + "\n";
+  return out;
+}
 
 // ---- checking a preset ---------------------------------------------------------------------
 

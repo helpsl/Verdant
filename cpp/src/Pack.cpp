@@ -1510,7 +1510,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     boundsMax = {0, 0, 0};
   }
 
-  // playback false: only what the plant shows at its age (GenerateOptions.playback)
+  // playback false: only what the plant shows at its age (VerdantGenerate's playback)
   if (!options.playback) {
     std::vector<QuantisedSet> kept;
     for (QuantisedSet& set : quantisedSets) {
@@ -1521,12 +1521,12 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     quantisedSets = std::move(kept);
     StandingTubes(packedTubes);
   }
-  // the templates the sets use, in the order they were made
+  // the templates the sets use but the caller holds, in the order they were made
   std::vector<bool> used(packTemplates.size(), false);
   for (const QuantisedSet& set : quantisedSets) used[size_t(set.templateIndex)] = true;
   std::vector<const PackTemplate*> usedTemplates;
   for (size_t i = 0; i < packTemplates.size(); i++)
-    if (used[i]) usedTemplates.push_back(&packTemplates[i]);
+    if (used[i] && std::find(options.knownTemplates.begin(), options.knownTemplates.end(), packTemplates[i].key) == options.knownTemplates.end()) usedTemplates.push_back(&packTemplates[i]);
 
   VerdantPlantResult result{};
   result.templates = block.records<VerdantTemplate>(usedTemplates.size());

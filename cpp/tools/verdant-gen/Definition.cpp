@@ -8,6 +8,7 @@
 #include <functional>
 #include <set>
 #include <sstream>
+#include <utility>
 
 namespace verdant::gen {
 
@@ -19,7 +20,7 @@ bool IsIdentifierChar(char c) { return std::isalnum(static_cast<unsigned char>(c
 // The text cut into lines, with each line's comment and the blank lines kept for the docs.
 class Reader {
 public:
-  Reader(const std::string& text, const std::string& sourceName) : sourceName(sourceName) {
+  Reader(const std::string& text, const std::string& sourceName, std::function<std::string(const std::string&)> load) : sourceName(sourceName), load(std::move(load)) {
     std::string line;
     std::istringstream stream(text);
     while (std::getline(stream, line)) {
@@ -71,11 +72,19 @@ public:
       } else if (word == "union") {
         definition.order.push_back({DeclKind::Union, definition.unions.size()});
         definition.unions.push_back(readUnion(doc));
+      } else if (word == "import") {
+        definition.imports.push_back(readImport());
+      } else if (word == "event") {
+        definition.order.push_back({DeclKind::Event, definition.events.size()});
+        definition.events.push_back(readEvent(doc));
+      } else if (word == "function") {
+        definition.order.push_back({DeclKind::Function, definition.functions.size()});
+        definition.functions.push_back(readFunction(doc));
       } else if (word == "ts") {
         definition.order.push_back({DeclKind::Ts, definition.tsBlocks.size()});
         definition.tsBlocks.push_back(readTs());
       } else {
-        fail("a declaration expected (namespace, prefix, enum, const, type, struct, record, union or ts)");
+        fail("a declaration expected (namespace, prefix, import, enum, const, type, struct, record, union, event, function or ts)");
       }
     }
     resolve(definition);
@@ -84,6 +93,7 @@ public:
 
 private:
   std::string sourceName;
+  std::function<std::string(const std::string&)> load;
   std::vector<std::string> lines;
   // a record field's type as written: its base and suffixes ([] -1, ? -2, [N] N)
   struct WrittenType {
@@ -91,7 +101,10 @@ private:
     bool literal = false;
     std::vector<int64_t> suffixes;
   };
-  std::vector<std::vector<WrittenType>> writtenTypes; // per record, per field
+  std::vector<std::vector<WrittenType>> writtenTypes;  // per record, per field
+  std::vector<std::vector<WrittenType>> eventTypes;    // per event, per argument
+  std::vector<std::vector<WrittenType>> functionTypes; // per function, per argument
+  std::vector<std::optional<WrittenType>> resultTypes; // per function
   size_t lineIndex = 0;
   size_t column = 0;
 
@@ -341,30 +354,7 @@ private:
       field.name = identifier();
       field.optional = take('?');
       expect(':');
-      WrittenType written;
-      if (peek() == '"') {
-        written.base = value();
-        written.base = written.base.substr(1, written.base.size() - 2);
-        written.literal = true;
-      } else {
-        written.base = identifier();
-      }
-      for (;;) {
-        if (take('[')) {
-          if (take(']')) {
-            written.suffixes.push_back(-1);
-          } else {
-            const std::string length = value();
-            if (!IsNumber(length) || length.find_first_of(".e-") != std::string::npos || std::strtoll(length.c_str(), nullptr, 10) < 1) fail("a fixed array's length is a whole number");
-            written.suffixes.push_back(std::strtoll(length.c_str(), nullptr, 10));
-            expect(']');
-          }
-        } else if (take('?')) {
-          written.suffixes.push_back(-2);
-        } else {
-          break;
-        }
-      }
+      const WrittenType written = writtenType();
       for (const Attribute& attribute : attributes()) {
         if (attribute.name == "c" && attribute.args.size() == 1)
           field.cName = attribute.args[0];
@@ -381,6 +371,192 @@ private:
     endLine();
     writtenTypes.push_back(types);
     return declared;
+  }
+
+  // a type as written: a name or "literal", then [], [N] and ? suffixes
+  WrittenType writtenType() {
+    WrittenType written;
+    if (peek() == '"') {
+      written.base = value();
+      written.base = written.base.substr(1, written.base.size() - 2);
+      written.literal = true;
+    } else {
+      written.base = identifier();
+    }
+    for (;;) {
+      if (take('[')) {
+        if (take(']')) {
+          written.suffixes.push_back(-1);
+        } else {
+          const std::string length = value();
+          if (!IsNumber(length) || length.find_first_of(".e-") != std::string::npos || std::strtoll(length.c_str(), nullptr, 10) < 1) fail("a fixed array's length is a whole number");
+          written.suffixes.push_back(std::strtoll(length.c_str(), nullptr, 10));
+          expect(']');
+        }
+      } else if (take('?')) {
+        written.suffixes.push_back(-2);
+      } else {
+        break;
+      }
+    }
+    return written;
+  }
+
+  Import readImport() {
+    expectWord("import");
+    std::string path = value();
+    if (path.size() < 2 || path.front() != '"') fail("import \"File.vdef\"");
+    path = path.substr(1, path.size() - 2);
+    Import imported{path, "", "", nullptr};
+    while (!atLineEnd()) {
+      const std::string language = identifier();
+      std::string name = value();
+      if (name.size() < 2 || name.front() != '"') fail("import \"File.vdef\" c \"Header.h\" ts \"./module\"");
+      name = name.substr(1, name.size() - 2);
+      if (language == "c")
+        imported.cHeader = name;
+      else if (language == "ts")
+        imported.tsModule = name;
+      else
+        fail("an import names its c and ts outputs");
+    }
+    endLine();
+    if (!load) fail("this reader can't load " + path);
+    imported.definition = std::make_shared<const Definition>(ReadDefinition(load(path), path, load));
+    return imported;
+  }
+
+  // (name: Type [= value] [@ts(Type)], ...)
+  std::vector<Argument> readArguments(std::vector<WrittenType>& types) {
+    std::vector<Argument> arguments;
+    expect('(');
+    if (take(')')) return arguments;
+    do {
+      Argument argument;
+      argument.name = identifier();
+      expect(':');
+      types.push_back(writtenType());
+      if (take('=')) {
+        if (peek() == '[') {
+          expect('[');
+          expect(']');
+          argument.initial = "[]";
+        } else {
+          argument.initial = value();
+        }
+      }
+      for (const Attribute& attribute : attributes()) {
+        if (attribute.name == "ts" && attribute.args.size() == 1)
+          argument.tsType = attribute.args[0];
+        else
+          fail("unknown argument attribute @" + attribute.name);
+      }
+      arguments.push_back(argument);
+    } while (take(','));
+    expect(')');
+    return arguments;
+  }
+
+  Event readEvent(const Doc& doc) {
+    expectWord("event");
+    Event declared{doc, identifier(), {}};
+    std::vector<WrittenType> types;
+    declared.arguments = readArguments(types);
+    endLine();
+    eventTypes.push_back(types);
+    return declared;
+  }
+
+  Function readFunction(const Doc& doc) {
+    expectWord("function");
+    Function declared;
+    declared.doc = doc;
+    declared.line = static_cast<int>(lineIndex + 1);
+    declared.name = identifier();
+    std::vector<WrittenType> types;
+    declared.arguments = readArguments(types);
+    std::optional<WrittenType> result;
+    if (take('-')) {
+      expect('>');
+      result = writtenType();
+    }
+    for (const Attribute& attribute : attributes()) {
+      if (attribute.name == "ts" && attribute.args.size() == 1)
+        declared.tsResult = attribute.args[0];
+      else if (attribute.name == "events" && !attribute.args.empty())
+        declared.events = attribute.args;
+      else if (attribute.name == "local" && attribute.args.empty())
+        declared.local = true;
+      else if (attribute.name == "latest" && attribute.args.empty())
+        declared.latest = true;
+      else
+        fail("unknown function attribute @" + attribute.name);
+    }
+    endLine();
+    functionTypes.push_back(types);
+    resultTypes.push_back(result);
+    return declared;
+  }
+
+  // An argument's type: bool u32 f64 hash64 string json bytes (or an alias of one), or a
+  // list of hash64.
+  TypeRef argumentType(const Definition& definition, const WrittenType& written, int line, bool event) const {
+    TypeRef type;
+    std::string base = written.base;
+    if (const Alias* alias = definition.findAlias(base)) {
+      type.alias = base;
+      base = alias->builtin;
+    }
+    type.name = base;
+    static const std::set<std::string> SCALARS{"bool", "u32", "f64"};
+    if (written.literal) failAt(line, "an argument is not a literal");
+    if (SCALARS.contains(base))
+      type.kind = TypeRef::Kind::Scalar;
+    else if (base == "hash64")
+      type.kind = TypeRef::Kind::Hash;
+    else if (base == "string" && event)
+      type.kind = TypeRef::Kind::String;
+    else if (base == "json" && !event)
+      type.kind = TypeRef::Kind::Json;
+    else if (base == "bytes")
+      type.kind = TypeRef::Kind::Bytes;
+    else
+      failAt(line, "an argument is bool, u32, f64, hash64, bytes, json (a function's) or string (an event's): not " + base);
+    if (written.suffixes.empty()) return type;
+    if (written.suffixes.size() != 1 || written.suffixes[0] != -1 || type.kind != TypeRef::Kind::Hash) failAt(line, "the one list an argument may be is of hash64");
+    TypeRef list;
+    list.kind = TypeRef::Kind::List;
+    list.element = std::make_shared<const TypeRef>(type);
+    return list;
+  }
+
+  // A function's result: a @root record (T? for absent), bool, u32, json, or f32[] (f32[]?).
+  TypeRef resultType(const Definition& definition, const WrittenType& written, int line) const {
+    const bool optional = !written.suffixes.empty() && written.suffixes.back() == -2;
+    std::vector<int64_t> inner = written.suffixes;
+    if (optional) inner.pop_back();
+    TypeRef type;
+    type.name = written.base;
+    if (const Record* record = definition.findRecord(written.base); record && inner.empty()) {
+      if (!record->root()) failAt(line, written.base + " is not a @root record");
+      type.kind = TypeRef::Kind::Record;
+    } else if ((written.base == "bool" || written.base == "u32") && inner.empty() && !optional) {
+      type.kind = TypeRef::Kind::Scalar;
+    } else if (written.base == "json" && inner.empty() && !optional) {
+      type.kind = TypeRef::Kind::Json;
+    } else if (written.base == "f32" && inner.size() == 1 && inner[0] == -1) {
+      TypeRef element;
+      element.name = "f32";
+      type.kind = TypeRef::Kind::List;
+      type.element = std::make_shared<const TypeRef>(element);
+    } else {
+      failAt(line, "a result is a @root record, bool, u32, json or f32[]");
+    }
+    if (!optional) return type;
+    TypeRef outer;
+    outer.kind = TypeRef::Kind::Optional;
+    outer.element = std::make_shared<const TypeRef>(type);
+    return outer;
   }
 
   Union readUnion(const Doc& doc) {
@@ -469,6 +645,36 @@ private:
     for (const Alias& alias : definition.aliases) declare(alias.name);
     for (const Constant& constant : definition.constants) declare(constant.name);
     for (const Record& declared : definition.records) declare(declared.name);
+    for (const Event& declared : definition.events) declare(declared.name);
+    for (const Function& declared : definition.functions) declare(declared.name);
+    for (size_t e = 0; e < definition.events.size(); e++) {
+      Event& declared = definition.events[e];
+      for (size_t a = 0; a < declared.arguments.size(); a++) {
+        Argument& argument = declared.arguments[a];
+        argument.type = argumentType(definition, eventTypes[e][a], 0, true);
+        if (argument.initial) fail("event " + declared.name + ": an event's arguments have no defaults");
+      }
+    }
+    for (size_t f = 0; f < definition.functions.size(); f++) {
+      Function& declared = definition.functions[f];
+      bool defaulted = false;
+      for (size_t a = 0; a < declared.arguments.size(); a++) {
+        Argument& argument = declared.arguments[a];
+        argument.type = argumentType(definition, functionTypes[f][a], declared.line, false);
+        if (argument.initial) {
+          defaulted = true;
+        } else if (defaulted) {
+          failAt(declared.line, declared.name + ": " + argument.name + " follows an argument with a default, so needs one");
+        }
+        if (!argument.tsType.empty() && argument.type.kind != TypeRef::Kind::Json) failAt(declared.line, "@ts is for a json argument");
+      }
+      if (resultTypes[f]) declared.result = resultType(definition, *resultTypes[f], declared.line);
+      if (!declared.tsResult.empty() && !(declared.result && declared.result->kind == TypeRef::Kind::Json)) failAt(declared.line, "@ts is for a json result");
+      for (const std::string& event : declared.events) {
+        if (!definition.findEvent(event)) failAt(declared.line, declared.name + ": no event " + event);
+      }
+      if (declared.local && (declared.latest || !declared.events.empty())) failAt(declared.line, "a @local function has no @latest or @events");
+    }
     for (const Union& declared : definition.unions) {
       declare(declared.name);
       for (const std::string& variant : declared.variants) {
@@ -599,12 +805,48 @@ const Record* Definition::findRecord(const std::string& name) const {
   for (const Record& declared : records) {
     if (declared.name == name) return &declared;
   }
+  for (const Import& imported : imports) {
+    if (const Record* found = imported.definition->findRecord(name)) return found;
+  }
   return nullptr;
 }
 
 const Union* Definition::findUnion(const std::string& name) const {
   for (const Union& declared : unions) {
     if (declared.name == name) return &declared;
+  }
+  for (const Import& imported : imports) {
+    if (const Union* found = imported.definition->findUnion(name)) return found;
+  }
+  return nullptr;
+}
+
+const Alias* Definition::findAlias(const std::string& name) const {
+  for (const Alias& declared : aliases) {
+    if (declared.name == name) return &declared;
+  }
+  for (const Import& imported : imports) {
+    if (const Alias* found = imported.definition->findAlias(name)) return found;
+  }
+  return nullptr;
+}
+
+const Event* Definition::findEvent(const std::string& name) const {
+  for (const Event& declared : events) {
+    if (declared.name == name) return &declared;
+  }
+  return nullptr;
+}
+
+const Definition* Definition::declaring(const std::string& name) const {
+  const auto named = [&](const auto& list) {
+    for (const auto& declared : list)
+      if (declared.name == name) return true;
+    return false;
+  };
+  if (named(records) || named(enums) || named(unions) || named(aliases) || named(structs)) return this;
+  for (const Import& imported : imports) {
+    if (const Definition* found = imported.definition->declaring(name)) return found;
   }
   return nullptr;
 }
@@ -648,8 +890,8 @@ std::vector<Param> Definition::params() const {
   return list;
 }
 
-Definition ReadDefinition(const std::string& text, const std::string& sourceName) {
-  return Reader(text, sourceName).read();
+Definition ReadDefinition(const std::string& text, const std::string& sourceName, const std::function<std::string(const std::string&)>& load) {
+  return Reader(text, sourceName, load).read();
 }
 
 std::string SnakeName(const std::string& pascal) {

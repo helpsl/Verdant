@@ -4,7 +4,9 @@
 //               [--ts FILE] [--js FILE] [--json FILE] [--schema FILE]
 //   verdant-gen DEFINITION --name api/X.vdef --check PRESET.json...
 //
-// A definition of records gives its own C header (--c), declarations (--ts) and readers (--js).
+// A definition of records gives its own C header (--c), declarations (--ts) and readers (--js);
+// one of functions its C header (--c), declarations (--ts), module and client (--js) and worker
+// (--worker). Imports are read from beside the definition.
 //
 // Each output is written only when its text changes (what includes it is not rebuilt for
 // nothing), and left read-only: it says to edit the definition instead.
@@ -54,7 +56,7 @@ void WriteReadOnly(const fs::path& path, const std::string& text) {
 }
 
 int Usage() {
-  std::cerr << "usage: verdant-gen DEFINITION --name NAME [--c FILE] [--cpp FILE] [--param-list FILE] [--ts FILE] [--js FILE] [--json FILE] [--schema FILE]\n"
+  std::cerr << "usage: verdant-gen DEFINITION --name NAME [--c FILE] [--cpp FILE] [--param-list FILE] [--ts FILE] [--js FILE] [--worker FILE] [--json FILE] [--schema FILE] [--defaults FILE]\n"
                "       verdant-gen DEFINITION --name NAME --check PRESET.json...\n";
   return 2;
 }
@@ -80,17 +82,23 @@ int main(int argc, char** argv) {
       else if (arg == "--name")
         name = next();
       else if (arg == "--c")
-        outputs.emplace_back([](const Definition& definition) { return definition.records.empty() ? EmitC(definition) : EmitRecordsC(definition); }, next());
+        outputs.emplace_back([](const Definition& definition) { return !definition.functions.empty() ? EmitApiC(definition) : definition.records.empty() ? EmitC(definition)
+                                                                                                                                                         : EmitRecordsC(definition); }, next());
       else if (arg == "--cpp")
         outputs.emplace_back(EmitCpp, next());
       else if (arg == "--param-list")
         outputs.emplace_back(EmitParamList, next());
       else if (arg == "--ts")
-        outputs.emplace_back([](const Definition& definition) { return definition.records.empty() ? EmitTs(definition) : EmitRecordsTs(definition); }, next());
+        outputs.emplace_back([](const Definition& definition) { return !definition.functions.empty() ? EmitApiTs(definition) : definition.records.empty() ? EmitTs(definition)
+                                                                                                                                                          : EmitRecordsTs(definition); }, next());
       else if (arg == "--js")
-        outputs.emplace_back(EmitRecordsJs, next());
+        outputs.emplace_back([](const Definition& definition) { return !definition.functions.empty() ? EmitApiJs(definition) : EmitRecordsJs(definition); }, next());
+      else if (arg == "--worker")
+        outputs.emplace_back(EmitApiWorker, next());
       else if (arg == "--json")
         outputs.emplace_back(EmitJson, next());
+      else if (arg == "--defaults")
+        outputs.emplace_back(EmitDefaults, next());
       else if (arg == "--schema")
         outputs.emplace_back(EmitSchema, next());
       else if (arg == "--check")
@@ -103,7 +111,8 @@ int main(int argc, char** argv) {
     }
   }
   try {
-    const Definition definition = ReadDefinition(ReadFile(definitionPath), name);
+    const fs::path directory = definitionPath.parent_path();
+    const Definition definition = ReadDefinition(ReadFile(definitionPath), name, [&](const std::string& path) { return ReadFile(directory / path); });
     for (const auto& [emit, path] : outputs) WriteReadOnly(path, emit(definition));
     int failed = 0;
     for (const fs::path& path : checks) {

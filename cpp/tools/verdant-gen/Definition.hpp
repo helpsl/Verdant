@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -92,17 +93,19 @@ struct Struct {
 // A type as a record's field holds it (docs/definitions.md: records).
 struct TypeRef {
   enum class Kind : uint8_t {
-    Scalar,  // u8 u16 u32 u64 i8 i16 i32 f32 f64 bool
-    Hash,    // hash64: a u64 that TypeScript reads as 16 hex digits
-    String,  // UTF-8
-    Index,   // a mesh's triangle indices, 16 or 32 bits each
-    Enum,    // a named enum (a numeric one is stored as its storage)
-    Record,  // inline
-    Union,   // one of its records, tagged
-    Literal, // "text": not stored; TypeScript's literal type
-    Fixed,   // T[N], inline
-    List,    // T[]: an offset and a count
-    Optional // T?: absent where its offset is 0
+    Scalar,   // u8 u16 u32 u64 i8 i16 i32 f32 f64 bool
+    Hash,     // hash64: a u64 that TypeScript reads as 16 hex digits
+    String,   // UTF-8
+    Index,    // a mesh's triangle indices, 16 or 32 bits each
+    Enum,     // a named enum (a numeric one is stored as its storage)
+    Record,   // inline
+    Union,    // one of its records, tagged
+    Literal,  // "text": not stored; TypeScript's literal type
+    Fixed,    // T[N], inline
+    List,     // T[]: an offset and a count
+    Optional, // T?: absent where its offset is 0
+    Json,     // a function's argument or result: UTF-8 JSON text
+    Bytes     // a function's or event's argument: bytes the callee reads
   };
   Kind kind = Kind::Scalar;
   std::string name;                       // Scalar: its type; Enum, Record, Union: the declaration; Literal: the text
@@ -136,6 +139,41 @@ struct Union {
   std::vector<std::string> variants;
 };
 
+// A function's or event's argument (docs/definitions.md: functions).
+struct Argument {
+  std::string name;
+  TypeRef type;                       // bool u32 f64 hash64 string json bytes, or a hash64 list
+  std::optional<std::string> initial; // = value: may be left out in JavaScript (C takes every argument)
+  std::string tsType;                 // @ts(Type): a json argument's TypeScript type
+};
+// What a host hears while a function runs: a C callback, a module's handler, a worker message.
+struct Event {
+  Doc doc;
+  std::string name;
+  std::vector<Argument> arguments;
+};
+// A function of the library's interface: a C function, a module's function, a worker message.
+struct Function {
+  Doc doc;
+  int line = 0;
+  std::string name;
+  std::vector<Argument> arguments;
+  std::optional<TypeRef> result;   // absent: returns nothing
+  std::string tsResult;            // @ts(Type): a json result's TypeScript type
+  std::vector<std::string> events; // @events(A, B): what it may send while it runs
+  bool local = false;              // @local: not a worker message (a module's own state, as forms)
+  bool latest = false;             // @latest: a worker keeps only the newest call waiting
+};
+// Another definition whose declarations this one's refer to (import "File.vdef"): looked up,
+// not emitted.
+struct Definition;
+struct Import {
+  std::string path;     // as written, beside this definition
+  std::string cHeader;  // c "Header.h": its C header, which the C output includes
+  std::string tsModule; // ts "./Module": its TypeScript (and .mjs) module, which the outputs import
+  std::shared_ptr<const Definition> definition;
+};
+
 // Verbatim TypeScript (ts { ... }), emitted where it stands.
 struct TsBlock {
   std::string text;
@@ -147,6 +185,8 @@ enum class DeclKind : uint8_t { Enum,
                                 Struct,
                                 Record,
                                 Union,
+                                Event,
+                                Function,
                                 Ts };
 struct Decl {
   DeclKind kind;
@@ -178,6 +218,9 @@ struct Definition {
   std::vector<Struct> structs;
   std::vector<Record> records;
   std::vector<Union> unions;
+  std::vector<Event> events;
+  std::vector<Function> functions;
+  std::vector<Import> imports;
   std::vector<TsBlock> tsBlocks;
   std::vector<Decl> order; // the declarations as written
 
@@ -185,13 +228,18 @@ struct Definition {
   [[nodiscard]] const Struct* findStruct(const std::string& name) const;
   [[nodiscard]] const Record* findRecord(const std::string& name) const;
   [[nodiscard]] const Union* findUnion(const std::string& name) const;
+  [[nodiscard]] const Alias* findAlias(const std::string& name) const;
+  [[nodiscard]] const Event* findEvent(const std::string& name) const;
+  // the definition declaring this record, enum, union or alias: this one or an import
+  [[nodiscard]] const Definition* declaring(const std::string& name) const;
   [[nodiscard]] const Struct* paramsRoot() const;  // the @params struct, if any
   [[nodiscard]] const Struct* orderStruct() const; // its @orders field's element
   // the @params struct's leaves, then @options', in the packed order
   [[nodiscard]] std::vector<Param> params() const;
 };
 
-Definition ReadDefinition(const std::string& text, const std::string& sourceName);
+// Reads a definition; load(path) gives an imported file's text (path as written).
+Definition ReadDefinition(const std::string& text, const std::string& sourceName, const std::function<std::string(const std::string&)>& load = {});
 
 // 'SpineCluster' -> 'spine_cluster'
 std::string SnakeName(const std::string& pascal);

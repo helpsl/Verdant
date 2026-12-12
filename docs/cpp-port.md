@@ -3,7 +3,7 @@
 The generator was ported from JavaScript (the former `src/verdant-core.js`) to C++20 and
 is built to WebAssembly with plain clang: no Emscripten, no JavaScript runtime generated
 for it. It is now the only core: a worker runs it (engine `"VerdantWasm"`,
-api/Verdant.d.ts) and a page can hold an instance of its own (recorded organ sets,
+the package's `VerdantWorker.mjs`) and a page can hold an instance of its own (recorded organ sets,
 materials, building without a worker). The module imports only two progress hooks, so a
 few lines of JavaScript load it anywhere: a browser, a worker, node. Those lines (the
 worker and its client) live with the page, in helpsl/spider-net
@@ -90,24 +90,24 @@ How it gets to no imports:
 - The host calls `_initialize()` once after instantiating (the WASI reactor convention):
   it runs the static constructors.
 
-The exports are the C functions of `cpp/include/Verdant.h` (`Verdant*`). The host copies
+The exports are the C functions of `Verdant.h` (generated from `api/Verdant.vdef`) (`Verdant*`). The host copies
 inputs into memory from `VerdantAlloc` and reads outputs back as typed arrays over
-`memory.buffer`.
+`memory.buffer`; the package's generated `Verdant.mjs` does both.
 
 ## Platforms
 
-One C interface, `cpp/include/Verdant.h`, on every platform: the WebAssembly module and
+One C interface, `Verdant.h` (generated from `api/Verdant.vdef`), on every platform: the WebAssembly module and
 native libraries (Windows, Linux, Android, macOS, any architecture), all from
 `cpp/CMakeLists.txt`. Plain C, no platform attributes.
 
 - **Nothing platform-specific in the headers or the core.** What differs per platform is in
-  `src/platform/`: `Wasm.cpp` (the runtime above, and the host's hooks as the module's
-  imports) and `Native.cpp` (the hooks as callbacks given to `VerdantSetHooks`). The core
+  `src/platform/`: `Wasm.cpp` (the runtime above, and the events as the module's
+  imports) and `Native.cpp` (the events as callbacks given to `VerdantSetEvents`). The core
   reaches them through `src/Host.hpp`. A broken invariant is `verdant::trap()`, which is
   `std::abort` (a trap in the module).
-- **Exports are the build's.** The module exports the header's functions by name; a
+- **Exports are the build's.** The module exports the definition's functions by name; a
   shared library is limited to them with `exports.map` (ELF), an exported-symbols list (Apple)
-  or a `.def` written from the header (Windows).
+  or a `.def` written from the definition (Windows).
 - **The same plant everywhere.** Native builds compile as the module does: no contraction
   (`-ffp-contract=off`; MSVC's `/fp:precise` doesn't contract), no fast maths, SSE maths on
   32-bit x86. `verdant-check` (written in C, which also keeps the header plain C) grows
@@ -173,13 +173,13 @@ workers, each with its own instance.
 | `cpp/src/Form.cpp` | A recorded organ set as bytes (`RecordedOrganSet.form`), and read back |
 | `cpp/src/ByteStream.hpp` | `ByteWriter`, `ByteReader`: the bytes of pools and forms |
 | `cpp/src/Block.hpp` | `BlockWriter`: the output as one relocatable block of the structs `api/PlantOutput.vdef` defines |
-| `cpp/include/Verdant.h` | The C interface, every platform's |
+| `api/Verdant.vdef` | The interface, every platform's: its functions and events, generated as `Verdant.h` and the package's module, worker and client (docs/definitions.md) |
 | `api/VerdantConstants.vdef` | The constants and enums the core shares with its hosts (decode errors, strides, times), written once; generated as `VerdantConstants.hpp` for the core and C, TypeScript and JSON for hosts |
 | `cpp/tools/verdant-gen/`, `cpp/cmake/VerdantGenerate.cmake` | The definition files' generator and the CMake function that runs it (docs/definitions.md) |
 | `cpp/src/Core.cpp` | Its functions (`Verdant*`) |
-| `cpp/src/Host.hpp` | The host's hooks, as the core calls them |
-| `cpp/src/platform/Wasm.cpp` | The module's runtime (new/delete, traps, `_initialize`) and hooks (imports) |
-| `cpp/src/platform/Native.cpp` | A native library's hooks (`VerdantSetHooks`) |
+| `cpp/src/Host.hpp` | The events, as the core calls them |
+| `cpp/src/platform/Wasm.cpp` | The module's runtime (new/delete, traps, `_initialize`) and events (imports) |
+| `cpp/src/platform/Native.cpp` | A native library's events (`VerdantSetEvents`) |
 | `cpp/CMakeLists.txt`, `CMakePresets.json` | Every build: the module and the native libraries, fetching third-party code |
 | `cpp/cmake/wasi-sdk.cmake` | The module's toolchain (wasi-sdk, fetched) |
 | `cpp/exports.map` | A native library's exports on ELF |
@@ -232,10 +232,11 @@ new C++ is compared with the JavaScript before the next step starts.
    cache key, read by no viewer) is not sent.
 9. **The worker.** Done. the host's `VerdantWorker.js` runs only the module and answers as
    `engine: "VerdantWasm"`. It reports each pass as `progress`: the module imports
-   `VerdantOnPass`, called synchronously mid-build, and the worker posts it there and then.
+   `VerdantOnPass` (now `VerdantOnProgress`), called synchronously mid-build, and the worker posts it there and then.
    Twig-cluster pools: the module keeps the last three. Each new one goes to the host as
    bytes (`VerdantOnClusterPool`, `clusterPool`), and a replacement worker takes them back
-   (`clusterPools`, `VerdantAdoptPool`). A standalone page carries
+   (`clusterPools`, `VerdantAdoptPool`). Since API 34 the worker is generated from
+   `api/Verdant.vdef` and ships with the module, each message a function. A standalone page carries
    the module inlined. `pack-parity.mjs` checked, on all 34 presets, that the output and
    the passes equalled the JavaScript's, and that an adopted pool grows the same plant.
 
@@ -246,7 +247,7 @@ new C++ is compared with the JavaScript before the next step starts.
 1. **Parameters.** The core holds its own (`api/PlantParams.vdef`: each field, its
    default and its documented name) and reads them from JSON. A page's flat form of them
    (one key a control) is the host's, in its `VerdantParams.js`. The build version is the module's
-   (`VerdantBuildVersion`), which the plant key takes.
+   (`BUILD_VERSION` in `Core.cpp`), which the plant key, made by the core, takes.
 2. **Recorded organ sets on the page.** A recorded set's `form` is the module's own bytes
    (`cpp/src/Form.cpp`: the `OrganSet` serialized, like a pool; API 17). The page holds
    an instance of the module and loads each form (`VerdantFormLoad`): its mesh at any age

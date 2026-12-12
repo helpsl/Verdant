@@ -19,10 +19,11 @@ class BlockWriter;
 class Grower;
 
 struct PackOptions {
-  uint64_t key = 0;     // PlantOutput.key
-  bool playback = true; // GenerateOptions.playback: false leaves out what is gone by the plant's age
+  uint64_t key = 0;                         // PlantOutput.key
+  bool playback = true;                     // false leaves out what is gone by the plant's age (VerdantGenerate)
+  std::span<const uint64_t> knownTemplates; // templates the caller holds, left out
 };
-// The plant and every template its sets use, once each, in the order they first appear.
+// The plant and every template its sets use but those known, once each, in the order they were made.
 VerdantPlantResult PackPlant(BlockWriter& block, Grower& g, const PackOptions& options);
 
 // The API's organ sets: a BladeOrganSet or FrondOrganSet of these organs (of os), one

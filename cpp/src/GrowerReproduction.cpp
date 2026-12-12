@@ -1772,7 +1772,7 @@ void Grower::taproot() {
 // A tuber's length at the age: it swells from its stolon's arrival to maturity, the first
 // stolon's the largest; 0 while too small to draw
 double Grower::tuberLength(int rank, double arrival) const {
-  constexpr double SMALLEST_SHARE = 0.45, LEAST_GROWTH = 0.05; // (LEAST_GROWTH: InstanceSet.swells, api/Verdant.d.ts)
+  constexpr double SMALLEST_SHARE = 0.45, LEAST_GROWTH = 0.05; // (LEAST_GROWTH: InstanceSet.swells, api/PlantOutput.vdef)
   const double swelling = Clamp((ageYears - arrival) / js::Max(1e-6, yearsToMaturity - arrival), 0, 1), growth = swelling * swelling * (3 - 2 * swelling);
   if (growth < LEAST_GROWTH) return 0;
   const double sizeShare = rank == 0 ? 1 : Mix(SMALLEST_SHARE, 1, Hash32(config.seed, rank, 0x74756272) / 4294967296.0);

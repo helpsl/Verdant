@@ -11,7 +11,7 @@ API and the presets are kept.
 - C++ (the casing clang-tidy checks): types, enum members and free functions `PascalCase`;
   methods, members, variables and parameters `camelCase`; `constexpr` and static
   constants `UPPER_SNAKE`; namespaces `lower_case`.
-- The C API's names start with `Verdant` (`VerdantSetHooks`, `VerdantFormEvaluate`), with
+- The C API's names start with `Verdant` (`VerdantSetEvents`, `VerdantFormEvaluate`), with
   no snake_case.
 
 **Say what it is**
@@ -99,8 +99,9 @@ API and the presets are kept.
 - The API outputs procedural data: tubes, instances, organ sets and support shapes. Turning
   a plant into triangles is not part of it; a host does that (spider-net's
   `verdant-host/VerdantMesh.js` and `tubes-to-mesh.js` are the reference).
-- `api/Verdant.d.ts` is the contract. A change to the output or the options bumps
-  `ApiVersion` and adds a line to its changelog.
+- `api/Verdant.vdef` (the functions and events) and `api/PlantOutput.vdef` (what they
+  return) are the contract. A change to either bumps `API_VERSION` and adds a line to its
+  changelog.
 - A parameter is one documented field of `api/PlantParams.vdef`, with its unit in the name,
   its default and, for a number, its range. The core's table, `PlantParams.d.ts` and the
   JSON Schema are generated from it; nothing generated is edited by hand or committed.

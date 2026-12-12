@@ -127,8 +127,8 @@ record TemplateMesh {
 
 // A shape placed many times by an InstanceSet: a leaf blade, needle shoot, twig cluster,
 // flower or fruit, built in its own frame (a blade runs along +Z from 0 to 1). A worker
-// sends each template once, with the first plant that uses it; the receiver keeps it
-// until it calls `forget`.
+// sends each template once, with the first plant that uses it; the caller names those it
+// holds in Generate's knownTemplates, and they are left out.
 // FNV-1a 64 over a template's kind, LOD settings and every level's content, as 16 hex
 // digits in TypeScript. Independent of plant, seed and request, so one template serves
 // every plant.
@@ -330,7 +330,7 @@ record InstanceSet {
 //
 // The set is what is drawn: a plant's, its wood at its age. How it came to be (when each
 // point formed, how each radius grew, the axes shed on the way) is a stream of its own,
-// `growth`, there only for growth playback (GenerateOptions.playback) and used only to
+// `growth`, there only for growth playback (Generate's playback) and used only to
 // make the set of another time (TubeGrowth).
 //
 // Tubes come thickest first (by the largest radius among a tube's points; equal ones in
@@ -424,7 +424,7 @@ record TubeSet {
   // when some point moves.
   loadOffset?: i16[]
   loadOffsetMax?: f64
-  // How the tubes came to be, for growth playback (GenerateOptions.playback). Absent:
+  // How the tubes came to be, for growth playback (Generate's playback). Absent:
   // the set is all there is.
   growth?: TubeGrowth
 }

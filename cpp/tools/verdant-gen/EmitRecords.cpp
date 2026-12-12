@@ -64,6 +64,9 @@ struct CEmitter {
   // the type a value of T is declared as in place, and the array suffix after its name
   std::pair<std::string, std::string> inPlace(const TypeRef& type) const {
     switch (type.kind) {
+    case Kind::Json:
+    case Kind::Bytes:
+      throw std::logic_error("a function's type in a record");
     case Kind::Scalar:
       return {scalar(type.name), ""};
     case Kind::Hash:
@@ -262,6 +265,9 @@ struct TsEmitter {
 
   std::string type(const TypeRef& ref) const {
     switch (ref.kind) {
+    case Kind::Json:
+    case Kind::Bytes:
+      throw std::logic_error("a function's type in a record");
     case Kind::Scalar:
       return ref.name == "bool" ? "boolean" : ref.name == "u64" ? "bigint"
                                                                 : "number";
@@ -358,6 +364,9 @@ struct JsEmitter {
   // an expression of the value of T at address `at` (in DataView v)
   std::string read(const TypeRef& ref, const std::string& at) const {
     switch (ref.kind) {
+    case Kind::Json:
+    case Kind::Bytes:
+      throw std::logic_error("a function's type in a record");
     case Kind::Scalar: {
       static const std::map<std::string, std::string> GETS{{"u8", "getUint8"}, {"i8", "getInt8"}, {"u16", "getUint16"}, {"i16", "getInt16"}, {"u32", "getUint32"}, {"i32", "getInt32"}, {"f32", "getFloat32"}, {"f64", "getFloat64"}, {"u64", "getBigUint64"}};
       if (ref.name == "bool") return "v.getUint8(" + at + ") !== 0";

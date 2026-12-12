@@ -1,7 +1,7 @@
 /* verdant-check [--golden FILE | --record FILE] PRESET.json ...
  *
- * Grows each preset (presets/<name>.json: its "params" member, read by
- * VerdantParamsFromJson) and prints a line of hashes of what the library gave:
+ * Grows each preset (presets/<name>.json: its "params" member, the JSON VerdantGenerate
+ * takes) and prints a line of hashes of what the library gave:
  *
  *   <name> plant=<hash> forms=<hash> materials=<hash> site=<hash>
  *
@@ -15,7 +15,7 @@
  * the recorded hashes. --record FILE writes the lines there instead, keeping the lines of
  * presets not named: for a deliberate change to the plants.
  *
- * Written in C: it also checks include/Verdant.h is plain C. */
+ * Written in C: it also checks Verdant.h is plain C. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,21 +41,21 @@ static uint64_t blockHash(uint64_t h, const VerdantBlock* block) {
 typedef struct Heard {
   int bakedPool;
   uint8_t* pool; /* the first pool baked */
-  uint32_t poolBytes, poolKeyLow, poolKeyHigh;
+  uint32_t poolBytes;
+  uint64_t poolKey;
 } Heard;
 
-static void onPass(void* user, const char* name, uint32_t length, double fraction) {
+static void onProgress(void* user, const char* pass, uint32_t length, double fraction) {
   (void)fraction;
-  if (length == 12 && memcmp(name, "cluster pool", 12) == 0) ((Heard*)user)->bakedPool = 1;
+  if (length == 12 && memcmp(pass, "cluster pool", 12) == 0) ((Heard*)user)->bakedPool = 1;
 }
-static void onPool(void* user, uint32_t keyLow, uint32_t keyHigh, const uint8_t* bytes, uint32_t byteCount) {
+static void onClusterPool(void* user, uint64_t key, const uint8_t* pool, uint32_t poolLength) {
   Heard* heard = (Heard*)user;
   if (heard->pool) return;
-  heard->pool = (uint8_t*)malloc(byteCount ? byteCount : 1);
-  memcpy(heard->pool, bytes, byteCount);
-  heard->poolBytes = byteCount;
-  heard->poolKeyLow = keyLow;
-  heard->poolKeyHigh = keyHigh;
+  heard->pool = (uint8_t*)malloc(poolLength ? poolLength : 1);
+  memcpy(heard->pool, pool, poolLength);
+  heard->poolBytes = poolLength;
+  heard->poolKey = key;
 }
 
 static char* readFile(const char* path, size_t* size) {
@@ -174,26 +174,26 @@ static int presetLine(const char* path, const char* name, char* line) {
     return 0;
   }
   const char* paramsJson = memberValue(json, size, "params", &paramsLength);
-  uint32_t count = 0;
-  const double* packedParams = paramsJson ? VerdantParamsFromJson(paramsJson, (uint32_t)paramsLength, &count) : NULL;
-  if (!packedParams) {
-    uint32_t length = 0;
-    const char* why = paramsJson ? VerdantParamsError(&length) : "no params";
-    fprintf(stderr, "%s: %.*s\n", name, paramsJson ? (int)length : 9, why);
+  if (!paramsJson) {
+    fprintf(stderr, "%s: no params\n", name);
     free(json);
     return 0;
   }
-  double* params = (double*)malloc(count * sizeof(double));
-  memcpy(params, packedParams, count * sizeof(double));
+  const uint32_t count = (uint32_t)paramsLength;
+  char* params = (char*)malloc(paramsLength ? paramsLength : 1);
+  memcpy(params, paramsJson, paramsLength);
   free(json);
 
-  Heard heard = {0, NULL, 0, 0, 0};
-  VerdantSetHooks(onPass, onPool, &heard);
+  Heard heard = {0, NULL, 0, 0};
+  VerdantSetEvents(onProgress, onClusterPool, &heard);
   VerdantClearPools();
-  enum VerdantDecodeError error = VerdantDecodeErrorNone;
-  const VerdantBlock* grown = VerdantGenerate(params, count, 1, &error);
+  const VerdantBlock* grown = VerdantGenerate(params, count, 1, NULL, 0);
   int ok = grown != NULL;
-  if (!ok) fprintf(stderr, "%s: its packed parameters were not read\n", name);
+  if (!ok) {
+    uint32_t length = 0;
+    const char* why = VerdantError(&length);
+    fprintf(stderr, "%s: %.*s\n", name, (int)length, why);
+  }
   const uint64_t plant = ok ? blockHash(FNV_OFFSET, grown) : 0;
   uint64_t forms = 0;
   if (ok && !formsHash(grown, &forms)) {
@@ -203,10 +203,10 @@ static int presetLine(const char* path, const char* name, char* line) {
   if (ok && heard.pool) {
     VerdantClearPools();
     heard.bakedPool = 0;
-    if (!VerdantAdoptPool(heard.poolKeyLow, heard.poolKeyHigh, heard.pool, heard.poolBytes)) {
+    if (!VerdantAdoptPool(heard.poolKey, heard.pool, heard.poolBytes)) {
       fprintf(stderr, "%s: its twig-cluster pool was not adopted\n", name);
       ok = 0;
-    } else if (blockHash(FNV_OFFSET, VerdantGenerate(params, count, 1, &error)) != plant) {
+    } else if (blockHash(FNV_OFFSET, VerdantGenerate(params, count, 1, NULL, 0)) != plant) {
       fprintf(stderr, "%s: the adopted pool grows another plant\n", name);
       ok = 0;
     } else if (heard.bakedPool) {
@@ -217,10 +217,10 @@ static int presetLine(const char* path, const char* name, char* line) {
   free(heard.pool);
   uint64_t materials = 0, site = 0;
   if (ok) {
-    const VerdantBlock* block = VerdantMaterials(params, count, &error);
+    const VerdantBlock* block = VerdantMaterials(params, count);
     ok = block != NULL;
     materials = blockHash(FNV_OFFSET, block);
-    block = VerdantSite(params, count, &error);
+    block = VerdantSite(params, count);
     ok = ok && block != NULL;
     site = blockHash(FNV_OFFSET, block);
     if (!ok) fprintf(stderr, "%s: no materials or site\n", name);

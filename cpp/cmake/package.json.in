@@ -6,7 +6,8 @@
   "repository": { "type": "git", "url": "https://github.com/helpsl/Verdant.git" },
   "types": "Verdant.d.ts",
   "exports": {
-    ".": { "types": "./Verdant.d.ts" },
+    ".": { "types": "./Verdant.d.ts", "default": "./Verdant.mjs" },
+    "./worker": "./VerdantWorker.mjs",
     "./verdant-core.wasm": "./verdant-core.wasm",
     "./output": { "types": "./PlantOutput.d.ts", "default": "./PlantOutput.mjs" },
     "./params": { "types": "./PlantParams.d.ts" },

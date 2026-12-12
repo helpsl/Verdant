@@ -205,7 +205,7 @@ every tendril vertex is the build's, crop moves included (up to 12 cm).
 Pumpkin and grape now mesh no leaves at all: every leaf and tendril on them is an organ
 or an instance.
 
-## Output (api/Verdant.d.ts)
+## Output (api/PlantOutput.vdef)
 
 `PlantOutput.organSets: OrganSet[]`. Each set has `kind: 'blade'`, `rows` and `cols`
 (the grid: (rows + 1) × cols vertices), `years`, `blade` (the shape all its organs share:

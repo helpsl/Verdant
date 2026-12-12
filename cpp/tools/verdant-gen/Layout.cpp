@@ -27,6 +27,9 @@ bool Layouts::OptionalInPlace(const TypeRef& element) {
 Slot Layouts::slot(const TypeRef& type) const {
   using Kind = TypeRef::Kind;
   switch (type.kind) {
+  case Kind::Json:
+  case Kind::Bytes:
+    throw std::logic_error("a function's type in a record");
   case Kind::Scalar: {
     static const std::map<std::string, uint32_t> SIZES{{"u8", 1}, {"i8", 1}, {"bool", 1}, {"u16", 2}, {"i16", 2}, {"u32", 4}, {"i32", 4}, {"f32", 4}, {"u64", 8}, {"f64", 8}};
     const uint32_t size = SIZES.at(type.name);

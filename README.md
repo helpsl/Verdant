@@ -14,9 +14,12 @@ repository there before a release holds it.
 
 ## Using the generator elsewhere
 
-- `cpp/include/Verdant.h`: the C interface, the same in the WebAssembly module and the
-  native libraries. Parameters go in as JSON (`VerdantParamsFromJson`), the plant comes
-  back as one relocatable block of plain structs (`VerdantOutput.h`).
+- `api/Verdant.vdef`: the interface, its functions and events, defined once and generated as
+  the C header (`Verdant.h`, the same in the WebAssembly module and the native libraries)
+  and the package's JavaScript: the module loaded in a thread (`Verdant.mjs`: `load`), the
+  worker (`VerdantWorker.mjs`) and its client (`VerdantClient`), every function called the
+  same way. Parameters go in as JSON, the plant comes back as one relocatable block of plain
+  structs.
 - `api/PlantParams.vdef`: the parameters, defined once, as nested structs
   (`environment.gravityMps2`, `orders[k].leaf.sizeM`, …): units in the names, enums by
   name, colours linear RGB (or sRGB `"#rrggbb"`), null for auto; each with its doc, range
@@ -30,49 +33,50 @@ repository there before a release holds it.
   flowers and fruit, organ sets, the supports' shapes), generated as C structs and
   accessors (`VerdantOutput.h`) and TypeScript readers (`PlantOutput.d.ts`, `.mjs`) that
   give it as typed-array views of the block.
-- `api/Verdant.d.ts`: the messages a worker that runs the module speaks: the contract for
-  every host.
 - `presets/`: the example plants, one JSON file each (`params` keyed by struct path, with
   `notes` on why), in the order of `presets/index.json`. They are the tests' cases too:
   each grows to the hashes recorded in `cpp/test/golden.txt` on every platform.
 - `cpp/build/verdant-core.wasm` (`cmake --preset wasm && cmake --build --preset wasm`, in
-  `cpp/`): the generator as WebAssembly (docs/cpp-port.md), with no imports but two hooks.
-- Releases (a tag `v1.2.3`): the package `@helpsl/verdant` (the module, `Verdant.h`, the
-  types above, the shared constants and the presets) and a zip of the native library for
+  `cpp/`): the generator as WebAssembly (docs/cpp-port.md), with no imports but its two
+  events.
+- Releases (a tag `v1.2.3`): the package `@helpsl/verdant` (the module, its worker and
+  JavaScript, `Verdant.h`, the types above, the shared constants and the presets) and a zip of the native library for
   each platform, with its headers.
 
 ```c
-uint32_t count;
-const char json[] = "{\"environment\": {\"gravityMps2\": 3.72}, \"orders\": [{\"leaf\": {\"sizeM\": 0.2}}]}";
-const double* params = VerdantParamsFromJson(json, sizeof json - 1, &count);   /* only what differs from the defaults */
-enum VerdantDecodeError error;
-const VerdantBlock* block = params ? VerdantGenerate(params, count, 1, &error) : NULL;
+const char json[] = "{\"environment\": {\"gravityMps2\": 3.72}, \"orders\": [{\"leaf\": {\"sizeM\": 0.2}}]}";   /* only what differs from the defaults */
+const VerdantBlock* block = VerdantGenerate(json, sizeof json - 1, 1, NULL, 0);   /* playback; no templates held */
 if (block) {
+  uint32_t count;
   const VerdantPlantResult* result = VerdantPlantResultOf(block);   /* block->byteCount bytes, valid until the next call */
   const VerdantInstanceSet* sets = VerdantPlantOutputGetInstanceSets(block, &result->plant, &count);
+} else {
+  uint32_t length;
+  const char* why = VerdantError(&length);
 }
 ```
 
-In a browser, through spider-net's worker and client:
+In a browser, through the package's worker (the same function, a promise of its result):
 
 ```js
-const client = new VerdantClient(() => new Worker('VerdantWorker.js'));
-const plant = await client.generate({ params: { environment: { gravityMps2: 3.72 }, orders: [{ leaf: { sizeM: 0.2 } }] } });
+import { VerdantClient } from '@helpsl/verdant';
+const client = new VerdantClient(new Worker(new URL('@helpsl/verdant/worker', import.meta.url), { type: 'module' }));
+const held = new Map();   // the templates this page keeps, by id
+const { plant, templates } = await client.generate({ environment: { gravityMps2: 3.72 }, orders: [{ leaf: { sizeM: 0.2 } }] }, true, [...held.keys()]);
+for (const t of templates) held.set(t.id, t);   // only those not held already
 // plant.tubes: the wood (drawn on the GPU, docs/tubes.md); plant.organSets: leaves and
 // stalks as organs; plant.supports: the supports' capsules and boxes
 for (const set of plant.instanceSets) {
-  const t = client.template(set.template);   // a leaf blade, needle shoot, twig cluster, flower or fruit, sent once
+  const t = held.get(set.template);   // a leaf blade, needle shoot, twig cluster, flower or fruit
   // draw each of t.parts (one material each; a cluster has wood and leaves) at its level,
-  // set.count times from set.instances (24 bytes each: api/Verdant.d.ts); set.timeline:
+  // set.count times from set.instances (24 bytes each: api/PlantOutput.vdef); set.timeline:
   // size and ripeness at any season; set.life: the years each shows (growth playback)
 }
-client.forget(idsNoLongerDrawn);   // a later plant that uses one gets it again
 ```
 
-Instanced shapes are templates with a content id: a worker sends each one once, in
-the result of the first plant that uses it, and every plant (any seed) that makes the
-same shape refers to the same id. API version 34; api/Verdant.d.ts lists
-what each version changed. Each template and each plant carries its box (`bounds`):
+Instanced shapes are templates with a content id: every plant (any seed) that makes the
+same shape refers to the same id, and a result leaves out those the caller says it holds
+(`knownTemplates`). API version 34; api/Verdant.vdef lists what each version changed. Each template and each plant carries its box (`bounds`):
 what an engine frames its cards and impostors by (`docs/impostors.md`).
 
 **Growth playback.** One plant output holds its whole growth up to its age: the wood as

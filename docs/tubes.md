@@ -1,7 +1,7 @@
 # Drawing Verdant's tubes
 
 Verdant exports a plant's wood as **tubes** (`PlantOutput.tubes`, a `TubeSet`; the byte
-tables are in `api/Verdant.d.ts`, API 33), not as a mesh. Each tube is one axis of the
+tables are in `api/PlantOutput.vdef`, API 33), not as a mesh. Each tube is one axis of the
 plant: a curve through points, a radius at each point, a parent it starts on. Nothing in a
 set is a plant's alone: wires, pipes and ropes are tubes too. Engines draw them. This page
 explains how, for any graphics API. Two references come with it, and both make the same
@@ -101,7 +101,7 @@ a tube). Decoding is a few shifts. Don't expand to floats.
 
 ## The growth stream: the set of time t
 
-With `GenerateOptions.playback` (the default) the set comes with its history,
+With `playback` (Generate's default) the set comes with its history,
 `TubeSet.growth`. It is used for one thing only: to make **the set of an earlier time**
 `t`, from 0 to `growth.age` (years since the plant began; `PlantOutput.age`). That set has
 the same tubes and points, at the same indices, and is drawn by the rules above. So the

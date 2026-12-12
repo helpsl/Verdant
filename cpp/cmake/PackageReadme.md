@@ -1,20 +1,24 @@
 # Verdant
 
 Procedural plants from a general botanical growth model: the C++ generator as a
-WebAssembly module, `verdant-core.wasm`.
+WebAssembly module, `verdant-core.wasm`, with the JavaScript that runs it. Every function
+is called the same way in C (`Verdant.h`), in this thread (`load`) and in a worker
+(`VerdantClient`); the JavaScript and the header are generated from one definition.
 
-The module has no imports but two hooks (`env.VerdantOnPass`, `env.VerdantOnClusterPool`)
-and exports the C interface in `Verdant.h`:
+```js
+import { VerdantClient } from '@helpsl/verdant';
+const client = new VerdantClient(new Worker(new URL('@helpsl/verdant/worker', import.meta.url), { type: 'module' }));
+const { plant, templates } = await client.generate({ orders: [{ leaf: { sizeM: 0.2 } }] }, true, heldTemplateIds);
+```
 
-1. Write a plant's parameters as JSON, holding only what differs from the defaults
-   (`PlantParams.d.ts` documents each and `PlantParams.schema.json` checks them;
-   `presets/` holds example plants, each file's `params`), into memory from `VerdantAlloc`.
-2. `VerdantParamsFromJson` packs them; `VerdantGenerate` grows the plant.
-3. The result is one block in module memory (`VerdantBlock`: its byte count, then the
-   root), valid until the next call. Copy `byteCount` bytes from it and read it with
-   `readPlantResult` (`@helpsl/verdant/output`: `PlantOutput.d.ts`, `PlantOutput.mjs`),
-   which gives the plant as typed-array views of the copy; in C, `VerdantOutput.h`
-   declares its structs and accessors.
+- Parameters: JSON holding what differs from the defaults (`PlantParams.d.ts` documents
+  each, `PlantParams.schema.json` checks them; `presets/` holds example plants, each
+  file's `params`).
+- A result: one block, read by `PlantOutput.mjs`'s readers (in C, `VerdantOutput.h`'s
+  structs and accessors) into plain objects whose arrays are views of the block.
+- The worker (`VerdantWorker.mjs`, a module worker) loads `verdant-core.wasm` from beside
+  itself, or from its `?wasm=` URL. In this thread, `load(fetch(url))` gives the module's
+  functions directly, recorded organ forms included.
 
-The module is the whole generator. A host supplies what runs it: a worker, whatever draws
-the plant.
+The module has no imports but its two events (`env.VerdantOnProgress`,
+`env.VerdantOnClusterPool`).
