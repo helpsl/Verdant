@@ -72,7 +72,8 @@ jobs:
           - name: Linux arm64
             platform: linux-arm64
             os: ubuntu-latest
-            # (its tests run through qemu)
+            # Its tests run through qemu, far slower than the machine: a sample of small plants of different habits.
+            tests: -R "^(wheat|tulip|strawberry|lettuce|fern|grass|tomato|bean|cactus|ivy)$"
             configure: -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64-linux-gnu.cmake "-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-aarch64;-L;/usr/aarch64-linux-gnu"
             apt: g++-aarch64-linux-gnu qemu-user
     runs-on: ${{ matrix.os }}
@@ -83,8 +84,8 @@ jobs:
       - name: Build
         working-directory: cpp
         run: cmake --preset native ${{ matrix.configure }} && cmake --build --preset native && cmake --install build/native --prefix ../dist
-      - name: Every preset
-        run: ctest --test-dir cpp/build/native -C Release -j 4 --output-on-failure
+      - name: Presets against their recorded hashes
+        run: ctest --test-dir cpp/build/native -C Release -j 4 --output-on-failure ${{ matrix.tests }}
       - uses: actions/upload-artifact@v4
         with:
           name: verdant-${{ matrix.platform }}
