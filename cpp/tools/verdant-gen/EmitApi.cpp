@@ -561,12 +561,14 @@ std::string EmitApiWorker(const Definition& definition) {
   std::string out = Banner(definition, "//");
   out += R"js(//
 // The worker (a module worker: new Worker(url, { type: 'module' })). It loads verdant-core.wasm
-// from beside itself, or from the URL in its own ?wasm= query; then answers each message
-// (Verdant.d.ts: ToWorker) by calling the module's function of that name, one call a task, in
-// order, so a newer call to a @latest function can replace the one waiting.
+// from the URL in its own ?wasm= query (relative to the worker's), else from beside itself
+// (written as a bundler finds it); then answers each message (Verdant.d.ts: ToWorker) by
+// calling the module's function of that name, one call a task, in order, so a newer call to
+// a @latest function can replace the one waiting.
 import { load, API_VERSION } from './Verdant.mjs';
 
-const wasmUrl = new URL(new URL(self.location.href).searchParams.get('wasm') || './verdant-core.wasm', import.meta.url);
+const wasmQuery = new URL(self.location.href).searchParams.get('wasm');
+const wasmUrl = wasmQuery ? new URL(wasmQuery, self.location.href) : new URL('./verdant-core.wasm', import.meta.url);
 let module = null;
 const loaded = load(fetch(wasmUrl), { raw: true }).then(
   (loadedModule) => { module = loadedModule; self.postMessage({ type: 'ready', apiVersion: API_VERSION }); },

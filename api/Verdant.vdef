@@ -15,12 +15,13 @@ import "VerdantConstants.vdef" c "VerdantConstants.h"
 import "PlantOutput.vdef" c "VerdantOutput.h" ts "./PlantOutput"
 
 ts {
-import type { VerdantPlantParams, VerdantParamsPatch, VerdantPreset } from './PlantParams';
+import type { VerdantHostOptions, VerdantPlantParams, VerdantParamsPatch, VerdantPreset } from './PlantParams';
 export type * from './PlantParams';
 /** Complete parameters (Defaults). */
 export type PlantParams = VerdantPlantParams;
-/** Only what differs from the defaults (a request; a preset without its view). */
-export type ParamsPatch = VerdantParamsPatch;
+/** Only what differs from the defaults (a request; a preset without its view), with any of a
+ * host's options beside them. */
+export type ParamsPatch = VerdantParamsPatch & Partial<VerdantHostOptions>;
 /** An example parameter set. */
 export type Preset = VerdantPreset;
 }
