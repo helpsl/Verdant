@@ -232,6 +232,24 @@ extern "C" const float* VerdantFormCrownPlace(uint32_t form, uint32_t group, dou
   }
   return slot->rows.data();
 }
+namespace {
+std::vector<double> gPackedParams; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): VerdantParamsFromJson's result, read back by the host
+std::vector<char> gParamsError;    // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): and why it gave none
+} // namespace
+
+extern "C" const double* VerdantParamsFromJson(const char* json, uint32_t length, uint32_t* count) {
+  verdant::PlantParams plantParams;
+  *count = 0;
+  gPackedParams.clear();
+  if (!verdant::ReadParamsJson({json, length}, plantParams, gParamsError)) return nullptr;
+  verdant::PackParams(plantParams, gPackedParams);
+  *count = static_cast<uint32_t>(gPackedParams.size());
+  return gPackedParams.data();
+}
+extern "C" const char* VerdantParamsError(uint32_t* length) {
+  *length = static_cast<uint32_t>(gParamsError.size());
+  return gParamsError.data();
+}
 extern "C" VerdantDecodeError VerdantMaterials(const double* params, uint32_t paramCount) {
   gTape.reset();
   verdant::PlantParams plantParams;

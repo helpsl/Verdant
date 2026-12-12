@@ -60,7 +60,7 @@ add_custom_target(verdant-generated DEPENDS
   ${VERDANT_GENERATED_DIR}/api/VerdantConstants.d.ts)
 
 set(VERDANT_SOURCES
-  src/PlantParams.cpp src/Support.cpp src/OrganMesh.cpp src/OrganSet.cpp
+  src/PlantParams.cpp src/ParamsJson.cpp src/Support.cpp src/OrganMesh.cpp src/OrganSet.cpp
   src/Grower.cpp src/GrowerShed.cpp src/GrowerWood.cpp src/GrowerTubes.cpp src/GrowerWoodMesh.cpp
   src/GrowerFoliage.cpp src/GrowerFoliagePass.cpp src/GrowerReproduction.cpp src/GrowerCrop.cpp src/GrowerClusters.cpp
   src/Pack.cpp src/ClusterPool.cpp src/Form.cpp src/Core.cpp src/Fdlibm.cpp

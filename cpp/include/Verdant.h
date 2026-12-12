@@ -1,16 +1,15 @@
 /* Verdant: the plant generator's C interface.
  *
- * The same on every platform: the WebAssembly module (read by src/VerdantWasm.js) and the
- * native libraries, all built by cpp/CMakeLists.txt. Plain C with no platform attributes:
+ * The same on every platform: the WebAssembly module and the native libraries, all built by cpp/CMakeLists.txt. Plain C with no platform attributes:
  * the build chooses the exports (the module's export list, exports.map or a .def, each
  * from this file).
  *
- * Input: the packed parameters, a flat cfg as doubles (packParams in
- * cpp/build/generated/js/ParamsPack.js). Output: a tape of ops (doubles), the characters
- * of its strings, and typed buffers, which a host reads back into api/Verdant.d.ts's
- * PlantOutput (reference reader: readTape in src/VerdantWasm.js). The library owns the
- * tape; it holds the last call's output until the next call that writes one, or
- * VerdantTapeFree.
+ * Input: a plant's parameters as JSON (api/PlantParams.d.ts documents each; presets/ holds
+ * examples), which VerdantParamsFromJson packs into the doubles the other functions take.
+ * Output: a tape of ops (doubles), the characters of its strings, and typed buffers, which
+ * a host reads back into api/Verdant.d.ts's PlantOutput (VerdantTapeOp in
+ * VerdantConstants.h says how). The library owns the tape; it holds the last call's output
+ * until the next call that writes one, or VerdantTapeFree.
  *
  * Not thread-safe: one caller at a time per library instance (the page runs one module
  * per worker).
@@ -31,6 +30,20 @@ void VerdantFree(void* memory);
 
 /* Part of a plant's key; raised whenever the plant a build makes changes. */
 int VerdantBuildVersion(void);
+
+/* Packs parameters written as JSON (UTF-8, length bytes): an object holding what differs
+ * from the defaults, each parameter under its documented name, as nested objects
+ * ({"leaf": {"sizeM": 0.2}}), dotted paths ({"orders[1].leaf.sizeM": 0.2}) or a mix. orders
+ * may be an array of objects and nulls. An enum is its value's name ("Sympodial"), a colour
+ * sRGB "#rrggbb" or linear [r, g, b], a yes/no/automatic choice "Yes", "No" or "Auto", and
+ * null a number left automatic. A host's options stand beside them: "organsAsMesh" (true:
+ * leaves and other organs also come as one mesh, for an exporter) and "bladeLod". Members
+ * of "view" (a page's camera, in presets) are skipped.
+ * Returns the packed parameters, *count doubles, the library's until the next call; or
+ * null, when VerdantParamsError says which parameter was not read and why. */
+const double* VerdantParamsFromJson(const char* json, uint32_t length, uint32_t* count);
+/* The last VerdantParamsFromJson's error: *length characters, not zero-terminated. */
+const char* VerdantParamsError(uint32_t* length);
 
 /* Grows the plant of the packed parameters onto the tape. Returns VerdantDecodeErrorNone,
  * or why the parameters were not read (the tape is then empty). */

@@ -1,9 +1,10 @@
-// A plant's parameters as the core takes them: the flat Params and its per-order
-// overrides, decoded from the packed form (cpp/build/generated/js/ParamsPack.js).
+// A plant's parameters as the core takes them: Params and its per-order overrides, read
+// from JSON (ParamsJson.cpp) or decoded from the packed form.
 #pragma once
 
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "../include/VerdantConstants.hpp"
@@ -28,9 +29,19 @@ struct PlantParams {
 };
 
 [[nodiscard]] DecodeError DecodeParams(std::span<const double> buf, PlantParams& out);
+// What DecodeParams reads: [PARAMS_FIELD_HASH, field count, each field's value, order count,
+// each order (-1 for none, or a count and that many (field, value) pairs), string count,
+// each string (its length, then its characters)]. A string's value is its number among the
+// strings; null is NaN, or -1 for a nullable boolean; an enum is its value's number.
+void PackParams(const PlantParams& plantParams, std::vector<double>& packed);
+// Reads a PlantParams patch (api/PlantParams.d.ts) written as JSON onto the defaults. False,
+// with why in error, for a parameter it does not know or a value that is not one of its.
+[[nodiscard]] bool ReadParamsJson(std::string_view json, PlantParams& out, std::vector<char>& error);
+// A JSON number as the nearest double. False if it is not a number, or beyond a double's range.
+[[nodiscard]] bool ParseDecimal(std::string_view text, double& value);
 
 // The values order k grows with, before the generator derives the ones left null: the
-// flat parameters, perOrder[0..k] on top (each entry holds for its order and the orders
+// plant's parameters, perOrder[0..k] on top (each entry holds for its order and the orders
 // above), and for a lateral (k > 0) the LATERAL rules where perOrder doesn't set them.
 Params OrderSettings(const PlantParams& plantParams, int k);
 
