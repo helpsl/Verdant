@@ -1,5 +1,5 @@
 // The plant as the API's PlantOutput and Templates, on a Tape for the glue
-// (src/VerdantWasm.js).
+// (spider-net's verdant-host/VerdantWasm.js).
 #pragma once
 
 #include <array>

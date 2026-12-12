@@ -1,0 +1,27 @@
+# Assembles the release's package, for `npm pack`:
+#
+#   verdant-core.wasm          the module
+#   Verdant.h, VerdantConstants.h   the C interface it exports
+#   Verdant.d.ts               the output's layout, and the messages a worker that runs the module speaks
+#   PlantParams.d.ts           the parameters
+#   VerdantConstants.d.ts, VerdantConstants.json   the shared constants
+#   presets/                   the example plants: index.json (their order) and one file each
+#
+#   cmake -DROOT=<repository> -DGENERATED=<dir> -DMODULE=<verdant-core.wasm> -DV8_LICENSE=<file>
+#         -DVERSION=1.2.3 -DOUT=<dir> -P cmake/Package.cmake      (the package-files target runs it)
+cmake_minimum_required(VERSION 3.24)
+
+if(NOT VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+(-[A-Za-z0-9.]+)?$")
+  message(FATAL_ERROR "The package's version is not 1.2.3: ${VERSION}")
+endif()
+file(REMOVE_RECURSE "${OUT}")
+file(MAKE_DIRECTORY "${OUT}")
+file(COPY "${MODULE}" "${ROOT}/cpp/include/Verdant.h" "${GENERATED}/include/VerdantConstants.h"
+  "${ROOT}/api/Verdant.d.ts" "${ROOT}/api/PlantParams.d.ts"
+  "${GENERATED}/api/VerdantConstants.d.ts" "${GENERATED}/api/VerdantConstants.json"
+  "${ROOT}/presets" "${ROOT}/LICENSE"
+  DESTINATION "${OUT}")
+file(COPY_FILE "${V8_LICENSE}" "${OUT}/LICENSE.v8")
+configure_file("${CMAKE_CURRENT_LIST_DIR}/package.json.in" "${OUT}/package.json" @ONLY NEWLINE_STYLE LF)
+configure_file("${CMAKE_CURRENT_LIST_DIR}/PackageReadme.md" "${OUT}/README.md" COPYONLY)
+message(STATUS "@helpsl/verdant@${VERSION} in ${OUT}")

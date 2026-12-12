@@ -14,6 +14,7 @@
 #include "Grower.hpp"
 #include "JsMath.hpp"
 #include "Mesh.hpp"
+#include "OrganMesh.hpp"
 #include "OrganSet.hpp"
 #include "Params.hpp"
 #include "PlantParams.hpp"

@@ -42,7 +42,7 @@ extern "C" int __cxa_atexit(void (*)(void*), void*, void*) { return 0; }
 // verdant::Trap's abort(): wasi-libc's would import proc_exit.
 extern "C" void abort(void) { __builtin_trap(); }
 
-// The host's hooks: imports the glue gives (src/VerdantWasm.js).
+// The host's hooks: imports the glue gives (spider-net's verdant-host/VerdantWasm.js).
 extern "C" __attribute__((import_module("env"), import_name("VerdantOnPass"))) void VerdantOnPass(const char* name, uint32_t nameLength, double fraction);
 extern "C" __attribute__((import_module("env"), import_name("VerdantOnClusterPool"))) void VerdantOnClusterPool(uint32_t keyLow, uint32_t keyHigh, const uint8_t* bytes, uint32_t byteCount);
 

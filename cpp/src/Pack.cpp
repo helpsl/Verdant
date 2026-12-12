@@ -1,5 +1,5 @@
 // The plant as the API's PlantOutput and its Templates, written to a Tape the glue
-// (src/VerdantWasm.js) reads: meshes as streams, instances quantised, tubes packed, organ
+// (spider-net's verdant-host/VerdantWasm.js) reads: meshes as streams, instances quantised, tubes packed, organ
 // sets as BladeOrganSets, FrondOrganSets, LinearOrganSets or a recorded form. The glue adds
 // each template's content id (templateId), the plant's key (plantKey), and which templates
 // the receiver already holds.

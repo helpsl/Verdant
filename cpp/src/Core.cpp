@@ -22,7 +22,7 @@
 #include "VerdantConstants.hpp"
 
 namespace verdant {
-// Part of the plant's key (src/VerdantOutput.js plantKey): raise it whenever the plant a
+// Part of the plant's key (a host's plant key): raise it whenever the plant a
 // build makes changes.
 inline constexpr int BUILD_VERSION = 18;
 } // namespace verdant
@@ -208,7 +208,8 @@ extern "C" int VerdantFormCrown(uint32_t handle) {
   return 1;
 }
 // Each row: base, 3 zeros, direction, side, length, arch, tint, wind, light.
-extern "C" const float* VerdantFormCrownPlace(uint32_t form, uint32_t group, double ageFraction) {
+extern "C" const float* VerdantFormCrownPlace(uint32_t form, uint32_t group, double ageFraction, uint32_t* count) {
+  *count = 0;
   FormSlot* slot = FormAt(form);
   if (!slot || group >= slot->groups.size()) return nullptr;
   const verdant::OrganSet& organSet = slot->form.organSet;
@@ -230,6 +231,7 @@ extern "C" const float* VerdantFormCrownPlace(uint32_t form, uint32_t group, dou
     }
     placed[19] = float(verdant::OrganLight(organSet, frond, ageFraction));
   }
+  *count = static_cast<uint32_t>(fronds.size());
   return slot->rows.data();
 }
 namespace {

@@ -4,50 +4,49 @@ A procedural plant generator: the C++ core, built to WebAssembly for the browser
 parameter sets for one general growth model: node-based branching, tropisms (gravity, light,
 touch), shading and shedding, the pipe model for wood, growth through age, and wind.
 
-This repository is the generator and its API. The page that shows its plants (a WebGL2
-viewer with a control for every parameter) is in
-[helpsl/spider-net](https://github.com/helpsl/spider-net) (`pages/verdant`,
-`src/verdant-viewer`), built on the npm package made here (`tools/BuildPackage.js`); its
+This repository is the generator and what documents it: C++, built by CMake, with no
+script in the build or the tests. What runs it in a browser (the worker, its client, the
+reader of its output, a mesher) and the page that shows its plants (a WebGL2 viewer with a
+control for every parameter) are in [helpsl/spider-net](https://github.com/helpsl/spider-net)
+(`verdant-host`, `src/verdant-viewer`, `pages/verdant`); its
 `scripts/update-verdant.ts --viewer --from <this checkout>` takes a build of this
 repository there before a release holds it.
 
 ## Using the generator elsewhere
 
-The generator runs in a Web Worker behind a small message API:
-
-- `api/PlantParams.d.ts`: the parameters as nested structs, the same names as the C++
-  library's C API (`VerdantPlantParams`: `environment.gravityMps2`, `orders[k].leaf.sizeM`,
-  …): units in the names, enums by name, colours linear RGB, null for auto; each with its
-  range and default. A request holds only what differs from the defaults, and
-  `orders[k]` holds for order k and the orders above it. `tools/ParamsCheck.js` keeps the
-  defaults and the page's presets in step with it: their types and its ranges.
-- `api/Verdant.d.ts`: the messages and the plant they carry (the wood as tubes, instanced
-  leaves, flowers and fruit, organ sets, the supports' shapes), for TypeScript users and as the contract for every engine behind the
-  worker (the C++ core built to WebAssembly, `cpp/`).
-- `cpp/build/verdant-core.wasm` (`cmake --preset wasm && cmake --build --preset wasm`, in
-  `cpp/`): the generator, the C++ core as
-  WebAssembly (docs/cpp-port.md); `src/VerdantWasm.js` loads it and reads its output,
-  and `cpp/build/generated/js/ParamsPack.js` packs the flat parameters for it.
-- `src/VerdantParams.js` maps the structs onto the core's flat keys (and holds their
-  defaults).
+- `cpp/include/Verdant.h`: the C interface, the same in the WebAssembly module and the
+  native libraries. Parameters go in as JSON (`VerdantParamsFromJson`), the plant comes
+  back on a tape of ops and typed buffers.
+- `api/PlantParams.d.ts`: the parameters as nested structs (`environment.gravityMps2`,
+  `orders[k].leaf.sizeM`, …): units in the names, enums by name, colours linear RGB (or
+  sRGB `"#rrggbb"`), null for auto; each with its range and default. A plant is described
+  by what differs from the defaults, and `orders[k]` holds for order k and the orders above
+  it. `cpp/src/ParamList.inc` is the list the core reads them by.
+- `api/Verdant.d.ts`: the plant the tape carries (the wood as tubes, instanced leaves,
+  flowers and fruit, organ sets, the supports' shapes), and the messages a worker that
+  runs the module speaks: the contract for every host.
 - `presets/`: the example plants, one JSON file each (`params` keyed by struct path, with
-  `notes` on why), in the order of `presets/index.json`. They are test cases and examples,
-  not part of the library: the build turns them into a script for the tools and tests
-  (`cpp/tools/GeneratePresets.mjs`), and the package carries them as data (`presets.json`).
-- `src/VerdantOutput.js`: readers of the output (template ids, the plant key, the
-  reference decoders of instances and tubes).
-- `src/VerdantWorker.js`: the worker; put it next to those, with `ParamsPack.js` in
-  `../cpp/build/generated/js/` and the module in `../cpp/build/` (or set `self.VERDANT_WASM_URL`), and
-  `new Worker('VerdantWorker.js')`.
-- Releases (a tag `v1.2.3`): the npm package `@helpsl/verdant` (`tools/BuildPackage.js`: the
-  worker with its scripts inlined, the client, the module and the types) and a zip of the
-  native library for each platform, with `Verdant.h`.
-- `src/VerdantClient.js`: `VerdantClient`, promises per request; keeps only the newest
-  request and abandons a replaced build after 300 ms (so dragging a control stays responsive).
+  `notes` on why), in the order of `presets/index.json`. They are the tests' cases too:
+  each grows to the hashes recorded in `cpp/test/golden.txt` on every platform.
+- `cpp/build/verdant-core.wasm` (`cmake --preset wasm && cmake --build --preset wasm`, in
+  `cpp/`): the generator as WebAssembly (docs/cpp-port.md), with no imports but two hooks.
+- Releases (a tag `v1.2.3`): the package `@helpsl/verdant` (the module, `Verdant.h`, the
+  types above, the shared constants and the presets) and a zip of the native library for
+  each platform, with its headers.
+
+```c
+uint32_t count;
+const char json[] = "{\"environment\": {\"gravityMps2\": 3.72}, \"orders\": [{\"leaf\": {\"sizeM\": 0.2}}]}";
+const double* params = VerdantParamsFromJson(json, sizeof json - 1, &count);   /* only what differs from the defaults */
+if (params && VerdantGenerate(params, count) == VerdantDecodeErrorNone) {
+  const double* ops = VerdantTapeOps(&count);   /* the PlantOutput, written as VerdantTapeOp says */
+}
+```
+
+In a browser, through spider-net's worker and client:
 
 ```js
-const client = new VerdantClient(() => new Worker('src/VerdantWorker.js'));
-// only what differs from the defaults (client.describe() gives those)
+const client = new VerdantClient(() => new Worker('VerdantWorker.js'));
 const plant = await client.generate({ params: { environment: { gravityMps2: 3.72 }, orders: [{ leaf: { sizeM: 0.2 } }] } });
 // plant.tubes: the wood (drawn on the GPU, docs/tubes.md); plant.organSets: leaves and
 // stalks as organs; plant.supports: the supports' capsules and boxes
@@ -57,11 +56,10 @@ for (const set of plant.instanceSets) {
   // set.count times from set.instances (24 bytes each: api/Verdant.d.ts); set.timeline:
   // size and ripeness at any season; set.life: the years each shows (growth playback)
 }
-// plant.tubes: the wood as curves (docs/tubes.md), every axis ever grown
 client.forget(idsNoLongerDrawn);   // a later plant that uses one gets it again
 ```
 
-Instanced shapes are templates with a content id: the worker sends each one once, in
+Instanced shapes are templates with a content id: a worker sends each one once, in
 the result of the first plant that uses it, and every plant (any seed) that makes the
 same shape refers to the same id. API version 33; api/Verdant.d.ts lists
 what each version changed. Each template and each plant carries its box (`bounds`):
@@ -103,7 +101,7 @@ tolerances are judgement, not measurements.
 `soilDepthM`, `soilFertility01` and `soilPH` say where the plant grows, and `ecology` what
 the species tolerates. Toward a limit it is dwarfed (a tree line's krummholz), thinned by
 drought, yellowed by poor or wrong soil, or killed back by frost; past it nothing stands.
-`client.site(params)` gives the vigor without growing the plant, for a world choosing which
+`VerdantSite` gives the vigor without growing the plant, for a world choosing which
 species grow where. `docs/site.md` has the rules; the tolerances are judgement, not
 measurements.
 

@@ -1,4 +1,4 @@
-// The output as a tape the glue (src/VerdantWasm.js) reads back into the API's objects:
+// The output as a tape the glue (spider-net's verdant-host/VerdantWasm.js) reads back into the API's objects:
 // values in order, and typed arrays apart, each a buffer the glue copies out of linear
 // memory once. The ops and their operands: TapeOp (include/VerdantConstants.hpp).
 #pragma once

@@ -1,9 +1,0 @@
-{
-  "compilerOptions": {
-    "target": "es2022", "module": "esnext", "moduleResolution": "bundler",
-    "lib": ["es2022", "dom"], "types": [],
-    "allowJs": true, "checkJs": true, "strict": true, "noEmit": true, "skipLibCheck": false,
-    "noUnusedLocals": true, "noUnusedParameters": true
-  },
-  "files": ["../src/VerdantClient.js", "../api/Verdant.d.ts", "../api/PlantParams.d.ts", "../src/VerdantFlatParams.d.ts"]
-}

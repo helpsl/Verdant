@@ -1,5 +1,5 @@
 // PRNG, hashing, vectors, colours and transport frames. The floating-point operations and
-// their order are fixed: reordering one changes the plant's bits (test/golden.json).
+// their order are fixed: reordering one changes the plant's bits (test/golden.txt).
 #pragma once
 
 #include <array>

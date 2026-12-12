@@ -199,7 +199,8 @@ bool IsEnumName(std::string_view outputName, std::string_view written) {
       continue;
     }
     const char expected = wordStart && c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
-    if (at >= written.size() || written[at++] != expected) return false;
+    if (at >= written.size() || written[at] != expected) return false;
+    at++;
     wordStart = false;
   }
   return at == written.size();
@@ -449,7 +450,7 @@ private:
     case ParamKind::NullableBoolean:
       value = leaf.text == "Yes" ? 1 : leaf.text == "No" ? 0
                                                          : -1;
-      return (leaf.type == Type::Text && (value >= 0 || leaf.text == "Auto")) || failHere("expected \"Auto\", \"No\" or \"Yes\"");
+      return (leaf.type == Type::Text && (value >= 0 || leaf.text == "Auto")) || failHere(R"(expected "Auto", "No" or "Yes")");
     case ParamKind::Enum:
       for (int k = 0; k < field.enumCount; k++) {
         if (leaf.type == Type::Text && IsEnumName(field.enumNames[k], leaf.text)) {
@@ -483,10 +484,10 @@ private:
         hex.at(2 + 2 * channel) = HEX_DIGITS.at(static_cast<size_t>(byte % 16));
       }
     } else {
-      if (leaf.type != JsonLeaf::Type::Text || leaf.text.size() != hex.size() || leaf.text[0] != '#') return failHere("not a colour \"#rrggbb\" or [r, g, b]");
+      if (leaf.type != JsonLeaf::Type::Text || leaf.text.size() != hex.size() || leaf.text[0] != '#') return failHere(R"(not a colour "#rrggbb" or [r, g, b])");
       for (size_t i = 1; i < hex.size(); i++) {
         const int digit = HexDigit(leaf.text[i]);
-        if (digit < 0) return failHere("not a colour \"#rrggbb\" or [r, g, b]");
+        if (digit < 0) return failHere(R"(not a colour "#rrggbb" or [r, g, b])");
         hex.at(i) = HEX_DIGITS.at(static_cast<size_t>(digit));
       }
     }

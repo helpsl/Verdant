@@ -74,8 +74,8 @@ int VerdantFormAxis(uint32_t handle);
 const float* VerdantFormAxisPlace(uint32_t handle, double ageFraction, uint32_t* count);
 /* If it is a crown of fronds a shader can draw, writes an array of FrondOrganSets (one per group) to the tape and returns 1; else 0. */
 int VerdantFormCrown(uint32_t handle);
-/* The group's fronds placed at ageFraction, VERDANT_CROWN_PLACE_STRIDE floats each, or null for no such form or group. Valid until the next call. */
-const float* VerdantFormCrownPlace(uint32_t form, uint32_t group, double ageFraction);
+/* The group's fronds placed at ageFraction, VERDANT_CROWN_PLACE_STRIDE floats each, *count of them, or null for no such form or group. Valid until the next call. */
+const float* VerdantFormCrownPlace(uint32_t form, uint32_t group, double ageFraction, uint32_t* count);
 
 /* Writes the materials (PlantOutput.materials) of the packed parameters to the tape. Returns as VerdantGenerate. */
 enum VerdantDecodeError VerdantMaterials(const double* params, uint32_t paramCount);

@@ -38,7 +38,7 @@ of blades two more that keep every 2nd then every 4th leaf (`Template.lodRows` 0
 ## Parameters
 
 Every parameter is read by the model (none is dead), the defaults and all presets fit
-their declared types and documented ranges (`tools/ParamsCheck.js`), and every preset
+their declared types and documented ranges (spider-net's `verdant-host/tools/ParamsCheck.js`), and every preset
 builds without NaN.
 
 ### New parameters, in botanical terms

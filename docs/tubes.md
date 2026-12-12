@@ -7,13 +7,13 @@ set is a plant's alone: wires, pipes and ropes are tubes too. Engines draw them.
 explains how, for any graphics API. Two references come with it, and both make the same
 geometry:
 
-- `docs/tubes-to-mesh.js`: a CPU conversion of a set to a triangle mesh. Use it when there
+- spider-net's `verdant-host/tubes-to-mesh.js`: a CPU conversion of a set to a triangle mesh. Use it when there
   is no GPU tube pass, or to keep or bake a mesh. It is not part of the API.
 - The viewer (helpsl/spider-net, src/verdant-viewer: Tubes.ts's `UploadTubes`, `BakeTubes`,
   `PickTubes` and `TubeRanges`; Shaders.ts's `VsTube`, `FsTubeBake`, `FsTubeSel`): the
   reference WebGL2 renderer, with instancing and no compute.
 
-`src/VerdantMesh.js` (the page's .glb export, `tools/Gltf.js`) and the picture tools use `tubesToMesh` for the wood. (The checks of the
+spider-net's `verdant-host/VerdantMesh.js` (the page's .glb export, spider-net's `verdant-host/tools/Gltf.js`) and the picture tools use `tubesToMesh` for the wood. (The checks of the
 CPU mesh against the generator's own wood mesh, and of growth playback and the packing,
 ran against the JavaScript core, removed at API 17: `tubemesh.js` and `tubecheck.js` in
 the history before it.)
@@ -146,7 +146,7 @@ growth tube (one word W): points = W & 0xffff;
         death = (W >> 16) == 0xffff ? never : (W >> 16) / 65534 * age
 ```
 
-`tubesAt(set, t)` in `src/VerdantOutput.js` is the CPU reference: it returns a set with no
+`tubesAt(set, t)` in spider-net's `verdant-host/VerdantOutput.js` is the CPU reference: it returns a set with no
 growth stream, its counts, tips' places, radii and AO as at `t`. A mesh of an earlier time
 is `tubesToMesh(tubesAt(plant.tubes, t))`. The viewer does the same on the GPU, a point
 and a tube at a time (the bake and the pick, below).

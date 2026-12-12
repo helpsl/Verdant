@@ -2,7 +2,7 @@
 #   cmake --preset native -DVERDANT_CLANG_TIDY=ON && cmake --build --preset native
 # Every warning is an error: the core is kept clean of everything enabled here.
 #
-# Off, and why. First the checks whose fixes would change the plant's bits (test/golden.json):
+# Off, and why. First the checks whose fixes would change the plant's bits (test/golden.txt):
 #  - modernize-use-std-numbers: replaces fdlibm calls like exp(1) with std::numbers
 #    constants, which aren't always the same double.
 #  - cert-flp30-c, clang-analyzer-security.FloatLoopCounter: an integer counter visits

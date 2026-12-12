@@ -1,5 +1,5 @@
 // The constants and enums the core shares with its hosts. The build generates the C,
-// JavaScript and TypeScript versions from this file (cpp/tools/GenerateConstants.mjs). Enums
+// TypeScript and JSON versions from this file (cpp/cmake/GenerateConstants.cmake). Enums
 // need explicit values; the comment above each declaration or member becomes its
 // documentation in every language.
 #pragma once

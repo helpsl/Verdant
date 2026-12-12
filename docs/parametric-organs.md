@@ -264,7 +264,7 @@ evaluates: `VerdantWasm`'s `form(bytes).evaluate(x)` (`VerdantFormEvaluate`).
 ## Checks
 
 (The checks named here ran against the JavaScript core, removed at API 17; those tools
-are in the history before it. The C++ core matched it bit for bit, and `cpp/test/Golden.mjs`
+are in the history before it. The C++ core matched it bit for bit, and `cpp/test/golden.txt`
 now holds every preset to that output.)
 
 - **Exactness (JS):** the build at age a with `organsAsMesh` (organs also meshed) against
