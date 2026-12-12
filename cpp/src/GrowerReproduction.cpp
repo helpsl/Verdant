@@ -1290,8 +1290,9 @@ void ReproductionPass::run() {
   fallTime = !IsNull(config.fruitFallTime) ? js::Max(config.fruitFallTime, ripeTime) : ripeTime + 0.25;
   if (grower.isWeightless) fallTime = js::Max(fallTime, atYear(0.42) + 1); // nothing falls: the fruit stays till the next sets
   flowerTimeline = {atYear(0.08), atYear(0.34), atYear(0.34), atYear(0.60)};
+  // full size about when the colour breaks: a fruit or cone keeps its unripe colour till then
   fruitTimeline = {atYear(0.42), atYear(0.77), atYear(0.82), fallTime};
-  coneTimeline = {atYear(0.34), atYear(0.82), atYear(0.82), fallTime};
+  coneTimeline = {atYear(0.34), atYear(0.77), atYear(0.82), fallTime};
   spikeletTimeline = {atYear(0.08), atYear(0.34), ripeTime, fallTime};
   stalkTimeline = {atYear(0), atYear(0.08), fallTime, fallTime};
   double maxKeyTime = -js::POSITIVE_INFINITY, minKeyTime = js::POSITIVE_INFINITY;
