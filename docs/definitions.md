@@ -76,6 +76,9 @@ export type VerdantPreset = VerdantParamsPatch & { view?: VerdantView };
 - `T?`: null is a value (auto). `name?:` the field may be absent and has no default.
 - `@range(min, max)`: a number's documented range, or each channel's for a colour; the
   schema, the preset check and the core enforce it.
+- `@chroma(redLow, redHigh, blueLow, blueHigh)`: on a colour, a green (green its largest
+  channel) keeps its red and blue within these shares of the green, as measured for the
+  tissue; the preset check and the core enforce it, the docs say it.
 - `@core(member)`: the core's name for it, where that differs.
 - `@wholePlant`: inside the orders, read for the whole plant from `orders[0]`.
 

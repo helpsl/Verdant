@@ -326,6 +326,8 @@ private:
       for (const Attribute& attribute : attributes()) {
         if (attribute.name == "range" && attribute.args.size() == 2 && IsNumber(attribute.args[0]) && IsNumber(attribute.args[1])) {
           field.range = {attribute.args[0], attribute.args[1]};
+        } else if (attribute.name == "chroma" && attribute.args.size() == 4 && IsNumber(attribute.args[0]) && IsNumber(attribute.args[1]) && IsNumber(attribute.args[2]) && IsNumber(attribute.args[3])) {
+          field.chroma = std::array<std::string, 4>{attribute.args[0], attribute.args[1], attribute.args[2], attribute.args[3]};
         } else if (attribute.name == "core" && attribute.args.size() == 1) {
           field.coreName = attribute.args[0];
         } else if (attribute.name == "wholePlant" && attribute.args.empty()) {
@@ -767,6 +769,7 @@ private:
               if (channel < low || channel > high) failAt(field.line, field.name + "'s default " + initial + " lies outside its range " + field.range->first + " .. " + field.range->second);
             }
           }
+          if (const std::string fault = ChromaFault(field, triple); !fault.empty()) failAt(field.line, field.name + "'s default " + initial + ": " + fault);
           break;
         }
         case FieldBase::Enum: {
@@ -780,6 +783,7 @@ private:
           break;
         }
         if (field.range && field.base != FieldBase::Number && field.base != FieldBase::Colour) failAt(field.line, "@range is for numbers and colours (each channel)");
+        if (field.chroma && field.base != FieldBase::Colour) failAt(field.line, "@chroma is for colours");
       }
     }
     if (const Struct* root = definition.paramsRoot()) {
@@ -962,6 +966,23 @@ std::string ColourHex(const std::array<double, 3>& linear) {
     out += DIGITS[byte % 16];
   }
   return out;
+}
+
+std::string ChromaFault(const Field& field, const std::array<double, 3>& linear) {
+  if (!field.chroma) return "";
+  const double red = linear[0], green = linear[1], blue = linear[2];
+  if (green < red || green < blue || green <= 0) return ""; // not a green: another pigment
+  const auto share = [&](size_t at) { return std::strtod((*field.chroma)[at].c_str(), nullptr); };
+  constexpr double SLACK = 1e-9;
+  if (red < share(0) * green - SLACK || red > share(1) * green + SLACK || blue < share(2) * green - SLACK || blue > share(3) * green + SLACK)
+    return "a green with its red and blue outside the shares measured for this tissue (" + ChromaText(field).substr(1) + ")";
+  return "";
+}
+
+std::string ChromaText(const Field& field) {
+  if (!field.chroma) return "";
+  const std::array<std::string, 4>& shares = *field.chroma;
+  return " When green is its largest channel: red " + shares[0] + " .. " + shares[1] + " and blue " + shares[2] + " .. " + shares[3] + " of the green.";
 }
 
 } // namespace verdant::gen

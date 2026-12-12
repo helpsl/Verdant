@@ -251,6 +251,7 @@ std::string EmitTs(const Definition& definition) {
     std::string suffix;
     if (field.wholePlant) suffix += " Read for the whole plant: set on orders[0] only.";
     if (field.range) suffix += " Range " + field.range->first + " .. " + field.range->second + (field.base == FieldBase::Colour ? " each channel." : ".");
+    suffix += ChromaText(field);
     if (field.initial) {
       const std::string& value = *field.initial;
       std::string shown = value;
@@ -502,6 +503,7 @@ private:
     }
     std::string description = Joined(field.doc);
     if (field.wholePlant) description += " Read for the whole plant: set on orders[0] only.";
+    description += ChromaText(field);
     if (!description.empty()) members.insert(members.begin(), {"description", JsonString(description)});
     return SchemaText::Object(members, depth);
   }
@@ -636,13 +638,16 @@ std::string EmitDefaults(const Definition& definition) {
   out += "    \"\";\n";
   // the colours' ranges, each channel, by the parameter's path (ParamList.inc's)
   out += "\n// Each ranged colour's range, every channel within it: by its path (ParamList.inc's).\n";
-  out += "struct ParamColourRange {\n  const char* path;\n  double low;\n  double high;\n};\n";
+  out += "// A green (green its largest channel) with @chroma keeps red and blue within those shares of it.\n";
+  out += "struct ParamColourRange {\n  const char* path;\n  double low;\n  double high;\n  bool chroma;\n  double redLow;\n  double redHigh;\n  double blueLow;\n  double blueHigh;\n};\n";
   out += "inline constexpr ParamColourRange PARAM_COLOUR_RANGES[] = {\n";
   for (const Param& param : definition.params()) {
     const Field& field = *param.field;
-    if (field.base == FieldBase::Colour && field.range) out += "    {\"" + param.path + "\", " + field.range->first + ", " + field.range->second + "},\n";
+    if (field.base != FieldBase::Colour || !field.range) continue;
+    out += "    {\"" + param.path + "\", " + field.range->first + ", " + field.range->second;
+    out += field.chroma ? ", true, " + (*field.chroma)[0] + ", " + (*field.chroma)[1] + ", " + (*field.chroma)[2] + ", " + (*field.chroma)[3] + "},\n" : ", false, 0, 0, 0, 0},\n";
   }
-  out += "    {nullptr, 0, 1},\n};\n";
+  out += "    {nullptr, 0, 1, false, 0, 0, 0, 0},\n};\n";
   out += "\n} // namespace " + definition.cppNamespace + "\n";
   return out;
 }
@@ -772,6 +777,7 @@ private:
           if (channel.number < low || channel.number > high) return fail(key, "outside its measured range " + field.range->first + " .. " + field.range->second + " (each channel)");
         }
       }
+      if (const std::string fault = ChromaFault(field, {value.items[0].number, value.items[1].number, value.items[2].number}); !fault.empty()) return fail(key, fault);
       return;
     }
     case FieldBase::Struct:

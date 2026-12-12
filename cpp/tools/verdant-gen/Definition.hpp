@@ -79,6 +79,9 @@ struct Field {
   bool optional = false;              // name?: may be absent (a page's view)
   std::optional<std::string> initial; // as written; "null" for null
   std::optional<std::pair<std::string, std::string>> range;
+  // @chroma(redLow, redHigh, blueLow, blueHigh): a colour whose green is its largest channel
+  // has its red and blue within these shares of the green
+  std::optional<std::array<std::string, 4>> chroma;
   std::string coreName; // the core's member (@core), else the name
   bool wholePlant = false;
 };
@@ -250,5 +253,9 @@ std::string UpperSnakeName(const std::string& pascal);
 std::array<double, 3> ColourTriple(const std::string& text);
 // A linear colour as the core keeps it: sRGB "#rrggbb", each channel rounded to a byte.
 std::string ColourHex(const std::array<double, 3>& linear);
+// Why the colour breaks the field's @chroma, or empty when it keeps it (or the field has none).
+std::string ChromaFault(const Field& field, const std::array<double, 3>& linear);
+// " When green is its largest channel: red a .. b and blue c .. d of the green." for a doc
+std::string ChromaText(const Field& field);
 
 } // namespace verdant::gen

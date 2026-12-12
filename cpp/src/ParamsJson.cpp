@@ -482,13 +482,17 @@ private:
       return true;
     }
     if (leaf.type != JsonLeaf::Type::Triple) return failHere(R"(not linear [r, g, b] reflectance (a colour is an albedo, not sRGB "#rrggbb"))");
-    double low = 0, high = 1;
+    const ParamColourRange* measured = nullptr;
     for (const ParamColourRange& range : PARAM_COLOUR_RANGES) {
-      if (range.path != nullptr && std::string_view(range.path) == field.path) {
-        low = range.low;
-        high = range.high;
-      }
+      if (range.path != nullptr && std::string_view(range.path) == field.path) measured = &range;
     }
+    const double low = measured != nullptr ? measured->low : 0, high = measured != nullptr ? measured->high : 1;
+    // a green (green its largest channel) keeps its red and blue within the shares measured
+    const double red = leaf.triple.at(0), green = leaf.triple.at(1), blue = leaf.triple.at(2);
+    constexpr double SLACK = 1e-9;
+    if (measured != nullptr && measured->chroma && green >= red && green >= blue && green > 0 &&
+        (red < measured->redLow * green - SLACK || red > measured->redHigh * green + SLACK || blue < measured->blueLow * green - SLACK || blue > measured->blueHigh * green + SLACK))
+      return failHere("a green with its red and blue outside the shares of the green measured for this tissue (see its doc)");
     for (size_t channel = 0; channel < 3; channel++) {
       const double linear = leaf.triple.at(channel);
       if (!(linear >= low && linear <= high)) return failHere(low == 0 && high == 1 ? "a channel outside 0 .. 1" : "a channel outside the range measured for this surface (see its doc)");

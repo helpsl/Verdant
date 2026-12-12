@@ -442,13 +442,13 @@ struct Leaf {
   // Albedo: leaf spring.
   // Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
   // patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
-  // red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all).
-  springAlbedo: Albedo = [0.09, 0.2, 0.04] @range(0.01, 0.2) @core(leafSpringColor) @wholePlant
+  // chlorophyll absorbs much of the red and blue, not all.
+  springAlbedo: Albedo = [0.09, 0.2, 0.04] @range(0.01, 0.2) @chroma(0.45, 0.9, 0.2, 0.8) @core(leafSpringColor) @wholePlant
   // Albedo: leaf summer.
   // Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
   // patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
-  // red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all).
-  summerAlbedo: Albedo = [0.067, 0.148, 0.03] @range(0.01, 0.2) @core(leafSummerColor) @wholePlant
+  // chlorophyll absorbs much of the red and blue, not all.
+  summerAlbedo: Albedo = [0.067, 0.148, 0.03] @range(0.01, 0.2) @chroma(0.45, 0.9, 0.2, 0.8) @core(leafSummerColor) @wholePlant
   // Albedo: leaf autumn.
   // Measured, autumn leaves: carotenoid yellows about 0.3 .. 0.6 of red and green light,
   // anthocyanin reds about 0.2 .. 0.5 of red light; blue 0.01 .. 0.08.
@@ -815,8 +815,8 @@ struct Wood {
   // Albedo: stem green.
   // Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
   // patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
-  // red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all).
-  greenStemAlbedo: Albedo = [0.082, 0.183, 0.037] @range(0.01, 0.2) @core(stemGreenColor)
+  // chlorophyll absorbs much of the red and blue, not all.
+  greenStemAlbedo: Albedo = [0.083, 0.183, 0.037] @range(0.01, 0.2) @chroma(0.45, 0.9, 0.2, 0.8) @core(stemGreenColor)
 }
 
 // Roots above ground and below.
@@ -1097,8 +1097,8 @@ struct Inflorescence {
   // Albedo: stalk.
   // Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
   // patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
-  // red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all).
-  stalkAlbedo: Albedo = [0.085, 0.188, 0.038] @range(0.01, 0.2) @core(stalkColor)
+  // chlorophyll absorbs much of the red and blue, not all.
+  stalkAlbedo: Albedo = [0.085, 0.188, 0.038] @range(0.01, 0.2) @chroma(0.45, 0.9, 0.2, 0.8) @core(stalkColor)
   // Albedo: spikelet.
   // Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in
   // straw.
@@ -1164,8 +1164,8 @@ struct Flower {
   // Albedo: calyx.
   // Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
   // patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
-  // red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all).
-  calyxAlbedo: Albedo = [0.075, 0.166, 0.033] @range(0.01, 0.2) @core(calyxColor)
+  // chlorophyll absorbs much of the red and blue, not all.
+  calyxAlbedo: Albedo = [0.075, 0.166, 0.034] @range(0.01, 0.2) @chroma(0.45, 0.9, 0.2, 0.8) @core(calyxColor)
   // Albedo: floral center.
   // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
   // reflects its own colour up to that and absorbs the rest down to about 0.02.
@@ -1240,8 +1240,8 @@ struct Fruit {
   // Albedo: fruit immature.
   // Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
   // patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
-  // red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all).
-  immatureAlbedo: Albedo = [0.09, 0.2, 0.04] @range(0.01, 0.2) @core(fruitImmatureColor)
+  // chlorophyll absorbs much of the red and blue, not all.
+  immatureAlbedo: Albedo = [0.09, 0.2, 0.04] @range(0.01, 0.2) @chroma(0.45, 0.9, 0.2, 0.8) @core(fruitImmatureColor)
   // Albedo: fruit mature.
   // Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red
   // light, a lemon about 0.7 of red and green).
