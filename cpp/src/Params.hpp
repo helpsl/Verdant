@@ -20,7 +20,7 @@ namespace verdant {
 inline constexpr double NULL_NUMBER = std::numeric_limits<double>::quiet_NaN();
 inline bool IsNull(double v) { return std::isnan(v); }
 
-// A short string parameter (the colours, as sRGB '#rrggbb'): up to 31 bytes, null when absent.
+// A short string parameter (the colours: the albedos given as linear [r, g, b], kept as sRGB '#rrggbb'): up to 31 bytes, null when absent.
 struct Str {
   char s[32] = {};
   uint8_t n = 0;

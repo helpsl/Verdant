@@ -7,6 +7,7 @@
 // is worked out here, once, so the emitters agree.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -245,7 +246,9 @@ Definition ReadDefinition(const std::string& text, const std::string& sourceName
 std::string SnakeName(const std::string& pascal);
 // 'BranchingHabit' -> 'BRANCHING_HABIT'
 std::string UpperSnakeName(const std::string& pascal);
-// sRGB "#rrggbb" as linear values, each to 4 significant digits as the docs write them
-std::string LinearRgbText(const std::string& hex);
+// A colour as written: [r, g, b], each 0..1 (linear). Throws on anything else.
+std::array<double, 3> ColourTriple(const std::string& text);
+// A linear colour as the core keeps it: sRGB "#rrggbb", each channel rounded to a byte.
+std::string ColourHex(const std::array<double, 3>& linear);
 
 } // namespace verdant::gen

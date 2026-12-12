@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "JsMath.hpp"
+#include "ParamDefaults.hpp"
 #include "Params.hpp"
 #include "PlantParams.hpp"
 
@@ -184,9 +185,13 @@ constexpr int MAX_DEPTH = 32;
 struct RemovedField {
   std::string_view path, advice;
 };
-constexpr std::array<RemovedField, 2> REMOVED_FIELDS = {{
+constexpr std::array<RemovedField, 6> REMOVED_FIELDS = {{
     {"growth.phenologyStage01", "removed (the plant is drawn at environment.season01, with its own dates: growth.bloomTimeYears, floweringTimeYears, ripeTimeYears, fruitFallTimeYears)"},
     {"flower.corollaCup01", "renamed flower.corollaCup (its range is 0 .. 1.5)"},
+    {"material.leafTranslucency01", "replaced by material.leafTransmittanceRatio (the leaf's transmittance as a multiple of its albedo: about 1.5 × the old value)"},
+    {"material.leafSubsurfaceColor", "replaced by material.leafTransmittance (the share of light through a leaf, linear [r, g, b])"},
+    {"material.reproductiveTranslucency01", "replaced by material.reproductiveTransmittance (the share of light through petals, linear [r, g, b])"},
+    {"material.reproductiveSubsurfaceColor", "replaced by material.reproductiveTransmittance (the share of light through petals, linear [r, g, b])"},
 }};
 
 // 'spine_cluster' is written 'SpineCluster'.
@@ -460,13 +465,14 @@ private:
       }
       return failHere("not one of its values");
     case ParamKind::String:
-      return convertColour(leaf, value, text);
+      return convertColour(field, leaf, value, text);
     }
     return false;
   }
 
-  // sRGB "#rrggbb", or linear [r, g, b] as the output writes colours
-  bool convertColour(const JsonLeaf& leaf, double& value, Str& text) {
+  // an albedo or transmittance: linear [r, g, b], each channel within the field's measured
+  // range; kept as the core keeps colours, sRGB "#rrggbb" to the byte
+  bool convertColour(const ParamField& field, const JsonLeaf& leaf, double& value, Str& text) {
     static constexpr std::string_view HEX_DIGITS = "0123456789abcdef";
     std::array<char, 7> hex{'#'};
     value = 0;
@@ -475,21 +481,21 @@ private:
       text = Str{};
       return true;
     }
-    if (leaf.type == JsonLeaf::Type::Triple) {
-      for (size_t channel = 0; channel < 3; channel++) {
-        const double linear = leaf.triple.at(channel);
-        const double srgb = linear <= 0.0031308 ? linear * 12.92 : 1.055 * js::Pow(linear, 1 / 2.4) - 0.055;
-        const int byte = static_cast<int>(js::Round(js::Min(1, js::Max(0, srgb)) * 255));
-        hex.at(1 + 2 * channel) = HEX_DIGITS.at(static_cast<size_t>(byte / 16));
-        hex.at(2 + 2 * channel) = HEX_DIGITS.at(static_cast<size_t>(byte % 16));
+    if (leaf.type != JsonLeaf::Type::Triple) return failHere(R"(not linear [r, g, b] reflectance (a colour is an albedo, not sRGB "#rrggbb"))");
+    double low = 0, high = 1;
+    for (const ParamColourRange& range : PARAM_COLOUR_RANGES) {
+      if (range.path != nullptr && std::string_view(range.path) == field.path) {
+        low = range.low;
+        high = range.high;
       }
-    } else {
-      if (leaf.type != JsonLeaf::Type::Text || leaf.text.size() != hex.size() || leaf.text[0] != '#') return failHere(R"(not a colour "#rrggbb" or [r, g, b])");
-      for (size_t i = 1; i < hex.size(); i++) {
-        const int digit = HexDigit(leaf.text[i]);
-        if (digit < 0) return failHere(R"(not a colour "#rrggbb" or [r, g, b])");
-        hex.at(i) = HEX_DIGITS.at(static_cast<size_t>(digit));
-      }
+    }
+    for (size_t channel = 0; channel < 3; channel++) {
+      const double linear = leaf.triple.at(channel);
+      if (!(linear >= low && linear <= high)) return failHere(low == 0 && high == 1 ? "a channel outside 0 .. 1" : "a channel outside the range measured for this surface (see its doc)");
+      const double srgb = linear <= 0.0031308 ? linear * 12.92 : 1.055 * js::Pow(linear, 1 / 2.4) - 0.055;
+      const int byte = static_cast<int>(js::Round(js::Min(1, js::Max(0, srgb)) * 255));
+      hex.at(1 + 2 * channel) = HEX_DIGITS.at(static_cast<size_t>(byte / 16));
+      hex.at(2 + 2 * channel) = HEX_DIGITS.at(static_cast<size_t>(byte % 16));
     }
     text = Str({hex.data(), hex.size()});
     return true;
@@ -515,6 +521,7 @@ private:
       for (const RemovedField& removed : REMOVED_FIELDS) {
         if (order < 0 && name == removed.path) return failHere(removed.advice);
       }
+      if (name.ends_with("Color") || name.ends_with(".color")) return failHere("renamed: a colour is an albedo, ...Albedo for ...Color (albedo for color), as linear [r, g, b] reflectance");
       return failHere("unknown parameter");
     }
     const ParamField& field = PARAM_FIELDS[found];

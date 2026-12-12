@@ -151,7 +151,14 @@ export type Preset = VerdantPreset;
 // with its arguments. Parameters go in as JSON (no packed parameters, no VerdantParamsFromJson);
 // a template the caller holds is named in knownTemplates and left out (no `forget`); the
 // worker sends the block, and the client reads it (`return`). PlantOutput.stats has no ms.
-const API_VERSION: i32 = 34
+// 35: surfaces in physical terms. Every colour parameter is an albedo (the Albedo type: the
+// share of light reflected per linear sRGB primary), named ...Albedo for ...Color (support,
+// armature and staminate: albedo), written [r, g, b] only (sRGB "#rrggbb" is refused), and
+// kept to the range measured for its kind of tissue (a value outside it is refused).
+// material.leafTranslucency01 and leafSubsurfaceColor are leafTransmittanceRatio (× the leaf's
+// albedo) and leafTransmittance; reproductiveTranslucency01 and reproductiveSubsurfaceColor
+// are reproductiveTransmittance. Example plants' albedos lie in those ranges.
+const API_VERSION: i32 = 35
 
 // A pass of the build as it starts: its name, and the fraction of the build done.
 event Progress(pass: string, fraction: f64)

@@ -1,6 +1,8 @@
 // Reads a definition file into a Definition, and the names and values the emitters share.
 #include "Definition.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -201,6 +203,13 @@ private:
     skipSpace();
     const std::string& line = lines[lineIndex];
     if (column >= line.size()) fail("a value expected");
+    if (line[column] == '[') {
+      const size_t end = line.find(']', column + 1);
+      if (end == std::string::npos) fail("unterminated [");
+      std::string text = line.substr(column, end + 1 - column);
+      column = end + 1;
+      return text;
+    }
     if (line[column] == '"') {
       const size_t end = line.find('"', column + 1);
       if (end == std::string::npos) fail("unterminated string");
@@ -745,9 +754,21 @@ private:
         case FieldBase::TriState:
           if (initial != "Auto" && initial != "No" && initial != "Yes") failAt(field.line, "not Auto, No or Yes: " + initial);
           break;
-        case FieldBase::Colour:
-          if (initial.size() != 9 || initial[1] != '#' || initial.find_first_not_of("0123456789abcdefABCDEF", 2) != 8) failAt(field.line, "not a colour \"#rrggbb\": " + initial);
+        case FieldBase::Colour: {
+          std::array<double, 3> triple{};
+          try {
+            triple = ColourTriple(initial);
+          } catch (const DefinitionError&) {
+            failAt(field.line, "not a colour [r, g, b] (linear, 0..1): " + initial);
+          }
+          if (field.range) {
+            const double low = std::strtod(field.range->first.c_str(), nullptr), high = std::strtod(field.range->second.c_str(), nullptr);
+            for (const double channel : triple) {
+              if (channel < low || channel > high) failAt(field.line, field.name + "'s default " + initial + " lies outside its range " + field.range->first + " .. " + field.range->second);
+            }
+          }
           break;
+        }
         case FieldBase::Enum: {
           bool found = false;
           for (const EnumMember& member : definition.findEnum(type)->members) found = found || member.name == initial;
@@ -758,7 +779,7 @@ private:
         case FieldBase::OrderList:
           break;
         }
-        if (field.range && field.base != FieldBase::Number) failAt(field.line, "@range is for numbers");
+        if (field.range && field.base != FieldBase::Number && field.base != FieldBase::Colour) failAt(field.line, "@range is for numbers and colours (each channel)");
       }
     }
     if (const Struct* root = definition.paramsRoot()) {
@@ -914,16 +935,33 @@ std::string UpperSnakeName(const std::string& pascal) {
   return out;
 }
 
-std::string LinearRgbText(const std::string& hex) {
-  std::string out = "[";
-  for (int channel = 0; channel < 3; channel++) {
-    const double srgb = std::strtol(hex.substr(1 + 2 * static_cast<size_t>(channel), 2).c_str(), nullptr, 16) / 255.0;
-    const double linear = srgb <= 0.04045 ? srgb / 12.92 : std::pow((srgb + 0.055) / 1.055, 2.4);
-    char text[32];
-    std::snprintf(text, sizeof text, "%.4g", linear);
-    out += (channel ? ", " : "") + std::string(text);
+std::array<double, 3> ColourTriple(const std::string& text) {
+  std::array<double, 3> out{};
+  if (text.size() < 2 || text.front() != '[' || text.back() != ']') throw DefinitionError("not [r, g, b]: " + text);
+  const char* at = text.c_str() + 1;
+  for (size_t channel = 0; channel < 3; channel++) {
+    char* end = nullptr;
+    out.at(channel) = std::strtod(at, &end);
+    if (end == at || !(out.at(channel) >= 0 && out.at(channel) <= 1)) throw DefinitionError("not [r, g, b], each 0..1: " + text);
+    at = end;
+    while (*at == ' ') at++;
+    if (*at != (channel < 2 ? ',' : ']')) throw DefinitionError("not [r, g, b]: " + text);
+    at++;
   }
-  return out + "]";
+  if (*at != '\0') throw DefinitionError("not [r, g, b]: " + text);
+  return out;
+}
+
+std::string ColourHex(const std::array<double, 3>& linear) {
+  static constexpr char DIGITS[] = "0123456789abcdef";
+  std::string out = "#";
+  for (const double channel : linear) {
+    const double srgb = channel <= 0.0031308 ? channel * 12.92 : 1.055 * std::pow(channel, 1 / 2.4) - 0.055;
+    const int byte = static_cast<int>(std::floor(std::min(1.0, std::max(0.0, srgb)) * 255 + 0.5));
+    out += DIGITS[byte / 16];
+    out += DIGITS[byte % 16];
+  }
+  return out;
 }
 
 } // namespace verdant::gen

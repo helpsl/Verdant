@@ -22,7 +22,9 @@ repository there before a release holds it.
   structs.
 - `api/PlantParams.vdef`: the parameters, defined once, as nested structs
   (`environment.gravityMps2`, `orders[k].leaf.sizeM`, …): units in the names, enums by
-  name, colours linear RGB (or sRGB `"#rrggbb"`), null for auto; each with its doc, range
+  name, surface colours as measured albedo (reflectance per linear sRGB primary, written
+  `[r, g, b]`, 0..1, each field held to the range measured for its tissue) and
+  transmittance, null for auto; each with its doc, range
   and default. A plant is described by what differs from the defaults, and `orders[k]`
   holds for order k and the orders above it. The build generates from it the core's table,
   `PlantParams.d.ts` and `PlantParams.schema.json` (docs/definitions.md); the release's

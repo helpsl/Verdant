@@ -77,14 +77,20 @@ bool UsesBase(const Definition& definition, FieldBase base) {
   return false;
 }
 
-std::string ColourAlias(const Definition& definition) {
+// A colour field's type: its own alias (type Albedo = rgb), else the plain triple.
+std::string ColourAlias(const Definition& definition, const Field& field) {
   for (const Alias& alias : definition.aliases) {
-    if (alias.builtin == "rgb") return alias.name;
+    if (alias.builtin == "rgb" && alias.name == field.typeName) return alias.name;
   }
   return "";
 }
 
-std::string StripQuotes(const std::string& text) { return text.size() >= 2 && text.front() == '"' ? text.substr(1, text.size() - 2) : text; }
+// A number written as JSON: %.17g, then as JsNumber gives it.
+std::string ChannelText(double channel) {
+  char buffer[40];
+  std::snprintf(buffer, sizeof buffer, "%.17g", channel);
+  return JsNumber(buffer);
+}
 
 std::string ElementName(const Field& field) { return field.typeName.substr(0, field.typeName.size() - 2); }
 
@@ -189,7 +195,7 @@ std::string EmitParamList(const Definition& definition) {
     case FieldBase::Colour:
       kind = "String";
       type = "Str";
-      initial = value == "null" ? "Str{}" : "Str(" + value + ")";
+      initial = value == "null" ? "Str{}" : "Str(\"" + ColourHex(ColourTriple(value)) + "\")";
       break;
     case FieldBase::Enum:
       kind = "Enum";
@@ -207,7 +213,6 @@ std::string EmitParamList(const Definition& definition) {
 
 std::string EmitTs(const Definition& definition) {
   const std::string& prefix = definition.prefix;
-  const std::string colour = ColourAlias(definition);
   const Struct* root = definition.paramsRoot();
   std::string out = Banner(definition);
   std::string constants, unions;
@@ -225,9 +230,11 @@ std::string EmitTs(const Definition& definition) {
     case FieldBase::TriState:
       type = prefix + "TriState";
       break;
-    case FieldBase::Colour:
-      type = colour.empty() ? "[number, number, number]" : prefix + colour;
+    case FieldBase::Colour: {
+      const std::string alias = ColourAlias(definition, field);
+      type = alias.empty() ? "[number, number, number]" : prefix + alias;
       break;
+    }
     case FieldBase::Enum:
     case FieldBase::Struct:
       type = prefix + field.typeName;
@@ -243,12 +250,11 @@ std::string EmitTs(const Definition& definition) {
     Doc doc = field.doc;
     std::string suffix;
     if (field.wholePlant) suffix += " Read for the whole plant: set on orders[0] only.";
-    if (field.range) suffix += " Range " + field.range->first + " .. " + field.range->second + ".";
+    if (field.range) suffix += " Range " + field.range->first + " .. " + field.range->second + (field.base == FieldBase::Colour ? " each channel." : ".");
     if (field.initial) {
       const std::string& value = *field.initial;
       std::string shown = value;
       if (value == "null" || field.base == FieldBase::Number || field.base == FieldBase::Boolean) shown = value;
-      if (field.base == FieldBase::Colour && value != "null") shown = LinearRgbText(StripQuotes(value));
       if ((field.base == FieldBase::Enum || field.base == FieldBase::TriState) && value != "null") shown = "\"" + value + "\"";
       suffix += " Default " + shown + ".";
     }
@@ -300,8 +306,7 @@ std::string EmitTs(const Definition& definition) {
       out += "}\n";
       if (&declared == root) {
         const Struct* orders = definition.orderStruct();
-        out += "\ntype DeepPartial<T> = { [K in keyof T]?: T[K] extends " + (colour.empty() ? std::string("[number, number, number]") : prefix + colour) +
-               " ? T[K] : T[K] extends object | null ? DeepPartial<T[K]> : T[K] };\n";
+        out += "\ntype DeepPartial<T> = { [K in keyof T]?: T[K] extends [number, number, number] ? T[K] : T[K] extends object | null ? DeepPartial<T[K]> : T[K] };\n";
         if (orders) {
           out += "\n/** The values of one order that differ from the order below. */\nexport type " + prefix + OrderPatchName(orders->name) + " = DeepPartial<" + prefix + orders->name + ">;\n";
         }
@@ -371,19 +376,19 @@ using Members = std::vector<std::pair<std::string, std::string>>;
 
 class SchemaWriter {
 public:
-  explicit SchemaWriter(const Definition& definition) : definition(definition), colour(ColourAlias(definition)) {}
+  explicit SchemaWriter(const Definition& definition) : definition(definition) {}
 
   std::string write() {
     const Struct* root = definition.paramsRoot();
     if (!root) throw DefinitionError(definition.sourceName + ": a schema needs a @params struct");
-    if (!colour.empty()) {
-      const Alias* alias = nullptr;
-      for (const Alias& declared : definition.aliases) {
-        if (declared.name == colour) alias = &declared;
-      }
-      defs.emplace_back(colour, SchemaText::Object({{"description", JsonString(Joined(alias->doc))},
-                                                    {"oneOf", "[\n        { \"type\": \"string\", \"pattern\": \"^#[0-9a-fA-F]{6}$\" },\n        { \"type\": \"array\", \"items\": { \"type\": \"number\", \"minimum\": 0, \"maximum\": 1 }, \"minItems\": 3, \"maxItems\": 3 }\n      ]"}},
-                                                   2));
+    for (const Alias& alias : definition.aliases) {
+      if (alias.builtin != "rgb") continue;
+      defs.emplace_back(alias.name, SchemaText::Object({{"description", JsonString(Joined(alias.doc))},
+                                                        {"type", "\"array\""},
+                                                        {"items", "{ \"type\": \"number\", \"minimum\": 0, \"maximum\": 1 }"},
+                                                        {"minItems", "3"},
+                                                        {"maxItems", "3"}},
+                                                       2));
     }
     for (const Enum& declared : definition.enums) {
       if (declared.numeric()) continue;
@@ -419,7 +424,6 @@ public:
 
 private:
   const Definition& definition;
-  std::string colour;
   Members defs;
 
   static std::string Ref(const std::string& name) { return "{ \"$ref\": " + JsonString("#/$defs/" + name) + " }"; }
@@ -453,7 +457,11 @@ private:
       refName = "TriState";
       break;
     case FieldBase::Colour:
-      refName = colour.empty() ? "Rgb" : colour;
+      refName = ColourAlias(definition, field);
+      if (refName.empty()) {
+        type = "array";
+        members.emplace_back("items", "{ \"type\": \"number\", \"minimum\": 0, \"maximum\": 1 }");
+      }
       break;
     case FieldBase::Enum:
       refName = field.typeName;
@@ -479,7 +487,9 @@ private:
       else
         members.emplace_back("$ref", JsonString("#/$defs/" + refName));
     }
-    if (field.range) {
+    if (field.range && field.base == FieldBase::Colour) {
+      members.emplace_back("items", "{ \"minimum\": " + JsNumber(field.range->first) + ", \"maximum\": " + JsNumber(field.range->second) + " }");
+    } else if (field.range) {
       members.emplace_back("minimum", JsNumber(field.range->first));
       members.emplace_back("maximum", JsNumber(field.range->second));
     }
@@ -600,16 +610,8 @@ std::string DefaultsJson(const Definition& definition) {
       } else if (field.base == FieldBase::Number) {
         value = JsNumber(*field.initial);
       } else if (field.base == FieldBase::Colour) {
-        const std::string hex = StripQuotes(*field.initial);
-        value = "[";
-        for (int channel = 0; channel < 3; channel++) {
-          const double srgb = static_cast<double>(std::strtol(hex.substr(1 + 2 * static_cast<size_t>(channel), 2).c_str(), nullptr, 16)) / 255.0;
-          const double linear = srgb <= 0.04045 ? srgb / 12.92 : std::pow((srgb + 0.055) / 1.055, 2.4);
-          char buffer[40];
-          std::snprintf(buffer, sizeof buffer, "%.17g", linear);
-          value += std::string(channel ? "," : "") + JsNumber(buffer);
-        }
-        value += "]";
+        const std::array<double, 3> triple = ColourTriple(*field.initial);
+        value = "[" + ChannelText(triple[0]) + "," + ChannelText(triple[1]) + "," + ChannelText(triple[2]) + "]";
       } else if (field.base == FieldBase::Boolean) {
         value = *field.initial;
       } else {
@@ -631,7 +633,17 @@ std::string EmitDefaults(const Definition& definition) {
   out += "// In pieces: a compiler limits a string literal's length, not a sum of them.\n#pragma once\n\n";
   out += "namespace " + definition.cppNamespace + " {\n\ninline constexpr char PARAM_DEFAULTS_JSON[] =\n";
   for (size_t at = 0; at < json.size(); at += 2000) out += "    R\"json(" + json.substr(at, 2000) + ")json\"\n";
-  out += "    \"\";\n\n} // namespace " + definition.cppNamespace + "\n";
+  out += "    \"\";\n";
+  // the colours' ranges, each channel, by the parameter's path (ParamList.inc's)
+  out += "\n// Each ranged colour's range, every channel within it: by its path (ParamList.inc's).\n";
+  out += "struct ParamColourRange {\n  const char* path;\n  double low;\n  double high;\n};\n";
+  out += "inline constexpr ParamColourRange PARAM_COLOUR_RANGES[] = {\n";
+  for (const Param& param : definition.params()) {
+    const Field& field = *param.field;
+    if (field.base == FieldBase::Colour && field.range) out += "    {\"" + param.path + "\", " + field.range->first + ", " + field.range->second + "},\n";
+  }
+  out += "    {nullptr, 0, 1},\n};\n";
+  out += "\n} // namespace " + definition.cppNamespace + "\n";
   return out;
 }
 
@@ -748,14 +760,20 @@ private:
         if (value.type == Type::String && value.text == member.name) return;
       }
       return fail(key, "not one of " + field.typeName + "'s values");
-    case FieldBase::Colour:
-      if (value.type == Type::String && value.text.size() == 7 && value.text[0] == '#' && value.text.find_first_not_of("0123456789abcdefABCDEF", 1) == std::string::npos) return;
-      if (value.type == Type::Array && value.items.size() == 3) {
-        bool linear = true;
+    case FieldBase::Colour: {
+      if (value.type == Type::String) return fail(key, "a colour is linear [r, g, b], not sRGB text");
+      bool linear = value.type == Type::Array && value.items.size() == 3;
+      if (linear)
         for (const JsonValue& channel : value.items) linear = linear && channel.type == Type::Number && channel.number >= 0 && channel.number <= 1;
-        if (linear) return;
+      if (!linear) return fail(key, "not a colour: linear [r, g, b], each 0..1");
+      if (field.range) {
+        const double low = std::strtod(field.range->first.c_str(), nullptr), high = std::strtod(field.range->second.c_str(), nullptr);
+        for (const JsonValue& channel : value.items) {
+          if (channel.number < low || channel.number > high) return fail(key, "outside its measured range " + field.range->first + " .. " + field.range->second + " (each channel)");
+        }
       }
-      return fail(key, R"(not a colour "#rrggbb" or linear [r, g, b])");
+      return;
+    }
     case FieldBase::Struct:
     case FieldBase::OrderList:
       return;

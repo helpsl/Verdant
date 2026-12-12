@@ -40,8 +40,10 @@ API and the presets are kept.
   `budBreakProb01`.
 - Inside the core: lengths in metres, angles in radians (degrees only at the parameter
   boundary), growth time in years, the season as a fraction of the year (0 = early spring).
-- Colours in parameters are sRGB hex (`rgb('#2c0710')`). Colours in the output are linear
-  RGB, as glTF expects.
+- Colours in parameters are physical: albedo (the share of light a surface reflects) and
+  transmittance, per linear sRGB primary, written `[r, g, b]`, each 0..1 and within the range
+  measured for that tissue (`@range`). Never sRGB hex. The output's colours are the same
+  linear values, as glTF expects; the core keeps them internally to the byte.
 
 ## Constants
 - A tuning value gets a named `UPPER_SNAKE` constant when it is used more than once, has a

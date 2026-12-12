@@ -55,8 +55,8 @@ enum Phyllotaxis { Spiral Distichous Decussate Whorled }   // named: written by 
 const ORGAN_STRIDE: i32 = 44
 const YEARS_NEVER: f64 = 1e9
 
-// Linear RGB, 0..1 each.
-type Rgb = rgb           // a built-in, named for the outputs
+// Measured reflectance per linear sRGB primary, 0..1 each.
+type Albedo = rgb        // a built-in, named for its meaning
 
 struct PlantParams @params {
   seed: f64 = 40921
@@ -72,9 +72,10 @@ export type VerdantPreset = VerdantParamsPatch & { view?: VerdantView };
 
 **Fields.** `name: type = default`, then attributes.
 - Types: `f64`; `bool`; `tristate` (`Auto`, `No`, `Yes`); `rgb` or its alias (a default
-  written `"#rrggbb"`, sRGB); an enum; a struct (no default); `T[]` with `@orders`.
+  written `[r, g, b]`, linear, never sRGB text); an enum; a struct (no default); `T[]` with `@orders`.
 - `T?`: null is a value (auto). `name?:` the field may be absent and has no default.
-- `@range(min, max)`: a number's documented range; the schema enforces it.
+- `@range(min, max)`: a number's documented range, or each channel's for a colour; the
+  schema, the preset check and the core enforce it.
 - `@core(member)`: the core's name for it, where that differs.
 - `@wholePlant`: inside the orders, read for the whole plant from `orders[0]`.
 

@@ -6,14 +6,28 @@
 //
 // null means auto: derived from other values or the order. Four numbers take a negative
 // value as auto instead: roots.lateralRootCount, lateralRootLengthM and lateralRootDipDeg,
-// and orders[k].nutationDegPerM. Colours are linear RGB, 0..1.
+// and orders[k].nutationDegPerM.
+//
+// Surfaces are physical quantities, as instruments measure them: each part's colour is its
+// albedo (Albedo: the share of light it reflects, per linear sRGB primary, written
+// [r, g, b]), and the light through a leaf or petal its transmittance (Transmittance). Each
+// albedo is kept to the range measured for its kind of tissue, which its doc states.
 
 namespace verdant
 prefix Verdant
 
-// Linear RGB, 0..1 each (the page's colour pickers show sRGB "#rrggbb"). The defaults here are
-// written as sRGB "#rrggbb"; JSON may give either.
-type Rgb = rgb
+// Albedo (diffuse reflectance): the share of the light falling on a surface that it reflects,
+// 0..1 in each linear sRGB primary (D65 white), as a spectrophotometer with an integrating
+// sphere measures it and weighted to the red, green and blue primaries. Written [r, g, b]:
+// [0.04, 0.16, 0.03] is a summer leaf's green, [0.8, 0.8, 0.8] a white petal's. Not sRGB
+// "#rrggbb", which encodes a display's brightness, not a surface's reflectance; a page's
+// colour picker converts.
+type Albedo = rgb
+
+// Transmittance (diffuse): the share of the light falling on one side of a thin part (a
+// leaf, a petal) that leaves the other side, scattered, 0..1 in each linear sRGB primary;
+// written [r, g, b] as an albedo is.
+type Transmittance = rgb
 
 enum BranchingHabit { Monopodial Sympodial Dichotomous }
 
@@ -421,22 +435,37 @@ struct Leaf {
   nodeSheathRatio: f64 = 0 @range(0, 1.5) @core(nodeSheathLength)
   // Node sheaths up to this fraction of the axis.
   nodeSheathExtent01: f64 = 1 @range(0, 1) @core(nodeSheathExtent)
-  // Colour: abaxial.
-  abaxialColor: Rgb = "#486a46"
-  // Colour: leaf spring.
-  springColor: Rgb = "#479e38" @core(leafSpringColor) @wholePlant
-  // Colour: leaf summer.
-  summerColor: Rgb = "#29702b" @core(leafSummerColor) @wholePlant
-  // Colour: leaf autumn.
-  autumnColor: Rgb = "#d1611c" @core(leafAutumnColor)
-  // Colour: variegation.
-  variegationColor: Rgb = "#dbe6a3"
-  // Colour: sheath.
-  sheathColor: Rgb = "#b8a46a" @wholePlant
-  // Colour: stipe.
-  stipeColor: Rgb = "#6b5a3a"
-  // Colour: midrib; null = the leaf's, paler.
-  midribColor: Rgb? = null
+  // Albedo: abaxial.
+  // Measured, a leaf's underside: as its upper side or paler, up to 0.5 where hairs or wax
+  // whiten it (whitebeam, olive).
+  abaxialAlbedo: Albedo = [0.065, 0.144, 0.061] @range(0.01, 0.5) @core(abaxialColor)
+  // Albedo: leaf spring.
+  // Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue
+  // (chlorophyll absorbs most of the rest); pale young growth up to 0.3.
+  springAlbedo: Albedo = [0.055, 0.3, 0.035] @range(0.01, 0.3) @core(leafSpringColor) @wholePlant
+  // Albedo: leaf summer.
+  // Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue
+  // (chlorophyll absorbs most of the rest); pale young growth up to 0.3.
+  summerAlbedo: Albedo = [0.022, 0.162, 0.024] @range(0.01, 0.3) @core(leafSummerColor) @wholePlant
+  // Albedo: leaf autumn.
+  // Measured, autumn leaves: carotenoid yellows about 0.3 .. 0.6 of red and green light,
+  // anthocyanin reds about 0.2 .. 0.5 of red light; blue 0.01 .. 0.08.
+  autumnAlbedo: Albedo = [0.638, 0.12, 0.012] @range(0.01, 0.65) @core(leafAutumnColor)
+  // Albedo: variegation.
+  // Measured, tissue without chlorophyll (white or cream variegation): about 0.5 .. 0.8.
+  variegationAlbedo: Albedo = [0.708, 0.791, 0.366] @range(0.02, 0.8) @core(variegationColor)
+  // Albedo: sheath.
+  // Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in
+  // straw.
+  sheathAlbedo: Albedo = [0.479, 0.371, 0.144] @range(0.02, 0.6) @core(sheathColor) @wholePlant
+  // Albedo: stipe.
+  // Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in
+  // straw.
+  stipeAlbedo: Albedo = [0.147, 0.102, 0.042] @range(0.02, 0.6) @core(stipeColor)
+  // Albedo: midrib; null = the leaf's, paler.
+  // Measured, green tissue: about 0.03 .. 0.20 of green light, 0.02 .. 0.08 of red and blue; a
+  // pale midrib or vein up to 0.4.
+  midribAlbedo: Albedo? = null @range(0.01, 0.4) @core(midribColor)
 }
 
 // Needles (leaf.complexity Needle).
@@ -489,12 +518,15 @@ struct Spines {
   baseWidthRatio: f64 = 0.067 @range(0.01, 0.2) @core(spineWidth)
   // Areole Felt Pad (of spine length).
   areoleRatio: f64 = 0 @range(0, 0.5) @core(areoleSize)
-  // Colour: spine.
-  radialColor: Rgb = "#d6cca8" @core(spineColor)
-  // Colour: central spine.
-  centralColor: Rgb = "#6b5644" @core(centralSpineColor)
-  // Colour: areole.
-  areoleColor: Rgb = "#9a917f"
+  // Albedo: spine.
+  // Measured, spines and hairs: dark brown about 0.05, white up to about 0.7.
+  radialAlbedo: Albedo = [0.672, 0.604, 0.392] @range(0.02, 0.8) @core(spineColor)
+  // Albedo: central spine.
+  // Measured, spines and hairs: dark brown about 0.05, white up to about 0.7.
+  centralAlbedo: Albedo = [0.147, 0.093, 0.058] @range(0.02, 0.8) @core(centralSpineColor)
+  // Albedo: areole.
+  // Measured, spines and hairs: dark brown about 0.05, white up to about 0.7.
+  areoleAlbedo: Albedo = [0.323, 0.283, 0.212] @range(0.02, 0.8) @core(areoleColor)
 }
 
 // The stem's armature: stipular spines in pairs at the nodes (acacias), prickles from the
@@ -510,8 +542,9 @@ struct Armature {
   prickleLengthM: f64 = 0.006 @range(0.001, 0.03) @core(prickleLength)
   // Prickle Angle to the Stem's Tip (over 90: hooked back).
   prickleAngleDeg: f64 = 110 @range(30, 160)
-  // Colour: spines and prickles on the stem.
-  color: Rgb = "#b8a98a" @core(armatureColor)
+  // Albedo: spines and prickles on the stem.
+  // Measured, spines and hairs: dark brown about 0.05, white up to about 0.7.
+  albedo: Albedo = [0.479, 0.397, 0.254] @range(0.02, 0.8) @core(armatureColor)
 }
 
 // Where the plant grows: gravity, light, wind, water.
@@ -613,8 +646,9 @@ struct Support {
   lowestWireM: f64 = 0.6 @range(0, 2) @core(supportWireStart)
   // Post Radius.
   postRadiusM: f64 = 0.025 @range(0.005, 0.1) @core(supportRadius)
-  // Colour of the support (post, wires, wall).
-  color: Rgb = "#8a7356" @core(supportColor)
+  // Albedo of the support (post, wires, wall).
+  // Weathered wood about 0.1 .. 0.3, galvanised wire and painted posts up to 0.85.
+  albedo: Albedo = [0.254, 0.171, 0.093] @range(0.02, 0.85) @core(supportColor)
 }
 
 // Time: years to maturity, seasons of foliage.
@@ -653,7 +687,7 @@ struct Growth {
   // shed leaf stays in place till the next takes it, so the plant is in leaf all year.
   leafFallTimeYears: f64 = 0.65 @core(leafFallTime)
   // A herbaceous plant's shoots die down: from this time of year its green stems turn to
-  // wood.deadBarkColor over the next 0.08, standing dead till spring (PlantOutput.tubes.dieDown).
+  // wood.deadBarkAlbedo over the next 0.08, standing dead till spring (PlantOutput.tubes.dieDown).
   // null = never (a woody or evergreen plant).
   shootDieDownTimeYears: f64? = null @range(0, 1) @core(shootDieDownTime)
 }
@@ -740,10 +774,13 @@ struct Wood {
   jointConstriction01: f64 = 0.42 @range(0, 0.8) @core(jointConstriction)
   // Radius Smoothing at Junctions.
   junctionRadiusSmoothing: f64 = 1 @range(0, 4) @core(radiusSmoothing)
-  // Colour: bark.
-  barkColor: Rgb = "#573d2b"
-  // Colour: dead bark.
-  deadBarkColor: Rgb = "#757066"
+  // Albedo: bark.
+  // Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.
+  barkAlbedo: Albedo = [0.095, 0.047, 0.024] @range(0.02, 0.75) @core(barkColor)
+  // Albedo: dead bark.
+  // Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in
+  // straw.
+  deadBarkAlbedo: Albedo = [0.178, 0.162, 0.133] @range(0.02, 0.6) @core(deadBarkColor)
   // Bark Pattern: what the bark's surface is, for the shader (the wood material's
   // extras.bark; the tubes' geometry does not change). Smooth: none. Furrowed: long ridges
   // and furrows along the stem (oak, ash, poplar). Plated: plates longer than wide between
@@ -760,19 +797,23 @@ struct Wood {
   barkPatternScaleM: f64 = 0.03 @range(0.002, 0.5) @core(barkPatternScale)
   // Bark Relief: how deep the pattern is, 0 colour alone.
   barkRelief01: f64 = 0.5 @range(0, 1) @core(barkRelief)
-  // Colour: the bark pattern's second colour: furrows and fissures, the fresh bark under
+  // Albedo: the bark pattern's second albedo: furrows and fissures, the fresh bark under
   // shed patches, lenticels, scars.
-  barkSecondaryColor: Rgb = "#2e2218"
+  // Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.
+  barkSecondaryAlbedo: Albedo = [0.027, 0.02, 0.02] @range(0.02, 0.75) @core(barkSecondaryColor)
   // Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0:
   // one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper
   // trunk).
   oldBarkFromRadiusM: f64 = 0 @range(0, 1) @core(oldBarkFromRadius)
   // Old Bark Pattern.
   oldBarkPattern: BarkPattern = Furrowed
-  // Colour: old bark.
-  oldBarkColor: Rgb = "#3a322b"
-  // Colour: stem green.
-  greenStemColor: Rgb = "#387a38" @core(stemGreenColor)
+  // Albedo: old bark.
+  // Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.
+  oldBarkAlbedo: Albedo = [0.042, 0.032, 0.024] @range(0.02, 0.75) @core(oldBarkColor)
+  // Albedo: stem green.
+  // Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue
+  // (chlorophyll absorbs most of the rest); pale young growth up to 0.3.
+  greenStemAlbedo: Albedo = [0.04, 0.195, 0.04] @range(0.01, 0.3) @core(stemGreenColor)
 }
 
 // Roots above ground and below.
@@ -809,8 +850,9 @@ struct Roots {
   vigorBareRooted01: f64 = 0 @range(0, 1) @core(vigorBareRooted)
   // Aerial Roots Far Out on Limbs (null = First Found).
   aerialRootSpread01: f64? = null @range(0, 1) @core(aerialRootSpread)
-  // Colour: velamen (an epiphyte's aerial roots), and a tuber plant's stolons.
-  velamenColor: Rgb = "#9ead8f"
+  // Albedo: velamen (an epiphyte's aerial roots), and a tuber plant's stolons.
+  // Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry).
+  velamenAlbedo: Albedo = [0.342, 0.418, 0.275] @range(0.02, 0.7) @core(velamenColor)
 }
 
 // What the species tolerates of a site (environment.warmestMonthMeanC and the values beside
@@ -861,8 +903,9 @@ struct Tubers {
   // When a stolon's tip starts to swell, as a fraction of the time to maturity; the tuber is full
   // size at maturity. Its size follows the plant's age, not the season.
   initiation01: f64 = 0.4 @range(0, 0.95) @core(tuberInitiation)
-  // Colour: the tuber's skin (periderm). The stolons take roots.velamenColor.
-  skinColor: Rgb = "#c8a868" @core(tuberColor)
+  // Albedo: the tuber's skin (periderm). The stolons take roots.velamenAlbedo.
+  // Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry).
+  skinAlbedo: Albedo = [0.578, 0.392, 0.138] @range(0.02, 0.7) @core(tuberColor)
 }
 
 // The pollen-bearing structures of a plant that bears them apart from its seed-bearing ones
@@ -886,8 +929,10 @@ struct Staminate {
   radiusM: f64 = 0.004 @range(0.0008, 0.02) @core(staminateRadius)
   // How far it hangs: 0 stands out as its bud points, 1 hangs plumb (less with less gravity).
   pendulous01: f64 = 1 @range(0, 1) @core(staminatePendulous)
-  // Its colour in flower.
-  color: Rgb = "#c9b458" @core(staminateColor)
+  // Its albedo in flower.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  albedo: Albedo = [0.584, 0.456, 0.098] @range(0.01, 0.85) @core(staminateColor)
   // When they are fully out (fraction of the year).
   bloomTimeYears: f64 = 0.12 @range(0, 1) @core(staminateBloomTime)
   // When they are shed.
@@ -940,8 +985,9 @@ struct Rosette {
   stolonInterval01: f64 = 0.1 @range(0, 0.5) @core(stolonInterval)
   // A stolon's radius (m).
   stolonRadiusM: f64 = 0.002 @range(0.0005, 0.01) @core(stolonRadius)
-  // A stolon's colour.
-  stolonColor: Rgb = "#9a5a44"
+  // A stolon's albedo.
+  // Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry).
+  stolonAlbedo: Albedo = [0.323, 0.102, 0.058] @range(0.02, 0.7) @core(stolonColor)
   // Share (0..1) of leaves that float on the water surface.
   floatingLeaves01: f64 = 0 @core(floatingLeafFraction)
   // Head Leaves: fraction closing into a head.
@@ -956,8 +1002,10 @@ struct Rosette {
   headBlanch01: f64 = 0.6 @range(0, 1) @core(headBlanch)
   // Leaf Sheath (pseudostem), × leaf size.
   leafSheathRatio: f64 = 0 @range(0, 1.5) @core(leafSheathLength)
-  // Colour: senescent.
-  deadLeafColor: Rgb = "#8a6b3d" @core(senescentColor)
+  // Albedo: senescent.
+  // Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in
+  // straw.
+  deadLeafAlbedo: Albedo = [0.254, 0.147, 0.047] @range(0.02, 0.6) @core(senescentColor)
 }
 
 // Where and how flowers are borne.
@@ -1014,8 +1062,8 @@ struct Inflorescence {
   // How far a spike narrows toward its tip (0 a cylinder, 1 to a point).
   spikeTaper01: f64 = 0.3 @range(0, 1) @core(spikeTaper)
   // What a spike's florets are. Scale: overlapping bracts (a catkin, a cattail). Spikelet:
-  // plump grains, awned by spikeAwnLengthM (a cereal ear). Both take spikeletColor, turning
-  // to spikeletRipeColor at growth.ripeTimeYears, and stand till the fruit's fall. Flower:
+  // plump grains, awned by spikeAwnLengthM (a cereal ear). Both take spikeletAlbedo, turning
+  // to spikeletRipeAlbedo at growth.ripeTimeYears, and stand till the fruit's fall. Flower:
   // the flower of the `flower` group at each floret (60 a spike at most), over a calyx
   // that stays on after (lavender, plantain).
   spikeFloret: SpikeFloret = Spikelet
@@ -1039,14 +1087,22 @@ struct Inflorescence {
   apexFlowerProb01: f64 = 0.48 @range(0, 1) @core(apexFlowerProb)
   // Spathe Wrap.
   spatheWrap01: f64 = 0 @range(0, 1) @core(spatheWrap)
-  // Colour: bract.
-  bractColor: Rgb = "#5c152e"
-  // Colour: stalk.
-  stalkColor: Rgb = "#477a33"
-  // Colour: spikelet.
-  spikeletColor: Rgb = "#c7c28f"
-  // Colour: spikelet ripe.
-  spikeletRipeColor: Rgb = "#d9b870"
+  // Albedo: bract.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  bractAlbedo: Albedo = [0.107, 0.01, 0.027] @range(0.01, 0.85) @core(bractColor)
+  // Albedo: stalk.
+  // Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue
+  // (chlorophyll absorbs most of the rest); pale young growth up to 0.3.
+  stalkAlbedo: Albedo = [0.063, 0.195, 0.033] @range(0.01, 0.3) @core(stalkColor)
+  // Albedo: spikelet.
+  // Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in
+  // straw.
+  spikeletAlbedo: Albedo = [0.571, 0.539, 0.275] @range(0.02, 0.6) @core(spikeletColor)
+  // Albedo: spikelet ripe.
+  // Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in
+  // straw.
+  spikeletRipeAlbedo: Albedo = [0.6, 0.414, 0.14] @range(0.02, 0.6) @core(spikeletRipeColor)
 }
 
 // The flower.
@@ -1093,18 +1149,30 @@ struct Flower {
   capitulumRadiusM: f64? = null @range(0.005, 0.25) @core(capitulumRadius)
   // Ray Length (× disc radius).
   rayLengthRatio: f64 = 2.2 @range(0.2, 4)
-  // Colour: petal.
-  petalColor: Rgb = "#fae8ee"
-  // Colour of the lip (zygomorphic flowers); null = the petal colour.
-  labellumColor: Rgb? = null
-  // Colour: calyx.
-  calyxColor: Rgb = "#387529"
-  // Colour: floral center.
-  centerColor: Rgb = "#f2c72e" @core(floralCenterColor)
-  // Colour: disc.
-  discColor: Rgb = "#8c521a"
-  // Colour: ray.
-  rayColor: Rgb = "#f5ad1f"
+  // Albedo: petal.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  petalAlbedo: Albedo = [0.85, 0.717, 0.76] @range(0.01, 0.85) @core(petalColor)
+  // Albedo of the lip (zygomorphic flowers); null = the petal albedo.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  labellumAlbedo: Albedo? = null @range(0.01, 0.85) @core(labellumColor)
+  // Albedo: calyx.
+  // Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue
+  // (chlorophyll absorbs most of the rest); pale young growth up to 0.3.
+  calyxAlbedo: Albedo = [0.04, 0.178, 0.022] @range(0.01, 0.3) @core(calyxColor)
+  // Albedo: floral center.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  centerAlbedo: Albedo = [0.85, 0.547, 0.026] @range(0.01, 0.85) @core(floralCenterColor)
+  // Albedo: disc.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  discAlbedo: Albedo = [0.262, 0.084, 0.01] @range(0.01, 0.85) @core(discColor)
+  // Albedo: ray.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  rayAlbedo: Albedo = [0.85, 0.389, 0.013] @range(0.01, 0.85) @core(rayColor)
 }
 
 // The fruit.
@@ -1164,36 +1232,42 @@ struct Fruit {
   cupuleCover01: f64 = 0 @range(0, 1) @core(fruitCupuleCover)
   // Cupule Spines (0 a smooth cup .. 1 a chestnut's burr).
   cupuleSpines01: f64 = 0 @range(0, 1) @core(fruitCupuleSpines)
-  // Colour: fruit immature.
-  immatureColor: Rgb = "#3d8229" @core(fruitImmatureColor)
-  // Colour: fruit mature.
-  matureColor: Rgb = "#dc2626" @core(fruitMatureColor)
+  // Albedo: fruit immature.
+  // Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue
+  // (chlorophyll absorbs most of the rest); pale young growth up to 0.3.
+  immatureAlbedo: Albedo = [0.047, 0.223, 0.022] @range(0.01, 0.3) @core(fruitImmatureColor)
+  // Albedo: fruit mature.
+  // Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red
+  // light, a lemon about 0.7 of red and green).
+  matureAlbedo: Albedo = [0.716, 0.019, 0.019] @range(0.01, 0.8) @core(fruitMatureColor)
 }
 
 // Surface values per mesh part, output as glTF 2.0 materials (PlantOutput.materials):
-// roughness is pbrMetallicRoughness.roughnessFactor, translucency and its colour
-// KHR_materials_diffuse_transmission. Wood and supports are closed solids; flowers and
-// fruit are drawn from both sides.
+// roughness is pbrMetallicRoughness.roughnessFactor (a GGX microfacet distribution, its
+// alpha the square), transmittance KHR_materials_diffuse_transmission (its factor the
+// greatest channel, its colour the channels over that). Wood and supports are closed
+// solids; flowers and fruit are drawn from both sides.
 struct Material {
   // Bark Roughness. 0 mirror .. 1 matte.
   woodRoughness01: f64 = 0.85 @range(0, 1) @core(woodRoughness)
   // Leaf Roughness. Waxy leaves about 0.35, hairy 0.8.
   leafRoughness01: f64 = 0.55 @range(0, 1) @core(leafRoughness)
-  // Leaf Translucency. The share of light through a leaf, diffused (diffuseTransmissionFactor):
-  // thin leaves about 0.45, leathery or succulent 0.1 .. 0.2.
-  leafTranslucency01: f64 = 0.4 @range(0, 1) @core(leafTranslucency)
+  // Leaf Transmittance, as a multiple of the leaf's albedo at the season: in the visible a
+  // leaf passes light of much the same colour as it reflects. Measured: thin mesophytic
+  // leaves about 0.5 .. 0.9, leathery or succulent 0.1 .. 0.3, needles 0.
+  leafTransmittanceRatio: f64 = 0.6 @range(0, 1) @core(leafTransmittanceRatio)
   // Leaves Two-Sided. A sheet seen from both sides (false: closed solids such as needles).
   leafTwoSided: bool = true
-  // Leaf Subsurface Tint. The colour of light through a leaf (diffuseTransmissionColorFactor,
-  // linear in the output); null = the leaf's own colour at the season, brightened.
-  leafSubsurfaceColor: Rgb? = null
+  // Leaf Transmittance, given: the share of light through a leaf in each primary; null = the
+  // leaf's albedo at the season times leafTransmittanceRatio. Measured: a green leaf passes
+  // about 0.05 .. 0.15 of green light and under 0.05 of red and blue.
+  leafTransmittance: Transmittance? = null @range(0, 0.5) @core(leafTransmittance)
   // Flower & Fruit Roughness. Glossy fruit about 0.25, petals 0.6, cones 0.85.
   reproductiveRoughness01: f64 = 0.5 @range(0, 1) @core(reproRoughness)
-  // Flower & Fruit Translucency. Petals about 0.4, cones 0.
-  reproductiveTranslucency01: f64 = 0.3 @range(0, 1) @core(reproTranslucency)
-  // Flower & Fruit Subsurface Tint. The colour of light through petals and fruit skin
-  // (diffuseTransmissionColorFactor).
-  reproductiveSubsurfaceColor: Rgb = "#f0d8b8" @core(reproSubsurfaceColor)
+  // Flower & Fruit Transmittance: the share of light through petals and thin fruit skin in
+  // each primary. Measured: white petals about 0.2 .. 0.4, pigmented ones their own colour
+  // at up to that; cones and thick fruit 0.
+  reproductiveTransmittance: Transmittance = [0.26, 0.206, 0.144] @range(0, 0.6) @core(reproTransmittance)
   // Leaf Pubescence. How densely hairs (trichomes) cover the leaf: a soft silvery sheen at grazing
   // angles (KHR_materials_sheen). Glabrous 0; tomato about 0.45, sunflower (hispid) 0.6, lamb's ear
   // 0.9.

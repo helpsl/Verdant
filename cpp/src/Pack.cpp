@@ -1215,25 +1215,36 @@ struct SeasonSpans {
     return out;
   }
 };
-// Light through a leaf takes its pigments' colour: unless set, the leaf's own at the
-// season as its colour keys give it (only the leaves that fall turn), brightened (a red
-// maple glows red against the sun, an autumn crown orange)
-Vec3 LeafTransmissionColor(const Params& config) {
+// A leaf passes light of much the colour it reflects: unless given, its transmittance is its
+// albedo at the season (as its colour keys give it; only the leaves that fall turn) times
+// leafTransmittanceRatio (a red maple glows red against the sun, an autumn crown orange)
+Vec3 LeafTransmittance(const Params& config) {
+  if (!config.leafTransmittance.null && config.leafTransmittance.n > 0) return HexRgb(config.leafTransmittance.view());
   const std::array<double, 4> seasonKeys = LeafSeasonKeys(config);
-  if (!config.leafSubsurfaceColor.null && config.leafSubsurfaceColor.n > 0) return HexRgb(config.leafSubsurfaceColor.view());
   const auto ramp = [](double from, double to, double x) { return to > from ? Clamp((x - from) / (to - from), 0, 1) : (x >= from ? 1.0 : 0.0); };
   const Vec3 summer = HexRgb(config.leafSummerColor.view()), fall = vector3::Lerp(summer, HexRgb(config.leafAutumnColor.view()), config.abscission);
   const Vec3 leaf = config.season < seasonKeys[2] ? vector3::Lerp(HexRgb(config.leafSpringColor.view()), summer, ramp(seasonKeys[0], seasonKeys[1], config.season))
                                                   : vector3::Lerp(summer, fall, ramp(seasonKeys[2], seasonKeys[3], config.season));
-  return {Clamp(leaf[0] * 1.5 + 0.05, 0, 1), Clamp(leaf[1] * 1.5 + 0.05, 0, 1), Clamp(leaf[2] * 1.5 + 0.05, 0, 1)};
+  const double ratio = Clamp(js::OrElse(config.leafTransmittanceRatio, 0), 0, 1);
+  return {leaf[0] * ratio, leaf[1] * ratio, leaf[2] * ratio};
+}
+// glTF's diffuse transmission: its factor the greatest channel, its colour the channels over that
+struct Transmission {
+  double factor = 0;
+  Vec3 color{0, 0, 0};
+};
+Transmission TransmissionOf(const Vec3& transmittance) {
+  const double greatest = js::Max(transmittance[0], js::Max(transmittance[1], transmittance[2]));
+  if (!(greatest > 0)) return {};
+  return {Clamp(greatest, 0, 1), {transmittance[0] / greatest, transmittance[1] / greatest, transmittance[2] / greatest}};
 }
 VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
   VerdantPlantMaterials out{};
   out.wood = Material(block, VerdantMaterialNameWood, config.woodRoughness, false, 0, {0, 0, 0}, 0, 0, 0, &config);
-  out.leaves = Material(block, VerdantMaterialNameLeaves, config.leafRoughness, config.leafTwoSided, config.leafTranslucency, LeafTransmissionColor(config), config.leafPubescence,
-                        config.leafGlaucousness, config.leafCuticleGloss);
-  out.reproductive = Material(block, VerdantMaterialNameReproductive, config.reproRoughness, true, config.reproTranslucency, HexRgb(config.reproSubsurfaceColor.view()), 0, config.reproBloom,
-                              config.reproCuticleGloss);
+  const Transmission leaf = TransmissionOf(LeafTransmittance(config)), reproductive = TransmissionOf(HexRgb(config.reproTransmittance.view()));
+  out.leaves = Material(block, VerdantMaterialNameLeaves, config.leafRoughness, config.leafTwoSided, leaf.factor, leaf.color, config.leafPubescence, config.leafGlaucousness,
+                        config.leafCuticleGloss);
+  out.reproductive = Material(block, VerdantMaterialNameReproductive, config.reproRoughness, true, reproductive.factor, reproductive.color, 0, config.reproBloom, config.reproCuticleGloss);
   out.support = Material(block, VerdantMaterialNameSupport, 0.7, false, 0, {0, 0, 0});
   return out;
 }
