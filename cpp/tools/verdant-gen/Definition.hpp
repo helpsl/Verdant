@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -49,7 +50,7 @@ struct Constant {
   std::string value; // as written
 };
 
-// A type alias for a built-in: type Rgb = rgb.
+// A type alias for a built-in: type Rgb = rgb, type TemplateId = hash64.
 struct Alias {
   Doc doc;
   std::string name;
@@ -88,6 +89,53 @@ struct Struct {
   [[nodiscard]] bool has(const std::string& attribute) const;
 };
 
+// A type as a record's field holds it (docs/definitions.md: records).
+struct TypeRef {
+  enum class Kind : uint8_t {
+    Scalar,  // u8 u16 u32 u64 i8 i16 i32 f32 f64 bool
+    Hash,    // hash64: a u64 that TypeScript reads as 16 hex digits
+    String,  // UTF-8
+    Index,   // a mesh's triangle indices, 16 or 32 bits each
+    Enum,    // a named enum (a numeric one is stored as its storage)
+    Record,  // inline
+    Union,   // one of its records, tagged
+    Literal, // "text": not stored; TypeScript's literal type
+    Fixed,   // T[N], inline
+    List,    // T[]: an offset and a count
+    Optional // T?: absent where its offset is 0
+  };
+  Kind kind = Kind::Scalar;
+  std::string name;                       // Scalar: its type; Enum, Record, Union: the declaration; Literal: the text
+  std::string alias;                      // the alias it was written as, if any (TypeScript names it)
+  uint32_t length = 0;                    // Fixed
+  std::shared_ptr<const TypeRef> element; // Fixed, List, Optional
+};
+
+struct RecordField {
+  Doc doc;
+  int line = 0;
+  std::string name;
+  bool optional = false; // name?: absent rather than null
+  TypeRef type;          // an optional field's is Optional
+  std::string cName;     // its name in C (@c), else the name
+};
+
+// A struct laid out in a block: what the library returns.
+struct Record {
+  Doc doc;
+  std::string name;
+  std::vector<Attribute> attributes;
+  std::vector<RecordField> fields;
+  [[nodiscard]] bool root() const; // @root: a call's output, with a reader of its own
+};
+
+// One of several records, by a tag: union Name { A B C }.
+struct Union {
+  Doc doc;
+  std::string name;
+  std::vector<std::string> variants;
+};
+
 // Verbatim TypeScript (ts { ... }), emitted where it stands.
 struct TsBlock {
   std::string text;
@@ -97,6 +145,8 @@ enum class DeclKind : uint8_t { Enum,
                                 Constant,
                                 Alias,
                                 Struct,
+                                Record,
+                                Union,
                                 Ts };
 struct Decl {
   DeclKind kind;
@@ -126,11 +176,15 @@ struct Definition {
   std::vector<Constant> constants;
   std::vector<Alias> aliases;
   std::vector<Struct> structs;
+  std::vector<Record> records;
+  std::vector<Union> unions;
   std::vector<TsBlock> tsBlocks;
   std::vector<Decl> order; // the declarations as written
 
   [[nodiscard]] const Enum* findEnum(const std::string& name) const;
   [[nodiscard]] const Struct* findStruct(const std::string& name) const;
+  [[nodiscard]] const Record* findRecord(const std::string& name) const;
+  [[nodiscard]] const Union* findUnion(const std::string& name) const;
   [[nodiscard]] const Struct* paramsRoot() const;  // the @params struct, if any
   [[nodiscard]] const Struct* orderStruct() const; // its @orders field's element
   // the @params struct's leaves, then @options', in the packed order

@@ -3,36 +3,6 @@
 namespace verdant
 prefix Verdant
 
-// An op on the tape. A value is one op and what follows it: Number its number; String its
-// offset and length in the characters; Array its element count, then the elements; Object its
-// key count, then each key (a String's operands) and value; Numbers a count, then plain
-// numbers (a number[]); Buffer a buffer's index; Concat a count of values, joined as
-// JavaScript's String() writes them.
-enum TapeOp : u8 {
-  Null = 0
-  False = 1
-  True = 2
-  Undefined = 3
-  Number = 4
-  String = 5
-  Array = 6
-  Object = 7
-  Numbers = 8
-  Buffer = 9
-  Concat = 10
-}
-
-// A tape buffer's element type.
-enum BufferType : u8 {
-  F32 = 0
-  U8 = 1
-  U16 = 2
-  I16 = 3
-  U32 = 4
-  I8 = 5
-  F64 = 6
-}
-
 // Why packed parameters were not read.
 enum DecodeError : u8 {
   None = 0

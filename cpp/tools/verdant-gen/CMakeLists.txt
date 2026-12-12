@@ -4,7 +4,7 @@
 cmake_minimum_required(VERSION 3.24)
 project(verdant-gen LANGUAGES CXX)
 
-add_executable(verdant-gen Main.cpp Definition.cpp Emit.cpp Json.cpp)
+add_executable(verdant-gen Main.cpp Definition.cpp Emit.cpp EmitRecords.cpp Json.cpp Layout.cpp)
 target_compile_features(verdant-gen PRIVATE cxx_std_20)
 set_target_properties(verdant-gen PROPERTIES CXX_EXTENSIONS OFF)
 if(MSVC)

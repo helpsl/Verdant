@@ -7,6 +7,12 @@
 //   EmitJson(definition)       the numeric enums and constants as one JSON object
 //   EmitSchema(definition)     JSON Schema (2020-12) of the @params struct's patch, and a preset file
 //   CheckPreset(definition, json, errors)   what the schema checks, of one preset file
+//
+// A definition of records (a library's output) has its own:
+//
+//   EmitRecordsC(definition)   C header: enums, the records as structs, their accessors
+//   EmitRecordsTs(definition)  TypeScript declarations of the records and their readers (.d.ts)
+//   EmitRecordsJs(definition)  the readers, a JavaScript module (.mjs)
 #pragma once
 
 #include <string>
@@ -24,5 +30,8 @@ std::string EmitTs(const Definition& definition);
 std::string EmitJson(const Definition& definition);
 std::string EmitSchema(const Definition& definition);
 void CheckPreset(const Definition& definition, const JsonValue& preset, std::vector<std::string>& errors);
+std::string EmitRecordsC(const Definition& definition);
+std::string EmitRecordsTs(const Definition& definition);
+std::string EmitRecordsJs(const Definition& definition);
 
 } // namespace verdant::gen

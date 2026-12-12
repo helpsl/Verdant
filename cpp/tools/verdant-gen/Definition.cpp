@@ -65,11 +65,17 @@ public:
       } else if (word == "struct") {
         definition.order.push_back({DeclKind::Struct, definition.structs.size()});
         definition.structs.push_back(readStruct(doc));
+      } else if (word == "record") {
+        definition.order.push_back({DeclKind::Record, definition.records.size()});
+        definition.records.push_back(readRecord(doc));
+      } else if (word == "union") {
+        definition.order.push_back({DeclKind::Union, definition.unions.size()});
+        definition.unions.push_back(readUnion(doc));
       } else if (word == "ts") {
         definition.order.push_back({DeclKind::Ts, definition.tsBlocks.size()});
         definition.tsBlocks.push_back(readTs());
       } else {
-        fail("a declaration expected (namespace, prefix, enum, const, type, struct or ts)");
+        fail("a declaration expected (namespace, prefix, enum, const, type, struct, record, union or ts)");
       }
     }
     resolve(definition);
@@ -79,6 +85,13 @@ public:
 private:
   std::string sourceName;
   std::vector<std::string> lines;
+  // a record field's type as written: its base and suffixes ([] -1, ? -2, [N] N)
+  struct WrittenType {
+    std::string base;
+    bool literal = false;
+    std::vector<int64_t> suffixes;
+  };
+  std::vector<std::vector<WrittenType>> writtenTypes; // per record, per field
   size_t lineIndex = 0;
   size_t column = 0;
 
@@ -261,7 +274,7 @@ private:
     Alias alias{doc, identifier(), ""};
     expect('=');
     alias.builtin = identifier();
-    if (alias.builtin != "rgb") fail("type aliases name a built-in: rgb");
+    if (alias.builtin != "rgb" && alias.builtin != "hash64") fail("type aliases name a built-in: rgb or hash64");
     endLine();
     return alias;
   }
@@ -309,6 +322,131 @@ private:
     return declared;
   }
 
+  Record readRecord(const Doc& doc) {
+    expectWord("record");
+    Record declared{doc, identifier(), attributes(), {}};
+    for (const Attribute& attribute : declared.attributes) {
+      if (attribute.name != "root" || !attribute.args.empty()) fail("unknown record attribute @" + attribute.name);
+    }
+    expect('{');
+    endLine();
+    std::vector<WrittenType> types;
+    for (;;) {
+      Doc fieldDoc = takeDoc();
+      if (lineIndex >= lines.size()) fail("unterminated record " + declared.name);
+      if (take('}')) break;
+      RecordField field;
+      field.doc = fieldDoc;
+      field.line = static_cast<int>(lineIndex + 1);
+      field.name = identifier();
+      field.optional = take('?');
+      expect(':');
+      WrittenType written;
+      if (peek() == '"') {
+        written.base = value();
+        written.base = written.base.substr(1, written.base.size() - 2);
+        written.literal = true;
+      } else {
+        written.base = identifier();
+      }
+      for (;;) {
+        if (take('[')) {
+          if (take(']')) {
+            written.suffixes.push_back(-1);
+          } else {
+            const std::string length = value();
+            if (!IsNumber(length) || length.find_first_of(".e-") != std::string::npos || std::strtoll(length.c_str(), nullptr, 10) < 1) fail("a fixed array's length is a whole number");
+            written.suffixes.push_back(std::strtoll(length.c_str(), nullptr, 10));
+            expect(']');
+          }
+        } else if (take('?')) {
+          written.suffixes.push_back(-2);
+        } else {
+          break;
+        }
+      }
+      for (const Attribute& attribute : attributes()) {
+        if (attribute.name == "c" && attribute.args.size() == 1)
+          field.cName = attribute.args[0];
+        else
+          fail("unknown record field attribute @" + attribute.name);
+      }
+      if (field.cName.empty()) field.cName = field.name;
+      static const std::set<std::string> KEYWORDS{"auto", "bool", "break", "case", "catch", "char", "class", "const", "continue", "default", "delete", "do", "double", "else", "enum", "explicit", "export", "extern", "false", "float", "for", "friend", "goto", "if", "inline", "int", "long", "namespace", "new", "operator", "private", "protected", "public", "register", "restrict", "return", "short", "signed", "sizeof", "static", "struct", "switch", "template", "this", "throw", "true", "try", "typedef", "typename", "union", "unsigned", "using", "virtual", "void", "volatile", "while"};
+      if (KEYWORDS.contains(field.cName)) fail(field.cName + " is a C or C++ keyword: give the field a C name, @c(name)");
+      types.push_back(written);
+      declared.fields.push_back(field);
+      endLine();
+    }
+    endLine();
+    writtenTypes.push_back(types);
+    return declared;
+  }
+
+  Union readUnion(const Doc& doc) {
+    expectWord("union");
+    Union declared{doc, identifier(), {}};
+    expect('{');
+    while (!take('}')) declared.variants.push_back(identifier());
+    endLine();
+    if (declared.variants.empty()) fail("union " + declared.name + " has no records");
+    return declared;
+  }
+
+  // A record field's type built from what was written, its names looked up.
+  TypeRef recordType(const Definition& definition, const WrittenType& written, int line) const {
+    static const std::set<std::string> SCALARS{"u8", "u16", "u32", "u64", "i8", "i16", "i32", "f32", "f64", "bool"};
+    TypeRef type;
+    type.name = written.base;
+    if (written.literal) {
+      type.kind = TypeRef::Kind::Literal;
+      if (!written.suffixes.empty()) failAt(line, "a literal type stands alone");
+      return type;
+    }
+    std::string base = written.base;
+    for (const Alias& alias : definition.aliases) {
+      if (alias.name == base) {
+        type.alias = base;
+        base = alias.builtin;
+      }
+    }
+    if (SCALARS.contains(base)) {
+      type.kind = TypeRef::Kind::Scalar;
+    } else if (base == "hash64") {
+      type.kind = TypeRef::Kind::Hash;
+    } else if (base == "string") {
+      type.kind = TypeRef::Kind::String;
+    } else if (base == "index") {
+      type.kind = TypeRef::Kind::Index;
+    } else if (definition.findEnum(base)) {
+      type.kind = TypeRef::Kind::Enum;
+    } else if (definition.findRecord(base)) {
+      type.kind = TypeRef::Kind::Record;
+    } else if (definition.findUnion(base)) {
+      type.kind = TypeRef::Kind::Union;
+    } else {
+      failAt(line, "unknown type " + base + " (a record holds scalars, hash64, string, index, enums, records and unions)");
+    }
+    type.name = base;
+    for (const int64_t suffix : written.suffixes) {
+      TypeRef outer;
+      outer.element = std::make_shared<const TypeRef>(type);
+      if (suffix == -1) {
+        outer.kind = TypeRef::Kind::List;
+        if (type.kind == TypeRef::Kind::Index) failAt(line, "index is a list of its own");
+      } else if (suffix == -2) {
+        outer.kind = TypeRef::Kind::Optional;
+        if (type.kind == TypeRef::Kind::Optional) failAt(line, "T?? is T?");
+      } else {
+        outer.kind = TypeRef::Kind::Fixed;
+        outer.length = static_cast<uint32_t>(suffix);
+        if (type.kind == TypeRef::Kind::List || type.kind == TypeRef::Kind::Optional || type.kind == TypeRef::Kind::String || type.kind == TypeRef::Kind::Index || type.kind == TypeRef::Kind::Union) failAt(line, "a fixed array holds scalars, enums, records and fixed arrays");
+      }
+      type = outer;
+    }
+    return type;
+  }
+
   TsBlock readTs() {
     expectWord("ts");
     expect('{');
@@ -330,6 +468,30 @@ private:
     for (const Struct& declared : definition.structs) declare(declared.name);
     for (const Alias& alias : definition.aliases) declare(alias.name);
     for (const Constant& constant : definition.constants) declare(constant.name);
+    for (const Record& declared : definition.records) declare(declared.name);
+    for (const Union& declared : definition.unions) {
+      declare(declared.name);
+      for (const std::string& variant : declared.variants) {
+        if (!definition.findRecord(variant)) fail("union " + declared.name + ": " + variant + " is not a record");
+      }
+    }
+    for (size_t r = 0; r < definition.records.size(); r++) {
+      Record& declared = definition.records[r];
+      std::set<std::string> fieldNames;
+      for (size_t f = 0; f < declared.fields.size(); f++) {
+        RecordField& field = declared.fields[f];
+        if (!fieldNames.insert(field.name).second) failAt(field.line, declared.name + " has two fields named " + field.name);
+        field.type = recordType(definition, writtenTypes[r][f], field.line);
+        if (field.optional) {
+          if (field.type.kind == TypeRef::Kind::Optional) failAt(field.line, "name?: T? is name?: T");
+          if (field.type.kind == TypeRef::Kind::Literal) failAt(field.line, "a literal field is always there");
+          TypeRef optional;
+          optional.kind = TypeRef::Kind::Optional;
+          optional.element = std::make_shared<const TypeRef>(field.type);
+          field.type = optional;
+        }
+      }
+    }
     for (Struct& declared : definition.structs) {
       for (Field& field : declared.fields) {
         std::string type = field.typeName;
@@ -421,6 +583,27 @@ const Enum* Definition::findEnum(const std::string& name) const {
 
 const Struct* Definition::findStruct(const std::string& name) const {
   for (const Struct& declared : structs) {
+    if (declared.name == name) return &declared;
+  }
+  return nullptr;
+}
+
+bool Record::root() const {
+  for (const Attribute& declared : attributes) {
+    if (declared.name == "root") return true;
+  }
+  return false;
+}
+
+const Record* Definition::findRecord(const std::string& name) const {
+  for (const Record& declared : records) {
+    if (declared.name == name) return &declared;
+  }
+  return nullptr;
+}
+
+const Union* Definition::findUnion(const std::string& name) const {
+  for (const Union& declared : unions) {
     if (declared.name == name) return &declared;
   }
   return nullptr;

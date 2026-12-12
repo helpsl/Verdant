@@ -8,6 +8,7 @@ it:
 |---|---|
 | `api/VerdantConstants.vdef` | `include/VerdantConstants.hpp` (the core's), `include/VerdantConstants.h` (C), `api/VerdantConstants.d.ts`, `api/VerdantConstants.json` |
 | `api/PlantParams.vdef` | `src/ParamList.inc` and `src/ParamEnums.hpp` (the core's table of parameters and their enums), `api/PlantParams.d.ts`, `api/PlantParams.schema.json` |
+| `api/PlantOutput.vdef` | `include/VerdantOutput.h` (the output block's C structs and accessors), `api/PlantOutput.d.ts` and `api/PlantOutput.mjs` (its readers) |
 
 Every generated file starts with a comment naming its definition and saying not to modify
 it (JSON, which has no comments, says so in the schema's `$comment`), and is left
@@ -23,7 +24,7 @@ verdant_generate(verdant-params DEFINITION ${root}/api/PlantParams.vdef
 ```
 
 `verdant_generate(<target> DEFINITION <file> [C ...] [CPP ...] [PARAM_LIST ...] [TS ...]
-[JSON ...] [SCHEMA ...])` adds a custom target that makes the named outputs; what uses
+[JS ...] [JSON ...] [SCHEMA ...])` adds a custom target that makes the named outputs; what uses
 them depends on it. A file whose text is unchanged is left alone, so what includes it is
 not rebuilt. verdant-gen is a program for the machine that builds: a native build builds
 it first; a cross build (WebAssembly, Android, another architecture) builds it with the
@@ -42,10 +43,10 @@ prefix Verdant           // the C and TypeScript names' prefix
 
 // A comment right above a declaration (no blank line between) is its documentation, in
 // every output.
-enum TapeOp : u8 {       // numeric: shared by value (C enum, TypeScript Constants, JSON)
-  Null = 0
+enum DecodeError : u8 {  // numeric: shared by value (C enum, TypeScript Constants, JSON)
+  None = 0
   // a member's own comment
-  False = 1
+  Short = 1
 }
 
 enum Phyllotaxis { Spiral Distichous Decussate Whorled }   // named: written by name
@@ -89,3 +90,45 @@ export type VerdantPreset = VerdantParamsPatch & { view?: VerdantView };
 
 **`ts { ... }`** is TypeScript written as is, up to a line holding only `}`: for a type
 the other declarations can't say.
+
+## Records: the output block
+
+A definition holding `record`s describes a block of plain data the core writes and hosts
+read in place: `--c` writes its C structs, `--ts` its TypeScript types, `--js` an ES module
+of readers.
+
+```
+// Two corners.
+record Bounds { min: f64[3]; max: f64[3] }
+
+record Template {
+  id: hash64
+  kind: TemplateKind          // a named enum: u8 in the block, its name in TypeScript
+  lods: TemplateMesh?[]       // a list of optional records
+  needleWidth?: f64           // may be absent
+  template: TemplateId @c(templateId)   // its C name, where the name is a C or C++ word
+}
+
+record Blade { kind: "blade"; rows: u32 }   // a literal: in the types, not the block
+union OrganSet { Blade Frond }
+
+record PlantResult @root { plant: PlantOutput; templates: Template[] }
+```
+
+**The block.** It starts with `VerdantBlock { byteCount; root }`; every offset counts from
+the block's start, so it can be copied or sent whole, and 0 is no offset (absent). Each
+field's C type, size and offset are fixed by the definition (explicit padding, checked by
+`VERDANT_LAYOUT` asserts), the same on every platform and in WebAssembly.
+- Scalars `u8` `u16` `u32` `u64` `i8` `i16` `i32` `f32` `f64` `bool` (a u8), in place.
+  `hash64` is a u64; TypeScript reads it as 16 hexadecimal digits.
+- `T[N]`: N in place. `T[]`: `{offset, count}`. `string`: `{offset, length}`. `index`:
+  `{offset, count, width}` (u16 or u32 indices).
+- A union: `{kind, offset}`, kind the variant's position.
+- `T?` (or `name?:`): a list, string, index or union in place, offset 0 for absent; any
+  other T a u32 offset to it.
+
+**Readers.** C: `Verdant<Record>Get<Field>(block, record, &count)` for what a field points
+to, `Verdant<Union>As<Variant>(block, value)` (null for another variant), and
+`Verdant<Root>Of(block)` for each `@root` record. TypeScript: `read<Root>(block)` gives the
+root as plain objects, scalar lists as typed-array views of the block (f64 lists as
+number[]), absent fields left out and absent list elements null.

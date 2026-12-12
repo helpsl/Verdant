@@ -5,8 +5,8 @@
  *
  *   <name> plant=<hash> forms=<hash> materials=<hash> site=<hash>
  *
- * plant is the plant's tape; forms every recorded organ set's form evaluated at several ages,
- * with its leaves' and fronds' placements; materials and site those tapes. With a
+ * plant is the plant's output block; forms every recorded organ set's form evaluated at
+ * several ages, with its leaves' and fronds' placements; materials and site those blocks. With a
  * twig-cluster pool baked, it also checks that a library given the pool back grows the same
  * plant without baking again.
  *
@@ -31,40 +31,10 @@ static uint64_t fnv(uint64_t h, const void* p, size_t n) {
   for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 0x100000001b3ull;
   return h;
 }
-static size_t bufferElementSize(uint32_t type) {
-  switch (type) {
-  case VerdantBufferTypeU8:
-  case VerdantBufferTypeI8:
-    return 1;
-  case VerdantBufferTypeU16:
-  case VerdantBufferTypeI16:
-    return 2;
-  case VerdantBufferTypeF32:
-  case VerdantBufferTypeU32:
-    return 4;
-  case VerdantBufferTypeF64:
-    return 8;
-  default:
-    return 0;
-  }
-}
-
-static uint64_t tapeHash(uint64_t h) {
-  uint32_t n, type, count;
-  const double* ops = VerdantTapeOps(&n);
-  h = fnv(h, &n, 4);
-  h = fnv(h, ops, (size_t)n * 8);
-  const char* chars = VerdantTapeChars(&n);
-  h = fnv(h, &n, 4);
-  h = fnv(h, chars, n);
-  const uint32_t nb = VerdantTapeBufferCount();
-  for (uint32_t i = 0; i < nb; i++) {
-    const uint8_t* b = VerdantTapeBuffer(i, &type, &count);
-    h = fnv(h, &type, 4);
-    h = fnv(h, &count, 4);
-    h = fnv(h, b, bufferElementSize(type) * count);
-  }
-  return h;
+/* A block's bytes. */
+static uint64_t blockHash(uint64_t h, const VerdantBlock* block) {
+  if (!block) return fnv(h, "none", 4);
+  return fnv(h, block, block->byteCount);
 }
 
 /* What the library reported while it grew a plant. */
@@ -137,19 +107,21 @@ static const char* memberValue(const char* json, size_t size, const char* name, 
   return NULL;
 }
 
-/* the recorded organ sets' forms: the tape's u8 buffers that start 'form' */
-static int formsHash(uint64_t* hash) {
+/* the recorded organ sets' forms in a grown plant */
+static int formsHash(const VerdantBlock* block, uint64_t* hash) {
   static const double AGES[8] = {0.08, 0.2, 0.35, 0.5, 0.65, 0.8, 0.93, 1};
-  uint32_t nb = VerdantTapeBufferCount(), type, count, nf = 0;
-  uint8_t** forms = (uint8_t**)calloc(nb ? nb : 1, sizeof(uint8_t*));
-  uint32_t* lengths = (uint32_t*)calloc(nb ? nb : 1, sizeof(uint32_t));
-  for (uint32_t i = 0; i < nb; i++) {
-    const uint8_t* b = VerdantTapeBuffer(i, &type, &count);
-    if (type == VerdantBufferTypeU8 && count >= 4 && memcmp(b, "form", 4) == 0) {
-      forms[nf] = (uint8_t*)malloc(count);
-      memcpy(forms[nf], b, count);
-      lengths[nf++] = count;
-    }
+  const VerdantPlantResult* result = VerdantPlantResultOf(block);
+  uint32_t setCount = 0, count = 0, nf = 0;
+  const VerdantOrganSet* sets = VerdantPlantOutputGetOrganSets(block, &result->plant, &setCount);
+  uint8_t** forms = (uint8_t**)calloc(setCount ? setCount : 1, sizeof(uint8_t*));
+  uint32_t* lengths = (uint32_t*)calloc(setCount ? setCount : 1, sizeof(uint32_t));
+  for (uint32_t i = 0; i < setCount; i++) {
+    const VerdantRecordedOrganSet* recorded = VerdantOrganSetAsRecordedOrganSet(block, &sets[i]);
+    if (!recorded) continue;
+    const uint8_t* form = VerdantRecordedOrganSetGetForm(block, recorded, &count);
+    forms[nf] = (uint8_t*)malloc(count ? count : 1);
+    memcpy(forms[nf], form, count);
+    lengths[nf++] = count;
   }
   uint64_t h = FNV_OFFSET;
   int unread = 0;
@@ -161,19 +133,20 @@ static int formsHash(uint64_t* hash) {
       continue;
     }
     for (int k = 0; k < 8; k++) {
-      VerdantFormEvaluate(form, AGES[k]);
-      h = tapeHash(h);
+      h = blockHash(h, VerdantFormEvaluate(form, AGES[k]));
     }
-    if (VerdantFormAxis(form)) {
-      h = tapeHash(h);
+    const VerdantBlock* axis = VerdantFormAxis(form);
+    if (axis) {
+      h = blockHash(h, axis);
       for (int k = 0; k < 8; k++) {
         const float* rows = VerdantFormAxisPlace(form, AGES[k], &count);
         h = fnv(h, &count, 4);
         h = fnv(h, rows, (size_t)count * VERDANT_ORGAN_STRIDE * sizeof(float));
       }
     }
-    if (VerdantFormCrown(form)) {
-      h = tapeHash(h);
+    const VerdantBlock* crown = VerdantFormCrown(form);
+    if (crown) {
+      h = blockHash(h, crown);
       for (uint32_t group = 0;; group++) {
         const float* rows = VerdantFormCrownPlace(form, group, AGES[0], &count);
         if (!rows) break;
@@ -217,11 +190,13 @@ static int presetLine(const char* path, const char* name, char* line) {
   Heard heard = {0, NULL, 0, 0, 0};
   VerdantSetHooks(onPass, onPool, &heard);
   VerdantClearPools();
-  int ok = VerdantGenerate(params, count) == VerdantDecodeErrorNone;
+  enum VerdantDecodeError error = VerdantDecodeErrorNone;
+  const VerdantBlock* grown = VerdantGenerate(params, count, 1, &error);
+  int ok = grown != NULL;
   if (!ok) fprintf(stderr, "%s: its packed parameters were not read\n", name);
-  const uint64_t plant = ok ? tapeHash(FNV_OFFSET) : 0;
+  const uint64_t plant = ok ? blockHash(FNV_OFFSET, grown) : 0;
   uint64_t forms = 0;
-  if (ok && !formsHash(&forms)) {
+  if (ok && !formsHash(grown, &forms)) {
     fprintf(stderr, "%s: a recorded set's form was not read back\n", name);
     ok = 0;
   }
@@ -231,7 +206,7 @@ static int presetLine(const char* path, const char* name, char* line) {
     if (!VerdantAdoptPool(heard.poolKeyLow, heard.poolKeyHigh, heard.pool, heard.poolBytes)) {
       fprintf(stderr, "%s: its twig-cluster pool was not adopted\n", name);
       ok = 0;
-    } else if (VerdantGenerate(params, count) != VerdantDecodeErrorNone || tapeHash(FNV_OFFSET) != plant) {
+    } else if (blockHash(FNV_OFFSET, VerdantGenerate(params, count, 1, &error)) != plant) {
       fprintf(stderr, "%s: the adopted pool grows another plant\n", name);
       ok = 0;
     } else if (heard.bakedPool) {
@@ -242,13 +217,15 @@ static int presetLine(const char* path, const char* name, char* line) {
   free(heard.pool);
   uint64_t materials = 0, site = 0;
   if (ok) {
-    ok = VerdantMaterials(params, count) == VerdantDecodeErrorNone;
-    materials = tapeHash(FNV_OFFSET);
-    ok = ok && VerdantSite(params, count) == VerdantDecodeErrorNone;
-    site = tapeHash(FNV_OFFSET);
+    const VerdantBlock* block = VerdantMaterials(params, count, &error);
+    ok = block != NULL;
+    materials = blockHash(FNV_OFFSET, block);
+    block = VerdantSite(params, count, &error);
+    ok = ok && block != NULL;
+    site = blockHash(FNV_OFFSET, block);
     if (!ok) fprintf(stderr, "%s: no materials or site\n", name);
   }
-  VerdantTapeFree();
+  VerdantOutputFree();
   VerdantClearPools();
   free(params);
   snprintf(line, LINE_LENGTH, "%s plant=%016llx forms=%016llx materials=%016llx site=%016llx", name, (unsigned long long)plant, (unsigned long long)forms, (unsigned long long)materials,

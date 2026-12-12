@@ -69,7 +69,7 @@ API and the presets are kept.
 **What it may use**
 - No `std::string`, `std::unordered_map`, `std::to_string`, iostreams, or `printf` and
   friends. The module links libc++'s headers but not its compiled library. Text comes in
-  as `std::string_view`, and numbers go out through `Tape`/`ByteStream`.
+  as `std::string_view`, and numbers go out through `BlockWriter`/`ByteStream`.
 - Nothing platform-specific in the core or its headers. Platform code lives in
   `cpp/src/platform/` (`Wasm.cpp`, `Native.cpp`). No V8 or other third-party declarations
   leak into our headers.

@@ -10,9 +10,11 @@ and exports the C interface in `Verdant.h`:
    (`PlantParams.d.ts` documents each and `PlantParams.schema.json` checks them;
    `presets/` holds example plants, each file's `params`), into memory from `VerdantAlloc`.
 2. `VerdantParamsFromJson` packs them; `VerdantGenerate` grows the plant.
-3. Read the output back from the tape (`VerdantTapeOps`, `VerdantTapeChars`,
-   `VerdantTapeBuffer`): a `PlantOutput`, as `Verdant.d.ts` lays it out. `VerdantTapeOp`
-   in `VerdantConstants.h` says how a value is written.
+3. The result is one block in module memory (`VerdantBlock`: its byte count, then the
+   root), valid until the next call. Copy `byteCount` bytes from it and read it with
+   `readPlantResult` (`@helpsl/verdant/output`: `PlantOutput.d.ts`, `PlantOutput.mjs`),
+   which gives the plant as typed-array views of the copy; in C, `VerdantOutput.h`
+   declares its structs and accessors.
 
-The module is the whole generator. A host supplies what runs it: a worker, a reader for
-the tape, whatever draws the plant.
+The module is the whole generator. A host supplies what runs it: a worker, whatever draws
+the plant.

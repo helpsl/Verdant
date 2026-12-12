@@ -8,11 +8,12 @@
   "exports": {
     ".": { "types": "./Verdant.d.ts" },
     "./verdant-core.wasm": "./verdant-core.wasm",
+    "./output": { "types": "./PlantOutput.d.ts", "default": "./PlantOutput.mjs" },
     "./params": { "types": "./PlantParams.d.ts" },
     "./constants": { "types": "./VerdantConstants.d.ts" },
     "./constants.json": "./VerdantConstants.json",
     "./presets/*.json": "./presets/*.json"
   },
-  "files": ["*.wasm", "*.d.ts", "*.h", "*.json", "presets", "LICENSE*", "README.md"],
+  "files": ["*.wasm", "*.d.ts", "*.mjs", "*.h", "*.json", "presets", "LICENSE*", "README.md"],
   "publishConfig": { "access": "public" }
 }

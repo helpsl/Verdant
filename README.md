@@ -16,7 +16,7 @@ repository there before a release holds it.
 
 - `cpp/include/Verdant.h`: the C interface, the same in the WebAssembly module and the
   native libraries. Parameters go in as JSON (`VerdantParamsFromJson`), the plant comes
-  back on a tape of ops and typed buffers.
+  back as one relocatable block of plain structs (`VerdantOutput.h`).
 - `api/PlantParams.vdef`: the parameters, defined once, as nested structs
   (`environment.gravityMps2`, `orders[k].leaf.sizeM`, …): units in the names, enums by
   name, colours linear RGB (or sRGB `"#rrggbb"`), null for auto; each with its doc, range
@@ -25,10 +25,13 @@ repository there before a release holds it.
   `PlantParams.d.ts` and `PlantParams.schema.json` (docs/definitions.md); the release's
   package carries the last two.
 - `api/VerdantConstants.vdef`: the constants and enums the core shares with its hosts
-  (tape ops, buffer types, strides), generated as C, C++, TypeScript and JSON.
-- `api/Verdant.d.ts`: the plant the tape carries (the wood as tubes, instanced leaves,
-  flowers and fruit, organ sets, the supports' shapes), and the messages a worker that
-  runs the module speaks: the contract for every host.
+  (decode errors, strides, times), generated as C, C++, TypeScript and JSON.
+- `api/PlantOutput.vdef`: the plant the block carries (the wood as tubes, instanced leaves,
+  flowers and fruit, organ sets, the supports' shapes), generated as C structs and
+  accessors (`VerdantOutput.h`) and TypeScript readers (`PlantOutput.d.ts`, `.mjs`) that
+  give it as typed-array views of the block.
+- `api/Verdant.d.ts`: the messages a worker that runs the module speaks: the contract for
+  every host.
 - `presets/`: the example plants, one JSON file each (`params` keyed by struct path, with
   `notes` on why), in the order of `presets/index.json`. They are the tests' cases too:
   each grows to the hashes recorded in `cpp/test/golden.txt` on every platform.
@@ -42,8 +45,11 @@ repository there before a release holds it.
 uint32_t count;
 const char json[] = "{\"environment\": {\"gravityMps2\": 3.72}, \"orders\": [{\"leaf\": {\"sizeM\": 0.2}}]}";
 const double* params = VerdantParamsFromJson(json, sizeof json - 1, &count);   /* only what differs from the defaults */
-if (params && VerdantGenerate(params, count) == VerdantDecodeErrorNone) {
-  const double* ops = VerdantTapeOps(&count);   /* the PlantOutput, written as VerdantTapeOp says */
+enum VerdantDecodeError error;
+const VerdantBlock* block = params ? VerdantGenerate(params, count, 1, &error) : NULL;
+if (block) {
+  const VerdantPlantResult* result = VerdantPlantResultOf(block);   /* block->byteCount bytes, valid until the next call */
+  const VerdantInstanceSet* sets = VerdantPlantOutputGetInstanceSets(block, &result->plant, &count);
 }
 ```
 
@@ -65,7 +71,7 @@ client.forget(idsNoLongerDrawn);   // a later plant that uses one gets it again
 
 Instanced shapes are templates with a content id: a worker sends each one once, in
 the result of the first plant that uses it, and every plant (any seed) that makes the
-same shape refers to the same id. API version 33; api/Verdant.d.ts lists
+same shape refers to the same id. API version 34; api/Verdant.d.ts lists
 what each version changed. Each template and each plant carries its box (`bounds`):
 what an engine frames its cards and impostors by (`docs/impostors.md`).
 

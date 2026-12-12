@@ -1,8 +1,9 @@
 # Assembles the release's package, for `npm pack`:
 #
 #   verdant-core.wasm          the module
-#   Verdant.h, VerdantConstants.h   the C interface it exports
-#   Verdant.d.ts               the output's layout, and the messages a worker that runs the module speaks
+#   Verdant.h, VerdantConstants.h, VerdantOutput.h   the C interface it exports
+#   PlantOutput.d.ts, PlantOutput.mjs   the output's records, and readers of the blocks it returns
+#   Verdant.d.ts               the messages a worker that runs the module speaks
 #   PlantParams.d.ts, PlantParams.schema.json   the parameters: their types and their JSON Schema
 #   VerdantConstants.d.ts, VerdantConstants.json   the shared constants
 #   presets/                   the example plants: index.json (their order) and one file each
@@ -16,7 +17,8 @@ if(NOT VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+(-[A-Za-z0-9.]+)?$")
 endif()
 file(REMOVE_RECURSE "${OUT}")
 file(MAKE_DIRECTORY "${OUT}")
-file(COPY "${MODULE}" "${ROOT}/cpp/include/Verdant.h" "${GENERATED}/include/VerdantConstants.h"
+file(COPY "${MODULE}" "${ROOT}/cpp/include/Verdant.h" "${GENERATED}/include/VerdantConstants.h" "${GENERATED}/include/VerdantOutput.h"
+  "${GENERATED}/api/PlantOutput.d.ts" "${GENERATED}/api/PlantOutput.mjs"
   "${ROOT}/api/Verdant.d.ts" "${GENERATED}/api/PlantParams.d.ts" "${GENERATED}/api/PlantParams.schema.json"
   "${GENERATED}/api/VerdantConstants.d.ts" "${GENERATED}/api/VerdantConstants.json"
   "${ROOT}/presets" "${ROOT}/LICENSE"

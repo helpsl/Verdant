@@ -311,6 +311,9 @@ std::string EmitTs(const Definition& definition) {
       }
       break;
     }
+    case DeclKind::Record:
+    case DeclKind::Union:
+      break;
     case DeclKind::Ts:
       out += "\n" + definition.tsBlocks[decl.index].text;
       break;

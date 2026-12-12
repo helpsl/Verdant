@@ -50,7 +50,9 @@ verdant_generate(verdant-constants DEFINITION ${_root}/api/VerdantConstants.vdef
 verdant_generate(verdant-params DEFINITION ${_root}/api/PlantParams.vdef
   CPP ${_gen}/src/ParamEnums.hpp PARAM_LIST ${_gen}/src/ParamList.inc
   TS ${_gen}/api/PlantParams.d.ts SCHEMA ${_gen}/api/PlantParams.schema.json)
-add_custom_target(verdant-generated DEPENDS verdant-constants verdant-params)
+verdant_generate(verdant-output DEFINITION ${_root}/api/PlantOutput.vdef
+  C ${_gen}/include/VerdantOutput.h TS ${_gen}/api/PlantOutput.d.ts JS ${_gen}/api/PlantOutput.mjs)
+add_custom_target(verdant-generated DEPENDS verdant-constants verdant-params verdant-output)
 
 # The example plants (presets/index.json lists them in a page's order; it is not one).
 file(GLOB _presets CONFIGURE_DEPENDS ${_root}/presets/*.json)
@@ -63,9 +65,9 @@ set(VERDANT_SOURCES
   src/Pack.cpp src/ClusterPool.cpp src/Form.cpp src/Core.cpp src/Fdlibm.cpp
   ${v8_ieee754_SOURCE_DIR}/ieee754.cc)
 
-# The functions include/Verdant.h declares: what each library exports.
+# The functions include/Verdant.h declares (lines that start with their type): what each library exports.
 function(verdant_header_functions out)
-  file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/include/Verdant.h declarations REGEX "Verdant[A-Za-z]+ *\\(")
+  file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/include/Verdant.h declarations REGEX "^[A-Za-z].*Verdant[A-Za-z]+ *\\(")
   set(names "")
   foreach(declaration IN LISTS declarations)
     string(REGEX MATCH "(Verdant[A-Za-z]+) *\\(" _ "${declaration}")
@@ -200,9 +202,9 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
   endif()
 
   install(TARGETS verdant ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
-  install(FILES include/Verdant.h ${VERDANT_GENERATED_DIR}/include/VerdantConstants.hpp ${VERDANT_GENERATED_DIR}/include/VerdantConstants.h DESTINATION include)
+  install(FILES include/Verdant.h ${VERDANT_GENERATED_DIR}/include/VerdantConstants.hpp ${VERDANT_GENERATED_DIR}/include/VerdantConstants.h ${VERDANT_GENERATED_DIR}/include/VerdantOutput.h DESTINATION include)
   install(FILES ${_root}/api/Verdant.d.ts ${VERDANT_GENERATED_DIR}/api/PlantParams.d.ts ${VERDANT_GENERATED_DIR}/api/PlantParams.schema.json
-    ${VERDANT_GENERATED_DIR}/api/VerdantConstants.d.ts DESTINATION share/doc/verdant)
+    ${VERDANT_GENERATED_DIR}/api/VerdantConstants.d.ts ${VERDANT_GENERATED_DIR}/api/PlantOutput.d.ts ${VERDANT_GENERATED_DIR}/api/PlantOutput.mjs DESTINATION share/doc/verdant)
   install(FILES ${v8_license_SOURCE_DIR}/LICENSE DESTINATION share/doc/verdant RENAME LICENSE.v8)
   install(DIRECTORY ${_root}/presets DESTINATION share/verdant)
 else()

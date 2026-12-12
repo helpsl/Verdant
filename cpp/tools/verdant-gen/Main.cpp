@@ -1,8 +1,10 @@
 // verdant-gen: writes a definition file's outputs, or checks presets against it.
 //
 //   verdant-gen DEFINITION --name api/X.vdef [--c FILE] [--cpp FILE] [--param-list FILE]
-//               [--ts FILE] [--json FILE] [--schema FILE]
+//               [--ts FILE] [--js FILE] [--json FILE] [--schema FILE]
 //   verdant-gen DEFINITION --name api/X.vdef --check PRESET.json...
+//
+// A definition of records gives its own C header (--c), declarations (--ts) and readers (--js).
 //
 // Each output is written only when its text changes (what includes it is not rebuilt for
 // nothing), and left read-only: it says to edit the definition instead.
@@ -52,7 +54,7 @@ void WriteReadOnly(const fs::path& path, const std::string& text) {
 }
 
 int Usage() {
-  std::cerr << "usage: verdant-gen DEFINITION --name NAME [--c FILE] [--cpp FILE] [--param-list FILE] [--ts FILE] [--json FILE] [--schema FILE]\n"
+  std::cerr << "usage: verdant-gen DEFINITION --name NAME [--c FILE] [--cpp FILE] [--param-list FILE] [--ts FILE] [--js FILE] [--json FILE] [--schema FILE]\n"
                "       verdant-gen DEFINITION --name NAME --check PRESET.json...\n";
   return 2;
 }
@@ -78,13 +80,15 @@ int main(int argc, char** argv) {
       else if (arg == "--name")
         name = next();
       else if (arg == "--c")
-        outputs.emplace_back(EmitC, next());
+        outputs.emplace_back([](const Definition& definition) { return definition.records.empty() ? EmitC(definition) : EmitRecordsC(definition); }, next());
       else if (arg == "--cpp")
         outputs.emplace_back(EmitCpp, next());
       else if (arg == "--param-list")
         outputs.emplace_back(EmitParamList, next());
       else if (arg == "--ts")
-        outputs.emplace_back(EmitTs, next());
+        outputs.emplace_back([](const Definition& definition) { return definition.records.empty() ? EmitTs(definition) : EmitRecordsTs(definition); }, next());
+      else if (arg == "--js")
+        outputs.emplace_back(EmitRecordsJs, next());
       else if (arg == "--json")
         outputs.emplace_back(EmitJson, next());
       else if (arg == "--schema")

@@ -4,7 +4,10 @@
 #
 #   verdant_generate(<target> DEFINITION <file.vdef>
 #     [C <file.h>] [CPP <file.hpp>] [PARAM_LIST <file.inc>]
-#     [TS <file.d.ts>] [JSON <file.json>] [SCHEMA <file.schema.json>])
+#     [TS <file.d.ts>] [JS <file.mjs>] [JSON <file.json>] [SCHEMA <file.schema.json>])
+#
+# A definition of records (a library's output) takes C, TS and JS: its structs and
+# accessors, its TypeScript types, and readers of a block (a JavaScript module).
 #
 # <target> is a custom target the outputs' users depend on. verdant-gen runs on the machine
 # that builds: a native build builds it beside the core; a cross build (WebAssembly,
@@ -47,7 +50,7 @@ set(VERDANT_GEN ${_verdant_gen} CACHE INTERNAL "verdant-gen, as a command (a gen
 set(VERDANT_GEN_DEPENDS ${_verdant_gen_depends} CACHE INTERNAL "What running verdant-gen depends on")
 
 function(verdant_generate target)
-  cmake_parse_arguments(PARSE_ARGV 1 GEN "" "DEFINITION;C;CPP;PARAM_LIST;TS;JSON;SCHEMA" "")
+  cmake_parse_arguments(PARSE_ARGV 1 GEN "" "DEFINITION;C;CPP;PARAM_LIST;TS;JS;JSON;SCHEMA" "")
   if(NOT GEN_DEFINITION)
     message(FATAL_ERROR "verdant_generate(${target}): no DEFINITION")
   endif()
@@ -55,7 +58,7 @@ function(verdant_generate target)
   file(RELATIVE_PATH name ${_verdant_root} ${definition})
   set(arguments ${definition} --name ${name})
   set(outputs "")
-  foreach(kind IN ITEMS C CPP PARAM_LIST TS JSON SCHEMA)
+  foreach(kind IN ITEMS C CPP PARAM_LIST TS JS JSON SCHEMA)
     if(GEN_${kind})
       string(TOLOWER ${kind} option)
       string(REPLACE "_" "-" option ${option})

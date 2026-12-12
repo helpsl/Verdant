@@ -6,7 +6,7 @@ for it. It is now the only core: a worker runs it (engine `"VerdantWasm"`,
 api/Verdant.d.ts) and a page can hold an instance of its own (recorded organ sets,
 materials, building without a worker). The module imports only two progress hooks, so a
 few lines of JavaScript load it anywhere: a browser, a worker, node. Those lines (the
-worker, its client, the tape's reader) live with the page, in helpsl/spider-net
+worker and its client) live with the page, in helpsl/spider-net
 (`verdant-host`); this repository holds no script.
 
 ## Rule: the same plant, bit for bit
@@ -172,9 +172,9 @@ workers, each with its own instance.
 | `cpp/src/ClusterPool.cpp` | The last few twig-cluster pools (by a hash of the reference tree's parameters), and a pool as bytes for the host to keep |
 | `cpp/src/Form.cpp` | A recorded organ set as bytes (`RecordedOrganSet.form`), and read back |
 | `cpp/src/ByteStream.hpp` | `ByteWriter`, `ByteReader`: the bytes of pools and forms |
-| `cpp/src/Tape.hpp` | `Tape`: the output as ops (values, arrays, objects) and typed arrays, for the glue to read back |
+| `cpp/src/Block.hpp` | `BlockWriter`: the output as one relocatable block of the structs `api/PlantOutput.vdef` defines |
 | `cpp/include/Verdant.h` | The C interface, every platform's |
-| `api/VerdantConstants.vdef` | The constants and enums the core shares with its hosts (tape ops, buffer types, decode errors, strides, times), written once; generated as `VerdantConstants.hpp` for the core and C, TypeScript and JSON for hosts |
+| `api/VerdantConstants.vdef` | The constants and enums the core shares with its hosts (decode errors, strides, times), written once; generated as `VerdantConstants.hpp` for the core and C, TypeScript and JSON for hosts |
 | `cpp/tools/verdant-gen/`, `cpp/cmake/VerdantGenerate.cmake` | The definition files' generator and the CMake function that runs it (docs/definitions.md) |
 | `cpp/src/Core.cpp` | Its functions (`Verdant*`) |
 | `cpp/src/Host.hpp` | The host's hooks, as the core calls them |
@@ -223,8 +223,9 @@ new C++ is compared with the JavaScript before the next step starts.
 7. **After growth.** Done. Materials, crop bend, seasons, cluster pools and instance
    expansion (lines 5797 to the end).
 8. **Output packing.** Done. the host's `VerdantOutput.js` (quantised instances, templates,
-   bounds) in C++, onto a tape (`cpp/src/Tape.hpp`) that the host's `VerdantWasm.js` reads back
-   into the API's objects. Without libc++ there is no number formatting, so the C++ groups
+   bounds) in C++. (It first went onto a tape of ops that the host read back into the API's
+   objects; since API 34 it is one block of plain structs, `api/PlantOutput.vdef`, with the
+   template ids, the plant key and the playback selection made in C++ too.) Without libc++ there is no number formatting, so the C++ groups
    templates by an FNV of their content and the glue computes the API's ids
    (`VerdantOutput.templateId`) and the plant key (`plantKey`), and leaves out templates
    the receiver holds. One difference: a recorded organ's `key` (the JavaScript core's
