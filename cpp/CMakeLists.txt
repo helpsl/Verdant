@@ -36,20 +36,21 @@ FetchContent_Declare(v8_license
   DOWNLOAD_NO_EXTRACT TRUE)
 FetchContent_MakeAvailable(v8_ieee754 v8_license)
 
-# Generated: the C and TypeScript versions of include/VerdantConstants.hpp. None are in the
-# repository; every build makes them, in cpp/build/generated.
+# Generated from the definition files in api/ (cpp/cmake/VerdantGenerate.cmake): the shared
+# constants in C, C++, TypeScript and JSON; the parameters' table for the core, their
+# TypeScript types and their JSON Schema. None are in the repository; every build makes
+# them, in cpp/build/generated.
 set(VERDANT_GENERATED_DIR ${CMAKE_CURRENT_SOURCE_DIR}/build/generated CACHE PATH "Where the generated sources go")
 get_filename_component(_root ${CMAKE_CURRENT_SOURCE_DIR}/.. ABSOLUTE)
-set(_constants ${VERDANT_GENERATED_DIR}/include/VerdantConstants.h ${VERDANT_GENERATED_DIR}/api/VerdantConstants.d.ts
-  ${VERDANT_GENERATED_DIR}/api/VerdantConstants.json)
-add_custom_command(
-  OUTPUT ${_constants}
-  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/include/VerdantConstants.hpp -DOUT=${VERDANT_GENERATED_DIR}
-          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateConstants.cmake
-  COMMAND ${CMAKE_COMMAND} -E touch_nocreate ${_constants}
-  DEPENDS cmake/GenerateConstants.cmake include/VerdantConstants.hpp
-  COMMENT "Generating VerdantConstants.h, .d.ts, .json" VERBATIM)
-add_custom_target(verdant-generated DEPENDS ${_constants})
+include(cmake/VerdantGenerate.cmake)
+set(_gen ${VERDANT_GENERATED_DIR})
+verdant_generate(verdant-constants DEFINITION ${_root}/api/VerdantConstants.vdef
+  C ${_gen}/include/VerdantConstants.h CPP ${_gen}/include/VerdantConstants.hpp
+  TS ${_gen}/api/VerdantConstants.d.ts JSON ${_gen}/api/VerdantConstants.json)
+verdant_generate(verdant-params DEFINITION ${_root}/api/PlantParams.vdef
+  CPP ${_gen}/src/ParamEnums.hpp PARAM_LIST ${_gen}/src/ParamList.inc
+  TS ${_gen}/api/PlantParams.d.ts SCHEMA ${_gen}/api/PlantParams.schema.json)
+add_custom_target(verdant-generated DEPENDS verdant-constants verdant-params)
 
 # The example plants (presets/index.json lists them in a page's order; it is not one).
 file(GLOB _presets CONFIGURE_DEPENDS ${_root}/presets/*.json)
@@ -167,7 +168,7 @@ if(VERDANT_CLANG_FORMAT)
   file(GLOB_RECURSE VERDANT_FORMATTED CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/*.h ${CMAKE_CURRENT_SOURCE_DIR}/include/*.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/test/*.c)
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/*.c ${CMAKE_CURRENT_SOURCE_DIR}/tools/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/tools/*.hpp)
   add_custom_target(format COMMAND ${VERDANT_CLANG_FORMAT} -i ${VERDANT_FORMATTED} VERBATIM)
   add_custom_target(format-check COMMAND ${VERDANT_CLANG_FORMAT} --dry-run --Werror ${VERDANT_FORMATTED} VERBATIM)
 endif()
@@ -199,8 +200,9 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
   endif()
 
   install(TARGETS verdant ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
-  install(FILES include/Verdant.h include/VerdantConstants.hpp ${VERDANT_GENERATED_DIR}/include/VerdantConstants.h DESTINATION include)
-  install(FILES ${_root}/api/PlantParams.d.ts ${_root}/api/Verdant.d.ts ${VERDANT_GENERATED_DIR}/api/VerdantConstants.d.ts DESTINATION share/doc/verdant)
+  install(FILES include/Verdant.h ${VERDANT_GENERATED_DIR}/include/VerdantConstants.hpp ${VERDANT_GENERATED_DIR}/include/VerdantConstants.h DESTINATION include)
+  install(FILES ${_root}/api/Verdant.d.ts ${VERDANT_GENERATED_DIR}/api/PlantParams.d.ts ${VERDANT_GENERATED_DIR}/api/PlantParams.schema.json
+    ${VERDANT_GENERATED_DIR}/api/VerdantConstants.d.ts DESTINATION share/doc/verdant)
   install(FILES ${v8_license_SOURCE_DIR}/LICENSE DESTINATION share/doc/verdant RENAME LICENSE.v8)
   install(DIRECTORY ${_root}/presets DESTINATION share/verdant)
 else()
@@ -215,9 +217,11 @@ else()
     COMMENT "Assembling the package in ${VERDANT_WASM_OUT}/package" VERBATIM)
 endif()
 
-# One test a preset: it grows to the hashes test/golden.txt records.
+# One test a preset: it grows to the hashes test/golden.txt records. And one that every
+# preset follows the parameters' definition (what their JSON Schema checks).
 if(VERDANT_CHECK)
   enable_testing()
+  add_test(NAME presets-follow-definition COMMAND ${VERDANT_GEN} ${_root}/api/PlantParams.vdef --name api/PlantParams.vdef --check ${_presets})
   foreach(_preset IN LISTS _presets)
     get_filename_component(_name ${_preset} NAME_WE)
     add_test(NAME ${_name} COMMAND verdant-check --golden ${CMAKE_CURRENT_SOURCE_DIR}/test/golden.txt ${_preset})

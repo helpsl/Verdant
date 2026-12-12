@@ -14,6 +14,7 @@
 #include "Grower.hpp"
 #include "JsMath.hpp"
 #include "LightField.hpp"
+#include "ParamEnums.hpp"
 #include "Params.hpp"
 
 namespace verdant {
@@ -32,7 +33,7 @@ double Grower::trunkSwelling(double axisFraction) const {
 
 bool Grower::isSwellingTrunk(const Branch& branch) const {
   return branch.order == 0 && !branch.isAerial && (meristem == MeristemLayout::BranchingAxes || meristem == MeristemLayout::ApicalRosette) &&
-         config.crossSectionMode == CrossSectionMode::Circular;
+         config.crossSectionMode == CrossSection::Circular;
 }
 
 // the radius the pipe model starts an axis's tip from
@@ -41,7 +42,7 @@ double Grower::pipeTipRadius(const Branch& branch) const {
   if (!IsNull(tipFraction)) return trunkRadius * tipFraction;
   if (config.pipeModel == PipeModel::LeafArea) return 0.003;
   if (branch.order == 0 && meristem == MeristemLayout::ApicalRosette) return branch.baseRadius * 0.58;
-  const double baseTipRadius = config.crossSectionMode == CrossSectionMode::Ribbed ? trunkRadius * 0.62 : js::Max(0.008, trunkRadius * 0.085);
+  const double baseTipRadius = config.crossSectionMode == CrossSection::Ribbed ? trunkRadius * 0.62 : js::Max(0.008, trunkRadius * 0.085);
   return baseTipRadius * js::Pow(0.78, branch.order);
 }
 
@@ -74,7 +75,7 @@ void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf) {
       if (isSwellingTrunk(branch)) {
         radius *= trunkSwelling(branch.nodes[i]->axisFraction);
       }
-      if (i == branch.nodes.size() - 1 && branch.children.empty() && config.crossSectionMode == CrossSectionMode::Circular &&
+      if (i == branch.nodes.size() - 1 && branch.children.empty() && config.crossSectionMode == CrossSection::Circular &&
           meristem != MeristemLayout::ApicalRosette) {
         radius *= orderSettings(settingsOrder(branch)).tipTaper;
       }
@@ -659,7 +660,7 @@ void Grower::shed() {
     for (const Branch* branch : branches)
       if (!branch->isAerial && branch->children.empty()) tipRadii.push_back(branch->matureTipRadius);
     std::sort(tipRadii.begin(), tipRadii.end(), [](double a, double b) { return a < b; });
-    freshShootRadius = config.crossSectionMode == CrossSectionMode::Ribbed || config.crossSectionMode == CrossSectionMode::CladodeFlat || tipRadii.empty()
+    freshShootRadius = config.crossSectionMode == CrossSection::Ribbed || config.crossSectionMode == CrossSection::CladodeFlat || tipRadii.empty()
                            ? js::POSITIVE_INFINITY
                            : tipRadii[(tipRadii.size() - 1) / 2];
   }

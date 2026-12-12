@@ -14,6 +14,7 @@
 #include "JsMath.hpp"
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
+#include "ParamEnums.hpp"
 #include "Params.hpp"
 
 namespace verdant {

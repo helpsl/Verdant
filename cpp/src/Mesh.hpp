@@ -7,9 +7,9 @@
 #include <optional>
 #include <vector>
 
-#include "../include/VerdantConstants.hpp"
 #include "Base.hpp"
 #include "JsMath.hpp"
+#include "VerdantConstants.hpp"
 
 namespace verdant {
 

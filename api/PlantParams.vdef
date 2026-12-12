@@ -1,0 +1,1234 @@
+// Verdant's plant parameters.
+//
+// Units are in the names: M metres, Deg degrees, Mps2, Mps, Gpa, Years, K; 01 a value in
+// 0..1 (Pos01 a position along, Prob01 a probability); Ratio a multiple of the length the
+// doc names; Count an integer. No suffix: a signed or unbounded weight.
+//
+// null means auto: derived from other values or the order. Four numbers take a negative
+// value as auto instead: roots.lateralRootCount, lateralRootLengthM and lateralRootDipDeg,
+// and orders[k].nutationDegPerM. Colours are linear RGB, 0..1.
+
+namespace verdant
+prefix Verdant
+
+// Linear RGB, 0..1 each (the page's colour pickers show sRGB "#rrggbb"). The defaults here are
+// written as sRGB "#rrggbb"; JSON may give either.
+type Rgb = rgb
+
+enum BranchingHabit { Monopodial Sympodial Dichotomous }
+
+enum ClimbingMode { None Twining AdventitiousCling Tied }
+
+enum CrossSection { Circular Ribbed CladodeFlat }
+
+enum DistichousPlane { Random Horizontal }
+
+enum FloralSymmetry { Actinomorphic Zygomorphic }
+
+enum InflorescenceLayout { None Solitary Raceme TieredWhorl Panicle Umbel Capitulum Strobilus Spike }
+
+enum SpikeFloret { Scale Spikelet Flower }
+
+enum StaminateLayout { None Catkin }
+
+enum StaminatePosition { Terminal Axillary }
+
+enum BarkPattern { Smooth Furrowed Plated Scaly PeelingPapery ExfoliatingPatches Fibrous Lenticellate RingScarred LeafBases }
+
+enum InflorescencePosition { Terminal Axillary Cauliflorous }
+
+enum LeafComplexity { Simple Pinnate Palmate Needle SpineCluster }
+
+enum Lobing { Pinnate Palmate }
+
+enum MeristemLayout { BranchingAxes BasalRosette ApicalRosette CaespitoseTussock }
+
+enum PericarpAggregation { Simple PackedDrupelets }
+
+enum Phyllotaxis { Spiral Distichous Decussate Whorled }
+
+enum PipeModel { Tips LeafArea }
+
+enum SubterraneanOrgan { None Taproot StolonTubers }
+
+// What the roots grow in: soil; aerated nutrient solution (hydroponics); misted air (aeroponics);
+// or nothing, with no water supply.
+enum RootMedium { Soil WaterCulture Mist None }
+
+enum SupportKind { None Stake Trellis Mesh Pergola Pillar Wall Pod }
+
+enum TerminalOrgan { None BractBud VegetativeCrown }
+
+// A plant's parameters.
+struct PlantParams @params {
+  // Random seed: the same seed and values give the same plant.
+  seed: f64 = 40921
+  // Ontogenetic Age. Of maturity (yearsToMaturity); 1 = mature.
+  age01: f64 = 1 @range(0.08, 1) @core(ontogenyAge)
+  // Axis orders grown (1 .. 8); orders[0 .. orderCount - 1] are read.
+  orderCount: f64 = 3 @core(orders)
+  // Safety cap on axes grown. Rounded, at least 1; the core sets no upper limit. Herbs and shrubs
+  // take hundreds, trees with full crowns 2000 .. 30000.
+  maxAxes: f64 = 240 @range(20, 40000) @core(maxBranches)
+  // Axis orders: orders[0] complete; orders[k] (k >= 1) only what differs from the order
+  // below (null: nothing), inherited by the orders above. A lateral (k >= 1) whose
+  // tropism.gravitropism is left unset derives its own from order 0's.
+  orders: OrderParams[] @orders
+  environment: Environment
+  growth: Growth
+  habit: Habit
+  wood: Wood
+  roots: Roots
+  ecology: Ecology
+  tubers: Tubers
+  staminate: Staminate
+  rosette: Rosette
+  inflorescence: Inflorescence
+  flower: Flower
+  fruit: Fruit
+  material: Material
+}
+
+// One axis order (orders[k]): axes, branching, form.
+struct OrderParams {
+  // Height (m) of the trunk; higher orders use lengthRatio.
+  lengthM: f64 = 5.5 @core(trunkHeight) @wholePlant
+  // The plant's radius scale (m): tip radii are fractions of it (tipRadiusRatio); the pipe model
+  // sets the rest.
+  radiusScaleM: f64 = 0.36 @core(trunkRadius) @wholePlant
+  // Tip radius as a fraction of orders[0].radiusScaleM. null = auto.
+  tipRadiusRatio: f64? = null @core(tipRadiusFraction)
+  // Branching Pattern. Monopodial, Sympodial, Dichotomous.
+  branchingHabit: BranchingHabit = Sympodial @core(habit)
+  // Apical Dominance.
+  apicalDominance01: f64 = 0.35 @range(0, 1) @core(apical)
+  // Basitony ↔ Acrotony (Shrub ↔ Tree). Blends a lateral's length along its parent from
+  // lateralLengthTaper's linear taper to the tip (0) to a fixed profile longest at mid-axis
+  // (1: 0.45 at both ends, 1.1 at the middle). Also sets the auto values of order 0's
+  // branchingStart01 (0.08 at 0 .. 0.40 at 1) and of leaf.bearsLeaves (below 0.35 every
+  // order bears leaves, else the outer two).
+  acrotony01: f64 = 0.82 @range(0, 1) @core(acrotony)
+  // Cross-Section. Circular, Ribbed, CladodeFlat.
+  crossSection: CrossSection = Circular @core(crossSectionMode) @wholePlant
+  // Photosynthetic (Green) Stem.
+  stemChlorophyll01: f64 = 0 @range(0, 1) @core(stemChlorophyll)
+  // Crown Dieback.
+  dieback01: f64 = 0 @range(0, 1) @core(dieback)
+  // Shade Tolerance.
+  shadeTolerance01: f64 = 0.3 @range(0, 1) @core(shadeTol)
+  // Space Competition.
+  spaceCompetition: f64 = 0.75 @range(0, 1.5) @core(spaceComp)
+  // Wind Flagging (Krummholz).
+  windFlagging01: f64 = 0 @range(0, 1) @core(windFlagging)
+  // How strongly wind flagging steers this order. null = auto.
+  windFlagWeight: f64? = null
+  // Aquatic Buoyancy at 1 g.
+  buoyancy: f64 = 0 @range(-1, 1)
+  // Lateral length as a fraction of the parent's length. null = auto.
+  lengthRatio: f64? = null
+  // Lateral length jitter: lower factor on lengthRatio.
+  lateralLengthJitterMin: f64 = 0.75 @core(lateralLengthMin)
+  // Lateral length jitter: upper factor on lengthRatio.
+  lateralLengthJitterMax: f64 = 1.15 @core(lateralLengthMax)
+  // Lateral Length Taper to Tip: a lateral at fraction f along its parent is 1.05 - f × this
+  // (at least 0.03) of its length. Blended out by acrotony01: in full at 0 (then 1 = a
+  // conical crown), about a fifth at the default 0.82, none at 1.
+  lateralLengthTaper: f64 = 0.6 @range(0, 1.05)
+  // Internode Length (0 = auto). null = auto.
+  internodeLengthM: f64? = null @range(0, 0.6) @core(internodeLength)
+  // Min Nodes per Axis (auto).
+  minNodesPerAxis: f64 = 4 @range(2, 12)
+  // Where along the parent (0..1) laterals start. null = auto (order 0: 0.08 .. 0.40 with
+  // acrotony01; laterals 0.16).
+  branchingStart01: f64? = null @core(spawnStart)
+  // Where along an axis (0..1) a young plant's early shoots start; shade and age shed them. null =
+  // auto.
+  earlyShootStart01: f64? = null @core(earlyShootStart)
+  // Probability (0..1) a bud breaks into a shoot. null = auto.
+  budBreakProb01: f64? = null @core(budBreakProb)
+  // Shoots per Breaking Bud (Complement).
+  shootsPerBud: f64 = 1 @range(1, 9) @core(branchComplement)
+  // Complement Spread.
+  shootsPerBudSpreadDeg: f64 = 60 @range(0, 180) @core(complementSpreadDeg)
+  // Angle (degrees) of a lateral from its parent axis at 1 g; below it the angle opens toward 90
+  // (0.8 of the way at 0 g).
+  insertionAngleDeg: f64 = 46 @core(insertionAngle)
+  // Random spread (degrees) of the insertion angle.
+  insertionAngleJitterDeg: f64 = 10 @core(insertionJitter)
+  // Phyllotaxis. Spiral, Distichous, Decussate, Whorled.
+  phyllotaxis: Phyllotaxis = Spiral @core(phyllo)
+  // Divergence Angle: the turn between successive leaves or buds of a spiral, and the spread of a
+  // bud's leaves. Whorls turn by whorlTwistDeg, decussate pairs by pairTwistDeg.
+  divergenceAngleDeg: f64 = 137.5 @range(30, 180) @core(divAngle)
+  // Whorl Count (Whorled).
+  whorlCount: f64 = 4 @range(2, 8)
+  // Whorl Twist (Whorled): the turn between successive whorls. null = 180 / whorlCount, so each
+  // member stands over a gap of the whorl below.
+  whorlTwistDeg: f64? = null @range(0, 180) @core(whorlTwist)
+  // Pair Twist (Decussate).
+  pairTwistDeg: f64 = 90 @range(0, 180) @core(pairTwist)
+  // Random spread (degrees) of each rank's azimuth: a distichous leaf's, a decussate pair's (its
+  // two buds stay opposite).
+  rankJitterDeg: f64 = 11.459155902616464 @core(rankJitter)
+  // Random spread (degrees) of each bud's azimuth.
+  azimuthJitterDeg: f64 = 8.594366926962348 @core(azimuthJitter)
+  // Distichous Ranks Plane. Random, Horizontal.
+  distichousPlane: DistichousPlane = Random
+  // Probability an apex forks at a node, tried at each node past 0.55 of its axis (sympodial and
+  // dichotomous habits); 1 forks at the first.
+  bifurcationProb01: f64 = 0.1596 @range(0, 1) @core(forkProb)
+  // Angle (degrees) between fork shoots. null = auto.
+  forkAngleDeg: f64? = null @core(forkAngle)
+  // Shoots at a Fork (0 auto). null = auto.
+  forkShootCount: f64? = null @range(0, 3) @core(forkCount)
+  // Fork Shoots Continue the Axis.
+  forkContinuesAxis: bool = false
+  // Fork shoot length, lower fraction of the parent.
+  forkLengthRatioMin: f64 = 0.58 @core(forkLengthMin)
+  // Fork shoot length, upper fraction of the parent.
+  forkLengthRatioMax: f64 = 0.78 @core(forkLengthMax)
+  // Flexuous Axis (Zig-Zag at Nodes).
+  nodeDeflectionDeg: f64 = 0 @range(0, 40)
+  // Axis Torsion (Twist, °/m).
+  torsionDegPerM: f64 = 4 @range(-40, 40) @core(torsion)
+  // Nutation Imprint (°/m). A negative value = auto (more on higher orders, less under apical
+  // dominance). Halved at 0 g.
+  nutationDegPerM: f64 = -1 @range(-1, 120)
+  // Nutation Wavelength. null = auto.
+  nutationWavelengthM: f64? = null @range(0.1, 3) @core(nutationWavelength)
+  // Mesh rings per metre of axis. null = auto.
+  segmentsPerM: f64? = null @core(segsPerM)
+  // A lateral's base radius at most this fraction of its parent's radius there.
+  junctionCap01: f64 = 0.88 @core(junctionCap)
+  // Radius factor at an axis's tip.
+  tipTaper01: f64 = 0.35 @core(tipTaper)
+  tropism: Tropism
+  climbing: Climbing
+  leaf: Leaf
+  needles: Needles
+  shortShoots: ShortShoots
+  spines: Spines
+  armature: Armature
+}
+
+// Growth responses to gravity, light and load.
+struct Tropism {
+  // Gravitropism at 1 g, a signed weight: negative bends up, positive down.
+  // -1 .. 1 is the ordinary span; beyond it gravity overrides the other tropisms (pendulous
+  // whips 2 .. 10, fastigiate or elbowed shoots -1.2 .. -4). Not clamped. An order above 0
+  // that leaves it unset takes order 0's value v as v × 0.95 if v < -0.5, else v × 0.45.
+  gravitropism: f64 = -0.3 @range(-4, 10) @core(gravTrop)
+  // Gravitropism Onset (Elbow): the arc length (m) from the axis's base over which gravitropism
+  // eases in, the elbow of an upturned branch. 0 = in full from the base.
+  gravitropismOnset: f64 = 0 @range(0, 2) @core(gravTropOnset)
+  // Phototropism. Order 0's is 1.65 times as strong at 0 g, fading to this value at 0.3 g.
+  phototropism: f64 = 0.45 @range(-0.5, 1.5) @core(photo)
+  // Autotropism.
+  autotropism01: f64 = 0.3 @range(0, 1) @core(autotropism)
+  // Self-Weight Sag at 1 g: an axis's bend under its own weight (× flexuralCompliance). The
+  // order's leaf blades and rachises sag by it too while leaf.laminaSag is null.
+  selfWeightSag: f64 = 0.25 @range(0, 2) @core(sag)
+  // How easily an axis bends under its own weight and the wind. null = auto.
+  flexuralCompliance: f64? = null @core(flexCompliance)
+  // Most an axis may turn per step of growth (radians per metre, scaled). null = auto.
+  bendLimit: f64? = null
+  // Stem Stiffness E (Wind Sway).
+  stemModulusGpa: f64 = 8 @range(0.2, 20) @core(stemModulusGPa)
+}
+
+// Climbing and touch.
+struct Climbing {
+  // Climbing Mechanism. None, Twining, AdventitiousCling, Tied (thigmotropism: its own weight).
+  mode: ClimbingMode = None @core(climbingMode)
+  // Thigmotropism Weight.
+  thigmotropism: f64 = 0 @range(0, 4) @core(thigmoWeight)
+  // How close (m) a climber hugs its support.
+  contactGapM: f64 = 0.06 @core(climbContactGap)
+  // Circumnutation Sweep Radius (m; 0 = reach 1.8 m) at 1 g; halved at 0 g.
+  circumnutationRadiusM: f64 = 0 @range(0, 1) @core(circumnutationRadius)
+  // Self-Support Length (m beyond a support; 0 = any).
+  selfSupportLengthM: f64 = 0 @range(0, 3) @core(selfSupportLength)
+  // Tendril probability per node.
+  tendrilProb01: f64 = 0 @range(0, 1) @core(tendrilProb)
+  // Tendril Length (× leaf size).
+  tendrilLengthRatio: f64 = 0.6 @range(0.1, 2) @core(tendrilLength)
+  // Tendril Coil Turns.
+  tendrilCoilTurns: f64 = 4 @range(0.5, 12) @core(tendrilCoils)
+}
+
+// Leaves borne on this order.
+struct Leaf {
+  // Whether this order's leaves shade growth (the mature plant's outer orders); false also keeps it
+  // bare when young. Auto, No, Yes.
+  bearsLeaves: tristate = Auto
+  // Where along an axis (0..1) leaves start. null = auto.
+  foliageStart01: f64? = null @core(foliageStart)
+  // Leaves per bud. null = auto.
+  leavesPerCluster: f64? = null @core(leafCluster)
+  // Leaf Density.
+  leafDensity: f64 = 1 @range(0, 8)
+  // Leaf length (m).
+  sizeM: f64 = 0.45 @core(leafSize)
+  // Leaf Size at Axis Tip (× base).
+  sizeAtTipRatio: f64 = 1 @range(0.1, 2) @core(leafSizeApical)
+  // Leaf Type. Simple, Pinnate, Palmate, Needle, SpineCluster (bipinnate: compoundOrder 2).
+  complexity: LeafComplexity = Simple @core(leafComplexity)
+  // Compound Order: 1 pinnate, 2 bipinnate.
+  compoundOrder: f64 = 1 @range(1, 2)
+  // Lamina Aspect (width / length) of a simple blade, and of each pinna or leaflet of a pinnate
+  // leaf; a palmate lobe is 0.84 as wide. A needle's is at least 0.02.
+  laminaAspect: f64 = 0.62 @range(0.01, 1.6)
+  // Widest Point along Lamina (Ovate ↔ Obovate).
+  laminaPeakPos01: f64 = 0.45 @range(0.15, 0.85) @core(laminaPeak)
+  // Lamina Apex: 0 acute .. 1 blunt.
+  laminaApexRoundness01: f64 = 0 @range(0, 1) @core(laminaApexShape)
+  // Lamina Base: 0 tapered .. 1 rounded.
+  laminaBaseRoundness01: f64 = 0 @range(0, 1) @core(laminaBaseShape)
+  // Lamina Thickness (Succulence).
+  laminaThicknessM: f64 = 0 @range(0, 0.08) @core(laminaThickness)
+  // Lamina Closure: sheet .. tube.
+  laminaClosure01: f64 = 0 @range(0, 1) @core(laminaClosure)
+  // Lamina Camber (U-Cup).
+  laminaCamber: f64 = 0 @range(-0.8, 1.2)
+  // Lamina Bend at Petiole.
+  laminaBendDeg: f64 = 0 @range(0, 120)
+  // Lamina Arch.
+  bladeArch: f64 = 0.22 @range(-2.2, 1.8) @wholePlant
+  // Lamina Fold (Conduplicate).
+  bladeVFoldDeg: f64 = 14 @range(0, 65) @core(bladeVFold)
+  // Petiole Ratio. Of leaf length. A peltate leaf's petiole is 1.4 × this of
+  // the leaf's size and at least 0.3 of it; a floating pad's runs to the water's surface, and
+  // an emergent one's (in water, buoyancy 0.2 or less) holds its pad 0.05 .. 0.55 of the leaf's
+  // size above the water at least.
+  petioleLengthRatio: f64 = 0.08 @range(0, 0.8) @core(petioleRatio)
+  // Petiole Thickness: the petiole a round stalk of this diameter. Of leaf
+  // size. 0 = a flat stalk; a peltate leaf's is then 0.048 of the leaf's size across, 22 mm at
+  // most.
+  petioleThicknessRatio: f64 = 0 @range(0, 0.06) @core(petioleThickness)
+  // Petiole Insertion: up to 0.32 the petiole meets the blade's base; above 0.32 a simple leaf
+  // is peltate, a round pad on the petiole's top at its centre (how far above changes nothing).
+  petioleInsertion01: f64 = 0 @range(0, 0.5) @core(petioleInsertion)
+  // Serration Depth.
+  marginSerration01: f64 = 0 @range(0, 0.5) @core(marginSerration)
+  // Margin Teeth Count (null = 10).
+  marginToothCount: f64? = null @range(2, 60) @core(marginTeeth)
+  // Margin Undulation.
+  marginRuffle01: f64 = 0 @range(0, 1) @core(marginRuffle)
+  // Ruffle Waves Along the Blade. null: 3.5 (a peltate pad: 9 round its rim). A blade has 8 rows a
+  // wave and at most 96: past 12 waves the ruffle is drawn coarser.
+  marginRuffleWaves: f64? = null @range(1, 40) @core(marginRuffleCycles)
+  // Margin Lobes per side. N a side draw 2N - 1 lobes in all: the last pair is the end lobe.
+  marginLobeCount: f64 = 0 @range(0, 12) @core(marginLobes)
+  // Lobe Sinus Depth (to the midrib).
+  marginLobeDepth01: f64 = 0.5 @range(0, 0.95) @core(marginLobeDepth)
+  // How a simple blade's lobes are arranged. Pinnate: along the one midrib. Palmate: 2N + 1
+  // lobes for marginLobeCount N, radiating from the petiole's top, each with its own midrib,
+  // the outermost palmateHalfSpreadDeg from the middle one; marginLobeDepth01 is then the
+  // sinus's depth of a lobe's length.
+  lobing: Lobing = Pinnate
+  // Palmate lobing: how much shorter the outermost lobes are than the middle one.
+  lobeTaper01: f64 = 0.35 @range(0, 0.9) @core(lobeTaper)
+  // Fan Leaf: the share of a palmate compound leaf's segments joined to their neighbours from the
+  // base (0 free leaflets .. 1 one blade: a fan palm's).
+  palmateFusion01: f64 = 0 @range(0, 1) @core(palmateFusion)
+  // Fan Leaf Pleating: how steeply the joined blade folds between its segments.
+  plicationDeg: f64 = 25 @range(0, 60)
+  // Leaf Variants: how many templates each leaf kind has; each leaf takes one by its own
+  // draw.
+  variantCount: f64 = 4 @range(1, 16) @core(leafVariants)
+  // Leaf Outline Jitter: how unlike each other the leaf variants are: lobe depth, tooth
+  // size and tip shape.
+  outlineJitter01: f64 = 0 @range(0, 1) @core(leafOutlineJitter)
+  // Leaf Holes per side.
+  holeCount: f64 = 0 @range(0, 8) @core(laminaHoles)
+  // Fenestration Size.
+  holeSize01: f64 = 0.5 @range(0.05, 0.95) @core(laminaHoleSize)
+  // Leaf Hole Position: midrib .. margin.
+  holePos01: f64 = 0.5 @range(0.1, 0.9) @core(laminaHolePosition)
+  // Tears along veins, per side.
+  tearCount: f64 = 0 @range(0, 16) @core(laminaTears)
+  // Tear Depth (fraction to the midrib).
+  tearDepth01: f64 = 0.85 @range(0.05, 1) @core(laminaTearDepth)
+  // Torn Strip Droop.
+  tearDroop01: f64 = 0.3 @range(0, 1) @core(laminaTearDroop)
+  // Tear Gap.
+  tearGap01: f64 = 0 @range(0, 0.9) @core(laminaTearGap)
+  // Midrib (costa) radius as a ridge along the blade, petiole to tip, tapering (x leaf length; 0:
+  // none).
+  midribRadiusRatio: f64 = 0 @range(0, 0.03) @core(midribRadius)
+  // Lamina Sag at 1 g: a blade's or rachis's bend toward gravity per metre of its length, not
+  // scaled by flexuralCompliance: lax leaves on a stiff stem, stiff leaves on a weeping one.
+  // null = the order's tropism.selfWeightSag.
+  laminaSag: f64? = null @range(0, 2)
+  // Leaf Droop at 1 g: a leaf turned toward gravity by up to this angle (× gravity up to 1 g),
+  // not past plumb. For the leaves of an axis: at its nodes, on its short shoots and a young
+  // shoot's stand-ins; not on ribbed stems. A rosette's leaves take rosette.outerLeafAngleDeg
+  // and rosette.crownDroopDeg instead.
+  droopDeg: f64 = 0 @range(0, 120) @core(leafDroopDeg)
+  // Leaf Angle Jitter: each leaf of an axis pitched up or down at random by up to this angle.
+  // Not for a rosette's leaves.
+  angleJitterDeg: f64 = 0 @range(0, 45) @core(leafAngleJitterDeg)
+  // Canopy Normal Up-Bias: canopy normals toward up.
+  normalUpBias01: f64 = 0.55 @range(0, 1) @core(normalBias)
+  // Deciduousness (Share of Leaves Shed Each Year). How much falls in autumn.
+  abscission01: f64 = 1 @range(0, 1) @core(abscission)
+  // Foliage Clumping Index (shade share).
+  clumpingIndex01: f64 = 1 @range(0.05, 1) @core(clumpingIndex)
+  // Margin Variegation.
+  variegation01: f64 = 0 @range(0, 1) @core(variegation)
+  // Pinnate: pinna pairs (1 with terminalLeaflet = trifoliolate). Palmate: lobes, at least 3.
+  pinnaPairCount: f64 = 8 @range(1, 60) @core(pinnaePairs)
+  // Sub-Pinnae (bipinnate).
+  subPinnaPairCount: f64 = 5 @range(1, 12) @core(subPinnaePairs)
+  // Pinna Length (of the frond). null = auto.
+  pinnaLengthRatio: f64? = null @range(0, 0.5) @core(pinnaLengthFrac)
+  // Terminal Leaflet (odd-pinnate).
+  terminalLeaflet: bool = false @core(pinnaTerminal)
+  // Pinna Angle to Rachis.
+  pinnaAngleDeg: f64 = 59.8 @range(10, 90)
+  // Pinna Sweep toward Apex.
+  pinnaApexSweepDeg: f64 = 0 @range(0, 60)
+  // Pinna Droop below Frond.
+  pinnaDroopDeg: f64 = 0 @range(-40, 70)
+  // Interjected leaflets: one small pair between each two pinna pairs of a once-pinnate leaf on a
+  // branching axis (a potato's, a tomato's), each this share of the leaflet envelope's length
+  // there. 0 = none.
+  interjectedLeafletRatio: f64 = 0 @range(0, 0.6)
+  // Palmate Fan Half-Spread: of a palmate leaf's leaflets, and of a palmately lobed blade's lobes.
+  palmateHalfSpreadDeg: f64 = 65.89 @range(15, 175) @core(palmateSpreadDeg)
+  // Crozier turns on young fronds.
+  circinateCoil: f64 = 0 @range(0, 14)
+  // Rachis / Stipe Radius (of the frond).
+  rachisRadiusRatio: f64 = 0.008 @range(0.001, 0.02) @core(rachisRadiusFrac)
+  // Cladode Width (× radius).
+  cladodeWidthRatio: f64 = 1.45 @range(0.5, 8) @core(cladodeWidth) @wholePlant
+  // Cladode Thickness (× radius).
+  cladodeThicknessRatio: f64 = 0.42 @range(0.1, 1.5) @core(cladodeThickness) @wholePlant
+  // Cladode Pad Profile: 0 even .. 1 oval pads (obovate: a wedge from the joint, widest past the
+  // middle, a round end; a pad borne on one is seated out at its rim).
+  cladodeOvalProfile01: f64 = 0 @range(0, 1) @core(cladodeProfile) @wholePlant
+  // Sinus angle (degrees) at a peltate pad's notch (0 = entire). null = auto.
+  padSinusDeg: f64? = null
+  // Pitcher Hood (× mouth width).
+  pitcherHoodRatio: f64 = 0 @range(0, 2) @core(pitcherHood)
+  // Pitcher Wing (× tube radius).
+  pitcherWingRatio: f64 = 0 @range(0, 2) @core(pitcherWing)
+  // Pitcher Lip Roll (× mouth radius).
+  pitcherLipRatio: f64 = 0 @range(0, 0.4) @core(pitcherLip)
+  // Pitcher Mouth Slope (× mouth width).
+  pitcherMouthSlopeRatio: f64 = 0 @range(0, 1.5) @core(pitcherMouthSlope)
+  // Node Sheath (× internode).
+  nodeSheathRatio: f64 = 0 @range(0, 1.5) @core(nodeSheathLength)
+  // Node sheaths up to this fraction of the axis.
+  nodeSheathExtent01: f64 = 1 @range(0, 1) @core(nodeSheathExtent)
+  // Colour: abaxial.
+  abaxialColor: Rgb = "#486a46"
+  // Colour: leaf spring.
+  springColor: Rgb = "#479e38" @core(leafSpringColor) @wholePlant
+  // Colour: leaf summer.
+  summerColor: Rgb = "#29702b" @core(leafSummerColor) @wholePlant
+  // Colour: leaf autumn.
+  autumnColor: Rgb = "#d1611c" @core(leafAutumnColor)
+  // Colour: variegation.
+  variegationColor: Rgb = "#dbe6a3"
+  // Colour: sheath.
+  sheathColor: Rgb = "#b8a46a" @wholePlant
+  // Colour: stipe.
+  stipeColor: Rgb = "#6b5a3a"
+  // Colour: midrib; null = the leaf's, paler.
+  midribColor: Rgb? = null
+}
+
+// Needles (leaf.complexity Needle).
+struct Needles {
+  // Needles per Metre of Shoot.
+  perM: f64 = 600 @range(50, 3000) @core(needlesPerM)
+  // Needle Angle to Shoot.
+  angleDeg: f64 = 55 @range(10, 90) @core(needleAngleDeg)
+  // Needles per Fascicle: a bundle from one point on the shoot (a pine's 2, 3 or 5).
+  perFascicle: f64 = 1 @range(1, 5) @core(fascicleSize)
+  // Needled Segment (one instance) Length.
+  segmentLengthM: f64 = 0.05 @range(0.01, 0.2) @core(needleSegmentLength)
+  // Scale Leaves: the width of a shoot clothed in pressed scale leaves, drawn as one scaly cord in
+  // place of needles (0: needles; a cypress's, a juniper's, a thuja's).
+  scaleShootWidthM: f64 = 0 @range(0, 0.02) @core(scaleShootWidth)
+  // Scale-leaf Spray Flatness (0 a round cord, turned any way .. 1 a flat one, lying level: a
+  // thuja's).
+  sprayFlatness01: f64 = 0 @range(0, 1) @core(sprayFlatness)
+}
+
+// Spurs (short shoots) and their leaves.
+struct ShortShoots {
+  // Short Shoots (share of buds).
+  share01: f64 = 0 @range(0, 1) @core(shortShootFraction)
+  // Leaves per Short Shoot.
+  leafCount: f64 = 5 @range(1, 40) @core(shortShootLeaves)
+  // Short Shoot Length (of leaf size).
+  lengthRatio: f64 = 0.2 @range(0.02, 1) @core(shortShootLengthFrac)
+  // Short Shoot Angle to Axis.
+  angleDeg: f64 = 50 @range(10, 90) @core(shortShootAngleDeg)
+  // Spur Leaf Spread.
+  leafSpreadDeg: f64 = 60 @range(10, 110) @core(shortShootLeafAngleDeg)
+}
+
+// Spines and areoles.
+struct Spines {
+  // Radial Spines per Areole.
+  radialCount: f64 = 5 @range(1, 24) @core(spineCount)
+  // Radial Spine Spread.
+  radialSpreadDeg: f64 = 49.46 @range(0, 90) @core(spineSpreadDeg)
+  // Central Spines.
+  centralCount: f64 = 0 @range(0, 8) @core(centralSpineCount)
+  // Central Spine Spread.
+  centralSpreadDeg: f64 = 20 @range(0, 60) @core(centralSpineSpreadDeg)
+  // Central spine length (× radial length).
+  centralLengthRatio: f64 = 1.6 @range(0.5, 4) @core(centralSpineLength)
+  // Spine Length Variation.
+  lengthJitter01: f64 = 0 @range(0, 1) @core(spineLengthJitter)
+  // Spine Base Width (of length).
+  baseWidthRatio: f64 = 0.067 @range(0.01, 0.2) @core(spineWidth)
+  // Areole Felt Pad (of spine length).
+  areoleRatio: f64 = 0 @range(0, 0.5) @core(areoleSize)
+  // Colour: spine.
+  radialColor: Rgb = "#d6cca8" @core(spineColor)
+  // Colour: central spine.
+  centralColor: Rgb = "#6b5644" @core(centralSpineColor)
+  // Colour: areole.
+  areoleColor: Rgb = "#9a917f"
+}
+
+// The stem's armature: stipular spines in pairs at the nodes (acacias), prickles from the
+// bark along it (roses, brambles).
+struct Armature {
+  // Stipular spines: a pair at each node, either side of the leaf (0: none).
+  stipularSpineLengthM: f64 = 0 @range(0, 0.12) @core(stipularSpineLength)
+  // Stipular Spine Angle to the Stem.
+  stipularSpineAngleDeg: f64 = 60 @range(10, 90)
+  // Prickles per metre of stem (0: none).
+  pricklesPerM: f64 = 0 @range(0, 200) @core(prickleDensity)
+  // Prickle Length.
+  prickleLengthM: f64 = 0.006 @range(0.001, 0.03) @core(prickleLength)
+  // Prickle Angle to the Stem's Tip (over 90: hooked back).
+  prickleAngleDeg: f64 = 110 @range(30, 160)
+  // Colour: spines and prickles on the stem.
+  color: Rgb = "#b8a98a" @core(armatureColor)
+}
+
+// Where the plant grows: gravity, light, wind, water.
+struct Environment {
+  // Gravity (m/s²). 0 orbit, 1.62 the Moon, 3.72 Mars. Weight (sag, droop, the crop's bend, what
+  // hangs or falls) is linear in it; what the plant senses of it saturates (gravitySenseHalfG).
+  // Below 1 g the main axis follows the light harder (up to 0.3 g), laterals stand out toward a
+  // right angle, nutation weakens, and roots run shallow, wander and turn from the light:
+  // docs/gravity.md.
+  gravityMps2: f64 = 9.81 @range(0, 15) @core(gravity)
+  // Gravity Sensing: Half Response At (g; 0 = linear in g). The sensed share of gravity is s(1 + h)
+  // / (s + h), s in Earth gravities and h this value: 0 at 0 g, 1 at 1 g, with 0.1 about 0.69 on
+  // the Moon and 0.87 on Mars. It scales the gravitropism of stems, peduncles, fruit and roots. 0.1
+  // is our fit to responses that fade between 0.1 and 0.3 g.
+  gravitySenseHalfG: f64 = 0.1 @range(0, 1) @core(gravSenseHalfG)
+  // Gravimorphism: Build Adapts to Gravity. 0 off. 1 is about the microgravity response of
+  // etiolated seedlings and young Arabidopsis inflorescences (about +16% to +45% length, a weaker
+  // base): stems 18% longer, 4% slimmer and 24% less stiff at 0 g. Off by default: flight studies
+  // of lit plants disagree in sign.
+  gravimorphism: f64 = 0 @range(0, 4)
+  // Gravimorphism: Built as in 0 g Below.
+  gravimorphismFloorG: f64 = 0.25 @range(0.01, 1) @core(gravimorphFloorG)
+  // Light Azimuth. Plant frame, from +X toward +Z.
+  lightAzimuthDeg: f64 = 45 @range(0, 360) @core(lightAz)
+  // Light Elevation. Above the horizontal.
+  lightElevationDeg: f64 = 62 @range(-20, 90) @core(lightEl)
+  // Season. The time of year shown: 0 start of spring .. 1 end of winter
+  // (leaves' colour and fall, flowers and fruit by the growth dates); only what's drawn,
+  // not what's built.
+  season01: f64 = 0.32 @range(0, 1) @core(season)
+  // Share of diffuse sky light against the sun.
+  skyLight01: f64 = 0 @range(0, 1) @core(skyLightFraction)
+  // Beer-Lambert light extinction coefficient of foliage.
+  lightExtinctionK: f64 = 0.5 @range(0, 1.5) @core(lightExtinction)
+  // Wind Strength.
+  windStrength01: f64 = 0.25 @range(0, 1) @core(wind)
+  // Wind speed at windStrength01 = 1.
+  windSpeedAtFullMps: f64 = 6 @range(1, 20) @core(windRefSpeed)
+  // Water Surface Y (m). 0 = no water.
+  waterSurfaceHeightM: f64 = 0 @range(0, 8) @core(waterLevel)
+  // Fluid Current.
+  fluidCurrent01: f64 = 0 @range(0, 1) @core(fluidCurrent)
+  // Epiphyte Substrate Tilt. Epiphyte mount.
+  substrateTiltDeg: f64 = 0 @range(0, 90) @core(substrateTilt)
+  // Ground Slope (deg). The soil's incline under the plant: lateral roots run
+  // along it and aerial roots anchor on it. The stems stay upright. 0 = level.
+  groundSlopeDeg: f64 = 0 @range(0, 60) @core(groundSlope)
+  // Ground Aspect (deg). The downhill bearing of the slope, about the up axis
+  // from +x towards +z (as lightAzimuthDeg).
+  groundAspectDeg: f64 = 0 @range(0, 360) @core(groundAspect)
+  // Root Medium. What the roots grow in. Out of soil the roots hang from the collar (pale,
+  // fine and dense in 'WaterCulture'; longer, sparser and wandering in 'Mist'; short dry stubs
+  // with 'None') and groundSlopeDeg does not apply. The plant grows by the vigor its roots have
+  // in the medium (roots.vigorInSoil01 and the three beside it): stunted below 1, dying back
+  // below about 0.6, dead as a seedling at 0 (docs/root-media.md).
+  rootMedium: RootMedium = Soil
+  // The site's climate and soil (docs/site.md). Each is null when not given, and then does
+  // not act. The plant answers each by its tolerance (`ecology`): within it the plant is
+  // exactly as without the value; toward a limit it is dwarfed, thinned, yellowed or dying
+  // back, each factor in its own way; at or past a limit it is a dead seedling
+  // (PlantOutput.site.dead). The factor it tolerates least sets its size.
+  // Mean temperature of the warmest month (°C): the growing season's warmth. Toward its cool
+  // limit a plant is dwarfed and trained by the wind (krummholz), which is what makes a tree
+  // line.
+  warmestMonthMeanC: f64? = null @core(warmestMonthC)
+  // Mean temperature of the coldest month (°C): toward its cold limit frost kills a plant's shoots
+  // back from their tips.
+  coldestMonthMeanC: f64? = null @core(coldestMonthC)
+  // Soil moisture through the growing season, 0 dry .. 0.5 moist .. 1 waterlogged. Dry: smaller and
+  // fewer leaves, shoots dying back (a succulent shrivels instead), deeper roots. Sodden:
+  // yellowing, a shallow root plate, shoots dying back (a succulent rots at the foot). Roots in
+  // soil only.
+  soilMoisture01: f64? = null @range(0, 1) @core(soilMoisture)
+  // Depth of soil the roots can use (m). Less than the plant needs (ecology.soilDepthNeededM)
+  // dwarfs it and flattens its roots. Roots in soil only.
+  soilDepthM: f64? = null @core(soilDepth)
+  // Soil fertility, 0 barren .. 1 rich. Less than the plant needs (ecology.soilFertilityNeeded01)
+  // dwarfs and yellows it. Roots in soil only.
+  soilFertility01: f64? = null @range(0, 1) @core(soilFertility)
+  // Soil pH (acid below 7, lime-rich above). Outside the plant's range it yellows and is dwarfed.
+  // Roots in soil only.
+  soilPH: f64? = null @range(3, 9)
+  support: Support
+}
+
+// A support the plant grows on (a scene prop, meshes.support).
+struct Support {
+  // Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod.
+  kind: SupportKind = None @core(supportMode)
+  // Support Height.
+  heightM: f64 = 2 @range(0.3, 5) @core(supportHeight)
+  // Support Offset.
+  offsetM: f64 = 0.12 @range(0, 1) @core(supportOffset)
+  // Support Span.
+  spanM: f64 = 2 @range(0.3, 5) @core(supportSpan)
+  // Wire / Rafter Spacing.
+  wireSpacingM: f64 = 0.3 @range(0.05, 1) @core(supportWireSpacing)
+  // Lowest Wire.
+  lowestWireM: f64 = 0.6 @range(0, 2) @core(supportWireStart)
+  // Post Radius.
+  postRadiusM: f64 = 0.025 @range(0.005, 0.1) @core(supportRadius)
+  // Colour of the support (post, wires, wall).
+  color: Rgb = "#8a7356" @core(supportColor)
+}
+
+// Time: years to maturity, seasons of foliage.
+struct Growth {
+  // Years To Maturity.
+  yearsToMaturity: f64 = 1 @range(1, 200)
+  // Leaf Longevity (Years on the Shoot). Years of growth that keep leaves.
+  foliageSeasons: f64 = 3 @range(0.5, 40)
+  // How long, as at most this fraction of yearsToMaturity, a young plant's coarse axes carry
+  // stand-in leaves (0..1).
+  juvenileFoliage01: f64 = 0.15 @core(juvenileFoliageFraction)
+  // Flowering Asynchrony (Phenology Spread). Each flower's own stage, ± this
+  // share of the bud → ripe stages.
+  phenologySpread01: f64 = 0 @range(0, 0.5) @core(phenologySpread)
+  // The plant's year (season 0 = start of spring, 1 = end of winter; a time past 1 is the
+  // next year). Full bloom.
+  bloomTimeYears: f64 = 0.25 @core(bloomTime)
+  // How long a flower lasts, bud to wilted (about bloomTimeYears: open from half of it
+  // before); its stalk grows over the half before the bud, and the fruit sets as it
+  // wilts, about three weeks. The whole plant's flowering spreads further by
+  // phenologySpread01.
+  floweringTimeYears: f64 = 0.06 @core(floweringTime)
+  // Fruit ripe (after bloomTimeYears; may pass 1: fruit over winter, two-year cones).
+  ripeTimeYears: f64 = 0.55 @core(ripeTime)
+  // Fruit falls; null: a quarter year after ripe. At 0 g nothing falls: the fruit stays till the
+  // next sets.
+  fruitFallTimeYears: f64? = null @core(fruitFallTime)
+  // Leaves come out (bud burst): the leaves that fall (the share abscission01 says) are
+  // bare until then and unfold to full size over the next 0.07 (later ones up to 0.03
+  // after); the others stay all year.
+  leafOutTimeYears: f64 = 0.1 @core(leafOutTime)
+  // Leaves start turning to their autumn colour (full 0.36 later, as far as abscission
+  // turns them).
+  leafAutumnTimeYears: f64 = 0.42 @core(leafAutumnTime)
+  // Leaves start falling (the share abscission says, over the next 0.12). At 0 g nothing falls: a
+  // shed leaf stays in place till the next takes it, so the plant is in leaf all year.
+  leafFallTimeYears: f64 = 0.65 @core(leafFallTime)
+  // A herbaceous plant's shoots die down: from this time of year its green stems turn to
+  // wood.deadBarkColor over the next 0.08, standing dead till spring (PlantOutput.tubes.dieDown).
+  // null = never (a woody or evergreen plant).
+  shootDieDownTimeYears: f64? = null @range(0, 1) @core(shootDieDownTime)
+}
+
+// Plant-level architecture.
+struct Habit {
+  // Growth Form. BranchingAxes, BasalRosette, ApicalRosette, CaespitoseTussock.
+  meristemLayout: MeristemLayout = BranchingAxes
+  // Basal Stems (a hedgerow's plants, when in a row).
+  basalStemCount: f64 = 1 @range(1, 60) @core(stemCount)
+  // Radius (m) of the ring the basal stems rise from.
+  basalCrownRadiusM: f64 = 0.16 @core(crownRadius)
+  // A planted row: the basal stems stand evenly along a row this long (m) instead of in the ring (a
+  // hedgerow's). 0 = the ring.
+  stemRowLengthM: f64 = 0 @range(0, 30) @core(stemRowLength)
+  // Basal Spread.
+  basalSpreadAngleDeg: f64 = 2 @range(0, 78) @core(basalSpread)
+  // Prostrate (Procumbent) Habit at 1 g.
+  prostrate01: f64 = 0 @range(0, 1) @core(prostrate)
+  // Underground storage organ. None; Taproot: one swollen root straight down, in the fruit's mature
+  // colour; StolonTubers: stolons from the stem bases, each ending in a tuber (tubers, a plant of
+  // branching axes only).
+  subterraneanOrgan: SubterraneanOrgan = None @core(subterranean)
+  // Twig Clusters: Max Size. Subtrees (an axis of order 1 or more with everything on it)
+  // whose axes total at most this fraction of the main axis's length become instances of
+  // cluster templates (Template kind 'cluster'), shared by every seed. 0 = off. Range
+  // 0 .. 0.5.
+  clusterMaxSizeRatio: f64 = 0 @core(clusterSizeRatio)
+  // Twig Clusters: Templates. The pool's size per settings and age step.
+  clusterTemplateCount: f64 = 32 @range(4, 64) @core(clusterTemplates)
+  // Twig Clusters: Age Step. The pool is baked at the age rounded to this step. Range
+  // 0.02 .. 1.
+  clusterAgeStep01: f64 = 0.1 @core(clusterAgeStep)
+}
+
+// Wood: the pipe model, thickening, stiffness, bark.
+struct Wood {
+  // Pipe Model. Tips, LeafArea.
+  pipeModel: PipeModel = LeafArea
+  // Pipe Model Exponent.
+  pipeModelExponent: f64 = 2.25 @range(1.8, 3.0) @core(pipeExp)
+  // Wood Area per Leaf Area. m² per m².
+  woodAreaPerLeafArea: f64 = 0.0002 @range(0.00002, 0.004)
+  // Disused Pipes per Year of Wood Age.
+  disusedPipesPerYear: f64 = 0.13 @range(0, 2)
+  // Root flare: base radius multiplier over the lowest part of the trunk.
+  rootFlareRatio: f64 = 1.4 @core(flare)
+  // Caudex Swelling (Pachycaul). The bulge's added fraction of radius (to 1.4).
+  caudexSwelling: f64 = 0 @range(0, 1.4)
+  // Stem Water Storage (Succulence): 0 = none, 1 = a succulent stem. A plant failing in its rooting
+  // medium (environment.rootMedium) dies back from its shoot tips without it; with it the tips live
+  // on the store, the base rots in a wet medium and the stems shrivel in none.
+  stemWaterStorage01: f64 = 0 @range(0, 1) @core(stemWaterStorage)
+  // Caudex Peak Height.
+  caudexPeakHeight01: f64 = 0.45 @range(0.15, 0.85) @core(caudexPeak)
+  // Plank Buttress Flanges.
+  buttressFlangeCount: f64 = 0 @range(0, 10) @core(buttressCount)
+  // Buttress Reach. × local radius.
+  buttressReachRatio: f64 = 0 @range(0, 1.4) @core(buttressReach)
+  // Rib Count.
+  ribCount: f64 = 10 @range(4, 18)
+  // Rib Depth. × radius.
+  ribDepthRatio: f64 = 0 @range(0, 0.4) @core(ribDepth)
+  // Internode Constriction: a waist midway between two nodes, the stem narrowed there by this
+  // fraction of its radius and full again at the nodes. Independent of the nodal ring: a stem
+  // may have both.
+  internodeConstriction01: f64 = 0 @range(0, 0.85) @core(internodeConstriction)
+  // Nodal Ring Bulge (Culm): a ring at each node, the stem swollen there by this × radius
+  // between shoulders 0.12 of an internode either side.
+  nodalRingBulgeRatio: f64 = 0 @range(0, 0.5) @core(nodalRingBulge)
+  // Junction Weld: shading blend at junctions.
+  junctionWeld: f64 = 1 @range(0, 3) @core(junctionBlend)
+  // Branch Collar Swelling: a side branch thickened where it leaves its parent, out to 1.5 of its
+  // radii beyond the bark.
+  branchCollar01: f64 = 0 @range(0, 1) @core(branchCollar)
+  // Knots: where a branch was shed, a rounded stub of its wood left on the stem, grown over
+  // (occluded) as the stem thickens on; × the shed branch's base radius, 0 = none.
+  knotSizeRatio: f64 = 0 @range(0, 1.5) @core(knotSize)
+  // Burls: rounded, lumpy outgrowths of the wood on the trunk and main limbs, per metre of them.
+  burlsPerM: f64 = 0 @range(0, 4) @core(burlDensity)
+  // Burl size, × the stem's radius where it grows.
+  burlSizeRatio: f64 = 0.45 @range(0.1, 1.2) @core(burlSize)
+  // Joint Constriction (ribbed and cladode stems).
+  jointConstriction01: f64 = 0.42 @range(0, 0.8) @core(jointConstriction)
+  // Radius Smoothing at Junctions.
+  junctionRadiusSmoothing: f64 = 1 @range(0, 4) @core(radiusSmoothing)
+  // Colour: bark.
+  barkColor: Rgb = "#573d2b"
+  // Colour: dead bark.
+  deadBarkColor: Rgb = "#757066"
+  // Bark Pattern: what the bark's surface is, for the shader (the wood material's
+  // extras.bark; the tubes' geometry does not change). Smooth: none. Furrowed: long ridges
+  // and furrows along the stem (oak, ash, poplar). Plated: plates longer than wide between
+  // fissures (pine, old pear). Scaly: small overlapping flakes (spruce, apple). PeelingPapery:
+  // thin sheets marked by horizontal lines (birch). ExfoliatingPatches: smooth bark shed in
+  // patches over fresh bark (plane, eucalyptus). Fibrous: fine strands along the stem
+  // (redwood, juniper, vines). Lenticellate: smooth with horizontal lenticels (cherry).
+  // RingScarred: a leaf scar round the stem every barkPatternScaleM (palms, bamboo, papaya).
+  // LeafBases: a lattice of old leaf bases (date palm, cycad).
+  barkPattern: BarkPattern = Smooth
+  // Bark Pattern Size (m): a plate's or a flake's width, the spacing of furrows, lenticel
+  // lines, rings or leaf bases. Stems thinner than a fifth of it are smooth, the pattern full
+  // on those wider than four fifths.
+  barkPatternScaleM: f64 = 0.03 @range(0.002, 0.5) @core(barkPatternScale)
+  // Bark Relief: how deep the pattern is, 0 colour alone.
+  barkRelief01: f64 = 0.5 @range(0, 1) @core(barkRelief)
+  // Colour: the bark pattern's second colour: furrows and fissures, the fresh bark under
+  // shed patches, lenticels, scars.
+  barkSecondaryColor: Rgb = "#2e2218"
+  // Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0:
+  // one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper
+  // trunk).
+  oldBarkFromRadiusM: f64 = 0 @range(0, 1) @core(oldBarkFromRadius)
+  // Old Bark Pattern.
+  oldBarkPattern: BarkPattern = Furrowed
+  // Colour: old bark.
+  oldBarkColor: Rgb = "#3a322b"
+  // Colour: stem green.
+  greenStemColor: Rgb = "#387a38" @core(stemGreenColor)
+}
+
+// Roots above ground and below.
+struct Roots {
+  // Aerial Root Density.
+  aerialRootDensity: f64 = 0 @range(0, 3.5)
+  // Lateral roots from each stem's base: a woody plant's thick structural roots, their shoulders
+  // flaring above the soil (a bonsai's nebari) before they run on under it; a herb's or grass's
+  // fibrous roots, thin and steeper. Each forks. 0 = none; a negative value = auto by habit (6
+  // woody, 8 herbaceous, 12 rosette).
+  lateralRootCount: f64 = -1 @range(-1, 24)
+  // A lateral root's reach at maturity (m), at least 0.02; a negative value = auto from plant
+  // height.
+  lateralRootLengthM: f64 = -1 @range(-1, 20) @core(lateralRootLength)
+  // How steeply lateral roots dip below the soil surface (degrees) at 1 g, down to a fifth of it at
+  // 0 g; a negative value = auto (12 woody, 45 fibrous).
+  lateralRootDipDeg: f64 = -1 @range(-1, 80)
+  // Whether roots in soil are output below its surface. false: a root ends at its first point
+  // deeper than its own radius and one that starts deeper is left out, for a scene whose ground
+  // hides them (a tuber's stolon, and roots out of soil, are output whole).
+  belowGround: bool = true @core(rootsBelowGround)
+  // Vigor with the roots in soil (environment.rootMedium 'Soil'): 0 = cannot live in it, 1 =
+  // thrives. Below 1 the plant is stunted and bears less, below about 0.6 its shoots die back from
+  // their tips, at 0 it dies as a seedling. With 1 in soil the plant is exactly as without these
+  // tolerances.
+  vigorInSoil01: f64 = 1 @range(0, 1) @core(vigorInSoil)
+  // Vigor with the roots in aerated nutrient solution ('WaterCulture'), as vigorInSoil01: low for a
+  // plant that rots in standing water.
+  vigorInWaterCulture01: f64 = 0.8 @range(0, 1) @core(vigorInWaterCulture)
+  // Vigor with the roots hanging in misted air ('Mist'), as vigorInSoil01: 1 for an epiphyte.
+  vigorInMist01: f64 = 0.8 @range(0, 1) @core(vigorInMist)
+  // Vigor bare-rooted, with no medium and no water supply ('None'), as vigorInSoil01: above 0 only
+  // for a plant that lives on stored water or on the air's.
+  vigorBareRooted01: f64 = 0 @range(0, 1) @core(vigorBareRooted)
+  // Aerial Roots Far Out on Limbs (null = First Found).
+  aerialRootSpread01: f64? = null @range(0, 1) @core(aerialRootSpread)
+  // Colour: velamen (an epiphyte's aerial roots), and a tuber plant's stolons.
+  velamenColor: Rgb = "#9ead8f"
+}
+
+// What the species tolerates of a site (environment.warmestMonthMeanC and the values beside
+// it; docs/site.md). A range's limits are where the plant cannot live; it is at full vigor a
+// margin inside each (4 °C of summer warmth, 6 °C of winter cold, 0.15 of moisture, 0.75 of
+// pH) and falls linearly to 0 at the limit. A null limit is no limit. The values are
+// judgement set to put species in the order field botany knows, not measurements.
+// PlantOutput.site, and the core's site() without growing a plant, give the vigor these
+// make of a site: what a world uses to choose which species grow where.
+struct Ecology {
+  // Coolest warmest month it lives in (°C): about 10 for trees, less for dwarf shrubs and tundra
+  // herbs.
+  warmestMonthMinC: f64? = 10 @core(warmestMonthMin)
+  // Hottest warmest month it lives in (°C).
+  warmestMonthMaxC: f64? = 30 @core(warmestMonthMax)
+  // Coldest coldest month it lives in (°C): its winter hardiness.
+  coldestMonthMinC: f64? = -20 @core(coldestMonthMin)
+  // Mildest coldest month it lives in (°C): a plant that needs a winter. null = any.
+  coldestMonthMaxC: f64? = null @core(coldestMonthMax)
+  // Driest soil it lives in (environment.soilMoisture01).
+  soilMoistureMin01: f64? = 0.25 @range(0, 1) @core(soilMoistureMin)
+  // Wettest soil it lives in.
+  soilMoistureMax01: f64? = 0.8 @range(0, 1) @core(soilMoistureMax)
+  // The soil depth it needs for its full size (m); on less its vigor is the share it has.
+  soilDepthNeededM: f64 = 0.5 @core(soilDepthNeeded)
+  // The soil fertility it needs for its full size; on barren soil its vigor falls to 0.4.
+  soilFertilityNeeded01: f64 = 0.4 @range(0, 1) @core(soilFertilityNeeded)
+  // Most acid soil it lives in (pH).
+  soilPHMin: f64? = 5
+  // Most alkaline soil it lives in (pH).
+  soilPHMax: f64? = 7.5
+}
+
+struct Tubers {
+  // Stolons bearing a tuber, on the whole plant, shared round its stems.
+  count: f64 = 8 @range(1, 40) @core(tuberCount)
+  // A stolon's run from its stem's base (m): it emerges a quarter of the time to maturity before
+  // initiation01 and is fully run by then.
+  stolonLengthM: f64 = 0.12 @range(0.02, 0.6) @core(tuberStolonLength)
+  // The depth a stolon levels off at (m) at 1 g: it is diageotropic, so with less gravity sensed it
+  // runs shallower and wanders, staying under the surface, and its end goes down far enough to keep
+  // its tuber buried.
+  depthM: f64 = 0.08 @range(0.02, 0.4) @core(tuberDepth)
+  // The largest tuber's length at maturity (m); the others are 0.45 to 1 of it.
+  lengthM: f64 = 0.08 @range(0.01, 0.3) @core(tuberLength)
+  // A tuber's length / width.
+  elongation: f64 = 1.3 @range(0.6, 4) @core(tuberElongation)
+  // When a stolon's tip starts to swell, as a fraction of the time to maturity; the tuber is full
+  // size at maturity. Its size follows the plant's age, not the season.
+  initiation01: f64 = 0.4 @range(0, 0.95) @core(tuberInitiation)
+  // Colour: the tuber's skin (periderm). The stolons take roots.velamenColor.
+  skinColor: Rgb = "#c8a868" @core(tuberColor)
+}
+
+// The pollen-bearing structures of a plant that bears them apart from its seed-bearing ones
+// (a birch's, an oak's or a hazel's catkins, a pine's pollen cones): borne at the tips of
+// the leafy shoots of a plant old enough to flower, out for a few weeks each year, then
+// shed. The seed-bearing structures are the inflorescence group's.
+struct Staminate {
+  // None, or Catkin: a slender spike of scales (a pollen cone is a short, stiff one:
+  // pendulous01 0).
+  layout: StaminateLayout = None @core(staminateLayout)
+  // Terminal: together at the shoot's tip (birch, hazel, alder). Axillary: one at each of
+  // the shoot's last nodes (oak, walnut, a pine's cluster below the new shoot).
+  position: StaminatePosition = Terminal @core(staminatePosition)
+  // Catkins a shoot.
+  countPerShoot: f64 = 2 @range(1, 24) @core(staminateCount)
+  // The share of shoots that bear them.
+  shootShare01: f64 = 0.6 @range(0, 1) @core(staminateShootShare)
+  // A catkin's length (m).
+  lengthM: f64 = 0.05 @range(0.004, 0.3) @core(staminateLength)
+  // A catkin's radius (m).
+  radiusM: f64 = 0.004 @range(0.0008, 0.02) @core(staminateRadius)
+  // How far it hangs: 0 stands out as its bud points, 1 hangs plumb (less with less gravity).
+  pendulous01: f64 = 1 @range(0, 1) @core(staminatePendulous)
+  // Its colour in flower.
+  color: Rgb = "#c9b458" @core(staminateColor)
+  // When they are fully out (fraction of the year).
+  bloomTimeYears: f64 = 0.12 @range(0, 1) @core(staminateBloomTime)
+  // When they are shed.
+  sheddingTimeYears: f64 = 0.24 @range(0, 1.5) @core(staminateShedTime)
+}
+
+// Rosettes and tussocks (habit.meristemLayout).
+struct Rosette {
+  // Rosette Heading: closing into a bulb.
+  heading01: f64 = 0 @range(0, 1) @core(rosetteHeading)
+  // Rosette: share of inner leaves still emerging.
+  emergingLeaves01: f64 = 0 @range(0, 0.6) @core(rosetteYoungFraction)
+  // Rosette: share of outer leaves dead.
+  deadLeaves01: f64 = 0 @range(0, 0.6) @core(rosetteDeadFraction)
+  // Pitch (degrees from vertical) of a rosette's inner leaves. null = auto.
+  innerLeafAngleDeg: f64? = null @core(rosetteInnerDeg)
+  // Pitch (degrees from vertical) of a rosette's outer leaves. null = auto.
+  outerLeafAngleDeg: f64? = null @core(rosetteOuterDeg)
+  // Droop (degrees) of an apical rosette's outer leaves (20..170). null = auto.
+  crownDroopDeg: f64? = null
+  // Furled leaves: an apical rosette's youngest simple leaves still rolled up into a spike
+  // (convolute vernation: a banana's cigar leaf).
+  furledLeaves: f64 = 0 @range(0, 3)
+  // Dead leaf collapse: an apical rosette's dead leaves (deadLeaves01) folded shut along the
+  // midrib, shrunk across and hanging straight down the stem; it scales with the leaf's weight
+  // (none at 0 g).
+  deadLeafCollapse01: f64 = 0 @range(0, 1) @core(deadLeafCollapse)
+  // Suckers: an apical rosette's shoots from the corm round the stem, each a younger stem of the
+  // same plant with its own crown (a banana's followers).
+  suckerCount: f64 = 0 @range(0, 6)
+  // The first sucker's emergence, as a fraction of the time to maturity: it grows as the plant does
+  // from then, so at maturity it is the size the plant had at 1 minus this.
+  suckerEmergence01: f64 = 0.4 @range(0, 0.92) @core(suckerEmergence)
+  // Time between successive suckers' emergence, as a fraction of the time to maturity (none after
+  // 0.92).
+  suckerInterval01: f64 = 0.2 @range(0, 0.5) @core(suckerInterval)
+  // A sucker's distance from the stem's surface, in the stem's base radii (plus its own radius).
+  suckerSpacingRatio: f64 = 2.2 @range(0.5, 6) @core(suckerSpacing)
+  // A sucker's lean out from the stem (degrees from vertical) as it emerges.
+  suckerLeanDeg: f64 = 12 @range(0, 45)
+  // Stolons (runners): a basal rosette's stems creeping out over the ground, each rooting a
+  // daughter rosette at its tip once fully run (a strawberry's).
+  stolonCount: f64 = 0 @range(0, 12)
+  // A stolon's run from the crown to its daughter rosette (m).
+  stolonLengthM: f64 = 0.5 @range(0.05, 2) @core(stolonLength)
+  // The first stolon's emergence, as a fraction of the time to maturity; each runs out over the
+  // next quarter of it, then roots its daughter.
+  stolonEmergence01: f64 = 0.3 @range(0, 0.95) @core(stolonEmergence)
+  // Time between successive stolons' emergence, as a fraction of the time to maturity.
+  stolonInterval01: f64 = 0.1 @range(0, 0.5) @core(stolonInterval)
+  // A stolon's radius (m).
+  stolonRadiusM: f64 = 0.002 @range(0.0005, 0.01) @core(stolonRadius)
+  // A stolon's colour.
+  stolonColor: Rgb = "#9a5a44"
+  // Share (0..1) of leaves that float on the water surface.
+  floatingLeaves01: f64 = 0 @core(floatingLeafFraction)
+  // Head Leaves: fraction closing into a head.
+  headLeaves01: f64 = 0 @range(0, 0.9) @core(headLeaves)
+  // Head Elongation (height / width).
+  headElongation: f64 = 1 @range(0.5, 3)
+  // Head Leaf Wrap.
+  headWrapDeg: f64 = 160 @range(60, 176)
+  // Head Outer Leaves Peel Open.
+  headPeel: f64 = 0.3 @range(0, 1.5)
+  // Head Blanching (Pale Inner Leaves).
+  headBlanch01: f64 = 0.6 @range(0, 1) @core(headBlanch)
+  // Leaf Sheath (pseudostem), × leaf size.
+  leafSheathRatio: f64 = 0 @range(0, 1.5) @core(leafSheathLength)
+  // Colour: senescent.
+  deadLeafColor: Rgb = "#8a6b3d" @core(senescentColor)
+}
+
+// Where and how flowers are borne.
+struct Inflorescence {
+  // Inflorescence Type. None, Solitary, Raceme, TieredWhorl, Panicle, Umbel, Capitulum,
+  // Strobilus, Spike. A Spike is an unbranched axis of stalkless florets (a cereal ear, a
+  // catkin, a cattail), drawn as one template an ear: the spike* fields below size it.
+  layout: InflorescenceLayout = None @core(inflorescenceType)
+  // Inflorescence Position. Terminal, Axillary, Cauliflorous.
+  position: InflorescencePosition = Terminal @core(inflPos)
+  // Terminal Organ. None, BractBud, VegetativeCrown.
+  terminalOrgan: TerminalOrgan = None
+  // Most inflorescences on the plant. null = auto.
+  maxCount: f64? = null @core(maxInflorescences)
+  // Borne Low .. High in Crown (null = First Found). -1 low .. 1 high in the crown.
+  heightBias: f64? = null @range(-1, 1) @core(inflHeightBias)
+  // Borne only above this fraction of the crown.
+  minHeight01: f64 = 0 @range(0, 0.95) @core(inflHeightMin)
+  // Peduncle length (m); what it measures depends on the layout. Solitary: the flower's
+  // stalk, drawn 0.55 × this (none on a scape, or under a large fruit resting on the
+  // ground). Strobilus: not read (a fixed 0.05 m stalk). Capitulum: the head's neck, at
+  // least 0.08 × the head's scale, read only when flower.capitulumRadiusM is set. Umbel:
+  // the peduncle; its rays are 0.45 × this, at least 0.06 m. Raceme, Panicle and
+  // TieredWhorl: the whole rachis (a tussock's spikelet raceme sizes its own); a panicle's
+  // side branches are up to 0.24 × this. Spike: the bare stalk under the spike, bent by
+  // peduncleGravitropism (none on a scape).
+  peduncleLengthM: f64 = 0.16 @core(peduncleLen)
+  // A ground rosette's scape (its leafless flowering stem) height, × leaf size. null = auto (about
+  // 1.1).
+  scapeHeightRatio: f64? = null @range(0.1, 5)
+  // Scapes: the flowering stems (a grass's culms) a ground rosette or tussock sends up.
+  // null = auto: 6 for a tussock, 3 for a floating rosette, else 1.
+  scapeCount: f64? = null @range(1, 80)
+  // A ground rosette's scape radius at its base (m).
+  scapeRadiusM: f64 = 0.012 @range(0.0005, 0.08) @core(scapeRadius)
+  // Peduncle Gravitropism at 1 g: -1 up .. 1 down.
+  peduncleGravitropism: f64 = 0.45 @range(-1, 1) @core(peduncleGrav)
+  // Tiers along the Rachis. A tiered whorl's and a panicle's tiers along the rachis; a raceme has 2
+  // x this many florets, at least 4; the other layouts do not read it.
+  tierCount: f64 = 4 @range(1, 16) @core(whorlTiers)
+  // Flowers / Branches / Rays per Tier. A tiered whorl's units in each whorl; a panicle's side
+  // branches in a tier, fewer toward the tip (to a quarter), at least 2; an umbel's rays; a raceme
+  // does not read it.
+  unitsPerTier: f64 = 6 @range(1, 20)
+  // Panicle: flowers in the umbellate cluster at each side branch's tip (an agave's); umbel: at
+  // each spoke's tip, the spokes then of three lengths (an elder's cyme); 1 = one flower.
+  flowersPerCluster: f64 = 1 @range(1, 40) @core(panicleClusterSize)
+  // A spike's length (m): the part of its axis that bears florets.
+  spikeLengthM: f64 = 0.08 @range(0.005, 0.6) @core(spikeLength)
+  // A spike's radius at its widest, florets included (m).
+  spikeRadiusM: f64 = 0.008 @range(0.001, 0.06) @core(spikeRadius)
+  // A spike's florets per metre of its length (4 to 600 are drawn).
+  spikeFloretsPerM: f64 = 400 @range(20, 3000)
+  // How far a spike narrows toward its tip (0 a cylinder, 1 to a point).
+  spikeTaper01: f64 = 0.3 @range(0, 1) @core(spikeTaper)
+  // What a spike's florets are. Scale: overlapping bracts (a catkin, a cattail). Spikelet:
+  // plump grains, awned by spikeAwnLengthM (a cereal ear). Both take spikeletColor, turning
+  // to spikeletRipeColor at growth.ripeTimeYears, and stand till the fruit's fall. Flower:
+  // the flower of the `flower` group at each floret (60 a spike at most), over a calyx
+  // that stays on after (lavender, plantain).
+  spikeFloret: SpikeFloret = Spikelet
+  // Ranks the florets of a spike stand in (2 a wheat ear's, 6 a six-row barley's). null = a spiral.
+  spikeRowCount: f64? = null @range(1, 12) @core(spikeRows)
+  // The awn (bristle) at each floret's tip (m); 0 = awnless.
+  spikeAwnLengthM: f64 = 0 @range(0, 0.25) @core(spikeAwnLength)
+  // Arc (degrees, 30..360) a tier's units spread over round the axis.
+  unitArcDeg: f64 = 360
+  // How far a tier's units point outward (with unitAlong).
+  unitSplay01: f64 = 0.86 @core(unitSplay)
+  // How far a tier's units point along the axis (negative: back down it).
+  unitAlong: f64 = 0.48
+  // Flowers per Apex (Terminal).
+  flowersPerApex: f64 = 1 @range(1, 24)
+  // Apex Flower Ring Angle.
+  apexFlowerAngleDeg: f64 = 55 @range(0, 90)
+  // Lone Apex Flower Tilt (deg).
+  apexFlowerTiltDeg: f64 = 0 @range(0, 90)
+  // Apex Flowering Chance.
+  apexFlowerProb01: f64 = 0.48 @range(0, 1) @core(apexFlowerProb)
+  // Spathe Wrap.
+  spatheWrap01: f64 = 0 @range(0, 1) @core(spatheWrap)
+  // Colour: bract.
+  bractColor: Rgb = "#5c152e"
+  // Colour: stalk.
+  stalkColor: Rgb = "#477a33"
+  // Colour: spikelet.
+  spikeletColor: Rgb = "#c7c28f"
+  // Colour: spikelet ripe.
+  spikeletRipeColor: Rgb = "#d9b870"
+}
+
+// The flower.
+struct Flower {
+  // Petal / Tepal Count.
+  petalCount: f64 = 5 @range(3, 40)
+  // Petal Length (m): a petal's or tepal's length; a spathe is 1.94 times it (times
+  // spatheWrap01).
+  petalLengthM: f64 = 0.074 @range(0.003, 0.35) @core(petalLength)
+  // Flower Variants: how many flower templates the plant's flowers share; each flower
+  // takes one by its own draw.
+  variantCount: f64 = 1 @range(1, 16) @core(flowerVariants)
+  // Petal Jitter: how ragged each flower variant's petals are: each petal's place,
+  // length, width and spread.
+  petalJitter01: f64 = 0 @range(0, 1) @core(petalJitter)
+  // Corolla Whorls (Double).
+  corollaWhorlCount: f64 = 1 @range(1, 4) @core(corollaWhorls)
+  // Corolla Fusion: free petals .. tube.
+  corollaFusion01: f64 = 0 @range(0, 1) @core(corollaFusion)
+  // Corolla Cupping: 0 an open corolla, 1 a cup; above 1 the petals stand closed (a tulip's
+  // goblet).
+  corollaCup: f64 = 0 @range(0, 1.5)
+  // Corolla Tube Width.
+  corollaTubeWidthRatio: f64 = 1 @range(0.2, 2) @core(corollaTubeWidth)
+  // Floral Symmetry. Actinomorphic, Zygomorphic.
+  symmetry: FloralSymmetry = Actinomorphic @core(floralSymmetry)
+  // Lip Size (× petal). null = auto.
+  labellumRatio: f64? = null @range(0.3, 2) @core(labellumScale)
+  // Petal Apex (Pointed↔Rounded).
+  petalApexRoundness01: f64 = 0 @range(0, 1) @core(petalApexShape)
+  // Petal Curl (Across).
+  petalCurl01: f64 = 0 @range(0, 1) @core(petalCurl)
+  // Capitulum Ray Florets.
+  rayFloretCount: f64 = 12 @range(3, 60) @core(rayCount)
+  // Ray floret series: 1 a single ring; more, a double head whose inner series are shorter and
+  // cupped up over the disc (a decorative dahlia's).
+  rayWhorlCount: f64 = 1 @range(1, 12) @core(rayWhorls)
+  // Ray floret (ligule) width, × the width that fills the disc's rim; ray florets take the petal
+  // apex roundness and curl too (quilled rays: curl 1).
+  rayWidthRatio: f64 = 1 @range(0.2, 3)
+  // How far the innermost ray series cups up over the disc (degrees; a ball head's close over it).
+  rayInnerCupDeg: f64 = 72 @range(0, 170)
+  // Capitulum Receptacle (Disc) Radius (m, null = from Leaves).
+  capitulumRadiusM: f64? = null @range(0.005, 0.25) @core(capitulumRadius)
+  // Ray Length (× disc radius).
+  rayLengthRatio: f64 = 2.2 @range(0.2, 4)
+  // Colour: petal.
+  petalColor: Rgb = "#fae8ee"
+  // Colour of the lip (zygomorphic flowers); null = the petal colour.
+  labellumColor: Rgb? = null
+  // Colour: calyx.
+  calyxColor: Rgb = "#387529"
+  // Colour: floral center.
+  centerColor: Rgb = "#f2c72e" @core(floralCenterColor)
+  // Colour: disc.
+  discColor: Rgb = "#8c521a"
+  // Colour: ray.
+  rayColor: Rgb = "#f5ad1f"
+}
+
+// The fruit.
+struct Fruit {
+  // Fruit Structure. Simple, PackedDrupelets.
+  aggregation: PericarpAggregation = Simple @core(fruitAggregation)
+  // Drupelets (Fruitlets).
+  subunitCount: f64 = 22 @range(4, 200)
+  // Fruit Radius (m).
+  radiusM: f64 = 0.045 @range(0.002, 0.32) @core(fruitScale)
+  // Fruit Elongation (length / width).
+  elongation: f64 = 1.1 @range(0.45, 16) @core(fruitElongation)
+  // Fruit Density (kg/m³). A fruit's mass at full size is this times
+  // the volume its template encloses (Template.collider.massKg): about 800 for an
+  // apple, 1000 for a tomato, 450 for a ripe cone.
+  densityKgPerM3: f64 = 1000 @range(50, 1200) @core(fruitDensity)
+  // Fruit Set: the share of flowers that set fruit; the others bloom and bear none
+  // (each flower's own draw from the seed). About 0.1 for an apple, 0.6 for a tomato,
+  // 1 for a cone.
+  setFraction01: f64 = 1 @range(0, 1) @core(fruitSet)
+  // Fruit Variants: how many fruit templates the plant's fruit share; each fruit takes
+  // one by its own draw (a few for apples or tomatoes, 1 for a cone or grain). Range
+  // 1 .. 16.
+  variantCount: f64 = 1 @core(fruitVariants)
+  // Fruit Asymmetry: how unlike each other the fruit variants are: one side swollen and
+  // the body leaning (volume, so mass, is kept).
+  asymmetry01: f64 = 0 @range(0, 1) @core(fruitAsymmetry)
+  // Widest Point (Ovoid ↔ Obovoid).
+  peakPos01: f64 = 0.5 @range(0.18, 0.82) @core(fruitPeak)
+  // Fruit Distal Taper.
+  distalTaper01: f64 = 0.1 @range(0, 0.95) @core(fruitTaper)
+  // Fruit End Bluntness. null = auto.
+  endBluntness01: f64? = null @range(0, 1) @core(fruitBluntness)
+  // Polar Cavities (Stalk Cavity & Apical Basin).
+  polarIndent01: f64 = 0 @range(0, 0.45) @core(fruitPolarIndent)
+  // Fruit Rib Count.
+  ribCount: f64 = 0 @range(0, 16) @core(fruitRibCount)
+  // Fruit Rib Depth.
+  ribDepth01: f64 = 0 @range(0, 0.45) @core(fruitRibDepth)
+  // Fruit Flatness.
+  flatness01: f64 = 0 @range(0, 0.8) @core(fruitFlatness)
+  // Torulose Bulges (Seed Locules, Loment).
+  locularBulge01: f64 = 0 @range(0, 0.35) @core(fruitLoment)
+  // Fruit Carriage at 1 g (− Erect / + Pendent): -1 up .. 1 down.
+  gravitropism: f64 = 0.5 @range(-1, 1) @core(fruitGrav)
+  // Fruit Curvature.
+  curvature01: f64 = 0 @range(0, 1) @core(fruitCurve)
+  // Wings per Fruit (a Samara's: 1 an ash's, 2 a maple's pair, 3 a birch-like ring).
+  wingCount: f64 = 0 @range(0, 5) @core(fruitWingCount)
+  // Wing Length (in fruit lengths, from the fruit's base).
+  wingLengthRatio: f64 = 1.5 @range(0.3, 6) @core(fruitWingLength)
+  // Wing Width (in wing lengths).
+  wingWidthRatio: f64 = 0.3 @range(0.05, 1.2) @core(fruitWingWidth)
+  // Wing Lean off the Fruit's Axis.
+  wingSpreadDeg: f64 = 0 @range(0, 90) @core(fruitWingSpreadDeg)
+  // Cupule (the share of the fruit a cup covers from its base: an acorn's cup, a husk, a burr).
+  cupuleCover01: f64 = 0 @range(0, 1) @core(fruitCupuleCover)
+  // Cupule Spines (0 a smooth cup .. 1 a chestnut's burr).
+  cupuleSpines01: f64 = 0 @range(0, 1) @core(fruitCupuleSpines)
+  // Colour: fruit immature.
+  immatureColor: Rgb = "#3d8229" @core(fruitImmatureColor)
+  // Colour: fruit mature.
+  matureColor: Rgb = "#dc2626" @core(fruitMatureColor)
+}
+
+// Surface values per mesh part, output as glTF 2.0 materials (PlantOutput.materials):
+// roughness is pbrMetallicRoughness.roughnessFactor, translucency and its colour
+// KHR_materials_diffuse_transmission. Wood and supports are closed solids; flowers and
+// fruit are drawn from both sides.
+struct Material {
+  // Bark Roughness. 0 mirror .. 1 matte.
+  woodRoughness01: f64 = 0.85 @range(0, 1) @core(woodRoughness)
+  // Leaf Roughness. Waxy leaves about 0.35, hairy 0.8.
+  leafRoughness01: f64 = 0.55 @range(0, 1) @core(leafRoughness)
+  // Leaf Translucency. The share of light through a leaf, diffused (diffuseTransmissionFactor):
+  // thin leaves about 0.45, leathery or succulent 0.1 .. 0.2.
+  leafTranslucency01: f64 = 0.4 @range(0, 1) @core(leafTranslucency)
+  // Leaves Two-Sided. A sheet seen from both sides (false: closed solids such as needles).
+  leafTwoSided: bool = true
+  // Leaf Subsurface Tint. The colour of light through a leaf (diffuseTransmissionColorFactor,
+  // linear in the output); null = the leaf's own colour at the season, brightened.
+  leafSubsurfaceColor: Rgb? = null
+  // Flower & Fruit Roughness. Glossy fruit about 0.25, petals 0.6, cones 0.85.
+  reproductiveRoughness01: f64 = 0.5 @range(0, 1) @core(reproRoughness)
+  // Flower & Fruit Translucency. Petals about 0.4, cones 0.
+  reproductiveTranslucency01: f64 = 0.3 @range(0, 1) @core(reproTranslucency)
+  // Flower & Fruit Subsurface Tint. The colour of light through petals and fruit skin
+  // (diffuseTransmissionColorFactor).
+  reproductiveSubsurfaceColor: Rgb = "#f0d8b8" @core(reproSubsurfaceColor)
+  // Leaf Pubescence. How densely hairs (trichomes) cover the leaf: a soft silvery sheen at grazing
+  // angles (KHR_materials_sheen). Glabrous 0; tomato about 0.45, sunflower (hispid) 0.6, lamb's ear
+  // 0.9.
+  leafPubescence01: f64 = 0 @range(0, 1) @core(leafPubescence)
+  // Leaf Glaucousness. A bloom of epicuticular wax crystals: a fine bluish-white sheen
+  // (KHR_materials_sheen). Cabbage about 0.75, echeveria 0.6, tulip 0.45.
+  leafGlaucousness01: f64 = 0 @range(0, 1) @core(leafGlaucousness)
+  // Leaf Cuticle Gloss. A smooth, thick cuticle: a clear glossy coat over the leaf's colour
+  // (KHR_materials_clearcoat). Ivy, holly about 0.5; matte leaves 0.
+  leafCuticleGloss01: f64 = 0 @range(0, 1) @core(leafCuticleGloss)
+  // Fruit Bloom. The waxy bloom on fruit (grapes, plums, blueberries): a bluish-white sheen
+  // (KHR_materials_sheen).
+  reproductiveBloom01: f64 = 0 @range(0, 1) @core(reproBloom)
+  // Fruit & Petal Cuticle Gloss. A glossy skin (apples, peppers, tomatoes): a clear coat
+  // (KHR_materials_clearcoat).
+  reproductiveCuticleGloss01: f64 = 0 @range(0, 1) @core(reproCuticleGloss)
+}
+
+// How the page frames a plant (presets carry it; not a parameter of the plant).
+struct View @page {
+  // Camera distance (m).
+  distanceM?: f64
+  // Camera target height (m).
+  targetHeightM?: f64
+}
+
+// A host's options, read beside the parameters: not part of a plant's description.
+struct HostOptions @options {
+  // true: leaves and other organs also come as one mesh, for an exporter.
+  organsAsMesh: bool = false
+  // The blade organs' level of detail (null: the core's own).
+  bladeLod: f64? = null
+}
+
+ts {
+/** An example parameter set: a patch, and how the page frames it. */
+export type VerdantPreset = VerdantParamsPatch & { view?: VerdantView };
+}

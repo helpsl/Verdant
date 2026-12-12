@@ -3,7 +3,7 @@
 #   verdant-core.wasm          the module
 #   Verdant.h, VerdantConstants.h   the C interface it exports
 #   Verdant.d.ts               the output's layout, and the messages a worker that runs the module speaks
-#   PlantParams.d.ts           the parameters
+#   PlantParams.d.ts, PlantParams.schema.json   the parameters: their types and their JSON Schema
 #   VerdantConstants.d.ts, VerdantConstants.json   the shared constants
 #   presets/                   the example plants: index.json (their order) and one file each
 #
@@ -17,7 +17,7 @@ endif()
 file(REMOVE_RECURSE "${OUT}")
 file(MAKE_DIRECTORY "${OUT}")
 file(COPY "${MODULE}" "${ROOT}/cpp/include/Verdant.h" "${GENERATED}/include/VerdantConstants.h"
-  "${ROOT}/api/Verdant.d.ts" "${ROOT}/api/PlantParams.d.ts"
+  "${ROOT}/api/Verdant.d.ts" "${GENERATED}/api/PlantParams.d.ts" "${GENERATED}/api/PlantParams.schema.json"
   "${GENERATED}/api/VerdantConstants.d.ts" "${GENERATED}/api/VerdantConstants.json"
   "${ROOT}/presets" "${ROOT}/LICENSE"
   DESTINATION "${OUT}")

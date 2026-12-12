@@ -4,6 +4,7 @@
 #include "Grower.hpp"
 #include "JsMath.hpp"
 #include "Mesh.hpp"
+#include "ParamEnums.hpp"
 #include "Params.hpp"
 #include <array>
 #include <cstddef>
@@ -53,8 +54,8 @@ void Grower::woodMesh() {
   const Vec3 greenStemColor = HexRgb(config.stemGreenColor.view());
   const Vec3 velamenColor = paleRootColor();
   const double diedDown = diedDownAt(config.season);
-  const bool isRibbed = config.crossSectionMode == CrossSectionMode::Ribbed;
-  const bool isCladode = config.crossSectionMode == CrossSectionMode::CladodeFlat;
+  const bool isRibbed = config.crossSectionMode == CrossSection::Ribbed;
+  const bool isCladode = config.crossSectionMode == CrossSection::CladodeFlat;
   std::vector<Branch*> allStems = branches;
   allStems.insert(allStems.end(), aerialRoots.begin(), aerialRoots.end());
 

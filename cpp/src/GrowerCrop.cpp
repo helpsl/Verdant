@@ -19,6 +19,7 @@
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
 #include "OrganSet.hpp"
+#include "ParamEnums.hpp"
 
 namespace verdant {
 

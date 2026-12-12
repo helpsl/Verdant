@@ -61,8 +61,9 @@ cmake --preset native -DVERDANT_CLANG_TIDY=ON         # clang-tidy (cpp/.clang-t
 ```
 
 Nothing built or generated is in the repository, and nothing but CMake and the compiler
-runs in the build: it writes the constants' C, TypeScript and JSON versions into
-`cpp/build/generated/` (`cmake/GenerateConstants.cmake`). `.github/workflows/build.yml`
+runs in the build: verdant-gen (`cpp/tools/verdant-gen`, built first) writes what the
+definition files in `api/` define into `cpp/build/generated/` (`cmake/VerdantGenerate.cmake`,
+docs/definitions.md). `.github/workflows/build.yml`
 builds and tests every platform (the module, under wasmtime; Windows, macOS, Linux x64 and
 arm64; Android is built only). Publishing a GitHub release (tag `v1.2.3`) attaches the
 package (`cmake/Package.cmake`: the module, `Verdant.h`, the types, the constants and the
@@ -158,8 +159,8 @@ workers, each with its own instance.
 | `cpp/src/JsMath.hpp` | JavaScript's `Math` (and ToInt32/ToUint32) over it |
 | `cpp/src/Base.hpp` | Section 1 of the core: PRNG, hash32, V3, transport frames, colours |
 | `cpp/src/Mesh.hpp` | Keyed colours (`Col`, up to 6 keys) and `MeshBuf` |
-| `cpp/src/ParamList.inc` | The parameters, one a row: the field the core reads, its kind, default and documented name |
-| `cpp/src/Params.hpp` | `Params` (a member per row), the enums, the field table and the packed form's hash, all from that list |
+| `api/PlantParams.vdef` | The parameters, defined once: the generated `ParamList.inc` (one a row: the field the core reads, its kind, default and documented name) and `ParamEnums.hpp` (their enums) |
+| `cpp/src/Params.hpp` | `Params` (a member per row), the field table and the packed form's hash, all from that list |
 | `cpp/src/ParamsJson.cpp` | The parameters read from JSON by their documented names, and packed; a JSON number as the nearest double |
 | `cpp/src/LightField.hpp` | Section 2: `LightField3D`, `FoliageLight` (float32 cells, as the JavaScript) |
 | `cpp/src/Support.hpp`, `.cpp` | Section 2: supports, `querySurface`, `supportMesh`; `plantYear` |
@@ -173,8 +174,8 @@ workers, each with its own instance.
 | `cpp/src/ByteStream.hpp` | `ByteWriter`, `ByteReader`: the bytes of pools and forms |
 | `cpp/src/Tape.hpp` | `Tape`: the output as ops (values, arrays, objects) and typed arrays, for the glue to read back |
 | `cpp/include/Verdant.h` | The C interface, every platform's |
-| `cpp/include/VerdantConstants.hpp` | The constants and enums the core shares with its hosts (tape ops, buffer types, decode errors, strides, times), written once: `enum class` and `UPPER_SNAKE` constants |
-| `cpp/cmake/GenerateConstants.cmake` | Makes its C (`VerdantConstants.h`), TypeScript and JSON versions in `cpp/build/generated/` (the build runs it) |
+| `api/VerdantConstants.vdef` | The constants and enums the core shares with its hosts (tape ops, buffer types, decode errors, strides, times), written once; generated as `VerdantConstants.hpp` for the core and C, TypeScript and JSON for hosts |
+| `cpp/tools/verdant-gen/`, `cpp/cmake/VerdantGenerate.cmake` | The definition files' generator and the CMake function that runs it (docs/definitions.md) |
 | `cpp/src/Core.cpp` | Its functions (`Verdant*`) |
 | `cpp/src/Host.hpp` | The host's hooks, as the core calls them |
 | `cpp/src/platform/Wasm.cpp` | The module's runtime (new/delete, traps, `_initialize`) and hooks (imports) |
@@ -241,7 +242,7 @@ new C++ is compared with the JavaScript before the next step starts.
 
 `src/verdant-core.js` is gone. What used it, and where each went:
 
-1. **Parameters.** The core holds its own (`cpp/src/ParamList.inc`: each field, its
+1. **Parameters.** The core holds its own (`api/PlantParams.vdef`: each field, its
    default and its documented name) and reads them from JSON. A page's flat form of them
    (one key a control) is the host's, in its `VerdantParams.js`. The build version is the module's
    (`VerdantBuildVersion`), which the plant key takes.

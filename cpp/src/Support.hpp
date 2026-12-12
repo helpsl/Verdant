@@ -34,7 +34,7 @@ struct Support {
   struct Pod {
     double centerHeight, radius;
   };
-  SupportMode mode{};
+  SupportKind mode{};
   std::vector<Cap> caps;
   std::optional<Wall> wall;
   std::optional<Pod> pod;

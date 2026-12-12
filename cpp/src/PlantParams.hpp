@@ -7,8 +7,8 @@
 #include <string_view>
 #include <vector>
 
-#include "../include/VerdantConstants.hpp"
 #include "Params.hpp"
+#include "VerdantConstants.hpp"
 
 namespace verdant {
 

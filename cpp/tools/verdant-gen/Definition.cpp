@@ -1,0 +1,504 @@
+// Reads a definition file into a Definition, and the names and values the emitters share.
+#include "Definition.hpp"
+
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <set>
+#include <sstream>
+
+namespace verdant::gen {
+
+namespace {
+
+bool IsIdentifierStart(char c) { return std::isalpha(static_cast<unsigned char>(c)) || c == '_'; }
+bool IsIdentifierChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+
+// The text cut into lines, with each line's comment and the blank lines kept for the docs.
+class Reader {
+public:
+  Reader(const std::string& text, const std::string& sourceName) : sourceName(sourceName) {
+    std::string line;
+    std::istringstream stream(text);
+    while (std::getline(stream, line)) {
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      lines.push_back(line);
+    }
+  }
+
+  Definition read() {
+    Definition definition;
+    definition.sourceName = sourceName;
+    // the file's own comment: the first block, ended by a blank line
+    if (!lines.empty() && Trimmed(lines[0]).starts_with("//")) {
+      size_t i = 0;
+      Doc doc;
+      while (i < lines.size() && Trimmed(lines[i]).starts_with("//")) doc.push_back(CommentText(lines[i++]));
+      if (i < lines.size() && Trimmed(lines[i]).empty()) {
+        definition.fileDoc = doc;
+        lineIndex = i;
+      }
+    }
+    for (;;) {
+      Doc doc = takeDoc();
+      if (lineIndex >= lines.size()) break;
+      const std::string word = peekWord();
+      if (word == "namespace") {
+        expectWord("namespace");
+        definition.cppNamespace = identifier();
+        endLine();
+      } else if (word == "prefix") {
+        expectWord("prefix");
+        definition.prefix = identifier();
+        endLine();
+      } else if (word == "enum") {
+        definition.order.push_back({DeclKind::Enum, definition.enums.size()});
+        definition.enums.push_back(readEnum(doc));
+      } else if (word == "const") {
+        definition.order.push_back({DeclKind::Constant, definition.constants.size()});
+        definition.constants.push_back(readConstant(doc));
+      } else if (word == "type") {
+        definition.order.push_back({DeclKind::Alias, definition.aliases.size()});
+        definition.aliases.push_back(readAlias(doc));
+      } else if (word == "struct") {
+        definition.order.push_back({DeclKind::Struct, definition.structs.size()});
+        definition.structs.push_back(readStruct(doc));
+      } else if (word == "ts") {
+        definition.order.push_back({DeclKind::Ts, definition.tsBlocks.size()});
+        definition.tsBlocks.push_back(readTs());
+      } else {
+        fail("a declaration expected (namespace, prefix, enum, const, type, struct or ts)");
+      }
+    }
+    resolve(definition);
+    return definition;
+  }
+
+private:
+  std::string sourceName;
+  std::vector<std::string> lines;
+  size_t lineIndex = 0;
+  size_t column = 0;
+
+  static std::string Trimmed(const std::string& text) {
+    size_t start = 0, end = text.size();
+    while (start < end && std::isspace(static_cast<unsigned char>(text[start]))) start++;
+    while (end > start && std::isspace(static_cast<unsigned char>(text[end - 1]))) end--;
+    return text.substr(start, end - start);
+  }
+  static std::string CommentText(const std::string& line) {
+    std::string text = Trimmed(line).substr(2);
+    if (!text.empty() && text[0] == ' ') text.erase(0, 1);
+    return text;
+  }
+
+  [[noreturn]] void fail(const std::string& why) const {
+    throw DefinitionError(sourceName + ":" + std::to_string(lineIndex + 1) + ": " + why);
+  }
+  [[noreturn]] void failAt(int line, const std::string& why) const {
+    throw DefinitionError(sourceName + ":" + std::to_string(line) + ": " + why);
+  }
+
+  // The comment lines right above the next declaration; blank lines end a comment unattached.
+  Doc takeDoc() {
+    Doc doc;
+    while (lineIndex < lines.size()) {
+      const std::string trimmed = Trimmed(lines[lineIndex].substr(column));
+      if (trimmed.empty()) {
+        doc.clear();
+      } else if (trimmed.starts_with("//")) {
+        doc.push_back(CommentText(lines[lineIndex].substr(column)));
+      } else {
+        size_t at = column;
+        while (std::isspace(static_cast<unsigned char>(lines[lineIndex][at]))) at++;
+        column = at;
+        return doc;
+      }
+      lineIndex++;
+      column = 0;
+    }
+    return doc;
+  }
+
+  void skipSpace() {
+    const std::string& line = lines[lineIndex];
+    while (column < line.size() && std::isspace(static_cast<unsigned char>(line[column]))) column++;
+  }
+  [[nodiscard]] bool atLineEnd() {
+    skipSpace();
+    const std::string& line = lines[lineIndex];
+    return column >= line.size() || line.compare(column, 2, "//") == 0;
+  }
+  char peek() {
+    skipSpace();
+    const std::string& line = lines[lineIndex];
+    return column < line.size() ? line[column] : '\0';
+  }
+  std::string peekWord() {
+    const size_t saved = column;
+    skipSpace();
+    std::string word;
+    const std::string& line = lines[lineIndex];
+    while (column < line.size() && IsIdentifierChar(line[column])) word += line[column++];
+    column = saved;
+    return word;
+  }
+  std::string identifier() {
+    skipSpace();
+    const std::string& line = lines[lineIndex];
+    if (column >= line.size() || !IsIdentifierStart(line[column])) fail("a name expected");
+    std::string word;
+    while (column < line.size() && IsIdentifierChar(line[column])) word += line[column++];
+    return word;
+  }
+  void expectWord(const std::string& word) {
+    if (identifier() != word) fail("'" + word + "' expected");
+  }
+  void expect(char c) {
+    if (peek() != c) fail(std::string("'") + c + "' expected");
+    column++;
+  }
+  bool take(char c) {
+    if (peek() != c) return false;
+    column++;
+    return true;
+  }
+  void endLine() {
+    if (!atLineEnd()) fail("unexpected text: " + lines[lineIndex].substr(column));
+    lineIndex++;
+    column = 0;
+  }
+  // a number, a name, null, true, false or a "string", as written
+  std::string value() {
+    skipSpace();
+    const std::string& line = lines[lineIndex];
+    if (column >= line.size()) fail("a value expected");
+    if (line[column] == '"') {
+      const size_t end = line.find('"', column + 1);
+      if (end == std::string::npos) fail("unterminated string");
+      std::string text = line.substr(column, end + 1 - column);
+      column = end + 1;
+      return text;
+    }
+    std::string text;
+    while (column < line.size() && (IsIdentifierChar(line[column]) || line[column] == '.' || line[column] == '-' || line[column] == '+')) text += line[column++];
+    if (text.empty()) fail("a value expected");
+    return text;
+  }
+  static bool IsNumber(const std::string& text) {
+    if (text.empty()) return false;
+    char* end = nullptr;
+    std::strtod(text.c_str(), &end);
+    return end == text.c_str() + text.size() && (std::isdigit(static_cast<unsigned char>(text[0])) || text[0] == '-');
+  }
+  std::vector<Attribute> attributes() {
+    std::vector<Attribute> list;
+    while (take('@')) {
+      Attribute attribute{identifier(), {}};
+      if (take('(')) {
+        if (!take(')')) {
+          do attribute.args.push_back(value());
+          while (take(','));
+          expect(')');
+        }
+      }
+      list.push_back(attribute);
+    }
+    return list;
+  }
+
+  Enum readEnum(const Doc& doc) {
+    expectWord("enum");
+    Enum declared{doc, identifier(), "", {}};
+    if (take(':')) {
+      declared.storage = identifier();
+      static const std::set<std::string> STORAGE{"u8", "u16", "u32", "i32"};
+      if (!STORAGE.contains(declared.storage)) fail("an enum's storage is u8, u16, u32 or i32");
+    }
+    expect('{');
+    // one line, { A B C }, or a member a line
+    for (;;) {
+      Doc memberDoc;
+      if (atLineEnd()) {
+        lineIndex++;
+        column = 0;
+        memberDoc = takeDoc();
+        if (lineIndex >= lines.size()) fail("unterminated enum " + declared.name);
+      }
+      if (take('}')) break;
+      EnumMember member{memberDoc, identifier(), std::nullopt};
+      if (take('=')) {
+        const std::string text = value();
+        if (!IsNumber(text) || text.find_first_of(".e") != std::string::npos) fail("an enum value is an integer");
+        member.value = std::strtoll(text.c_str(), nullptr, 10);
+      }
+      take(',');
+      if (member.value.has_value() != declared.numeric()) fail("a numeric enum (enum Name : u8) gives every member a value, a named one none");
+      declared.members.push_back(member);
+    }
+    endLine();
+    if (declared.members.empty()) fail("enum " + declared.name + " has no members");
+    return declared;
+  }
+
+  Constant readConstant(const Doc& doc) {
+    expectWord("const");
+    Constant constant{doc, identifier(), "", ""};
+    expect(':');
+    constant.type = identifier();
+    if (constant.type != "i32" && constant.type != "f64") fail("a constant is i32 or f64");
+    expect('=');
+    constant.value = value();
+    if (!IsNumber(constant.value)) fail("a constant's value is a number");
+    endLine();
+    return constant;
+  }
+
+  Alias readAlias(const Doc& doc) {
+    expectWord("type");
+    Alias alias{doc, identifier(), ""};
+    expect('=');
+    alias.builtin = identifier();
+    if (alias.builtin != "rgb") fail("type aliases name a built-in: rgb");
+    endLine();
+    return alias;
+  }
+
+  Struct readStruct(const Doc& doc) {
+    expectWord("struct");
+    Struct declared{doc, identifier(), attributes(), {}};
+    expect('{');
+    endLine();
+    for (;;) {
+      Doc fieldDoc = takeDoc();
+      if (lineIndex >= lines.size()) fail("unterminated struct " + declared.name);
+      if (take('}')) break;
+      Field field;
+      field.doc = fieldDoc;
+      field.line = static_cast<int>(lineIndex + 1);
+      field.name = identifier();
+      field.optional = take('?');
+      expect(':');
+      field.typeName = identifier();
+      if (take('[')) {
+        expect(']');
+        field.typeName += "[]";
+      }
+      field.nullable = take('?');
+      if (take('=')) field.initial = value();
+      for (const Attribute& attribute : attributes()) {
+        if (attribute.name == "range" && attribute.args.size() == 2 && IsNumber(attribute.args[0]) && IsNumber(attribute.args[1])) {
+          field.range = {attribute.args[0], attribute.args[1]};
+        } else if (attribute.name == "core" && attribute.args.size() == 1) {
+          field.coreName = attribute.args[0];
+        } else if (attribute.name == "wholePlant" && attribute.args.empty()) {
+          field.wholePlant = true;
+        } else if (attribute.name == "orders" && attribute.args.empty()) {
+          field.base = FieldBase::OrderList;
+        } else {
+          fail("unknown field attribute @" + attribute.name);
+        }
+      }
+      if (field.coreName.empty()) field.coreName = field.name;
+      declared.fields.push_back(field);
+      endLine();
+    }
+    endLine();
+    return declared;
+  }
+
+  TsBlock readTs() {
+    expectWord("ts");
+    expect('{');
+    endLine();
+    TsBlock block;
+    while (lineIndex < lines.size() && lines[lineIndex] != "}") block.text += lines[lineIndex++] + "\n";
+    if (lineIndex >= lines.size()) fail("unterminated ts block (it ends with a line holding only })");
+    lineIndex++;
+    return block;
+  }
+
+  // Types and values checked against the declarations.
+  void resolve(Definition& definition) const {
+    std::set<std::string> names;
+    const auto declare = [&](const std::string& name) {
+      if (!names.insert(name).second) fail("two declarations named " + name);
+    };
+    for (const Enum& declared : definition.enums) declare(declared.name);
+    for (const Struct& declared : definition.structs) declare(declared.name);
+    for (const Alias& alias : definition.aliases) declare(alias.name);
+    for (const Constant& constant : definition.constants) declare(constant.name);
+    for (Struct& declared : definition.structs) {
+      for (Field& field : declared.fields) {
+        std::string type = field.typeName;
+        if (field.base == FieldBase::OrderList) {
+          if (!type.ends_with("[]") || !definition.findStruct(type.substr(0, type.size() - 2))) failAt(field.line, "@orders is on a field of type Struct[]");
+          continue;
+        }
+        for (const Alias& alias : definition.aliases) {
+          if (alias.name == type) type = alias.builtin;
+        }
+        if (type == "f64")
+          field.base = FieldBase::Number;
+        else if (type == "bool")
+          field.base = FieldBase::Boolean;
+        else if (type == "tristate")
+          field.base = FieldBase::TriState;
+        else if (type == "rgb")
+          field.base = FieldBase::Colour;
+        else if (definition.findEnum(type))
+          field.base = FieldBase::Enum;
+        else if (definition.findStruct(type))
+          field.base = FieldBase::Struct;
+        else
+          failAt(field.line, "unknown type " + type);
+        if (field.base == FieldBase::Struct) {
+          if (field.initial) failAt(field.line, "a struct field has no default");
+          continue;
+        }
+        if (!field.initial) {
+          if (!field.optional) failAt(field.line, field.name + " needs a default (or name?: to be optional)");
+          continue;
+        }
+        const std::string& initial = *field.initial;
+        if (initial == "null") {
+          if (!field.nullable) failAt(field.line, field.name + " is not nullable (T?)");
+          continue;
+        }
+        switch (field.base) {
+        case FieldBase::Number:
+          if (!IsNumber(initial)) failAt(field.line, "not a number: " + initial);
+          break;
+        case FieldBase::Boolean:
+          if (initial != "true" && initial != "false") failAt(field.line, "not true or false: " + initial);
+          break;
+        case FieldBase::TriState:
+          if (initial != "Auto" && initial != "No" && initial != "Yes") failAt(field.line, "not Auto, No or Yes: " + initial);
+          break;
+        case FieldBase::Colour:
+          if (initial.size() != 9 || initial[1] != '#' || initial.find_first_not_of("0123456789abcdefABCDEF", 2) != 8) failAt(field.line, "not a colour \"#rrggbb\": " + initial);
+          break;
+        case FieldBase::Enum: {
+          bool found = false;
+          for (const EnumMember& member : definition.findEnum(type)->members) found = found || member.name == initial;
+          if (!found) failAt(field.line, initial + " is not one of " + type + "'s values");
+          break;
+        }
+        case FieldBase::Struct:
+        case FieldBase::OrderList:
+          break;
+        }
+        if (field.range && field.base != FieldBase::Number) failAt(field.line, "@range is for numbers");
+      }
+    }
+    if (const Struct* root = definition.paramsRoot()) {
+      std::set<std::string> coreNames;
+      for (const Param& param : definition.params()) {
+        if (!coreNames.insert(param.field->coreName).second) failAt(param.field->line, "two parameters the core calls " + param.field->coreName);
+      }
+      (void)root;
+    }
+  }
+};
+
+} // namespace
+
+bool Struct::has(const std::string& attribute) const {
+  for (const Attribute& declared : attributes) {
+    if (declared.name == attribute) return true;
+  }
+  return false;
+}
+
+const Enum* Definition::findEnum(const std::string& name) const {
+  for (const Enum& declared : enums) {
+    if (declared.name == name) return &declared;
+  }
+  return nullptr;
+}
+
+const Struct* Definition::findStruct(const std::string& name) const {
+  for (const Struct& declared : structs) {
+    if (declared.name == name) return &declared;
+  }
+  return nullptr;
+}
+
+const Struct* Definition::paramsRoot() const {
+  for (const Struct& declared : structs) {
+    if (declared.has("params")) return &declared;
+  }
+  return nullptr;
+}
+
+const Struct* Definition::orderStruct() const {
+  const Struct* root = paramsRoot();
+  if (!root) return nullptr;
+  for (const Field& field : root->fields) {
+    if (field.base == FieldBase::OrderList) return findStruct(field.typeName.substr(0, field.typeName.size() - 2));
+  }
+  return nullptr;
+}
+
+std::vector<Param> Definition::params() const {
+  std::vector<Param> list;
+  const std::function<void(const Struct&, const std::string&, bool)> walk = [&](const Struct& declared, const std::string& prefix, bool inOrders) {
+    for (const Field& field : declared.fields) {
+      if (field.base == FieldBase::OrderList) {
+        walk(*findStruct(field.typeName.substr(0, field.typeName.size() - 2)), "", true);
+      } else if (field.base == FieldBase::Struct) {
+        walk(*findStruct(field.typeName), prefix + field.name + ".", inOrders);
+      } else {
+        const Scope scope = !inOrders ? Scope::Plant : field.wholePlant ? Scope::WholePlant
+                                                                        : Scope::Order;
+        list.push_back({&field, prefix + field.name, scope});
+      }
+    }
+  };
+  if (const Struct* root = paramsRoot()) walk(*root, "", false);
+  for (const Struct& declared : structs) {
+    if (!declared.has("options")) continue;
+    for (const Field& field : declared.fields) list.push_back({&field, field.name, Scope::Option});
+  }
+  return list;
+}
+
+Definition ReadDefinition(const std::string& text, const std::string& sourceName) {
+  return Reader(text, sourceName).read();
+}
+
+std::string SnakeName(const std::string& pascal) {
+  std::string out;
+  for (size_t i = 0; i < pascal.size(); i++) {
+    const char c = pascal[i];
+    if (std::isupper(static_cast<unsigned char>(c))) {
+      if (i > 0) out += '_';
+      out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
+std::string UpperSnakeName(const std::string& pascal) {
+  std::string out;
+  for (const char c : SnakeName(pascal)) out += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  return out;
+}
+
+std::string LinearRgbText(const std::string& hex) {
+  std::string out = "[";
+  for (int channel = 0; channel < 3; channel++) {
+    const double srgb = std::strtol(hex.substr(1 + 2 * static_cast<size_t>(channel), 2).c_str(), nullptr, 16) / 255.0;
+    const double linear = srgb <= 0.04045 ? srgb / 12.92 : std::pow((srgb + 0.055) / 1.055, 2.4);
+    char text[32];
+    std::snprintf(text, sizeof text, "%.4g", linear);
+    out += (channel ? ", " : "") + std::string(text);
+  }
+  return out + "]";
+}
+
+} // namespace verdant::gen

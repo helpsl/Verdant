@@ -11,6 +11,7 @@
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
 #include "OrganSet.hpp"
+#include "ParamEnums.hpp"
 #include "Params.hpp"
 #include "Support.hpp"
 #include "Tape.hpp"

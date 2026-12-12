@@ -17,11 +17,15 @@ repository there before a release holds it.
 - `cpp/include/Verdant.h`: the C interface, the same in the WebAssembly module and the
   native libraries. Parameters go in as JSON (`VerdantParamsFromJson`), the plant comes
   back on a tape of ops and typed buffers.
-- `api/PlantParams.d.ts`: the parameters as nested structs (`environment.gravityMps2`,
-  `orders[k].leaf.sizeM`, …): units in the names, enums by name, colours linear RGB (or
-  sRGB `"#rrggbb"`), null for auto; each with its range and default. A plant is described
-  by what differs from the defaults, and `orders[k]` holds for order k and the orders above
-  it. `cpp/src/ParamList.inc` is the list the core reads them by.
+- `api/PlantParams.vdef`: the parameters, defined once, as nested structs
+  (`environment.gravityMps2`, `orders[k].leaf.sizeM`, …): units in the names, enums by
+  name, colours linear RGB (or sRGB `"#rrggbb"`), null for auto; each with its doc, range
+  and default. A plant is described by what differs from the defaults, and `orders[k]`
+  holds for order k and the orders above it. The build generates from it the core's table,
+  `PlantParams.d.ts` and `PlantParams.schema.json` (docs/definitions.md); the release's
+  package carries the last two.
+- `api/VerdantConstants.vdef`: the constants and enums the core shares with its hosts
+  (tape ops, buffer types, strides), generated as C, C++, TypeScript and JSON.
 - `api/Verdant.d.ts`: the plant the tape carries (the wood as tubes, instanced leaves,
   flowers and fruit, organ sets, the supports' shapes), and the messages a worker that
   runs the module speaks: the contract for every host.

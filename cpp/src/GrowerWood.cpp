@@ -2,6 +2,7 @@
 #include "Base.hpp"
 #include "Grower.hpp"
 #include "JsMath.hpp"
+#include "ParamEnums.hpp"
 #include "Params.hpp"
 #include <algorithm>
 #include <cstddef>
@@ -250,7 +251,7 @@ void Grower::lateralRoots() {
     for (const Node* node : branch->nodes) plantHeight = js::Max(plantHeight, heightOf(node->position));
   }
   if (plantHeight <= 0) plantHeight = effectiveLeafSize;
-  const bool woody = meristem == MeristemLayout::BranchingAxes && yearsToMaturity >= WOODY_MATURITY_YEARS && config.crossSectionMode == CrossSectionMode::Circular;
+  const bool woody = meristem == MeristemLayout::BranchingAxes && yearsToMaturity >= WOODY_MATURITY_YEARS && config.crossSectionMode == CrossSection::Circular;
   const bool rosette = stems.empty();
   auto orAuto = [](double value, double automatic) { return IsNull(value) || value < 0 ? automatic : value; };
   const BareRootForm* const bare = bareRootForm();
@@ -341,7 +342,7 @@ void Grower::lateralRoots() {
 // apart round the clump, each from the stem nearest its bearing, diving to its depth and
 // running level there (diageotropic); a tuber swells at the tip of one fully run
 void Grower::stolons() {
-  if (config.subterranean != Subterranean::StolonTubers || meristem != MeristemLayout::BranchingAxes) return;
+  if (config.subterranean != SubterraneanOrgan::StolonTubers || meristem != MeristemLayout::BranchingAxes) return;
   std::vector<const Branch*> stems;
   for (const Branch* branch : branches)
     if (!branch->parentBranch && !branch->isAerial && !branch->nodes.empty()) stems.push_back(branch);

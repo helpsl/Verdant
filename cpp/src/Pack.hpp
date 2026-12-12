@@ -8,10 +8,10 @@
 #include <span>
 #include <vector>
 
-#include "../include/VerdantConstants.hpp"
 #include "Mesh.hpp"
 #include "OrganSet.hpp"
 #include "Params.hpp"
+#include "VerdantConstants.hpp"
 
 namespace verdant {
 

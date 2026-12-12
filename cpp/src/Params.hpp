@@ -1,6 +1,7 @@
 // The parameters the core reads: Params, one member per row of ParamList.inc, and the
 // table of those rows (PARAM_FIELDS), which the packed form, the forms' bytes and the JSON
-// reader (ParamsJson.cpp) go by. null is NaN (NULL_NUMBER, IsNull) for a number, -1 for a
+// reader (ParamsJson.cpp) go by. ParamList.inc and the enums (ParamEnums.hpp) are generated
+// from api/PlantParams.vdef. null is NaN (NULL_NUMBER, IsNull) for a number, -1 for a
 // nullable boolean, a null Str for a string.
 #pragma once
 
@@ -11,6 +12,8 @@
 #include <span>
 #include <string_view>
 #include <type_traits>
+
+#include "ParamEnums.hpp"
 
 namespace verdant {
 
@@ -28,226 +31,14 @@ struct Str {
   bool operator==(std::string_view v) const { return !null && view() == v; }
 };
 
-// An enum parameter's values in order, as the output names them (a host writes them in
-// PascalCase: 'SpineCluster' is spine_cluster); empty for any other type.
-template <class T>
-constexpr std::span<const char* const> ParamEnumNames() {
-  return {};
-}
-
-enum class SupportMode : uint8_t { None,
-                                   Stake,
-                                   Trellis,
-                                   Mesh,
-                                   Pergola,
-                                   Pillar,
-                                   Wall,
-                                   Pod };
-inline constexpr const char* SUPPORT_MODE_NAMES[] = {"none", "stake", "trellis", "mesh", "pergola", "pillar", "wall", "pod"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<SupportMode>() {
-  return SUPPORT_MODE_NAMES;
-}
-
-enum class MeristemLayout : uint8_t { BranchingAxes,
-                                      BasalRosette,
-                                      ApicalRosette,
-                                      CaespitoseTussock };
-inline constexpr const char* MERISTEM_LAYOUT_NAMES[] = {"branching_axes", "basal_rosette", "apical_rosette", "caespitose_tussock"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<MeristemLayout>() {
-  return MERISTEM_LAYOUT_NAMES;
-}
-
-enum class Habit : uint8_t { Monopodial,
-                             Sympodial,
-                             Dichotomous };
-inline constexpr const char* HABIT_NAMES[] = {"monopodial", "sympodial", "dichotomous"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<Habit>() {
-  return HABIT_NAMES;
-}
-
-enum class Phyllo : uint8_t { Spiral,
-                              Distichous,
-                              Decussate,
-                              Whorled };
-inline constexpr const char* PHYLLO_NAMES[] = {"spiral", "distichous", "decussate", "whorled"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<Phyllo>() {
-  return PHYLLO_NAMES;
-}
-
-enum class CrossSectionMode : uint8_t { Circular,
-                                        Ribbed,
-                                        CladodeFlat };
-inline constexpr const char* CROSS_SECTION_MODE_NAMES[] = {"circular", "ribbed", "cladode_flat"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<CrossSectionMode>() {
-  return CROSS_SECTION_MODE_NAMES;
-}
-
-enum class ClimbingMode : uint8_t { None,
-                                    Twining,
-                                    AdventitiousCling,
-                                    Tied };
-inline constexpr const char* CLIMBING_MODE_NAMES[] = {"none", "twining", "adventitious_cling", "tied"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<ClimbingMode>() {
-  return CLIMBING_MODE_NAMES;
-}
-
-enum class LeafComplexity : uint8_t { Simple,
-                                      Pinnate,
-                                      Palmate,
-                                      Needle,
-                                      SpineCluster };
-inline constexpr const char* LEAF_COMPLEXITY_NAMES[] = {"simple", "pinnate", "palmate", "needle", "spine_cluster"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<LeafComplexity>() {
-  return LEAF_COMPLEXITY_NAMES;
-}
-
-enum class Lobing : uint8_t { Pinnate,
-                              Palmate };
-inline constexpr const char* LOBING_NAMES[] = {"pinnate", "palmate"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<Lobing>() {
-  return LOBING_NAMES;
-}
-
-enum class InflorescenceType : uint8_t { None,
-                                         Solitary,
-                                         Raceme,
-                                         TieredWhorl,
-                                         Panicle,
-                                         Umbel,
-                                         Capitulum,
-                                         Strobilus,
-                                         Spike };
-inline constexpr const char* INFLORESCENCE_TYPE_NAMES[] = {"none", "solitary", "raceme", "tiered_whorl", "panicle", "umbel", "capitulum", "strobilus", "spike"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<InflorescenceType>() {
-  return INFLORESCENCE_TYPE_NAMES;
-}
-
-enum class SpikeFloret : uint8_t { Scale,
-                                   Spikelet,
-                                   Flower };
-inline constexpr const char* SPIKE_FLORET_NAMES[] = {"scale", "spikelet", "flower"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<SpikeFloret>() {
-  return SPIKE_FLORET_NAMES;
-}
-
-enum class StaminateLayout : uint8_t { None,
-                                       Catkin };
-inline constexpr const char* STAMINATE_LAYOUT_NAMES[] = {"none", "catkin"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<StaminateLayout>() {
-  return STAMINATE_LAYOUT_NAMES;
-}
-
-enum class StaminatePosition : uint8_t { Terminal,
-                                         Axillary };
-inline constexpr const char* STAMINATE_POSITION_NAMES[] = {"terminal", "axillary"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<StaminatePosition>() {
-  return STAMINATE_POSITION_NAMES;
-}
-
-enum class BarkPattern : uint8_t { Smooth,
-                                   Furrowed,
-                                   Plated,
-                                   Scaly,
-                                   PeelingPapery,
-                                   ExfoliatingPatches,
-                                   Fibrous,
-                                   Lenticellate,
-                                   RingScarred,
-                                   LeafBases };
-inline constexpr const char* BARK_PATTERN_NAMES[] = {"smooth", "furrowed", "plated", "scaly", "peeling_papery", "exfoliating_patches", "fibrous", "lenticellate", "ring_scarred", "leaf_bases"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<BarkPattern>() {
-  return BARK_PATTERN_NAMES;
-}
-
-enum class InflPos : uint8_t { Terminal,
-                               Axillary,
-                               Cauliflorous };
-inline constexpr const char* INFL_POS_NAMES[] = {"terminal", "axillary", "cauliflorous"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<InflPos>() {
-  return INFL_POS_NAMES;
-}
-
-enum class TerminalOrgan : uint8_t { None,
-                                     BractBud,
-                                     VegetativeCrown };
-inline constexpr const char* TERMINAL_ORGAN_NAMES[] = {"none", "bract_bud", "vegetative_crown"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<TerminalOrgan>() {
-  return TERMINAL_ORGAN_NAMES;
-}
-
-enum class FloralSymmetry : uint8_t { Actinomorphic,
-                                      Zygomorphic };
-inline constexpr const char* FLORAL_SYMMETRY_NAMES[] = {"actinomorphic", "zygomorphic"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<FloralSymmetry>() {
-  return FLORAL_SYMMETRY_NAMES;
-}
-
-enum class FruitAggregation : uint8_t { Simple,
-                                        PackedDrupelets };
-inline constexpr const char* FRUIT_AGGREGATION_NAMES[] = {"simple", "packed_drupelets"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<FruitAggregation>() {
-  return FRUIT_AGGREGATION_NAMES;
-}
-
-enum class Subterranean : uint8_t { None,
-                                    Taproot,
-                                    StolonTubers };
-inline constexpr const char* SUBTERRANEAN_NAMES[] = {"none", "taproot", "stolon_tubers"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<Subterranean>() {
-  return SUBTERRANEAN_NAMES;
-}
-
-enum class RootMedium : uint8_t { Soil,
-                                  WaterCulture,
-                                  Mist,
-                                  None };
-inline constexpr const char* ROOT_MEDIUM_NAMES[] = {"soil", "water_culture", "mist", "none"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<RootMedium>() {
-  return ROOT_MEDIUM_NAMES;
-}
-
-enum class DistichousPlane : uint8_t { Random,
-                                       Horizontal };
-inline constexpr const char* DISTICHOUS_PLANE_NAMES[] = {"random", "horizontal"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<DistichousPlane>() {
-  return DISTICHOUS_PLANE_NAMES;
-}
-
-enum class PipeModel : uint8_t { Tips,
-                                 LeafArea };
-inline constexpr const char* PIPE_MODEL_NAMES[] = {"tips", "leaf_area"};
-template <>
-constexpr std::span<const char* const> ParamEnumNames<PipeModel>() {
-  return PIPE_MODEL_NAMES;
-}
-
 enum class ParamKind : uint8_t { Number,
                                  NullableNumber,
                                  Boolean,
                                  NullableBoolean,
                                  String,
                                  Enum };
-// Where a parameter is set (ParamList.inc).
+// Where a parameter is set (ParamList.inc): a plant-wide value; one that orders[k] sets for
+// order k and above; one read for the whole plant that orders[0] holds; a host's option.
 enum class ParamScope : uint8_t { Plant,
                                   Order,
                                   WholePlant,
@@ -282,7 +73,7 @@ struct ParamField {
 };
 inline constexpr ParamField PARAM_FIELDS[PARAMS_FIELD_COUNT] = {
 #define VERDANT_PARAM(field, kind, type, initial, name, scope) \
-  {#field, name, ParamKind::kind, ParamScope::scope, static_cast<uint8_t>(ParamEnumNames<type>().size()), ParamEnumNames<type>().data()},
+  {#field, name, ParamKind::kind, ParamScope::scope, static_cast<uint8_t>(EnumNames<type>().size()), EnumNames<type>().data()},
 #include "ParamList.inc"
 #undef VERDANT_PARAM
 };
@@ -327,7 +118,7 @@ inline bool Assign(Str& field, ParamKind /*kind*/, double /*value*/, const Str* 
 template <class Enum>
   requires std::is_enum_v<Enum>
 bool Assign(Enum& field, ParamKind /*kind*/, double value, const Str* /*text*/) {
-  if (!(value >= 0 && value < static_cast<double>(ParamEnumNames<Enum>().size())) || value != std::floor(value)) return false;
+  if (!(value >= 0 && value < static_cast<double>(EnumNames<Enum>().size())) || value != std::floor(value)) return false;
   field = static_cast<Enum>(static_cast<int>(value));
   return true;
 }

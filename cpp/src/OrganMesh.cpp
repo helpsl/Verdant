@@ -4,6 +4,7 @@
 #include "Mesh.hpp"
 #include "OrganSet.hpp"
 
+#include "ParamEnums.hpp"
 #include "Params.hpp"
 #include "Support.hpp"
 

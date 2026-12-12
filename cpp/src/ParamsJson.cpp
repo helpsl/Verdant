@@ -1,10 +1,10 @@
 // A plant's parameters read from JSON, and their packed form.
 //
-//   ReadParamsJson(json, out, error)   a PlantParams patch (api/PlantParams.d.ts) onto the defaults
+//   ReadParamsJson(json, out, error)   a PlantParams patch (api/PlantParams.vdef) onto the defaults
 //   PackParams(plantParams, packed)    what DecodeParams reads back
 //   ParseDecimal(text, value)          a JSON number as the nearest double
 //
-// The JSON names each parameter by its documented name (ParamList.inc), as nested objects
+// The JSON names each parameter by its documented name (api/PlantParams.vdef), as nested objects
 // ({"leaf": {"sizeM": 0.2}}), dotted paths ({"orders[1].leaf.sizeM": 0.2}, as presets/*.json
 // write them) or any mix. Numbers are read here, not by the C library: its strtod follows
 // the host's locale, and every platform must read the same double.

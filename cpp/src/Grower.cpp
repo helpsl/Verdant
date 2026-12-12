@@ -3,6 +3,7 @@
 #include "Base.hpp"
 #include "JsMath.hpp"
 #include "OrganMesh.hpp"
+#include "ParamEnums.hpp"
 #include "Params.hpp"
 #include "PlantParams.hpp"
 #include "Support.hpp"
@@ -253,8 +254,8 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
     if (IsNull(settings.segsPerM)) settings.segsPerM = k == 0 ? 5.5 : 4.5;
     if (IsNull(settings.nutationWavelength)) settings.nutationWavelength = 0.6;
     if (IsNull(settings.leafCluster)) {
-      const double buds = settings.phyllo == Phyllo::Whorled ? js::Max(2, js::Round(settings.whorlCount)) : (settings.phyllo == Phyllo::Decussate ? 2 : 1);
-      settings.leafCluster = js::Max(1, js::Round((settings.crossSectionMode == CrossSectionMode::Ribbed ? 3 : 2) * settings.leafDensity / buds));
+      const double buds = settings.phyllo == Phyllotaxis::Whorled ? js::Max(2, js::Round(settings.whorlCount)) : (settings.phyllo == Phyllotaxis::Decussate ? 2 : 1);
+      settings.leafCluster = js::Max(1, js::Round((settings.crossSectionMode == CrossSection::Ribbed ? 3 : 2) * settings.leafDensity / buds));
     }
     if (IsNull(settings.flexCompliance)) settings.flexCompliance = 0.25 + k * 0.55;
     if (IsNull(settings.nutationDegPerM)) settings.nutationDegPerM = (0.14 + k * 0.06) * (1 - settings.apical * 0.45) * 180 / js::PI;
@@ -263,16 +264,16 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
     if (IsNull(settings.spawnStart)) settings.spawnStart = k == 0 ? Mix(0.08, 0.40, settings.acrotony) : 0.16;
     if (IsNull(settings.earlyShootStart)) {
       settings.earlyShootStart = (k < js::Round(config.orders) - 2 && config.meristemLayout == MeristemLayout::BranchingAxes && config.yearsToMaturity >= 3 &&
-                                  settings.crossSectionMode != CrossSectionMode::Ribbed && settings.crossSectionMode != CrossSectionMode::CladodeFlat &&
-                                  !(settings.stemChlorophyll > 0.5) && settings.climbingMode == ClimbingMode::None && config.supportMode == SupportMode::None)
+                                  settings.crossSectionMode != CrossSection::Ribbed && settings.crossSectionMode != CrossSection::CladodeFlat &&
+                                  !(settings.stemChlorophyll > 0.5) && settings.climbingMode == ClimbingMode::None && config.supportMode == SupportKind::None)
                                      ? js::Min(settings.spawnStart, 0.05)
                                      : settings.spawnStart;
     }
-    if (IsNull(settings.budBreakProb)) settings.budBreakProb = settings.crossSectionMode == CrossSectionMode::Ribbed ? 0.24 : (0.36 + (1 - settings.apical) * 0.28);
+    if (IsNull(settings.budBreakProb)) settings.budBreakProb = settings.crossSectionMode == CrossSection::Ribbed ? 0.24 : (0.36 + (1 - settings.apical) * 0.28);
     if (IsNull(settings.lengthRatio)) settings.lengthRatio = Mix(0.45, 0.72, 1 - settings.apical);
     if (IsNull(settings.forkAngle)) settings.forkAngle = Clamp(settings.insertionAngle * 0.62, 18, 52);
     if (settings.bearsLeaves < 0) settings.bearsLeaves = k >= ((settings.acrotony < 0.35 || settings.stemChlorophyll > 0.5) ? 0 : js::Max(0, effectiveMaxOrder - 2)) ? 1 : 0;
-    if (IsNull(settings.foliageStart)) settings.foliageStart = k == 0 && settings.crossSectionMode != CrossSectionMode::Ribbed ? 0.25 : 0;
+    if (IsNull(settings.foliageStart)) settings.foliageStart = k == 0 && settings.crossSectionMode != CrossSection::Ribbed ? 0.25 : 0;
     orderConfigs.push_back(settings);
   }
 
@@ -283,7 +284,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
 }
 
 double Grower::cladodeScale(double axisFraction) const {
-  if (config.crossSectionMode != CrossSectionMode::CladodeFlat || config.cladodeProfile <= 0) return 1;
+  if (config.crossSectionMode != CrossSection::CladodeFlat || config.cladodeProfile <= 0) return 1;
   // obovate: a wedge from the joint, widest past the middle, a round end
   const double along = Clamp(axisFraction, 0, 1), skew = js::Log(0.5) / js::Log(PAD_WIDEST_AT);
   const double outline = js::Pow(js::Sin(js::PI * js::Pow(along, skew)), Mix(PAD_BASE_STRAIGHTNESS, 0.5, along));
@@ -292,7 +293,7 @@ double Grower::cladodeScale(double axisFraction) const {
 }
 
 Vec3 Grower::padRimSeat(const Node& node, const Vec3& radial, double tipRadiusFraction) const {
-  if (config.crossSectionMode != CrossSectionMode::CladodeFlat || config.cladodeProfile <= 0) return node.position;
+  if (config.crossSectionMode != CrossSection::CladodeFlat || config.cladodeProfile <= 0) return node.position;
   const double shootRadius = trunkRadius * (IsNull(tipRadiusFraction) ? 1 : tipRadiusFraction);
   return vector3::AddScaled(node.position, radial, PAD_RIM_SEAT * shootRadius * config.cladodeWidth * cladodeScale(node.axisFraction));
 }
@@ -442,7 +443,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
 
   // A flat pad fills its width, and is stiff: it does not bend round wood in its way but
   // sets off where it has room, swung about its parent's axis by the least that clears.
-  const bool flatAxis = settings.crossSectionMode == CrossSectionMode::CladodeFlat;
+  const bool flatAxis = settings.crossSectionMode == CrossSection::CladodeFlat;
   const double padSpaceRadius = growingTipRadius > 0 ? growingTipRadius : baseRadius;
   auto padSection = [&](const Vec3& across, double fraction) {
     return WoodSpace::Section{across, padSpaceRadius * config.cladodeWidth * cladodeScale(fraction), padSpaceRadius * config.cladodeThickness};
@@ -476,7 +477,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   // Phyllotaxis: the bud azimuths at node j, about the node's normal
   const double firstBudAzimuth = axisRandom.range(0, js::PI * 2), divergenceAngle = DegreesToRadians(settings.divAngle);
   auto budsAt = [&](int j) -> std::vector<double> {
-    if (settings.phyllo == Phyllo::Distichous) {
+    if (settings.phyllo == Phyllotaxis::Distichous) {
       double rankAzimuth = firstBudAzimuth;
       if (settings.distichousPlane == DistichousPlane::Horizontal) {
         const Vec3 horizontal = vector3::Cross(upAxis, direction);
@@ -484,13 +485,13 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       }
       return {rankAzimuth + j * js::PI + axisRandom.nextSigned() * DegreesToRadians(settings.rankJitter)};
     }
-    if (settings.phyllo == Phyllo::Decussate) {
+    if (settings.phyllo == Phyllotaxis::Decussate) {
       // a pair turns as one, by a draw of its own: the axis's stream is as without it
       const double pairJitter = (Hash32(seed, j, 0x726b6a) / 4294967296.0 * 2 - 1) * DegreesToRadians(settings.rankJitter);
       const double pairAzimuth = firstBudAzimuth + j * DegreesToRadians(settings.pairTwist) + pairJitter;
       return {pairAzimuth, pairAzimuth + js::PI};
     }
-    if (settings.phyllo == Phyllo::Whorled) {
+    if (settings.phyllo == Phyllotaxis::Whorled) {
       // whorlTwist null: successive whorls alternate, each member over a gap of the whorl below
       const double whorlCount = js::Max(2, js::Round(settings.whorlCount));
       const double whorlTwist = IsNull(settings.whorlTwist) ? js::PI / whorlCount : DegreesToRadians(settings.whorlTwist);
@@ -703,12 +704,12 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     }
 
     // Sympodial / dichotomous early apical termination: the apex of this axis forks at a node
-    if (isNode && order < effectiveMaxOrder - 1 && settings.habit != Habit::Monopodial && axisFraction > 0.55 && axisRandom.next() < Clamp(settings.forkProb, 0, 1)) {
-      const double forks = settings.forkCount > 0 ? js::Max(1, js::Round(settings.forkCount)) : settings.habit == Habit::Dichotomous ? 2
-                                                                                                                                     : (axisRandom.next() < 0.65 ? 2 : 3);
+    if (isNode && order < effectiveMaxOrder - 1 && settings.habit != BranchingHabit::Monopodial && axisFraction > 0.55 && axisRandom.next() < Clamp(settings.forkProb, 0, 1)) {
+      const double forks = settings.forkCount > 0 ? js::Max(1, js::Round(settings.forkCount)) : settings.habit == BranchingHabit::Dichotomous ? 2
+                                                                                                                                              : (axisRandom.next() < 0.65 ? 2 : 3);
       const double forkAngle = DegreesToRadians(settings.forkAngle);
       const double baseAzimuth = axisRandom.range(0, js::PI * 2);
-      const bool isPad = settings.crossSectionMode == CrossSectionMode::CladodeFlat;
+      const bool isPad = settings.crossSectionMode == CrossSection::CladodeFlat;
       for (int forkIndex = 0; forkIndex < forks; forkIndex++) {
         const double jit = axisRandom.nextSigned() * 0.25;
         const double forkAzimuth = isPad ? (forkIndex == 2 ? 0 : forkIndex * js::PI) + jit * 0.3 : baseAzimuth + (forkIndex / forks) * js::PI * 2 + jit;
@@ -767,7 +768,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       shootsAt = nodeIndex;
       for (size_t budIndex = 0; budIndex < node.buds.size(); budIndex++) {
         if (pendingAxes() >= static_cast<size_t>(maxBranches)) break;
-        const double budAzimuth = settings.crossSectionMode == CrossSectionMode::CladodeFlat ? (js::Cos(node.buds[budIndex]) >= 0 ? 0 : js::PI) : node.buds[budIndex];
+        const double budAzimuth = settings.crossSectionMode == CrossSection::CladodeFlat ? (js::Cos(node.buds[budIndex]) >= 0 ? 0 : js::PI) : node.buds[budIndex];
         const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budAzimuth + axisRandom.nextSigned() * DegreesToRadians(settings.azimuthJitter));
         const double insertionAngle = lowGravityInsertion(DegreesToRadians(childSettings.insertionAngle + axisRandom.nextSigned() * childSettings.insertionJitter));
         const Vec3 childDirection = vector3::Norm(vector3::Add(vector3::Scale(node.direction, js::Cos(insertionAngle)), vector3::Scale(radial, js::Sin(insertionAngle))));
@@ -781,7 +782,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
           const Vec3 complementDirection = complementCount > 1 ? vector3::Norm(vector3::RotAxis(childDirection, node.direction, off * DegreesToRadians(settings.complementSpreadDeg) * 0.5)) : childDirection;
           const double complementLength = childLength * (1 - 0.35 * js::Abs(off));
           std::optional<Vec3> childNormal;
-          if (settings.crossSectionMode == CrossSectionMode::CladodeFlat)
+          if (settings.crossSectionMode == CrossSection::CladodeFlat)
             childNormal = vector3::RotAxis(Transport(node.direction, node.normal, complementDirection), complementDirection, (Hash32(seed, nodeIndex, 300 + static_cast<double>(budIndex)) / 4294967296.0 - 0.5) * 0.7);
           const double childSeed = j == 0 ? Hash32(seed, nodeIndex, static_cast<double>(budIndex)) : Hash32(seed, nodeIndex, static_cast<double>(budIndex) * 31 + j);
           queueAxis(branch, nodeIndex, {order + 1, padRimSeat(node, radial, settings.tipRadiusFraction), complementDirection, complementDirection, complementLength, node.radius * (complementCount > 1 ? 0.5 : 0.65), branch, nodeIndex, node.wind[0], childSeed, childNormal, std::nullopt});
