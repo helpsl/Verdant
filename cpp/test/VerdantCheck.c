@@ -1,8 +1,21 @@
-/* verdant-check params.bin: grows the plant of the packed parameters (raw little-endian
- * doubles, as test/Native.mjs writes them) with a native library and prints hashes of what
- * it gave: the plant's tape, its materials' tape, and each recorded organ set's form
- * evaluated at three ages. test/Native.mjs computes the same hashes from the WebAssembly
- * module and compares. Written in C: it also checks include/Verdant.h is plain C. */
+/* verdant-check [--golden FILE | --record FILE] PRESET.json ...
+ *
+ * Grows each preset (presets/<name>.json: its "params" member, the JSON VerdantGenerate
+ * takes) and prints a line of hashes of what the library gave:
+ *
+ *   <name> plant=<hash> forms=<hash> materials=<hash> site=<hash>
+ *
+ * plant is the plant's output block; forms every recorded organ set's form evaluated at
+ * several ages, with its leaves' and fronds' placements; materials and site those blocks. With a
+ * twig-cluster pool baked, it also checks that a library given the pool back grows the same
+ * plant without baking again.
+ *
+ * --golden FILE compares each line with the one recorded in FILE (test/golden.txt) and
+ * fails on a difference: every platform's build, the WebAssembly one included, must give
+ * the recorded hashes. --record FILE writes the lines there instead, keeping the lines of
+ * presets not named: for a deliberate change to the plants.
+ *
+ * Written in C: it also checks Verdant.h is plain C. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,117 +23,305 @@
 
 #include "Verdant.h"
 
+#define FNV_OFFSET 0xcbf29ce484222325ull
+#define LINE_LENGTH 256
+
 static uint64_t fnv(uint64_t h, const void* p, size_t n) {
   const uint8_t* b = (const uint8_t*)p;
   for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 0x100000001b3ull;
   return h;
 }
-static size_t bufferElementSize(uint32_t type) {
-  switch (type) {
-  case VerdantBufferTypeU8:
-  case VerdantBufferTypeI8:
-    return 1;
-  case VerdantBufferTypeU16:
-  case VerdantBufferTypeI16:
-    return 2;
-  case VerdantBufferTypeF32:
-  case VerdantBufferTypeU32:
-    return 4;
-  case VerdantBufferTypeF64:
-    return 8;
-  default:
+/* A block's bytes. */
+static uint64_t blockHash(uint64_t h, const VerdantBlock* block) {
+  if (!block) return fnv(h, "none", 4);
+  return fnv(h, block, block->byteCount);
+}
+
+/* What the library reported while it grew a plant. */
+typedef struct Heard {
+  int bakedPool;
+  uint8_t* pool; /* the first pool baked */
+  uint32_t poolBytes;
+  uint64_t poolKey;
+} Heard;
+
+static void onProgress(void* user, const char* pass, uint32_t length, double fraction) {
+  (void)fraction;
+  if (length == 12 && memcmp(pass, "cluster pool", 12) == 0) ((Heard*)user)->bakedPool = 1;
+}
+static void onClusterPool(void* user, uint64_t key, const uint8_t* pool, uint32_t poolLength) {
+  Heard* heard = (Heard*)user;
+  if (heard->pool) return;
+  heard->pool = (uint8_t*)malloc(poolLength ? poolLength : 1);
+  memcpy(heard->pool, pool, poolLength);
+  heard->poolBytes = poolLength;
+  heard->poolKey = key;
+}
+
+static char* readFile(const char* path, size_t* size) {
+  FILE* f = fopen(path, "rb");
+  if (!f) return NULL;
+  fseek(f, 0, SEEK_END);
+  const long length = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  char* text = (char*)malloc((size_t)length + 1);
+  *size = fread(text, 1, (size_t)length, f);
+  text[*size] = 0;
+  fclose(f);
+  return text;
+}
+
+/* The value of a JSON object's member: where it starts, and its length. */
+static const char* memberValue(const char* json, size_t size, const char* name, size_t* length) {
+  const size_t nameLength = strlen(name);
+  int depth = 0;
+  for (size_t i = 0; i < size; i++) {
+    const char c = json[i];
+    if (c == '"') {
+      const size_t start = ++i;
+      while (i < size && json[i] != '"') i += json[i] == '\\' ? 2 : 1;
+      size_t after = i + 1;
+      while (after < size && (json[after] == ' ' || json[after] == '\n' || json[after] == '\r' || json[after] == '\t')) after++;
+      if (depth != 1 || i - start != nameLength || memcmp(json + start, name, nameLength) != 0 || after >= size || json[after] != ':') continue;
+      size_t from = after + 1, to;
+      while (from < size && (json[from] == ' ' || json[from] == '\n' || json[from] == '\r' || json[from] == '\t')) from++;
+      int inner = 0;
+      for (to = from; to < size; to++) {
+        if (json[to] == '"') {
+          for (to++; to < size && json[to] != '"'; to++)
+            if (json[to] == '\\') to++;
+        } else if (json[to] == '{' || json[to] == '[') {
+          inner++;
+        } else if (json[to] == '}' || json[to] == ']') {
+          if (--inner <= 0) break;
+        } else if (inner == 0 && json[to] == ',') {
+          break;
+        }
+      }
+      *length = to - from + (inner == 0 && to < size && (json[to] == '}' || json[to] == ']') ? 1 : 0);
+      return json + from;
+    }
+    if (c == '{' || c == '[') depth++;
+    if (c == '}' || c == ']') depth--;
+  }
+  return NULL;
+}
+
+/* the recorded organ sets' forms in a grown plant */
+static int formsHash(const VerdantBlock* block, uint64_t* hash) {
+  static const double AGES[8] = {0.08, 0.2, 0.35, 0.5, 0.65, 0.8, 0.93, 1};
+  const VerdantPlantResult* result = VerdantPlantResultOf(block);
+  uint32_t setCount = 0, count = 0, nf = 0;
+  const VerdantOrganSet* sets = VerdantPlantOutputGetOrganSets(block, &result->plant, &setCount);
+  uint8_t** forms = (uint8_t**)calloc(setCount ? setCount : 1, sizeof(uint8_t*));
+  uint32_t* lengths = (uint32_t*)calloc(setCount ? setCount : 1, sizeof(uint32_t));
+  for (uint32_t i = 0; i < setCount; i++) {
+    const VerdantRecordedOrganSet* recorded = VerdantOrganSetAsRecordedOrganSet(block, &sets[i]);
+    if (!recorded) continue;
+    const uint8_t* form = VerdantRecordedOrganSetGetForm(block, recorded, &count);
+    forms[nf] = (uint8_t*)malloc(count ? count : 1);
+    memcpy(forms[nf], form, count);
+    lengths[nf++] = count;
+  }
+  uint64_t h = FNV_OFFSET;
+  int unread = 0;
+  for (uint32_t i = 0; i < nf; i++) {
+    const uint32_t form = VerdantFormLoad(forms[i], lengths[i]);
+    free(forms[i]);
+    if (!form) {
+      unread = 1;
+      continue;
+    }
+    for (int k = 0; k < 8; k++) {
+      h = blockHash(h, VerdantFormEvaluate(form, AGES[k]));
+    }
+    const VerdantBlock* axis = VerdantFormAxis(form);
+    if (axis) {
+      h = blockHash(h, axis);
+      for (int k = 0; k < 8; k++) {
+        const float* rows = VerdantFormAxisPlace(form, AGES[k], &count);
+        h = fnv(h, &count, 4);
+        h = fnv(h, rows, (size_t)count * VERDANT_ORGAN_STRIDE * sizeof(float));
+      }
+    }
+    const VerdantBlock* crown = VerdantFormCrown(form);
+    if (crown) {
+      h = blockHash(h, crown);
+      for (uint32_t group = 0;; group++) {
+        const float* rows = VerdantFormCrownPlace(form, group, AGES[0], &count);
+        if (!rows) break;
+        for (int k = 0; k < 8; k++) {
+          rows = VerdantFormCrownPlace(form, group, AGES[k], &count);
+          h = fnv(h, &count, 4);
+          h = fnv(h, rows, (size_t)count * VERDANT_CROWN_PLACE_STRIDE * sizeof(float));
+        }
+      }
+    }
+    VerdantFormFree(form);
+  }
+  free(forms);
+  free(lengths);
+  *hash = h;
+  return !unread;
+}
+
+/* A preset's line of hashes into line. Returns 0, with why on stderr, if it did not grow. */
+static int presetLine(const char* path, const char* name, char* line) {
+  size_t size = 0, paramsLength = 0;
+  char* json = readFile(path, &size);
+  if (!json) {
+    fprintf(stderr, "%s: can't read %s\n", name, path);
     return 0;
   }
-}
-
-static uint64_t tapeHash(void) {
-  uint64_t h = 0xcbf29ce484222325ull;
-  uint32_t n, type, count;
-  const double* ops = VerdantTapeOps(&n);
-  h = fnv(h, &n, 4);
-  h = fnv(h, ops, (size_t)n * 8);
-  const char* chars = VerdantTapeChars(&n);
-  h = fnv(h, &n, 4);
-  h = fnv(h, chars, n);
-  const uint32_t nb = VerdantTapeBufferCount();
-  for (uint32_t i = 0; i < nb; i++) {
-    const uint8_t* b = VerdantTapeBuffer(i, &type, &count);
-    h = fnv(h, &type, 4);
-    h = fnv(h, &count, 4);
-    h = fnv(h, b, bufferElementSize(type) * count);
+  const char* paramsJson = memberValue(json, size, "params", &paramsLength);
+  if (!paramsJson) {
+    fprintf(stderr, "%s: no params\n", name);
+    free(json);
+    return 0;
   }
-  return h;
+  const uint32_t count = (uint32_t)paramsLength;
+  char* params = (char*)malloc(paramsLength ? paramsLength : 1);
+  memcpy(params, paramsJson, paramsLength);
+  free(json);
+
+  Heard heard = {0, NULL, 0, 0};
+  VerdantSetEvents(onProgress, onClusterPool, &heard);
+  VerdantClearPools();
+  const VerdantBlock* grown = VerdantGenerate(params, count, 1, NULL, 0);
+  int ok = grown != NULL;
+  if (!ok) {
+    uint32_t length = 0;
+    const char* why = VerdantError(&length);
+    fprintf(stderr, "%s: %.*s\n", name, (int)length, why);
+  }
+  const uint64_t plant = ok ? blockHash(FNV_OFFSET, grown) : 0;
+  uint64_t forms = 0;
+  if (ok && !formsHash(grown, &forms)) {
+    fprintf(stderr, "%s: a recorded set's form was not read back\n", name);
+    ok = 0;
+  }
+  if (ok && heard.pool) {
+    VerdantClearPools();
+    heard.bakedPool = 0;
+    if (!VerdantAdoptPool(heard.poolKey, heard.pool, heard.poolBytes)) {
+      fprintf(stderr, "%s: its twig-cluster pool was not adopted\n", name);
+      ok = 0;
+    } else if (blockHash(FNV_OFFSET, VerdantGenerate(params, count, 1, NULL, 0)) != plant) {
+      fprintf(stderr, "%s: the adopted pool grows another plant\n", name);
+      ok = 0;
+    } else if (heard.bakedPool) {
+      fprintf(stderr, "%s: the adopted pool was baked again\n", name);
+      ok = 0;
+    }
+  }
+  free(heard.pool);
+  uint64_t materials = 0, site = 0;
+  if (ok) {
+    const VerdantBlock* block = VerdantMaterials(params, count);
+    ok = block != NULL;
+    materials = blockHash(FNV_OFFSET, block);
+    block = VerdantSite(params, count);
+    ok = ok && block != NULL;
+    site = blockHash(FNV_OFFSET, block);
+    if (!ok) fprintf(stderr, "%s: no materials or site\n", name);
+  }
+  VerdantOutputFree();
+  VerdantClearPools();
+  free(params);
+  snprintf(line, LINE_LENGTH, "%s plant=%016llx forms=%016llx materials=%016llx site=%016llx", name, (unsigned long long)plant, (unsigned long long)forms, (unsigned long long)materials,
+           (unsigned long long)site);
+  return ok;
 }
 
-static void pass(void* user, const char* name, uint32_t len, double f) {
-  (void)name;
-  (void)len;
-  (void)f;
-  (*(int*)user)++;
+/* The recorded lines, one a preset, sorted by name. */
+typedef struct Golden {
+  char (*lines)[LINE_LENGTH];
+  size_t count;
+} Golden;
+
+static size_t nameLength(const char* line) {
+  const char* space = strchr(line, ' ');
+  return space ? (size_t)(space - line) : strlen(line);
+}
+static int compareLines(const void* a, const void* b) {
+  const char *left = (const char*)a, *right = (const char*)b;
+  const size_t leftLength = nameLength(left), rightLength = nameLength(right);
+  const int order = memcmp(left, right, leftLength < rightLength ? leftLength : rightLength);
+  return order ? order : (leftLength > rightLength) - (leftLength < rightLength);
+}
+static Golden readGolden(const char* path, size_t room, int* found) {
+  Golden golden = {NULL, 0};
+  size_t size = 0;
+  char* text = readFile(path, &size);
+  *found = text != NULL;
+  size_t lineCount = 0;
+  for (size_t i = 0; i < size; i++) lineCount += text[i] == '\n';
+  golden.lines = (char(*)[LINE_LENGTH])calloc(lineCount + room + 1, LINE_LENGTH);
+  for (char* line = text ? strtok(text, "\r\n") : NULL; line; line = strtok(NULL, "\r\n"))
+    if (*line && strlen(line) < LINE_LENGTH) strcpy(golden.lines[golden.count++], line);
+  free(text);
+  return golden;
+}
+static char* goldenLine(Golden* golden, const char* name) {
+  for (size_t i = 0; i < golden->count; i++)
+    if (nameLength(golden->lines[i]) == strlen(name) && memcmp(golden->lines[i], name, strlen(name)) == 0) return golden->lines[i];
+  return NULL;
 }
 
 int main(int argc, char** argv) {
-  if (argc < 2) {
-    fprintf(stderr, "verdant-check params.bin\n");
+  const char *goldenPath = NULL, *recordPath = NULL;
+  int first = 1;
+  if (argc > 2 && strcmp(argv[1], "--golden") == 0) goldenPath = argv[2];
+  if (argc > 2 && strcmp(argv[1], "--record") == 0) recordPath = argv[2];
+  if (goldenPath || recordPath) first = 3;
+  if (first >= argc) {
+    fprintf(stderr, "verdant-check [--golden FILE | --record FILE] PRESET.json ...\n");
     return 2;
   }
-  FILE* f = fopen(argv[1], "rb");
-  if (!f) {
-    fprintf(stderr, "can't read %s\n", argv[1]);
+  Golden golden = {NULL, 0};
+  int found = 0;
+  if (goldenPath || recordPath) golden = readGolden(goldenPath ? goldenPath : recordPath, (size_t)argc, &found);
+  if (goldenPath && !found) {
+    fprintf(stderr, "can't read %s\n", goldenPath);
     return 2;
   }
-  fseek(f, 0, SEEK_END);
-  const long size = ftell(f);
-  fseek(f, 0, SEEK_SET);
-  double* params = (double*)malloc((size_t)size + 8);
-  const uint32_t n = (uint32_t)(fread(params, 1, (size_t)size, f) / 8);
-  fclose(f);
 
-  int passes = 0;
-  VerdantSetHooks(pass, NULL, &passes);
-  const int e = VerdantGenerate(params, n);
-  if (e != VerdantDecodeErrorNone) {
-    printf("error %d\n", e);
-    return 1;
-  }
-  printf("build %d\n", VerdantBuildVersion());
-  printf("plant %016llx\n", (unsigned long long)tapeHash());
-
-  /* the recorded organ sets' forms: the tape's u8 buffers that start 'form' */
-  uint32_t nb = VerdantTapeBufferCount(), type, count, nf = 0;
-  uint8_t** forms = (uint8_t**)calloc(nb ? nb : 1, sizeof(uint8_t*));
-  uint32_t* lens = (uint32_t*)calloc(nb ? nb : 1, sizeof(uint32_t));
-  for (uint32_t i = 0; i < nb; i++) {
-    const uint8_t* b = VerdantTapeBuffer(i, &type, &count);
-    if (type == VerdantBufferTypeU8 && count >= 4 && memcmp(b, "form", 4) == 0) {
-      forms[nf] = (uint8_t*)malloc(count);
-      memcpy(forms[nf], b, count);
-      lens[nf++] = count;
+  int failures = 0;
+  for (int i = first; i < argc; i++) {
+    char name[LINE_LENGTH / 4], line[LINE_LENGTH];
+    const char* base = argv[i];
+    for (const char* c = argv[i]; *c; c++)
+      if (*c == '/' || *c == '\\') base = c + 1;
+    const char* dot = strrchr(base, '.');
+    snprintf(name, sizeof name, "%.*s", (int)(dot ? dot - base : (long)strlen(base)), base);
+    if (!presetLine(argv[i], name, line)) {
+      failures++;
+      continue;
     }
-  }
-  for (uint32_t i = 0; i < nf; i++) {
-    const uint32_t h = VerdantFormLoad(forms[i], lens[i]);
-    if (!h) {
-      printf("form %u unread\n", i);
-      return 1;
+    char* recorded = goldenPath || recordPath ? goldenLine(&golden, name) : NULL;
+    if (goldenPath) {
+      if (recorded && strcmp(recorded, line) == 0) {
+        printf("ok   %s\n", name);
+      } else {
+        failures++;
+        printf("FAIL %s\n  grown    %s\n  recorded %s\n", name, line, recorded ? recorded : "(nothing: --record records it)");
+      }
+    } else {
+      printf("%s\n", line);
+      if (recordPath) strcpy(recorded ? recorded : golden.lines[golden.count++], line);
     }
-    const double xs[3] = {0.25, 0.5, 1};
-    for (int k = 0; k < 3; k++) {
-      VerdantFormEvaluate(h, xs[k]);
-      printf("form %u %g %016llx\n", i, xs[k], (unsigned long long)tapeHash());
+    fflush(stdout);
+  }
+  if (recordPath && !failures) {
+    qsort(golden.lines, golden.count, LINE_LENGTH, compareLines);
+    FILE* f = fopen(recordPath, "wb");
+    if (!f) {
+      fprintf(stderr, "can't write %s\n", recordPath);
+      return 2;
     }
-    VerdantFormFree(h);
-    free(forms[i]);
+    for (size_t i = 0; i < golden.count; i++) fprintf(f, "%s\n", golden.lines[i]);
+    fclose(f);
   }
-  if (VerdantMaterials(params, n) != VerdantDecodeErrorNone) {
-    printf("materials error\n");
-    return 1;
-  }
-  printf("materials %016llx\n", (unsigned long long)tapeHash());
-  printf("passes %d\n", passes);
-  VerdantTapeFree();
-  free(forms);
-  free(lens);
-  free(params);
-  return 0;
+  free(golden.lines);
+  return failures ? 1 : 0;
 }

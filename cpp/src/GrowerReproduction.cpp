@@ -21,6 +21,7 @@
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
 #include "OrganSet.hpp"
+#include "ParamEnums.hpp"
 #include "Params.hpp"
 #include "Support.hpp"
 
@@ -243,7 +244,7 @@ struct ReproductionPass {
 
   void unitInstances(const Sock& sock, double scale, bool sets) {
     const Vec3 organDirection = vector3::Norm(sock.direction);
-    const bool isCone = config.inflorescenceType == InflorescenceType::Strobilus;
+    const bool isCone = config.inflorescenceType == InflorescenceLayout::Strobilus;
     if (!isCone) {
       const auto frame = petalFrame(organDirection, sock.side ? *sock.side : InitialNormal(organDirection), scale);
       const int flowerVariant = pickVariant(config.flowerVariants);
@@ -823,7 +824,7 @@ struct ReproductionPass {
     }
     const Vec3 organDirection = sock.direction, side = sock.side ? *sock.side : InitialNormal(organDirection);
     const Color fruitColor = Cat(immatureColor, matureColor);
-    if (bloom > 0.15 && config.inflorescenceType != InflorescenceType::Strobilus) {
+    if (bloom > 0.15 && config.inflorescenceType != InflorescenceLayout::Strobilus) {
       const double petalLength = config.petalLength * bloom * scale;
       const double petalCount = Clamp(js::Round(js::OrElse(config.petalCount, 5)), 3, 60);
       const double whorls = Clamp(js::Round(js::OrElse(config.corollaWhorls, 1)), 1, 4);
@@ -951,9 +952,9 @@ struct ReproductionPass {
       options.loment = config.fruitLoment;
       options.gravityBend = noFruitGravity ? 0 : config.fruitGrav;
       options.curvature = config.fruitCurve;
-      options.packed = config.fruitAggregation == FruitAggregation::PackedDrupelets;
+      options.packed = config.fruitAggregation == PericarpAggregation::PackedDrupelets;
       options.groundRest = !asTemplate && config.prostrate > 0.35 && fruitRadius > 0.08;
-      options.noCalyx = config.inflorescenceType == InflorescenceType::Strobilus;
+      options.noCalyx = config.inflorescenceType == InflorescenceLayout::Strobilus;
       options.wingCount = config.fruitWingCount;
       options.wingLength = config.fruitWingLength;
       options.wingWidth = config.fruitWingWidth;
@@ -961,13 +962,13 @@ struct ReproductionPass {
       options.cupuleCover = config.fruitCupuleCover;
       options.cupuleSpines = config.fruitCupuleSpines;
       const Tip pericarpTip = emitPericarp(sock.position, organDirection, options, fruitColor, sock.wind, sock.order, sock.occlusion);
-      if (config.inflorescenceType == InflorescenceType::Solitary && config.terminalOrgan == TerminalOrgan::VegetativeCrown)
+      if (config.inflorescenceType == InflorescenceLayout::Solitary && config.terminalOrgan == TerminalOrgan::VegetativeCrown)
         emitTermOrgan(pericarpTip.tipPosition, pericarpTip.tipDirection, fruitRadius * 2.2, TerminalOrgan::VegetativeCrown, sock.wind, sock.order, sock.occlusion);
     }
   }
 
   void buildScaffold(const Site& site, double bloom, double fruit, double ripe) {
-    const InflorescenceType type = config.inflorescenceType;
+    const InflorescenceLayout type = config.inflorescenceType;
     const Vec3 stalkColor = HexRgb(config.stalkColor.view());
     const Vec3 peduncleDirection = vector3::Norm(vector3::Add(site.direction, vector3::Scale(grower.gravityDirection, grower.sensedGravity * config.peduncleGrav * 0.85)));
     const Vec3 side = InitialNormal(peduncleDirection);
@@ -978,20 +979,20 @@ struct ReproductionPass {
       auto build = [&]() { emitPetal({0, 0, 0}, {0, 0, 1}, {1, 0, 0}, 1, 0.48, petalRgb, Vec3{1, 1, 1}, {0, 0, 0}, 0, 1, 0.42); };
       organInstance(Spathe, 0, 0, build, site.position, frame[0], frame[1], frame[2], NO_BEND, flowerTimeline, siteSock, false);
     }
-    if (type == InflorescenceType::Solitary || type == InflorescenceType::Strobilus) {
-      const bool isRest = type == InflorescenceType::Solitary && config.prostrate > 0.35 && config.fruitScale > 0.08;
+    if (type == InflorescenceLayout::Solitary || type == InflorescenceLayout::Strobilus) {
+      const bool isRest = type == InflorescenceLayout::Solitary && config.prostrate > 0.35 && config.fruitScale > 0.08;
       const Vec3 headPosition = site.hasCulm || isRest ? site.position
-                                                       : vector3::AddScaled(site.position, peduncleDirection, type == InflorescenceType::Strobilus ? 0.05 : config.peduncleLen * 0.55);
+                                                       : vector3::AddScaled(site.position, peduncleDirection, type == InflorescenceLayout::Strobilus ? 0.05 : config.peduncleLen * 0.55);
       const double peduncleRadius = Clamp(config.fruitScale * 0.25, 0.0015, 0.005);
       if (!site.hasCulm && !isRest)
-        stalk(site.position, headPosition, peduncleRadius, peduncleRadius * 0.8, type == InflorescenceType::Strobilus ? HexRgb(config.barkColor.view()) : stalkColor, site.wind,
+        stalk(site.position, headPosition, peduncleRadius, peduncleRadius * 0.8, type == InflorescenceLayout::Strobilus ? HexRgb(config.barkColor.view()) : stalkColor, site.wind,
               site.order, site.occlusion, 0.06);
       const Vec3 unitDirection = vector3::Norm(vector3::Add(vector3::Scale(peduncleDirection, 0.42), vector3::Scale(grower.gravityDirection, grower.sensedGravity * config.fruitGrav * 0.88)));
-      emitUnit({headPosition, unitDirection, side, site.wind, site.order, site.occlusion}, type == InflorescenceType::Strobilus ? 0 : bloom,
-               type == InflorescenceType::Strobilus ? js::Max(0.5, fruit) : fruit, ripe);
+      emitUnit({headPosition, unitDirection, side, site.wind, site.order, site.occlusion}, type == InflorescenceLayout::Strobilus ? 0 : bloom,
+               type == InflorescenceLayout::Strobilus ? js::Max(0.5, fruit) : fruit, ripe);
       return;
     }
-    if (type == InflorescenceType::Capitulum) {
+    if (type == InflorescenceLayout::Capitulum) {
       const double capitulumRadius = config.capitulumRadius;
       const bool hasCap = !IsNull(capitulumRadius);
       const double headScale = hasCap ? capitulumRadius / 0.055 : Clamp(js::Max(0.55, grower.effectiveLeafSize * 1.4), 0.55, 1.8);
@@ -1036,7 +1037,7 @@ struct ReproductionPass {
       }
       return;
     }
-    if (type == InflorescenceType::Umbel) {
+    if (type == InflorescenceLayout::Umbel) {
       const Vec3 apex = vector3::AddScaled(site.position, peduncleDirection, config.peduncleLen);
       stalk(site.position, apex, 0.006, 0.004, stalkColor, site.wind, site.order, site.occlusion);
       const double unitCount = js::Max(1, js::Round(config.unitsPerTier)), spokeLength = js::Max(0.06, config.peduncleLen * 0.45);
@@ -1065,10 +1066,10 @@ struct ReproductionPass {
       }
       return;
     }
-    const bool spikelets = type == InflorescenceType::Raceme && site.hasCulm && grower.meristem == MeristemLayout::CaespitoseTussock;
+    const bool spikelets = type == InflorescenceLayout::Raceme && site.hasCulm && grower.meristem == MeristemLayout::CaespitoseTussock;
     const int steps = 9;
     // a spike on a scape stands on its top: no stalk of its own
-    const bool onScape = type == InflorescenceType::Spike && site.hasCulm;
+    const bool onScape = type == InflorescenceLayout::Spike && site.hasCulm;
     const double rachisLength = spikelets ? js::Max(0.28, grower.effectiveLeafSize * 0.32) : onScape ? 0
                                                                                                      : config.peduncleLen;
     Vec3 rachisPosition = site.position, rachisDirection = vector3::Norm(site.direction), rachisNormal = InitialNormal(rachisDirection);
@@ -1091,12 +1092,12 @@ struct ReproductionPass {
     }
     // a panicle on a scape takes its girth from the scape's
     // and a raceme on one carries on from its top
-    const double scapeGirth = type == InflorescenceType::Panicle && site.hasCulm ? config.scapeRadius : 0;
-    const double rachisRadius = type == InflorescenceType::TieredWhorl ? 0.028
-                                : type == InflorescenceType::Panicle   ? js::Max({0.007, config.fruitScale * 0.16, scapeGirth * 0.5})
-                                : type == InflorescenceType::Spike     ? js::Max(0.0008, config.spikeRadius * SPIKE_AXIS_RATIO * 1.2)
-                                : site.hasCulm && !spikelets           ? config.scapeRadius * 0.5
-                                                                       : 0.007;
+    const double scapeGirth = type == InflorescenceLayout::Panicle && site.hasCulm ? config.scapeRadius : 0;
+    const double rachisRadius = type == InflorescenceLayout::TieredWhorl ? 0.028
+                                : type == InflorescenceLayout::Panicle   ? js::Max({0.007, config.fruitScale * 0.16, scapeGirth * 0.5})
+                                : type == InflorescenceLayout::Spike     ? js::Max(0.0008, config.spikeRadius * SPIKE_AXIS_RATIO * 1.2)
+                                : site.hasCulm && !spikelets             ? config.scapeRadius * 0.5
+                                                                         : 0.007;
     const double pedicelRadius = js::Max({0.0025, config.fruitScale * 0.07, scapeGirth * 0.15});
     for (int s = 0; s < steps; s++)
       stalk(points[size_t(s)], points[size_t(s) + 1], Mix(rachisRadius, rachisRadius * 0.45, static_cast<double>(s) / steps),
@@ -1112,7 +1113,7 @@ struct ReproductionPass {
                           vector3::Norm(vector3::Lerp(normals[size_t(segment)], normals[size_t(segment) + 1], t))};
     };
     const double tiers = js::Round(config.whorlTiers), unitsPerTier = js::Round(config.unitsPerTier);
-    if (type == InflorescenceType::TieredWhorl) {
+    if (type == InflorescenceLayout::TieredWhorl) {
       double tierStart = 0.2;
       if (grower.gravityScale > 0.05)
         for (int s = 1; s <= steps; s++)
@@ -1134,7 +1135,7 @@ struct ReproductionPass {
       }
       const RachisSample tip = sample(1);
       terminalInstance(tip.position, tip.direction, rachisLength * 0.35, config.terminalOrgan, siteSock);
-    } else if (type == InflorescenceType::Panicle) {
+    } else if (type == InflorescenceLayout::Panicle) {
       const double clusterSize = Clamp(js::Round(config.panicleClusterSize), 1, 40), clusterPedicel = js::Max(0.008, config.petalLength * 0.8);
       for (double tier = 0; tier < tiers; tier++) {
         const double u = Mix(0.16, 0.94, tiers > 1 ? tier / (tiers - 1) : 0.5), envelope = Mix(1, 0.24, js::Pow(u, 0.85));
@@ -1164,7 +1165,7 @@ struct ReproductionPass {
       }
       const RachisSample tip = sample(1);
       emitUnit({tip.position, tip.direction, tip.normal, site.wind, site.order, site.occlusion}, bloom, js::Max(0.4, fruit), ripe, 0.85);
-    } else if (type == InflorescenceType::Raceme) {
+    } else if (type == InflorescenceLayout::Raceme) {
       const double unitCount = spikelets ? 44 : js::Max(4, tiers * 2);
       for (double k = 0; k < unitCount; k++) {
         const double u = Mix(0.10, 0.94, k / js::Max(1, unitCount - 1));
@@ -1196,7 +1197,7 @@ struct ReproductionPass {
         const RachisSample tip = sample(1);
         emitTermOrgan(tip.position, tip.direction, rachisLength * 0.32, config.terminalOrgan, site.wind, site.order, site.occlusion);
       }
-    } else if (type == InflorescenceType::Spike) {
+    } else if (type == InflorescenceLayout::Spike) {
       const RachisSample tip = sample(1);
       spikeInstance(tip.position, tip.direction, tip.normal, siteSock);
     }
@@ -1289,8 +1290,9 @@ void ReproductionPass::run() {
   fallTime = !IsNull(config.fruitFallTime) ? js::Max(config.fruitFallTime, ripeTime) : ripeTime + 0.25;
   if (grower.isWeightless) fallTime = js::Max(fallTime, atYear(0.42) + 1); // nothing falls: the fruit stays till the next sets
   flowerTimeline = {atYear(0.08), atYear(0.34), atYear(0.34), atYear(0.60)};
+  // full size about when the colour breaks: a fruit or cone keeps its unripe colour till then
   fruitTimeline = {atYear(0.42), atYear(0.77), atYear(0.82), fallTime};
-  coneTimeline = {atYear(0.34), atYear(0.82), atYear(0.82), fallTime};
+  coneTimeline = {atYear(0.34), atYear(0.77), atYear(0.82), fallTime};
   spikeletTimeline = {atYear(0.08), atYear(0.34), ripeTime, fallTime};
   stalkTimeline = {atYear(0), atYear(0.08), fallTime, fallTime};
   double maxKeyTime = -js::POSITIVE_INFINITY, minKeyTime = js::POSITIVE_INFINITY;
@@ -1306,14 +1308,14 @@ void ReproductionPass::run() {
   fruitLength = js::Max(0.004, templateFruitRadius * 2 * config.fruitElongation);
   fruitRings = (js::Round(config.fruitRibCount) >= 8 || config.fruitPolarIndent > 0.15) ? 10 : (templateFruitRadius < 0.02 && config.fruitElongation < 1.8 ? 6 : 8);
 
-  const bool isRibbed = config.crossSectionMode == CrossSectionMode::Ribbed;
+  const bool isRibbed = config.crossSectionMode == CrossSection::Ribbed;
   const double ageYears = grower.ageYears, yearsToMaturity = grower.yearsToMaturity, age = grower.age;
   std::vector<Branch*>& branches = grower.branches;
   PRNG& siteRandom = grower.reproductionRandom;
   const Grower::SiteResponse& site = grower.site;
   // a plant weak in its rooting medium flowers on fewer sites, or not at all
   const double flowerOn = site.stunted ? Clamp((age - 0.45) / 0.25, 0, 1) * site.floweringShare : Clamp((age - 0.45) / 0.25, 0, 1);
-  if (!(config.inflorescenceType != InflorescenceType::None && flowerOn > 0)) return;
+  if (!(config.inflorescenceType != InflorescenceLayout::None && flowerOn > 0)) return;
   // the candidates point at the very sites later steps move and key, so they must not relocate
   std::deque<Site> store;
   std::vector<Site*> candidateSites;
@@ -1325,7 +1327,7 @@ void ReproductionPass::run() {
   if (grower.meristem == MeristemLayout::ApicalRosette && !branches.empty()) {
     Branch& trunk = *branches[0];
     Node* tip = trunk.nodes.back();
-    if (config.inflPos == InflPos::Axillary) {
+    if (config.inflPos == InflorescencePosition::Axillary) {
       const double inflorescenceCount = !IsNull(config.maxInflorescences) ? js::Max(0, js::Round(config.maxInflorescences)) : 4;
       Node* node = trunk.nodes[static_cast<size_t>(js::Max(0, static_cast<double>(trunk.nodes.size()) - 2))];
       const double startAzimuth = siteRandom.range(0, js::PI * 2);
@@ -1362,9 +1364,9 @@ void ReproductionPass::run() {
     }
   } else if (!branches.empty()) {
     const double maxSites = !IsNull(config.maxInflorescences) ? js::Max(0, js::Round(config.maxInflorescences))
-                                                              : (config.inflorescenceType == InflorescenceType::Panicle ? 7 : (config.inflorescenceType == InflorescenceType::TieredWhorl ? 3 : 24));
+                                                              : (config.inflorescenceType == InflorescenceLayout::Panicle ? 7 : (config.inflorescenceType == InflorescenceLayout::TieredWhorl ? 3 : 24));
     const bool hasHeightBias = !IsNull(config.inflHeightBias);
-    const double restGap = config.inflorescenceType == InflorescenceType::Solitary && config.prostrate > 0.35 && config.fruitScale > 0.08
+    const double restGap = config.inflorescenceType == InflorescenceLayout::Solitary && config.prostrate > 0.35 && config.fruitScale > 0.08
                                ? config.fruitScale * 2.3
                                : 0;
     const bool isRecording = grower.recording;
@@ -1381,7 +1383,7 @@ void ReproductionPass::run() {
       };
       if (siteCount() >= siteLimit || matureNodes.size() < 2) continue;
       siteRandom.setState(Nz(Hash32(branch.seed, 0x666c77)));
-      if (config.inflPos == InflPos::Cauliflorous && branch.order == 0) {
+      if (config.inflPos == InflorescencePosition::Cauliflorous && branch.order == 0) {
         for (size_t i = 2; i + 1 < matureNodes.size(); i += 2)
           if (siteCount() < siteLimit && siteRandom.next() < 0.48) {
             Node* node = matureNodes[i];
@@ -1395,8 +1397,8 @@ void ReproductionPass::run() {
             site.node = node;
             push(site);
           }
-      } else if (config.inflPos == InflPos::Axillary) {
-        const double probability = config.prostrate > 0.35 ? 0.55 : (config.inflorescenceType == InflorescenceType::Panicle ? 0.45 : 0.72);
+      } else if (config.inflPos == InflorescencePosition::Axillary) {
+        const double probability = config.prostrate > 0.35 ? 0.55 : (config.inflorescenceType == InflorescenceLayout::Panicle ? 0.45 : 0.72);
         for (const int childIndex : branch.matureChildNodes)
           if (siteCount() < siteLimit && (siteRandom.next() < probability || isRecording)) {
             Node* node = matureNodes[size_t(childIndex)];
@@ -1411,7 +1413,7 @@ void ReproductionPass::run() {
             push(site);
           }
       } else if (branch.order >= js::Max(0, targetOrder - 1) && (siteRandom.next() < config.apexFlowerProb || isRecording)) {
-        if (config.inflorescenceType == InflorescenceType::Strobilus) {
+        if (config.inflorescenceType == InflorescenceLayout::Strobilus) {
           Node* node = matureNodes[size_t(js::Floor(static_cast<double>(matureNodes.size()) * 0.68))];
           Site site;
           site.position = node->position;
@@ -1424,7 +1426,7 @@ void ReproductionPass::run() {
           continue;
         }
         const double flowerCount = js::Max(1, js::Round(config.flowersPerApex));
-        if (config.crossSectionMode == CrossSectionMode::CladodeFlat && config.cladodeProfile > 0 && !branch.isAerial) {
+        if (config.crossSectionMode == CrossSection::CladodeFlat && config.cladodeProfile > 0 && !branch.isAerial) {
           // a flat pad bears them along its upper rim, to either side of its tip
           const double endFraction = js::Max(1e-6, matureNodes.back()->axisFraction), perSide = js::Ceil(flowerCount / 2);
           for (double flower = 0; flower < flowerCount && siteCount() < siteLimit; flower++) {
@@ -1611,7 +1613,7 @@ void ReproductionPass::run() {
     for (int culm = 0; culm < culms; culm++) {
       const double azimuth = (static_cast<double>(culm) / culms) * js::PI * 2 + siteRandom.nextSigned() * 0.35;
       // an axillary scape rises from a leaf axil out among the leaves, leaning out (an echeveria's)
-      const bool axillaryScape = config.inflPos == InflPos::Axillary && !tussock && grower.waterY <= 0.05;
+      const bool axillaryScape = config.inflPos == InflorescencePosition::Axillary && !tussock && grower.waterY <= 0.05;
       const double baseRadius = config.crownRadius * siteRandom.range(0.05, 0.55) + (axillaryScape ? grower.effectiveLeafSize * 0.3 : 0);
       const Vec3 radial = vector3::Add(vector3::Scale(grower.sideAxisX, js::Cos(azimuth)), vector3::Scale(grower.sideAxisZ, js::Sin(azimuth)));
       const Vec3 culmBase = vector3::AddScaled(vector3::Scale(radial, baseRadius), grower.upAxis, 0.01);
@@ -1749,7 +1751,7 @@ void ReproductionPass::run() {
 
 // Optional subterranean storage organ: a taproot, a pericarp grown down
 void Grower::taproot() {
-  if (config.subterranean != Subterranean::Taproot) return;
+  if (config.subterranean != SubterraneanOrgan::Taproot) return;
   ReproductionPass reproductionPass(*this);
   reproductionPass.matureColor = HexRgb(config.fruitMatureColor.view());
   ReproductionPass::PericarpOptions options;
@@ -1771,7 +1773,7 @@ void Grower::taproot() {
 // A tuber's length at the age: it swells from its stolon's arrival to maturity, the first
 // stolon's the largest; 0 while too small to draw
 double Grower::tuberLength(int rank, double arrival) const {
-  constexpr double SMALLEST_SHARE = 0.45, LEAST_GROWTH = 0.05; // (LEAST_GROWTH: InstanceSet.swells, api/Verdant.d.ts)
+  constexpr double SMALLEST_SHARE = 0.45, LEAST_GROWTH = 0.05; // (LEAST_GROWTH: InstanceSet.swells, api/PlantOutput.vdef)
   const double swelling = Clamp((ageYears - arrival) / js::Max(1e-6, yearsToMaturity - arrival), 0, 1), growth = swelling * swelling * (3 - 2 * swelling);
   if (growth < LEAST_GROWTH) return 0;
   const double sizeShare = rank == 0 ? 1 : Mix(SMALLEST_SHARE, 1, Hash32(config.seed, rank, 0x74756272) / 4294967296.0);

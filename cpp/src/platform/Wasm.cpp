@@ -1,5 +1,5 @@
 // The WebAssembly module's runtime (just enough for libc++'s containers, with no imports
-// but the host's two hooks) and those hooks.
+// but the host's two events) and those events.
 //
 // Built for wasm32-wasi with wasi-libc and libc++, but links none of the parts that talk to
 // a host (stdio, files, clocks). malloc is wasi-libc's dlmalloc, which grows memory with
@@ -42,11 +42,11 @@ extern "C" int __cxa_atexit(void (*)(void*), void*, void*) { return 0; }
 // verdant::Trap's abort(): wasi-libc's would import proc_exit.
 extern "C" void abort(void) { __builtin_trap(); }
 
-// The host's hooks: imports the glue gives (src/VerdantWasm.js).
-extern "C" __attribute__((import_module("env"), import_name("VerdantOnPass"))) void VerdantOnPass(const char* name, uint32_t nameLength, double fraction);
-extern "C" __attribute__((import_module("env"), import_name("VerdantOnClusterPool"))) void VerdantOnClusterPool(uint32_t keyLow, uint32_t keyHigh, const uint8_t* bytes, uint32_t byteCount);
+// The events: imports the host gives (the package's Verdant.mjs).
+extern "C" __attribute__((import_module("env"), import_name("VerdantOnProgress"))) void VerdantOnProgress(const char* pass, uint32_t passLength, double fraction);
+extern "C" __attribute__((import_module("env"), import_name("VerdantOnClusterPool"))) void VerdantOnClusterPool(uint64_t key, const uint8_t* pool, uint32_t poolLength);
 
 namespace verdant::host {
-void OnPass(const char* name, uint32_t nameLength, double fraction) { VerdantOnPass(name, nameLength, fraction); }
-void OnClusterPool(uint32_t keyLow, uint32_t keyHigh, const uint8_t* bytes, uint32_t byteCount) { VerdantOnClusterPool(keyLow, keyHigh, bytes, byteCount); }
+void OnProgress(const char* pass, uint32_t passLength, double fraction) { VerdantOnProgress(pass, passLength, fraction); }
+void OnClusterPool(uint64_t key, const uint8_t* pool, uint32_t poolLength) { VerdantOnClusterPool(key, pool, poolLength); }
 } // namespace verdant::host

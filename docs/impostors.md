@@ -67,7 +67,7 @@ plant grows (`InstanceSet.life`, `TubeSet`). For an impostor that has to follow 
 
 ## Reference
 
-The page's Export .glb button (`src/VerdantMesh.js`, `plantGlb`; `tools/Gltf.js` in node) writes a plant as glTF 2.0 with its materials as they are, and the
+The page's Export .glb button (spider-net's `verdant-host/VerdantMesh.js`, `plantGlb`; spider-net's `verdant-host/tools/Gltf.js` in node) writes a plant as glTF 2.0 with its materials as they are, and the
 templates placed by `EXT_mesh_gpu_instancing`. It shows the placement math (quaternions
 from the decoded basis) and how the materials map. Any glTF impostor baker can take it
 from there.

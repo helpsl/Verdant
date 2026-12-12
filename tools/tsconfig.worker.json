@@ -1,9 +1,0 @@
-{
-  "compilerOptions": {
-    "target": "es2022", "module": "esnext", "moduleResolution": "bundler",
-    "lib": ["es2022", "webworker"], "types": [],
-    "allowJs": true, "checkJs": true, "strict": true, "noEmit": true, "skipLibCheck": false,
-    "noUnusedLocals": true, "noUnusedParameters": true
-  },
-  "files": ["../cpp/build/generated/js/VerdantConstants.js", "../cpp/build/generated/api/VerdantConstants.d.ts", "../src/VerdantWorker.js", "../src/VerdantOutput.js", "../src/VerdantWasm.js", "../api/Verdant.d.ts", "../api/PlantParams.d.ts", "../src/VerdantFlatParams.d.ts"]
-}

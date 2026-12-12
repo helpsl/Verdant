@@ -1,5 +1,5 @@
 # The core, built with CMake for every platform, all with the same C interface
-# (include/Verdant.h):
+# (Verdant.h, generated from api/Verdant.vdef):
 #
 #   the WebAssembly module (the page's):  cmake --preset wasm   && cmake --build --preset wasm
 #   a native library:                     cmake --preset native && cmake --build --preset native
@@ -10,15 +10,22 @@
 # fetched, pinned by hash: V8's fdlibm (third_party/v8).
 #
 # Every build makes the same plant bit for bit: the maths is fdlibm's, and the code is
-# compiled without contraction (a*b+c rounds twice) or fast maths. test/Native.mjs checks a
-# native build's output against the module's.
+# compiled without contraction (a*b+c rounds twice) or fast maths. The tests hold every
+# build to the hashes recorded in test/golden.txt (verdant-check, run by ctest):
+#
+#   ctest --test-dir build/native -j 8          every preset, on this host
+#   cmake --preset wasm -DVERDANT_CHECK=ON && cmake --build --preset wasm && ctest --test-dir build/wasm -j 8
+#                                               the same from WebAssembly (needs wasmtime)
+#   cmake --build build/native --target golden-record     record the hashes of a deliberate change
+#
+# Nothing but CMake and a C++20 compiler is needed: no script runs in the build.
 cmake_minimum_required(VERSION 3.24)
 project(verdant LANGUAGES C CXX)
 
 include(FetchContent)
 
 # Third-party: V8's fdlibm (src/base/ieee754.cc) and V8's licence, unchanged.
-set(VERDANT_V8_TAG 12.4.254.21)  # the V8 of node 22, which the tools and hashes run on
+set(VERDANT_V8_TAG 12.4.254.21)  # the V8 of node 22: a JavaScript host's Math gives the same values
 FetchContent_Declare(v8_ieee754
   URL https://raw.githubusercontent.com/v8/v8/${VERDANT_V8_TAG}/src/base/ieee754.cc
   URL_HASH SHA256=da01a54955911cfc550117988de91516c6f1aac343af28142dce619b433a67fc
@@ -29,52 +36,72 @@ FetchContent_Declare(v8_license
   DOWNLOAD_NO_EXTRACT TRUE)
 FetchContent_MakeAvailable(v8_ieee754 v8_license)
 
-# Generated sources: none are in the repository; every build makes them.
-# GenerateParams.mjs: Params.hpp and ParamsPack.js, from the flat parameters' types and defaults.
-# GenerateConstants.mjs: VerdantConstants.h, .js and .d.ts, from include/VerdantConstants.hpp.
-# GeneratePresets.mjs: VerdantPresets.js, the test page's and the tools' presets, from presets/*.json.
-# They go to cpp/build/generated, where the page and the type checks also read them.
-find_program(VERDANT_NODE node REQUIRED)
+# Generated from the definition files in api/ (cpp/cmake/VerdantGenerate.cmake): the shared
+# constants in C, C++, TypeScript and JSON; the parameters' table for the core, their
+# TypeScript types and their JSON Schema. None are in the repository; every build makes
+# them, in cpp/build/generated.
 set(VERDANT_GENERATED_DIR ${CMAKE_CURRENT_SOURCE_DIR}/build/generated CACHE PATH "Where the generated sources go")
-set(_root ${CMAKE_CURRENT_SOURCE_DIR}/..)
-add_custom_command(
-  OUTPUT ${VERDANT_GENERATED_DIR}/src/Params.hpp ${VERDANT_GENERATED_DIR}/js/ParamsPack.js
-  COMMAND ${VERDANT_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/GenerateParams.mjs ${VERDANT_GENERATED_DIR}
-  DEPENDS tools/GenerateParams.mjs ${_root}/src/VerdantFlatParams.d.ts ${_root}/src/VerdantParams.js
-  COMMENT "Generating Params.hpp, ParamsPack.js" VERBATIM)
-add_custom_command(
-  OUTPUT ${VERDANT_GENERATED_DIR}/include/VerdantConstants.h ${VERDANT_GENERATED_DIR}/js/VerdantConstants.js
-         ${VERDANT_GENERATED_DIR}/api/VerdantConstants.d.ts
-  COMMAND ${VERDANT_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/GenerateConstants.mjs ${VERDANT_GENERATED_DIR}
-  DEPENDS tools/GenerateConstants.mjs include/VerdantConstants.hpp
-  COMMENT "Generating VerdantConstants.h, .js, .d.ts" VERBATIM)
+get_filename_component(_root ${CMAKE_CURRENT_SOURCE_DIR}/.. ABSOLUTE)
+include(cmake/VerdantGenerate.cmake)
+set(_gen ${VERDANT_GENERATED_DIR})
+verdant_generate(verdant-constants DEFINITION ${_root}/api/VerdantConstants.vdef
+  C ${_gen}/include/VerdantConstants.h CPP ${_gen}/include/VerdantConstants.hpp
+  TS ${_gen}/api/VerdantConstants.d.ts JSON ${_gen}/api/VerdantConstants.json)
+verdant_generate(verdant-params DEFINITION ${_root}/api/PlantParams.vdef
+  CPP ${_gen}/src/ParamEnums.hpp PARAM_LIST ${_gen}/src/ParamList.inc DEFAULTS ${_gen}/src/ParamDefaults.hpp
+  TS ${_gen}/api/PlantParams.d.ts SCHEMA ${_gen}/api/PlantParams.schema.json)
+verdant_generate(verdant-output DEFINITION ${_root}/api/PlantOutput.vdef
+  C ${_gen}/include/VerdantOutput.h TS ${_gen}/api/PlantOutput.d.ts JS ${_gen}/api/PlantOutput.mjs)
+verdant_generate(verdant-api DEFINITION ${_root}/api/Verdant.vdef
+  DEPENDS ${_root}/api/PlantOutput.vdef ${_root}/api/VerdantConstants.vdef
+  C ${_gen}/include/Verdant.h TS ${_gen}/api/Verdant.d.ts JS ${_gen}/api/Verdant.mjs WORKER ${_gen}/api/VerdantWorker.mjs)
+add_custom_target(verdant-generated DEPENDS verdant-constants verdant-params verdant-output verdant-api)
+
+# The example plants (presets/index.json lists them in a page's order; it is not one).
 file(GLOB _presets CONFIGURE_DEPENDS ${_root}/presets/*.json)
-add_custom_command(
-  OUTPUT ${VERDANT_GENERATED_DIR}/js/VerdantPresets.js
-  COMMAND ${VERDANT_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/GeneratePresets.mjs ${VERDANT_GENERATED_DIR}
-  DEPENDS tools/GeneratePresets.mjs ${_presets}
-  COMMENT "Generating VerdantPresets.js" VERBATIM)
-add_custom_target(verdant-generated DEPENDS
-  ${VERDANT_GENERATED_DIR}/src/Params.hpp ${VERDANT_GENERATED_DIR}/js/ParamsPack.js ${VERDANT_GENERATED_DIR}/js/VerdantPresets.js
-  ${VERDANT_GENERATED_DIR}/include/VerdantConstants.h ${VERDANT_GENERATED_DIR}/js/VerdantConstants.js
-  ${VERDANT_GENERATED_DIR}/api/VerdantConstants.d.ts)
+list(FILTER _presets EXCLUDE REGEX "/index\\.json$")
 
 set(VERDANT_SOURCES
-  src/PlantParams.cpp src/Support.cpp src/OrganMesh.cpp src/OrganSet.cpp
+  src/PlantParams.cpp src/ParamsJson.cpp src/Support.cpp src/OrganMesh.cpp src/OrganSet.cpp
   src/Grower.cpp src/GrowerShed.cpp src/GrowerWood.cpp src/GrowerTubes.cpp src/GrowerWoodMesh.cpp
   src/GrowerFoliage.cpp src/GrowerFoliagePass.cpp src/GrowerReproduction.cpp src/GrowerCrop.cpp src/GrowerClusters.cpp
   src/Pack.cpp src/ClusterPool.cpp src/Form.cpp src/Core.cpp src/Fdlibm.cpp
   ${v8_ieee754_SOURCE_DIR}/ieee754.cc)
 
-# The functions include/Verdant.h declares: what each library exports.
+# The functions Verdant.h declares (api/Verdant.vdef's, and those every interface has):
+# what each library exports.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_root}/api/Verdant.vdef)
 function(verdant_header_functions out)
-  file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/include/Verdant.h declarations REGEX "Verdant[A-Za-z]+ *\\(")
-  set(names "")
+  file(STRINGS ${_root}/api/Verdant.vdef declarations REGEX "^function [A-Za-z]+")
+  set(names VerdantAlloc VerdantFree VerdantError VerdantOutputFree VerdantSetEvents)
   foreach(declaration IN LISTS declarations)
-    string(REGEX MATCH "(Verdant[A-Za-z]+) *\\(" _ "${declaration}")
-    list(APPEND names ${CMAKE_MATCH_1})
+    string(REGEX MATCH "^function ([A-Za-z]+)" _ "${declaration}")
+    list(APPEND names Verdant${CMAKE_MATCH_1})
   endforeach()
   set(${out} ${names} PARENT_SCOPE)
+endfunction()
+
+# What the core's sources are compiled with, in every target that holds them.
+function(verdant_core_settings target)
+  add_dependencies(${target} verdant-generated)
+  target_include_directories(${target}
+    PUBLIC $<BUILD_INTERFACE:${VERDANT_GENERATED_DIR}/include>
+           $<INSTALL_INTERFACE:include>
+    PRIVATE src ${VERDANT_GENERATED_DIR}/src third_party/v8)
+  target_compile_features(${target} PRIVATE cxx_std_20)
+  set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
+
+  # Plain IEEE doubles: no contraction or fast maths, and SSE on 32-bit x86 (x87's extended
+  # precision would change the plant).
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /fp:precise /GR- /EHs-c- /permissive- /utf-8 /W3)
+    target_compile_definitions(${target} PRIVATE _HAS_EXCEPTIONS=0 _CRT_SECURE_NO_WARNINGS)
+  else()
+    target_compile_options(${target} PRIVATE -ffp-contract=off -fno-fast-math -fno-exceptions -fno-rtti)
+    if(CMAKE_SIZEOF_VOID_P EQUAL 4 AND CMAKE_SYSTEM_PROCESSOR MATCHES "86")
+      target_compile_options(${target} PRIVATE -msse2 -mfpmath=sse)
+    endif()
+  endif()
 endfunction()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
@@ -85,17 +112,30 @@ if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
   set(VERDANT_WASM_OUT ${CMAKE_CURRENT_SOURCE_DIR}/build CACHE PATH "Where verdant-core.wasm goes (the page loads cpp/build/)")
   add_executable(verdant ${VERDANT_SOURCES} src/platform/Wasm.cpp)
   set_target_properties(verdant PROPERTIES OUTPUT_NAME verdant-core SUFFIX .wasm RUNTIME_OUTPUT_DIRECTORY ${VERDANT_WASM_OUT})
-  target_compile_options(verdant PRIVATE -O2 $<$<BOOL:${VERDANT_WASM_SIMD}>:-msimd128>)
   verdant_header_functions(_functions)
-  list(REMOVE_ITEM _functions VerdantSetHooks) # the module imports its hooks instead
+  list(REMOVE_ITEM _functions VerdantSetEvents) # the module imports its events instead
   list(TRANSFORM _functions PREPEND "-Wl,--export=" OUTPUT_VARIABLE _exports)
   target_link_options(verdant PRIVATE -nostartfiles -nostdlib++ -mexec-model=reactor
     -Wl,--no-entry -Wl,--strip-all -Wl,--gc-sections -Wl,--export=__heap_base ${_exports})
-  set_target_properties(verdant PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/include/Verdant.h)
+  set_target_properties(verdant PROPERTIES LINK_DEPENDS ${_root}/api/Verdant.vdef)
+
+  # verdant-check as a WASI program: the same sources and flags as the module, with a C
+  # library's start files, to run the tests under a WebAssembly runtime.
+  option(VERDANT_CHECK "Build verdant-check.wasm and its tests (ctest runs them with wasmtime)" OFF)
+  if(VERDANT_CHECK)
+    find_program(VERDANT_WASMTIME wasmtime)
+    if(VERDANT_WASMTIME AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
+      set(CMAKE_CROSSCOMPILING_EMULATOR ${VERDANT_WASMTIME} --dir=${_root})
+    endif()
+    add_executable(verdant-check ${VERDANT_SOURCES} src/platform/Native.cpp test/VerdantCheck.c)
+    set_target_properties(verdant-check PROPERTIES SUFFIX .wasm)
+    target_compile_options(verdant-check PRIVATE -O2 $<$<BOOL:${VERDANT_WASM_SIMD}>:-msimd128>)
+    verdant_core_settings(verdant-check)
+  endif()
 else()
   # A native library: Windows, Linux, Android, macOS; any architecture.
   option(VERDANT_SHARED "Build a shared library (else static)" ON)
-  option(VERDANT_CHECK "Build verdant-check (test/Native.mjs runs it)" ON)
+  option(VERDANT_CHECK "Build verdant-check and its tests (ctest runs them)" ON)
   if(VERDANT_SHARED)
     add_library(verdant SHARED ${VERDANT_SOURCES} src/platform/Native.cpp)
   else()
@@ -104,24 +144,9 @@ else()
   set_target_properties(verdant PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
 
-add_dependencies(verdant verdant-generated)
-target_include_directories(verdant
-  PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<BUILD_INTERFACE:${VERDANT_GENERATED_DIR}/include>
-         $<INSTALL_INTERFACE:include>
-  PRIVATE src ${VERDANT_GENERATED_DIR}/src third_party/v8)
-target_compile_features(verdant PRIVATE cxx_std_20)
-set_target_properties(verdant PROPERTIES CXX_EXTENSIONS OFF)
-
-# Plain IEEE doubles: no contraction or fast maths, and SSE on 32-bit x86 (x87's extended
-# precision would change the plant).
-if(MSVC)
-  target_compile_options(verdant PRIVATE /fp:precise /GR- /EHs-c- /permissive- /utf-8 /W3)
-  target_compile_definitions(verdant PRIVATE _HAS_EXCEPTIONS=0 _CRT_SECURE_NO_WARNINGS)
-else()
-  target_compile_options(verdant PRIVATE -ffp-contract=off -fno-fast-math -fno-exceptions -fno-rtti)
-  if(CMAKE_SIZEOF_VOID_P EQUAL 4 AND CMAKE_SYSTEM_PROCESSOR MATCHES "86")
-    target_compile_options(verdant PRIVATE -msse2 -mfpmath=sse)
-  endif()
+verdant_core_settings(verdant)
+if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+  target_compile_options(verdant PRIVATE -O2 $<$<BOOL:${VERDANT_WASM_SIMD}>:-msimd128>)
 endif()
 # warnings for our code; V8's file as V8 builds it
 set_source_files_properties(${VERDANT_SOURCES} PROPERTIES COMPILE_OPTIONS
@@ -150,7 +175,7 @@ if(VERDANT_CLANG_FORMAT)
   file(GLOB_RECURSE VERDANT_FORMATTED CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/*.h ${CMAKE_CURRENT_SOURCE_DIR}/include/*.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/test/*.c)
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/*.c ${CMAKE_CURRENT_SOURCE_DIR}/tools/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/tools/*.hpp)
   add_custom_target(format COMMAND ${VERDANT_CLANG_FORMAT} -i ${VERDANT_FORMATTED} VERBATIM)
   add_custom_target(format-check COMMAND ${VERDANT_CLANG_FORMAT} --dry-run --Werror ${VERDANT_FORMATTED} VERBATIM)
 endif()
@@ -176,10 +201,36 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
     add_executable(verdant-check test/VerdantCheck.c)
     set_target_properties(verdant-check PROPERTIES LINKER_LANGUAGE CXX)
     target_link_libraries(verdant-check PRIVATE verdant)
+    add_custom_target(golden-record
+      COMMAND verdant-check --record ${CMAKE_CURRENT_SOURCE_DIR}/test/golden.txt ${_presets}
+      COMMENT "Recording every preset's hashes in test/golden.txt" VERBATIM USES_TERMINAL)
   endif()
 
   install(TARGETS verdant ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
-  install(FILES include/Verdant.h include/VerdantConstants.hpp ${VERDANT_GENERATED_DIR}/include/VerdantConstants.h DESTINATION include)
+  install(FILES ${VERDANT_GENERATED_DIR}/include/Verdant.h ${VERDANT_GENERATED_DIR}/include/VerdantConstants.hpp ${VERDANT_GENERATED_DIR}/include/VerdantConstants.h ${VERDANT_GENERATED_DIR}/include/VerdantOutput.h DESTINATION include)
+  install(FILES ${VERDANT_GENERATED_DIR}/api/Verdant.d.ts ${VERDANT_GENERATED_DIR}/api/Verdant.mjs ${VERDANT_GENERATED_DIR}/api/VerdantWorker.mjs ${VERDANT_GENERATED_DIR}/api/PlantParams.d.ts ${VERDANT_GENERATED_DIR}/api/PlantParams.schema.json
+    ${VERDANT_GENERATED_DIR}/api/VerdantConstants.d.ts ${VERDANT_GENERATED_DIR}/api/PlantOutput.d.ts ${VERDANT_GENERATED_DIR}/api/PlantOutput.mjs DESTINATION share/doc/verdant)
   install(FILES ${v8_license_SOURCE_DIR}/LICENSE DESTINATION share/doc/verdant RENAME LICENSE.v8)
+  install(DIRECTORY ${_root}/presets DESTINATION share/verdant)
+else()
+  # The release's package: the module, the types that document its input and output, the
+  # C interface it exports and the example plants (cmake --build --preset wasm --target package-files).
+  set(VERDANT_VERSION 0.0.0-local CACHE STRING "The package's version")
+  add_custom_target(package-files
+    COMMAND ${CMAKE_COMMAND} -DROOT=${_root} -DGENERATED=${VERDANT_GENERATED_DIR} -DMODULE=$<TARGET_FILE:verdant>
+            -DV8_LICENSE=${v8_license_SOURCE_DIR}/LICENSE -DVERSION=${VERDANT_VERSION} -DOUT=${VERDANT_WASM_OUT}/package
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/Package.cmake
+    DEPENDS verdant verdant-generated
+    COMMENT "Assembling the package in ${VERDANT_WASM_OUT}/package" VERBATIM)
 endif()
 
+# One test a preset: it grows to the hashes test/golden.txt records. And one that every
+# preset follows the parameters' definition (what their JSON Schema checks).
+if(VERDANT_CHECK)
+  enable_testing()
+  add_test(NAME presets-follow-definition COMMAND ${VERDANT_GEN} ${_root}/api/PlantParams.vdef --name api/PlantParams.vdef --check ${_presets})
+  foreach(_preset IN LISTS _presets)
+    get_filename_component(_name ${_preset} NAME_WE)
+    add_test(NAME ${_name} COMMAND verdant-check --golden ${CMAKE_CURRENT_SOURCE_DIR}/test/golden.txt ${_preset})
+  endforeach()
+endif()

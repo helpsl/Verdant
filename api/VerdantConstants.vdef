@@ -1,0 +1,33 @@
+// The constants and enums the core shares with its hosts.
+
+namespace verdant
+prefix Verdant
+
+// Why packed parameters were not read.
+enum DecodeError : u8 {
+  None = 0
+  // fewer numbers than the layout needs
+  Short = 1
+  // packed for another set of parameters (the field hash differs)
+  Hash = 2
+  // packed with another number of fields
+  Count = 3
+  // a value out of its range
+  Value = 4
+  // a per-order override of a field that doesn't exist
+  Field = 5
+}
+
+// Floats per organ row: a BladeOrganSet's organs, and VerdantFormAxisPlace's rows.
+const ORGAN_STRIDE: i32 = 44
+// Floats per frond row: a FrondOrganSet's organs.
+const FROND_STRIDE: i32 = 40
+// Floats per placed frond (VerdantFormCrownPlace).
+const CROWN_PLACE_STRIDE: i32 = 20
+
+// An InstanceSet.timeline code's decoded time for code 0: there from before the year.
+const TIME_ALWAYS: f64 = -2
+// An InstanceSet.timeline code's decoded time for code 255: not decided (never, this year).
+const TIME_NEVER: f64 = 3
+// A fall or death time that never comes (fruit that never falls).
+const YEARS_NEVER: f64 = 1e9

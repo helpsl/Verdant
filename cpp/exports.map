@@ -1,5 +1,5 @@
 /* The native libraries' exports on ELF platforms (Linux, Android): the C interface
-   (include/Verdant.h) and nothing else. */
+   (Verdant.h, from api/Verdant.vdef) and nothing else. */
 {
   global: Verdant*;
   local: *;

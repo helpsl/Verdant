@@ -21,6 +21,7 @@
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
 #include "OrganSet.hpp"
+#include "ParamEnums.hpp"
 #include "Params.hpp"
 
 namespace verdant {
@@ -639,8 +640,8 @@ void Grower::apicalRosette() {
 
 // leaves on the axes
 void Grower::axisFoliage() {
-  const bool isRibbed = config.crossSectionMode == CrossSectionMode::Ribbed;
-  const bool isCladode = config.crossSectionMode == CrossSectionMode::CladodeFlat;
+  const bool isRibbed = config.crossSectionMode == CrossSection::Ribbed;
+  const bool isCladode = config.crossSectionMode == CrossSection::CladodeFlat;
   const bool isPinnateNow = false;
   (void)isPinnateNow;
   auto nodesOf = [](const Branch& branch) -> const std::vector<Node*>& { return branch.hasNodesAll ? branch.nodesAll : branch.nodes; };

@@ -13,6 +13,7 @@
 #include "Grower.hpp"
 #include "JsMath.hpp"
 #include "LightField.hpp"
+#include "ParamEnums.hpp"
 
 namespace verdant {
 
@@ -356,7 +357,7 @@ TubeSet Grower::collectTubes() {
   std::map<const Branch*, std::vector<size_t>>& nodePoints = tubeNodePoints;
   nodePoints.clear();
   tubeNodeFormed.clear();
-  const bool isRibbed = config.crossSectionMode == CrossSectionMode::Ribbed, isCladode = config.crossSectionMode == CrossSectionMode::CladodeFlat;
+  const bool isRibbed = config.crossSectionMode == CrossSection::Ribbed, isCladode = config.crossSectionMode == CrossSection::CladodeFlat;
   const bool hasPadOutline = isCladode && config.cladodeProfile > 0;
   // a ring swells the stem at each node, between shoulders; a waist narrows it midway
   // between two nodes

@@ -14,6 +14,7 @@
 #include "JsMath.hpp"
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
+#include "ParamEnums.hpp"
 #include "Params.hpp"
 
 namespace verdant {
@@ -445,6 +446,8 @@ std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<dou
           for (size_t i = 0; i < lodMesh.positions.size(); i += 3) lodMesh.positions[i] *= k;
       }
       leaves = keepBuffer;
+      // (a level no coarser than the full blade, as one keeping its holes: left out)
+      if (lod > 0 && lodMesh.indices.size() >= lods[0].indices.size()) lodMesh = MeshBuffer{};
       lods.push_back(std::move(lodMesh));
     }
     bladeLod = meshBladeLod;

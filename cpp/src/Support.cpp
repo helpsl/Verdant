@@ -1,6 +1,7 @@
 #include "Support.hpp"
 #include "Base.hpp"
 #include "JsMath.hpp"
+#include "ParamEnums.hpp"
 #include "Params.hpp"
 #include <array>
 #include <optional>
@@ -8,49 +9,49 @@
 namespace verdant {
 
 std::optional<Support> BuildSupport(const Params& config) {
-  const SupportMode mode = config.supportMode;
-  if (mode == SupportMode::None) return std::nullopt;
+  const SupportKind mode = config.supportMode;
+  if (mode == SupportKind::None) return std::nullopt;
   Support support{mode, {}, std::nullopt, std::nullopt};
   const double height = js::Max(0.2, config.supportHeight), off = config.supportOffset, span = js::Max(0.2, config.supportSpan);
   const double gap = js::Max(0.05, config.supportWireSpacing), post = js::Max(0.004, config.supportRadius), wire = 0.003;
-  using SupportKind = Support::Kind;
-  auto cap = [&](const Vec3& start, const Vec3& end, double radius, SupportKind kind) -> Support::Cap& {
+  using CapKind = Support::Kind;
+  auto cap = [&](const Vec3& start, const Vec3& end, double radius, CapKind kind) -> Support::Cap& {
     const Vec3 segment = vector3::Sub(end, start);
     const double length = vector3::Len(segment);
     support.caps.push_back({start, end, radius, kind, length, vector3::Scale(segment, 1 / js::Max(1e-9, length))});
     return support.caps.back();
   };
-  if (mode == SupportMode::Pillar) {
+  if (mode == SupportKind::Pillar) {
     // an unbounded column (drawn to 4.5 m)
-    Support::Cap& pillar = cap({0.35, -100, 0}, {0.35, 100, 0}, 0.22, SupportKind::Post);
+    Support::Cap& pillar = cap({0.35, -100, 0}, {0.35, 100, 0}, 0.22, CapKind::Post);
     pillar.hasDraw = true;
     pillar.draw0 = {0.35, 0, 0};
     pillar.draw1 = {0.35, 4.5, 0};
-  } else if (mode == SupportMode::Stake) {
-    cap({off, 0, 0}, {off, height, 0}, post, SupportKind::Post);
-  } else if (mode == SupportMode::Trellis || mode == SupportMode::Mesh) {
+  } else if (mode == SupportKind::Stake) {
+    cap({off, 0, 0}, {off, height, 0}, post, CapKind::Post);
+  } else if (mode == SupportKind::Trellis || mode == SupportKind::Mesh) {
     // two posts in the plane x = supportOffset, wires strung between them; a mesh adds
     // vertical wires (a fence or netting)
     const double startZ = -span / 2, endZ = span / 2;
-    cap({off, 0, startZ}, {off, height, startZ}, post, SupportKind::Post);
-    cap({off, 0, endZ}, {off, height, endZ}, post, SupportKind::Post);
-    for (double y = js::Min(height, config.supportWireStart); y <= height + 1e-6; y += gap) cap({off, y, startZ}, {off, y, endZ}, wire, SupportKind::Wire);
-    if (mode == SupportMode::Mesh)
-      for (double z = startZ + gap; z < endZ - 1e-6; z += gap) cap({off, 0, z}, {off, height, z}, wire, SupportKind::Wire);
-  } else if (mode == SupportMode::Pergola) {
+    cap({off, 0, startZ}, {off, height, startZ}, post, CapKind::Post);
+    cap({off, 0, endZ}, {off, height, endZ}, post, CapKind::Post);
+    for (double y = js::Min(height, config.supportWireStart); y <= height + 1e-6; y += gap) cap({off, y, startZ}, {off, y, endZ}, wire, CapKind::Wire);
+    if (mode == SupportKind::Mesh)
+      for (double z = startZ + gap; z < endZ - 1e-6; z += gap) cap({off, 0, z}, {off, height, z}, wire, CapKind::Wire);
+  } else if (mode == SupportKind::Pergola) {
     // four posts round the plant, a frame on top and rafters across it
     const double halfSpan = span / 2;
     const double corners[4][2] = {{-halfSpan, -halfSpan}, {halfSpan, -halfSpan}, {halfSpan, halfSpan}, {-halfSpan, halfSpan}};
-    for (const auto& corner : corners) cap({corner[0], 0, corner[1]}, {corner[0], height, corner[1]}, post, SupportKind::Post);
+    for (const auto& corner : corners) cap({corner[0], 0, corner[1]}, {corner[0], height, corner[1]}, post, CapKind::Post);
     for (int k = 0; k < 4; k++) {
       const double* startCorner = corners[k];
       const double* endCorner = corners[(k + 1) % 4];
-      cap({startCorner[0], height, startCorner[1]}, {endCorner[0], height, endCorner[1]}, post * 0.8, SupportKind::Beam);
+      cap({startCorner[0], height, startCorner[1]}, {endCorner[0], height, endCorner[1]}, post * 0.8, CapKind::Beam);
     }
-    for (double z = -halfSpan + gap; z < halfSpan - 1e-6; z += gap) cap({-halfSpan, height, z}, {halfSpan, height, z}, post * 0.5, SupportKind::Beam);
-  } else if (mode == SupportMode::Wall) {
+    for (double z = -halfSpan + gap; z < halfSpan - 1e-6; z += gap) cap({-halfSpan, height, z}, {halfSpan, height, z}, post * 0.5, CapKind::Beam);
+  } else if (mode == SupportKind::Wall) {
     support.wall = Support::Wall{off, 4.5, 5}; // its face at x = supportOffset
-  } else if (mode == SupportMode::Pod) {
+  } else if (mode == SupportKind::Pod) {
     support.pod = Support::Pod{2.2, 2.2};
   }
   return support;

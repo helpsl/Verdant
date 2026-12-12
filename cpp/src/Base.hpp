@@ -1,5 +1,5 @@
 // PRNG, hashing, vectors, colours and transport frames. The floating-point operations and
-// their order are fixed: reordering one changes the plant's bits (test/golden.json).
+// their order are fixed: reordering one changes the plant's bits (test/golden.txt).
 #pragma once
 
 #include <array>
@@ -121,7 +121,7 @@ inline Vec3 Transport(const Vec3& fromTangent, const Vec3& fromNormal, const Vec
   return vector3::Norm(vector3::Perp(vector3::RotAxis(fromNormal, vector3::Scale(axis, 1 / sine), angle), toTangent));
 }
 
-// Colours are linear RGB throughout; parameters are sRGB hex.
+// Colours are linear RGB throughout; parameters arrive as albedo, kept as sRGB hex.
 inline double SrgbLin(double channel) { return channel <= 0.04045 ? channel / 12.92 : js::Pow((channel + 0.055) / 1.055, 2.4); }
 inline Vec3 LinRgb(double r, double g, double b) { return {SrgbLin(r), SrgbLin(g), SrgbLin(b)}; }
 

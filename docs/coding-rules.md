@@ -11,9 +11,7 @@ API and the presets are kept.
 - C++ (the casing clang-tidy checks): types, enum members and free functions `PascalCase`;
   methods, members, variables and parameters `camelCase`; `constexpr` and static
   constants `UPPER_SNAKE`; namespaces `lower_case`.
-- JavaScript: functions, methods and variables `camelCase`; classes and the scripts'
-  globals (`VerdantOutput`, `VerdantMesh`) `PascalCase`; constants `UPPER_SNAKE`.
-- The C API's names start with `Verdant` (`VerdantSetHooks`, `VerdantFormEvaluate`), with
+- The C API's names start with `Verdant` (`VerdantSetEvents`, `VerdantFormEvaluate`), with
   no snake_case.
 
 **Say what it is**
@@ -29,7 +27,7 @@ API and the presets are kept.
 - A function that computes a value is named for the value (`SupportPrimitives`,
   `tubeReaches`, `liveInstances`). A function that makes or changes something is named for
   the act (`emitPetal`, `addShootTube`, `uploadMesh`, `forgetUnused`).
-- One name per concept across C++, JavaScript, the d.ts and the docs. When the core calls
+- One name per concept across C++, the d.ts, the hosts and the docs. When the core calls
   a stalk a `Stalk`, the API, the viewer and the docs call it a stalk too.
 
 **Botanical words and units**
@@ -42,8 +40,10 @@ API and the presets are kept.
   `budBreakProb01`.
 - Inside the core: lengths in metres, angles in radians (degrees only at the parameter
   boundary), growth time in years, the season as a fraction of the year (0 = early spring).
-- Colours in parameters are sRGB hex (`rgb('#2c0710')`). Colours in the output are linear
-  RGB, as glTF expects.
+- Colours in parameters are physical: albedo (the share of light a surface reflects) and
+  transmittance, per linear sRGB primary, written `[r, g, b]`, each 0..1 and within the range
+  measured for that tissue (`@range`). Never sRGB hex. The output's colours are the same
+  linear values, as glTF expects; the core keeps them internally to the byte.
 
 ## Constants
 - A tuning value gets a named `UPPER_SNAKE` constant when it is used more than once, has a
@@ -63,8 +63,7 @@ API and the presets are kept.
 - No filler: no "Note that", "This function...", "Helper to...", "Simply", "Basically", or
   restating the name.
 - A file starts with one block saying what it is for and what it needs. A module's public
-  functions are listed there with their shapes (see `src/VerdantMesh.js`,
-  `docs/tubes-to-mesh.js`).
+  functions are listed there with their shapes (see `cpp/src/ParamsJson.cpp`).
 - The d.ts documents every field with its unit, its range and when it is absent.
 
 ## The core (cpp/src)
@@ -72,7 +71,7 @@ API and the presets are kept.
 **What it may use**
 - No `std::string`, `std::unordered_map`, `std::to_string`, iostreams, or `printf` and
   friends. The module links libc++'s headers but not its compiled library. Text comes in
-  as `std::string_view`, and numbers go out through `Tape`/`ByteStream`.
+  as `std::string_view`, and numbers go out through `BlockWriter`/`ByteStream`.
 - Nothing platform-specific in the core or its headers. Platform code lives in
   `cpp/src/platform/` (`Wasm.cpp`, `Native.cpp`). No V8 or other third-party declarations
   leak into our headers.
@@ -90,24 +89,28 @@ API and the presets are kept.
   shift.
 
 **When the output changes**
-- `node cpp/test/Native.mjs` must report every preset the same in native and wasm.
-- An intended change to the plants is recorded with `node cpp/test/Golden.mjs --write`, in
-  the same commit as the change, with the reason in the message.
-- A change that should leave the plants alone must leave `cpp/test/golden.json` alone.
+- `ctest` must pass for the native build and the WebAssembly one: every preset grows to
+  the hashes in `cpp/test/golden.txt` on both.
+- An intended change to the plants is recorded with the `golden-record` target, in the
+  same commit as the change, with the reason in the message.
+- A change that should leave the plants alone must leave `cpp/test/golden.txt` alone.
 - A new option defaults to the old behaviour. For example `flowersPerCluster = 1` keeps
   umbels as they were.
 
-## The API and the page
+## The API
 - The API outputs procedural data: tubes, instances, organ sets and support shapes. Turning
-  a plant into triangles is not part of it; that lives in `src/VerdantMesh.js` (the page's
-  Export .glb button and the tools) and in `docs/tubes-to-mesh.js` as a reference.
-- `api/Verdant.d.ts` is the contract. A change to the output or the options bumps
-  `ApiVersion`, adds a line to its changelog, and updates the worker's `apiVersion`.
-  `bash tools/typecheck.sh` must pass.
-- JavaScript files start with `// @ts-check` (the mesher's `// @ts-nocheck` is the
-  exception). Scripts work both as a browser global and as a Node module, as
-  `src/VerdantMesh.js` does.
-- The viewer keeps antialiasing on.
+  a plant into triangles is not part of it; a host does that (spider-net's
+  `verdant-host/VerdantMesh.js` and `tubes-to-mesh.js` are the reference).
+- `api/Verdant.vdef` (the functions and events) and `api/PlantOutput.vdef` (what they
+  return) are the contract. A change to either bumps `API_VERSION` and adds a line to its
+  changelog.
+- A parameter is one documented field of `api/PlantParams.vdef`, with its unit in the name,
+  its default and, for a number, its range. The core's table, `PlantParams.d.ts` and the
+  JSON Schema are generated from it; nothing generated is edited by hand or committed.
+- A constant or enum a host needs is declared in `api/VerdantConstants.vdef`, not in a
+  header.
+- No scripts here: the build, the tests and the packaging are CMake and C++. What a
+  browser needs to run the module lives with the page, in spider-net.
 
 ## Presets
 - Each preset opens with a comment naming the species or cultivar (Latin name in
@@ -115,15 +118,12 @@ API and the presets are kept.
   field guide would.
 - Sizes, counts and colours are taken from the real plant. A value chosen for looks rather
   than botany gets a trailing comment saying so.
-- The page's label in `PRESET_GROUPS` names the plant as a gardener would:
-  `Dahlia 'Yellow Hammer'`, `Black Elder`.
-  Each preset sits in the one group that says what kind of plant it is.
-- After changing a preset, look at it in the page at its default view and close up.
+- After changing a preset, look at it in the page (spider-net) at its default view and
+  close up.
 
 ## Repository
 - Build outputs (`cpp/build/`, built pages, `.wasm`) are never committed.
 - Commit messages: a one-line summary of the effect, then a short body saying why, if it
   isn't obvious.
-- Before pushing: build wasm and native, `--target format`, `tools/typecheck.sh`,
-  `cpp/test/Native.mjs`, and `cpp/test/Golden.mjs` (with `--write` only for an intended
-  change).
+- Before pushing: build wasm and native, `--target format`, and `ctest` on both
+  (`golden-record` only for an intended change).
