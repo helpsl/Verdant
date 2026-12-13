@@ -17,7 +17,8 @@
 
 namespace verdant {
 
-constexpr int COLLAR_SAMPLES = 16; // of a stem's collar radius over a root's life
+constexpr int COLLAR_SAMPLES = 16;        // of a stem's collar radius over a root's life
+constexpr double WIND_PHASE_STEPS = 4096; // a tube's sway phase from its axis's seed
 
 void FitKeys(const std::vector<double>& times, const std::vector<double>& radii, double* out) {
   constexpr int K = TUBE_KEYS;
@@ -261,11 +262,13 @@ void Grower::addShootTube(const Branch& branch, const Node& node, const std::vec
     // (a node left out on a straight run has the point before it: the spur waits for the tip to reach its own node)
     for (int k = 0; k < TUBE_KEYS; k++) tubes.points.push_back(static_cast<float>(js::Max(parent[6 + k], formed)));
     for (int k = 0; k < TUBE_KEYS; k++) tubes.points.push_back(static_cast<float>(radius));
-    tubes.points.insert(tubes.points.end(), {static_cast<float>(occlusion), parent[6 + 2 * TUBE_KEYS + 1], parent[6 + 2 * TUBE_KEYS + 2], parent[6 + 2 * TUBE_KEYS + 3], parent[6 + 2 * TUBE_KEYS + 4]});
+    // (a spur is stiff: it turns only as its node does)
+    tubes.points.insert(tubes.points.end(), {static_cast<float>(occlusion), parent[6 + 2 * TUBE_KEYS + 1], 0, parent[6 + 2 * TUBE_KEYS + 3], 0});
     if (tubes.hasOcclusionKeys)
       for (const int field : TUBE_AO_K) tubes.occlusionKeys.push_back(static_cast<float>(Clamp(lightIn(shownField(field), path[j]), 0.15, 1.0)));
   }
   const float* record = &tubes.tubes[parentTube * TUBE_STRIDE];
+  tubes.wind.insert(tubes.wind.end(), {0, 0});
   tubes.tubes.insert(tubes.tubes.end(), {first, static_cast<float>(path.size()), static_cast<float>(parentTube), static_cast<float>(parentPoint) - record[0], record[4], static_cast<float>(branch.order + 1),
                                          static_cast<float>(TUBE_CAP_NONE), static_cast<float>(TUBE_CAP_ROUND)});
 }
@@ -281,7 +284,7 @@ TubeSet Grower::collectTubes() {
     return shownAt(date, !IsUndef(node.shownFormedAt) ? node.shownFormedAt : date);
   };
   std::map<const Branch*, size_t> tubeIndex;
-  std::vector<double> tubeRecords, pointRecords;
+  std::vector<double> tubeRecords, pointRecords, windRecords;
   constexpr int CAP_GRID = 64;
   struct CapGrid {
     double start{}, end{};
@@ -351,7 +354,7 @@ TubeSet Grower::collectTubes() {
     pointRecords.insert(pointRecords.end(), {position[0], position[1], position[2], node->normal[0], node->normal[1], node->normal[2]});
     pointRecords.insert(pointRecords.end(), keys, keys + TUBE_KEYS);
     for (int k = 0; k < TUBE_KEYS; k++) pointRecords.push_back(keys[TUBE_KEYS + k] * radiusScale);
-    pointRecords.insert(pointRecords.end(), {occlusion, tint, node->wind[0], node->wind[1], node->wind[2]});
+    pointRecords.insert(pointRecords.end(), {occlusion, tint, node->windTurn, node->windFree, 0});
   };
   auto point = [&](Node* node, const double* keys, double tint, double occlusion) { pointAt(node, node->position, keys, 1, tint, occlusion); };
   std::map<const Branch*, std::vector<size_t>>& nodePoints = tubeNodePoints;
@@ -493,6 +496,7 @@ TubeSet Grower::collectTubes() {
     branch.tubeIndex = static_cast<int>(tubeRecords.size() / TUBE_STRIDE);
     const double parentPoint = branch.parentBranch ? static_cast<double>(nodePoints[branch.parentBranch][static_cast<size_t>(branch.parentIndex)]) - tubeRecords[tubeIndex[branch.parentBranch] * TUBE_STRIDE] : 0;
     const bool profiled = isRibbed || isCladode || (hasButtress && branch.order == 0);
+    windRecords.insert(windRecords.end(), {branch.windFrequency, std::fmod(branch.seed, WIND_PHASE_STEPS) / WIND_PHASE_STEPS * 2 * js::PI});
     tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(pointRecords.size()) / TUBE_POINT_STRIDE - first, branch.parentBranch ? static_cast<double>(tubeIndex[branch.parentBranch]) : -1,
                                            parentPoint, death, static_cast<double>(branch.order), TUBE_CAP_NONE, static_cast<double>(TUBE_CAP_ROUND | (profiled ? TUBE_PROFILED : 0))});
   }
@@ -550,6 +554,7 @@ TubeSet Grower::collectTubes() {
       }
       point(node, keys, tintOf(*aerialRoot, *node), node->occlusion);
     }
+    windRecords.insert(windRecords.end(), {0, 0});
     tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(shownNodes), parentTube, originPoint,
                                            parentTube >= 0 ? tubeRecords[static_cast<size_t>(parentTube) * TUBE_STRIDE + 4] : js::POSITIVE_INFINITY, static_cast<double>(aerialRoot->order),
                                            TUBE_CAP_NONE, TUBE_CAP_ROUND | TUBE_ROOT});
@@ -569,6 +574,7 @@ TubeSet Grower::collectTubes() {
   }
   out.tubes.assign(tubeRecords.begin(), tubeRecords.end());
   out.points.assign(pointRecords.begin(), pointRecords.end());
+  out.wind.assign(windRecords.begin(), windRecords.end());
   out.years = yearsToMaturity;
   out.age = ageYears;
   out.junctionSwell = config.branchCollar + JUNCTION_FILLET * config.junctionBlend;

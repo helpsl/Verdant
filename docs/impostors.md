@@ -17,7 +17,7 @@ plant as geometry (levels of detail, culling) and makes none of them.
 | When to bake again | `PlantOutput.seasonChanges` | The spans of the year in which the plant drawn changes. Between them a bake stays good |
 | Its surface | `PlantOutput.materials` | glTF materials: base colour (white; colour is per vertex, `COLOR_0`), roughness, diffuse transmission, sheen, clearcoat. Bake them into the impostor's G-buffer like any other glTF material |
 | Its light | `MeshStream.ao`, the instance AO byte, `TubeSet` AO | Ambient occlusion: bake it into the albedo or keep it as its own channel |
-| Its sway | `swayMax`, the instance and point wind bytes | An impostor sways as a whole: use the plant's largest sway, or the wind weights at the crown's height |
+| Its sway | `PlantOutput.windRig` | An impostor sways as a whole: as the trunk (the first tube's frequency and its tip's turn) |
 
 ### An instance's box
 

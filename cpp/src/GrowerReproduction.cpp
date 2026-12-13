@@ -230,6 +230,7 @@ struct ReproductionPass {
     reproductionSet.life.insert(reproductionSet.life.end(), {appearTime, js::POSITIVE_INFINITY});
     reproductionSet.anchor.push_back(anchorTime);
     reproductionSet.car.push_back(grower.carNow);
+    reproductionSet.windCar.push_back(grower.windCarNow);
     if (kind == 1 && name != FruitRest && reproductionSet.hasCollider && grower.carNow >= 0) {
       const double k = vector3::Len(axisZ);
       if (reproductionSet.massKg > 0) grower.loads.push_back({position, reproductionSet.massKg * k * k * k, grower.carNow, shiftedTimeline});

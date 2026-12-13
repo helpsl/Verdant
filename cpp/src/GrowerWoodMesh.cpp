@@ -28,6 +28,7 @@ int32_t Grower::carOf(const Branch* branch) {
   return carIds[branch] = static_cast<int32_t>(cars.size() - 1);
 }
 void Grower::setCar(int32_t car) {
+  windCarNow = car;
   if (carNow == car) return;
   carNow = car;
   for (MeshBuffer* buffer : {&wood, leaves, reproduction}) {

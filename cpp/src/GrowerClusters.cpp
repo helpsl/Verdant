@@ -457,6 +457,7 @@ void Grower::placeClusters() {
                                                              static_cast<double>(cluster.order), 1, cluster.wind0[0], 0, cluster.wind0[2]});
     clusterSet.instanceCount++;
     clusterSet.car.push_back(branch->parentBranch ? carAt(branch->parentBranch->nodes[size_t(branch->parentIndex)], cluster.base) : -1);
+    clusterSet.windCar.push_back(clusterSet.car.back());
     clusterDiagnostics.count++;
     clusterDiagnostics.scale.push_back(raw);
     clusterDiagnostics.radius.push_back((clusterTemplate.baseRadius * k) / js::Max(1e-9, cluster.baseRadius));

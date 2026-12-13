@@ -34,6 +34,7 @@ namespace verdant {
 namespace {
 
 constexpr int STRIDE = 22;
+constexpr uint32_t NO_ATTACH = 0xffffffffu; // an instance on no tube point
 
 // FNV-1a 64: the grouping key of a template's content.
 struct Fnv {
@@ -409,6 +410,7 @@ struct Row {
   const std::vector<double>* cropOffsets;
   const std::vector<double>* life;
   const std::vector<double>* anchor;
+  const std::vector<double>* attach;
 };
 // a quantised set as written (for the plant's box)
 struct QuantisedSet {
@@ -425,6 +427,8 @@ struct QuantisedSet {
   double lifeMax = 0;
   bool hasAnchor = false;
   std::vector<uint32_t> anchor;
+  bool hasAttach = false;
+  std::vector<uint32_t> attach; // the grower's tube points until the tubes are packed, then the output's
   double bendMax = 0;
   std::vector<uint8_t> bend;
   double loadMax = 0;
@@ -589,6 +593,17 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
     }
     quantised.hasAnchor = true;
   }
+  bool anyAttach = false;
+  for (const Row& row : rows)
+    if (row.attach && (*row.attach)[row.j] >= 0) anyAttach = true;
+  if (anyAttach) {
+    quantised.attach.assign(rowCount, NO_ATTACH);
+    for (size_t i = 0; i < rowCount; i++) {
+      const double point = rows[i].attach ? (*rows[i].attach)[rows[i].j] : -1;
+      if (point >= 0) quantised.attach[i] = static_cast<uint32_t>(point);
+    }
+    quantised.hasAttach = true;
+  }
   if (bendMax > 0) {
     quantised.bend.assign(rowCount * 4, 0);
     for (size_t i = 0; i < rowCount; i++) {
@@ -616,6 +631,7 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
 constexpr int TP_R = 6 + TUBE_KEYS, TP_AO = 6 + 2 * TUBE_KEYS;
 // a tube record, a point record, and with the growth stream each one's record there (bytes)
 constexpr int TUBE_BYTES = 16, TUBE_POINT_BYTES = 16, TUBE_GROWTH_BYTES = 4, TUBE_GROWTH_POINT_BYTES = 16;
+constexpr int WIND_TUBE_BYTES = 4, WIND_POINT_BYTES = 4;
 constexpr uint32_t NO_POINT = 0xffffffffu;
 std::array<int, 2> OctEncode(double x, double y, double z) {
   double absoluteSum = js::Abs(x) + js::Abs(y) + js::Abs(z);
@@ -632,7 +648,10 @@ struct PackedTubes {
   uint32_t tubeCount = 0, pointCount = 0;
   std::vector<uint8_t> tubeBytes, pointBytes;
   Vec3 positionMin{}, range{};
-  double age = 0, years = 0, radiusMax = 0, swayMax = 0, phaseMin = 0, phaseMax = 0, junctionSwell = 0, rootJunctionSwell = 0;
+  double age = 0, years = 0, radiusMax = 0, junctionSwell = 0, rootJunctionSwell = 0;
+  // the wind rig (WindRig): a record a tube and a point
+  std::vector<uint8_t> windTubeBytes, windPointBytes;
+  double frequencyMax = 0, turnMax = 0;
   bool hasLoad = false;
   std::vector<int16_t> load;
   double loadMax = 0;
@@ -641,7 +660,8 @@ struct PackedTubes {
   double timeMax = 0, growthRadiusMax = 0;
   bool hasOcclusionKeys = false;
   std::vector<uint8_t> occlusionKeys;
-  std::vector<uint32_t> tubeIndexOf; // each of the grower's tubes' place in tubeBytes
+  std::vector<uint32_t> tubeIndexOf;  // each of the grower's tubes' place in tubeBytes
+  std::vector<uint32_t> pointIndexOf; // each of the grower's points' place in pointBytes (NO_POINT: not out)
 };
 // A point's radius at a time: linear between its keys, held before the first and after the last
 double TubeRadiusAt(const std::vector<float>& points, size_t pointOffset, double time) {
@@ -751,7 +771,7 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
     }
   }
   Vec3 positionMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, positionMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
-  double timeMax = age, radiusMax = 0, growthRadiusMax = 0, swayMax = 0, phaseMin = js::POSITIVE_INFINITY, phaseMax = -js::POSITIVE_INFINITY;
+  double timeMax = age, radiusMax = 0, growthRadiusMax = 0, turnMax = 0, frequencyMax = 0;
   for (size_t tube = 0; tube < tubeCount; tube++) {
     const auto first = static_cast<size_t>(tubes[tube * TUBE_STRIDE]);
     const double end = js::Min(age, tubes[tube * TUBE_STRIDE + 4]);
@@ -764,21 +784,21 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
       timeMax = js::Max(timeMax, formedAt[out]);
       radiusMax = js::Max(radiusMax, TubeRadiusAt(points, pointOffset, end));
       for (size_t k = 0; k < TUBE_KEYS; k++) growthRadiusMax = js::Max(growthRadiusMax, points[pointOffset + TP_R + k]);
-      swayMax = js::Max(swayMax, points[pointOffset + TP_AO + 2]);
-      phaseMin = js::Min(phaseMin, points[pointOffset + TP_AO + 4]);
-      phaseMax = js::Max(phaseMax, points[pointOffset + TP_AO + 4]);
+      turnMax = js::Max(turnMax, points[pointOffset + TP_AO + 2]);
     }
+    if (tube < tubeSet.wind.size() / 2) frequencyMax = js::Max(frequencyMax, tubeSet.wind[tube * 2]);
   }
   if (!pointCount) {
     positionMin = {0, 0, 0};
     positionMax = {0, 0, 0};
-    phaseMin = phaseMax = 0;
   }
   const Vec3 range = {positionMax[0] - positionMin[0], positionMax[1] - positionMin[1], positionMax[2] - positionMin[2]};
   packed.tubeBytes.assign(tubeCount * TUBE_BYTES, 0);
   packed.pointBytes.assign(size_t(pointCount) * TUBE_POINT_BYTES, 0);
   packed.growthTubeBytes.assign(tubeCount * TUBE_GROWTH_BYTES, 0);
   packed.growthPointBytes.assign(size_t(pointCount) * TUBE_GROWTH_POINT_BYTES, 0);
+  packed.windTubeBytes.assign(tubeCount * WIND_TUBE_BYTES, 0);
+  packed.windPointBytes.assign(size_t(pointCount) * WIND_POINT_BYTES, 0);
   for (size_t i = 0; i < tubeCount; i++) {
     const size_t tubeOffset = i * TUBE_STRIDE, tubeByteOffset = size_t(packed.tubeIndexOf[i]) * TUBE_BYTES, growthByteOffset = size_t(packed.tubeIndexOf[i]) * TUBE_GROWTH_BYTES;
     const double death = tubes[tubeOffset + 4];
@@ -793,6 +813,11 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
     packed.tubeBytes[tubeByteOffset + 15] = static_cast<uint8_t>((static_cast<int>(tubes[tubeOffset + 6]) & 3) | ((static_cast<int>(tubes[tubeOffset + 7]) & 3) << 2) | (static_cast<int>(tubes[tubeOffset + 7]) & (TUBE_ROOT | TUBE_PROFILED)));
     Put<uint16_t>(packed.growthTubeBytes, growthByteOffset, static_cast<uint16_t>(count));
     Put<uint16_t>(packed.growthTubeBytes, growthByteOffset + 2, static_cast<uint16_t>(death > age ? 65535 : Unorm(death, 0, age, 65534, -1)));
+    if (i < tubeSet.wind.size() / 2) {
+      const size_t windByteOffset = size_t(packed.tubeIndexOf[i]) * WIND_TUBE_BYTES;
+      Put<uint16_t>(packed.windTubeBytes, windByteOffset, static_cast<uint16_t>(Unorm(tubeSet.wind[i * 2], 0, frequencyMax, 65535)));
+      packed.windTubeBytes[windByteOffset + 2] = static_cast<uint8_t>(Unorm(tubeSet.wind[i * 2 + 1], 0, 2 * js::PI, 255));
+    }
     const double end = js::Min(age, death);
     for (size_t j = first; j < first + count; j++) {
       const size_t pointOffset = j * TUBE_POINT_STRIDE, out = pointIndexOf[j], pointByteOffset = out * TUBE_POINT_BYTES, growthPointOffset = out * TUBE_GROWTH_POINT_BYTES;
@@ -803,9 +828,8 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
       Put<uint16_t>(packed.pointBytes, pointByteOffset + 8, static_cast<uint16_t>(radiusMax > 0 ? js::Min(65535, js::Round(TubeRadiusAt(points, pointOffset, end) / radiusMax * 65535)) : 0));
       packed.pointBytes[pointByteOffset + 10] = static_cast<uint8_t>(Unorm(points[pointOffset + TP_AO], 0, 1, 255));
       packed.pointBytes[pointByteOffset + 11] = static_cast<uint8_t>(Unorm(points[pointOffset + TP_AO + 1], 0, 1, 255));
-      packed.pointBytes[pointByteOffset + 12] = static_cast<uint8_t>(Unorm(points[pointOffset + TP_AO + 2], 0, swayMax, 255));
-      packed.pointBytes[pointByteOffset + 13] = static_cast<uint8_t>(Unorm(points[pointOffset + TP_AO + 3], 0, 1, 255));
-      packed.pointBytes[pointByteOffset + 14] = static_cast<uint8_t>(Unorm(points[pointOffset + TP_AO + 4], phaseMin, phaseMax - phaseMin, 255));
+      Put<uint16_t>(packed.windPointBytes, out * WIND_POINT_BYTES, static_cast<uint16_t>(Unorm(points[pointOffset + TP_AO + 2], 0, turnMax, 65535)));
+      packed.windPointBytes[out * WIND_POINT_BYTES + 2] = static_cast<uint8_t>(Unorm(points[pointOffset + TP_AO + 3], 0, 1, 255));
       const double startCode = Unorm(formedAt[out], 0, timeMax, 65535), startTime = startCode / 65535 * timeMax;
       Put<uint16_t>(packed.growthPointBytes, growthPointOffset, static_cast<uint16_t>(startCode));
       double peakRadius = 0;
@@ -843,9 +867,9 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
   packed.timeMax = timeMax;
   packed.radiusMax = radiusMax;
   packed.growthRadiusMax = growthRadiusMax;
-  packed.swayMax = swayMax;
-  packed.phaseMin = phaseMin;
-  packed.phaseMax = phaseMax;
+  packed.turnMax = turnMax;
+  packed.frequencyMax = frequencyMax;
+  packed.pointIndexOf = std::move(pointIndexOf);
   packed.junctionSwell = tubeSet.junctionSwell;
   packed.rootJunctionSwell = tubeSet.rootJunctionSwell;
   return packed;
@@ -866,6 +890,7 @@ void KeepStanding(QuantisedSet& set) {
   keep(set.timelineBytes, 4);
   keep(set.bend, 4);
   keep(set.load, 3);
+  keep(set.attach, 1);
   set.count = static_cast<uint32_t>(rows.size());
 }
 
@@ -883,6 +908,8 @@ void StandingTubes(PackedTubes& packed) {
   }
   if (tubeCount == packed.tubeCount && pointCount == packed.pointCount) return;
   std::vector<uint8_t> tubeBytes(size_t(tubeCount) * TUBE_BYTES), pointBytes(size_t(pointCount) * TUBE_POINT_BYTES);
+  std::vector<uint8_t> windTubeBytes(size_t(tubeCount) * WIND_TUBE_BYTES), windPointBytes(size_t(pointCount) * WIND_POINT_BYTES);
+  std::vector<uint32_t> pointMoved(packed.pointCount, NO_POINT);
   std::vector<int16_t> load(packed.hasLoad ? size_t(pointCount) * 3 : 0);
   uint32_t first = 0;
   for (uint32_t i = 0; i < packed.tubeCount; i++) {
@@ -895,11 +922,18 @@ void StandingTubes(PackedTubes& packed) {
     Put<uint32_t>(tubeBytes, to, first);
     if (parent != NO_TUBE) Put<uint32_t>(tubeBytes, to + 6, newIndex[parent]);
     std::copy_n(packed.pointBytes.begin() + static_cast<std::ptrdiff_t>(size_t(oldFirst) * TUBE_POINT_BYTES), size_t(count) * TUBE_POINT_BYTES, pointBytes.begin() + static_cast<std::ptrdiff_t>(size_t(first) * TUBE_POINT_BYTES));
+    std::copy_n(packed.windTubeBytes.begin() + static_cast<std::ptrdiff_t>(size_t(i) * WIND_TUBE_BYTES), WIND_TUBE_BYTES, windTubeBytes.begin() + static_cast<std::ptrdiff_t>(size_t(newIndex[i]) * WIND_TUBE_BYTES));
+    std::copy_n(packed.windPointBytes.begin() + static_cast<std::ptrdiff_t>(size_t(oldFirst) * WIND_POINT_BYTES), size_t(count) * WIND_POINT_BYTES, windPointBytes.begin() + static_cast<std::ptrdiff_t>(size_t(first) * WIND_POINT_BYTES));
+    for (uint32_t k = 0; k < count; k++) pointMoved[oldFirst + k] = first + k;
     if (packed.hasLoad) std::copy_n(packed.load.begin() + static_cast<std::ptrdiff_t>(size_t(oldFirst) * 3), size_t(count) * 3, load.begin() + static_cast<std::ptrdiff_t>(size_t(first) * 3));
     first += count;
   }
   packed.tubeBytes = std::move(tubeBytes);
   packed.pointBytes = std::move(pointBytes);
+  packed.windTubeBytes = std::move(windTubeBytes);
+  packed.windPointBytes = std::move(windPointBytes);
+  for (uint32_t& point : packed.pointIndexOf)
+    if (point != NO_POINT) point = pointMoved[point];
   if (packed.hasLoad) packed.load = std::move(load);
   packed.tubeCount = tubeCount;
   packed.pointCount = pointCount;
@@ -928,8 +962,6 @@ VerdantTubeSet WriteTubes(BlockWriter& block, const PackedTubes& packed, const T
   Fill(out.positionMin, packed.positionMin);
   Fill(out.positionRange, packed.range);
   out.radiusMax = packed.radiusMax;
-  out.swayMax = packed.swayMax;
-  Fill(out.phaseRange, {packed.phaseMin, packed.phaseMax});
   out.junctionSwell = packed.junctionSwell;
   out.rootJunctionSwell = packed.rootJunctionSwell;
   std::vector<double> tintColors;
@@ -1277,6 +1309,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     const std::vector<double>* cropOffsets;
     const std::vector<double>* life;
     const std::vector<double>* anchor;
+    const std::vector<double>* attach;
   };
   struct SetAccumulator {
     int templateIndex;
@@ -1328,11 +1361,11 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     packTemplate.needleWidth = leafSet.needleWidth;
     packTemplate.timeline = VerdantTimelineKindOrgan;
     const int id = templateIndexOf(std::move(packTemplate));
-    if (leafSet.instanceCount) addTo(id, true, false, {&leafSet.instances, leafSet.instanceCount, ifPresent(leafSet.timeline, true), ifPresent(leafSet.cropOffsets, leafSet.hasCropOffsets), ifPresent(leafSet.life, true), nullptr});
+    if (leafSet.instanceCount) addTo(id, true, false, {&leafSet.instances, leafSet.instanceCount, ifPresent(leafSet.timeline, true), ifPresent(leafSet.cropOffsets, leafSet.hasCropOffsets), ifPresent(leafSet.life, true), nullptr, ifPresent(leafSet.attach, true)});
     if (leafSet.gone && leafSet.gone->instanceCount) goneRows.push_back({id, &*leafSet.gone});
   }
   for (const Gone& goneRow : goneRows)
-    addTo(goneRow.id, true, false, {&goneRow.gone->instances, goneRow.gone->instanceCount, ifPresent(goneRow.gone->timeline, true), ifPresent(goneRow.gone->cropOffsets, goneRow.gone->hasCropOffsets), ifPresent(goneRow.gone->life, true), nullptr});
+    addTo(goneRow.id, true, false, {&goneRow.gone->instances, goneRow.gone->instanceCount, ifPresent(goneRow.gone->timeline, true), ifPresent(goneRow.gone->cropOffsets, goneRow.gone->hasCropOffsets), ifPresent(goneRow.gone->life, true), nullptr, ifPresent(goneRow.gone->attach, true)});
   for (const Grower::ClusterSet& clusterSet : grower.clusterSets) {
     const ClusterTemplate& clusterTemplate = (*grower.clusterContext->pool)[size_t(clusterSet.templateIndex)];
     PackTemplate packTemplate;
@@ -1358,7 +1391,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     packTemplate.lodSize = clusterTemplate.lodSize;
     packTemplate.hasLodRows = !clusterTemplate.needles;
     const int id = templateIndexOf(std::move(packTemplate));
-    addTo(id, false, false, {&clusterSet.instances, clusterSet.instanceCount, nullptr, ifPresent(clusterSet.cropOffsets, clusterSet.hasCropOffsets), ifPresent(clusterSet.life, true), nullptr});
+    addTo(id, false, false, {&clusterSet.instances, clusterSet.instanceCount, nullptr, ifPresent(clusterSet.cropOffsets, clusterSet.hasCropOffsets), ifPresent(clusterSet.life, true), nullptr, ifPresent(clusterSet.attach, true)});
   }
   for (const int reproductionIndex : grower.outReproductionSets) {
     const Grower::ReproductionSet& reproductionSet = grower.reproductionSets[size_t(reproductionIndex)];
@@ -1390,7 +1423,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     bool anyAnchor = false;
     for (const double anchor : reproductionSet.anchor)
       if (anchor >= 0) anyAnchor = true;
-    addTo(id, true, true, {&reproductionSet.instances, reproductionSet.instanceCount, ifPresent(reproductionSet.timeline, true), ifPresent(reproductionSet.cropOffsets, reproductionSet.hasCropOffsets), ifPresent(reproductionSet.life, true), anyAnchor ? &reproductionSet.anchor : nullptr});
+    addTo(id, true, true, {&reproductionSet.instances, reproductionSet.instanceCount, ifPresent(reproductionSet.timeline, true), ifPresent(reproductionSet.cropOffsets, reproductionSet.hasCropOffsets), ifPresent(reproductionSet.life, true), anyAnchor ? &reproductionSet.anchor : nullptr, ifPresent(reproductionSet.attach, true)});
     if (reproductionSet.swells) sets[setOf[id]].swells = true;
   }
   // one set per template and normal up-bias, in the order they first appear
@@ -1408,7 +1441,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
           ups.push_back(normalUp);
           byUp.emplace_back();
         }
-        byUp[upIndex].push_back({chunk.instances, size_t(j), chunk.timeline, chunk.cropOffsets, chunk.life, chunk.anchor});
+        byUp[upIndex].push_back({chunk.instances, size_t(j), chunk.timeline, chunk.cropOffsets, chunk.life, chunk.anchor, chunk.attach});
       }
     for (size_t upIndex = 0; upIndex < ups.size(); upIndex++) {
       quantisedSets.push_back(QuantiseSet(accumulated.templateIndex, byUp[upIndex], accumulated.timed, accumulated.bends, ups[upIndex], tubeAge));
@@ -1532,6 +1565,9 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     quantisedSets = std::move(kept);
     StandingTubes(packedTubes);
   }
+  for (QuantisedSet& quantised : quantisedSets)
+    for (uint32_t& point : quantised.attach)
+      if (point != NO_ATTACH) point = point < packedTubes.pointIndexOf.size() ? packedTubes.pointIndexOf[point] : NO_ATTACH;
   // the templates the sets use but the caller holds, in the order they were made
   std::vector<bool> used(packTemplates.size(), false);
   for (const QuantisedSet& set : quantisedSets) used[size_t(set.templateIndex)] = true;
@@ -1567,6 +1603,15 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   }
   plant.supports.boxes = block.list(boxes);
   plant.tubes = WriteTubes(block, packedTubes, grower.tubes, options.playback);
+  if (packedTubes.tubeCount) {
+    VerdantWindRig windRig{};
+    windRig.referenceSpeedMps = config.windRefSpeed;
+    windRig.tubes = block.list(packedTubes.windTubeBytes);
+    windRig.frequencyMax = packedTubes.frequencyMax;
+    windRig.points = block.list(packedTubes.windPointBytes);
+    windRig.turnMax = packedTubes.turnMax;
+    plant.windRig = block.add(windRig);
+  }
   plant.instanceSets = block.records<VerdantInstanceSet>(quantisedSets.size());
   for (size_t i = 0; i < quantisedSets.size(); i++) {
     const QuantisedSet& set = quantisedSets[i];
@@ -1591,6 +1636,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     }
     written.swells = static_cast<uint8_t>(set.swells);
     if (set.hasAnchor) written.anchorTube = block.list(set.anchor);
+    if (set.hasAttach) written.attachPoint = block.list(set.attach);
     if (set.bendMax > 0) {
       written.bend = block.list(set.bend);
       written.bendMax = block.add(set.bendMax);

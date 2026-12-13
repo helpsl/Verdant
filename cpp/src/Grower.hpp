@@ -37,6 +37,7 @@ inline bool IsUndef(double value) { return std::isnan(value); }
 
 struct Branch;
 struct Node;
+struct AttachIndex;
 // a rigid motion p -> rotation p + t
 struct Rigid {
   Mat3 rotation{1, 0, 0, 0, 1, 0, 0, 0, 1};
@@ -82,6 +83,8 @@ struct Carrier {
 // PlantOutput.tubes
 struct TubeSet {
   std::vector<float> tubes, points;
+  // each tube's sway (WindRig): its frequency (Hz; 0 none of its own) and phase (radians)
+  std::vector<float> wind;
   bool hasOcclusionKeys = false;
   std::vector<float> occlusionKeys;
   double years = 0, age = 0;
@@ -134,6 +137,9 @@ struct Node {
   const Node* windSource = nullptr;
   const Node* sharedWindNode = nullptr;
   double sway = UNDEFINED_NUMBER; // PASS 2B
+  // PASS 2B: the axis's own turn here from its base under the reference wind (radians), and
+  // 0 where a support holds the node still (WindRig)
+  double windTurn = 0, windFree = 1;
   // the crop's bend (PASS 6): this node's move as a rigid motion under the set past crops
   // left and under the full crop, and the summed turn
   bool hasCropMotion = false;
@@ -157,6 +163,7 @@ struct Branch {
   Branch* parentBranch = nullptr;
   int parentIndex = -1;
   double baseRadius = 0, seed = 0, length = 0, birth = 0, bareFrom = js::POSITIVE_INFINITY, death = js::POSITIVE_INFINITY;
+  double windFrequency = 0; // PASS 2B: its first bending mode with what it carries (Hz; 0 none)
   bool early = false;
   double stepLength = 0, internode = 0;
   int matureNodeCount = 0;
@@ -259,7 +266,10 @@ public:
   void flowersAndFruit(); // PASS 5
   void cropBend();        // PASS 6: the crop's weight
   void finish();          // the taproot, the collider, the instances gone by the age, the crop's year
-  void grow();            // every pass, in order
+  // each instance's tube point (InstanceSet.attachPoint), its own sway left beyond it
+  AttachIndex attachIndex() const;
+  void attachInstances(const AttachIndex& index, std::vector<double>& instances, int instanceCount, const std::vector<int32_t>& carriers, std::vector<double>& attach) const;
+  void grow(); // every pass, in order
   // twig clusters placed (a pool's plant): each cluster an instance of its nearest template,
   // in its frame, scaled by sc
   void placeClusters();
@@ -275,8 +285,8 @@ public:
   std::map<const Branch*, ClusterInst> clusterInstances;
   struct ClusterSet {
     int templateIndex = 0; // index into the pool
-    std::vector<double> instances, life, cropOffsets;
-    std::vector<int32_t> car;
+    std::vector<double> instances, life, cropOffsets, attach;
+    std::vector<int32_t> car, windCar;
     bool hasCropOffsets = false;
     int instanceCount = 0;
     std::vector<Branch*> roots;
@@ -519,6 +529,7 @@ public:
   std::vector<Carrier> cars;
   std::map<const void*, int32_t> carIds;
   int32_t carNow = -1;
+  int32_t windCarNow = -1; // the carrier an instance sways with: carNow's, or a shed axis's (which takes no crop bend)
   int32_t carOf(const Node* node);
   int32_t carOf(const Branch* br);
   int32_t carAt(const Node* node, const Vec3& basePoint) {
@@ -537,13 +548,14 @@ public:
     bool isWood = false;                   // spines, knots: drawn as wood
     int needlesPerInstance = 0;            // a needle shoot's needles
     std::vector<double> instances, timeline, life;
-    std::vector<int32_t> car;
+    std::vector<int32_t> car, windCar;
     int instanceCount = 0;
     std::vector<double> cropOffsets;
     bool hasCropOffsets = false;
+    std::vector<double> attach; // each instance's tube point in tubes.points (-1 none)
     // the instances gone by the age (playback): the same streams, apart
     struct Gone {
-      std::vector<double> instances, timeline, life, cropOffsets;
+      std::vector<double> instances, timeline, life, cropOffsets, attach;
       bool hasCropOffsets = false;
       int instanceCount = 0;
     };
@@ -666,8 +678,8 @@ public:
     // picks a level by
     std::vector<MeshBuffer> coarseLevels;
     double lodSize = 0;
-    std::vector<double> instances, timeline, life, anchor;
-    std::vector<int32_t> car;
+    std::vector<double> instances, timeline, life, anchor, attach;
+    std::vector<int32_t> car, windCar;
     int instanceCount = 0;
     bool hasCollider = false;
     bool swells = false; // its instances swell from the year each appears to maturity (tubers)
