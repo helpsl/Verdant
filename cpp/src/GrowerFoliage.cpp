@@ -499,6 +499,7 @@ void Grower::addLeafInstance(LeafSet& set, const Vec3& basePoint, const Vec3& ou
   const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
   set.life.insert(set.life.end(), life.begin(), life.end());
   set.car.push_back(carNow);
+  set.windCar.push_back(windCarNow);
   set.instanceCount++;
 }
 

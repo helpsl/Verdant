@@ -23,6 +23,11 @@ constexpr double LATERAL_ROOT_LEVELLING = 6, STOLON_LEVELLING = 40; // a stolon'
 // a tuber's stolon: its segments, its radius (m), the share of the time to maturity it runs
 // for before its tip swells, and its wander as a share of a root's
 constexpr int STOLON_SEGMENTS = 10;
+constexpr double GREEN_WOOD_KG_PER_M3 = 900; // living wood with its water
+constexpr double FRESH_LEAF_KG_PER_M2 = 0.2; // a leaf's fresh mass per area of blade
+// the wind's dynamic pressure falls as exp(-this x the leaf area crossed upwind): its speed
+// halves through about 1.4 m^2 of leaf per m^2, as measured inside canopies
+constexpr double WIND_SHELTER_PER_LEAF_AREA = 1.0;
 constexpr double STOLON_RADIUS = 0.0015, STOLON_RUN_SHARE = 0.25, STOLON_WANDER_SHARE = 0.6;
 constexpr double STOLON_DIVE_SLOPE = 3;       // it reaches its depth this steeply, then runs level
 constexpr double TUBER_ARRIVAL_SPREAD = 0.15; // the last stolon's delay, as a share of the time left to maturity
@@ -468,10 +473,13 @@ void Grower::woodAtAge() {
 void Grower::windSway() {
   pass("wind mechanics", 0.62);
   const double dynamicPressure = 0.5 * 1.2 * config.windRefSpeed * config.windRefSpeed;
+  const Vec3 upwind = vector3::Scale(windDirection, -1);
   struct Mech {
-    double force{};
+    double force{}, mass{};
     Vec3 center{};
     std::vector<double> moments;
+    // each node's wind force and mass, an axis it bears lumped at the node it leaves from
+    std::vector<double> nodeLoads, nodeMasses;
   };
   std::map<const Branch*, Mech> mechanics;
   for (size_t branchIndex = branches.size(); branchIndex-- > 0;) {
@@ -484,8 +492,14 @@ void Grower::windSway() {
     for (const Node* node : branch.nodes) positions.push_back(node->position);
     for (size_t i = 1; i < nodeCount; i++) {
       const double segmentLength = vector3::Len(vector3::Sub(positions[i], positions[i - 1]));
-      nodeForces[i] = dynamicPressure * (1.0 * 2 * branch.nodes[i]->radius * segmentLength);
-      nodeForces[i] += dynamicPressure * 0.3 * leafAreas[i];
+      const double pressure = dynamicPressure * js::Exp(-WIND_SHELTER_PER_LEAF_AREA * foliage.depth(positions[i], upwind));
+      nodeForces[i] = pressure * (1.0 * 2 * branch.nodes[i]->radius * segmentLength);
+      nodeForces[i] += pressure * 0.3 * leafAreas[i];
+    }
+    std::vector<double> nodeLoads(nodeForces), nodeMasses(nodeCount, 0.0);
+    for (size_t i = 1; i < nodeCount; i++) {
+      const double segmentLength = vector3::Len(vector3::Sub(positions[i], positions[i - 1])), radius = branch.nodes[i]->radius;
+      nodeMasses[i] = GREEN_WOOD_KG_PER_M3 * js::PI * radius * radius * segmentLength + FRESH_LEAF_KG_PER_M2 * leafAreas[i];
     }
     struct ChildLoad {
       size_t nodeIndex;
@@ -495,8 +509,14 @@ void Grower::windSway() {
     std::vector<ChildLoad> extra;
     for (const Child& child : branch.children) {
       auto found = mechanics.find(child.branch);
-      if (found != mechanics.end()) extra.push_back({static_cast<size_t>(child.nodeIndex), found->second.force, found->second.center});
+      if (found == mechanics.end()) continue;
+      extra.push_back({static_cast<size_t>(child.nodeIndex), found->second.force, found->second.center});
+      const size_t at = std::min(nodeCount - 1, static_cast<size_t>(child.nodeIndex));
+      nodeLoads[at] += found->second.force;
+      nodeMasses[at] += found->second.mass;
     }
+    double totalMass = 0;
+    for (const double nodeMass : nodeMasses) totalMass += nodeMass;
     std::vector<double> moments(nodeCount, 0.0);
     double totalForce = 0, sumX = 0, sumY = 0, sumZ = 0;
     for (size_t i = 0; i < nodeCount; i++) {
@@ -516,25 +536,35 @@ void Grower::windSway() {
       sumY += childLoad.force * childLoad.position[1];
       sumZ += childLoad.force * childLoad.position[2];
     }
-    mechanics[&branch] = {totalForce, totalForce > 0 ? Vec3{sumX / totalForce, sumY / totalForce, sumZ / totalForce} : positions[nodeCount - 1], std::move(moments)};
+    mechanics[&branch] = {totalForce, totalMass, totalForce > 0 ? Vec3{sumX / totalForce, sumY / totalForce, sumZ / totalForce} : positions[nodeCount - 1], std::move(moments), std::move(nodeLoads), std::move(nodeMasses)};
   }
   std::map<const Branch*, std::vector<double>> slope;
   for (Branch* branch : branches) {
     const Params& settings = orderSettings(settingsOrder(*branch));
     const double elasticModulus = js::Max(1e6, settings.stemModulusGPa * 1e9 * gravimorphStiffness);
-    const std::vector<double>& moments = mechanics[branch].moments;
+    const Mech& mechanic = mechanics[branch];
+    const std::vector<double>& moments = mechanic.moments;
     double displacement = 0, angle = 0;
     if (branch->parentBranch) {
       displacement = js::OrElse(branch->parentBranch->nodes[branch->parentIndex]->sway, 0);
       angle = slope[branch->parentBranch][branch->parentIndex];
     }
+    // the axis's own bend (its turn from its base, its move off its base's line) for its
+    // frequency, by Rayleigh's quotient with that bend as the mode's shape
+    double baseAngle = angle, ownMove = 0, work = 0, inertia = 0;
     std::vector<double> nodeAngles(branch->nodes.size(), 0.0);
     for (size_t i = 0; i < branch->nodes.size(); i++) {
       Node& node = *branch->nodes[i];
       if (node.supported) {
         displacement = 0;
         angle = 0;
+        baseAngle = 0;
+        ownMove = 0;
+        node.windFree = 0;
       }
+      node.windTurn = angle - baseAngle;
+      work += mechanic.nodeLoads[i] * ownMove;
+      inertia += mechanic.nodeMasses[i] * ownMove * ownMove;
       node.sway = displacement;
       nodeAngles[i] = angle;
       node.wind[0] = Clamp(displacement / 0.22, 0, 6);
@@ -543,8 +573,10 @@ void Grower::windSway() {
         const double cosine = js::Cos(angle);
         angle = js::Min(1.2, angle + moments[i] / (elasticModulus * js::PI * radius * radius * radius * radius / 4) * segmentLength * cosine * cosine);
         displacement += js::Sin(angle) * segmentLength;
+        ownMove += js::Sin(angle - baseAngle) * segmentLength;
       }
     }
+    branch->windFrequency = inertia > 0 && work > 0 ? js::Sqrt(work / inertia) / (2 * js::PI) : 0;
     slope[branch] = std::move(nodeAngles);
   }
   for (Branch* aerialRoot : aerialRoots)

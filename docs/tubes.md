@@ -29,10 +29,13 @@ The set is **what is drawn**: a plant's, its wood at its age.
   first so many.
 - **Points**, 16 bytes each, consecutive per tube from the base: position (unorm16 × 3 over
   the set's box), a frame normal (octahedral snorm8 × 2), one radius (unorm16 ×
-  `radiusMax`), AO, tint, wind sway, flutter and phase, and a spare byte.
-- **Per-set values**: the decode ranges (`positionMin`, `positionRange`, `radiusMax`,
-  `swayMax`, `phaseRange`), the junction swells and the cross-section, the tint's colour
-  stops, and an optional `loadOffset` stream (the crop's weight bends the wood).
+  `radiusMax`), AO, tint, and four spare bytes.
+- **Per-set values**: the decode ranges (`positionMin`, `positionRange`, `radiusMax`), the
+  junction swells and the cross-section, the tint's colour stops, and an optional
+  `loadOffset` stream (the crop's weight bends the wood).
+
+A set is only shapes: wires and ropes are tubes too. How a plant's tubes sway is its
+`PlantOutput.windRig`, tube for tube and point for point beside the set (see "Wind" below).
 - **`growth`** (a `TubeGrowth`), optional: how the tubes came to be, for growth playback.
   See "The growth stream" below. A renderer that only draws the plant as generated never
   reads it.
@@ -67,12 +70,8 @@ radius.
    pad or buttresses (`TubeSet.crossSection`).
 6. **The crop.** Add `loadOffset × cropWeight(season)` to every point (`PlantOutput.cropLoad`;
    the same weight as the instances and meshes).
-7. **Wind.** Use the same function as for the leaf and fruit instances, with the point's
-   sway, flutter and phase, so leaves stay on their twigs. Verdant's sway is the static
-   deflection at the point under a reference wind, already integrated from the plant's
-   base, so a child's base sways as its parent does there. A renderer that bends the
-   skeleton itself instead (a GPU pass walking up the hierarchy) adds the parent's move at
-   the child's `parentPoint` to the child's own: children follow their parents.
+7. **Wind.** See "Wind" below: the tubes bend as bones, and the instances ride their
+   points.
 
 The last point of an axis still growing is its tip where it has got to, not a node: it is
 drawn as any other point.
@@ -86,8 +85,7 @@ pos      = posMin + vec3(P.x & 0xffff, P.x >> 16, P.y & 0xffff) / 65535 * posRan
 octUV    = snorm8((P.y >> 16) & 0xff), snorm8(P.y >> 24)
 radius   = (P.z & 0xffff) / 65535 * radiusMax
 ao, tint = (P.z >> 16) & 0xff, P.z >> 24                       (/ 255)
-sway, flutter, phase = P.w & 0xff, (P.w >> 8) & 0xff, (P.w >> 16) & 0xff   (/ 255, then ranges)
-                                                               (P.w >> 24 is 0)
+                                                               (P.w is 0)
 
 tube T: first = T.x; count = T.y & 0xffff; parent = (T.y >> 16) | (T.z & 0xffff) << 16;
         parentPoint = T.z >> 16;                               (T.w & 0xffff is 0)
@@ -203,9 +201,45 @@ records feed a culling and expansion pass:
 5. **Draw.** The vertex or mesh stage runs the rules above unchanged.
 
 Bounds for culling can come from the points alone: a segment lies within its two points
-plus their radius. The wind and crop moves are small and bounded by `swayMax` and
-`loadOffsetMax`, so pad the bounds by them. With a growth stream, bound a tube by all the
+plus their radius. The crop's move is bounded by `loadOffsetMax`, so pad the bounds by it,
+and by the wind's: a tube's tip moves at most its length times its largest turn (`turnMax`
+times the wind's factor) plus its base's move. With a growth stream, bound a tube by all the
 points it has: a formed point never moves and a growing tip lies between two of them.
+
+## Wind
+
+`PlantOutput.windRig` says how a plant's tubes sway, from the same beam the generator bends
+under the crop (`orders.tropism.stemModulusGpa`), pushed by the wind on the bark and the
+leaves:
+
+- **Each tube**: its frequency (Hz), the first bending mode of it with all it bears (Rayleigh's
+  quotient over its own bend), and a phase. Frequency 0: it has no sway of its own (a spur,
+  a root) and moves only as its parent does where it leaves it.
+- **Each point**: its tube's own turn there from the tube's base under the reference wind
+  (`referenceSpeedMps`), and `free`, 0 where a support holds the point.
+
+Drawing it, as skinning does, before the tube's vertices are made:
+
+1. **The wind's factor for a tube** at time t, for a wind of speed v from direction w (level,
+   unit): `b = (v / referenceSpeedMps)² · (mean + swing · sin(2π f t + phase))`. The mean
+   share and the swing are the renderer's (a steady push and its gusts); f and phase the
+   tube's.
+2. **Its own bend.** Walk the tube from its base, carrying a rotation R (identity at the base)
+   and the bent position of the last point. Segment j → j+1 turns by
+   `b · (turn[j+1] - turn[j])` about `normalize(cross(tangent_j, w))`; add that to R and
+   place point j+1 at the last point plus R × (p[j+1] - p[j]). At a held point (free 0) set R
+   back to identity and keep the point where it is.
+3. **Children follow.** A tube's base and everything on it is moved and turned as its parent's
+   point `parentPoint` is: its points are first carried by that point's move and rotation,
+   then bent by their own. Tubes come parents first, so one walk in order does it on the CPU;
+   on the GPU one pass a branch order, each reading the last.
+4. **Instances** with an `attachPoint` (`InstanceSet.attachPoint`) are carried by that point's
+   move and rotation (about the point), then sway on their own by their sway byte, as a leaf
+   on its stalk. Those without one sway by their sway byte from the plant's base.
+
+The result for each point is a rotation and a move. A renderer keeps them in a texture a
+point (or a tube's frame where the points are dense) and reads them where it makes a
+tube's rings and where it places an instance.
 
 ## Level of detail
 

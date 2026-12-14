@@ -786,6 +786,7 @@ void Grower::axisFoliage() {
     const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
     set.life.insert(set.life.end(), life.begin(), life.end());
     set.car.push_back(carNow);
+    set.windCar.push_back(windCarNow);
     set.instanceCount++;
     if (shownNow) leafCount += set.needlesPerInstance;
   };
@@ -874,6 +875,7 @@ void Grower::axisFoliage() {
     const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
     set.life.insert(set.life.end(), life.begin(), life.end());
     set.car.push_back(carNow);
+    set.windCar.push_back(windCarNow);
     set.instanceCount++;
   };
   // the armature borne from a node's forming until its axis goes; false when it is not shown
@@ -1028,6 +1030,7 @@ void Grower::axisFoliage() {
       const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
       set.life.insert(set.life.end(), life.begin(), life.end());
       set.car.push_back(carNow);
+      set.windCar.push_back(windCarNow);
       set.instanceCount++;
     }
     instanceSpan.reset();
@@ -1073,6 +1076,7 @@ void Grower::axisFoliage() {
     const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
     set.life.insert(set.life.end(), life.begin(), life.end());
     set.car.push_back(carNow);
+    set.windCar.push_back(windCarNow);
     set.instanceCount++;
     lumpSizeSum[static_cast<size_t>(kind)] += 2 * vector3::Len(frameX);
     set.needleWidth = lumpSizeSum[static_cast<size_t>(kind)] / set.instanceCount;
@@ -1387,6 +1391,7 @@ void Grower::axisFoliage() {
       const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
       set.life.insert(set.life.end(), life.begin(), life.end());
       set.car.push_back(carNow);
+      set.windCar.push_back(windCarNow);
       set.instanceCount++;
     }
   }
@@ -1629,6 +1634,7 @@ void Grower::axisFoliage() {
     const std::vector<Node*>& nodes = shed ? branch.nodesAll : branch.nodes;
     if (!shed) record(foliageRecorder, &branch);
     setCar(shed ? -1 : carOf(&branch));
+    windCarNow = carOf(&branch);
     if (skipCluster(branch)) continue;
     const Params& settings = orderSettings(settingsOrder(branch));
     emitArmature(branch, settings, nodes, shed);
