@@ -25,6 +25,9 @@ constexpr double LATERAL_ROOT_LEVELLING = 6, STOLON_LEVELLING = 40; // a stolon'
 constexpr int STOLON_SEGMENTS = 10;
 constexpr double GREEN_WOOD_KG_PER_M3 = 900; // living wood with its water
 constexpr double FRESH_LEAF_KG_PER_M2 = 0.2; // a leaf's fresh mass per area of blade
+// the wind's dynamic pressure falls as exp(-this x the leaf area crossed upwind): its speed
+// halves through about 1.4 m^2 of leaf per m^2, as measured inside canopies
+constexpr double WIND_SHELTER_PER_LEAF_AREA = 1.0;
 constexpr double STOLON_RADIUS = 0.0015, STOLON_RUN_SHARE = 0.25, STOLON_WANDER_SHARE = 0.6;
 constexpr double STOLON_DIVE_SLOPE = 3;       // it reaches its depth this steeply, then runs level
 constexpr double TUBER_ARRIVAL_SPREAD = 0.15; // the last stolon's delay, as a share of the time left to maturity
@@ -470,6 +473,7 @@ void Grower::woodAtAge() {
 void Grower::windSway() {
   pass("wind mechanics", 0.62);
   const double dynamicPressure = 0.5 * 1.2 * config.windRefSpeed * config.windRefSpeed;
+  const Vec3 upwind = vector3::Scale(windDirection, -1);
   struct Mech {
     double force{}, mass{};
     Vec3 center{};
@@ -488,8 +492,9 @@ void Grower::windSway() {
     for (const Node* node : branch.nodes) positions.push_back(node->position);
     for (size_t i = 1; i < nodeCount; i++) {
       const double segmentLength = vector3::Len(vector3::Sub(positions[i], positions[i - 1]));
-      nodeForces[i] = dynamicPressure * (1.0 * 2 * branch.nodes[i]->radius * segmentLength);
-      nodeForces[i] += dynamicPressure * 0.3 * leafAreas[i];
+      const double pressure = dynamicPressure * js::Exp(-WIND_SHELTER_PER_LEAF_AREA * foliage.depth(positions[i], upwind));
+      nodeForces[i] = pressure * (1.0 * 2 * branch.nodes[i]->radius * segmentLength);
+      nodeForces[i] += pressure * 0.3 * leafAreas[i];
     }
     std::vector<double> nodeLoads(nodeForces), nodeMasses(nodeCount, 0.0);
     for (size_t i = 1; i < nodeCount; i++) {
