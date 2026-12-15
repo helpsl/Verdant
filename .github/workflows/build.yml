@@ -5,10 +5,11 @@
 name: Build
 
 on:
-  # (branches only: a release's tag is built by its release event, not a second time by the tag's push)
+  # Only what lands on main, and a release: a branch's pushes and a pull request's are not built
+  # (run it by hand on a branch that wants it: workflow_dispatch). A release's tag is built by its
+  # release event, not a second time by the tag's push.
   push:
-    branches: ['**']
-  pull_request:
+    branches: [main]
   workflow_dispatch:
   release:
     types: [published]
