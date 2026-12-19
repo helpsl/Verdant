@@ -30,6 +30,9 @@ namespace {
 inline double JsMod(double a, double b) { return std::fmod(a, b); }
 constexpr int NEEDLE_LOD_STEPS[5] = {1, 2, 4, 8, 16};
 constexpr int NEEDLE_BLADE_STEP = 8; // from this step on a needle is a flat blade: about a pixel wide where the level is picked
+// a kept needle widened by its level's step no wider than this share of its length (half
+// width): past it a short broad needle (heather's) would be a slab, so the level keeps more
+constexpr double NEEDLE_LOD_MAX_HALF_WIDTH = 0.35;
 // a fascicle's needle off its bundle's axis: a pine's pair 20 degrees apart
 constexpr double FASCICLE_SPREAD_RAD = 0.17;
 // an armature cone's base radius per unit length, and its sides per LOD
@@ -730,12 +733,13 @@ void Grower::axisFoliage() {
     }
     auto spikes = [&](int every) {
       MeshBuffer lodMesh;
-      const double spikeWidth = halfWidth * every;
-      for (size_t q = 0; q < needles.size(); q += static_cast<size_t>(every)) {
+      const int keepEvery = static_cast<int>(js::Max(1, js::Min(every, js::Floor(NEEDLE_LOD_MAX_HALF_WIDTH * needleLength / halfWidth))));
+      const double spikeWidth = halfWidth * keepEvery;
+      for (size_t q = 0; q < needles.size(); q += static_cast<size_t>(keepEvery)) {
         const Needle& needle = needles[q];
         if (every >= NEEDLE_BLADE_STEP) {
           // two triangles back to back, each kept needle's a quarter turn from the last's
-          const Vec3& across = (q / static_cast<size_t>(every)) % 2 == 0 ? needle.widthAxis : needle.depthAxis;
+          const Vec3& across = (q / static_cast<size_t>(keepEvery)) % 2 == 0 ? needle.widthAxis : needle.depthAxis;
           const Vec3 left = vector3::AddScaled(needle.base, across, spikeWidth), right = vector3::AddScaled(needle.base, across, -spikeWidth);
           const Vec3 faceNormal = vector3::Norm(vector3::Cross(vector3::Sub(right, left), vector3::Sub(needle.tip, left)));
           for (const double facing : {1.0, -1.0}) {
