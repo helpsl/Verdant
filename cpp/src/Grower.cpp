@@ -756,6 +756,14 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   const double buriedReach = parentBranch ? parentBranch->nodes[static_cast<size_t>(parentIndex)]->radius * BURIED_BUD_RADII : 0;
   size_t firstClear = 1;
   while (firstClear + 1 < branch->nodes.size() && vector3::Len(vector3::Sub(branch->nodes[firstClear]->position, branch->nodes[0]->position)) < buriedReach) firstClear++;
+  // a procumbent plant's shoots break along the ground, as its stems leave the crown: the
+  // rise of a bud's direction lost in proportion to the habit
+  auto procumbent = [&](const Vec3& budDirection) {
+    const double rise = vector3::Dot(budDirection, upAxis);
+    if (!(effectiveProstration > 0.02 && rise > 0)) return budDirection;
+    const Vec3 flattened = vector3::AddScaled(budDirection, upAxis, -rise * effectiveProstration);
+    return vector3::Len(flattened) > 1e-3 ? vector3::Norm(flattened) : budDirection;
+  };
   if (order < effectiveMaxOrder - 1 && pendingAxes() < static_cast<size_t>(maxBranches)) {
     int shootsAt = -1;
     for (size_t k = 1; k < branch->nodes.size(); k++) {
@@ -771,7 +779,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
         const double budAzimuth = settings.crossSectionMode == CrossSection::CladodeFlat ? (js::Cos(node.buds[budIndex]) >= 0 ? 0 : js::PI) : node.buds[budIndex];
         const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budAzimuth + axisRandom.nextSigned() * DegreesToRadians(settings.azimuthJitter));
         const double insertionAngle = lowGravityInsertion(DegreesToRadians(childSettings.insertionAngle + axisRandom.nextSigned() * childSettings.insertionJitter));
-        const Vec3 childDirection = vector3::Norm(vector3::Add(vector3::Scale(node.direction, js::Cos(insertionAngle)), vector3::Scale(radial, js::Sin(insertionAngle))));
+        const Vec3 childDirection = procumbent(vector3::Norm(vector3::Add(vector3::Scale(node.direction, js::Cos(insertionAngle)), vector3::Scale(radial, js::Sin(insertionAngle)))));
         if (windFlagging > 0.05 && vector3::Dot(childDirection, windDirection) < -0.15 && axisRandom.next() < windFlagging * 0.85) continue;
         const double lengthWeight = Mix(js::Max(0.03, 1.05 - node.axisFraction * settings.lateralLengthTaper), 0.45 + js::Sin(node.axisFraction * js::PI) * 0.65, settings.acrotony);
         const double childLength = length * childSettings.lengthRatio * lengthWeight * axisRandom.range(childSettings.lateralLengthMin, childSettings.lateralLengthMax);
@@ -805,7 +813,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
         const auto budSlot = static_cast<double>(budIndex);
         const Vec3 radial = vector3::RotAxis(node.normal, node.direction, node.buds[budIndex] + (hashFraction(budSlot, 0x65617a) * 2 - 1) * DegreesToRadians(settings.azimuthJitter));
         const double insertionAngle = lowGravityInsertion(DegreesToRadians(childSettings.insertionAngle + (hashFraction(budSlot, 0x65696e) * 2 - 1) * childSettings.insertionJitter));
-        const Vec3 childDirection = vector3::Norm(vector3::Add(vector3::Scale(node.direction, js::Cos(insertionAngle)), vector3::Scale(radial, js::Sin(insertionAngle))));
+        const Vec3 childDirection = procumbent(vector3::Norm(vector3::Add(vector3::Scale(node.direction, js::Cos(insertionAngle)), vector3::Scale(radial, js::Sin(insertionAngle)))));
         const double lengthWeight = Mix(js::Max(0.03, 1.05 - node.axisFraction * settings.lateralLengthTaper), 0.45 + js::Sin(node.axisFraction * js::PI) * 0.65, settings.acrotony);
         const double childLength = js::Min(length * childSettings.lengthRatio * lengthWeight * Mix(childSettings.lateralLengthMin, childSettings.lateralLengthMax, hashFraction(budSlot, 0x656c6e)),
                                            js::Max(0.3, 1.2 * heightOf(node.position)));
