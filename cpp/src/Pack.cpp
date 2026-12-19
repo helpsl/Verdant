@@ -1125,10 +1125,21 @@ std::vector<const Organ*> All(const OrganSet& organSet) {
   for (const Organ& organ : organSet.organs) organs.push_back(&organ);
   return organs;
 }
-VerdantList PackOrgans(BlockWriter& block, const Grower& grower) {
+// (pointIndexOf: each of the grower's tube points' index in the output's, as an instance's
+// attach point is turned into; a stalk's is turned the same way before its form is written)
+VerdantList PackOrgans(BlockWriter& block, const Grower& grower, const std::vector<uint32_t>& pointIndexOf) {
   const VerdantList sets = block.records<VerdantOrganSet>(grower.bladeOrgans.size());
   for (size_t i = 0; i < grower.bladeOrgans.size(); i++) {
-    const OrganSet& organSet = *grower.bladeOrgans[i];
+    std::optional<OrganSet> attached;
+    if (std::ranges::any_of(grower.bladeOrgans[i]->organs, [](const Organ& organ) { return organ.attachPoint >= 0; })) {
+      attached = *grower.bladeOrgans[i];
+      for (Organ& organ : attached->organs)
+        if (organ.attachPoint >= 0) {
+          const auto point = static_cast<size_t>(organ.attachPoint);
+          organ.attachPoint = point < pointIndexOf.size() && pointIndexOf[point] != NO_POINT ? static_cast<double>(pointIndexOf[point]) : -1;
+        }
+    }
+    const OrganSet& organSet = attached ? *attached : *grower.bladeOrgans[i];
     const bool hasLives = std::ranges::any_of(organSet.organs, [](const Organ& organ) { return organ.life.has_value(); });
     VerdantOrganSet tagged{};
     if (organSet.kind == OrganKind::Tendril || organSet.kind == OrganKind::Stolon || organSet.kind == OrganKind::Stalk || hasLives || (organSet.kind == OrganKind::Blade && !organSet.gpu) || organSet.anchor || organSet.axis) {
@@ -1495,7 +1506,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   const std::vector<std::array<double, 2>> seasonChanges = seasonSpans.merged(grower.seasonKeys);
   const SupportShapes supports = SupportPrimitives(grower.support, config);
   // (the organs built into one mesh: only for organsAsMesh, the page's exporter)
-  const Stream organStream = ToStream(*grower.leaves);
+  Stream organStream = ToStream(*grower.leaves);
   PackedTubes packedTubes = PackTubes(grower.tubes);
   for (QuantisedSet& quantised : quantisedSets)
     for (uint32_t& anchorTube : quantised.anchor)
@@ -1597,7 +1608,11 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   plant.key = options.key;
   plant.age = packedTubes.age;
   plant.years = packedTubes.years;
-  if (config.organsAsMesh) plant.organMesh = block.add(WriteStream(block, organStream));
+  if (config.organsAsMesh) {
+    for (uint32_t& point : organStream.attach)
+      if (point != NO_ATTACH) point = point < packedTubes.pointIndexOf.size() ? packedTubes.pointIndexOf[point] : NO_ATTACH;
+    plant.organMesh = block.add(WriteStream(block, organStream));
+  }
   std::vector<VerdantSupportCapsule> capsules;
   for (const SupportShapes::Capsule& capsule : supports.capsules) {
     VerdantSupportCapsule written{};
@@ -1664,7 +1679,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     }
     block.putAt(plant.instanceSets.offset, i, written);
   }
-  plant.organSets = PackOrgans(block, grower);
+  plant.organSets = PackOrgans(block, grower, packedTubes.pointIndexOf);
   Fill(plant.lightDir, grower.lightDirection);
   plant.season = config.season;
   Fill(plant.seasonKeys, grower.seasonKeys);
