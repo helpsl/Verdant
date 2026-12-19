@@ -215,7 +215,7 @@ extern "C" const float* VerdantFormAxisPlace(uint32_t handle, double ageFraction
     row[23] = float(verdant::OrganLight(organSet, organ, ageFraction));
     placedCount++;
   }
-  *count = placedCount;
+  *count = placedCount * S; // (floats, as the header says)
   return slot->rows.data();
 }
 // The frond shader draws fronds round a trunk tip, none wilting, furling, sheathed, falling
@@ -270,7 +270,7 @@ extern "C" const float* VerdantFormCrownPlace(uint32_t handle, uint32_t group, d
     }
     placed[19] = float(verdant::OrganLight(organSet, frond, ageFraction));
   }
-  *count = static_cast<uint32_t>(fronds.size());
+  *count = static_cast<uint32_t>(fronds.size() * verdant::CROWN_PLACE_STRIDE); // (floats)
   return slot->rows.data();
 }
 extern "C" const VerdantBlock* VerdantMaterials(const char* params, uint32_t paramsLength) {

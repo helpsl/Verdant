@@ -141,7 +141,7 @@ static int formsHash(const VerdantBlock* block, uint64_t* hash) {
       for (int k = 0; k < 8; k++) {
         const float* rows = VerdantFormAxisPlace(form, AGES[k], &count);
         h = fnv(h, &count, 4);
-        h = fnv(h, rows, (size_t)count * VERDANT_ORGAN_STRIDE * sizeof(float));
+        h = fnv(h, rows, (size_t)count * sizeof(float));
       }
     }
     const VerdantBlock* crown = VerdantFormCrown(form);
@@ -153,7 +153,7 @@ static int formsHash(const VerdantBlock* block, uint64_t* hash) {
         for (int k = 0; k < 8; k++) {
           rows = VerdantFormCrownPlace(form, group, AGES[k], &count);
           h = fnv(h, &count, 4);
-          h = fnv(h, rows, (size_t)count * VERDANT_CROWN_PLACE_STRIDE * sizeof(float));
+          h = fnv(h, rows, (size_t)count * sizeof(float));
         }
       }
     }
