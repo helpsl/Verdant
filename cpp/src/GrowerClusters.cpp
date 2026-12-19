@@ -137,7 +137,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
                       source.order[vertex], source.occlusion[vertex]);
         out.newTimeline.reset();
       }
-      for (size_t i = range.from.indexCount; i < range.until.indexCount; i++) out.indices.push_back(base + source.indices[i] - range.from.vertexCount);
+      out.copyTriangles(source.indices, range.from.indexCount, range.until.indexCount - range.from.indexCount, range.from.vertexCount, base);
     }
   };
   ClusterTemplate clusterTemplate;
@@ -247,7 +247,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
         }
         const uint32_t base = mesh.count;
         for (uint32_t vertex = 0; vertex < piece.vertexCount; vertex++) CopyVertex(mesh, clusterTemplate.wood, piece.firstVertex + vertex);
-        for (size_t i = 0; i < piece.indexCount; i++) mesh.indices.push_back(base + clusterTemplate.wood.indices[piece.firstIndex + i] - piece.firstVertex);
+        mesh.copyTriangles(clusterTemplate.wood.indices, piece.firstIndex, piece.indexCount, piece.firstVertex, base);
       }
       for (const Run& run : woodRuns) {
         const MeshBuffer* lodMesh = lodMeshOf(run, clusterLevels - 1);
@@ -320,7 +320,7 @@ void ExpandLeafInstance(MeshBuffer& out, const MeshBuffer& leafTemplate, const s
     out.addVertex(frame ? Frame{*frame, inverseFrameSize}.local(worldPosition) : worldPosition, frame ? Frame{*frame, inverseFrameSize}.localDirection(worldNormal) : worldNormal, leafTemplate.uv[vertex * 2], leafTemplate.uv[vertex * 2 + 1], color3::Scale(ColAt(leafTemplate, vertex), instances[offset + 16]),
                   {instances[offset + 19], Clamp(instances[offset + 20] + leafTemplate.wind[vertex * 3 + 1], 0, 1), instances[offset + 21]}, instances[offset + 17], instances[offset + 18] * leafTemplate.occlusion[vertex]);
   }
-  for (const uint32_t i : leafTemplate.indices) out.indices.push_back(base + i);
+  out.copyTriangles(leafTemplate.indices, 0, leafTemplate.indices.size(), 0, base);
   out.newTimeline = savedTimeline;
 }
 

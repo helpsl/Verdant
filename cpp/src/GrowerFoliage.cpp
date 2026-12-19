@@ -385,7 +385,8 @@ MeshBuffer OneBladeLevel(const MeshBuffer& full, const MeshBuffer& coarse) {
   corner(thirds[1], -halfWidth, startZ + length * 0.5, 0, 0.5);
   corner(thirds[1], halfWidth, startZ + length * 0.5, 1, 0.5);
   corner(thirds[2], 0, endZ, 0.5, 1);
-  kite.indices = {0, 2, 1, 1, 2, 3};
+  kite.tri(0, 2, 1);
+  kite.tri(1, 2, 3);
   return kite;
 }
 double VariantDraw(int variant, uint32_t salt, int i) {

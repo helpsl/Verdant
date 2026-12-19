@@ -174,7 +174,23 @@ struct MeshBuffer {
     const double edge2X = vertexPositions[thirdOffset] - vertexPositions[firstOffset], edge2Y = vertexPositions[thirdOffset + 1] - vertexPositions[firstOffset + 1], edge2Z = vertexPositions[thirdOffset + 2] - vertexPositions[firstOffset + 2];
     const double normalX = edge1Y * edge2Z - edge1Z * edge2Y, normalY = edge1Z * edge2X - edge1X * edge2Z, normalZ = edge1X * edge2Y - edge1Y * edge2X;
     if (normalX * normalX + normalY * normalY + normalZ * normalZ < 1e-28) return;
-    indices.insert(indices.end(), {first, second, third});
+    // wound counter-clockwise seen from the side its vertex normals face (the output's front
+    // face), whichever order the caller gave
+    const double* vertexNormals = normals.data();
+    const double facing = normalX * (vertexNormals[firstOffset] + vertexNormals[secondOffset] + vertexNormals[thirdOffset]) +
+                          normalY * (vertexNormals[firstOffset + 1] + vertexNormals[secondOffset + 1] + vertexNormals[thirdOffset + 1]) +
+                          normalZ * (vertexNormals[firstOffset + 2] + vertexNormals[secondOffset + 2] + vertexNormals[thirdOffset + 2]);
+    if (facing < 0)
+      indices.insert(indices.end(), {first, third, second});
+    else
+      indices.insert(indices.end(), {first, second, third});
+  }
+  // another mesh's triangles over vertices copied from it, from firstIndex for indexCount,
+  // its vertex sourceFirst copied to targetFirst; each wound again by its copied normals
+  // (a mirroring transform reverses a copy's winding)
+  void copyTriangles(const std::vector<uint32_t>& sourceIndices, size_t firstIndex, size_t indexCount, uint32_t sourceFirst, uint32_t targetFirst) {
+    for (size_t i = firstIndex; i + 3 <= firstIndex + indexCount; i += 3)
+      tri(targetFirst + sourceIndices[i] - sourceFirst, targetFirst + sourceIndices[i + 1] - sourceFirst, targetFirst + sourceIndices[i + 2] - sourceFirst);
   }
   // corner3 is opposite corner0
   void quad(uint32_t corner0, uint32_t corner1, uint32_t corner2, uint32_t corner3) {
