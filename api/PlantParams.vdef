@@ -1151,6 +1151,9 @@ struct Flower {
   rayInnerCupDeg: f64 = 72 @range(0, 170)
   // Capitulum Receptacle (Disc) Radius (m, null = from Leaves).
   capitulumRadiusM: f64? = null @range(0.005, 0.25) @core(capitulumRadius)
+  // Disc floret spacing (m): the disc florets, achenes as the head ripens, set this far apart
+  // in a golden-angle spiral over the receptacle (a sunflower's about 0.005); null = a smooth disc.
+  discFloretPitchM: f64? = null @range(0.001, 0.02) @core(discPitch)
   // Ray Length (× disc radius).
   rayLengthRatio: f64 = 2.2 @range(0.2, 4)
   // Albedo: petal.
@@ -1237,6 +1240,19 @@ struct Fruit {
   cupuleCover01: f64 = 0 @range(0, 1) @core(fruitCupuleCover)
   // Cupule Spines (0 a smooth cup .. 1 a chestnut's burr).
   cupuleSpines01: f64 = 0 @range(0, 1) @core(fruitCupuleSpines)
+  // The calyx stays under the fruit as it ripens (a rose hip's, a tomato's); false: it falls
+  // with the petals (a lotus's sepals).
+  calyxPersists: bool = true @core(fruitCalyxPersists)
+  // Distal truncation: the share of the outline cut from the fruit's far end, leaving a flat
+  // face (0 closed to a point; a lotus's obconic receptacle about 0.2).
+  distalTruncation01: f64 = 0 @range(0, 0.6) @core(fruitTruncation)
+  // Seeds set in the flat face a distal truncation leaves, on the golden angle (a lotus's
+  // receptacle holds about 10 .. 30); 0 = none.
+  faceSeedCount: f64 = 0 @range(0, 60) @core(fruitFaceSeeds)
+  // A face seed's radius across (m) on a full-size fruit; it is a little longer along the axis.
+  faceSeedRadiusM: f64 = 0.005 @range(0.001, 0.05) @core(fruitFaceSeedRadius)
+  // How deep the face seeds sit in their pits: 0 standing on the face, 1 sunk level with it.
+  faceSeedSink01: f64 = 0.6 @range(0, 1) @core(fruitFaceSeedSink)
   // Albedo: fruit immature.
   // Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
   // patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;

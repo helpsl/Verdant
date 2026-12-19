@@ -59,6 +59,14 @@ constexpr double FRUIT_WING_TINT = 1.12;
 constexpr double CUPULE_FIT = 1.06, CUPULE_WALL = 0.05, CUPULE_SPINES_MAX = 48, CUPULE_SPINE_LENGTH = 0.55, CUPULE_SPINE_FOOT = 0.16, CUPULE_SPINE_RECURVE = 0.35;
 // a petal's area over its length times its width; its width at mid length over its greatest
 constexpr double PETAL_FILL = 0.66, PETAL_MID_WIDTH = 0.94;
+// a capitulum's disc florets: each a dome as wide as their spacing, rising this share of its
+// half width over the disc (chosen for looks: an achene's or a floret's top, a little raised)
+constexpr double DISC_FLORET_RISE = 0.6;
+// ... and the share of the disc's radius they cover, short of its steep rim, where the rays stand
+constexpr double DISC_FLORET_REACH = 0.96;
+// seeds set in a fruit's flat face: the share of its radius they fill, and their shade of the
+// fruit's own colour (a lotus's seeds darker than the receptacle they sit in)
+constexpr double FACE_SEED_REACH = 0.82, FACE_SEED_SHADE = 0.62;
 double VariantDraw(int variant, uint32_t salt, int i) { return Hash32(0x5eed5eed, salt, variant, i) / 4294967296.0 * 2 - 1; }
 constexpr Timeline NO_BEND = {0, 0, 0, 0};
 enum Name { Flower,
@@ -116,6 +124,7 @@ struct ReproductionPass {
     double maxRadius = 0, elongation = 1, peak = 0.5, taper = 0, polarIndent = 0, ribCount = 0, ribDepth = 0, flat = 0, loment = 0, gravityBend = 0, curvature = 0;
     bool packed = false, groundRest = false, noCalyx = false;
     double wingCount = 0, wingLength = 1.5, wingWidth = 0.3, wingSpreadDeg = 0, cupuleCover = 0, cupuleSpines = 0;
+    double truncation = 0, faceSeedCount = 0, faceSeedRadius = 0, faceSeedSink = 0;
     std::optional<double> endExponent; // how pointed the ends are (1 a spindle, 0.5 an ellipsoid); unset: the fruit's
     int ringCount = 0, sideCount = 0;  // 0: by its size and ribs
   };
@@ -451,6 +460,32 @@ struct ReproductionPass {
         mesh.quad(lower, lower + 1, upper, upper + 1);
       }
   }
+  // a seed set in a surface: the part of an ellipsoid above it, the ellipsoid sunk sink01 of
+  // its depth (0 sitting on the surface, 1 just under it) and drawn a little below the surface
+  void emitSunkSeed(const Vec3& surfacePoint, const Vec3& axis, double sideRadius, double axisRadius, double sink01, const Color& color, const Vec3& wind, double order, double occlusion,
+                    int stacks, int slices) const {
+    MeshBuffer& mesh = reproduction();
+    const double rise = 1 - 2 * Clamp(sink01, 0, 1);
+    const Vec3 center = vector3::AddScaled(surfacePoint, axis, axisRadius * rise);
+    const double phiMax = js::Min(js::PI, js::Acos(Clamp(-rise, -1, 1)) + 0.2);
+    const Vec3 firstSide = vector3::Norm(vector3::Perp(js::Abs(axis[1]) < 0.9 ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, axis)), secondSide = vector3::Cross(firstSide, axis);
+    const int stride = slices + 1;
+    const uint32_t baseVertex = mesh.count;
+    for (int i = 0; i <= stacks; i++) {
+      const double phi = (static_cast<double>(i) / stacks) * phiMax, sinPhi = js::Sin(phi), cosPhi = js::Cos(phi);
+      for (int j = 0; j <= slices; j++) {
+        const double theta = (static_cast<double>(j) / slices) * js::PI * 2, cosTheta = js::Cos(theta), sinTheta = js::Sin(theta);
+        const Vec3 normal = vector3::Norm(vector3::Add(vector3::Scale(axis, cosPhi / axisRadius), vector3::Add(vector3::Scale(firstSide, sinPhi * cosTheta / sideRadius), vector3::Scale(secondSide, sinPhi * sinTheta / sideRadius))));
+        const Vec3 point = vector3::Add(center, vector3::Add(vector3::Scale(axis, cosPhi * axisRadius), vector3::Add(vector3::Scale(firstSide, sinPhi * cosTheta * sideRadius), vector3::Scale(secondSide, sinPhi * sinTheta * sideRadius))));
+        mesh.addVertex(point, normal, static_cast<double>(j) / slices, static_cast<double>(i) / stacks, color3::Scale(color, 0.85 + 0.15 * cosPhi), wind, order, occlusion);
+      }
+    }
+    for (int i = 0; i < stacks; i++)
+      for (int j = 0; j < slices; j++) {
+        const uint32_t lower = baseVertex + static_cast<uint32_t>(i * stride + j), upper = lower + static_cast<uint32_t>(stride);
+        mesh.quad(lower, lower + 1, upper, upper + 1);
+      }
+  }
   void emitSphere(const Vec3& center, double sideRadius, double axisRadius, const Color& color, const Vec3& wind, double order, double occlusion, int stacks = 4,
                   int slices = 6) const {
     MeshBuffer& mesh = reproduction();
@@ -529,7 +564,9 @@ struct ReproductionPass {
     }
     if (!options.noCalyx && !(options.cupuleCover > 0)) emitSphere(point, maxRadius * (polarIndent > 0.1 ? 0.28 : 0.58), maxRadius * 0.26, HexRgb(config.calyxColor.view()), wind, order, occlusion, 3, 5);
     MeshBuffer& mesh = reproduction();
-    const double ringStep = length / rings;
+    // a truncated fruit: its profile cut short of the distal end, closed by a flat face
+    const double truncation = Clamp(options.truncation, 0, 0.6), kept = 1 - truncation;
+    const double ringStep = length * kept / rings;
     const uint32_t baseVertex = mesh.count;
     struct SpinePoint {
       Vec3 position, direction, normal;
@@ -538,7 +575,7 @@ struct ReproductionPass {
     std::vector<SpinePoint> spine;
     const OrganVariant* fruitVariant = organVariant && organVariant->fruit ? organVariant : nullptr;
     for (int i = 0; i <= rings; i++) {
-      const double u = static_cast<double>(i) / rings;
+      const double ringShare = static_cast<double>(i) / rings, u = ringShare * kept;
       const double endExponent = options.endExponent ? *options.endExponent : (!IsNull(config.fruitBluntness) ? Mix(1, 0.3, Clamp(config.fruitBluntness, 0, 1)) : (options.elongation < 1.3 ? 0.6 : 1));
       double profile = js::Pow(js::Sin(js::Pow(u, peakExponent) * js::PI), endExponent);
       if (options.taper > 0.01 && u > peak) {
@@ -565,7 +602,7 @@ struct ReproductionPass {
         Vec3 ringNormal;
         if (i == 0)
           ringNormal = vector3::Scale(direction, -1);
-        else if (i == rings)
+        else if (i == rings && truncation == 0)
           ringNormal = direction;
         else if (ribCount > 0 && ribDepth > 0.01) {
           const double radiusDerivative = -ringRadius * ribDepth * midFade * ribCount * js::Sin(theta * ribCount);
@@ -576,7 +613,7 @@ struct ReproductionPass {
           ringNormal = vector3::Norm(vector3::Add(radialNormal, vector3::Scale(direction, -(0.5 - u) * 0.72)));
         }
         const double shade = (0.86 + 0.16 * (1 - u * 0.35)) * (ribCount > 0 ? 0.86 + 0.14 * js::Cos(theta * ribCount) * midFade : 1);
-        mesh.addVertex(ringPoint, ringNormal, static_cast<double>(j) / sides, u, color3::Scale(color, shade), wind, order, occlusion);
+        mesh.addVertex(ringPoint, ringNormal, static_cast<double>(j) / sides, ringShare, color3::Scale(color, shade), wind, order, occlusion);
       }
       if (i == rings) break;
       if (!resting) {
@@ -596,6 +633,28 @@ struct ReproductionPass {
         const uint32_t lower = baseVertex + static_cast<uint32_t>(i * stride + j), upper = lower + static_cast<uint32_t>(stride);
         mesh.quad(lower, lower + 1, upper, upper + 1);
       }
+    if (truncation > 0) {
+      const SpinePoint& face = spine.back();
+      const uint32_t lastRing = baseVertex + static_cast<uint32_t>(rings * stride);
+      const uint32_t faceCenter = mesh.addVertex(face.position, face.direction, 0.5, 1, color, wind, order, occlusion);
+      for (int j = 0; j <= sides; j++) {
+        const uint32_t ringVertex = lastRing + static_cast<uint32_t>(j);
+        const Vec3 rimPoint = {mesh.positions[ringVertex * 3], mesh.positions[ringVertex * 3 + 1], mesh.positions[ringVertex * 3 + 2]};
+        mesh.addVertex(rimPoint, face.direction, static_cast<double>(j) / sides, 1, color3::Scale(color, 0.94), wind, order, occlusion);
+      }
+      for (int j = 0; j < sides; j++) mesh.tri(faceCenter, faceCenter + 1 + static_cast<uint32_t>(j), faceCenter + 2 + static_cast<uint32_t>(j));
+      // seeds sunk in pits over the face, on the golden angle (a lotus's receptacle)
+      const double seedCount = js::Round(Clamp(options.faceSeedCount, 0, 60));
+      if (seedCount > 0 && options.faceSeedRadius > 0) {
+        const Vec3 binormal = vector3::Cross(face.direction, face.normal);
+        const Color seedColor = color3::Scale(color, FACE_SEED_SHADE);
+        for (double k = 0; k < seedCount; k++) {
+          const double reach = face.radius * FACE_SEED_REACH * js::Sqrt((k + 0.5) / seedCount), turn = k * GOLDEN_ANGLE;
+          const Vec3 seedPoint = vector3::Add(face.position, vector3::Add(vector3::Scale(face.normal, js::Cos(turn) * reach), vector3::Scale(binormal, js::Sin(turn) * reach * (1 - flat))));
+          emitSunkSeed(seedPoint, face.direction, options.faceSeedRadius, options.faceSeedRadius * 1.15, options.faceSeedSink, seedColor, wind, order, occlusion, 3, 7);
+        }
+      }
+    }
     if (options.packed) {
       const double subunitCount = js::Max(1, js::Round(config.subunitCount));
       for (double k = 0; k < subunitCount; k++) {
@@ -955,13 +1014,18 @@ struct ReproductionPass {
       options.curvature = config.fruitCurve;
       options.packed = config.fruitAggregation == PericarpAggregation::PackedDrupelets;
       options.groundRest = !asTemplate && config.prostrate > 0.35 && fruitRadius > 0.08;
-      options.noCalyx = config.inflorescenceType == InflorescenceLayout::Strobilus;
+      options.noCalyx = config.inflorescenceType == InflorescenceLayout::Strobilus || !config.fruitCalyxPersists;
       options.wingCount = config.fruitWingCount;
       options.wingLength = config.fruitWingLength;
       options.wingWidth = config.fruitWingWidth;
       options.wingSpreadDeg = config.fruitWingSpreadDeg;
       options.cupuleCover = config.fruitCupuleCover;
       options.cupuleSpines = config.fruitCupuleSpines;
+      options.truncation = config.fruitTruncation;
+      options.faceSeedCount = config.fruitFaceSeeds;
+      // (the seeds keep their share of the fruit as it swells)
+      options.faceSeedRadius = config.fruitFaceSeedRadius * fruitRadius / js::Max(0.002, config.fruitScale);
+      options.faceSeedSink = config.fruitFaceSeedSink;
       const Tip pericarpTip = emitPericarp(sock.position, organDirection, options, fruitColor, sock.wind, sock.order, sock.occlusion);
       if (config.inflorescenceType == InflorescenceLayout::Solitary && config.terminalOrgan == TerminalOrgan::VegetativeCrown)
         emitTermOrgan(pericarpTip.tipPosition, pericarpTip.tipDirection, fruitRadius * 2.2, TerminalOrgan::VegetativeCrown, sock.wind, sock.order, sock.occlusion);
@@ -1009,9 +1073,33 @@ struct ReproductionPass {
       {
         const double discRadius = hasCap ? capitulumRadius : 0.055 * headScale, discDepth = hasCap ? 0.4 : 0.026 / 0.055;
         const Vec3 discSide = InitialNormal(peduncleDirection), discBinormal = vector3::Cross(peduncleDirection, discSide);
-        auto build = [&]() { emitSphereAxis({0, 0, 0}, {0, 0, 1}, 1, discDepth, HexRgb(config.discColor.view()), {0, 0, 0}, 0, 1, hasCap ? 5 : 4, hasCap ? 16 : 6); };
-        organInstance(Disc, hasCap ? 0 : 1, 0, build, headPosition, vector3::Scale(discSide, discRadius), vector3::Scale(discBinormal, discRadius), vector3::Scale(peduncleDirection, discRadius),
-                      NO_BEND, stalkTimeline, siteSock, false);
+        const Vec3 discRgb = HexRgb(config.discColor.view());
+        auto build = [&]() { emitSphereAxis({0, 0, 0}, {0, 0, 1}, 1, discDepth, discRgb, {0, 0, 0}, 0, 1, hasCap ? 5 : 4, hasCap ? 16 : 6); };
+        const Vec3 discX = vector3::Scale(discSide, discRadius), discY = vector3::Scale(discBinormal, discRadius), discZ = vector3::Scale(peduncleDirection, discRadius);
+        const double floretPitch = config.discPitch;
+        if (IsNull(floretPitch))
+          organInstance(Disc, hasCap ? 0 : 1, 0, build, headPosition, discX, discY, discZ, NO_BEND, stalkTimeline, siteSock, false);
+        else {
+          // the disc florets (achenes as it ripens) in a Vogel spiral over the receptacle's dome,
+          // in template units (the disc's radius 1)
+          auto buildFlorets = [&]() {
+            build();
+            const double pitch = Clamp(floretPitch, 0.001, 0.02) / discRadius;
+            const double floretCount = js::Round(js::PI * DISC_FLORET_REACH * DISC_FLORET_REACH / (pitch * pitch));
+            for (double k = 0; k < floretCount; k++) {
+              const double reach = DISC_FLORET_REACH * js::Sqrt((k + 0.5) / floretCount), turn = k * GOLDEN_ANGLE;
+              const double x = reach * js::Cos(turn), y = reach * js::Sin(turn), z = discDepth * js::Sqrt(js::Max(0, 1 - reach * reach));
+              const Vec3 surfaceNormal = vector3::Norm({x, y, z / (discDepth * discDepth)});
+              const double shade = 0.82 + 0.3 * (static_cast<double>(Hash32(config.seed, 0x5eed, static_cast<uint32_t>(k)) % 1000) / 1000);
+              emitSunkSeed({x, y, z}, surfaceNormal, pitch * 0.5, pitch * 0.5 * DISC_FLORET_RISE, 0.5, vector3::Scale(discRgb, shade), {0, 0, 0}, 0, 1, 2, 6);
+            }
+          };
+          auto buildSmooth = [&]() {
+            build();
+            coarseSpan = 2;
+          };
+          organInstance(Disc, hasCap ? 0 : 1, 0, buildFlorets, buildSmooth, headPosition, discX, discY, discZ, NO_BEND, stalkTimeline, siteSock, false);
+        }
       }
       const Vec3 rayRgb = HexRgb(config.rayColor.view());
       // the tips a lighter shade of the ray's own hue
@@ -1306,7 +1394,7 @@ void ReproductionPass::run() {
   if (maxKeyTime > 1) cycles.push_back(-1);
   if (minKeyTime < 0) cycles.push_back(1);
   templateFruitRadius = js::Max(0.002, config.fruitScale);
-  fruitLength = js::Max(0.004, templateFruitRadius * 2 * config.fruitElongation);
+  fruitLength = js::Max(0.004, templateFruitRadius * 2 * config.fruitElongation) * (1 - Clamp(config.fruitTruncation, 0, 0.6));
   fruitRings = (js::Round(config.fruitRibCount) >= 8 || config.fruitPolarIndent > 0.15) ? 10 : (templateFruitRadius < 0.02 && config.fruitElongation < 1.8 ? 6 : 8);
 
   const bool isRibbed = config.crossSectionMode == CrossSection::Ribbed;
