@@ -47,6 +47,9 @@ constexpr double RAY_TIP_LIGHTEN = 1.3;
 constexpr double CLUSTER_SPREAD = 1.1, GOLDEN_ANGLE = 2.39996;
 constexpr double UMBEL_RING_STEP = 0.3;
 constexpr double RACEME_PEDICEL_RATIO = 0.6; // a raceme's pedicel, in petal lengths
+// a raceme's rachis (radius at its base), in petal lengths, and its bounds (m): a heath's
+// 0.7 mm, an aloe's 4.5 mm
+constexpr double RACEME_RACHIS_RATIO = 0.18, RACEME_RACHIS_MIN = 0.0006, RACEME_RACHIS_MAX = 0.007;
 // a flat pad's flowers: the stretch of its rim that bears them (shares of its length) and how far they lean out from its axis there
 constexpr double PAD_RIM_TOP = 0.96, PAD_RIM_LOW = 0.72, PAD_RIM_TOP_LEAN_DEG = 15, PAD_RIM_LOW_LEAN_DEG = 65;
 // a spike: how far its florets lean from its axis (radians), and its awns; its axis' radius
@@ -1297,11 +1300,12 @@ struct ReproductionPass {
     // a panicle on a scape takes its girth from the scape's
     // and a raceme on one carries on from its top
     const double scapeGirth = type == InflorescenceLayout::Panicle && site.hasCulm ? config.scapeRadius : 0;
-    const double rachisRadius = type == InflorescenceLayout::TieredWhorl ? 0.028
-                                : type == InflorescenceLayout::Panicle   ? js::Max({0.007, config.fruitScale * 0.16, scapeGirth * 0.5})
-                                : type == InflorescenceLayout::Spike     ? js::Max(0.0008, config.spikeRadius * SPIKE_AXIS_RATIO * 1.2)
-                                : site.hasCulm && !spikelets             ? config.scapeRadius * 0.5
-                                                                         : 0.007;
+    const double rachisRadius = type == InflorescenceLayout::TieredWhorl            ? 0.028
+                                : type == InflorescenceLayout::Panicle              ? js::Max({0.007, config.fruitScale * 0.16, scapeGirth * 0.5})
+                                : type == InflorescenceLayout::Spike                ? js::Max(0.0008, config.spikeRadius * SPIKE_AXIS_RATIO * 1.2)
+                                : site.hasCulm && !spikelets                        ? config.scapeRadius * 0.5
+                                : type == InflorescenceLayout::Raceme && !spikelets ? Clamp(config.petalLength * RACEME_RACHIS_RATIO, RACEME_RACHIS_MIN, RACEME_RACHIS_MAX)
+                                                                                    : 0.007;
     const double pedicelRadius = js::Max({0.0025, config.fruitScale * 0.07, scapeGirth * 0.15});
     for (int s = 0; s < steps; s++)
       stalk(points[size_t(s)], points[size_t(s) + 1], Mix(rachisRadius, rachisRadius * 0.45, static_cast<double>(s) / steps),
