@@ -268,7 +268,9 @@ public:
   void finish();          // the taproot, the collider, the instances gone by the age, the crop's year
   // each instance's tube point (InstanceSet.attachPoint), its own sway left beyond it
   AttachIndex attachIndex() const;
+  double attachPointOf(const AttachIndex& index, const Vec3& position, int32_t carrierIndex) const;
   void attachInstances(const AttachIndex& index, std::vector<double>& instances, int instanceCount, const std::vector<int32_t>& carriers, std::vector<double>& attach) const;
+  void attachStalks(const AttachIndex& index);
   void grow(); // every pass, in order
   // twig clusters placed (a pool's plant): each cluster an instance of its nearest template,
   // in its frame, scaled by sc
@@ -682,7 +684,9 @@ public:
     std::vector<int32_t> car, windCar;
     int instanceCount = 0;
     bool hasCollider = false;
-    bool swells = false; // its instances swell from the year each appears to maturity (tubers)
+    bool swells = false;  // its instances swell from the year each appears to maturity (tubers)
+    double ripeNod = 0;   // radians its instances tilt by at full ripeness (InstanceSet.ripeNod)
+    double sizeAtSet = 0; // its instances' size as they set (InstanceSet.sizeAtSet)
     double colliderRadius = 0, colliderHeight = 0, massKg = 0;
     double length = UNDEFINED_NUMBER, tipZ = UNDEFINED_NUMBER;
     std::vector<double> cropOffsets;

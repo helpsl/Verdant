@@ -57,6 +57,8 @@ struct ByteWriter {
     vector(buffer.cropOffsets);
     flag(buffer.hasCarRuns);
     vector(buffer.carRuns);
+    flag(buffer.hasAttach);
+    vector(buffer.attachPoints);
   }
 };
 
@@ -125,6 +127,8 @@ struct ByteReader {
     vector(buffer.cropOffsets);
     buffer.hasCarRuns = flag();
     vector(buffer.carRuns);
+    buffer.hasAttach = flag();
+    vector(buffer.attachPoints);
   }
 };
 

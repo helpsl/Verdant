@@ -423,6 +423,9 @@ struct Leaf {
   cladodeOvalProfile01: f64 = 0 @range(0, 1) @core(cladodeProfile) @wholePlant
   // Sinus angle (degrees) at a peltate pad's notch (0 = entire). null = auto.
   padSinusDeg: f64? = null
+  // Primary veins radiating from a peltate pad's centre, drawn paler, meeting in a pale navel
+  // over the petiole; 0 = none.
+  padVeinCount: f64 = 0 @range(0, 40) @core(padVeins)
   // Pitcher Hood (× mouth width).
   pitcherHoodRatio: f64 = 0 @range(0, 2) @core(pitcherHood)
   // Pitcher Wing (× tube radius).
@@ -1139,6 +1142,11 @@ struct Flower {
   petalApexRoundness01: f64 = 0 @range(0, 1) @core(petalApexShape)
   // Petal Curl (Across).
   petalCurl01: f64 = 0 @range(0, 1) @core(petalCurl)
+  // Stamens: how many stand round the flower's centre, in place of a plain centre (0); a lotus's
+  // a few hundred round its young receptacle.
+  stamenCount: f64 = 0 @range(0, 400)
+  // Stamen length (× petal length).
+  stamenLengthRatio: f64 = 0.25 @range(0.05, 1.2) @core(stamenLength)
   // Capitulum Ray Florets.
   rayFloretCount: f64 = 12 @range(3, 60) @core(rayCount)
   // Ray floret series: 1 a single ring; more, a double head whose inner series are shorter and
@@ -1154,12 +1162,29 @@ struct Flower {
   // Disc floret spacing (m): the disc florets, achenes as the head ripens, set this far apart
   // in a golden-angle spiral over the receptacle (a sunflower's about 0.005); null = a smooth disc.
   discFloretPitchM: f64? = null @range(0.001, 0.02) @core(discPitch)
+  // Open disc florets: the outer share of the disc's radius whose florets are open (anthesis
+  // runs from the rim in), drawn in openFloretAlbedo; null = the disc albedo throughout.
+  openFloretShare01: f64 = 0.3 @range(0, 1) @core(openFloretShare)
+  // Albedo: open disc florets (their corollas and pollen); null = none drawn apart.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  openFloretAlbedo: Albedo? = null @range(0.01, 0.85) @core(openFloretColor)
+  // Involucre: the bracts (phyllaries) that cup a capitulum's back, in overlapping series round
+  // its rim, in the calyx's albedo; 0 = none.
+  involucreBractCount: f64 = 0 @range(0, 120) @core(involucreBracts)
+  // Involucral bract length (× disc radius).
+  involucreBractLengthRatio: f64 = 0.35 @range(0.05, 1.5) @core(involucreBractLength)
   // Ray Length (× disc radius).
   rayLengthRatio: f64 = 2.2 @range(0.2, 4)
   // Albedo: petal.
   // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
   // reflects its own colour up to that and absorbs the rest down to about 0.02.
   petalAlbedo: Albedo = [0.85, 0.717, 0.76] @range(0.01, 0.85) @core(petalColor)
+  // Albedo of the petal tips, the petal's colour running to it from the base; null = the petal
+  // albedo, a little paler at the tip.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  petalTipAlbedo: Albedo? = null @range(0.01, 0.85) @core(petalTipColor)
   // Albedo of the lip (zygomorphic flowers); null = the petal albedo.
   // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
   // reflects its own colour up to that and absorbs the rest down to about 0.02.
@@ -1246,6 +1271,12 @@ struct Fruit {
   // Distal truncation: the share of the outline cut from the fruit's far end, leaving a flat
   // face (0 closed to a point; a lotus's obconic receptacle about 0.2).
   distalTruncation01: f64 = 0 @range(0, 0.6) @core(fruitTruncation)
+  // Ripe Nod: how far the fruit tilts off its stalk's line as it ripens, from none when its
+  // colour breaks to this when ripe (a lotus's drying receptacle bends over; 0 stays upright).
+  ripeNodDeg: f64 = 0 @range(0, 150) @core(fruitRipeNodDeg)
+  // Size at Set: the fruit's size as it sets, a share of its full size (0 grows from nothing;
+  // a lotus's receptacle is already about a third of its width in the open flower).
+  sizeAtSet01: f64 = 0 @range(0, 0.9) @core(fruitSizeAtSet)
   // Seeds set in the flat face a distal truncation leaves, on the golden angle (a lotus's
   // receptacle holds about 10 .. 30); 0 = none.
   faceSeedCount: f64 = 0 @range(0, 60) @core(fruitFaceSeeds)

@@ -105,6 +105,12 @@ struct MeshBuffer {
   bool hasOrigins = false;
   std::optional<Vec3> newOrigin;
 
+  // per-vertex tube point it moves with in the wind (PlantOutput.tubes; NO_ATTACH none);
+  // newAttach is the one new vertices take
+  std::vector<uint32_t> attachPoints;
+  bool hasAttach = false;
+  std::optional<uint32_t> newAttach;
+
   // each vertex's further move under the full crop (BendMesh; 3 a vertex)
   std::vector<double> cropOffsets;
   bool hasCropOffsets = false;
@@ -142,6 +148,13 @@ struct MeshBuffer {
       }
       const Vec3& origin = newOrigin ? *newOrigin : position;
       origins.insert(origins.end(), {origin[0], origin[1], origin[2]});
+    }
+    if (newAttach || hasAttach) {
+      if (!hasAttach) {
+        hasAttach = true;
+        attachPoints.assign(count, UINT32_MAX);
+      }
+      attachPoints.push_back(newAttach ? *newAttach : UINT32_MAX);
     }
     wind.insert(wind.end(), {vertexWind[0], vertexWind[1], vertexWind[2]});
     order.push_back(vertexOrder);

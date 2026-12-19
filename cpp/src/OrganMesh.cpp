@@ -350,6 +350,10 @@ void LeafTube(MeshBuffer& leaves, const Vec3& start, const Vec3& end, double sta
 namespace {
 // the petiole of a peltate leaf of 0.46 m and more, at its base and its top
 constexpr double PELTATE_PETIOLE_BASE_RADIUS = 0.011, PELTATE_PETIOLE_TOP_RADIUS = 0.008;
+// a pad's veins and its navel paler than the blade between them; the vertices round its
+// rim between two veins
+constexpr double PAD_VEIN_LIGHTEN = 1.45, PAD_NAVEL_LIGHTEN = 1.8;
+constexpr int PAD_VEIN_SEGMENTS = 6;
 } // namespace
 void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, double length, double padRadius, const Vec3& wind,
                  double order, double colorTint) {
@@ -388,7 +392,11 @@ void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& st
   const double ruffleCycles = !IsNull(leafSettings.marginRuffleCycles) ? js::Max(0, leafSettings.marginRuffleCycles) : 9;
   const bool fine = leafSettings.marginRuffle > 0.05;
   const int rings = fine ? 6 : 4;
-  const int segmentCount = fine ? static_cast<int>(js::Min(160, js::Max(20, js::Ceil(ruffleCycles * 8)))) : 20;
+  const double veinCount = js::Round(Clamp(leafSettings.padVeins, 0, 40));
+  int segmentCount = fine ? static_cast<int>(js::Min(160, js::Max(20, js::Ceil(ruffleCycles * 8)))) : 20;
+  // (a vertex on every vein)
+  const int veinStep = veinCount > 0 ? static_cast<int>(js::Max(PAD_VEIN_SEGMENTS, js::Ceil(segmentCount / veinCount))) : 0;
+  if (veinCount > 0) segmentCount = veinStep * static_cast<int>(veinCount);
   const uint32_t stride = segmentCount + 1, baseVertex = leaves.count;
   const Color innerColor = color3::Scale(leafContext.baseLeafColor, colorTint * 0.92), outerColor = color3::Scale(leafContext.baseLeafColor, colorTint * 1.10);
   const double notchAzimuth = leafRandom.range(0, js::PI * 2);
@@ -407,6 +415,12 @@ void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& st
       if (leafContext.heightOf(point) < leafContext.leafFloor) point = leafContext.liftTo(point, leafContext.leafFloor);
       const Vec3 normal = vector3::Norm(vector3::Lerp(vector3::Add(padUp, vector3::Scale(radialDirection, -leafSettings.laminaCamber * 0.4 * ringFraction)), {0, 1, 0}, leafSettings.normalBias));
       Color color = color3::Lerp(innerColor, outerColor, ringFraction);
+      if (veinCount > 0) {
+        if (ring == 0)
+          color = color3::Scale(color, PAD_NAVEL_LIGHTEN);
+        else if (j % veinStep == 0)
+          color = color3::Scale(color, Mix(PAD_VEIN_LIGHTEN, 1, ringFraction * ringFraction * 0.6));
+      }
       if (leafSettings.variegation > 0.02 && ringFraction > 0.72) color = color3::Lerp(color, leafContext.variegationColor, leafSettings.variegation * (ringFraction - 0.72) * 3.2);
       leaves.addVertex(point, normal, aroundFraction, ringFraction, color, {wind[0] * (isFloat ? 0.15 : 1), wind[1] * (isFloat ? 0.2 : 1), wind[2]}, order, occlusion);
     }

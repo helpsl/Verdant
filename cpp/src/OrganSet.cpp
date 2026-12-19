@@ -235,7 +235,9 @@ void EvalStalk(const OrganSet& organSet, const Organ& organ, MeshBuffer& mesh) {
   mesh.anchor = shape.anchor;
   mesh.newTimeline = organ.timeline;
   mesh.newOrigin = shape.origin;
+  if (organ.attachPoint >= 0) mesh.newAttach = static_cast<uint32_t>(organ.attachPoint);
   StalkMesh(mesh, shape.start, shape.end, shape.startRadius, shape.endRadius, organ.color, organ.wind, organ.order, organ.occlusion, 0, shape.control, shape.segments);
+  mesh.newAttach.reset();
   mesh.anchor.reset();
   mesh.newTimeline.reset();
   mesh.newOrigin.reset();

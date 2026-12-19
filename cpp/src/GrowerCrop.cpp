@@ -434,63 +434,84 @@ AttachIndex Grower::attachIndex() const {
 // whole axis: its node nearest the instance); a node on an axis without a tube, with the
 // node its axis leaves from; one with no carrier, with the nearest point not on a root
 // (within NEAREST_RINGS cells). Its sway is left as its own beyond that point's.
-void Grower::attachInstances(const AttachIndex& index, std::vector<double>& instances, int instanceCount, const std::vector<int32_t>& carriers, std::vector<double>& attach) const {
+// The tube point a part at position moves with: its carrier's node's point (a carrier that is
+// a whole axis: its node nearest the part); a node on an axis without a tube, the point of
+// the node its axis leaves from; with no carrier, the nearest point not on a root (within
+// NEAREST_RINGS cells). -1: none.
+double Grower::attachPointOf(const AttachIndex& index, const Vec3& position, int32_t carrierIndex) const {
   constexpr int64_t NEAREST_RINGS = 2;
+  if (tubeNodePoints.empty()) return -1;
+  auto nodesOf = [](const Branch& branch) -> const std::vector<Node*>& { return branch.hasNodesAll ? branch.nodesAll : branch.nodes; };
+  const Node* node = nullptr;
+  if (carrierIndex >= 0) {
+    const Carrier& carrier = cars[size_t(carrierIndex)];
+    node = carrier.node;
+    if (!node && carrier.branch) {
+      double nearest = js::POSITIVE_INFINITY;
+      for (const Node* candidate : nodesOf(*carrier.branch)) {
+        const double distance = vector3::Len(vector3::Sub(candidate->position, position));
+        if (distance < nearest) {
+          nearest = distance;
+          node = candidate;
+        }
+      }
+    }
+  }
+  for (int depth = 0; node && depth < 64; depth++) {
+    auto found = index.pointOf.find(node);
+    if (found != index.pointOf.end()) return static_cast<double>(found->second);
+    auto axis = index.axisOf.find(node);
+    if (axis == index.axisOf.end() || axis->second.first->parentBranch == nullptr) break;
+    const Branch& parent = *axis->second.first->parentBranch;
+    const auto parentIndex = static_cast<size_t>(axis->second.first->parentIndex);
+    node = parentIndex < nodesOf(parent).size() ? nodesOf(parent)[parentIndex] : nullptr;
+  }
+  double attach = -1;
+  const auto cell = AttachIndex::cellOf(position);
+  double nearest = js::POSITIVE_INFINITY;
+  for (int64_t dx = -NEAREST_RINGS; dx <= NEAREST_RINGS; dx++)
+    for (int64_t dy = -NEAREST_RINGS; dy <= NEAREST_RINGS; dy++)
+      for (int64_t dz = -NEAREST_RINGS; dz <= NEAREST_RINGS; dz++) {
+        auto found = index.grid.find({cell[0] + dx, cell[1] + dy, cell[2] + dz});
+        if (found == index.grid.end()) continue;
+        for (const size_t point : found->second) {
+          const size_t offset = point * TUBE_POINT_STRIDE;
+          const double distance = vector3::Len(vector3::Sub({tubes.points[offset], tubes.points[offset + 1], tubes.points[offset + 2]}, position));
+          if (distance < nearest) {
+            nearest = distance;
+            attach = static_cast<double>(point);
+          }
+        }
+      }
+  return attach;
+}
+
+// Each instance moves with its attachPointOf; its sway is left as its own beyond that point's.
+void Grower::attachInstances(const AttachIndex& index, std::vector<double>& instances, int instanceCount, const std::vector<int32_t>& carriers, std::vector<double>& attach) const {
   attach.assign(size_t(instanceCount), -1);
   if (tubeNodePoints.empty()) return;
-  auto nodesOf = [](const Branch& branch) -> const std::vector<Node*>& { return branch.hasNodesAll ? branch.nodesAll : branch.nodes; };
   for (int j = 0; j < instanceCount; j++) {
     const auto instanceIndex = size_t(j);
     const size_t rowStart = instanceIndex * LEAF_INST_STRIDE;
     const Vec3 position{instances[rowStart], instances[rowStart + 1], instances[rowStart + 2]};
-    const int32_t carrierIndex = instanceIndex < carriers.size() ? carriers[instanceIndex] : -1;
-    const Node* node = nullptr;
-    if (carrierIndex >= 0) {
-      const Carrier& carrier = cars[size_t(carrierIndex)];
-      node = carrier.node;
-      if (!node && carrier.branch) {
-        double nearest = js::POSITIVE_INFINITY;
-        for (const Node* candidate : nodesOf(*carrier.branch)) {
-          const double distance = vector3::Len(vector3::Sub(candidate->position, position));
-          if (distance < nearest) {
-            nearest = distance;
-            node = candidate;
-          }
-        }
-      }
-    }
-    for (int depth = 0; node && depth < 64; depth++) {
-      auto found = index.pointOf.find(node);
-      if (found != index.pointOf.end()) {
-        attach[instanceIndex] = static_cast<double>(found->second);
-        break;
-      }
-      auto axis = index.axisOf.find(node);
-      if (axis == index.axisOf.end() || axis->second.first->parentBranch == nullptr) break;
-      const Branch& parent = *axis->second.first->parentBranch;
-      const auto parentIndex = static_cast<size_t>(axis->second.first->parentIndex);
-      node = parentIndex < nodesOf(parent).size() ? nodesOf(parent)[parentIndex] : nullptr;
-    }
-    if (attach[instanceIndex] < 0) {
-      const auto cell = AttachIndex::cellOf(position);
-      double nearest = js::POSITIVE_INFINITY;
-      for (int64_t dx = -NEAREST_RINGS; dx <= NEAREST_RINGS; dx++)
-        for (int64_t dy = -NEAREST_RINGS; dy <= NEAREST_RINGS; dy++)
-          for (int64_t dz = -NEAREST_RINGS; dz <= NEAREST_RINGS; dz++) {
-            auto found = index.grid.find({cell[0] + dx, cell[1] + dy, cell[2] + dz});
-            if (found == index.grid.end()) continue;
-            for (const size_t point : found->second) {
-              const size_t offset = point * TUBE_POINT_STRIDE;
-              const double distance = vector3::Len(vector3::Sub({tubes.points[offset], tubes.points[offset + 1], tubes.points[offset + 2]}, position));
-              if (distance < nearest) {
-                nearest = distance;
-                attach[instanceIndex] = static_cast<double>(point);
-              }
-            }
-          }
-    }
+    attach[instanceIndex] = attachPointOf(index, position, instanceIndex < carriers.size() ? carriers[instanceIndex] : -1);
     if (attach[instanceIndex] >= 0 && size_t(attach[instanceIndex]) < tubePointNode.size())
       instances[rowStart + 19] = js::Max(0, instances[rowStart + 19] - tubePointNode[size_t(attach[instanceIndex])]->wind[0]);
+  }
+}
+
+// A flower or fruit stalk on the wood moves with the tube point of the node it stands on, as
+// its flower does, its sway its own beyond that point's.
+void Grower::attachStalks(const AttachIndex& index) {
+  for (const auto& organSet : bladeOrgans) {
+    if (organSet->kind != OrganKind::Stalk) continue;
+    for (Organ& organ : organSet->organs) {
+      if (!organ.stalk || organ.car < 0) continue;
+      const double point = attachPointOf(index, organ.stalk->start, organ.car);
+      if (point < 0) continue;
+      organ.attachPoint = point;
+      if (size_t(point) < tubePointNode.size() && organ.stalk->anchor) organ.stalk->anchor->wind[0] = js::Max(0, organ.stalk->anchor->wind[0] - tubePointNode[size_t(point)]->wind[0]);
+    }
   }
 }
 
@@ -527,6 +548,7 @@ void Grower::finish() {
   for (LeafSet& leafSet : leafSets) attachInstances(windIndex, leafSet.instances, leafSet.instanceCount, leafSet.windCar, leafSet.attach);
   for (ClusterSet& clusterSet : clusterSets) attachInstances(windIndex, clusterSet.instances, clusterSet.instanceCount, clusterSet.windCar, clusterSet.attach);
   for (ReproductionSet& reproductionSet : reproductionSets) attachInstances(windIndex, reproductionSet.instances, reproductionSet.instanceCount, reproductionSet.windCar, reproductionSet.attach);
+  attachStalks(windIndex);
   // Playback: the instances gone by the age move apart (st.gone), so the set itself is
   // the plant at the age
   for (LeafSet& leafSet : leafSets) {

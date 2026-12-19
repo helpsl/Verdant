@@ -50,8 +50,8 @@ struct Fnv {
 struct Stream {
   uint32_t vertexCount = 0;
   std::vector<float> position, normal, uv, color, color2, color3, timeline, origin, loadOffset, wind, order, occlusion;
-  bool hasColor2 = false, hasColor3 = false, hasTimeline = false, hasOrigin = false, hasLoad = false;
-  std::vector<uint32_t> index;
+  bool hasColor2 = false, hasColor3 = false, hasTimeline = false, hasOrigin = false, hasLoad = false, hasAttach = false;
+  std::vector<uint32_t> index, attach;
 };
 std::vector<float> F32(const std::vector<double>& values) { return {values.begin(), values.end()}; }
 Stream ToStream(const MeshBuffer& mesh) {
@@ -84,6 +84,10 @@ Stream ToStream(const MeshBuffer& mesh) {
   if (mesh.hasCropOffsets) {
     stream.loadOffset = F32(mesh.cropOffsets);
     stream.hasLoad = true;
+  }
+  if (mesh.hasAttach) {
+    stream.attach = mesh.attachPoints;
+    stream.hasAttach = true;
   }
   return stream;
 }
@@ -130,6 +134,10 @@ void HashStream(Fnv& hasher, const Stream* stream) {
   hashArray("timeline", stream->timeline, stream->hasTimeline);
   hashArray("origin", stream->origin, stream->hasOrigin);
   hashArray("loadOffset", stream->loadOffset, stream->hasLoad);
+  if (stream->hasAttach) {
+    hasher.string("attachPoint");
+    hasher.bytes(stream->attach.data(), stream->attach.size() * 4);
+  }
   hashArray("wind", stream->wind, true);
   hashArray("order", stream->order, true);
   hashArray("ao", stream->occlusion, true);
@@ -153,6 +161,7 @@ VerdantMeshStream WriteStream(BlockWriter& block, const Stream& stream) {
   if (stream.hasTimeline) out.timeline = block.list(stream.timeline);
   if (stream.hasOrigin) out.origin = block.list(stream.origin);
   if (stream.hasLoad) out.loadOffset = block.list(stream.loadOffset);
+  if (stream.hasAttach) out.attachPoint = block.list(stream.attach);
   return out;
 }
 // a box round a stream's vertices and where the full crop moves them
@@ -423,6 +432,7 @@ struct QuantisedSet {
   std::array<double, 4> timelineMin{}, timelineRange{};
   std::vector<uint8_t> timelineBytes;
   bool hasLife = false, swells = false;
+  double ripeNod = 0, sizeAtSet = 0;
   std::vector<uint16_t> life;
   double lifeMax = 0;
   bool hasAnchor = false;
@@ -1316,6 +1326,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     bool timed, bends;
     std::vector<Chunk> chunks;
     bool swells = false;
+    double ripeNod = 0, sizeAtSet = 0;
   };
   std::vector<SetAccumulator> sets;
   std::map<int, size_t> setOf;
@@ -1425,6 +1436,8 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
       if (anchor >= 0) anyAnchor = true;
     addTo(id, true, true, {&reproductionSet.instances, reproductionSet.instanceCount, ifPresent(reproductionSet.timeline, true), ifPresent(reproductionSet.cropOffsets, reproductionSet.hasCropOffsets), ifPresent(reproductionSet.life, true), anyAnchor ? &reproductionSet.anchor : nullptr, ifPresent(reproductionSet.attach, true)});
     if (reproductionSet.swells) sets[setOf[id]].swells = true;
+    sets[setOf[id]].ripeNod = js::Max(sets[setOf[id]].ripeNod, reproductionSet.ripeNod);
+    sets[setOf[id]].sizeAtSet = js::Max(sets[setOf[id]].sizeAtSet, reproductionSet.sizeAtSet);
   }
   // one set per template and normal up-bias, in the order they first appear
   const double tubeAge = grower.tubes.age;
@@ -1446,6 +1459,8 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     for (size_t upIndex = 0; upIndex < ups.size(); upIndex++) {
       quantisedSets.push_back(QuantiseSet(accumulated.templateIndex, byUp[upIndex], accumulated.timed, accumulated.bends, ups[upIndex], tubeAge));
       quantisedSets.back().swells = accumulated.swells && quantisedSets.back().hasLife;
+      quantisedSets.back().ripeNod = accumulated.ripeNod;
+      quantisedSets.back().sizeAtSet = accumulated.sizeAtSet;
     }
   }
   // the seasons in which the plant drawn changes: of the instances there at its age,
@@ -1641,6 +1656,8 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
       written.bend = block.list(set.bend);
       written.bendMax = block.add(set.bendMax);
     }
+    if (set.ripeNod > 0) written.ripeNod = block.add(set.ripeNod);
+    if (set.sizeAtSet > 0) written.sizeAtSet = block.add(set.sizeAtSet);
     if (set.loadMax > 0) {
       written.loadOffset = block.list(set.load);
       written.loadOffsetMax = block.add(set.loadMax);
