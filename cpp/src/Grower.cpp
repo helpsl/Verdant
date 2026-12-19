@@ -561,6 +561,11 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       const Vec3 currentForce = vector3::Scale(vector3::Perp(windDirection, direction), settings.fluidCurrent * 1.45 * stepLength);
       totalForce = vector3::Add(totalForce, vector3::Add(buoyancyForce, currentForce));
     }
+    // 5b'. A buoyant axis can't stand in air: at the surface it lies along it, held up by its floats
+    if (waterY > 0.02 && settings.buoyancy > 0.2 && position[1] > waterY - 0.3) {
+      const Vec3 desired = vector3::Norm({direction[0], Clamp((waterY - position[1]) * 1.8, -1.2, 0.8), direction[2]});
+      totalForce = vector3::Add(totalForce, vector3::Scale(vector3::Perp(desired, direction), settings.buoyancy * 3.8 * stepLength));
+    }
     // 5c. Prevailing wind flagging
     if (windFlagging > 0.01) totalForce = vector3::Add(totalForce, vector3::Scale(vector3::Perp(windDirection, direction), windFlagging * settings.windFlagWeight * stepLength));
     // 6. Prostrate ground conformance
@@ -642,6 +647,16 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
 
     const Vec3 stepStart = position;
     position = vector3::AddScaled(position, direction, stepLength);
+    // (a buoyant axis's floats hold it at the surface, not above: it runs on along it)
+    if (waterY > 0.02 && settings.buoyancy > 0.2 && position[1] > waterY) {
+      position[1] = waterY;
+      const Vec3 flat = {direction[0], 0, direction[2]};
+      if (vector3::Len(flat) > 1e-3) {
+        const Vec3 nextDirection = vector3::Norm(flat);
+        normal = Transport(direction, normal, nextDirection);
+        direction = nextDirection;
+      }
+    }
 
     // Ground clamp so weeping/prostrate limbs stay above floor
     const double floorY = effectiveProstration > 0.05 ? js::Max(0.025, baseRadius * 1.1) : 0.08;

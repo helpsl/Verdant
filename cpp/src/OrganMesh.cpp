@@ -738,6 +738,16 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
         upward = vector3::Norm(vector3::Cross(side, direction));
       }
     }
+    // A buoyant blade that reaches the surface floats along it instead of standing in the air
+    if (waterY > 0.02 && leafSettings.buoyancy > 0.2 && position[1] > waterY) {
+      position[1] = waterY;
+      const Vec3 flat = {direction[0], 0, direction[2]};
+      if (vector3::Len(flat) > 1e-3) {
+        direction = vector3::Norm(flat);
+        side = vector3::Norm(vector3::Perp(side, direction));
+        upward = vector3::Norm(vector3::Cross(side, direction));
+      }
+    }
   }
 
   // pitcherMouthSlope (x mouth diameter): the mouth cut obliquely
