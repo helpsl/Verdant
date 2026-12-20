@@ -398,6 +398,10 @@ struct Leaf {
   normalUpBias01: f64 = 0.55 @range(0, 1) @core(normalBias)
   // Deciduousness (Share of Leaves Shed Each Year). How much falls in autumn.
   abscission01: f64 = 1 @range(0, 1) @core(abscission)
+  // Dead Leaves Kept: the share of the bare nodes below foliageStart01 that keep their dead
+  // leaf, dry and hanging down the axis (a sugarcane's trash, a ripening cereal's lower
+  // leaves), coloured rosette.deadLeafAlbedo. Simple leaves only. 0 = all shed.
+  deadLeavesKept01: f64 = 0 @range(0, 1) @core(deadLeavesKept)
   // Foliage Clumping Index (shade share).
   clumpingIndex01: f64 = 1 @range(0.05, 1) @core(clumpingIndex)
   // Margin Variegation.

@@ -1189,6 +1189,7 @@ void Grower::axisFoliage() {
     for (const auto& interval : lightKeys.intervals) organ.radiusKeys.push_back(nodeRadiusAt(branch, node, interval.startAge));
     organ.radiusKeys.push_back(nodeRadiusAt(branch, node, lightKeys.end));
   };
+  bool deadLeafOrgan = false; // (an organ of the dead leaves kept: no autumn of its own)
   auto axisLeafOrgan = [&](const Vec3& basePoint, const Vec3& outDirection, const Vec3& side, double leafSize, const Vec3& wind, double order) {
     const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
     const bool now = shownNow;
@@ -1237,7 +1238,7 @@ void Grower::axisFoliage() {
     organ.color = baseLeafColor;
     organ.light = now ? lightAt(basePoint) : instanceLight(basePoint);
     organ.phase = cap->phase;
-    organ.timeline = leafLife(log[0]);
+    organ.timeline = deadLeafOrgan ? std::nullopt : leafLife(log[0]);
     organ.life = LinearInAge{life[0], life[1]};
     LightKeys* lightKeys = axisLight();
     if (axisNode && lightKeys && axisNode->node->radius > 1e-6) {
@@ -1661,6 +1662,50 @@ void Grower::axisFoliage() {
       return settings.leafSizeApical == 1 ? 1 : Mix(1, js::Max(0.05, settings.leafSizeApical), Clamp(node.axisFraction / js::Max(1e-6, nodes.back()->axisFraction), 0, 1));
     };
     const auto startIndex = static_cast<size_t>(js::Max(1, js::Floor(branch.matureNodeCount * settings.foliageStart)));
+    // the bare nodes below keep a share of their leaves: green till the axis has grown as far
+    // again past them, then dead, hanging dry down the axis
+    if (settings.deadLeavesKept > 0 && !shed && settings.leafComplexity == LeafComplexity::Simple && !isRibbed && !isCladode && nodes.size() > 1) {
+      const Vec3 dry = HexRgb(config.senescentColor.view());
+      Color deadColor = Color::sized(3);
+      for (int k = 0; k < 3; k++) deadColor[k] = dry[k];
+      const Color liveColor = baseLeafColor;
+      for (size_t i = 1; i < js::Min(startIndex, nodes.size()); i++) {
+        Node& node = *nodes[i];
+        if (!node.isNode || node.inWood || node.buds.empty()) continue;
+        PRNG deadRandom(Nz(Hash32(branch.seed, static_cast<double>(i), 0x64656c)));
+        if (!(deadRandom.next() < settings.deadLeavesKept)) continue;
+        const Vec3 radial = vector3::RotAxis(node.normal, node.direction, node.buds[0] + deadRandom.range(-0.4, 0.4));
+        const Vec3 basePoint = vector3::AddScaled(node.position, radial, node.radius * 0.92);
+        const Vec3 side = vector3::Norm(vector3::Cross(node.direction, radial));
+        const double size = leafSize * deadRandom.range(0.6, 1) * apicalScale(node);
+        const Vec3 hanging = vector3::Norm(vector3::AddScaled(vector3::Scale(radial, deadRandom.range(0.35, 0.8)), gravityDirection, 1));
+        const Vec3 live = pitchedLeaf(settings, droopedLeaf(settings, vector3::Norm(vector3::Add(vector3::Scale(radial, 0.78), vector3::Scale(node.direction, 0.55)))), [&] { return deadRandom.nextSigned(); });
+        const bool past = i + startIndex < nodes.size();
+        const double from = playbackOn ? formedInterval(*nodes[js::Min(nodes.size() - 1, i + startIndex)])[0] : 0;
+        tagInstances('D', {branch.seed, static_cast<double>(i)});
+        auto emit = [&](bool dead, std::optional<Span> span, bool now) {
+          leafSource.random->setState(Nz(Hash32(branch.seed, static_cast<double>(i), dead ? 0x646c76 : 0x6c6976)));
+          instanceSpan = span;
+          shownNow = now;
+          baseLeafColor = dead ? deadColor : liveColor;
+          deadLeafOrgan = dead;
+          axisNode = AxisNode{&branch, &node};
+          axisLeafOrgan(basePoint, dead ? hanging : live, side, size, node.wind, branch.order + 0.5);
+          axisNode.reset();
+        };
+        if (!playbackOn)
+          emit(past, std::nullopt, true);
+        else {
+          const double formed = formedInterval(node)[0];
+          if (const std::optional<Span> span = playbackLife(intersectIntervals({formed, from}, axisInterval(branch)), formed <= ageYears && ageYears < from)) emit(false, span, !((*span)[1] < js::POSITIVE_INFINITY));
+          if (const std::optional<Span> span = playbackLife(intersectIntervals({from, js::POSITIVE_INFINITY}, axisInterval(branch)), from <= ageYears)) emit(true, span, !((*span)[1] < js::POSITIVE_INFINITY));
+        }
+        deadLeafOrgan = false;
+        baseLeafColor = liveColor;
+        instanceSpan.reset();
+        shownNow = true;
+      }
+    }
     std::set<int> childAt;
     for (const Child& child : branch.children) childAt.insert(child.nodeIndex);
     // a ribbed stem's ribs fade where a branch joins it (TubeSet.crossSection); what stands on them comes down with them
