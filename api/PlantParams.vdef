@@ -31,7 +31,7 @@ type Transmittance = rgb
 
 enum BranchingHabit { Monopodial Sympodial Dichotomous }
 
-enum ClimbingMode { None Twining AdventitiousCling Tied }
+enum ClimbingMode { None Twining AdventitiousCling Tied Tendril }
 
 enum CrossSection { Circular Ribbed CladodeFlat }
 
@@ -257,7 +257,9 @@ struct Tropism {
 
 // Climbing and touch.
 struct Climbing {
-  // Climbing Mechanism. None, Twining, AdventitiousCling, Tied (thigmotropism: its own weight).
+  // Climbing Mechanism. None, Twining, AdventitiousCling, Tied (thigmotropism: its own weight),
+  // Tendril (drawn in by its tendrils from as far as they reach, then up the support standing
+  // off it by a third of their length, held by them: a pea's, a cucumber's).
   mode: ClimbingMode = None @core(climbingMode)
   // Thigmotropism Weight.
   thigmotropism: f64 = 0 @range(0, 4) @core(thigmoWeight)

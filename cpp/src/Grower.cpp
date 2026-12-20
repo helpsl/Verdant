@@ -586,10 +586,14 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     // 7. Thigmotropism & obstacle avoidance
     const std::optional<Surface> surface = QuerySurface(position, support);
     const double nutationRadius = settings.circumnutationRadius * nutationGain;
-    const double reach = nutationRadius > 0 ? js::Max(baseRadius + settings.climbContactGap, nutationRadius * Clamp((arcLength - freeFrom) / (3 * nutationRadius), 0.15, 1)) : 1.8;
+    // (a tendril climber is drawn in from as far as its tendrils reach, and held off by them)
+    const bool byTendrils = settings.climbingMode == ClimbingMode::Tendril;
+    const double tendrilReach = byTendrils ? settings.leafSize * settings.tendrilLength * 0.7 : 0;
+    const double contactGap = byTendrils ? js::Max(settings.climbContactGap, tendrilReach / 3) : settings.climbContactGap;
+    const double reach = js::Max(tendrilReach, nutationRadius > 0 ? js::Max(baseRadius + contactGap, nutationRadius * Clamp((arcLength - freeFrom) / (3 * nutationRadius), 0.15, 1)) : 1.8);
     if (surface) {
       if (settings.climbingMode != ClimbingMode::None && settings.thigmoWeight > 0.01 && surface->distance < reach) {
-        if (surface->distance > baseRadius + settings.climbContactGap) {
+        if (surface->distance > baseRadius + contactGap) {
           const Vec3 toSurface = vector3::Norm(vector3::Sub(surface->closest, position));
           totalForce = vector3::Add(totalForce, vector3::Scale(vector3::Perp(toSurface, direction), settings.thigmoWeight * 2.2 * stepLength));
         } else {
@@ -604,7 +608,12 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
           Vec3 climbDirection;
           if (settings.climbingMode == ClimbingMode::Twining)
             climbDirection = vector3::Norm(vector3::Add(vector3::Scale(tangentUp, 0.58), vector3::Scale(tangentSide, 0.82)));
-          else if (settings.climbingMode == ClimbingMode::Tied)
+          else if (byTendrils) {
+            // up the support on its own line, not round it
+            const Vec3 own = vector3::Perp(direction, surface->normal);
+            const double ownLength = vector3::Len(own);
+            climbDirection = vector3::Norm(vector3::Add(tangentUp, ownLength > 1e-3 ? vector3::Scale(own, 0.4 / ownLength) : Vec3{0, 0, 0}));
+          } else if (settings.climbingMode == ClimbingMode::Tied)
             climbDirection = surface->axis && js::Abs(vector3::Dot(preferredDirection, *surface->axis)) < 0.5 && vector3::Dot(direction, preferredDirection) > 0.7 ? direction : tangentUp;
           else {
             const Vec3 own = vector3::Perp(direction, surface->normal);
