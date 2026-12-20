@@ -238,7 +238,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
   bladeLod = meshBladeLod;
   isGroundRosette = meristem == MeristemLayout::BasalRosette || meristem == MeristemLayout::CaespitoseTussock;
   fieldExtent = isGroundRosette ? js::Max(0.4, config.leafSize * 1.7 + config.crownRadius + (config.stolonCount > 0 ? config.stolonLength * 1.3 : 0))
-                                : js::Max({0.6, config.trunkHeight * 1.7, config.leafSize * 2.0});
+                                : js::Max({0.6, config.trunkHeight * 1.7, config.leafSize * 2.0}) + (config.clonalSpread > 0.01 ? config.clonalSpread : 0);
   lightField = LightField3D(fieldExtent, 24);
   foliageResolution = static_cast<int>(Clamp(js::Round((2 * fieldExtent) / js::Max(1e-3, config.leafSize * 0.8)), 12, 64));
   foliage = FoliageLight(fieldExtent, foliageResolution);
@@ -844,20 +844,28 @@ void Grower::skeleton() {
   if (meristem == MeristemLayout::BranchingAxes || meristem == MeristemLayout::ApicalRosette) {
     const double stems = meristem == MeristemLayout::ApicalRosette ? 1 : js::Max(1, js::Round(config.stemCount));
     const double spreadAngle = DegreesToRadians(config.basalSpread);
+    const bool clonal = meristem == MeristemLayout::BranchingAxes && stems > 1 && config.clonalSpread > 0.01;
+    PRNG clonalRandom(js::OrElse(Hash32(config.seed, 0x636c6e), 1));
+    auto forwardGrowth = [](double fraction) { return js::Pow((1 - js::Exp(-GROWTH_CURVE_RATE * fraction)) / (1 - js::Exp(-GROWTH_CURVE_RATE)), GROWTH_CURVE_POWER); };
     for (int s = 0; s < stems; s++) {
       const double azimuth = (s / stems) * js::PI * 2 + random.nextSigned() * 0.22;
       const double stemOffset = stems > 1 ? config.crownRadius * js::Sqrt(random.range(0.15, 1.0)) : 0;
       const Vec3 substrateRadial = vector3::Add(vector3::Scale(sideAxisX, js::Cos(azimuth)), vector3::Scale(sideAxisZ, js::Sin(azimuth)));
       // a planted row: evenly along it, a little off its line
       const Vec3 rowPlace = vector3::Add(vector3::Scale(sideAxisX, ((s + 0.5) / stems - 0.5) * config.stemRowLength), vector3::Scale(substrateRadial, stemOffset * ROW_STRAY));
-      const Vec3 stemBase = vector3::AddScaled(config.stemRowLength > 0 ? rowPlace : vector3::Scale(substrateRadial, stemOffset), upAxis, effectiveProstration > 0.1 ? trunkRadius * 1.15 : 0);
+      // a clonal stand: the first stem at its centre, the rest over the patch, younger outward
+      const double clonalDistance = clonal && s > 0 ? config.clonalSpread * js::Sqrt(clonalRandom.range(0.02, 1.0)) : 0;
+      const double emergence = clonal ? Clamp(config.clonalEdgeEmergence, 0, 0.9) * clonalDistance / config.clonalSpread : 0;
+      const double sizeFraction = clonal ? forwardGrowth(1 - emergence) : 1;
+      const Vec3 stemBase = vector3::AddScaled(config.stemRowLength > 0 ? rowPlace : vector3::Scale(substrateRadial, clonal ? clonalDistance : stemOffset), upAxis, effectiveProstration > 0.1 ? trunkRadius * 1.15 : 0);
       const double tilt = Mix(stems > 1 ? spreadAngle * random.range(0.45, 1.05) : spreadAngle, js::PI * 0.48, effectiveProstration);
       const Vec3 stemDirection = vector3::Norm(vector3::Add(vector3::Scale(upAxis, js::Cos(tilt)), vector3::Scale(substrateRadial, js::Sin(tilt))));
-      const double stemLength = effectiveHeight * (stems > 1 ? random.range(0.75, 1.15) : 1.0);
-      queueAxis(nullptr, -1, {0, stemBase, stemDirection, stemDirection, stemLength, trunkRadius, nullptr, -1, 0, static_cast<double>(Hash32(config.seed, 0x73746d, s)), std::nullopt, std::nullopt});
+      const double stemLength = effectiveHeight * (stems > 1 ? random.range(0.75, 1.15) : 1.0) * sizeFraction;
+      const double stemSeed = Hash32(config.seed, 0x73746d, s);
+      if (emergence > 0) clonalEmergenceOf[stemSeed] = emergence;
+      queueAxis(nullptr, -1, {0, stemBase, stemDirection, stemDirection, stemLength, trunkRadius * js::Pow(sizeFraction, 0.75), nullptr, -1, 0, stemSeed, std::nullopt, std::nullopt});
     }
     if (meristem == MeristemLayout::ApicalRosette) {
-      auto forwardGrowth = [](double fraction) { return js::Pow((1 - js::Exp(-GROWTH_CURVE_RATE * fraction)) / (1 - js::Exp(-GROWTH_CURVE_RATE)), GROWTH_CURVE_POWER); };
       const double suckerCount = Clamp(js::Round(js::OrElse(config.suckerCount, 0)), 0, 6);
       PRNG suckerRandom(js::OrElse(Hash32(config.seed, 0x73636b), 1));
       const double startAzimuth = suckerRandom.range(0, js::PI * 2);
@@ -878,6 +886,8 @@ void Grower::skeleton() {
       if (!branch->parentBranch) {
         auto suckerEntry = suckerOf.find(branch->seed);
         if (suckerEntry != suckerOf.end()) branch->sucker = suckerEntry->second;
+        auto clonalEntry = clonalEmergenceOf.find(branch->seed);
+        if (clonalEntry != clonalEmergenceOf.end()) branch->clonalEmergence = clonalEntry->second;
       }
     growEarly();
   }

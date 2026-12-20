@@ -481,6 +481,9 @@ void Grower::shed() {
       nodes[i]->formedAt = distance + tipDistance[i] > 1e-9 ? yearsToMaturity * inverseGrowth(distance / (distance + tipDistance[i])) : 0;
       nodes[i]->pathDistance = distance;
     }
+    // a clonal stem's subtree: the plant's timeline, after the stem's emergence
+    if (branch.clonalEmergence > 0)
+      for (Node* node : nodes) node->formedAt = branch.clonalEmergence * yearsToMaturity + (1 - branch.clonalEmergence) * node->formedAt;
     if (branch.sucker) {
       const double trunkPathLength = js::Max(1e-9, tipDistances[branches[0]][0]), emergeTime = branch.sucker->emergence * yearsToMaturity;
       for (Node* node : nodes) node->formedAt = js::Min(yearsToMaturity, emergeTime + yearsToMaturity * inverseGrowth(Clamp(node->pathDistance / trunkPathLength, 0, 1)));
@@ -492,8 +495,10 @@ void Grower::shed() {
     }
     shownDates(branch);
     branch.birth = nodes[0]->formedAt;
-    for (const Child& child : branch.children)
+    for (const Child& child : branch.children) {
+      child.branch->clonalEmergence = branch.clonalEmergence;
       if (!child.branch->early) self(self, *child.branch, nodes[child.nodeIndex]->pathDistance);
+    }
   };
   {
     const std::vector<Branch*> roots = branches; // dateAxis does not change the list

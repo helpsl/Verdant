@@ -157,6 +157,7 @@ struct Sucker {
 };
 
 struct Branch {
+  double clonalEmergence = 0; // a clonal stand's stem (and its laterals): its emergence, × the time to maturity
   int order = 0, settingsOrder = 0;
   std::vector<Node*> nodes;
   std::vector<Child> children;
@@ -456,6 +457,7 @@ public:
 
   std::vector<Branch*> branches;
   std::map<double, Sucker> suckerOf;
+  std::map<double, double> clonalEmergenceOf;
   double shortestInternode = js::POSITIVE_INFINITY;
   int maxBranches;
   std::vector<Params> orderConfigs;

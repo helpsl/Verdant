@@ -725,6 +725,13 @@ struct Habit {
   // A planted row: the basal stems stand evenly along a row this long (m) instead of in the ring (a
   // hedgerow's). 0 = the ring.
   stemRowLengthM: f64 = 0 @range(0, 30) @core(stemRowLength)
+  // Clonal Stand: the basal stems rise over a patch this radius (m), off creeping rhizomes or
+  // rooting stems, instead of from the ring; the farther out a stem stands, the later it emerged
+  // (clonalEdgeEmergence01), so the stand is youngest and lowest at its edge. 0 = the ring.
+  clonalSpreadM: f64 = 0 @range(0, 15) @core(clonalSpread)
+  // When a clonal stand's outermost stems emerged, as a fraction of the time to maturity; nearer
+  // ones emerged in proportion to their distance from the centre.
+  clonalEdgeEmergence01: f64 = 0.6 @range(0, 0.9) @core(clonalEdgeEmergence)
   // Basal Spread.
   basalSpreadAngleDeg: f64 = 2 @range(0, 78) @core(basalSpread)
   // Prostrate (Procumbent) Habit at 1 g.
