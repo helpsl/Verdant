@@ -96,7 +96,8 @@ enum Name { Flower,
             Disc,
             TerminalBud,
             Tuber,
-            Spike };
+            Spike,
+            CulmLeaf };
 
 double MeshVolume(const MeshBuffer& mesh) {
   const auto& positions = mesh.positions;
@@ -239,6 +240,7 @@ struct ReproductionPass {
         newSet.colliderHeight = fruitLength;
         newSet.massKg = config.fruitDensity * MeshVolume(newSet.templateMesh);
       }
+      newSet.leafMaterial = name == CulmLeaf;
       grower.reproductionSets.push_back(std::move(newSet));
       reproductionSet = &grower.reproductionSets.back();
     }
@@ -561,6 +563,63 @@ struct ReproductionPass {
       grower.bladeOrgans.push_back(std::move(newSet));
     }
     stalkSet->organs.push_back(std::move(organ));
+  }
+
+  // a scape's stem leaves (inflorescence.culmLeafCount): at nodes over its lower two thirds, on the
+  // stalk's curve (archY), alternate; a sheath to near the next node, a blade arching out from it
+  void culmLeaves(const Vec3& base, const Vec3& top, double archY, double phase, int culm, const Timeline& timeline) {
+    const int count = static_cast<int>(Clamp(js::Round(config.culmLeaves), 0, 6));
+    if (count == 0) return;
+    const double culmLength = vector3::Len(vector3::Sub(top, base));
+    if (culmLength < 1e-3) return;
+    const Vec3 control = vector3::Add(vector3::Lerp(base, top, 0.5), {0, culmLength * archY, 0});
+    auto at = [&](double t) { return vector3::Add(vector3::Add(vector3::Scale(base, (1 - t) * (1 - t)), vector3::Scale(control, 2 * t * (1 - t))), vector3::Scale(top, t * t)); };
+    auto tangent = [&](double t) { return vector3::Norm(vector3::Add(vector3::Scale(vector3::Sub(control, base), 2 * (1 - t)), vector3::Scale(vector3::Sub(top, control), 2 * t))); };
+    const Color leafRgb = HexRgb(config.leafSummerColor.view());
+    const double halfWidth = Clamp(config.laminaAspect, 0.01, 0.2) * 0.5;
+    auto build = [&]() {
+      MeshBuffer& mesh = reproduction();
+      const uint32_t baseVertex = mesh.count;
+      const int rows = 8;
+      for (int s = 0; s <= rows; s++) {
+        const double u = static_cast<double>(s) / rows, width = halfWidth * (1 - js::Pow(u, 1.6)) * Mix(0.7, 1, Clamp(u * 6, 0, 1));
+        // the blade arches over: it falls 0.38 of its length by its tip (template: along +Z, its
+        // face +Y)
+        const Vec3 center = {0, -0.38 * u * u, u * (1 - 0.12 * u)}, normal = vector3::Norm({0, 1 - 0.24 * u, 0.76 * u});
+        mesh.addVertex({-width, center[1], center[2]}, normal, 0, u, leafRgb, {0, 0, 0}, 0, 1);
+        mesh.addVertex({width, center[1], center[2]}, normal, 1, u, leafRgb, {0, 0, 0}, 0, 1);
+      }
+      for (int s = 0; s < rows; s++) {
+        const uint32_t rowStart = baseVertex + static_cast<uint32_t>(s * 2);
+        mesh.quad(rowStart, rowStart + 1, rowStart + 2, rowStart + 3);
+      }
+    };
+    const Vec3 sheathRgb = vector3::Scale(leafRgb.first(), 0.92);
+    const double spacing = 0.55 / count, startAzimuth = Hash32(config.seed, culm, 0x636c66) / 4294967296.0 * js::PI * 2;
+    const std::optional<MeshBuffer::Anchor> keepAnchor = siteAnchor;
+    const double keepAppear = appearTime;
+    siteAnchor = reproduction().anchor;
+    appearTime = stalkAppear;
+    for (int k = 0; k < count; k++) {
+      const double t = 0.12 + k * spacing, rank = count > 1 ? static_cast<double>(k) / (count - 1) : 0;
+      const Vec3 node = at(t), culmDirection = tangent(t);
+      // the sheath: round the culm (its radius tapers to half at the top) most of the way up
+      const double culmRadius = config.scapeRadius * (1 - 0.5 * t);
+      const double sheathEnd = js::Min(t + spacing * 0.85, 0.95);
+      stalk(node, at(sheathEnd), culmRadius * 1.3, culmRadius * 1.2, sheathRgb, {0.6 * culmLength * t, 0, phase}, 1.2, 0.92, 0, std::nullopt, 2);
+      // the blade, from the sheath's top, alternate round the culm
+      const Vec3 bladeFoot = at(sheathEnd), bladeAxis = tangent(sheathEnd);
+      const Vec3 radial = vector3::RotAxis(InitialNormal(bladeAxis), bladeAxis, startAzimuth + k * js::PI);
+      const double divergence = DegreesToRadians(Mix(32, 22, rank));
+      const Vec3 bladeDirection = vector3::Norm(vector3::Add(vector3::Scale(bladeAxis, js::Cos(divergence)), vector3::Scale(radial, js::Sin(divergence))));
+      const double length = grower.effectiveLeafSize * Clamp(config.culmLeafLength, 0.05, 1.5) * Mix(1, 0.6, rank);
+      const Vec3 axisY = vector3::Norm(vector3::Perp(culmDirection, bladeDirection)), axisX = vector3::Norm(vector3::Cross(axisY, bladeDirection));
+      const Sock sock{bladeFoot, bladeDirection, axisX, {0, 0, phase}, 1.2, 0.92};
+      organInstance(CulmLeaf, 0, 0, build, vector3::AddScaled(bladeFoot, radial, culmRadius * 1.2), vector3::Scale(axisX, length), vector3::Scale(axisY, length),
+                    vector3::Scale(bladeDirection, length), NO_BEND, timeline, sock, false);
+    }
+    siteAnchor = keepAnchor;
+    appearTime = keepAppear;
   }
 
   struct Tip {
@@ -1852,6 +1911,7 @@ void ReproductionPass::run() {
         if (culmTimeline[3] <= 0 || culmTimeline[0] >= 1) continue;
         reproduction().newTimeline = culmTimeline;
         stalk(culmBase, culmTop, config.scapeRadius, config.scapeRadius * 0.5, vector3::Lerp(HexRgb(config.stalkColor.view()), {1, 1, 1}, 0.08), wind, 1.2, 0.92, 0.12, std::nullopt, 5);
+        culmLeaves(culmBase, culmTop, 0.12, phase, culm, culmTimeline);
       }
       reproduction().newTimeline.reset();
       reproduction().newOrigin.reset();

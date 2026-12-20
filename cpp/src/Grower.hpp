@@ -675,7 +675,8 @@ public:
   // an instance set of a flower or fruit part's template (name: which part, var: its variant)
   struct ReproductionSet {
     int name = 0, variant = 0;
-    int kind = 0; // 0 flower, 1 fruit
+    int kind = 0;              // 0 flower, 1 fruit
+    bool leafMaterial = false; // a culm leaf: drawn in the leaves material
     MeshBuffer templateMesh;
     // the levels after templateMesh, coarser each (a fruit's hull and octahedron: CoarseFruit;
     // a flower's corolla cone); an empty one: none there. lodSize: the length a viewer

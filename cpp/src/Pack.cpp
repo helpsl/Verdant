@@ -1430,7 +1430,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     const Grower::ReproductionSet& reproductionSet = grower.reproductionSets[size_t(reproductionIndex)];
     PackTemplate packTemplate;
     packTemplate.kind = reproductionSet.kind == 1 ? VerdantTemplateKindFruit : VerdantTemplateKindFlower;
-    Part reproductivePart{VerdantPartMaterialReproductive, {}};
+    Part reproductivePart{reproductionSet.leafMaterial ? VerdantPartMaterialLeaves : VerdantPartMaterialReproductive, {}};
     reproductivePart.lods.emplace_back(TemplateStream(reproductionSet.templateMesh));
     for (const MeshBuffer& mesh : reproductionSet.coarseLevels) {
       if (mesh.indices.empty())
