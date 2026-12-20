@@ -329,8 +329,15 @@ struct Leaf {
   // Margin Undulation.
   marginRuffle01: f64 = 0 @range(0, 1) @core(marginRuffle)
   // Ruffle Waves Along the Blade. null: 3.5 (a peltate pad: 9 round its rim). A blade has 8 rows a
-  // wave and at most 96: past 12 waves the ruffle is drawn coarser.
+  // wave and at most 192: past 24 waves the ruffle is drawn coarser.
   marginRuffleWaves: f64? = null @range(1, 40) @core(marginRuffleCycles)
+  // Blistered (bullate, savoyed) lamina: domes raised between the veins, each up to 0.12 x the
+  // blade's half-width high at 1 (0: flat; a savoy cabbage's, a spinach's, a chard's).
+  bladeBullate01: f64 = 0 @range(0, 1) @core(bladeBullate)
+  // Blisters Along the Blade: rows of domes from its base to its tip.
+  bullaeAlongCount: f64 = 8 @range(2, 30) @core(bullaeAlong)
+  // Blisters Across: domes between the midrib and each margin.
+  bullaeAcrossCount: f64 = 2 @range(1, 5) @core(bullaeAcross)
   // Margin Lobes per side. N a side draw 2N - 1 lobes in all: the last pair is the end lobe.
   marginLobeCount: f64 = 0 @range(0, 12) @core(marginLobes)
   // Lobe Sinus Depth (to the midrib).
@@ -471,6 +478,11 @@ struct Leaf {
   // Measured, green tissue: as the leaf's (red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the
   // green), a pale midrib or vein up to 0.4.
   midribAlbedo: Albedo? = null @range(0.01, 0.4) @core(midribColor)
+  // Albedo: petiole; null = the leaf's, a little darker. The leaf stalk's own colour, in every
+  // season (a rhubarb's or chard's red stalks, a celery's pale ones).
+  // Measured: green stalks as the leaf's; red stalks (anthocyanin) about 0.05 .. 0.4 red over
+  // 0.01 .. 0.1 green; pale blanched stalks up to 0.5.
+  petioleAlbedo: Albedo? = null @range(0.01, 0.6) @core(petioleColor)
 }
 
 // Needles (leaf.complexity Needle).
@@ -815,6 +827,12 @@ struct Wood {
   // Albedo: old bark.
   // Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.
   oldBarkAlbedo: Albedo = [0.042, 0.032, 0.024] @range(0.02, 0.75) @core(oldBarkColor)
+  // Young Bark: the stem radius below which the bark is the young shoots' own colour (0: none;
+  // a birch's or an aspen's red-brown twigs under its white limbs, a dogwood's red shoots).
+  youngBarkToRadiusM: f64 = 0 @range(0, 0.2) @core(youngBarkToRadius)
+  // Albedo: young bark.
+  // Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.
+  youngBarkAlbedo: Albedo = [0.09, 0.04, 0.025] @range(0.02, 0.75) @core(youngBarkColor)
   // Albedo: stem green.
   // Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
   // patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;

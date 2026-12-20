@@ -48,6 +48,8 @@ inline double LaminaSag(const Params& leafSettings) {
 
 // Levels of detail for a blade: rows at each level (0: the full blade).
 inline constexpr int BLADE_LOD_ROWS[6] = {0, 16, 8, 4, 2, 1};
+// a blister's height at leaf.bladeBullate01 1, × the blade's half-width
+inline constexpr double BULLA_HEIGHT = 0.12;
 // a palmate leaf's petiole at each of its blades' levels
 inline constexpr int PETIOLE_LOD_SEGMENTS[6] = {5, 4, 3, 2, 1, 1}, PETIOLE_LOD_SIDES[6] = {5, 4, 4, 3, 3, 3};
 inline constexpr int BLADE_LOD_LEVELS = 6;
@@ -184,6 +186,8 @@ void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& st
 void SleeveMesh(MeshBuffer& leaves, const Vec3& position, const Vec3& direction, const Vec3& normal, double startRadius, double endRadius, double length,
                 double az, double arc, const Color& color, const Vec3& wind, double order, double occlusion, double shadeStart = 0.9,
                 double shadeEnd = 1.08);
+// leaf.petioleAlbedo, or the leaf's own colour × darken
+Color PetioleColor(const Params& leafSettings, const Color& leafColor, double darken);
 void SheathMesh(MeshBuffer& leaves, const std::vector<NodeFrame>& stemNodes, double sheathLength, double girthScale, double az, const Color& color);
 void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, const Vec3& sideHint, double length, double maxHalfWidth,
                double archAmount, double camberAmount, double ruffleAmount, double petioleRatio, const Vec3& wind, double order,

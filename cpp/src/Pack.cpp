@@ -997,6 +997,9 @@ VerdantBladeShape WriteBladeShape(const OrganSet& organSet) {
   out.serration = leafSettings.marginSerration;
   out.teeth = !IsNull(leafSettings.marginTeeth) ? js::Max(1, leafSettings.marginTeeth) : 10;
   out.ruffleRad = RuffleRad(leafSettings);
+  out.bullate = Clamp(leafSettings.bladeBullate, 0, 1);
+  out.bullaeAlong = Clamp(leafSettings.bullaeAlong, 2, 30);
+  out.bullaeAcross = Clamp(leafSettings.bullaeAcross, 1, 5);
   out.bendDeg = js::OrElse(leafSettings.laminaBendDeg, 0);
   out.variegation = leafSettings.variegation;
   Fill(out.variegationColor, {organSet.derived.variegationColor[0], organSet.derived.variegationColor[1], organSet.derived.variegationColor[2]});
@@ -1065,6 +1068,7 @@ VerdantBladeOrganSet PackBlade(BlockWriter& block, const OrganSet& organSet, con
   out.cols = static_cast<uint32_t>(organSet.columns);
   out.years = organSet.years;
   out.blade = WriteBladeShape(organSet);
+  if (!organSet.blade.petioleColor.null && organSet.blade.petioleColor.n > 0) out.blade.petioleColor = block.add(HexRgb(organSet.blade.petioleColor.view()));
   out.organCount = static_cast<uint32_t>(organCount);
   out.organs = block.list(rows);
   return out;
@@ -1173,7 +1177,8 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
   const double transmissionFactor = Clamp(js::OrElse(transmission, 0), 0, 1), hairFactor = Clamp(js::OrElse(hairs, 0), 0, 1), bloomFactor = Clamp(js::OrElse(bloom, 0), 0, 1),
                glossFactor = Clamp(js::OrElse(gloss, 0), 0, 1);
   const bool aged = bark != nullptr && bark->oldBarkFromRadius > 0;
-  const bool patterned = bark != nullptr && (bark->barkPattern != BarkPattern::Smooth || aged);
+  const bool young = bark != nullptr && bark->youngBarkToRadius > 0;
+  const bool patterned = bark != nullptr && (bark->barkPattern != BarkPattern::Smooth || aged || young);
   VerdantMaterial out{};
   out.name = static_cast<uint8_t>(name);
   Fill(out.pbrMetallicRoughness.baseColorFactor, {1, 1, 1, 1});
@@ -1194,6 +1199,12 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
       old.fromRadiusM = Clamp(bark->oldBarkFromRadius, 0, 1);
       Fill(old.color, HexRgb(bark->oldBarkColor.view()));
       written.old = block.add(old);
+    }
+    if (young) {
+      VerdantYoungBark youngBark{};
+      youngBark.toRadiusM = Clamp(bark->youngBarkToRadius, 0, 0.2);
+      Fill(youngBark.color, HexRgb(bark->youngBarkColor.view()));
+      written.young = block.add(youngBark);
     }
     out.extras = block.add(extras);
   }
