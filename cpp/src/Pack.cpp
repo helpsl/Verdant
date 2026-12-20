@@ -7,6 +7,7 @@
 #include "Block.hpp"
 #include "Grower.hpp"
 #include "JsMath.hpp"
+#include "LeafVeins.hpp"
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
 #include "OrganSet.hpp"
@@ -1172,9 +1173,10 @@ VerdantList PackOrgans(BlockWriter& block, const Grower& grower, const std::vect
   return sets;
 }
 
-// bark: the wood's, its pattern written as extras.bark
+// bark: the wood's, its pattern written as extras.bark; veins: the vein texture (images[0])
+// its normal map and its transmission's
 VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double roughness, bool doubleSided, double transmission, const Vec3& transmissionColor, double hairs = 0,
-                         double bloom = 0, double gloss = 0, const Params* bark = nullptr) {
+                         double bloom = 0, double gloss = 0, const Params* bark = nullptr, bool veins = false) {
   const double transmissionFactor = Clamp(js::OrElse(transmission, 0), 0, 1), hairFactor = Clamp(js::OrElse(hairs, 0), 0, 1), bloomFactor = Clamp(js::OrElse(bloom, 0), 0, 1),
                glossFactor = Clamp(js::OrElse(gloss, 0), 0, 1);
   const bool aged = bark != nullptr && bark->oldBarkFromRadius > 0;
@@ -1187,6 +1189,7 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
   out.pbrMetallicRoughness.roughnessFactor = Clamp(roughness, 0, 1);
   out.doubleSided = static_cast<uint8_t>(doubleSided);
   out.alphaMode = VerdantAlphaModeOPAQUE;
+  if (veins) out.normalTexture = block.add(VerdantNormalTextureInfo{0, 1});
   if (patterned) {
     VerdantMaterialExtras extras{};
     VerdantBarkExtras& written = extras.bark;
@@ -1215,6 +1218,7 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
     VerdantDiffuseTransmission diffuse{};
     diffuse.diffuseTransmissionFactor = transmissionFactor;
     Fill(diffuse.diffuseTransmissionColorFactor, transmissionColor);
+    if (veins) diffuse.diffuseTransmissionTexture = block.add(VerdantTextureInfo{0});
     extensions.KHR_materials_diffuse_transmission = block.add(diffuse);
   }
   if (hairFactor > 0 || bloomFactor > 0) {
@@ -1306,9 +1310,21 @@ Transmission TransmissionOf(const Vec3& transmittance) {
 VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
   VerdantPlantMaterials out{};
   out.wood = Material(block, VerdantMaterialNameWood, config.woodRoughness, false, 0, {0, 0, 0}, 0, 0, 0, &config);
-  const Transmission leaf = TransmissionOf(LeafTransmittance(config)), reproductive = TransmissionOf(HexRgb(config.reproTransmittance.view()));
+  const Transmission reproductive = TransmissionOf(HexRgb(config.reproTransmittance.view()));
+  Transmission leaf = TransmissionOf(LeafTransmittance(config));
+  // (the veins hold back some light: the lamina passes the more, so the blade passes the given share)
+  const LeafVeinTexture veins = LeafVeins(config);
+  if (veins.width > 0 && leaf.factor > 0) leaf.factor = js::Min(1, leaf.factor / js::Max(0.05, veins.meanPassed));
   out.leaves = Material(block, VerdantMaterialNameLeaves, config.leafRoughness, config.leafTwoSided, leaf.factor, leaf.color, config.leafPubescence, config.leafGlaucousness,
-                        config.leafCuticleGloss);
+                        config.leafCuticleGloss, nullptr, veins.width > 0);
+  out.images = block.records<VerdantImage>(veins.width > 0 ? 1 : 0);
+  if (veins.width > 0) {
+    VerdantImage image{};
+    image.width = veins.width;
+    image.height = veins.height;
+    image.pixels = block.list(veins.pixels);
+    block.putAt(out.images.offset, 0, image);
+  }
   out.reproductive = Material(block, VerdantMaterialNameReproductive, config.reproRoughness, true, reproductive.factor, reproductive.color, 0, config.reproBloom, config.reproCuticleGloss);
   out.support = Material(block, VerdantMaterialNameSupport, 0.7, false, 0, {0, 0, 0});
   return out;

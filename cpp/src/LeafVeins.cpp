@@ -1,0 +1,167 @@
+#include "LeafVeins.hpp"
+
+#include "Base.hpp"
+#include "JsMath.hpp"
+
+#include <array>
+
+namespace verdant {
+namespace {
+// texels across a blade (u) and along it (v)
+constexpr uint32_t VEIN_WIDTH = 256, VEIN_HEIGHT = 512;
+// a groove's depth over its half-width at leafVeinRelief01 1 (its wall's steepest slope
+// about 1.54 times this: some 40 deg)
+constexpr double GROOVE_DEPTH = 0.55;
+// half-widths (× the lamina's length): the midrib at the base (it tapers to 0.3 of it at the
+// tip), a secondary as it leaves the midrib (half that at the margin), a parallel vein, a vein
+// of the net
+constexpr double MIDRIB_WIDTH = 0.01, SECONDARY_WIDTH = 0.0045, PARALLEL_WIDTH = 0.0024, NET_WIDTH = 0.0011;
+// the light each holds back, of leafVeinShade01
+constexpr double MIDRIB_SHADE = 1, SECONDARY_SHADE = 0.75, NET_SHADE = 0.45;
+// where a blade's secondaries leave the midrib: from this far along the lamina for this much of it
+constexpr double SECONDARY_START = 0.04, SECONDARY_SPAN = 0.86;
+
+// a vein's cross-section at d (its distance over its half-width): 1 on its line, 0 past its edge
+double Bump(double d) {
+  if (d >= 1) return 0;
+  const double s = 1 - d * d;
+  return s * s;
+}
+double Jitter(uint32_t hash) { return hash / 4294967296.0 - 0.5; }
+
+struct VeinSample {
+  double relief = 0; // the groove's depth (× the lamina's length)
+  double shade = 0;  // the share of the light held back, of leafVeinShade01
+  void add(double distance, double halfWidth, double shadeWeight, double weight = 1) {
+    const double bump = Bump(distance / halfWidth) * weight;
+    relief = js::Max(relief, GROOVE_DEPTH * halfWidth * bump);
+    shade = js::Max(shade, shadeWeight * js::Min(1, bump * 1.6));
+  }
+};
+
+// The blade's half-width at v (× its length), the outline's sine envelope as a blade's
+// (OrganMesh's widthAt), kept from 0 so the ends keep their veins
+double Envelope(double v, double peakPow) { return js::Max(0.08, js::Sin(js::Pow(v, peakPow) * js::PI)); }
+
+// The net between the secondaries: the edges of cells of about `cell` across (a Voronoi
+// diagram's, its distance to the nearest edge from the two nearest sites)
+double NetDistance(double x, double v, double cell, uint32_t seed) {
+  const double gx = x / cell, gv = v / cell, cx = js::Floor(gx), cv = js::Floor(gv);
+  double first = 1e9, second = 1e9;
+  for (int i = -1; i <= 1; i++)
+    for (int j = -1; j <= 1; j++) {
+      const double sx = cx + i, sv = cv + j;
+      const double px = sx + 0.5 + 0.8 * Jitter(Hash32(sx, sv, seed)), pv = sv + 0.5 + 0.8 * Jitter(Hash32(sv, sx, seed, 7));
+      const double d = js::Hypot(gx - px, gv - pv);
+      if (d < first) {
+        second = first;
+        first = d;
+      } else if (d < second)
+        second = d;
+    }
+  return (second - first) * 0.5 * cell;
+}
+} // namespace
+
+LeafVeinTexture LeafVeins(const Params& config) {
+  LeafVeinTexture out;
+  if (config.leafVenation == LeafVenation::None) return out;
+  // (the last made, by what it depends on: a plant built again keeps its leaves' veins)
+  static std::array<double, 8> lastKey{};
+  static LeafVeinTexture last;
+  const std::array<double, 8> key{static_cast<double>(config.leafVenation), config.laminaAspect, config.laminaPeak, config.leafVeinPairs, config.leafVeinAngleDeg,
+                                  config.leafVeinRelief, config.leafVeinShade, config.leafVeinNet};
+  if (last.width > 0 && key == lastKey) return last;
+  const bool pinnate = config.leafVenation == LeafVenation::Pinnate;
+  const double aspect = Clamp(config.laminaAspect, 0.01, 1.6), halfAspect = aspect / 2;
+  const double peakPow = js::Log(0.5) / js::Log(Clamp(config.laminaPeak, 0.15, 0.85));
+  const int pairs = static_cast<int>(js::Round(Clamp(config.leafVeinPairs, 1, 100)));
+  const double cotangent = 1 / js::Tan(DegreesToRadians(Clamp(config.leafVeinAngleDeg, 10, 89)));
+  const double relief = Clamp(config.leafVeinRelief, 0, 1), shadeShare = Clamp(config.leafVeinShade, 0, 1), net = Clamp(config.leafVeinNet, 0, 1);
+  const double spacing = SECONDARY_SPAN / pairs;
+  // (a net cell a third of the secondaries' spacing, of the parallel veins' a cross-veinlet's)
+  const double netCell = js::Max(0.006, pinnate ? spacing / 3 : 0.012);
+  const uint32_t seed = Hash32(pairs, config.leafVeinAngleDeg, config.leafVenation == LeafVenation::Pinnate ? 1 : 2);
+
+  // a secondary's along-place where it leaves the midrib, on side s (0 left, 1 right)
+  auto secondaryStart = [&](int side, int k) { return SECONDARY_START + (k + 0.5 + 0.25 * side + 0.3 * Jitter(Hash32(side, k, seed))) * spacing; };
+  // the groove's depth and the light held back at (x, v): x across (-1 .. 1), v along
+  auto sample = [&](double x, double v) {
+    VeinSample result;
+    const double envelope = Envelope(v, peakPow), across = js::Abs(x) * halfAspect * envelope, margin = halfAspect * envelope;
+    result.add(across, MIDRIB_WIDTH * (1 - 0.7 * v) * (pinnate ? 1 : 0.6), MIDRIB_SHADE);
+    if (pinnate) {
+      const int side = x < 0 ? 0 : 1;
+      // V(X) = start + X cot(angle) (1 + 0.6 (X / halfAspect)²): bending toward the tip by the margin
+      const double rise = across * cotangent * (1 + 0.6 * (across / halfAspect) * (across / halfAspect));
+      const double slope = cotangent * (1 + 1.8 * (across / halfAspect) * (across / halfAspect));
+      const double nearest = js::Floor((v - rise - SECONDARY_START) / spacing);
+      for (int k = static_cast<int>(nearest) - 1; k <= static_cast<int>(nearest) + 1; k++) {
+        if (k < 0 || k >= pairs) continue;
+        const double distance = js::Abs(v - secondaryStart(side, k) - rise) / js::Sqrt(1 + slope * slope);
+        // (fading out short of the margin, where it loops into the next)
+        result.add(distance, SECONDARY_WIDTH * (1 - 0.5 * across / margin), SECONDARY_SHADE, 1 - SmoothStep(0.8, 0.98, across / margin));
+      }
+    } else {
+      // pairs veins a side at even places across, meeting at the tip as the blade narrows
+      const double place = js::Abs(x) * (pairs + 1), nearest = js::Round(place);
+      if (nearest >= 1 && nearest <= pairs) result.add(js::Abs(place - nearest) / (pairs + 1) * margin, PARALLEL_WIDTH, SECONDARY_SHADE);
+    }
+    if (net > 0) {
+      if (pinnate)
+        result.add(NetDistance(x * halfAspect * envelope, v, netCell, seed), NET_WIDTH, NET_SHADE, net);
+      else {
+        // cross-veinlets: rungs between two neighbouring parallel veins, each strip's own, at
+        // uneven steps, about half of them drawn
+        const double strip = js::Floor(js::Abs(x) * (pairs + 1)) + (x < 0 ? 1000 : 0), step = js::Floor(v / netCell);
+        for (double k = step - 1; k <= step + 1; k++) {
+          const uint32_t hash = Hash32(strip, k, seed);
+          if (hash % 2) continue;
+          result.add(js::Abs(v - (k + 0.5 + 0.8 * Jitter(Hash32(k, strip, seed, 3))) * netCell), NET_WIDTH, NET_SHADE, net);
+        }
+      }
+    }
+    return result;
+  };
+
+  std::vector<double> depth(static_cast<size_t>(VEIN_WIDTH) * VEIN_HEIGHT), shade(depth.size());
+  for (uint32_t row = 0; row < VEIN_HEIGHT; row++)
+    for (uint32_t column = 0; column < VEIN_WIDTH; column++) {
+      const VeinSample at = sample((column + 0.5) / VEIN_WIDTH * 2 - 1, (row + 0.5) / VEIN_HEIGHT);
+      depth[row * VEIN_WIDTH + column] = at.relief * relief;
+      shade[row * VEIN_WIDTH + column] = at.shade * shadeShare;
+    }
+  out.width = VEIN_WIDTH;
+  out.height = VEIN_HEIGHT;
+  out.pixels.resize(depth.size() * 4);
+  double passed = 0, area = 0;
+  for (uint32_t row = 0; row < VEIN_HEIGHT; row++) {
+    const double v = (row + 0.5) / VEIN_HEIGHT, envelope = Envelope(v, peakPow);
+    // a texel's size across and along (× the lamina's length)
+    const double texelAcross = aspect * envelope / VEIN_WIDTH, texelAlong = 1.0 / VEIN_HEIGHT;
+    const uint32_t below = row > 0 ? row - 1 : row, above = row + 1 < VEIN_HEIGHT ? row + 1 : row;
+    for (uint32_t column = 0; column < VEIN_WIDTH; column++) {
+      const uint32_t left = column > 0 ? column - 1 : column, right = column + 1 < VEIN_WIDTH ? column + 1 : column;
+      // the surface's height is -depth: its slope along +u and +v
+      const double slopeU = -(depth[row * VEIN_WIDTH + right] - depth[row * VEIN_WIDTH + left]) / ((right - left) * texelAcross);
+      const double slopeV = -(depth[above * VEIN_WIDTH + column] - depth[below * VEIN_WIDTH + column]) / ((above - below) * texelAlong);
+      const double length = js::Sqrt(1 + slopeU * slopeU + slopeV * slopeV);
+      // the normal (-slopeU, -slopeV, 1): R along +u, G along -v, B out of the face
+      const double alongU = -slopeU / length, alongMinusV = slopeV / length, outward = 1 / length;
+      const double pass = 1 - shade[row * VEIN_WIDTH + column];
+      uint8_t* texel = &out.pixels[(static_cast<size_t>(row) * VEIN_WIDTH + column) * 4];
+      texel[0] = static_cast<uint8_t>(js::Round(Clamp(0.5 + 0.5 * alongU, 0, 1) * 255));
+      texel[1] = static_cast<uint8_t>(js::Round(Clamp(0.5 + 0.5 * alongMinusV, 0, 1) * 255));
+      texel[2] = static_cast<uint8_t>(js::Round(Clamp(0.5 + 0.5 * outward, 0, 1) * 255));
+      texel[3] = static_cast<uint8_t>(js::Round(Clamp(pass, 0, 1) * 255));
+      passed += texel[3] / 255.0 * envelope;
+      area += envelope;
+    }
+  }
+  out.meanPassed = area > 0 ? passed / area : 1;
+  lastKey = key;
+  last = out;
+  return out;
+}
+
+} // namespace verdant

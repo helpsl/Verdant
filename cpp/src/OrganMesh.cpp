@@ -491,7 +491,7 @@ struct RowPoint {
 };
 struct TearRow {
   Vec3 point, normal;
-  double x, u, halfWidth;
+  double x, u, bladeU, halfWidth;
   Vec3 upward;
   Color color;
 };
@@ -719,9 +719,9 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
         vertexColor = color3::Lerp(vertexColor, isTubular ? leafContext.abaxialColor : leafContext.variegationColor, leafSettings.variegation * variegationMask);
       }
       if (tearCount > 0 || holeCount > 0)
-        tearRows.push_back({point, normal, x, u, halfWidth, upward, vertexColor});
+        tearRows.push_back({point, normal, x, u, bladeU, halfWidth, upward, vertexColor});
       else
-        leaves.addVertex(point, normal, column / static_cast<double>(columnCount - 1), u, vertexColor, WindU(wind, u), order, occlusion);
+        leaves.addVertex(point, normal, column / static_cast<double>(columnCount - 1), bladeU, vertexColor, WindU(wind, u), order, occlusion);
       if (isVolumetric) rowPoints.push_back({point, x, u, bladeU, upward, side});
     }
     if (isVolumetric) rows.push_back(std::move(rowPoints));
@@ -873,7 +873,7 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
       }
       if (leafContext.heightOf(point) < leafContext.leafFloor) point = leafContext.liftTo(point, leafContext.leafFloor);
       const uint32_t id = leaves.count;
-      leaves.addVertex(point, tearRow.normal, column / static_cast<double>(columnCount - 1), tearRow.u, tearRow.color, WindU(wind, tearRow.u), order, occlusion);
+      leaves.addVertex(point, tearRow.normal, column / static_cast<double>(columnCount - 1), tearRow.bladeU, tearRow.color, WindU(wind, tearRow.u), order, occlusion);
       cache[key] = id;
       return id;
     };
@@ -891,7 +891,7 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
     if (holeCount > 0)
       for (size_t i = 0; i < tearRows.size(); i++) {
         const TearRow& tearRow = tearRows[i];
-        leaves.addVertex(tearRow.point, tearRow.normal, static_cast<double>(i % columnCount) / (columnCount - 1), tearRow.u, tearRow.color, WindU(wind, tearRow.u), order, occlusion);
+        leaves.addVertex(tearRow.point, tearRow.normal, static_cast<double>(i % columnCount) / (columnCount - 1), tearRow.bladeU, tearRow.color, WindU(wind, tearRow.u), order, occlusion);
       }
     for (int row = 0; row < segmentCount; row++) {
       for (int column = 0; column < columnCount - 1; column++) {
@@ -913,7 +913,7 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
         const Vec3 radial = vector3::Add(vector3::Scale(petioleCentre.side, js::Cos(angle)), vector3::Scale(petioleCentre.upward, js::Sin(angle)));
         Vec3 point = vector3::AddScaled(petioleCentre.position, radial, radius);
         if (leafContext.heightOf(point) < leafContext.leafFloor) point = leafContext.liftTo(point, leafContext.leafFloor);
-        leaves.addVertex(point, radial, static_cast<double>(j) / sides, petioleCentre.u, petioleColor, WindU(wind, petioleCentre.u), order, occlusion);
+        leaves.addVertex(point, radial, static_cast<double>(j) / sides, 0, petioleColor, WindU(wind, petioleCentre.u), order, occlusion);
       }
     }
     for (size_t i = 0; i + 1 < petioleCentres.size(); i++)
@@ -1002,7 +1002,7 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
         Vec3 bottomPoint = vector3::AddScaled(rowPoint.point, rowPoint.upward, -depth);
         if (leafContext.heightOf(bottomPoint) < leafContext.leafFloor) bottomPoint = leafContext.liftTo(bottomPoint, leafContext.leafFloor);
         const Vec3 bottomNormal = vector3::Norm(vector3::Add(vector3::Scale(rowPoint.upward, -1), vector3::Scale(rowPoint.side, rowPoint.x * 0.75)));
-        leaves.addVertex(bottomPoint, bottomNormal, column / static_cast<double>(columnCount - 1), rowPoint.u, color3::Scale(rowPoint.u < petioleRatio && petioleRatio > 0.01 ? PetioleColor(leafSettings, leafContext.abaxialColor, 1) : leafContext.abaxialColor, colorTint), WindU(wind, rowPoint.u), order, occlusion * 0.85);
+        leaves.addVertex(bottomPoint, bottomNormal, column / static_cast<double>(columnCount - 1), rowPoint.bladeU, color3::Scale(rowPoint.u < petioleRatio && petioleRatio > 0.01 ? PetioleColor(leafSettings, leafContext.abaxialColor, 1) : leafContext.abaxialColor, colorTint), WindU(wind, rowPoint.u), order, occlusion * 0.85);
       }
     }
     for (int row = 0; row < segmentCount; row++)
