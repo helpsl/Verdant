@@ -92,6 +92,7 @@ struct Organ {
   std::vector<double> draws;
   struct Crown {
     double azimuth, pitch;
+    double drop = 0; // below the tip, × the leaf's length
   };
   std::optional<Crown> crown;
   std::optional<OrganSheath> sheath;

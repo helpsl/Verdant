@@ -1046,6 +1046,10 @@ struct Rosette {
   headBlanch01: f64 = 0.6 @range(0, 1) @core(headBlanch)
   // Leaf Sheath (pseudostem), × leaf size.
   leafSheathRatio: f64 = 0 @range(0, 1.5) @core(leafSheathLength)
+  // Crown Leaf Stagger: an apical rosette's leaves leave the stem one above another, the
+  // outermost this share of its own length below the tip, the younger ones in proportion
+  // higher (a leek's fan, each blade from its own sheath). 0 = all from the tip.
+  crownLeafStagger01: f64 = 0 @range(0, 0.6) @core(crownLeafStagger)
   // Albedo: senescent.
   // Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in
   // straw.

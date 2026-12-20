@@ -100,7 +100,8 @@ CrownPlace PlaceInCrown(const OrganSet& organSet, const Organ& organ, double age
   const TipFrame tip = CrownTip(anchor, js::Min(ageFraction, anchor.upTo));
   const Vec3 radial = vector3::RotAxis(tip.normal, tip.direction, crown.azimuth), side = vector3::Norm(vector3::Cross(tip.direction, radial));
   const Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale(tip.direction, js::Cos(crown.pitch)), vector3::Scale(radial, js::Sin(crown.pitch))));
-  return {vector3::AddScaled(tip.position, radial, anchor.tipRadius * 0.5), direction, side, tip.wind};
+  const Vec3 onTip = vector3::AddScaled(tip.position, radial, anchor.tipRadius * 0.5);
+  return {crown.drop > 0 ? vector3::AddScaled(onTip, tip.direction, -crown.drop * (organ.length[0] + organ.length[1] * ageFraction)) : onTip, direction, side, tip.wind};
 }
 
 double OrganLight(const OrganSet& organSet, const Organ& organ, double ageFraction) {

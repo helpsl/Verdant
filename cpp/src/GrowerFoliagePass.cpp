@@ -557,8 +557,10 @@ void Grower::apicalRosette() {
       }
       const Color keepColor = baseLeafColor;
       if (isDead) baseLeafColor = color3::Lerp(baseLeafColor, HexRgb(config.senescentColor.view()), 0.85);
-      const Vec3 leafBase = vector3::AddScaled(tip.position, radial, tip.radius * 0.5);
       const double leafSize = trunkLeafSize * Mix(0.72, 1.05, fraction);
+      // staggered down the stem, the outer leaves lowest
+      const double drop = Clamp(config.crownLeafStagger, 0, 0.6) * fraction;
+      const Vec3 leafBase = vector3::AddScaled(vector3::AddScaled(tip.position, radial, tip.radius * 0.5), tip.direction, -drop * leafSize);
       const double leafArch = furled ? 0 : config.bladeArch * Mix(0.65, 1.2, fraction) * (isDead ? 0.3 * (1 - collapse) : 1);
       leafFurl = furled ? 1 : 0;
       leafWilt = collapse;
@@ -594,7 +596,7 @@ void Grower::apicalRosette() {
         bladeContext.coilRows = 0;
         const double fullSize = leafSize / sizeScale, emergence = sucker ? sucker->emergence : 0;
         Organ organ;
-        organ.crown = Organ::Crown{azimuth, pitch};
+        organ.crown = Organ::Crown{azimuth, pitch, drop};
         organ.length = {fullSize * (0.38 - 0.62 * emergence), fullSize * 0.62};
         organ.arch = leafArch;
         organ.tint = 1;
