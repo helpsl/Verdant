@@ -36,6 +36,9 @@ bool Grower::isSwellingTrunk(const Branch& branch) const {
          config.crossSectionMode == CrossSection::Circular;
 }
 
+// a pachycaul stem's radius floor (0: none)
+double Grower::pachycaulRadius(const Branch& branch) const { return trunkRadius * Clamp(orderSettings(settingsOrder(branch)).minRadiusFraction, 0, 0.6); }
+
 // the radius the pipe model starts an axis's tip from
 double Grower::pipeTipRadius(const Branch& branch) const {
   const double tipFraction = orderSettings(settingsOrder(branch)).tipRadiusFraction;
@@ -54,6 +57,7 @@ void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf) {
   for (size_t branchIndex = branches.size(); branchIndex-- > 0;) {
     Branch& branch = *branches[branchIndex];
     const double tipRadius = pipeTipRadius(branch);
+    const double radiusFloor = pachycaulRadius(branch);
     double pipeSum = js::Pow(tipRadius, pipeExponent);
     std::vector<double> leafAreas;
     if (useLeafPipes) leafAreas = leafAreasOf(branch);
@@ -72,6 +76,8 @@ void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf) {
       } else {
         radius = js::Pow(pipeSum, 1 / pipeExponent);
       }
+      // the floor is the stem's own: with leaf-area pipes the wood below still follows the leaves
+      radius = js::Max(radius, radiusFloor);
       if (isSwellingTrunk(branch)) {
         radius *= trunkSwelling(branch.nodes[i]->axisFraction);
       }

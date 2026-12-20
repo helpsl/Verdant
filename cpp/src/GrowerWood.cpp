@@ -443,7 +443,10 @@ Grower::WoodRule Grower::woodRule(const Branch& branch, const Node& node) const 
   const double end = js::Min(yearsToMaturity, !IsUndef(branch.death0) ? branch.death0 : branch.death);
   const double formedTime = !IsUndef(node.historyFormedAt) ? node.historyFormedAt : node.formedAt;
   const double startLeafArea = leafAreaMax(branch, formedTime), endLeafArea = leafAreaMax(branch, end);
-  return {&branch, end, formedTime, startLeafArea, endLeafArea, js::Min({branch.matureTipRadius, node.matureRadius, meristem == MeristemLayout::ApicalRosette ? js::POSITIVE_INFINITY : freshShootRadius}), node.matureRadius,
+  // a pachycaul shoot is stout from its first year
+  const double startRadius = js::Max(js::Min({branch.matureTipRadius, node.matureRadius, meristem == MeristemLayout::ApicalRosette ? js::POSITIVE_INFINITY : freshShootRadius}),
+                                     js::Min(node.matureRadius, pachycaulRadius(branch)));
+  return {&branch, end, formedTime, startLeafArea, endLeafArea, startRadius, node.matureRadius,
           end - formedTime > 1e-9 && endLeafArea - startLeafArea > 1e-12, branch.order == 0 && config.caudexSwelling > 0.01};
 }
 double Grower::woodRuleRadius(const WoodRule& rule, double atAge) const {
