@@ -408,6 +408,10 @@ struct Leaf {
   subPinnaPairCount: f64 = 5 @range(1, 12) @core(subPinnaePairs)
   // Pinna Length (of the frond). null = auto.
   pinnaLengthRatio: f64? = null @range(0, 0.5) @core(pinnaLengthFrac)
+  // Where along the blade (0 base .. 1 tip) a frond's longest pinnae stand: its outline
+  // sin(π u^e) with u^e = 0.5 here, shorter pinnae below and above (0.45: a lanceolate fern
+  // frond's). null = about 0.34 (e = 0.65).
+  pinnaPeak01: f64? = null @range(0.15, 0.8) @core(pinnaPeak)
   // Terminal Leaflet (odd-pinnate).
   terminalLeaflet: bool = false @core(pinnaTerminal)
   // Pinna Angle to Rachis.

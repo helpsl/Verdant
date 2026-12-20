@@ -50,6 +50,10 @@ inline double LaminaSag(const Params& leafSettings) {
 inline constexpr int BLADE_LOD_ROWS[6] = {0, 16, 8, 4, 2, 1};
 // a blister's height at leaf.bladeBullate01 1, × the blade's half-width
 inline constexpr double BULLA_HEIGHT = 0.12;
+// a frond's outline sin(π u^e): e from leaf.pinnaPeak01 (u^e = 0.5 at the peak)
+inline double PinnaExponent(const Params& leafSettings) {
+  return IsNull(leafSettings.pinnaPeak) ? 0.65 : js::Log(0.5) / js::Log(Clamp(leafSettings.pinnaPeak, 0.15, 0.8));
+}
 // a palmate leaf's petiole at each of its blades' levels
 inline constexpr int PETIOLE_LOD_SEGMENTS[6] = {5, 4, 3, 2, 1, 1}, PETIOLE_LOD_SIDES[6] = {5, 4, 4, 3, 3, 3};
 inline constexpr int BLADE_LOD_LEVELS = 6;

@@ -1099,6 +1099,7 @@ VerdantFrondOrganSet PackFrond(BlockWriter& block, const OrganSet& organSet, con
   frond.subPairs = js::Max(1, js::Round(leafSettings.subPinnaePairs));
   frond.terminal = static_cast<uint8_t>(leafSettings.pinnaTerminal);
   frond.pinnaLength = leafSettings.pinnaLengthFrac > 0 ? leafSettings.pinnaLengthFrac : (compoundOrder >= 2 ? 0.30 : 0.24);
+  frond.pinnaExp = PinnaExponent(leafSettings);
   frond.angleDeg = leafSettings.pinnaAngleDeg;
   frond.apexSweepDeg = leafSettings.pinnaApexSweepDeg;
   frond.droopDeg = leafSettings.pinnaDroopDeg;

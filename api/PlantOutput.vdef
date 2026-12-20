@@ -755,8 +755,10 @@ record FrondShape {
   bipinnate: bool
   subPairs: f64
   terminal: bool
-  // A pinna's length (× the frond's, × ageF^1.5, × its place's envelope).
+  // A pinna's length (× the frond's, × ageF^1.5, × its place's envelope sin(π u^pinnaExp), u
+  // its place along the blade, 0..1).
   pinnaLength: f64
+  pinnaExp: f64
   angleDeg: f64
   apexSweepDeg: f64
   droopDeg: f64

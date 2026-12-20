@@ -77,6 +77,7 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
   const double segmentFraction = 1 / segmentCount, segmentLength = frondLength * segmentFraction;
   const double pinnaLengthFraction = (leafSettings.pinnaLengthFrac > 0 ? leafSettings.pinnaLengthFrac : (isBipinnate ? 0.30 : 0.24)) * js::Pow(leafAge, 1.5);
   const double coil = (1 - leafAge) * leafSettings.circinateCoil + leafContext.vernationCoil;
+  const double pinnaExponent = PinnaExponent(leafSettings);
   Vec3 position = basePoint, direction = vector3::Norm(outDirection);
   // up is the frond's upper (adaxial) face; a positive arch bends away from it
   Vec3 side = vector3::Scale(vector3::Norm(vector3::Perp(sideHint, direction)), -1);
@@ -95,7 +96,7 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
     while (k < pairs && (k + 0.5) / pairs < segmentEndU) {
       const double pinnaU = (k + 0.5) / pairs;
       k++;
-      const double envelope = js::Sin(js::Pow(pinnaU, 0.65) * js::PI);
+      const double envelope = js::Sin(js::Pow(pinnaU, pinnaExponent) * js::PI);
       const double pinnaLength = frondLength * pinnaLengthFraction * envelope;
       // Too small to show yet, but its draws are still taken, so the pinnae after it draw
       // the same at every age (a parametric frond).
@@ -140,7 +141,7 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
     while (interjectedRatio > 0 && interjectedPair < pairs && interjectedPair / pairs < segmentEndU) {
       const double leafletU = interjectedPair / pairs;
       interjectedPair++;
-      const double leafletLength = frondLength * pinnaLengthFraction * js::Sin(js::Pow(leafletU, 0.65) * js::PI) * interjectedRatio;
+      const double leafletLength = frondLength * pinnaLengthFraction * js::Sin(js::Pow(leafletU, pinnaExponent) * js::PI) * interjectedRatio;
       const double tint = colorTint * (1 + 0.06 * leafRandom.nextSigned());
       // (too small or too far to show: its blades' draws are taken all the same)
       if (leafletLength < 0.006 || leafContext.bladeLod >= 2) {
