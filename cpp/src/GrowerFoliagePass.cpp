@@ -189,7 +189,7 @@ void Grower::basalRosette() {
       const Vec3 radial = vector3::Add(vector3::Scale(sideAxisX, js::Cos(azimuth)), vector3::Scale(sideAxisZ, js::Sin(azimuth)));
       if (fraction < headShare) {
         const double headFraction = fraction / headShare;
-        const Vec3 headBase = vector3::AddScaled(vector3::Scale(radial, config.crownRadius * 0.2), upAxis, 0.01);
+        const Vec3 headBase = vector3::AddScaled(vector3::AddScaled(centre, radial, config.crownRadius * 0.2), upAxis, 0.01);
         const Color headColor = color3::Lerp(baseLeafColor, blanchColor, Clamp(config.headBlanch, 0, 1) * (1 - 0.6 * headFraction));
         const Vec3 headWind = {0, 0, rosetteWindPhase + 0 * leafSource.next()};
         const double headOcclusion = Clamp(lightAt(headBase), 0.3, 1) * Mix(0.75, 1, headFraction);
@@ -401,7 +401,7 @@ void Grower::basalRosette() {
       baseLeafColor = keepColor;
     }
   };
-  rosette({0, 0, 0}, count, 0, 1);
+  rosette(vector3::Scale(upAxis, taprootShoulder()), count, 0, 1);
   if (!organsOn || config.stolonCount <= 0) return;
   // stolons: each runs out over STOLON_RUN_SPAN of the time to maturity, then roots a daughter rosette at its tip
   PRNG stolonRandom(Nz(Hash32(config.seed, 0x73746c)));

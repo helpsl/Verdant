@@ -2028,12 +2028,19 @@ void ReproductionPass::run() {
 }
 
 // Optional subterranean storage organ: a taproot, a pericarp grown down
+double Grower::taprootMaxRadius() const { return js::Max(0.055, config.fruitScale * 1.4) * site.lengthScale; }
+// how far the taproot's top stands above the soil (habit.taprootExposed01): its rosette's height
+double Grower::taprootShoulder() const {
+  if (config.subterranean != SubterraneanOrgan::Taproot || !(config.taprootExposed > 0.005)) return 0;
+  return Clamp(config.taprootExposed, 0, 0.8) * js::Max(0.004, taprootMaxRadius() * 2 * js::Max(1.2, config.fruitElongation));
+}
+
 void Grower::taproot() {
   if (config.subterranean != SubterraneanOrgan::Taproot) return;
   ReproductionPass reproductionPass(*this);
   reproductionPass.matureColor = HexRgb(config.fruitMatureColor.view());
   ReproductionPass::PericarpOptions options;
-  options.maxRadius = js::Max(0.055, config.fruitScale * 1.4) * site.lengthScale;
+  options.maxRadius = taprootMaxRadius();
   options.elongation = js::Max(1.2, config.fruitElongation);
   options.peak = 0.22;
   options.taper = js::Max(0.65, config.fruitTaper);
@@ -2045,7 +2052,7 @@ void Grower::taproot() {
   // down with gravity; as it fades, along the planting axis and away from the light
   const Vec3 unguidedDirection = vector3::Lerp(vector3::Scale(upAxis, -1), vector3::Scale(lightDirection, -1), 0.5);
   const Vec3 rootDirection = gravityScale >= 1 ? gravityDirection : vector3::Norm(vector3::Lerp(unguidedDirection, gravityDirection, gravityCue));
-  reproductionPass.emitPericarp({0, 0.01, 0}, rootDirection, options, reproductionPass.matureColor, {0, 0, 0}, 0, 0.75);
+  reproductionPass.emitPericarp(vector3::AddScaled({0, 0.01, 0}, rootDirection, -taprootShoulder()), rootDirection, options, reproductionPass.matureColor, {0, 0, 0}, 0, 0.75);
 }
 
 // A tuber's length at the age: it swells from its stolon's arrival to maturity, the first

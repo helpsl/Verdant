@@ -301,6 +301,8 @@ public:
     std::vector<double> scale, radius, tilt, lean, siteMove;
   } clusterDiagnostics;
   void taproot();
+  double taprootMaxRadius() const;
+  double taprootShoulder() const;
   void tubers();
   double tuberLength(int rank, double arrival) const;
   double tuberElongation() const { return Clamp(config.tuberElongation, 0.6, 4); }
