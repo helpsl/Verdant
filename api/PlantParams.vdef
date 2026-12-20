@@ -286,7 +286,10 @@ struct Leaf {
   foliageStart01: f64? = null @core(foliageStart)
   // Leaves per bud. null = auto.
   leavesPerCluster: f64? = null @core(leafCluster)
-  // Leaf Density.
+  // Leaf Density: sets the leaves per bud when leavesPerCluster is null (auto: 2 × this per
+  // bud, 3 × on a ribbed stem), and the number of leaves in a basal rosette or tussock (26 ×,
+  // 44 ×) and an apical crown (14 ×). An axis whose leavesPerCluster is given takes that count
+  // as it is, and ignores this.
   leafDensity: f64 = 1 @range(0, 8)
   // Leaf length (m).
   sizeM: f64 = 0.45 @core(leafSize)
