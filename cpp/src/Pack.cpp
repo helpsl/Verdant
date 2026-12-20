@@ -1189,7 +1189,12 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
   out.pbrMetallicRoughness.roughnessFactor = Clamp(roughness, 0, 1);
   out.doubleSided = static_cast<uint8_t>(doubleSided);
   out.alphaMode = VerdantAlphaModeOPAQUE;
-  if (veins) out.normalTexture = block.add(VerdantNormalTextureInfo{0, 1});
+  if (veins) {
+    VerdantNormalTextureInfo normal{};
+    normal.index = 0;
+    normal.scale = 1;
+    out.normalTexture = block.add(normal);
+  }
   if (patterned) {
     VerdantMaterialExtras extras{};
     VerdantBarkExtras& written = extras.bark;
