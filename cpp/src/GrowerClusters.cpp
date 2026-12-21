@@ -39,7 +39,8 @@ constexpr double WOOD_LINE_TOLERANCE_BLADES[NEEDLE_LEVELS] = {0, 0, 1.0 / 32, 1.
 constexpr double WOOD_LINE_TOLERANCE_NEEDLES[NEEDLE_LEVELS] = {0, 0, 1, 2, 4};
 constexpr uint32_t WOOD_DOME_RINGS = 3; // a sweep's last rings: its tip's dome
 
-Vec3 Sl3(const std::vector<double>& values, uint32_t vertex) { return {values[vertex * 3], values[vertex * 3 + 1], values[vertex * 3 + 2]}; }
+template <class Real>
+Vec3 Sl3(const std::vector<Real>& values, uint32_t vertex) { return {values[vertex * 3], values[vertex * 3 + 1], values[vertex * 3 + 2]}; }
 
 double DescDist(const std::array<double, 8>& a, const std::array<double, 8>& b) {
   double squaredDistance = 0;
@@ -221,7 +222,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
     MeshBuffer mesh;
     for (const Branch* branch : cluster.branches) copyRanges(mesh, *referenceTree.leaves, branch->foliageRanges);
     size_t leafIndex = 0;
-    std::vector<double> grown(LEAF_INST_STRIDE);
+    std::vector<float> grown(LEAF_INST_STRIDE);
     for (const Run& run : runs) {
       const MeshBuffer* lodMesh = lodMeshOf(run, clusterLevels - 1 + thinning);
       for (size_t j = run.first; j < run.end; j++) {
@@ -302,8 +303,8 @@ std::array<double, 8> DescribeCluster(const ClusterDesc& cluster) {
   return {js::Log(js::Max(1e-6, cluster.size)) * 3, (cluster.baseRadius / js::Max(1e-6, cluster.size)) * 20, cluster.tilt, cluster.age, cluster.light, localDirection[0] * 2, localDirection[1] * 2, localDirection[2] * 2};
 }
 
-void ExpandLeafInstance(MeshBuffer& out, const MeshBuffer& leafTemplate, const std::vector<double>& instances, size_t offset, const ClusterDesc* frame,
-                        const std::vector<double>* timelines, size_t timelineOffset) {
+void ExpandLeafInstance(MeshBuffer& out, const MeshBuffer& leafTemplate, const std::vector<float>& instances, size_t offset, const ClusterDesc* frame,
+                        const std::vector<float>* timelines, size_t timelineOffset) {
   const uint32_t base = out.count;
   const std::optional<Timeline> savedTimeline = out.newTimeline;
   if (timelines && !timelines->empty()) out.newTimeline = Timeline{(*timelines)[timelineOffset], (*timelines)[timelineOffset + 1], (*timelines)[timelineOffset + 2], (*timelines)[timelineOffset + 3]};
@@ -405,7 +406,7 @@ void Grower::placeClusters() {
     return points;
   };
   for (Branch* branch : clusterRoots) {
-    const ClusterDesc& cluster = *branch->cluster; // NOLINT(bugprone-unchecked-optional-access): every cluster root has its cluster (cutClusters)
+    const ClusterDesc& cluster = *branch->cluster;
     const auto description = DescribeCluster(cluster);
     size_t best = 0;
     for (size_t i = 1; i < pool.size(); i++)
@@ -453,8 +454,8 @@ void Grower::placeClusters() {
     ClusterSet& clusterSet = sets[size_t(setOf[best])];
     clusterSet.roots.push_back(branch);
     const Vec3 rightScaled = vector3::Scale(instance.right, scale), upScaled = vector3::Scale(instance.upward, scale), headingScaled = vector3::Scale(instance.heading, scale);
-    clusterSet.instances.insert(clusterSet.instances.end(), {cluster.base[0], cluster.base[1], cluster.base[2], rightScaled[0], rightScaled[1], rightScaled[2], upScaled[0], upScaled[1], upScaled[2], headingScaled[0], headingScaled[1], headingScaled[2], 0, 0, 0, 0, 1,
-                                                             static_cast<double>(cluster.order), 1, cluster.wind0[0], 0, cluster.wind0[2]});
+    Append(clusterSet.instances, {cluster.base[0], cluster.base[1], cluster.base[2], rightScaled[0], rightScaled[1], rightScaled[2], upScaled[0], upScaled[1], upScaled[2], headingScaled[0], headingScaled[1], headingScaled[2], 0, 0, 0, 0, 1,
+                                  static_cast<double>(cluster.order), 1, cluster.wind0[0], 0, cluster.wind0[2]});
     clusterSet.instanceCount++;
     clusterSet.car.push_back(branch->parentBranch ? carAt(branch->parentBranch->nodes[size_t(branch->parentIndex)], cluster.base) : -1);
     clusterSet.windCar.push_back(clusterSet.car.back());
@@ -473,7 +474,7 @@ void Grower::placeClusters() {
   for (ClusterSet& clusterSet : clusterSets) {
     for (const Branch* root : clusterSet.roots) {
       const Span interval = axisInterval(*root);
-      clusterSet.life.insert(clusterSet.life.end(), {Clamp(interval[0], 0, ageYears), interval[1] > ageYears ? js::POSITIVE_INFINITY : js::Max(interval[1], interval[0])});
+      Append(clusterSet.life, {Clamp(interval[0], 0, ageYears), interval[1] > ageYears ? js::POSITIVE_INFINITY : js::Max(interval[1], interval[0])});
     }
     clusterSet.roots.clear();
   }
@@ -481,6 +482,10 @@ void Grower::placeClusters() {
 
 void Grower::grow() {
   skeleton();
+  // what only growing the axes needs
+  woodSpace.reset();
+  growQueue = {};
+  earlyQueue = {};
   shed();
   roots();
   woodAtAge();

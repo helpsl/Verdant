@@ -22,10 +22,13 @@ public:
   // count zeroed Ts at the end: their offset (never 0, even for none)
   template <class T>
   uint32_t reserve(size_t count = 1) {
-    const size_t offset = (bytes.size() + 7) / 8 * 8;
-    bytes.resize(offset + count * sizeof(T), 0);
+    const size_t offset = (bytes.size() + 7) / 8 * 8, end = offset + count * sizeof(T);
+    if (end > bytes.capacity()) bytes.reserve(end + end / 8); // past what expect made room for: grow by an eighth, not double
+    bytes.resize(end, 0);
     return static_cast<uint32_t>(offset);
   }
+  // room for about this many more bytes, so the lists that follow are written without regrowing
+  void expect(size_t moreBytes) { bytes.reserve(bytes.size() + moreBytes + moreBytes / 16); }
   template <class T>
   void put(uint32_t offset, const T& value) { std::memcpy(bytes.data() + offset, &value, sizeof(T)); }
   // the i-th of the Ts reserved at offset

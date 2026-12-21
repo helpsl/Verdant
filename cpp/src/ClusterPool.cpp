@@ -113,6 +113,13 @@ const std::vector<ClusterTemplate>* KeepClusterPool(uint64_t key, std::vector<Cl
 void ClearClusterPools() { KeptPools().clear(); }
 
 void WriteClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint8_t>& out) {
+  size_t expected = out.size() + 12;
+  for (const ClusterTemplate& clusterTemplate : pool) {
+    expected += ByteWriter::meshBytes(clusterTemplate.wood) + 256 + clusterTemplate.sites.size() * 512;
+    for (const MeshBuffer& level : clusterTemplate.woodLevels) expected += ByteWriter::meshBytes(level);
+    for (const MeshBuffer& level : clusterTemplate.levels) expected += ByteWriter::meshBytes(level);
+  }
+  out.reserve(expected);
   ByteWriter writer{out};
   writer.u32(POOL_MAGIC);
   writer.u32(POOL_FORMAT);

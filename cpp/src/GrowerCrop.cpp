@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <optional>
@@ -130,23 +131,27 @@ void Grower::cropBend() {
     const Sums& axisSums = sums[branch];
     Vec3 summedTurn{};
     Rigid fullMotion = identity, permanentMotion = identity;
-    if (branch->parentBranch && branch->parentBranch->nodes[size_t(branch->parentIndex)]->hasCropMotion) {
+    int32_t shared = -1; // the motion the node before had: a node that moves just as it did shares it
+    if (branch->parentBranch && branch->parentBranch->nodes[size_t(branch->parentIndex)]->hasCropMotion()) {
       const Node* parentNode = branch->parentBranch->nodes[size_t(branch->parentIndex)];
-      summedTurn = parentNode->cropTurn;
-      fullMotion = parentNode->fullCropMotion;
-      permanentMotion = parentNode->setCropMotion;
+      summedTurn = cropOf(*parentNode).turn;
+      fullMotion = cropOf(*parentNode).full;
+      permanentMotion = cropOf(*parentNode).set;
+      shared = parentNode->cropMotion;
     }
     for (size_t i = 0; i < branch->nodes.size(); i++) {
       Node* node = branch->nodes[i];
-      if (node->supported) {
+      if (supportOf(*node).supported) {
         summedTurn = {0, 0, 0};
         fullMotion = identity;
         permanentMotion = identity;
       }
-      node->hasCropMotion = true;
-      node->fullCropMotion = fullMotion;
-      node->setCropMotion = permanentMotion;
-      node->cropTurn = summedTurn;
+      const CropMotion motion{fullMotion, permanentMotion, summedTurn};
+      if (shared < 0 || std::memcmp(&cropMotions[size_t(shared)], &motion, sizeof motion) != 0) {
+        shared = int32_t(cropMotions.size());
+        cropMotions.push_back(motion);
+      }
+      node->cropMotion = shared;
       if (i + 1 >= branch->nodes.size()) break;
       // the segment to the next node carries everything from that node on
       const Vec3 position = node->position, moment = vector3::Sub(axisSums.moments[i + 1], vector3::Cross(position, axisSums.forces[i + 1]));
@@ -230,14 +235,14 @@ void Grower::cropBend() {
     const Carrier& car = cars[size_t(carId)];
     std::optional<SegmentPoint> segment;
     if (car.hasAt) {
-      if (car.node->hasCropMotion) segment = SegmentPoint{car.node, car.node, 0, -1, false};
+      if (car.node->hasCropMotion()) segment = SegmentPoint{car.node, car.node, 0, -1, false};
     } else if (car.branch)
       segment = onBranch(car.branch, point);
     else {
       auto nodeFound = nodeAt.find(car.node);
       if (nodeFound != nodeAt.end()) segment = alongBranch(nodeFound->second.branch, nodeFound->second.i - 1, nodeFound->second.i + 1, point);
     }
-    if (!segment || !segment->startNode->hasCropMotion) return std::nullopt;
+    if (!segment || !segment->startNode->hasCropMotion()) return std::nullopt;
     const Vec3 anchor = car.hasAt ? car.basePoint : point;
     const double anchorX = anchor[0], anchorY = anchor[1], anchorZ = anchor[2], endWeight = segment->fraction, startWeight = 1 - endWeight;
     auto moved = [&](const Rigid& startMotion, const Rigid& endMotion) -> Vec3 {
@@ -247,15 +252,15 @@ void Grower::cropBend() {
               point[1] + startWeight * (startRotation[3] * anchorX + startRotation[4] * anchorY + startRotation[5] * anchorZ + startTranslation[1]) + endWeight * (endRotation[3] * anchorX + endRotation[4] * anchorY + endRotation[5] * anchorZ + endTranslation[1]) - anchorY,
               point[2] + startWeight * (startRotation[6] * anchorX + startRotation[7] * anchorY + startRotation[8] * anchorZ + startTranslation[2]) + endWeight * (endRotation[6] * anchorX + endRotation[7] * anchorY + endRotation[8] * anchorZ + endTranslation[2]) - anchorZ};
     };
-    const Vec3 setPosition = held(point, moved(segment->startNode->setCropMotion, segment->endNode->setCropMotion), floor), fullPosition = held(point, moved(segment->startNode->fullCropMotion, segment->endNode->fullCropMotion), floor);
+    const Vec3 setPosition = held(point, moved(cropOf(*segment->startNode).set, cropOf(*segment->endNode).set), floor), fullPosition = held(point, moved(cropOf(*segment->startNode).full, cropOf(*segment->endNode).full), floor);
     return Bend{setPosition, {fullPosition[0] - setPosition[0], fullPosition[1] - setPosition[1], fullPosition[2] - setPosition[2]}};
   };
-  auto vectorAt = [](const std::vector<double>& values, uint32_t vertex) { return Vec3{values[vertex * 3], values[vertex * 3 + 1], values[vertex * 3 + 2]}; };
+  auto vectorAt = [](const auto& values, uint32_t vertex) { return Vec3{values[vertex * 3], values[vertex * 3 + 1], values[vertex * 3 + 2]}; };
 
   // the meshes: every vertex by its carrier (a growth origin by its own place)
   for (MeshBuffer* mesh : {&wood, leaves, reproduction}) {
     const std::vector<MeshBuffer::CarrierRun>& runs = mesh->carRuns;
-    std::vector<double> offsets(size_t(mesh->count) * 3, 0.0);
+    std::vector<float> offsets(size_t(mesh->count) * 3, 0.0F);
     for (size_t runIndex = 0; runIndex < runs.size(); runIndex++) {
       const uint32_t end = runIndex + 1 < runs.size() ? runs[runIndex + 1].firstVertex : mesh->count;
       if (runs[runIndex].car < 0) continue;
@@ -264,11 +269,11 @@ void Grower::cropBend() {
         const auto originBend = mesh->hasOrigins ? bendOf(runs[runIndex].car, vectorAt(mesh->origins, vertex), 0) : std::nullopt;
         if (bend)
           for (int axis = 0; axis < 3; axis++) {
-            mesh->positions[vertex * 3 + axis] = bend->setPosition[size_t(axis)];
-            offsets[vertex * 3 + axis] = bend->cropOffset[size_t(axis)];
+            mesh->positions[vertex * 3 + axis] = float(bend->setPosition[size_t(axis)]);
+            offsets[vertex * 3 + axis] = float(bend->cropOffset[size_t(axis)]);
           }
         if (originBend)
-          for (int axis = 0; axis < 3; axis++) mesh->origins[vertex * 3 + axis] = originBend->setPosition[size_t(axis)];
+          for (int axis = 0; axis < 3; axis++) mesh->origins[vertex * 3 + axis] = float(originBend->setPosition[size_t(axis)]);
       }
     }
     mesh->cropOffsets = std::move(offsets);
@@ -285,11 +290,11 @@ void Grower::cropBend() {
     };
     for (size_t j = 0; j < tubePointNode.size(); j++) {
       const Node* node = tubePointNode[j];
-      if (!node || !node->hasCropMotion) continue;
+      if (!node || !node->hasCropMotion()) continue;
       const size_t pointStart = j * TUBE_POINT_STRIDE;
       const Vec3 position{points[pointStart], points[pointStart + 1], points[pointStart + 2]}, normal{points[pointStart + 3], points[pointStart + 4], points[pointStart + 5]};
-      const Vec3 setPosition = held(position, apply(node->setCropMotion, position), 0), fullPosition = held(position, apply(node->fullCropMotion, position), 0);
-      const Mat3& rotation = node->setCropMotion.rotation;
+      const Vec3 setPosition = held(position, apply(cropOf(*node).set, position), 0), fullPosition = held(position, apply(cropOf(*node).full, position), 0);
+      const Mat3& rotation = cropOf(*node).set.rotation;
       const Vec3 rotatedNormal = vector3::Norm({rotation[0] * normal[0] + rotation[1] * normal[1] + rotation[2] * normal[2], rotation[3] * normal[0] + rotation[4] * normal[1] + rotation[5] * normal[2], rotation[6] * normal[0] + rotation[7] * normal[1] + rotation[8] * normal[2]});
       for (size_t axis = 0; axis < 3; axis++) {
         points[pointStart + axis] = static_cast<float>(setPosition[axis]);
@@ -305,10 +310,10 @@ void Grower::cropBend() {
   }
   // the instance sets: an instance only moves, so its origin stops where its lowest point
   // would meet the ground (the corners of its shape's box, through its axes)
-  auto bendSet = [&](const MeshBuffer* templateMesh, int count, std::vector<double>& instances, const std::vector<double>& life,
-                     const std::vector<int32_t>& car, std::vector<double>& cropOffsets) {
-    cropOffsets.assign(size_t(count) * 3, 0.0);
-    const std::vector<double>* shapePositions = templateMesh ? &templateMesh->positions : nullptr;
+  auto bendSet = [&](const MeshBuffer* templateMesh, int count, std::vector<float>& instances, const std::vector<float>& life,
+                     const std::vector<int32_t>& car, std::vector<float>& cropOffsets) {
+    cropOffsets.assign(size_t(count) * 3, 0.0F);
+    const std::vector<float>* shapePositions = templateMesh ? &templateMesh->positions : nullptr;
     Vec3 boxMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, boxMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
     if (shapePositions)
       for (size_t i = 0; i < shapePositions->size(); i += 3)
@@ -350,13 +355,13 @@ void Grower::cropBend() {
   }
   // axis organs (leaves, tendrils; not one gone by the age): their base's segment and its
   // nodes' transforms round it, for BendMesh
-  auto nodeBend = [](const Node* node, std::vector<double>& out) {
+  auto nodeBend = [this](const Node* node, std::vector<double>& out) {
     out.insert(out.end(), node->position.begin(), node->position.end());
-    if (node->hasCropMotion) {
-      out.insert(out.end(), node->setCropMotion.rotation.begin(), node->setCropMotion.rotation.end());
-      out.insert(out.end(), node->setCropMotion.translation.begin(), node->setCropMotion.translation.end());
-      out.insert(out.end(), node->fullCropMotion.rotation.begin(), node->fullCropMotion.rotation.end());
-      out.insert(out.end(), node->fullCropMotion.translation.begin(), node->fullCropMotion.translation.end());
+    if (node->hasCropMotion()) {
+      out.insert(out.end(), cropOf(*node).set.rotation.begin(), cropOf(*node).set.rotation.end());
+      out.insert(out.end(), cropOf(*node).set.translation.begin(), cropOf(*node).set.translation.end());
+      out.insert(out.end(), cropOf(*node).full.rotation.begin(), cropOf(*node).full.rotation.end());
+      out.insert(out.end(), cropOf(*node).full.translation.begin(), cropOf(*node).full.translation.end());
     } else
       out.insert(out.end(), 24, js::NOT_A_NUMBER);
   };
@@ -371,7 +376,7 @@ void Grower::cropBend() {
                                                                                    : organ.hasRadiusKeys ? OrganBase(organSet, organ, age)
                                                                                                          : organ.base[0];
       const auto segment = onBranch(car.branch, basePosition);
-      if (!segment || !segment->startNode->hasCropMotion) continue;
+      if (!segment || !segment->startNode->hasCropMotion()) continue;
       const std::vector<Node*>& nodes = car.branch->nodes;
       const int firstIndex = static_cast<int>(js::Max(0, segment->j - 2)), lastIndex = static_cast<int>(js::Min(static_cast<int>(nodes.size()) - 1, segment->j + 3));
       organ.bend.clear();
@@ -397,26 +402,28 @@ double FruitSize(const Timeline& timeline, double phase) {
 // points not on roots by a grid (cells of CELL_M)
 struct AttachIndex {
   static constexpr double CELL_M = 0.25;
-  std::map<const Node*, size_t> pointOf;
-  std::map<const Node*, std::pair<const Branch*, size_t>> axisOf;
   std::map<std::array<int64_t, 3>, std::vector<size_t>> grid;
   static std::array<int64_t, 3> cellOf(const Vec3& position) {
     return {static_cast<int64_t>(std::floor(position[0] / CELL_M)), static_cast<int64_t>(std::floor(position[1] / CELL_M)), static_cast<int64_t>(std::floor(position[2] / CELL_M))};
   }
 };
 
-AttachIndex Grower::attachIndex() const {
+AttachIndex Grower::attachIndex() {
   AttachIndex index;
   auto nodesOf = [](const Branch& branch) -> const std::vector<Node*>& { return branch.hasNodesAll ? branch.nodesAll : branch.nodes; };
+  // (a node on more than one list keeps what it was given first)
   for (const auto& [branch, points] : tubeNodePoints) {
     const std::vector<Node*>& nodes = nodesOf(*branch);
-    for (size_t i = 0; i < points.size() && i < nodes.size(); i++) index.pointOf.emplace(nodes[i], points[i]);
+    for (size_t i = 0; i < points.size() && i < nodes.size(); i++)
+      if (nodes[i]->tubePoint == Node::NO_POINT) nodes[i]->tubePoint = uint32_t(points[i]);
   }
   for (const std::vector<Branch*>* list : {&branches, &tubeAxes})
     for (const Branch* branch : *list) {
-      for (size_t i = 0; i < branch->nodes.size(); i++) index.axisOf.emplace(branch->nodes[i], std::pair{branch, i});
+      for (Node* node : branch->nodes)
+        if (!node->axis) node->axis = branch;
       if (branch->hasNodesAll)
-        for (size_t i = 0; i < branch->nodesAll.size(); i++) index.axisOf.emplace(branch->nodesAll[i], std::pair{branch, i});
+        for (Node* node : branch->nodesAll)
+          if (!node->axis) node->axis = branch;
     }
   for (size_t tube = 0; tube * TUBE_STRIDE < tubes.tubes.size(); tube++) {
     const float* record = &tubes.tubes[tube * TUBE_STRIDE];
@@ -458,12 +465,10 @@ double Grower::attachPointOf(const AttachIndex& index, const Vec3& position, int
     }
   }
   for (int depth = 0; node && depth < 64; depth++) {
-    auto found = index.pointOf.find(node);
-    if (found != index.pointOf.end()) return static_cast<double>(found->second);
-    auto axis = index.axisOf.find(node);
-    if (axis == index.axisOf.end() || axis->second.first->parentBranch == nullptr) break;
-    const Branch& parent = *axis->second.first->parentBranch;
-    const auto parentIndex = static_cast<size_t>(axis->second.first->parentIndex);
+    if (node->tubePoint != Node::NO_POINT) return static_cast<double>(node->tubePoint);
+    if (!node->axis || node->axis->parentBranch == nullptr) break;
+    const Branch& parent = *node->axis->parentBranch;
+    const auto parentIndex = static_cast<size_t>(node->axis->parentIndex);
     node = parentIndex < nodesOf(parent).size() ? nodesOf(parent)[parentIndex] : nullptr;
   }
   double attach = -1;
@@ -487,7 +492,7 @@ double Grower::attachPointOf(const AttachIndex& index, const Vec3& position, int
 }
 
 // Each instance moves with its attachPointOf; its sway is left as its own beyond that point's.
-void Grower::attachInstances(const AttachIndex& index, std::vector<double>& instances, int instanceCount, const std::vector<int32_t>& carriers, std::vector<double>& attach) const {
+void Grower::attachInstances(const AttachIndex& index, std::vector<float>& instances, int instanceCount, const std::vector<int32_t>& carriers, std::vector<double>& attach) const {
   attach.assign(size_t(instanceCount), -1);
   if (tubeNodePoints.empty()) return;
   for (int j = 0; j < instanceCount; j++) {
@@ -515,6 +520,33 @@ void Grower::attachStalks(const AttachIndex& index) {
   }
 }
 
+void Grower::releaseAxes() {
+  branches = {};
+  tubeAxes = {};
+  matureList = {};
+  aerialRoots = {};
+  clusterRoots = {};
+  tubePointNode = {};
+  tubeNodePoints = {};
+  clusterInstances = {};
+  lateralRootBearings = {};
+  cropMotions = {};
+  nodeSupports = {};
+  nodeRoots = {};
+  cars = {};
+  branchPool.clear();
+  branchPool.shrink_to_fit();
+  nodeBlocks.clear();
+  nodeBlocks.shrink_to_fit();
+  nodesInBlock = NODE_BLOCK;
+  budBlocks.clear();
+  budBlocks.shrink_to_fit();
+  budsInBlock = BUD_BLOCK;
+  for (LeafSet& leafSet : leafSets) leafSet.car = leafSet.windCar = {};
+  for (ClusterSet& clusterSet : clusterSets) clusterSet.car = clusterSet.windCar = {};
+  for (ReproductionSet& reproductionSet : reproductionSets) reproductionSet.car = reproductionSet.windCar = {};
+}
+
 void Grower::finish() {
   taproot();
   tubers();
@@ -528,7 +560,7 @@ void Grower::finish() {
     const ClusterTemplate& clusterTemplate = (*clusterContext->pool)[size_t(clusterSet.templateIndex)];
     for (int j = 0; j < clusterSet.instanceCount; j++) {
       const size_t instanceStart = size_t(j) * LEAF_INST_STRIDE;
-      const std::vector<double>& instances = clusterSet.instances;
+      const std::vector<float>& instances = clusterSet.instances;
       const double extent = js::Hypot(instances[instanceStart + 3], instances[instanceStart + 4], instances[instanceStart + 5]) * clusterTemplate.bound;
       maxY = js::Max(maxY, instances[instanceStart + 1] + extent);
       maxRadius = js::Max(maxRadius, js::Hypot(instances[instanceStart], instances[instanceStart + 2]) + extent);
@@ -544,6 +576,7 @@ void Grower::finish() {
   collider = isTrunkCap ? Collider{true, js::Max(0.12, effectiveRadius * 1.15), js::Min(maxY, effectiveHeight * 0.85)}
                         : Collider{false, js::Max(0.25, maxRadius * 0.85), maxY};
 
+  trimStreams();
   const AttachIndex windIndex = attachIndex();
   for (LeafSet& leafSet : leafSets) attachInstances(windIndex, leafSet.instances, leafSet.instanceCount, leafSet.windCar, leafSet.attach);
   for (ClusterSet& clusterSet : clusterSets) attachInstances(windIndex, clusterSet.instances, clusterSet.instanceCount, clusterSet.windCar, clusterSet.attach);
@@ -552,33 +585,78 @@ void Grower::finish() {
   // Playback: the instances gone by the age move apart (st.gone), so the set itself is
   // the plant at the age
   for (LeafSet& leafSet : leafSets) {
-    const std::vector<double>& lifetimes = leafSet.life;
+    const std::vector<float>& lifetimes = leafSet.life;
     if (lifetimes.empty() || !leafSet.instanceCount) continue;
     int goneCount = 0;
     for (int j = 0; j < leafSet.instanceCount; j++)
       if (lifetimes[size_t(2 * j + 1)] <= ageYears) goneCount++;
     if (!goneCount) continue;
-    LeafSet::Gone keep, gone;
-    std::vector<int32_t> keepCar;
-    keep.hasCropOffsets = gone.hasCropOffsets = leafSet.hasCropOffsets;
+    // the larger side closes up in place and only the smaller is copied out
+    const bool goneSmaller = goneCount * 2 <= leafSet.instanceCount;
+    const auto copiedCount = size_t(goneSmaller ? goneCount : leafSet.instanceCount - goneCount);
+    LeafSet::Gone copied;
+    copied.instances.reserve(copiedCount * LEAF_INST_STRIDE);
+    copied.timeline.reserve(copiedCount * 4);
+    copied.life.reserve(copiedCount * 2);
+    if (leafSet.hasCropOffsets) copied.cropOffsets.reserve(copiedCount * 3);
+    copied.attach.reserve(copiedCount);
+    const bool hasCar = !leafSet.car.empty();
+    std::vector<int32_t> copiedCar;
+    size_t inPlaceCount = 0;
+    auto moveBlock = [](std::vector<float>& values, size_t width, size_t from, size_t to) { std::copy_n(values.begin() + long(from * width), width, values.begin() + long(to * width)); };
+    auto appendBlock = [](auto& out, const auto& values, size_t width, size_t from) { out.insert(out.end(), values.begin() + long(from * width), values.begin() + long((from + 1) * width)); };
     for (int j = 0; j < leafSet.instanceCount; j++) {
       const auto instanceIndex = size_t(j);
-      LeafSet::Gone& destination = lifetimes[2 * instanceIndex + 1] <= ageYears ? gone : keep;
-      destination.instances.insert(destination.instances.end(), leafSet.instances.begin() + long(instanceIndex * LEAF_INST_STRIDE), leafSet.instances.begin() + long((instanceIndex + 1) * LEAF_INST_STRIDE));
-      destination.timeline.insert(destination.timeline.end(), leafSet.timeline.begin() + long(instanceIndex * 4), leafSet.timeline.begin() + long(instanceIndex * 4 + 4));
-      destination.life.insert(destination.life.end(), {lifetimes[2 * instanceIndex], lifetimes[2 * instanceIndex + 1]});
-      if (destination.hasCropOffsets) destination.cropOffsets.insert(destination.cropOffsets.end(), leafSet.cropOffsets.begin() + long(instanceIndex * 3), leafSet.cropOffsets.begin() + long(instanceIndex * 3 + 3));
-      destination.attach.push_back(leafSet.attach[instanceIndex]);
-      if (&destination == &keep && !leafSet.car.empty()) keepCar.push_back(leafSet.car[instanceIndex]);
-      destination.instanceCount++;
+      const bool isGone = lifetimes[2 * instanceIndex + 1] <= ageYears;
+      if (isGone == goneSmaller) {
+        appendBlock(copied.instances, leafSet.instances, LEAF_INST_STRIDE, instanceIndex);
+        appendBlock(copied.timeline, leafSet.timeline, 4, instanceIndex);
+        appendBlock(copied.life, leafSet.life, 2, instanceIndex);
+        if (leafSet.hasCropOffsets) appendBlock(copied.cropOffsets, leafSet.cropOffsets, 3, instanceIndex);
+        copied.attach.push_back(leafSet.attach[instanceIndex]);
+        if (!isGone && hasCar) copiedCar.push_back(leafSet.car[instanceIndex]);
+        continue;
+      }
+      if (inPlaceCount != instanceIndex) {
+        moveBlock(leafSet.instances, LEAF_INST_STRIDE, instanceIndex, inPlaceCount);
+        moveBlock(leafSet.timeline, 4, instanceIndex, inPlaceCount);
+        moveBlock(leafSet.life, 2, instanceIndex, inPlaceCount);
+        if (leafSet.hasCropOffsets) moveBlock(leafSet.cropOffsets, 3, instanceIndex, inPlaceCount);
+        leafSet.attach[inPlaceCount] = leafSet.attach[instanceIndex];
+        if (!isGone && hasCar) leafSet.car[inPlaceCount] = leafSet.car[instanceIndex];
+      }
+      inPlaceCount++;
     }
-    leafSet.instances = std::move(keep.instances);
-    leafSet.timeline = std::move(keep.timeline);
-    leafSet.life = std::move(keep.life);
-    if (leafSet.hasCropOffsets) leafSet.cropOffsets = std::move(keep.cropOffsets);
-    leafSet.attach = std::move(keep.attach);
-    leafSet.car = std::move(keepCar);
-    leafSet.instanceCount = keep.instanceCount;
+    leafSet.instances.resize(inPlaceCount * LEAF_INST_STRIDE);
+    leafSet.timeline.resize(inPlaceCount * 4);
+    leafSet.life.resize(inPlaceCount * 2);
+    if (leafSet.hasCropOffsets) leafSet.cropOffsets.resize(inPlaceCount * 3);
+    leafSet.attach.resize(inPlaceCount);
+    LeafSet::Gone gone;
+    gone.hasCropOffsets = leafSet.hasCropOffsets;
+    if (goneSmaller) {
+      gone.instances = std::move(copied.instances);
+      gone.timeline = std::move(copied.timeline);
+      gone.life = std::move(copied.life);
+      gone.cropOffsets = std::move(copied.cropOffsets);
+      gone.attach = std::move(copied.attach);
+      gone.instanceCount = goneCount;
+      if (hasCar) leafSet.car.resize(inPlaceCount);
+    } else {
+      gone.instances = std::move(leafSet.instances);
+      gone.timeline = std::move(leafSet.timeline);
+      gone.life = std::move(leafSet.life);
+      if (gone.hasCropOffsets) gone.cropOffsets = std::move(leafSet.cropOffsets);
+      gone.attach = std::move(leafSet.attach);
+      gone.instanceCount = goneCount;
+      leafSet.instances = std::move(copied.instances);
+      leafSet.timeline = std::move(copied.timeline);
+      leafSet.life = std::move(copied.life);
+      leafSet.cropOffsets = std::move(copied.cropOffsets);
+      leafSet.attach = std::move(copied.attach);
+      leafSet.car = std::move(copiedCar);
+    }
+    leafSet.instanceCount = leafSet.instanceCount - goneCount;
     leafSet.gone = std::move(gone);
   }
   outLeafSets.clear();
@@ -669,6 +747,16 @@ void Grower::finish() {
       *mesh = MeshBuffer{};
       bladeOrgans.push_back(std::move(still));
     }
+  trimStreams();
+}
+
+void Grower::trimStreams() {
+  auto trim = [](auto&... streams) { (streams.shrink_to_fit(), ...); };
+  for (LeafSet& leafSet : leafSets) trim(leafSet.instances, leafSet.timeline, leafSet.life, leafSet.cropOffsets, leafSet.attach, leafSet.car, leafSet.windCar);
+  for (ClusterSet& clusterSet : clusterSets) trim(clusterSet.instances, clusterSet.life, clusterSet.cropOffsets, clusterSet.attach, clusterSet.car, clusterSet.windCar);
+  for (ReproductionSet& reproductionSet : reproductionSets)
+    trim(reproductionSet.instances, reproductionSet.timeline, reproductionSet.life, reproductionSet.anchor, reproductionSet.cropOffsets, reproductionSet.attach, reproductionSet.car, reproductionSet.windCar);
+  trim(tubes.tubes, tubes.points, tubes.wind, tubes.occlusionKeys, tubes.cropOffsets, tubePointNode);
 }
 
 } // namespace verdant

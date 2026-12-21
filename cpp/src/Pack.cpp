@@ -54,7 +54,8 @@ struct Stream {
   bool hasColor2 = false, hasColor3 = false, hasTimeline = false, hasOrigin = false, hasLoad = false, hasAttach = false;
   std::vector<uint32_t> index, attach;
 };
-std::vector<float> F32(const std::vector<double>& values) { return {values.begin(), values.end()}; }
+template <class Real>
+std::vector<float> F32(const std::vector<Real>& values) { return {values.begin(), values.end()}; }
 Stream ToStream(const MeshBuffer& mesh) {
   Stream stream;
   stream.vertexCount = mesh.count;
@@ -413,14 +414,24 @@ T Get(const std::vector<uint8_t>& buffer, size_t offset) {
   return value;
 }
 
+// a grower's instance set's streams (those it has; packing gives them back once read), and one instance of them
+struct Chunk {
+  std::vector<float>* instances;
+  int instanceCount;
+  std::vector<float>* timeline;
+  std::vector<float>* cropOffsets;
+  std::vector<float>* life;
+  std::vector<float>* anchor;
+  std::vector<double>* attach;
+  void release() const {
+    for (std::vector<float>* stream : {instances, timeline, cropOffsets, life, anchor})
+      if (stream) *stream = {};
+    if (attach) *attach = {};
+  }
+};
 struct Row {
-  const std::vector<double>* instances;
+  const Chunk* of;
   size_t j;
-  const std::vector<double>* timeline;
-  const std::vector<double>* cropOffsets;
-  const std::vector<double>* life;
-  const std::vector<double>* anchor;
-  const std::vector<double>* attach;
 };
 // a quantised set as written (for the plant's box)
 struct QuantisedSet {
@@ -453,7 +464,7 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
   Vec3 positionMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, positionMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   double colorMin = js::POSITIVE_INFINITY, colorMax = -js::POSITIVE_INFINITY, swayMax = 0, phaseMin = js::POSITIVE_INFINITY, phaseMax = -js::POSITIVE_INFINITY, bendMax = 0, loadMax = 0;
   for (const Row& row : rows) {
-    const std::vector<double>& instanceData = *row.instances;
+    const std::vector<float>& instanceData = *row.of->instances;
     const size_t dataOffset = row.j * STRIDE;
     for (size_t k = 0; k < 3; k++) {
       positionMin[k] = js::Min(positionMin[k], instanceData[dataOffset + k]);
@@ -469,7 +480,7 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
   std::vector<uint8_t>& bytes = quantised.instances;
   bytes.assign(rowCount * 24, 0);
   for (size_t i = 0; i < rowCount; i++) {
-    const std::vector<double>& instanceData = *rows[i].instances;
+    const std::vector<float>& instanceData = *rows[i].of->instances;
     const size_t dataOffset = rows[i].j * STRIDE, byteOffset = i * 24;
     for (size_t k = 0; k < 3; k++) Put<uint16_t>(bytes, byteOffset + k * 2, static_cast<uint16_t>(Unorm(instanceData[dataOffset + k], positionMin[k], range3[k], 65535)));
     const Vec3 axisX{instanceData[dataOffset + 3], instanceData[dataOffset + 4], instanceData[dataOffset + 5]}, axisY{instanceData[dataOffset + 6], instanceData[dataOffset + 7], instanceData[dataOffset + 8]}, axisZ{instanceData[dataOffset + 9], instanceData[dataOffset + 10], instanceData[dataOffset + 11]};
@@ -531,7 +542,7 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
   quantised.normalUp = normalUp;
   if (timed) {
     quantised.hasTimeline = true;
-    auto timeAt = [&](size_t i, size_t k) { const Row& row = rows[i]; return row.timeline ? (*row.timeline)[row.j * 4 + k] : ALWAYS_AT; };
+    auto timeAt = [&](size_t i, size_t k) { const Row& row = rows[i]; return row.of->timeline ? (*row.of->timeline)[row.j * 4 + k] : ALWAYS_AT; };
     bool same = true;
     for (size_t i = 1; i < rowCount && same; i++)
       for (size_t k = 0; k < 4; k++)
@@ -576,7 +587,7 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
   }
   auto lifeOf = [&](size_t i) -> std::array<double, 2> {
     const Row& row = rows[i];
-    return row.life ? std::array<double, 2>{(*row.life)[row.j * 2], (*row.life)[row.j * 2 + 1]} : std::array<double, 2>{0, js::POSITIVE_INFINITY};
+    return row.of->life ? std::array<double, 2>{(*row.of->life)[row.j * 2], (*row.of->life)[row.j * 2 + 1]} : std::array<double, 2>{0, js::POSITIVE_INFINITY};
   };
   bool anyLife = false;
   for (size_t i = 0; i < rowCount && !anyLife; i++) {
@@ -595,22 +606,22 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
   }
   bool anyAnchor = false;
   for (const Row& row : rows)
-    if (row.anchor && (*row.anchor)[row.j] >= 0) anyAnchor = true;
+    if (row.of->anchor && (*row.of->anchor)[row.j] >= 0) anyAnchor = true;
   if (anyAnchor) {
     quantised.anchor.assign(rowCount, 0);
     for (size_t i = 0; i < rowCount; i++) {
-      const double anchorTube = rows[i].anchor ? (*rows[i].anchor)[rows[i].j] : -1;
+      const double anchorTube = rows[i].of->anchor ? (*rows[i].of->anchor)[rows[i].j] : -1;
       quantised.anchor[i] = anchorTube >= 0 ? static_cast<uint32_t>(anchorTube) : 0xffffffffu;
     }
     quantised.hasAnchor = true;
   }
   bool anyAttach = false;
   for (const Row& row : rows)
-    if (row.attach && (*row.attach)[row.j] >= 0) anyAttach = true;
+    if (row.of->attach && (*row.of->attach)[row.j] >= 0) anyAttach = true;
   if (anyAttach) {
     quantised.attach.assign(rowCount, NO_ATTACH);
     for (size_t i = 0; i < rowCount; i++) {
-      const double point = rows[i].attach ? (*rows[i].attach)[rows[i].j] : -1;
+      const double point = rows[i].of->attach ? (*rows[i].of->attach)[rows[i].j] : -1;
       if (point >= 0) quantised.attach[i] = static_cast<uint32_t>(point);
     }
     quantised.hasAttach = true;
@@ -618,7 +629,7 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
   if (bendMax > 0) {
     quantised.bend.assign(rowCount * 4, 0);
     for (size_t i = 0; i < rowCount; i++) {
-      const std::vector<double>& instanceData = *rows[i].instances;
+      const std::vector<float>& instanceData = *rows[i].of->instances;
       const size_t dataOffset = rows[i].j * STRIDE;
       Put<int8_t>(quantised.bend, i * 4, static_cast<int8_t>(Snorm(instanceData[dataOffset + 12], 127)));
       Put<int8_t>(quantised.bend, i * 4 + 1, static_cast<int8_t>(Snorm(instanceData[dataOffset + 13], 127)));
@@ -627,13 +638,13 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
     quantised.bendMax = bendMax;
   }
   for (const Row& row : rows)
-    if (row.cropOffsets)
-      for (size_t k = 0; k < 3; k++) loadMax = js::Max(loadMax, js::Abs((*row.cropOffsets)[row.j * 3 + k]));
+    if (row.of->cropOffsets)
+      for (size_t k = 0; k < 3; k++) loadMax = js::Max(loadMax, js::Abs((*row.of->cropOffsets)[row.j * 3 + k]));
   if (loadMax > 0) {
     quantised.load.assign(rowCount * 3, 0);
     for (size_t i = 0; i < rowCount; i++)
-      if (rows[i].cropOffsets)
-        for (size_t k = 0; k < 3; k++) quantised.load[i * 3 + k] = static_cast<int16_t>(Snorm((*rows[i].cropOffsets)[rows[i].j * 3 + k] / loadMax, 32767));
+      if (rows[i].of->cropOffsets)
+        for (size_t k = 0; k < 3; k++) quantised.load[i * 3 + k] = static_cast<int16_t>(Snorm((*rows[i].of->cropOffsets)[rows[i].j * 3 + k] / loadMax, 32767));
     quantised.loadMax = loadMax;
   }
   return quantised;
@@ -1247,11 +1258,13 @@ struct SeasonSpans {
     spans.push_back({js::Max(0, from), js::Min(1, until)});
   }
   // (as InstanceSet.timeline's table: an organ's size, a fruit's size and ripeness, and its fall)
-  void organ(const double* times) {
+  template <class Real>
+  void organ(const Real* times) {
     add(times[0], times[1]);
     add(times[2], times[3]);
   }
-  void fruit(const double* times) {
+  template <class Real>
+  void fruit(const Real* times) {
     add(times[0], js::Max(times[1], times[2]));
     add(times[3], times[3]);
   }
@@ -1350,21 +1363,13 @@ VerdantSiteVigor WriteSite(BlockWriter& block, const Params& config) {
 }
 
 VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptions& options) {
+  grower.releaseAxes();
   const Params& config = grower.config;
   // the organs' box first
   Vec3 organMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, organMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   for (const auto& organSet : grower.bladeOrgans) OrganSetBounds(*organSet, organSet->age, organMin, organMax);
   std::vector<PackTemplate> packTemplates;
   std::map<uint64_t, int> byKey;
-  struct Chunk {
-    const std::vector<double>* instances;
-    int instanceCount;
-    const std::vector<double>* timeline;
-    const std::vector<double>* cropOffsets;
-    const std::vector<double>* life;
-    const std::vector<double>* anchor;
-    const std::vector<double>* attach;
-  };
   struct SetAccumulator {
     int templateIndex;
     bool timed, bends;
@@ -1389,17 +1394,17 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     }
     sets[entry->second].chunks.push_back(chunk);
   };
-  auto ifPresent = [](const std::vector<double>& values, bool has) { return has && !values.empty() ? &values : nullptr; };
+  auto ifPresent = [](auto& values, bool has) { return has && !values.empty() ? &values : nullptr; };
   // leaf sets (those there at the age, then those wholly gone by it)
   struct Gone {
     int id;
-    const Grower::LeafSet::Gone* gone;
+    Grower::LeafSet::Gone* gone;
   };
   std::vector<Gone> goneRows;
   std::vector<int> leafList = grower.outLeafSets;
   leafList.insert(leafList.end(), grower.goneLeafSets.begin(), grower.goneLeafSets.end());
   for (const int leafIndex : leafList) {
-    const Grower::LeafSet& leafSet = grower.leafSets[size_t(leafIndex)];
+    Grower::LeafSet& leafSet = grower.leafSets[size_t(leafIndex)];
     PackTemplate packTemplate;
     packTemplate.kind = !IsUndef(leafSet.needleWidth) ? VerdantTemplateKindNeedles : VerdantTemplateKindLeaf;
     Part part{leafSet.isWood ? VerdantPartMaterialWood : VerdantPartMaterialLeaves, {}};
@@ -1421,7 +1426,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   }
   for (const Gone& goneRow : goneRows)
     addTo(goneRow.id, true, false, {&goneRow.gone->instances, goneRow.gone->instanceCount, ifPresent(goneRow.gone->timeline, true), ifPresent(goneRow.gone->cropOffsets, goneRow.gone->hasCropOffsets), ifPresent(goneRow.gone->life, true), nullptr, ifPresent(goneRow.gone->attach, true)});
-  for (const Grower::ClusterSet& clusterSet : grower.clusterSets) {
+  for (Grower::ClusterSet& clusterSet : grower.clusterSets) {
     const ClusterTemplate& clusterTemplate = (*grower.clusterContext->pool)[size_t(clusterSet.templateIndex)];
     PackTemplate packTemplate;
     packTemplate.kind = VerdantTemplateKindCluster;
@@ -1449,7 +1454,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     addTo(id, false, false, {&clusterSet.instances, clusterSet.instanceCount, nullptr, ifPresent(clusterSet.cropOffsets, clusterSet.hasCropOffsets), ifPresent(clusterSet.life, true), nullptr, ifPresent(clusterSet.attach, true)});
   }
   for (const int reproductionIndex : grower.outReproductionSets) {
-    const Grower::ReproductionSet& reproductionSet = grower.reproductionSets[size_t(reproductionIndex)];
+    Grower::ReproductionSet& reproductionSet = grower.reproductionSets[size_t(reproductionIndex)];
     PackTemplate packTemplate;
     packTemplate.kind = reproductionSet.kind == 1 ? VerdantTemplateKindFruit : VerdantTemplateKindFlower;
     Part reproductivePart{reproductionSet.leafMaterial ? VerdantPartMaterialLeaves : VerdantPartMaterialReproductive, {}};
@@ -1483,32 +1488,8 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     sets[setOf[id]].ripeNod = js::Max(sets[setOf[id]].ripeNod, reproductionSet.ripeNod);
     sets[setOf[id]].sizeAtSet = js::Max(sets[setOf[id]].sizeAtSet, reproductionSet.sizeAtSet);
   }
-  // one set per template and normal up-bias, in the order they first appear
   const double tubeAge = grower.tubes.age;
-  std::vector<QuantisedSet> quantisedSets;
-  for (const SetAccumulator& accumulated : sets) {
-    std::vector<double> ups;
-    std::vector<std::vector<Row>> byUp;
-    for (const Chunk& chunk : accumulated.chunks)
-      for (int j = 0; j < chunk.instanceCount; j++) {
-        const double normalUp = (*chunk.instances)[size_t(j) * STRIDE + 15];
-        size_t upIndex = 0;
-        while (upIndex < ups.size() && !(ups[upIndex] == normalUp || (std::isnan(ups[upIndex]) && std::isnan(normalUp)))) upIndex++;
-        if (upIndex == ups.size()) {
-          ups.push_back(normalUp);
-          byUp.emplace_back();
-        }
-        byUp[upIndex].push_back({chunk.instances, size_t(j), chunk.timeline, chunk.cropOffsets, chunk.life, chunk.anchor, chunk.attach});
-      }
-    for (size_t upIndex = 0; upIndex < ups.size(); upIndex++) {
-      quantisedSets.push_back(QuantiseSet(accumulated.templateIndex, byUp[upIndex], accumulated.timed, accumulated.bends, ups[upIndex], tubeAge));
-      quantisedSets.back().swells = accumulated.swells && quantisedSets.back().hasLife;
-      quantisedSets.back().ripeNod = accumulated.ripeNod;
-      quantisedSets.back().sizeAtSet = accumulated.sizeAtSet;
-    }
-  }
-  // the seasons in which the plant drawn changes: of the instances there at its age,
-  // their templates, and the organ sets
+  // the seasons in which the plant drawn changes: of the instances there at its age
   SeasonSpans seasonSpans;
   for (const SetAccumulator& accumulated : sets) {
     const PackTemplate& packTemplate = packTemplates[size_t(accumulated.templateIndex)];
@@ -1524,6 +1505,32 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
       }
     }
   }
+  // one set per template and normal up-bias, in the order they first appear
+  std::vector<QuantisedSet> quantisedSets;
+  for (const SetAccumulator& accumulated : sets) {
+    std::vector<double> ups;
+    std::vector<std::vector<Row>> byUp;
+    for (const Chunk& chunk : accumulated.chunks)
+      for (int j = 0; j < chunk.instanceCount; j++) {
+        const double normalUp = (*chunk.instances)[size_t(j) * STRIDE + 15];
+        size_t upIndex = 0;
+        while (upIndex < ups.size() && !(ups[upIndex] == normalUp || (std::isnan(ups[upIndex]) && std::isnan(normalUp)))) upIndex++;
+        if (upIndex == ups.size()) {
+          ups.push_back(normalUp);
+          byUp.emplace_back();
+        }
+        byUp[upIndex].push_back({&chunk, size_t(j)});
+      }
+    for (size_t upIndex = 0; upIndex < ups.size(); upIndex++) {
+      quantisedSets.push_back(QuantiseSet(accumulated.templateIndex, byUp[upIndex], accumulated.timed, accumulated.bends, ups[upIndex], tubeAge));
+      quantisedSets.back().swells = accumulated.swells && quantisedSets.back().hasLife;
+      quantisedSets.back().ripeNod = accumulated.ripeNod;
+      quantisedSets.back().sizeAtSet = accumulated.sizeAtSet;
+    }
+    byUp = {};
+    for (const Chunk& chunk : accumulated.chunks) chunk.release();
+  }
+  // and of the templates and the organ sets
   for (const int leafIndex : grower.outLeafSets)
     if (!grower.leafSets[size_t(leafIndex)].lods.empty()) seasonSpans.mesh(grower.leafSets[size_t(leafIndex)].lods[0]);
   for (const Grower::ClusterSet& clusterSet : grower.clusterSets) seasonSpans.mesh((*grower.clusterContext->pool)[size_t(clusterSet.templateIndex)].levels[0]);
@@ -1634,6 +1641,12 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   for (size_t i = 0; i < packTemplates.size(); i++)
     if (used[i] && std::find(options.knownTemplates.begin(), options.knownTemplates.end(), packTemplates[i].key) == options.knownTemplates.end()) usedTemplates.push_back(&packTemplates[i]);
 
+  // room for the large lists at once: a block regrown as it fills would briefly hold two copies
+  size_t largeBytes = packedTubes.tubeBytes.size() + packedTubes.pointBytes.size() + packedTubes.windTubeBytes.size() + packedTubes.windPointBytes.size() + packedTubes.load.size() * 2 +
+                      packedTubes.growthTubeBytes.size() + packedTubes.growthPointBytes.size() + packedTubes.occlusionKeys.size();
+  for (const QuantisedSet& set : quantisedSets)
+    largeBytes += set.instances.size() + set.timelineBytes.size() + set.life.size() * 2 + set.anchor.size() * 4 + set.attach.size() * 4 + set.bend.size() + set.load.size() * 2 + 256;
+  block.expect(largeBytes);
   VerdantPlantResult result{};
   result.templates = block.records<VerdantTemplate>(usedTemplates.size());
   for (size_t i = 0; i < usedTemplates.size(); i++) block.putAt(result.templates.offset, i, WriteTempl(block, *usedTemplates[i]));
@@ -1711,6 +1724,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
       written.loadOffsetMax = block.add(set.loadMax);
     }
     block.putAt(plant.instanceSets.offset, i, written);
+    quantisedSets[i] = {};
   }
   plant.organSets = PackOrgans(block, grower, packedTubes.pointIndexOf);
   Fill(plant.lightDir, grower.lightDirection);

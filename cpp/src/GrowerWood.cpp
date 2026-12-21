@@ -114,9 +114,9 @@ void Grower::roots() {
       node->radius = origin.radius;
       node->axisFraction = 0;
       node->wind = origin.wind;
-      node->sharedWindNode = origin.windNode;
+      rootOf(*node).sharedWindNode = origin.windNode;
       node->occlusion = origin.occlusion;
-      node->arrivalTime = origin.startTime;
+      rootOf(*node).arrivalTime = origin.startTime;
       rootNodes.push_back(node);
     }
     for (int segment = 1; segment <= segmentCount; segment++) {
@@ -158,14 +158,15 @@ void Grower::roots() {
       node->radius = origin.radius * (anchored ? 1.15 : Mix(1.0, 0.55, fraction));
       node->axisFraction = fraction;
       node->wind = {origin.wind[0] * windShare, origin.wind[1], origin.wind[2]};
-      node->windSource = origin.isEpiphyte ? nullptr : origin.windNode;
-      node->windShare = windShare;
+      RootNode& rootNode = rootOf(*node);
+      rootNode.windSource = origin.isEpiphyte ? nullptr : origin.windNode;
+      rootNode.windShare = windShare;
       node->occlusion = origin.occlusion;
-      node->arrivalTime = part < 1 ? ageYears : origin.startTime + rootGrowTime * segment / segmentCount;
+      rootNode.arrivalTime = part < 1 ? ageYears : origin.startTime + rootGrowTime * segment / segmentCount;
       rootNodes.push_back(node);
       if (anchored) break;
     }
-    for (Node* rootNode : rootNodes) rootNode->unthickenedRadius = origin.radius * (rootNode->axisFraction > 0 ? Mix(1.0, 0.55, rootNode->axisFraction) : 1);
+    for (Node* rootNode : rootNodes) rootOf(*rootNode).unthickenedRadius = origin.radius * (rootNode->axisFraction > 0 ? Mix(1.0, 0.55, rootNode->axisFraction) : 1);
     if (anchored)
       for (size_t nodeIndex = 0; nodeIndex < rootNodes.size(); nodeIndex++)
         rootNodes[nodeIndex]->radius = origin.radius * Mix(0.85, 1.45, static_cast<double>(nodeIndex) / js::Max(1, static_cast<double>(rootNodes.size()) - 1));
@@ -178,7 +179,7 @@ void Grower::roots() {
     aerialRoot->rootStart = origin.startTime;
     aerialRoot->rootPlanIndex = origin.rootPlanIndex;
     aerialRoot->thicknessScale = Mix(0.4, 1, origin.thick);
-    aerialRoot->anchoredAt = anchored ? aerialRoot->nodes.back()->arrivalTime : js::POSITIVE_INFINITY;
+    aerialRoot->anchoredAt = anchored ? rootOf(*aerialRoot->nodes.back()).arrivalTime : js::POSITIVE_INFINITY;
     aerialRoots.push_back(aerialRoot);
   }
 }
@@ -316,16 +317,16 @@ void Grower::lateralRoots() {
       node->direction = tip.direction;
       node->normal = tip.normal;
       node->radius = radius;
-      node->unthickenedRadius = node->radius;
+      rootOf(*node).unthickenedRadius = node->radius;
       node->axisFraction = fraction;
       node->wind = {0, 0, 0};
       node->occlusion = 0.6;
-      node->arrivalTime = Mix(start.arrival, ageYears, fraction);
+      rootOf(*node).arrivalTime = Mix(start.arrival, ageYears, fraction);
       rootNodes.push_back(node);
       if (start.rank < 2 && (segment == LATERAL_ROOT_SEGMENTS / 3 || segment == 2 * LATERAL_ROOT_SEGMENTS / 3)) {
         const double side = rootRandom.next() < 0.5 ? -1 : 1, turn = side * rootRandom.range(0.5, 0.9);
         // (a hanging root forks about its own normal: a turn about the plumb line would leave it where it is)
-        starts.push_back({tip.position, vector3::Norm(vector3::RotAxis(tip.direction, bare ? tip.normal : soilAxis, turn)), node->radius * 0.6, start.length * (1 - fraction) * 0.75, node->arrivalTime, start.rank + 1, nullptr, start.collarStem});
+        starts.push_back({tip.position, vector3::Norm(vector3::RotAxis(tip.direction, bare ? tip.normal : soilAxis, turn)), node->radius * 0.6, start.length * (1 - fraction) * 0.75, rootOf(*node).arrivalTime, start.rank + 1, nullptr, start.collarStem});
       }
     }
     Branch* root = newBranch();
@@ -397,11 +398,11 @@ void Grower::stolons() {
       node->direction = tip.direction;
       node->normal = tip.normal;
       node->radius = STOLON_RADIUS * thickness;
-      node->unthickenedRadius = node->radius;
+      rootOf(*node).unthickenedRadius = node->radius;
       node->axisFraction = fraction;
       node->wind = {0, 0, 0};
       node->occlusion = 0.6;
-      node->arrivalTime = Mix(emergence, js::Min(ageYears, arrival), fraction);
+      rootOf(*node).arrivalTime = Mix(emergence, js::Min(ageYears, arrival), fraction);
       stolonNodes.push_back(node);
     }
     if (stolonNodes.empty()) continue;
@@ -558,7 +559,7 @@ void Grower::windSway() {
     std::vector<double> nodeAngles(branch->nodes.size(), 0.0);
     for (size_t i = 0; i < branch->nodes.size(); i++) {
       Node& node = *branch->nodes[i];
-      if (node.supported) {
+      if (supportOf(node).supported) {
         displacement = 0;
         angle = 0;
         baseAngle = 0;
@@ -584,8 +585,9 @@ void Grower::windSway() {
   }
   for (Branch* aerialRoot : aerialRoots)
     for (Node* rootNode : aerialRoot->nodes) {
-      if (rootNode->sharedWindNode) rootNode->wind = rootNode->sharedWindNode->wind;
-      if (rootNode->windSource) rootNode->wind[0] = rootNode->windSource->wind[0] * rootNode->windShare;
+      const RootNode& root = rootOf(*static_cast<const Node*>(rootNode));
+      if (root.sharedWindNode) rootNode->wind = root.sharedWindNode->wind;
+      if (root.windSource) rootNode->wind[0] = root.windSource->wind[0] * root.windShare;
     }
 }
 

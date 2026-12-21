@@ -188,8 +188,8 @@ std::vector<Branch*> Grower::cutClusters() {
     const double horizontalLength = vector3::Len(horizontal);
     const Vec3 heading = horizontalLength > 1e-9 ? vector3::Scale(horizontal, 1 / horizontalLength) : side0;
     const Vec3 right = vector3::Norm(vector3::Cross(upAxis, heading));
-    root->cluster = ClusterDesc{clusterBranches, sizeOf(sizeOf, *root), root->nodes[0]->radius, base, right, upAxis, heading, js::Atan2(along, horizontalLength) / (js::PI / 2),
-                                Clamp((ageYears - root->birth) / js::Max(1, yearsToMaturity), 0, 1), light / count, root->nodes[0]->direction, root->nodes[0]->wind, root->order};
+    root->cluster = std::make_unique<ClusterDesc>(ClusterDesc{clusterBranches, sizeOf(sizeOf, *root), root->nodes[0]->radius, base, right, upAxis, heading, js::Atan2(along, horizontalLength) / (js::PI / 2),
+                                                              Clamp((ageYears - root->birth) / js::Max(1, yearsToMaturity), 0, 1), light / count, root->nodes[0]->direction, root->nodes[0]->wind, root->order});
   }
   return roots;
 }
@@ -254,6 +254,8 @@ void Grower::addShootTube(const Branch& branch, const Node& node, const std::vec
   const size_t firstPoint = tubes.points.size() / TUBE_POINT_STRIDE;
   const auto first = static_cast<float>(firstPoint);
   const Vec3 frameNormal = InitialNormal(vector3::Norm(vector3::Sub(path.back(), path.front())));
+  Room(tubes.points, path.size() * TUBE_POINT_STRIDE);
+  Room(tubePointNode, path.size());
   for (size_t j = 0; j < path.size(); j++) {
     const double radius = Mix(baseRadius, tipRadius, static_cast<double>(j) / static_cast<double>(path.size() - 1));
     tubePointNode.push_back(&node);
@@ -526,7 +528,7 @@ TubeSet Grower::collectTubes() {
     auto thick = [&](double atAge) { return Mix(0.4, 1, Clamp((atAge - aerialRoot->rootStart) / js::Max(1e-6, yearsToMaturity - aerialRoot->rootStart), 0, 1)); };
     for (size_t nodeIndex = 0; nodeIndex < shownNodes; nodeIndex++) {
       Node* node = aerialRoot->nodes[nodeIndex];
-      const double appearTime = js::Min(ageYears, node->arrivalTime), k = 1 / aerialRoot->thicknessScale, thinRadius = node->unthickenedRadius * k, pillarRadius = node->radius * k;
+      const double appearTime = js::Min(ageYears, rootOf(*node).arrivalTime), k = 1 / aerialRoot->thicknessScale, thinRadius = rootOf(*node).unthickenedRadius * k, pillarRadius = node->radius * k;
       const double anchorTime = ageYears > appearTime ? appearTime + js::Round((js::Max(appearTime, aerialRoot->anchoredAt) - appearTime) / (ageYears - appearTime) * 255) / 255 * (ageYears - appearTime) : appearTime;
       double keys[2 * TUBE_KEYS];
       if (aerialRoot->collarStem && ageYears > appearTime) {

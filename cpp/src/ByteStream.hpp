@@ -36,6 +36,14 @@ struct ByteWriter {
     flag(optionalValue.has_value());
     if (optionalValue) raw(*optionalValue);
   }
+  // about the bytes mesh writes, so the whole can be made room for at once
+  static size_t meshBytes(const MeshBuffer& buffer) {
+    auto bytes = [](const auto& values) { return 4 + values.size() * sizeof(values[0]); };
+    size_t total = 64 + bytes(buffer.positions) + bytes(buffer.normals) + bytes(buffer.uv) + bytes(buffer.colors) + bytes(buffer.wind) + bytes(buffer.order) + bytes(buffer.occlusion) +
+                   bytes(buffer.indices) + bytes(buffer.timelines) + bytes(buffer.origins) + bytes(buffer.cropOffsets) + bytes(buffer.carRuns) + bytes(buffer.attachPoints);
+    for (const auto& keys : buffer.colorKeys) total += bytes(keys);
+    return total;
+  }
   void mesh(const MeshBuffer& buffer) {
     vector(buffer.positions);
     vector(buffer.normals);

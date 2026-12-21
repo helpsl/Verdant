@@ -254,10 +254,10 @@ struct ReproductionPass {
                                          : sock.wind;
     const Timeline shiftedTimeline = shifted(timeline);
     if (shiftedTimeline[3] <= 0 || shiftedTimeline[0] >= 1) return;
-    reproductionSet.instances.insert(reproductionSet.instances.end(), {position[0], position[1], position[2], axisX[0], axisX[1], axisX[2], axisY[0], axisY[1], axisY[2], axisZ[0], axisZ[1], axisZ[2], bend[0], bend[1],
-                                                                       bend[2], bend[3], 1, sock.order, sock.occlusion, instanceWind[0], instanceWind[1], instanceWind[2]});
-    reproductionSet.timeline.insert(reproductionSet.timeline.end(), shiftedTimeline.begin(), shiftedTimeline.end());
-    reproductionSet.life.insert(reproductionSet.life.end(), {appearTime, js::POSITIVE_INFINITY});
+    Append(reproductionSet.instances, {position[0], position[1], position[2], axisX[0], axisX[1], axisX[2], axisY[0], axisY[1], axisY[2], axisZ[0], axisZ[1], axisZ[2], bend[0], bend[1],
+                                       bend[2], bend[3], 1, sock.order, sock.occlusion, instanceWind[0], instanceWind[1], instanceWind[2]});
+    Extend(reproductionSet.timeline, shiftedTimeline);
+    Append(reproductionSet.life, {appearTime, js::POSITIVE_INFINITY});
     reproductionSet.anchor.push_back(anchorTime);
     reproductionSet.car.push_back(grower.carNow);
     reproductionSet.windCar.push_back(grower.windCarNow);
@@ -1528,7 +1528,7 @@ struct ReproductionPass {
       const Branch* root = branch->clusterRoot;
       if (!root->parentBranch) return -1;
       auto found = clusterCars.find(root);
-      if (found == clusterCars.end()) found = clusterCars.emplace(root, grower.carAt(root->parentBranch->nodes[size_t(root->parentIndex)], root->cluster->base)).first; // NOLINT(bugprone-unchecked-optional-access): every cluster root has its cluster (cutClusters)
+      if (found == clusterCars.end()) found = clusterCars.emplace(root, grower.carAt(root->parentBranch->nodes[size_t(root->parentIndex)], root->cluster->base)).first;
       return found->second;
     }
     const Node* best = nullptr;

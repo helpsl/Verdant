@@ -362,6 +362,9 @@ void Grower::queueAxis(Branch* parent, int nodeIndex, const AxisArgs& args) {
 }
 void Grower::growEarly() {
   growingEarly = true;
+  // the young plant's shoots shade each other, not under the mature crown
+  FoliageLight matureFoliage = std::move(foliage);
+  foliage = FoliageLight(fieldExtent, foliageResolution);
   for (size_t q = 0; q < earlyQueue.size(); q++) { // NOLINT(modernize-loop-convert): growing one queues more
     const QueuedAxis queued = earlyQueue[q];       // a copy, for the same reason
     Branch* child = growBranch(queued.args);
@@ -371,6 +374,7 @@ void Grower::growEarly() {
     }
   }
   growingEarly = false;
+  foliage = std::move(matureFoliage);
 }
 void Grower::growQueued() {
   while (growNext < growQueue.size()) {
@@ -703,7 +707,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     if (!growingEarly) lightField.add(position, (0.25 + (order > 0 ? 0.18 : 0.1)) * js::Min(1, stepLength / 0.22));
     if (!growingEarly) woodSpace->add(stepStart, position, stepSection, branch);
     const double stemArea = 2 * baseRadius * (1 - 0.55 * axisFraction) * stepLength;
-    if (!growingEarly) foliage.add(position, stemArea);
+    foliage.add(position, stemArea);
     const double swayAmount = Clamp(baseWind + axisFraction * (0.24 + order * 0.22), 0, 1);
     const bool isNode = (i + 1) % static_cast<int>(stepsPerNode) == 0;
     {
@@ -719,11 +723,12 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       node->isNode = isNode;
       if (isNode) {
         node->hasBuds = true;
-        node->buds = budsAt(nodeNumber++);
+        node->buds = keepBuds(budsAt(nodeNumber++));
       }
-      node->supported = supported;
-      node->supportNormal = supportNormal;
-      node->supportRadius = supportRadius;
+      if (supported || supportNormal) {
+        node->support = int32_t(nodeSupports.size());
+        nodeSupports.push_back({supported, supportNormal, supportRadius});
+      }
       branch->nodes.push_back(node);
     }
 
@@ -752,7 +757,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
 
     // Node deflection
     if (isNode && settings.nodeDeflectionDeg > 0) {
-      const std::vector<double>& buds = branch->nodes.back()->buds;
+      const BudAzimuths& buds = branch->nodes.back()->buds;
       double budSumX = 0, budSumY = 0;
       for (const double budAzimuth : buds) {
         budSumX += js::Cos(budAzimuth);
@@ -794,7 +799,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       const Node& node = *branch->nodes[std::max(k, firstClear)];
       const int nodeIndex = static_cast<int>(std::max(k, firstClear));
       if (!branch->nodes[k]->isNode || node.axisFraction < settings.spawnStart) continue;
-      if (!growingEarly && order > 0 && settings.shadeTol < 1 && lightAt(node.position) < (1 - settings.shadeTol) * 0.32) continue;
+      if (order > 0 && settings.shadeTol < 1 && lightAt(node.position) < (1 - settings.shadeTol) * 0.32) continue;
       if (axisRandom.next() > settings.budBreakProb) continue;
       if (nodeIndex == shootsAt) continue; // (a node's buds break once)
       shootsAt = nodeIndex;
@@ -833,13 +838,15 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       shootsAt = nodeIndex;
       auto hashFraction = [&](double budSlot, double salt) { return Hash32(seed, nodeIndex * 64 + budSlot, salt) / 4294967296.0; };
       if (hashFraction(0, 0x657262) > settings.budBreakProb) continue;
+      // the parent was this share of its length when the crown's base rose past the shoot and shed it
+      const double youngShare = js::Min(1, node.axisFraction / settings.spawnStart);
       for (size_t budIndex = 0; budIndex < node.buds.size(); budIndex++) {
         const auto budSlot = static_cast<double>(budIndex);
         const Vec3 radial = vector3::RotAxis(node.normal, node.direction, node.buds[budIndex] + (hashFraction(budSlot, 0x65617a) * 2 - 1) * DegreesToRadians(settings.azimuthJitter));
         const double insertionAngle = lowGravityInsertion(DegreesToRadians(childSettings.insertionAngle + (hashFraction(budSlot, 0x65696e) * 2 - 1) * childSettings.insertionJitter));
         const Vec3 childDirection = procumbent(vector3::Norm(vector3::Add(vector3::Scale(node.direction, js::Cos(insertionAngle)), vector3::Scale(radial, js::Sin(insertionAngle)))));
         const double lengthWeight = Mix(js::Max(0.03, 1.05 - node.axisFraction * settings.lateralLengthTaper), 0.45 + js::Sin(node.axisFraction * js::PI) * 0.65, settings.acrotony);
-        const double childLength = js::Min(length * childSettings.lengthRatio * lengthWeight * Mix(childSettings.lateralLengthMin, childSettings.lateralLengthMax, hashFraction(budSlot, 0x656c6e)),
+        const double childLength = js::Min(length * youngShare * childSettings.lengthRatio * lengthWeight * Mix(childSettings.lateralLengthMin, childSettings.lateralLengthMax, hashFraction(budSlot, 0x656c6e)),
                                            js::Max(0.3, 1.2 * heightOf(node.position)));
         queueEarly(branch, nodeIndex, {order + 1, node.position, childDirection, childDirection, childLength, node.radius * 0.65, branch, nodeIndex, node.wind[0], static_cast<double>(Hash32(seed, nodeIndex, budSlot, 0x656172)), std::nullopt, std::nullopt});
       }

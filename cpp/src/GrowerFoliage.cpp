@@ -440,7 +440,7 @@ std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<dou
         lodMesh.positions[i + 1] -= templateOrigin[1];
         lodMesh.positions[i + 2] -= templateOrigin[2];
       }
-      for (double& value : lodMesh.occlusion) value = 1;
+      for (float& value : lodMesh.occlusion) value = 1;
       if (lod > 0) {
         const double k = MeshArea(lods[0]) / js::Max(1e-12, MeshArea(lodMesh));
         if (k > 0.5 && k < 3)
@@ -493,12 +493,12 @@ void Grower::addLeafInstance(LeafSet& set, const Vec3& basePoint, const Vec3& ou
     bendY = vector3::Dot(bendDirection, normalAxis);
   }
   const double occlusion = Clamp(instanceLight(basePoint), 0.22, 1.0);
-  set.instances.insert(set.instances.end(), {basePoint[0], basePoint[1], basePoint[2], widthAxis[0] * length, widthAxis[1] * length, widthAxis[2] * length, normalAxis[0] * length, normalAxis[1] * length,
-                                             normalAxis[2] * length, lengthAxis[0] * length, lengthAxis[1] * length, lengthAxis[2] * length, bendX, bendY, curl, leafSettings->normalBias, 1, order, occlusion,
-                                             wind[0], wind[1], wind[2]});
-  set.timeline.insert(set.timeline.end(), instanceTimeline.begin(), instanceTimeline.end());
+  Append(set.instances, {basePoint[0], basePoint[1], basePoint[2], widthAxis[0] * length, widthAxis[1] * length, widthAxis[2] * length, normalAxis[0] * length, normalAxis[1] * length,
+                         normalAxis[2] * length, lengthAxis[0] * length, lengthAxis[1] * length, lengthAxis[2] * length, bendX, bendY, curl, leafSettings->normalBias, 1, order, occlusion,
+                         wind[0], wind[1], wind[2]});
+  Extend(set.timeline, instanceTimeline);
   const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
-  set.life.insert(set.life.end(), life.begin(), life.end());
+  Extend(set.life, life);
   set.car.push_back(carNow);
   set.windCar.push_back(windCarNow);
   set.instanceCount++;

@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <vector>
 
@@ -15,6 +16,25 @@ namespace verdant {
 
 using Timeline = std::array<double, 4>;
 inline constexpr Timeline ALWAYS = {-1, -1, YEARS_NEVER, YEARS_NEVER};
+
+// room for more values: a stream grows by a quarter rather than doubling, so a large one is
+// never briefly held at three times its size, nor kept with as much again unused
+template <class T>
+void Room(std::vector<T>& out, size_t more) {
+  if (out.size() + more > out.capacity()) out.reserve(out.size() + more + out.size() / 4);
+}
+// appends values to a stream stored at its own precision (float for vertex and instance data)
+template <class Real>
+void Append(std::vector<Real>& out, std::initializer_list<double> values) {
+  Room(out, values.size());
+  for (const double value : values) out.push_back(static_cast<Real>(value));
+}
+// appends a range of values to a stream
+template <class T, class Range>
+void Extend(std::vector<T>& out, const Range& values) {
+  Room(out, size_t(std::end(values) - std::begin(values)));
+  out.insert(out.end(), std::begin(values), std::end(values));
+}
 
 // A colour that may carry several keys (spring, summer, autumn; unripe, ripe) as 3k
 // numbers. A plain colour (3) counts the same in every key.
@@ -79,7 +99,7 @@ inline Color Lerp(const Color& a, const Color& b, double t) {
 
 // Indexed geometry with every engine attribute kept aligned.
 struct MeshBuffer {
-  std::vector<double> positions, normals, uv, colors, wind, order, occlusion;
+  std::vector<float> positions, normals, uv, colors, wind, order, occlusion;
   std::vector<uint32_t> indices;
   uint32_t count = 0;
 
@@ -93,15 +113,15 @@ struct MeshBuffer {
   std::optional<Anchor> anchor;
 
   // a keyed colour's further keys, one array per key; empty: none yet
-  std::vector<std::vector<double>> colorKeys;
+  std::vector<std::vector<float>> colorKeys;
   bool hasColorKeys = false;
   // per-vertex timeline (4 a vertex): grows t0..t1, goes t2..t3; newTimeline is the one new
   // vertices take
-  std::vector<double> timelines;
+  std::vector<float> timelines;
   bool hasTimelines = false;
   std::optional<Timeline> newTimeline;
   // per-vertex growth origin (3 a vertex); newOrigin is the one new vertices take
-  std::vector<double> origins;
+  std::vector<float> origins;
   bool hasOrigins = false;
   std::optional<Vec3> newOrigin;
 
@@ -112,7 +132,7 @@ struct MeshBuffer {
   std::optional<uint32_t> newAttach;
 
   // each vertex's further move under the full crop (BendMesh; 3 a vertex)
-  std::vector<double> cropOffsets;
+  std::vector<float> cropOffsets;
   bool hasCropOffsets = false;
 
   // runs of vertices by what they ride on: from vertex v on, carrier car
@@ -128,10 +148,10 @@ struct MeshBuffer {
       const Anchor& swayAnchor = *anchor;
       vertexWind = {swayAnchor.wind[0] + swayAnchor.swayPerMetre * js::Hypot(position[0] - swayAnchor.position[0], position[1] - swayAnchor.position[1], position[2] - swayAnchor.position[2]), vertexWind[1], swayAnchor.wind[2]};
     }
-    positions.insert(positions.end(), {position[0], position[1], position[2]});
-    normals.insert(normals.end(), {normal[0], normal[1], normal[2]});
-    uv.insert(uv.end(), {u, v});
-    colors.insert(colors.end(), {Clamp(color[0], 0, 1), Clamp(color[1], 0, 1), Clamp(color[2], 0, 1)});
+    positions.insert(positions.end(), {float(position[0]), float(position[1]), float(position[2])});
+    normals.insert(normals.end(), {float(normal[0]), float(normal[1]), float(normal[2])});
+    uv.insert(uv.end(), {float(u), float(v)});
+    colors.insert(colors.end(), {float(Clamp(color[0], 0, 1)), float(Clamp(color[1], 0, 1)), float(Clamp(color[2], 0, 1))});
     if (color.count > 3 || hasColorKeys) pushKeys(color);
     if (newTimeline || hasTimelines) {
       if (!hasTimelines) {
@@ -139,7 +159,7 @@ struct MeshBuffer {
         for (uint32_t i = 0; i < count; i++) timelines.insert(timelines.end(), {-1, -1, YEARS_NEVER, YEARS_NEVER});
       }
       const Timeline& timeline = newTimeline ? *newTimeline : ALWAYS;
-      timelines.insert(timelines.end(), {timeline[0], timeline[1], timeline[2], timeline[3]});
+      timelines.insert(timelines.end(), {float(timeline[0]), float(timeline[1]), float(timeline[2]), float(timeline[3])});
     }
     if (newOrigin || hasOrigins) {
       if (!hasOrigins) {
@@ -147,7 +167,7 @@ struct MeshBuffer {
         origins.assign(positions.begin(), positions.end() - 3);
       }
       const Vec3& origin = newOrigin ? *newOrigin : position;
-      origins.insert(origins.end(), {origin[0], origin[1], origin[2]});
+      origins.insert(origins.end(), {float(origin[0]), float(origin[1]), float(origin[2])});
     }
     if (newAttach || hasAttach) {
       if (!hasAttach) {
@@ -156,9 +176,9 @@ struct MeshBuffer {
       }
       attachPoints.push_back(newAttach ? *newAttach : UINT32_MAX);
     }
-    wind.insert(wind.end(), {vertexWind[0], vertexWind[1], vertexWind[2]});
-    order.push_back(vertexOrder);
-    this->occlusion.push_back(vertexOcclusion);
+    wind.insert(wind.end(), {float(vertexWind[0]), float(vertexWind[1]), float(vertexWind[2])});
+    order.push_back(float(vertexOrder));
+    this->occlusion.push_back(float(vertexOcclusion));
     return count++;
   }
 
@@ -168,20 +188,20 @@ struct MeshBuffer {
     const int keyCount = color.count / 3;
     if (!hasColorKeys) {
       hasColorKeys = true;
-      colorKeys.assign(keyCount - 1, std::vector<double>(colors.begin(), colors.end() - 3));
+      colorKeys.assign(keyCount - 1, std::vector<float>(colors.begin(), colors.end() - 3));
     }
     // keyed colours of different key counts can't share a mesh
     if (keyCount > 1 && keyCount != static_cast<int>(colorKeys.size()) + 1) Trap();
     for (size_t k = 0; k < colorKeys.size(); k++) {
       const int offset = keyCount > 1 ? 3 * static_cast<int>(k + 1) : 0;
-      colorKeys[k].insert(colorKeys[k].end(), {Clamp(color[offset], 0, 1), Clamp(color[offset + 1], 0, 1), Clamp(color[offset + 2], 0, 1)});
+      colorKeys[k].insert(colorKeys[k].end(), {float(Clamp(color[offset], 0, 1)), float(Clamp(color[offset + 1], 0, 1)), float(Clamp(color[offset + 2], 0, 1))});
     }
   }
 
   // Zero-area triangles (where a blade, petal, sphere or pericarp row collapses to a
   // point) are dropped: they draw nothing and break tangents and normals downstream.
   void tri(uint32_t first, uint32_t second, uint32_t third) {
-    const double* vertexPositions = positions.data();
+    const float* vertexPositions = positions.data();
     const size_t firstOffset = first * 3, secondOffset = second * 3, thirdOffset = third * 3;
     const double edge1X = vertexPositions[secondOffset] - vertexPositions[firstOffset], edge1Y = vertexPositions[secondOffset + 1] - vertexPositions[firstOffset + 1], edge1Z = vertexPositions[secondOffset + 2] - vertexPositions[firstOffset + 2];
     const double edge2X = vertexPositions[thirdOffset] - vertexPositions[firstOffset], edge2Y = vertexPositions[thirdOffset + 1] - vertexPositions[firstOffset + 1], edge2Z = vertexPositions[thirdOffset + 2] - vertexPositions[firstOffset + 2];
@@ -189,7 +209,7 @@ struct MeshBuffer {
     if (normalX * normalX + normalY * normalY + normalZ * normalZ < 1e-28) return;
     // wound counter-clockwise seen from the side its vertex normals face (the output's front
     // face), whichever order the caller gave
-    const double* vertexNormals = normals.data();
+    const float* vertexNormals = normals.data();
     const double facing = normalX * (vertexNormals[firstOffset] + vertexNormals[secondOffset] + vertexNormals[thirdOffset]) +
                           normalY * (vertexNormals[firstOffset + 1] + vertexNormals[secondOffset + 1] + vertexNormals[thirdOffset + 1]) +
                           normalZ * (vertexNormals[firstOffset + 2] + vertexNormals[secondOffset + 2] + vertexNormals[thirdOffset + 2]);
