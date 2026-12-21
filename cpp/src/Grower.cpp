@@ -690,6 +690,11 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     }
     if (effectiveProstration > 0.2 && gravityScale > 0.05 && heightOf(position) < js::Max(0.03, baseRadius * 1.25) * 1.6 + 0.02) supported = true;
     const std::optional<Surface> surfaceNow = surface ? QuerySurface(position, support) : std::nullopt;
+    // (a tendril climber within its tendrils' reach is held where it stands: they grasp the support)
+    if (byTendrils && surfaceNow && surfaceNow->distance < tendrilReach) {
+      supported = true;
+      freeFrom = arcLength;
+    }
     if (surfaceNow && surfaceNow->distance < baseRadius + js::Min(0.02, settings.climbContactGap)) {
       position = vector3::AddScaled(surfaceNow->closest, surfaceNow->normal, baseRadius + js::Min(0.025, settings.climbContactGap));
       supported = true;

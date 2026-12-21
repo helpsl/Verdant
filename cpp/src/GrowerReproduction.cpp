@@ -1336,25 +1336,86 @@ struct ReproductionPass {
     const int steps = 9;
     // a spike on a scape stands on its top: no stalk of its own
     const bool onScape = type == InflorescenceLayout::Spike && site.hasCulm;
-    const double rachisLength = spikelets ? js::Max(0.28, grower.effectiveLeafSize * 0.32) : onScape ? 0
-                                                                                                     : config.peduncleLen;
-    Vec3 rachisPosition = site.position, rachisDirection = vector3::Norm(site.direction), rachisNormal = InitialNormal(rachisDirection);
-    std::vector<Vec3> points = {rachisPosition}, directions = {rachisDirection}, normals = {rachisNormal};
-    for (int s = 1; s <= steps; s++) {
-      const double u = static_cast<double>(s) / steps;
-      const Vec3 steer = vector3::Add(vector3::Scale(vector3::Perp(grower.gravityDirection, rachisDirection), grower.sensedGravity * config.peduncleGrav * (0.65 + u * 1.45) * 0.85),
-                                      vector3::Scale(vector3::Perp(grower.lightDirection, rachisDirection), (1 - js::Abs(config.peduncleGrav) * Clamp(grower.sensedGravity, 0, 1)) * 0.25));
-      const double steerSize = vector3::Len(steer);
-      if (steerSize > 1e-5 && !onScape) {
-        const double angle = js::Min(0.45, steerSize);
-        const Vec3 nextDirection = vector3::Norm(vector3::Add(vector3::Scale(rachisDirection, js::Cos(angle)), vector3::Scale(vector3::Scale(steer, 1 / steerSize), js::Sin(angle))));
-        rachisNormal = Transport(rachisDirection, rachisNormal, nextDirection);
-        rachisDirection = nextDirection;
+    double rachisLength = spikelets ? js::Max(0.28, grower.effectiveLeafSize * 0.32) : onScape ? 0
+                                                                                               : config.peduncleLen;
+    std::vector<Vec3> points, directions, normals;
+    auto layRachis = [&]() {
+      Vec3 rachisPosition = site.position, rachisDirection = vector3::Norm(site.direction), rachisNormal = InitialNormal(rachisDirection);
+      points = {rachisPosition};
+      directions = {rachisDirection};
+      normals = {rachisNormal};
+      for (int s = 1; s <= steps; s++) {
+        const double u = static_cast<double>(s) / steps;
+        const Vec3 steer = vector3::Add(vector3::Scale(vector3::Perp(grower.gravityDirection, rachisDirection), grower.sensedGravity * config.peduncleGrav * (0.65 + u * 1.45) * 0.85),
+                                        vector3::Scale(vector3::Perp(grower.lightDirection, rachisDirection), (1 - js::Abs(config.peduncleGrav) * Clamp(grower.sensedGravity, 0, 1)) * 0.25));
+        const double steerSize = vector3::Len(steer);
+        if (steerSize > 1e-5 && !onScape) {
+          const double angle = js::Min(0.45, steerSize);
+          const Vec3 nextDirection = vector3::Norm(vector3::Add(vector3::Scale(rachisDirection, js::Cos(angle)), vector3::Scale(vector3::Scale(steer, 1 / steerSize), js::Sin(angle))));
+          rachisNormal = Transport(rachisDirection, rachisNormal, nextDirection);
+          rachisDirection = nextDirection;
+        }
+        rachisPosition = vector3::AddScaled(rachisPosition, rachisDirection, rachisLength / steps);
+        points.push_back(rachisPosition);
+        directions.push_back(rachisDirection);
+        normals.push_back(rachisNormal);
       }
-      rachisPosition = vector3::AddScaled(rachisPosition, rachisDirection, rachisLength / steps);
-      points.push_back(rachisPosition);
-      directions.push_back(rachisDirection);
-      normals.push_back(rachisNormal);
+    };
+    layRachis();
+    struct RachisSample {
+      Vec3 position, direction, normal;
+    };
+    auto sample = [&](double u) {
+      const double stepPosition = Clamp(u, 0, 1) * steps;
+      const int segment = static_cast<int>(js::Min(steps - 1, js::Floor(stepPosition)));
+      const double t = stepPosition - segment;
+      return RachisSample{vector3::Lerp(points[size_t(segment)], points[size_t(segment) + 1], t), vector3::Norm(vector3::Lerp(directions[size_t(segment)], directions[size_t(segment) + 1], t)),
+                          vector3::Norm(vector3::Lerp(normals[size_t(segment)], normals[size_t(segment) + 1], t))};
+    };
+    const double tiers = js::Round(config.whorlTiers), unitsPerTier = js::Round(config.unitsPerTier);
+    // a raceme's units: up its rachis on the golden angle, each on its pedicel, hanging as its
+    // fruit's weight bends it
+    const double racemeUnits = spikelets ? 44 : js::Max(4, tiers * 2);
+    double racemePedicel = js::Min(0.04, js::Max(0.006, config.petalLength * RACEME_PEDICEL_RATIO));
+    struct RacemeUnit {
+      double u, scale;
+      RachisSample at;
+      Vec3 radial, outDirection, stalkEnd, unitDirection;
+    };
+    auto racemeUnit = [&](double k) {
+      const double u = Mix(0.10, 0.94, k / js::Max(1, racemeUnits - 1));
+      const RachisSample at = sample(u);
+      const Vec3 radial = vector3::RotAxis(at.normal, at.direction, k * 2.39996);
+      const Vec3 outDirection = vector3::Norm(vector3::Add(vector3::Scale(radial, 0.7), vector3::Scale(at.direction, 0.7)));
+      const Vec3 unitDirection = vector3::Norm(vector3::Add(outDirection, vector3::Scale(grower.gravityDirection, grower.sensedGravity * config.fruitGrav * 0.85)));
+      return RacemeUnit{u, Mix(1, 0.72, u), at, radial, outDirection, vector3::AddScaled(at.position, outDirection, racemePedicel), unitDirection};
+    };
+    // A raceme's ripe fruit hang side by side, not one in another: while two (each its axis's
+    // spheres of its radius) overlap, the pedicels lengthen (to the fruit's radius at most, as
+    // crowded fruit bend theirs out) and the rachis past peduncleLen
+    if (type == InflorescenceLayout::Raceme && !spikelets && config.fruitScale > 0) {
+      const double elongation = js::Max(1, config.fruitElongation);
+      auto overlaps = [&]() {
+        std::vector<RacemeUnit> units;
+        for (double k = 0; k < racemeUnits; k++) units.push_back(racemeUnit(k));
+        for (size_t a = 0; a < units.size(); a++)
+          for (size_t b = a + 1; b < units.size(); b++) {
+            const double radiusA = config.fruitScale * units[a].scale, radiusB = config.fruitScale * units[b].scale;
+            for (double i = 0; i < 3; i++)
+              for (double j = 0; j < 3; j++) {
+                const Vec3 pointA = vector3::AddScaled(units[a].stalkEnd, units[a].unitDirection, radiusA * (1 + (elongation - 1) * i));
+                const Vec3 pointB = vector3::AddScaled(units[b].stalkEnd, units[b].unitDirection, radiusB * (1 + (elongation - 1) * j));
+                if (vector3::Len(vector3::Sub(pointA, pointB)) < radiusA + radiusB) return true;
+              }
+          }
+        return false;
+      };
+      const double laidLength = rachisLength, longestPedicel = js::Max(racemePedicel, config.fruitScale);
+      while (rachisLength < laidLength * 8 && overlaps()) {
+        racemePedicel = js::Min(longestPedicel, racemePedicel * 1.15);
+        rachisLength *= 1.05;
+        layRachis();
+      }
     }
     // a panicle on a scape takes its girth from the scape's
     // and a raceme on one carries on from its top
@@ -1369,17 +1430,6 @@ struct ReproductionPass {
     for (int s = 0; s < steps; s++)
       stalk(points[size_t(s)], points[size_t(s) + 1], Mix(rachisRadius, rachisRadius * 0.45, static_cast<double>(s) / steps),
             Mix(rachisRadius, rachisRadius * 0.45, static_cast<double>(s + 1) / steps), stalkColor, site.wind, site.order, site.occlusion, 0);
-    struct RachisSample {
-      Vec3 position, direction, normal;
-    };
-    auto sample = [&](double u) {
-      const double stepPosition = Clamp(u, 0, 1) * steps;
-      const int segment = static_cast<int>(js::Min(steps - 1, js::Floor(stepPosition)));
-      const double t = stepPosition - segment;
-      return RachisSample{vector3::Lerp(points[size_t(segment)], points[size_t(segment) + 1], t), vector3::Norm(vector3::Lerp(directions[size_t(segment)], directions[size_t(segment) + 1], t)),
-                          vector3::Norm(vector3::Lerp(normals[size_t(segment)], normals[size_t(segment) + 1], t))};
-    };
-    const double tiers = js::Round(config.whorlTiers), unitsPerTier = js::Round(config.unitsPerTier);
     if (type == InflorescenceLayout::TieredWhorl) {
       double tierStart = 0.2;
       if (grower.gravityScale > 0.05)
@@ -1433,12 +1483,11 @@ struct ReproductionPass {
       const RachisSample tip = sample(1);
       emitUnit({tip.position, tip.direction, tip.normal, site.wind, site.order, site.occlusion}, bloom, js::Max(0.4, fruit), ripe, 0.85);
     } else if (type == InflorescenceLayout::Raceme) {
-      const double unitCount = spikelets ? 44 : js::Max(4, tiers * 2);
-      for (double k = 0; k < unitCount; k++) {
-        const double u = Mix(0.10, 0.94, k / js::Max(1, unitCount - 1));
-        const RachisSample samplePoint = sample(u);
-        const Vec3 radial = vector3::RotAxis(samplePoint.normal, samplePoint.direction, k * 2.39996);
-        const Vec3 outDirection = vector3::Norm(vector3::Add(vector3::Scale(radial, 0.7), vector3::Scale(samplePoint.direction, 0.7)));
+      for (double k = 0; k < racemeUnits; k++) {
+        const RacemeUnit unit = racemeUnit(k);
+        const double u = unit.u;
+        const RachisSample& samplePoint = unit.at;
+        const Vec3& radial = unit.radial;
         if (spikelets) {
           const double spikeletLength = 0.03 * js::Max(0.7, grower.effectiveLeafSize) * (1 - u * 0.35);
           const double branchLength = rachisLength * 0.16 * (1 - u) * JsMod(k * 0.618034, 1);
@@ -1453,11 +1502,8 @@ struct ReproductionPass {
           };
           organInstance(Spikelet, 0, 1, build, spikeletPosition, frame[0], frame[1], frame[2], NO_BEND, spikeletTimeline, siteSock, false);
         } else {
-          const double pedicelLength = js::Min(0.04, js::Max(0.006, config.petalLength * RACEME_PEDICEL_RATIO));
-          const Vec3 stalkEnd = vector3::AddScaled(samplePoint.position, outDirection, pedicelLength);
-          stalk(samplePoint.position, stalkEnd, pedicelLength * 0.0625, pedicelLength * 0.05, stalkColor, site.wind, site.order, site.occlusion, 0);
-          const Vec3 unitDirection = vector3::Norm(vector3::Add(outDirection, vector3::Scale(grower.gravityDirection, grower.sensedGravity * config.fruitGrav * 0.85)));
-          emitUnit({stalkEnd, unitDirection, vector3::Norm(vector3::Cross(samplePoint.direction, radial)), site.wind, site.order, site.occlusion}, bloom, fruit, ripe, Mix(1, 0.72, u));
+          stalk(samplePoint.position, unit.stalkEnd, racemePedicel * 0.0625, racemePedicel * 0.05, stalkColor, site.wind, site.order, site.occlusion, 0);
+          emitUnit({unit.stalkEnd, unit.unitDirection, vector3::Norm(vector3::Cross(samplePoint.direction, radial)), site.wind, site.order, site.occlusion}, bloom, fruit, ripe, unit.scale);
         }
       }
       if (config.terminalOrgan != TerminalOrgan::None) {

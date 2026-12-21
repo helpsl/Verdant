@@ -220,7 +220,9 @@ void EvalTendril(const OrganSet& organSet, const Organ& organ, double ageFractio
                                                 : organ.occlusion;
   const uint32_t firstVertex = mesh.count;
   const TendrilScene tendrilScene{&organSet.scene.support, organSet.scene.gravityScale, organSet.scene.gravityDirection, organSet.scene.upAxis};
+  if (organ.attachPoint >= 0) mesh.newAttach = static_cast<uint32_t>(organ.attachPoint);
   TendrilMesh(mesh, tendrilScene, vector3::AddScaled(organ.position, organ.radial, radius * 0.9), organ.radial, organ.direction, organ.length[0] + organ.length[1] * ageFraction, organ.coils, radius, organ.color, organ.wind, organ.order, occlusion);
+  mesh.newAttach.reset();
   if (organ.hasBend) BendMesh(mesh, firstVertex, organ.bend, organSet.scene.upAxis);
 }
 

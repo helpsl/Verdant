@@ -1040,20 +1040,37 @@ void TendrilMesh(MeshBuffer& mesh, const TendrilScene& scene, Vec3 start, const 
     const double sagDistance = grasp ? 0 : scene.gravityScale * 0.12 * reach * u * u;
     points.push_back(vector3::AddScaled(vector3::AddScaled(start, direction, reach * u), scene.gravityDirection, sagDistance));
   }
-  // Coil: a helix about the reach's end direction (or the support's surface)
-  const Vec3 end = points.back();
-  const Vec3 axis = grasp ? vector3::Norm(vector3::Perp(scene.upAxis, surface->normal)) : direction;
-  const Vec3 coilAxis = vector3::Len(axis) > 0.1 ? axis : InitialNormal(direction);
-  const Vec3 firstBasis = InitialNormal(coilAxis), secondBasis = vector3::Cross(coilAxis, firstBasis);
-  const double coils = js::Max(0.5, coilCount), coilRadius = grasp ? js::Max(0.004, tendrilLength * 0.025) : tendrilLength * 0.05;
-  const double pitch = coilRadius * (grasp ? 0.9 : 0.6);
-  const int coilSteps = static_cast<int>(js::Max(8, js::Ceil(coils * 10)));
-  const Vec3 coilCentre = vector3::AddScaled(end, firstBasis, -coilRadius);
-  for (int k = 1; k <= coilSteps; k++) {
-    const double t = static_cast<double>(k) / coilSteps, angle = t * coils * js::PI * 2, turnRadius = coilRadius * (1 - 0.35 * t);
-    points.push_back(vector3::Add(vector3::AddScaled(coilCentre, coilAxis, pitch * coils * t), vector3::Add(vector3::Scale(firstBasis, js::Cos(angle) * turnRadius), vector3::Scale(secondBasis, js::Sin(angle) * turnRadius))));
-  }
   const double baseRadius = js::Max(0.0008, js::Min(nodeRadius * 0.25, tendrilLength * 0.012));
+  // Coil: about a post, beam or wire it reached, wound on it (one tendril's thickness out,
+  // as many turns as its length past the reach allows); else a helix about the reach's end
+  // direction, or against the support's surface, outside it
+  const Vec3 end = points.back();
+  const double coils = js::Max(0.5, coilCount), tipRadius = baseRadius * 0.4;
+  const double windRadius = grasp && surface->roundAxis ? surface->radius + tipRadius : js::NOT_A_NUMBER;
+  const double windTurns = std::isfinite(windRadius) ? js::Min(coils, js::Max(0, tendrilLength - reach) / (2 * js::PI * windRadius)) : 0;
+  if (windTurns >= 0.5) {
+    const Vec3 windAxis = *surface->roundAxis, outward = vector3::Norm(vector3::Perp(surface->normal, windAxis)), around = vector3::Cross(windAxis, outward);
+    const Vec3 onAxis = vector3::AddScaled(end, outward, -surface->radius);
+    const double pitch = baseRadius * 3; // each turn beside the last
+    const int windSteps = static_cast<int>(js::Max(8, js::Ceil(windTurns * 16)));
+    for (int k = 1; k <= windSteps; k++) {
+      const double t = static_cast<double>(k) / windSteps, angle = t * windTurns * js::PI * 2;
+      points.push_back(vector3::Add(vector3::AddScaled(onAxis, windAxis, pitch * windTurns * t), vector3::Add(vector3::Scale(outward, js::Cos(angle) * windRadius), vector3::Scale(around, js::Sin(angle) * windRadius))));
+    }
+  } else {
+    const Vec3 axis = grasp ? vector3::Norm(vector3::Perp(scene.upAxis, surface->normal)) : direction;
+    const Vec3 coilAxis = vector3::Len(axis) > 0.1 ? axis : InitialNormal(direction);
+    // (grasping: the coil starts at the surface and turns out from it)
+    const Vec3 firstBasis = grasp ? vector3::Norm(vector3::Perp(vector3::Scale(surface->normal, -1), coilAxis)) : InitialNormal(coilAxis), secondBasis = vector3::Cross(coilAxis, firstBasis);
+    const double coilRadius = grasp ? js::Max(0.004, tendrilLength * 0.025) : tendrilLength * 0.05;
+    const double pitch = coilRadius * (grasp ? 0.9 : 0.6);
+    const int coilSteps = static_cast<int>(js::Max(8, js::Ceil(coils * 10)));
+    const Vec3 coilCentre = vector3::AddScaled(end, firstBasis, -coilRadius);
+    for (int k = 1; k <= coilSteps; k++) {
+      const double t = static_cast<double>(k) / coilSteps, angle = t * coils * js::PI * 2, turnRadius = coilRadius * (1 - 0.35 * t);
+      points.push_back(vector3::Add(vector3::AddScaled(coilCentre, coilAxis, pitch * coils * t), vector3::Add(vector3::Scale(firstBasis, js::Cos(angle) * turnRadius), vector3::Scale(secondBasis, js::Sin(angle) * turnRadius))));
+    }
+  }
   for (Vec3& point : points) point[1] = js::Max(point[1], baseRadius * 1.5); // lying on the ground at worst
   PolyTube(mesh, points, baseRadius, baseRadius * 0.4, color, wind, order, occlusion, true);
 }

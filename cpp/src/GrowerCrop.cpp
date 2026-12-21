@@ -505,17 +505,23 @@ void Grower::attachInstances(const AttachIndex& index, std::vector<float>& insta
   }
 }
 
-// A flower or fruit stalk on the wood moves with the tube point of the node it stands on, as
-// its flower does, its sway its own beyond that point's.
+// A flower or fruit stalk, or a tendril, on the wood moves with the tube point of the node it
+// stands on (as a stalk's flower does), its sway its own beyond that point's.
 void Grower::attachStalks(const AttachIndex& index) {
   for (const auto& organSet : bladeOrgans) {
-    if (organSet->kind != OrganKind::Stalk) continue;
+    const bool tendrils = organSet->kind == OrganKind::Tendril;
+    if (organSet->kind != OrganKind::Stalk && !tendrils) continue;
     for (Organ& organ : organSet->organs) {
-      if (!organ.stalk || organ.car < 0) continue;
-      const double point = attachPointOf(index, organ.stalk->start, organ.car);
+      if ((!tendrils && !organ.stalk) || organ.car < 0) continue;
+      const double point = attachPointOf(index, tendrils ? organ.position : organ.stalk->start, organ.car); // NOLINT(bugprone-unchecked-optional-access): a stalk set's organs are stalks
       if (point < 0) continue;
       organ.attachPoint = point;
-      if (size_t(point) < tubePointNode.size() && organ.stalk->anchor) organ.stalk->anchor->wind[0] = js::Max(0, organ.stalk->anchor->wind[0] - tubePointNode[size_t(point)]->wind[0]);
+      if (size_t(point) >= tubePointNode.size()) continue;
+      const double pointSway = tubePointNode[size_t(point)]->wind[0];
+      if (tendrils)
+        organ.wind[0] = js::Max(0, organ.wind[0] - pointSway);
+      else if (organ.stalk->anchor)
+        organ.stalk->anchor->wind[0] = js::Max(0, organ.stalk->anchor->wind[0] - pointSway);
     }
   }
 }

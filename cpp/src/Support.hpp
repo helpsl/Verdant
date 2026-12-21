@@ -52,6 +52,7 @@ struct Surface {
   Vec3 closest{};
   std::optional<Vec3> axis;
   double radius = js::NOT_A_NUMBER;
+  std::optional<Vec3> roundAxis; // a post, beam or wire's (a capsule's) axis, about which a tendril can wind
 };
 std::optional<Surface> QuerySurface(const Vec3& p, const std::optional<Support>& support);
 

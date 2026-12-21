@@ -85,6 +85,7 @@ std::optional<Surface> QuerySurface(const Vec3& point, const std::optional<Suppo
     const Vec3 normal = axisDistance > 1e-6 ? vector3::Scale(offset, 1 / axisDistance) : Vec3{1, 0, 0};
     Surface surface{distance, normal, vector3::AddScaled(nearest, normal, cap.radius)};
     if (cap.kind != Support::Kind::Post) surface.axis = cap.axis;
+    surface.roundAxis = cap.axis;
     surface.radius = cap.radius;
     best = surface;
   }
