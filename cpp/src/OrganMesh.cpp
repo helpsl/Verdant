@@ -418,7 +418,7 @@ void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& st
       const double cup = leafSettings.laminaCamber * padRadius * 0.25 * (ringFraction * ringFraction);
       Vec3 point = vector3::Add(vector3::AddScaled(tip, radialDirection, ringFraction * padRadius), vector3::Scale(padUp, cup + ruffleLift));
       if (leafContext.heightOf(point) < leafContext.leafFloor) point = leafContext.liftTo(point, leafContext.leafFloor);
-      const Vec3 normal = vector3::Norm(vector3::Lerp(vector3::Add(padUp, vector3::Scale(radialDirection, -leafSettings.laminaCamber * 0.4 * ringFraction)), {0, 1, 0}, leafSettings.normalBias));
+      const Vec3 normal = vector3::Norm(vector3::Lerp(vector3::Add(padUp, vector3::Scale(radialDirection, -leafSettings.laminaCamber * 0.4 * ringFraction)), {0, 1, 0}, leafSettings.trueNormals ? 0 : leafSettings.normalBias));
       Color color = color3::Lerp(innerColor, outerColor, ringFraction);
       if (veinCount > 0) {
         if (ring == 0)
@@ -712,7 +712,8 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
         rawNormal = vector3::Norm(vector3::Sub(vector3::Add(upward, vector3::Scale(side, -x * (js::Sin(vFoldUse) + camberAmount * 0.5) - slopeAcross)), vector3::Scale(direction, slopeAlong)));
       }
       if (leafContext.heightOf(point) < leafContext.leafFloor) point = leafContext.liftTo(point, leafContext.leafFloor);
-      const Vec3 normal = vector3::Norm(vector3::Lerp(rawNormal, {0, 1, 0}, isTubular ? leafSettings.normalBias * 0.25 : leafSettings.normalBias));
+      const Vec3 normal = vector3::Norm(vector3::Lerp(rawNormal, {0, 1, 0}, leafSettings.trueNormals ? 0 : isTubular ? leafSettings.normalBias * 0.25
+                                                                                                                     : leafSettings.normalBias));
       Color vertexColor = rowColor;
       if (leafSettings.variegation > 0.01) {
         const double variegationMask = isTubular ? Clamp((u - 0.65) * 3.0, 0, 1) : Clamp((absoluteX - 0.52) * 2.2, 0, 1);

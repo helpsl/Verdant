@@ -1451,6 +1451,11 @@ struct HostOptions @options {
   organsAsMesh: bool = false
   // The blade organs' level of detail (null: the core's own).
   bladeLod: f64? = null
+  // true: every normal is its surface's own, none leant toward the plant's +Y in a twig
+  // cluster's template or an organ's mesh (for an engine that lights foliage physically;
+  // InstanceSet.normalUp and BladeShape.normalBias still give the lean, for one that wants
+  // it). false: those meshes come with leaf.normalUpBias01 in their normals.
+  trueNormals: bool = false
 }
 
 ts {
