@@ -902,6 +902,11 @@ struct ClusterTemplate {
     LocalSite site, lastYear;
   };
   std::vector<SitePair> sites;
+  // its leaves, for the litter they leave (growth.leafLitterYears): FALLEN_STRIDE floats each,
+  // its place in the cluster's frame (x, y, z), its length (cluster units), when in the year it
+  // falls (season units; -1: an evergreen's, not by season) and its light
+  static constexpr size_t FALLEN_STRIDE = 6;
+  std::vector<float> fallen;
 };
 std::array<double, 8> DescribeCluster(const ClusterDesc& c);
 // a leaf template's vertex (position, normal) bent along its length (th: the curl)

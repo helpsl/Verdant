@@ -694,6 +694,11 @@ struct Growth {
   yearsToMaturity: f64 = 1 @range(1, 200)
   // Leaf Longevity (Years on the Shoot). Years of growth that keep leaves.
   foliageSeasons: f64 = 3 @range(0.5, 40)
+  // Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies
+  // on the ground under the plant before it has rotted away, drawn there as instances in
+  // rosette.deadLeafAlbedo (InstanceSet.litter); 0 none. Measured, to about a third left:
+  // ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.
+  leafLitterYears: f64 = 0 @range(0, 10) @core(leafLitterYears)
   // How long, as at most this fraction of yearsToMaturity, a young plant's coarse axes carry
   // stand-in leaves (0..1).
   juvenileFoliage01: f64 = 0.15 @core(juvenileFoliageFraction)

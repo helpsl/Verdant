@@ -123,6 +123,9 @@ struct Frame {
   Vec3 localDirection(const Vec3& direction) const { return {vector3::Dot(direction, cluster.right), vector3::Dot(direction, cluster.upward), vector3::Dot(direction, cluster.heading)}; }
 };
 
+// a timeline time at or past which a leaf never goes
+constexpr double NEVER_FALLS = 1e5;
+
 // One cluster in its frame
 ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
   const ClusterDesc& cluster = *root->cluster;
@@ -186,6 +189,12 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
       bladeCount += instanceCount;
       for (size_t j = run.first; j < run.end; j++) {
         const size_t offset = j * LEAF_INST_STRIDE;
+        if (referenceTree.config.leafLitterYears > 0) {
+          const Vec3 place = frame.local({run.leafSet->instances[offset], run.leafSet->instances[offset + 1], run.leafSet->instances[offset + 2]});
+          const double goneAt = run.leafSet->timeline.size() > j * 4 + 3 ? run.leafSet->timeline[j * 4 + 3] : NEVER_FALLS;
+          Append(clusterTemplate.fallen, {place[0], place[1], place[2], js::Hypot(run.leafSet->instances[offset + 9], run.leafSet->instances[offset + 10], run.leafSet->instances[offset + 11]) * frame.inverseSize,
+                                          goneAt < 0 || goneAt >= NEVER_FALLS ? -1 : goneAt - js::Floor(goneAt), run.leafSet->instances[offset + 18]});
+        }
         sizeSum += js::Hypot(run.leafSet->instances[offset + 9], run.leafSet->instances[offset + 10], run.leafSet->instances[offset + 11]) * js::OrElse(run.leafSet->lodSize, 1);
       }
     }
