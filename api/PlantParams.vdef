@@ -84,8 +84,8 @@ struct PlantParams @params {
   // Axis orders grown (1 .. 8); orders[0 .. orderCount - 1] are read.
   orderCount: f64 = 3 @core(orders)
   // Safety cap on axes grown. Rounded, at least 1; the core sets no upper limit. Herbs and shrubs
-  // take hundreds, trees with full crowns 2000 .. 30000.
-  maxAxes: f64 = 240 @range(20, 40000) @core(maxBranches)
+  // take hundreds, trees with full crowns 15000 .. 300000.
+  maxAxes: f64 = 240 @range(20, 400000) @core(maxBranches)
   // Axis orders: orders[0] complete; orders[k] (k >= 1) only what differs from the order
   // below (null: nothing), inherited by the orders above. A lateral (k >= 1) whose
   // tropism.gravitropism is left unset derives its own from order 0's.

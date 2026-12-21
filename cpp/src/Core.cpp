@@ -37,7 +37,8 @@ std::vector<uint8_t> gOutput; // NOLINT(cppcoreguidelines-avoid-non-const-global
 std::vector<char> gError;     // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): why the last call failed, read back by the host
 // a call's start: no output, no error
 void Begin() {
-  gOutput.clear();
+  // (the last output's memory given back, not kept for this one: a large plant's block)
+  std::vector<uint8_t>().swap(gOutput);
   gError.clear();
 }
 void Fail(std::string_view why) { gError.assign(why.begin(), why.end()); }
