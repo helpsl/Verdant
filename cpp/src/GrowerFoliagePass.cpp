@@ -17,6 +17,7 @@
 #include "FnRef.hpp"
 #include "Grower.hpp"
 #include "JsMath.hpp"
+#include "LeafTone.hpp"
 #include "LightField.hpp"
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
@@ -785,7 +786,7 @@ void Grower::axisFoliage() {
     const Vec3 frameX = vector3::Norm(vector3::RotAxis(turnFrom, direction, needleRandom.range(0, 6.28) * (1 - flatness)));
     const Vec3 frameY = vector3::Cross(direction, frameX);
     const double occlusion = Clamp(instanceLight(position), 0.22, 1.0);
-    const double normalBias = leafSettings->normalBias * 0.5, tint = 1 + needleRandom.nextSigned() * 0.08;
+    const double normalBias = leafSettings->normalBias * 0.5, tint = (1 + needleRandom.nextSigned() * 0.08) * LeafTone(config).brightness(position, direction);
     Append(set.instances, {position[0], position[1], position[2], frameX[0] * segmentLength, frameX[1] * segmentLength, frameX[2] * segmentLength, frameY[0] * segmentLength, frameY[1] * segmentLength, frameY[2] * segmentLength,
                            direction[0] * segmentLength, direction[1] * segmentLength, direction[2] * segmentLength, 0, 0, 0, normalBias, tint, order, occlusion, wind[0], wind[1], wind[2]});
     Extend(set.timeline, instanceTimeline);

@@ -940,9 +940,11 @@ void WriteClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint
 [[nodiscard]] bool ReadClusterPool(std::span<const uint8_t> bytes, std::vector<ClusterTemplate>& out);
 
 // One leaf instance (instances from o) of template t into out; frame (optional) maps the
-// placed positions and normals into a cluster's frame; its timeline is timelines from to
+// placed positions and normals into a cluster's frame; its timeline is timelines from to;
+// tone (optional) gives the leaf its own pigment, at pigmentShare of the spread
+struct LeafTone;
 void ExpandLeafInstance(MeshBuffer& out, const MeshBuffer& leafTemplate, const std::vector<float>& instances, size_t o, const ClusterDesc* frame,
-                        const std::vector<float>* timelines, size_t timelineOffset);
+                        const std::vector<float>* timelines, size_t timelineOffset, const LeafTone* tone = nullptr, double pigmentShare = 1);
 
 // the leaves' colour keys over the year (PlantOutput.seasonKeys): spring to summer, summer to autumn
 std::array<double, 4> LeafSeasonKeys(const Params& config);

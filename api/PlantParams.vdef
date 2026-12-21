@@ -1391,6 +1391,18 @@ struct Material {
   // Leaf Cuticle Gloss. A smooth, thick cuticle: a clear glossy coat over the leaf's colour
   // (KHR_materials_clearcoat). Ivy, holly about 0.5; matte leaves 0.
   leafCuticleGloss01: f64 = 0 @range(0, 1) @core(leafCuticleGloss)
+  // Leaf Pigment Spread: how far one leaf's chlorophyll differs from the plant's mean, each
+  // leaf (and needle shoot) its own: 1 about the spread measured within one crown (the
+  // colour × (colour / its greatest channel)^e, e up to ±0.25: more pigment takes more of the
+  // red and blue a leaf already absorbs than of its green). 0 every leaf the same colour.
+  leafPigmentSpread01: f64 = 0 @range(0, 1) @core(leafPigmentSpread)
+  // Leaf Albedo Spread: how far one leaf's brightness differs from the mean (its albedo
+  // times 1 ± half this), apart from its pigment.
+  leafAlbedoSpread01: f64 = 0 @range(0, 0.5) @core(leafAlbedoSpread)
+  // Leaf Shade Pigment: the share of a leaf's pigment set by its light rather than by
+  // chance: shade leaves hold more chlorophyll (darker, bluer green), sun leaves less. 0 all
+  // chance; measured crowns about 0.3 .. 0.6.
+  leafShadePigment01: f64 = 0 @range(0, 1) @core(leafShadePigment)
   // Leaf Venation: the veins drawn into the leaves material's texture (PlantMaterials.images;
   // Material.normalTexture, its relief, and DiffuseTransmission.diffuseTransmissionTexture,
   // the light it holds back), in a blade's uv: u across it (0 one margin, 0.5 the midrib, 1

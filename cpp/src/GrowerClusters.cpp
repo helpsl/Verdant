@@ -13,6 +13,7 @@
 #include "Base.hpp"
 #include "Grower.hpp"
 #include "JsMath.hpp"
+#include "LeafTone.hpp"
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
 #include "OrganSet.hpp"
@@ -125,6 +126,8 @@ struct Frame {
 // One cluster in its frame
 ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
   const ClusterDesc& cluster = *root->cluster;
+  // its leaves each their own pigment, and the cluster its own (Pack: CLUSTER_PIGMENT_SHARE of the spread each)
+  const LeafTone tone(referenceTree.config);
   const Frame frame{cluster, 1 / cluster.size};
   auto copyRanges = [&](MeshBuffer& out, const MeshBuffer& source, const std::vector<RecordRange>& ranges) {
     for (const RecordRange& range : ranges) {
@@ -207,7 +210,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
     for (const Branch* branch : cluster.branches) copyRanges(mesh, *referenceTree.leaves, branch->foliageRanges);
     for (const Run& run : runs) {
       const MeshBuffer* lodMesh = lodMeshOf(run, std::max(level, finestLevel));
-      for (size_t j = run.first; j < run.end; j++) ExpandLeafInstance(mesh, *lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, &run.leafSet->timeline, j * 4);
+      for (size_t j = run.first; j < run.end; j++) ExpandLeafInstance(mesh, *lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, &run.leafSet->timeline, j * 4, &tone, CLUSTER_PIGMENT_SHARE);
     }
     // (no coarser than the level before, its leaves having no such level: that one serves)
     if (level > 0 && mesh.indices.size() >= finestIndexCount) mesh = MeshBuffer{};
@@ -229,7 +232,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
         if (leafIndex++ % step != 0) continue;
         std::copy_n(run.leafSet->instances.begin() + static_cast<std::ptrdiff_t>(j * LEAF_INST_STRIDE), LEAF_INST_STRIDE, grown.begin());
         for (size_t axis = 3; axis < 12; axis++) grown[axis] *= growth;
-        ExpandLeafInstance(mesh, *lodMesh, grown, 0, &cluster, &run.leafSet->timeline, j * 4);
+        ExpandLeafInstance(mesh, *lodMesh, grown, 0, &cluster, &run.leafSet->timeline, j * 4, &tone, CLUSTER_PIGMENT_SHARE);
       }
     }
     clusterTemplate.levels.push_back(std::move(mesh));
@@ -252,7 +255,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
       }
       for (const Run& run : woodRuns) {
         const MeshBuffer* lodMesh = lodMeshOf(run, clusterLevels - 1);
-        for (size_t j = run.first; j < run.end; j++) ExpandLeafInstance(mesh, *lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, nullptr, 0);
+        for (size_t j = run.first; j < run.end; j++) ExpandLeafInstance(mesh, *lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, nullptr, 0, &tone, CLUSTER_PIGMENT_SHARE);
       }
     }
     // (no coarser than the level before: that one serves)
@@ -304,12 +307,13 @@ std::array<double, 8> DescribeCluster(const ClusterDesc& cluster) {
 }
 
 void ExpandLeafInstance(MeshBuffer& out, const MeshBuffer& leafTemplate, const std::vector<float>& instances, size_t offset, const ClusterDesc* frame,
-                        const std::vector<float>* timelines, size_t timelineOffset) {
+                        const std::vector<float>* timelines, size_t timelineOffset, const LeafTone* tone, double pigmentShare) {
   const uint32_t base = out.count;
   const std::optional<Timeline> savedTimeline = out.newTimeline;
   if (timelines && !timelines->empty()) out.newTimeline = Timeline{(*timelines)[timelineOffset], (*timelines)[timelineOffset + 1], (*timelines)[timelineOffset + 2], (*timelines)[timelineOffset + 3]};
   const double bendX = instances[offset + 12], bendY = instances[offset + 13], curl = instances[offset + 14], normalBias = instances[offset + 15];
   const double inverseFrameSize = frame ? 1 / frame->size : 0;
+  const double pigment = tone ? tone->pigment(&instances[offset]) * tone->pigmentMax() * pigmentShare : 0;
   for (uint32_t vertex = 0; vertex < leafTemplate.count; vertex++) {
     const auto bentVertex = BendLeafVertex(leafTemplate.positions[vertex * 3], leafTemplate.positions[vertex * 3 + 1], leafTemplate.positions[vertex * 3 + 2], leafTemplate.normals[vertex * 3], leafTemplate.normals[vertex * 3 + 1], leafTemplate.normals[vertex * 3 + 2], bendX, bendY, curl);
     Vec3 worldPosition, rawNormal;
@@ -318,7 +322,7 @@ void ExpandLeafInstance(MeshBuffer& out, const MeshBuffer& leafTemplate, const s
       rawNormal[axis] = instances[offset + 3 + axis] * bentVertex[3] + instances[offset + 6 + axis] * bentVertex[4] + instances[offset + 9 + axis] * bentVertex[5];
     }
     const Vec3 worldNormal = vector3::Norm(vector3::Lerp(vector3::Norm(rawNormal), {0, 1, 0}, normalBias));
-    out.addVertex(frame ? Frame{*frame, inverseFrameSize}.local(worldPosition) : worldPosition, frame ? Frame{*frame, inverseFrameSize}.localDirection(worldNormal) : worldNormal, leafTemplate.uv[vertex * 2], leafTemplate.uv[vertex * 2 + 1], color3::Scale(ColAt(leafTemplate, vertex), instances[offset + 16]),
+    out.addVertex(frame ? Frame{*frame, inverseFrameSize}.local(worldPosition) : worldPosition, frame ? Frame{*frame, inverseFrameSize}.localDirection(worldNormal) : worldNormal, leafTemplate.uv[vertex * 2], leafTemplate.uv[vertex * 2 + 1], Pigmented(color3::Scale(ColAt(leafTemplate, vertex), instances[offset + 16]), pigment),
                   {instances[offset + 19], Clamp(instances[offset + 20] + leafTemplate.wind[vertex * 3 + 1], 0, 1), instances[offset + 21]}, instances[offset + 17], instances[offset + 18] * leafTemplate.occlusion[vertex]);
   }
   out.copyTriangles(leafTemplate.indices, 0, leafTemplate.indices.size(), 0, base);

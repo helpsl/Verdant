@@ -8,6 +8,7 @@
 #include "Block.hpp"
 #include "Grower.hpp"
 #include "JsMath.hpp"
+#include "LeafTone.hpp"
 #include "LeafVeins.hpp"
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
@@ -440,7 +441,7 @@ struct QuantisedSet {
   uint32_t count{};
   std::vector<uint8_t> instances;
   Vec3 positionMin{}, positionRange{};
-  double colorMin{}, colorMax{}, swayMax{}, phaseMin{}, phaseMax{}, normalUp{};
+  double colorMin{}, colorMax{}, swayMax{}, phaseMin{}, phaseMax{}, normalUp{}, pigmentMax{};
   bool hasTimeline = false, timelineStream = false;
   std::array<double, 4> timelineMin{}, timelineRange{};
   std::vector<uint8_t> timelineBytes;
@@ -457,7 +458,9 @@ struct QuantisedSet {
   double loadMax = 0;
   std::vector<int16_t> load;
 };
-QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool timed, bool bends, double normalUp, double age) {
+// tone (optional): each instance's pigment, at pigmentShare of the spread
+QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool timed, bool bends, double normalUp, double age, const LeafTone* tone, double pigmentShare) {
+  const double pigmentMax = tone ? tone->pigmentMax() * pigmentShare : 0;
   QuantisedSet quantised;
   quantised.templateIndex = templateIndex;
   const size_t rowCount = rows.size();
@@ -531,6 +534,8 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
     bytes[byteOffset + 19] = static_cast<uint8_t>(Unorm(instanceData[dataOffset + 20], 0, 1, 255));
     Put<uint16_t>(bytes, byteOffset + 20, static_cast<uint16_t>(Unorm(instanceData[dataOffset + 21], phaseMin, phaseMax - phaseMin, 65535)));
     bytes[byteOffset + 22] = static_cast<uint8_t>(js::Min(255, js::Max(0, js::Round(instanceData[dataOffset + 17] * 20))));
+    if (pigmentMax > 0)
+      bytes[byteOffset + 23] = static_cast<uint8_t>(static_cast<int8_t>(Snorm(tone->pigment(&instanceData[dataOffset]), 127)));
     if (bends) bendMax = js::Max(bendMax, instanceData[dataOffset + 14]);
   }
   quantised.positionMin = positionMin;
@@ -541,6 +546,7 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
   quantised.phaseMin = phaseMin;
   quantised.phaseMax = phaseMax;
   quantised.normalUp = normalUp;
+  quantised.pigmentMax = pigmentMax;
   if (timed) {
     quantised.hasTimeline = true;
     auto timeAt = [&](size_t i, size_t k) { const Row& row = rows[i]; return row.of->timeline ? (*row.of->timeline)[row.j * 4 + k] : ALWAYS_AT; };
@@ -1432,6 +1438,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   struct SetAccumulator {
     int templateIndex;
     bool timed, bends;
+    double pigmentShare; // of the leaves' pigment spread (0: none)
     std::vector<Chunk> chunks;
     bool swells = false;
     double ripeNod = 0, sizeAtSet = 0;
@@ -1445,11 +1452,11 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     packTemplates.push_back(std::move(packTemplate));
     return byKey[packTemplates.back().key] = static_cast<int>(packTemplates.size() - 1);
   };
-  auto addTo = [&](int id, bool timed, bool bends, const Chunk& chunk) {
+  auto addTo = [&](int id, bool timed, bool bends, const Chunk& chunk, double pigmentShare = 0) {
     auto entry = setOf.find(id);
     if (entry == setOf.end()) {
       entry = setOf.emplace(id, sets.size()).first;
-      sets.push_back({id, timed, bends, {}});
+      sets.push_back({id, timed, bends, pigmentShare, {}});
     }
     sets[entry->second].chunks.push_back(chunk);
   };
@@ -1458,6 +1465,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   struct Gone {
     int id;
     Grower::LeafSet::Gone* gone;
+    double pigmentShare;
   };
   std::vector<Gone> goneRows;
   std::vector<int> leafList = grower.outLeafSets;
@@ -1480,11 +1488,11 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     packTemplate.needleWidth = leafSet.needleWidth;
     packTemplate.timeline = VerdantTimelineKindOrgan;
     const int id = templateIndexOf(std::move(packTemplate));
-    if (leafSet.instanceCount) addTo(id, true, false, {&leafSet.instances, leafSet.instanceCount, ifPresent(leafSet.timeline, true), ifPresent(leafSet.cropOffsets, leafSet.hasCropOffsets), ifPresent(leafSet.life, true), nullptr, ifPresent(leafSet.attach, true)});
-    if (leafSet.gone && leafSet.gone->instanceCount) goneRows.push_back({id, &*leafSet.gone});
+    if (leafSet.instanceCount) addTo(id, true, false, {&leafSet.instances, leafSet.instanceCount, ifPresent(leafSet.timeline, true), ifPresent(leafSet.cropOffsets, leafSet.hasCropOffsets), ifPresent(leafSet.life, true), nullptr, ifPresent(leafSet.attach, true)}, leafSet.isWood ? 0 : 1);
+    if (leafSet.gone && leafSet.gone->instanceCount) goneRows.push_back({id, &*leafSet.gone, leafSet.isWood ? 0.0 : 1.0});
   }
   for (const Gone& goneRow : goneRows)
-    addTo(goneRow.id, true, false, {&goneRow.gone->instances, goneRow.gone->instanceCount, ifPresent(goneRow.gone->timeline, true), ifPresent(goneRow.gone->cropOffsets, goneRow.gone->hasCropOffsets), ifPresent(goneRow.gone->life, true), nullptr, ifPresent(goneRow.gone->attach, true)});
+    addTo(goneRow.id, true, false, {&goneRow.gone->instances, goneRow.gone->instanceCount, ifPresent(goneRow.gone->timeline, true), ifPresent(goneRow.gone->cropOffsets, goneRow.gone->hasCropOffsets), ifPresent(goneRow.gone->life, true), nullptr, ifPresent(goneRow.gone->attach, true)}, goneRow.pigmentShare);
   for (Grower::ClusterSet& clusterSet : grower.clusterSets) {
     const ClusterTemplate& clusterTemplate = (*grower.clusterContext->pool)[size_t(clusterSet.templateIndex)];
     PackTemplate packTemplate;
@@ -1510,7 +1518,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     packTemplate.lodSize = clusterTemplate.lodSize;
     packTemplate.hasLodRows = !clusterTemplate.needles;
     const int id = templateIndexOf(std::move(packTemplate));
-    addTo(id, false, false, {&clusterSet.instances, clusterSet.instanceCount, nullptr, ifPresent(clusterSet.cropOffsets, clusterSet.hasCropOffsets), ifPresent(clusterSet.life, true), nullptr, ifPresent(clusterSet.attach, true)});
+    addTo(id, false, false, {&clusterSet.instances, clusterSet.instanceCount, nullptr, ifPresent(clusterSet.cropOffsets, clusterSet.hasCropOffsets), ifPresent(clusterSet.life, true), nullptr, ifPresent(clusterSet.attach, true)}, CLUSTER_PIGMENT_SHARE);
   }
   for (const int reproductionIndex : grower.outReproductionSets) {
     Grower::ReproductionSet& reproductionSet = grower.reproductionSets[size_t(reproductionIndex)];
@@ -1565,6 +1573,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     }
   }
   // one set per template and normal up-bias, in the order they first appear
+  const LeafTone leafTone(config);
   std::vector<QuantisedSet> quantisedSets;
   for (const SetAccumulator& accumulated : sets) {
     std::vector<double> ups;
@@ -1581,7 +1590,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
         byUp[upIndex].push_back({&chunk, size_t(j)});
       }
     for (size_t upIndex = 0; upIndex < ups.size(); upIndex++) {
-      quantisedSets.push_back(QuantiseSet(accumulated.templateIndex, byUp[upIndex], accumulated.timed, accumulated.bends, ups[upIndex], tubeAge));
+      quantisedSets.push_back(QuantiseSet(accumulated.templateIndex, byUp[upIndex], accumulated.timed, accumulated.bends, ups[upIndex], tubeAge, accumulated.pigmentShare > 0 ? &leafTone : nullptr, accumulated.pigmentShare));
       quantisedSets.back().swells = accumulated.swells && quantisedSets.back().hasLife;
       quantisedSets.back().ripeNod = accumulated.ripeNod;
       quantisedSets.back().sizeAtSet = accumulated.sizeAtSet;
@@ -1761,6 +1770,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     written.swayMax = set.swayMax;
     Fill(written.phaseRange, {set.phaseMin, set.phaseMax});
     written.normalUp = set.normalUp;
+    written.pigmentMax = set.pigmentMax;
     if (set.hasTimeline) {
       written.timelineMin = block.add(set.timelineMin);
       written.timelineRange = block.add(set.timelineRange);

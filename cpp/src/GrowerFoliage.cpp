@@ -12,6 +12,7 @@
 #include "Base.hpp"
 #include "Grower.hpp"
 #include "JsMath.hpp"
+#include "LeafTone.hpp"
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
 #include "ParamEnums.hpp"
@@ -494,7 +495,7 @@ void Grower::addLeafInstance(LeafSet& set, const Vec3& basePoint, const Vec3& ou
   }
   const double occlusion = Clamp(instanceLight(basePoint), 0.22, 1.0);
   Append(set.instances, {basePoint[0], basePoint[1], basePoint[2], widthAxis[0] * length, widthAxis[1] * length, widthAxis[2] * length, normalAxis[0] * length, normalAxis[1] * length,
-                         normalAxis[2] * length, lengthAxis[0] * length, lengthAxis[1] * length, lengthAxis[2] * length, bendX, bendY, curl, leafSettings->normalBias, 1, order, occlusion,
+                         normalAxis[2] * length, lengthAxis[0] * length, lengthAxis[1] * length, lengthAxis[2] * length, bendX, bendY, curl, leafSettings->normalBias, LeafTone(config).brightness(basePoint, lengthAxis), order, occlusion,
                          wind[0], wind[1], wind[2]});
   Extend(set.timeline, instanceTimeline);
   const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
