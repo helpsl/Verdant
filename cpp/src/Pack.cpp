@@ -3,6 +3,7 @@
 // LinearOrganSets or a recorded form, each template with its content id.
 #include "Pack.hpp"
 
+#include "BarkTexture.hpp"
 #include "Base.hpp"
 #include "Block.hpp"
 #include "Grower.hpp"
@@ -1184,10 +1185,24 @@ VerdantList PackOrgans(BlockWriter& block, const Grower& grower, const std::vect
   return sets;
 }
 
-// bark: the wood's, its pattern written as extras.bark; veins: the vein texture (images[0])
-// its normal map and its transmission's
+// The bark's maps in PlantMaterials.images: the pattern's and the old bark's (NO_IMAGE: none)
+struct BarkImages {
+  static constexpr uint32_t NO_IMAGE = UINT32_MAX;
+  uint32_t normal = NO_IMAGE, detail = NO_IMAGE, oldNormal = NO_IMAGE, oldDetail = NO_IMAGE;
+};
+VerdantBarkTexture BarkTextureOf(uint32_t normal, uint32_t detail, double scale) {
+  VerdantBarkTexture out{};
+  out.normal = normal;
+  out.detail = detail;
+  out.tileM[0] = BARK_TILE_ACROSS * scale;
+  out.tileM[1] = BARK_TILE_ALONG * scale;
+  return out;
+}
+
+// bark: the wood's, its pattern written as extras.bark, its maps barkImages; veins: the vein
+// texture (images[0]) its normal map and its transmission's
 VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double roughness, bool doubleSided, double transmission, const Vec3& transmissionColor, double hairs = 0,
-                         double bloom = 0, double gloss = 0, const Params* bark = nullptr, bool veins = false) {
+                         double bloom = 0, double gloss = 0, const Params* bark = nullptr, bool veins = false, const BarkImages& barkImages = {}) {
   const double transmissionFactor = Clamp(js::OrElse(transmission, 0), 0, 1), hairFactor = Clamp(js::OrElse(hairs, 0), 0, 1), bloomFactor = Clamp(js::OrElse(bloom, 0), 0, 1),
                glossFactor = Clamp(js::OrElse(gloss, 0), 0, 1);
   const bool aged = bark != nullptr && bark->oldBarkFromRadius > 0;
@@ -1206,18 +1221,30 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
     normal.scale = 1;
     out.normalTexture = block.add(normal);
   }
+  if (barkImages.normal != BarkImages::NO_IMAGE) {
+    VerdantNormalTextureInfo normal{};
+    normal.index = barkImages.normal;
+    normal.scale = Clamp(bark->barkRelief, 0, 1);
+    out.normalTexture = block.add(normal);
+    VerdantOcclusionTextureInfo occlusion{};
+    occlusion.index = barkImages.detail;
+    occlusion.strength = Clamp(bark->barkRelief, 0, 1);
+    out.occlusionTexture = block.add(occlusion);
+  }
   if (patterned) {
     VerdantMaterialExtras extras{};
     VerdantBarkExtras& written = extras.bark;
     written.pattern = static_cast<uint8_t>(bark->barkPattern);
     written.scaleM = Clamp(bark->barkPatternScale, 0.002, 0.5);
     written.relief01 = Clamp(bark->barkRelief, 0, 1);
+    if (barkImages.normal != BarkImages::NO_IMAGE) written.texture = block.add(BarkTextureOf(barkImages.normal, barkImages.detail, written.scaleM));
     Fill(written.secondaryColor, HexRgb(bark->barkSecondaryColor.view()));
     if (aged) {
       VerdantOldBark old{};
       old.pattern = static_cast<uint8_t>(bark->oldBarkPattern);
       old.fromRadiusM = Clamp(bark->oldBarkFromRadius, 0, 1);
       Fill(old.color, HexRgb(bark->oldBarkColor.view()));
+      if (barkImages.oldNormal != BarkImages::NO_IMAGE) old.texture = block.add(BarkTextureOf(barkImages.oldNormal, barkImages.oldDetail, written.scaleM));
       written.old = block.add(old);
     }
     if (young) {
@@ -1327,21 +1354,53 @@ Transmission TransmissionOf(const Vec3& transmittance) {
 }
 VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
   VerdantPlantMaterials out{};
-  out.wood = Material(block, VerdantMaterialNameWood, config.woodRoughness, false, 0, {0, 0, 0}, 0, 0, 0, &config);
+  // the images: the leaves' veins, then the bark's maps, then the old bark's (its own pattern's)
+  std::vector<const std::vector<uint8_t>*> pixels;
+  std::vector<std::array<uint32_t, 2>> sizes;
+  std::vector<bool> repeats;
+  const LeafVeinTexture veins = LeafVeins(config);
+  if (veins.width > 0) {
+    pixels.push_back(&veins.pixels);
+    sizes.push_back({veins.width, veins.height});
+    repeats.push_back(false);
+  }
+  const bool aged = config.oldBarkFromRadius > 0;
+  static const BarkTexture none;
+  const BarkTexture& barkMaps = BarkMaps(config.barkPattern);
+  const BarkTexture& oldMaps = aged && config.oldBarkPattern != config.barkPattern ? BarkMaps(config.oldBarkPattern) : none;
+  BarkImages barkImages;
+  auto addMaps = [&](const BarkTexture& maps, uint32_t& normal, uint32_t& detail) {
+    if (maps.width == 0) return;
+    normal = static_cast<uint32_t>(pixels.size());
+    detail = normal + 1;
+    for (const std::vector<uint8_t>* image : {&maps.normal, &maps.detail}) {
+      pixels.push_back(image);
+      sizes.push_back({maps.width, maps.height});
+      repeats.push_back(true);
+    }
+  };
+  addMaps(barkMaps, barkImages.normal, barkImages.detail);
+  if (oldMaps.width > 0)
+    addMaps(oldMaps, barkImages.oldNormal, barkImages.oldDetail);
+  else if (aged && config.oldBarkPattern != BarkPattern::Smooth) {
+    barkImages.oldNormal = barkImages.normal;
+    barkImages.oldDetail = barkImages.detail;
+  }
+  out.wood = Material(block, VerdantMaterialNameWood, config.woodRoughness, false, 0, {0, 0, 0}, 0, 0, 0, &config, false, barkImages);
   const Transmission reproductive = TransmissionOf(HexRgb(config.reproTransmittance.view()));
   Transmission leaf = TransmissionOf(LeafTransmittance(config));
   // (the veins hold back some light: the lamina passes the more, so the blade passes the given share)
-  const LeafVeinTexture veins = LeafVeins(config);
   if (veins.width > 0 && leaf.factor > 0) leaf.factor = js::Min(1, leaf.factor / js::Max(0.05, veins.meanPassed));
   out.leaves = Material(block, VerdantMaterialNameLeaves, config.leafRoughness, config.leafTwoSided, leaf.factor, leaf.color, config.leafPubescence, config.leafGlaucousness,
                         config.leafCuticleGloss, nullptr, veins.width > 0);
-  out.images = block.records<VerdantImage>(veins.width > 0 ? 1 : 0);
-  if (veins.width > 0) {
+  out.images = block.records<VerdantImage>(pixels.size());
+  for (size_t k = 0; k < pixels.size(); k++) {
     VerdantImage image{};
-    image.width = veins.width;
-    image.height = veins.height;
-    image.pixels = block.list(veins.pixels);
-    block.putAt(out.images.offset, 0, image);
+    image.width = sizes[k][0];
+    image.height = sizes[k][1];
+    image.pixels = block.list(*pixels[k]);
+    image.repeat = static_cast<uint8_t>(repeats[k]);
+    block.putAt(out.images.offset, k, image);
   }
   out.reproductive = Material(block, VerdantMaterialNameReproductive, config.reproRoughness, true, reproductive.factor, reproductive.color, 0, config.reproBloom, config.reproCuticleGloss);
   out.support = Material(block, VerdantMaterialNameSupport, 0.7, false, 0, {0, 0, 0});
