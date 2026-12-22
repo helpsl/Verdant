@@ -18,6 +18,7 @@
 #include "Base.hpp"
 #include "Grower.hpp"
 #include "JsMath.hpp"
+#include "LeafTone.hpp"
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
 #include "OrganSet.hpp"
@@ -582,7 +583,6 @@ void Grower::finish() {
   collider = isTrunkCap ? Collider{true, js::Max(0.12, effectiveRadius * 1.15), js::Min(maxY, effectiveHeight * 0.85)}
                         : Collider{false, js::Max(0.25, maxRadius * 0.85), maxY};
 
-  trimStreams();
   const AttachIndex windIndex = attachIndex();
   for (LeafSet& leafSet : leafSets) attachInstances(windIndex, leafSet.instances, leafSet.instanceCount, leafSet.windCar, leafSet.attach);
   for (ClusterSet& clusterSet : clusterSets) attachInstances(windIndex, clusterSet.instances, clusterSet.instanceCount, clusterSet.windCar, clusterSet.attach);
@@ -590,6 +590,8 @@ void Grower::finish() {
   attachStalks(windIndex);
   // Playback: the instances gone by the age move apart (st.gone), so the set itself is
   // the plant at the age
+  const LeafTone tone(config);
+  const double litterYears = js::Max(0, config.leafLitterYears);
   for (LeafSet& leafSet : leafSets) {
     const std::vector<float>& lifetimes = leafSet.life;
     if (lifetimes.empty() || !leafSet.instanceCount) continue;
@@ -597,15 +599,45 @@ void Grower::finish() {
     for (int j = 0; j < leafSet.instanceCount; j++)
       if (lifetimes[size_t(2 * j + 1)] <= ageYears) goneCount++;
     if (!goneCount) continue;
-    // the larger side closes up in place and only the smaller is copied out
+    leafSet.gone = LeafSet::Gone{};
+    LeafSet::Gone& gone = *leafSet.gone;
+    gone.hasCropOffsets = leafSet.hasCropOffsets;
+    gone.instanceCount = goneCount;
+    // the gone rows as CompactRows (and those on the ground at the age as litter), the
+    // rows there at the age closing up in place
+    const bool litters = !leafSet.isWood && litterYears > 0 && upAxis[1] > 0.3;
+    gone.rows.reserve(size_t(goneCount));
+    gone.attach.reserve(size_t(goneCount));
+    size_t keptCount = 0;
+    for (int j = 0; j < leafSet.instanceCount; j++) {
+      const auto instanceIndex = size_t(j);
+      const float* row = &leafSet.instances[instanceIndex * LEAF_INST_STRIDE];
+      if (lifetimes[2 * instanceIndex + 1] <= ageYears) {
+        gone.rows.push_back(CompactInstanceRow(row, &tone));
+        gone.attach.push_back(int32_t(leafSet.attach[instanceIndex]));
+        const float fell = lifetimes[2 * instanceIndex + 1];
+        if (litters && fell <= ageYears && ageYears < fell + litterYears) Extend(gone.litter, std::array<float, LeafSet::LITTER_STRIDE>{row[0], row[1], row[2], row[9], row[10], row[11], row[17], row[18], fell});
+        continue;
+      }
+      if (keptCount != instanceIndex) {
+        std::copy_n(row, LEAF_INST_STRIDE, leafSet.instances.begin() + long(keptCount * LEAF_INST_STRIDE));
+        leafSet.attach[keptCount] = leafSet.attach[instanceIndex];
+      }
+      keptCount++;
+    }
+    leafSet.instances.resize(keptCount * LEAF_INST_STRIDE);
+    leafSet.instances.shrink_to_fit();
+    leafSet.attach.resize(keptCount);
+    leafSet.attach.shrink_to_fit();
+    // the other streams: the larger side closes up in place and only the smaller is copied out
     const bool goneSmaller = goneCount * 2 <= leafSet.instanceCount;
     const auto copiedCount = size_t(goneSmaller ? goneCount : leafSet.instanceCount - goneCount);
-    LeafSet::Gone copied;
-    copied.instances.reserve(copiedCount * LEAF_INST_STRIDE);
+    struct {
+      std::vector<float> timeline, life, cropOffsets;
+    } copied;
     copied.timeline.reserve(copiedCount * 4);
     copied.life.reserve(copiedCount * 2);
     if (leafSet.hasCropOffsets) copied.cropOffsets.reserve(copiedCount * 3);
-    copied.attach.reserve(copiedCount);
     const bool hasCar = !leafSet.car.empty();
     std::vector<int32_t> copiedCar;
     size_t inPlaceCount = 0;
@@ -615,55 +647,38 @@ void Grower::finish() {
       const auto instanceIndex = size_t(j);
       const bool isGone = lifetimes[2 * instanceIndex + 1] <= ageYears;
       if (isGone == goneSmaller) {
-        appendBlock(copied.instances, leafSet.instances, LEAF_INST_STRIDE, instanceIndex);
         appendBlock(copied.timeline, leafSet.timeline, 4, instanceIndex);
         appendBlock(copied.life, leafSet.life, 2, instanceIndex);
         if (leafSet.hasCropOffsets) appendBlock(copied.cropOffsets, leafSet.cropOffsets, 3, instanceIndex);
-        copied.attach.push_back(leafSet.attach[instanceIndex]);
         if (!isGone && hasCar) copiedCar.push_back(leafSet.car[instanceIndex]);
         continue;
       }
       if (inPlaceCount != instanceIndex) {
-        moveBlock(leafSet.instances, LEAF_INST_STRIDE, instanceIndex, inPlaceCount);
         moveBlock(leafSet.timeline, 4, instanceIndex, inPlaceCount);
         moveBlock(leafSet.life, 2, instanceIndex, inPlaceCount);
         if (leafSet.hasCropOffsets) moveBlock(leafSet.cropOffsets, 3, instanceIndex, inPlaceCount);
-        leafSet.attach[inPlaceCount] = leafSet.attach[instanceIndex];
         if (!isGone && hasCar) leafSet.car[inPlaceCount] = leafSet.car[instanceIndex];
       }
       inPlaceCount++;
     }
-    leafSet.instances.resize(inPlaceCount * LEAF_INST_STRIDE);
     leafSet.timeline.resize(inPlaceCount * 4);
     leafSet.life.resize(inPlaceCount * 2);
     if (leafSet.hasCropOffsets) leafSet.cropOffsets.resize(inPlaceCount * 3);
-    leafSet.attach.resize(inPlaceCount);
-    LeafSet::Gone gone;
-    gone.hasCropOffsets = leafSet.hasCropOffsets;
     if (goneSmaller) {
-      gone.instances = std::move(copied.instances);
       gone.timeline = std::move(copied.timeline);
       gone.life = std::move(copied.life);
       gone.cropOffsets = std::move(copied.cropOffsets);
-      gone.attach = std::move(copied.attach);
-      gone.instanceCount = goneCount;
       if (hasCar) leafSet.car.resize(inPlaceCount);
     } else {
-      gone.instances = std::move(leafSet.instances);
       gone.timeline = std::move(leafSet.timeline);
       gone.life = std::move(leafSet.life);
       if (gone.hasCropOffsets) gone.cropOffsets = std::move(leafSet.cropOffsets);
-      gone.attach = std::move(leafSet.attach);
-      gone.instanceCount = goneCount;
-      leafSet.instances = std::move(copied.instances);
       leafSet.timeline = std::move(copied.timeline);
       leafSet.life = std::move(copied.life);
       leafSet.cropOffsets = std::move(copied.cropOffsets);
-      leafSet.attach = std::move(copied.attach);
       leafSet.car = std::move(copiedCar);
     }
     leafSet.instanceCount = leafSet.instanceCount - goneCount;
-    leafSet.gone = std::move(gone);
   }
   outLeafSets.clear();
   goneLeafSets.clear();
@@ -762,7 +777,6 @@ void Grower::trimStreams() {
   for (ClusterSet& clusterSet : clusterSets) trim(clusterSet.instances, clusterSet.life, clusterSet.cropOffsets, clusterSet.attach, clusterSet.car, clusterSet.windCar);
   for (ReproductionSet& reproductionSet : reproductionSets)
     trim(reproductionSet.instances, reproductionSet.timeline, reproductionSet.life, reproductionSet.anchor, reproductionSet.cropOffsets, reproductionSet.attach, reproductionSet.car, reproductionSet.windCar);
-  trim(tubes.tubes, tubes.points, tubes.wind, tubes.occlusionKeys, tubes.cropOffsets, tubePointNode);
 }
 
 } // namespace verdant

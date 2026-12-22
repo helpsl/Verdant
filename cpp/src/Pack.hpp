@@ -18,6 +18,16 @@ namespace verdant {
 class BlockWriter;
 class Grower;
 
+// An instance row as PackPlant writes it, but for what its set's ranges scale: those kept
+// as they are (the playback history is kept so: about half its rows' size)
+struct CompactRow {
+  float position[3], color, sway, phase, normalUp;
+  std::array<uint8_t, 24> record; // the instance record, its bytes 0..5, 17, 18, 20 and 21 not yet written
+};
+struct LeafTone;
+// row (an instance row) as a CompactRow, its pigment by tone (none: 0)
+CompactRow CompactInstanceRow(const float* row, const LeafTone* tone);
+
 struct PackOptions {
   uint64_t key = 0;                         // PlantOutput.key
   bool playback = true;                     // false leaves out what is gone by the plant's age (VerdantGenerate)

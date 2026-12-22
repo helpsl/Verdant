@@ -25,6 +25,7 @@
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
 #include "OrganSet.hpp"
+#include "Pack.hpp"
 #include "Params.hpp"
 #include "PlantParams.hpp"
 #include "Support.hpp"
@@ -305,7 +306,9 @@ public:
   // as packing starts: the nodes and axes go (and what refers to them), leaving the tubes,
   // organs, templates, instance streams and the plant's totals
   void releaseAxes();
-  void trimStreams(); // the room the instance and tube streams grew into, given back
+  // the room the instance streams grew into, given back (not the tubes': their copy, the
+  // largest stream, would be made above all else, raising the wasm heap more than it saves)
+  void trimStreams();
   // each instance's tube point (InstanceSet.attachPoint), its own sway left beyond it
   AttachIndex attachIndex(); // (and each node's tubePoint and axis)
   double attachPointOf(const AttachIndex& index, const Vec3& position, int32_t carrierIndex) const;
@@ -638,13 +641,17 @@ public:
     std::vector<float> cropOffsets;
     bool hasCropOffsets = false;
     std::vector<double> attach; // each instance's tube point in tubes.points (-1 none)
-    // the instances gone by the age (playback): the same streams, apart
+    // the instances gone by the age (playback), apart: as CompactRows, with the same
+    // streams (attach as int32), and those on the ground at the age (litter: LITTER_STRIDE)
     struct Gone {
-      std::vector<float> instances, timeline, life, cropOffsets;
-      std::vector<double> attach;
+      std::vector<CompactRow> rows;
+      std::vector<float> timeline, life, cropOffsets, litter;
+      std::vector<int32_t> attach;
       bool hasCropOffsets = false;
       int instanceCount = 0;
     };
+    // a gone leaf on the ground: its base, length axis, order, light, and when it fell
+    static constexpr size_t LITTER_STRIDE = 9;
     std::optional<Gone> gone;
   };
   using Span = std::array<double, 2>;

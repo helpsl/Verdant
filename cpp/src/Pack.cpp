@@ -417,6 +417,7 @@ T Get(const std::vector<uint8_t>& buffer, size_t offset) {
 }
 
 // a grower's instance set's streams (those it has; packing gives them back once read), and one instance of them
+// (instances or compact: its rows as floats or CompactRows; attach or attach32)
 struct Chunk {
   std::vector<float>* instances;
   int instanceCount;
@@ -425,16 +426,72 @@ struct Chunk {
   std::vector<float>* life;
   std::vector<float>* anchor;
   std::vector<double>* attach;
+  std::vector<CompactRow>* compact = nullptr;
+  std::vector<int32_t>* attach32 = nullptr;
   void release() const {
     for (std::vector<float>* stream : {instances, timeline, cropOffsets, life, anchor})
       if (stream) *stream = {};
     if (attach) *attach = {};
+    if (compact) *compact = {};
+    if (attach32) *attach32 = {};
   }
+  double attachOf(size_t j) const { return attach ? (*attach)[j] : attach32 ? (*attach32)[j]
+                                                                            : -1; }
+  double normalUpOf(size_t j) const { return compact ? (*compact)[j].normalUp : (*instances)[j * STRIDE + 15]; }
 };
 struct Row {
   const Chunk* of;
   size_t j;
 };
+// an instance row's record bytes that are its own (6..16, 19, 22 and 23, its pigment by tone)
+void EncodeOwnBytes(const float* instanceData, uint8_t* bytes, const LeafTone* tone) {
+  auto put = [&](size_t offset, auto value) { std::memcpy(bytes + offset, &value, sizeof value); };
+  const Vec3 axisX{instanceData[3], instanceData[4], instanceData[5]}, axisY{instanceData[6], instanceData[7], instanceData[8]}, axisZ{instanceData[9], instanceData[10], instanceData[11]};
+  const double scale = js::Hypot(axisZ[0], axisZ[1], axisZ[2]);
+  if (!(scale > 1e-12) && js::Hypot({axisX[0], axisX[1], axisX[2], axisY[0], axisY[1], axisY[2]}) <= 1e-12)
+    put(14, static_cast<int16_t>(32767));
+  else {
+    put(6, ToHalf(scale));
+    const double rotation00 = axisX[0] / scale, rotation10 = axisX[1] / scale, rotation20 = axisX[2] / scale, rotation01 = axisY[0] / scale, rotation11 = axisY[1] / scale, rotation21 = axisY[2] / scale, rotation02 = axisZ[0] / scale, rotation12 = axisZ[1] / scale,
+                 rotation22 = axisZ[2] / scale;
+    double quaternionX = NAN, quaternionY = NAN, quaternionZ = NAN, quaternionW = NAN;
+    const double trace = rotation00 + rotation11 + rotation22;
+    if (trace > 0) {
+      const double divisor = js::Sqrt(trace + 1) * 2;
+      quaternionW = divisor / 4;
+      quaternionX = (rotation21 - rotation12) / divisor;
+      quaternionY = (rotation02 - rotation20) / divisor;
+      quaternionZ = (rotation10 - rotation01) / divisor;
+    } else if (rotation00 > rotation11 && rotation00 > rotation22) {
+      const double divisor = js::Sqrt(1 + rotation00 - rotation11 - rotation22) * 2;
+      quaternionW = (rotation21 - rotation12) / divisor;
+      quaternionX = divisor / 4;
+      quaternionY = (rotation01 + rotation10) / divisor;
+      quaternionZ = (rotation02 + rotation20) / divisor;
+    } else if (rotation11 > rotation22) {
+      const double divisor = js::Sqrt(1 + rotation11 - rotation00 - rotation22) * 2;
+      quaternionW = (rotation02 - rotation20) / divisor;
+      quaternionX = (rotation01 + rotation10) / divisor;
+      quaternionY = divisor / 4;
+      quaternionZ = (rotation12 + rotation21) / divisor;
+    } else {
+      const double divisor = js::Sqrt(1 + rotation22 - rotation00 - rotation11) * 2;
+      quaternionW = (rotation10 - rotation01) / divisor;
+      quaternionX = (rotation02 + rotation20) / divisor;
+      quaternionY = (rotation12 + rotation21) / divisor;
+      quaternionZ = divisor / 4;
+    }
+    const double quaternionLength = js::Hypot({quaternionX, quaternionY, quaternionZ, quaternionW}) * (quaternionW < 0 ? -1 : 1);
+    put(8, static_cast<int16_t>(Snorm(quaternionX / quaternionLength, 32767)));
+    put(10, static_cast<int16_t>(Snorm(quaternionY / quaternionLength, 32767)));
+    put(12, static_cast<int16_t>(Snorm(quaternionZ / quaternionLength, 32767)));
+    put(14, static_cast<int16_t>(Snorm(quaternionW / quaternionLength, 32767)));
+  }
+  bytes[16] = static_cast<uint8_t>(Unorm(instanceData[18], 0, 1, 255));
+  bytes[19] = static_cast<uint8_t>(Unorm(instanceData[20], 0, 1, 255));
+  bytes[22] = static_cast<uint8_t>(js::Min(255, js::Max(0, js::Round(instanceData[17] * 20))));
+  if (tone) bytes[23] = static_cast<uint8_t>(static_cast<int8_t>(Snorm(tone->pigment(instanceData), 127)));
+}
 // a quantised set as written (for the plant's box)
 struct QuantisedSet {
   int templateIndex{};
@@ -467,76 +524,45 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
   quantised.count = static_cast<uint32_t>(rowCount);
   Vec3 positionMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, positionMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   double colorMin = js::POSITIVE_INFINITY, colorMax = -js::POSITIVE_INFINITY, swayMax = 0, phaseMin = js::POSITIVE_INFINITY, phaseMax = -js::POSITIVE_INFINITY, bendMax = 0, loadMax = 0;
-  for (const Row& row : rows) {
-    const std::vector<float>& instanceData = *row.of->instances;
-    const size_t dataOffset = row.j * STRIDE;
-    for (size_t k = 0; k < 3; k++) {
-      positionMin[k] = js::Min(positionMin[k], instanceData[dataOffset + k]);
-      positionMax[k] = js::Max(positionMax[k], instanceData[dataOffset + k]);
+  // a row's values its set's ranges scale: position, colour, sway, phase
+  auto scaledOf = [](const Row& row) {
+    if (row.of->compact) {
+      const CompactRow& compact = (*row.of->compact)[row.j];
+      return std::array<float, 6>{compact.position[0], compact.position[1], compact.position[2], compact.color, compact.sway, compact.phase};
     }
-    colorMin = js::Min(colorMin, instanceData[dataOffset + 16]);
-    colorMax = js::Max(colorMax, instanceData[dataOffset + 16]);
-    swayMax = js::Max(swayMax, instanceData[dataOffset + 19]);
-    phaseMin = js::Min(phaseMin, instanceData[dataOffset + 21]);
-    phaseMax = js::Max(phaseMax, instanceData[dataOffset + 21]);
+    const float* instanceData = &(*row.of->instances)[row.j * STRIDE];
+    return std::array<float, 6>{instanceData[0], instanceData[1], instanceData[2], instanceData[16], instanceData[19], instanceData[21]};
+  };
+  for (const Row& row : rows) {
+    const std::array<float, 6> scaled = scaledOf(row);
+    for (size_t k = 0; k < 3; k++) {
+      positionMin[k] = js::Min(positionMin[k], scaled[k]);
+      positionMax[k] = js::Max(positionMax[k], scaled[k]);
+    }
+    colorMin = js::Min(colorMin, scaled[3]);
+    colorMax = js::Max(colorMax, scaled[3]);
+    swayMax = js::Max(swayMax, scaled[4]);
+    phaseMin = js::Min(phaseMin, scaled[5]);
+    phaseMax = js::Max(phaseMax, scaled[5]);
   }
   const Vec3 range3 = {positionMax[0] - positionMin[0], positionMax[1] - positionMin[1], positionMax[2] - positionMin[2]};
   std::vector<uint8_t>& bytes = quantised.instances;
   bytes.assign(rowCount * 24, 0);
   for (size_t i = 0; i < rowCount; i++) {
-    const std::vector<float>& instanceData = *rows[i].of->instances;
-    const size_t dataOffset = rows[i].j * STRIDE, byteOffset = i * 24;
-    for (size_t k = 0; k < 3; k++) Put<uint16_t>(bytes, byteOffset + k * 2, static_cast<uint16_t>(Unorm(instanceData[dataOffset + k], positionMin[k], range3[k], 65535)));
-    const Vec3 axisX{instanceData[dataOffset + 3], instanceData[dataOffset + 4], instanceData[dataOffset + 5]}, axisY{instanceData[dataOffset + 6], instanceData[dataOffset + 7], instanceData[dataOffset + 8]}, axisZ{instanceData[dataOffset + 9], instanceData[dataOffset + 10], instanceData[dataOffset + 11]};
-    const double scale = js::Hypot(axisZ[0], axisZ[1], axisZ[2]);
-    if (!(scale > 1e-12) && js::Hypot({axisX[0], axisX[1], axisX[2], axisY[0], axisY[1], axisY[2]}) <= 1e-12)
-      Put<int16_t>(bytes, byteOffset + 14, 32767);
-    else {
-      Put<uint16_t>(bytes, byteOffset + 6, ToHalf(scale));
-      const double rotation00 = axisX[0] / scale, rotation10 = axisX[1] / scale, rotation20 = axisX[2] / scale, rotation01 = axisY[0] / scale, rotation11 = axisY[1] / scale, rotation21 = axisY[2] / scale, rotation02 = axisZ[0] / scale, rotation12 = axisZ[1] / scale,
-                   rotation22 = axisZ[2] / scale;
-      double quaternionX = NAN, quaternionY = NAN, quaternionZ = NAN, quaternionW = NAN;
-      const double trace = rotation00 + rotation11 + rotation22;
-      if (trace > 0) {
-        const double divisor = js::Sqrt(trace + 1) * 2;
-        quaternionW = divisor / 4;
-        quaternionX = (rotation21 - rotation12) / divisor;
-        quaternionY = (rotation02 - rotation20) / divisor;
-        quaternionZ = (rotation10 - rotation01) / divisor;
-      } else if (rotation00 > rotation11 && rotation00 > rotation22) {
-        const double divisor = js::Sqrt(1 + rotation00 - rotation11 - rotation22) * 2;
-        quaternionW = (rotation21 - rotation12) / divisor;
-        quaternionX = divisor / 4;
-        quaternionY = (rotation01 + rotation10) / divisor;
-        quaternionZ = (rotation02 + rotation20) / divisor;
-      } else if (rotation11 > rotation22) {
-        const double divisor = js::Sqrt(1 + rotation11 - rotation00 - rotation22) * 2;
-        quaternionW = (rotation02 - rotation20) / divisor;
-        quaternionX = (rotation01 + rotation10) / divisor;
-        quaternionY = divisor / 4;
-        quaternionZ = (rotation12 + rotation21) / divisor;
-      } else {
-        const double divisor = js::Sqrt(1 + rotation22 - rotation00 - rotation11) * 2;
-        quaternionW = (rotation10 - rotation01) / divisor;
-        quaternionX = (rotation02 + rotation20) / divisor;
-        quaternionY = (rotation12 + rotation21) / divisor;
-        quaternionZ = divisor / 4;
-      }
-      const double quaternionLength = js::Hypot({quaternionX, quaternionY, quaternionZ, quaternionW}) * (quaternionW < 0 ? -1 : 1);
-      Put<int16_t>(bytes, byteOffset + 8, static_cast<int16_t>(Snorm(quaternionX / quaternionLength, 32767)));
-      Put<int16_t>(bytes, byteOffset + 10, static_cast<int16_t>(Snorm(quaternionY / quaternionLength, 32767)));
-      Put<int16_t>(bytes, byteOffset + 12, static_cast<int16_t>(Snorm(quaternionZ / quaternionLength, 32767)));
-      Put<int16_t>(bytes, byteOffset + 14, static_cast<int16_t>(Snorm(quaternionW / quaternionLength, 32767)));
-    }
-    bytes[byteOffset + 16] = static_cast<uint8_t>(Unorm(instanceData[dataOffset + 18], 0, 1, 255));
-    bytes[byteOffset + 17] = static_cast<uint8_t>(Unorm(instanceData[dataOffset + 16], colorMin, colorMax - colorMin, 255));
-    bytes[byteOffset + 18] = static_cast<uint8_t>(Unorm(instanceData[dataOffset + 19], 0, swayMax, 255));
-    bytes[byteOffset + 19] = static_cast<uint8_t>(Unorm(instanceData[dataOffset + 20], 0, 1, 255));
-    Put<uint16_t>(bytes, byteOffset + 20, static_cast<uint16_t>(Unorm(instanceData[dataOffset + 21], phaseMin, phaseMax - phaseMin, 65535)));
-    bytes[byteOffset + 22] = static_cast<uint8_t>(js::Min(255, js::Max(0, js::Round(instanceData[dataOffset + 17] * 20))));
-    if (pigmentMax > 0)
-      bytes[byteOffset + 23] = static_cast<uint8_t>(static_cast<int8_t>(Snorm(tone->pigment(&instanceData[dataOffset]), 127)));
-    if (bends) bendMax = js::Max(bendMax, instanceData[dataOffset + 14]);
+    const Row& row = rows[i];
+    const size_t byteOffset = i * 24;
+    if (row.of->compact)
+      std::memcpy(&bytes[byteOffset], (*row.of->compact)[row.j].record.data(), 24);
+    else
+      EncodeOwnBytes(&(*row.of->instances)[row.j * STRIDE], &bytes[byteOffset], pigmentMax > 0 ? tone : nullptr);
+    if (!(pigmentMax > 0)) bytes[byteOffset + 23] = 0;
+    const std::array<float, 6> scaled = scaledOf(row);
+    for (size_t k = 0; k < 3; k++) Put<uint16_t>(bytes, byteOffset + k * 2, static_cast<uint16_t>(Unorm(scaled[k], positionMin[k], range3[k], 65535)));
+    bytes[byteOffset + 17] = static_cast<uint8_t>(Unorm(scaled[3], colorMin, colorMax - colorMin, 255));
+    bytes[byteOffset + 18] = static_cast<uint8_t>(Unorm(scaled[4], 0, swayMax, 255));
+    Put<uint16_t>(bytes, byteOffset + 20, static_cast<uint16_t>(Unorm(scaled[5], phaseMin, phaseMax - phaseMin, 65535)));
+    // (a compact row never bends: only leaves' are kept so)
+    if (bends && !row.of->compact) bendMax = js::Max(bendMax, (*row.of->instances)[row.j * STRIDE + 14]);
   }
   quantised.positionMin = positionMin;
   quantised.positionRange = range3;
@@ -624,11 +650,11 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
   }
   bool anyAttach = false;
   for (const Row& row : rows)
-    if (row.of->attach && (*row.of->attach)[row.j] >= 0) anyAttach = true;
+    if (row.of->attachOf(row.j) >= 0) anyAttach = true;
   if (anyAttach) {
     quantised.attach.assign(rowCount, NO_ATTACH);
     for (size_t i = 0; i < rowCount; i++) {
-      const double point = rows[i].of->attach ? (*rows[i].of->attach)[rows[i].j] : -1;
+      const double point = rows[i].of->attachOf(rows[i].j);
       if (point >= 0) quantised.attach[i] = static_cast<uint32_t>(point);
     }
     quantised.hasAttach = true;
@@ -636,6 +662,7 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
   if (bendMax > 0) {
     quantised.bend.assign(rowCount * 4, 0);
     for (size_t i = 0; i < rowCount; i++) {
+      if (rows[i].of->compact) continue;
       const std::vector<float>& instanceData = *rows[i].of->instances;
       const size_t dataOffset = rows[i].j * STRIDE;
       Put<int8_t>(quantised.bend, i * 4, static_cast<int8_t>(Snorm(instanceData[dataOffset + 12], 127)));
@@ -1032,6 +1059,12 @@ VerdantBladeShape WriteBladeShape(const OrganSet& organSet) {
   return out;
 }
 } // namespace
+
+CompactRow CompactInstanceRow(const float* row, const LeafTone* tone) {
+  CompactRow compact{{row[0], row[1], row[2]}, row[16], row[19], row[21], row[15], {}};
+  EncodeOwnBytes(row, compact.record.data(), tone);
+  return compact;
+}
 
 void BladeRow(const Organ& organ, float* row) {
   std::fill(row, row + ORGAN_STRIDE, 0.0f);
@@ -1492,7 +1525,10 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     if (leafSet.gone && leafSet.gone->instanceCount) goneRows.push_back({id, &*leafSet.gone, leafSet.isWood ? 0.0 : 1.0});
   }
   for (const Gone& goneRow : goneRows)
-    addTo(goneRow.id, true, false, {&goneRow.gone->instances, goneRow.gone->instanceCount, ifPresent(goneRow.gone->timeline, true), ifPresent(goneRow.gone->cropOffsets, goneRow.gone->hasCropOffsets), ifPresent(goneRow.gone->life, true), nullptr, ifPresent(goneRow.gone->attach, true)}, goneRow.pigmentShare);
+    addTo(goneRow.id, true, false,
+          {nullptr, goneRow.gone->instanceCount, ifPresent(goneRow.gone->timeline, true), ifPresent(goneRow.gone->cropOffsets, goneRow.gone->hasCropOffsets), ifPresent(goneRow.gone->life, true), nullptr, nullptr, &goneRow.gone->rows,
+           ifPresent(goneRow.gone->attach, true)},
+          goneRow.pigmentShare);
   for (Grower::ClusterSet& clusterSet : grower.clusterSets) {
     const ClusterTemplate& clusterTemplate = (*grower.clusterContext->pool)[size_t(clusterSet.templateIndex)];
     PackTemplate packTemplate;
@@ -1529,7 +1565,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   std::vector<int> litterGoneId;                         // and its template
   std::vector<const Grower::ClusterSet*> litterClusters; // the cluster sets that shed leaves
   int clusterLitterId = -1;
-  constexpr size_t LITTER_GONE_STRIDE = 9; // a gone row's position, length axis, order, light; when it fell
+  constexpr size_t LITTER_GONE_STRIDE = Grower::LeafSet::LITTER_STRIDE; // a gone row's position, length axis, order, light; when it fell
   // a leaf that fell from `from` lies flat, up to 0.3 of its fall from under it
   auto fall = [&](std::vector<float>& rowStream, std::vector<float>& lifeStream, const Vec3& from, double length, double order, double light, double fell, double salt) {
     auto chance = [&](uint32_t k) { return Hash32(from[0], from[1], from[2], length, salt, k) / 4294967296.0; };
@@ -1615,13 +1651,10 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     for (const int leafIndex : leafList) {
       const Grower::LeafSet& leafSet = grower.leafSets[size_t(leafIndex)];
       if (leafSet.isWood || !leafSet.gone) continue;
-      const Grower::LeafSet::Gone& gone = *leafSet.gone;
-      for (size_t j = 0; j < size_t(gone.instanceCount); j++) {
-        const float fell = gone.life[j * 2 + 1];
-        if (!(fell <= litterAge && litterAge < fell + litterYears)) continue;
-        const float* row = &gone.instances[j * STRIDE];
+      const std::vector<float>& litter = leafSet.gone->litter;
+      for (size_t j = 0; j < litter.size(); j += LITTER_GONE_STRIDE) {
         const int id = litterTemplate(leafIndex);
-        Extend(litterGone, std::array<float, LITTER_GONE_STRIDE>{row[0], row[1], row[2], row[9], row[10], row[11], row[17], row[18], fell});
+        litterGone.insert(litterGone.end(), litter.begin() + long(j), litter.begin() + long(j + LITTER_GONE_STRIDE));
         litterGoneId.push_back(id);
         litterCount[id]++;
       }
@@ -1725,7 +1758,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     std::vector<std::vector<Row>> byUp;
     for (const Chunk& chunk : accumulated.chunks)
       for (int j = 0; j < chunk.instanceCount; j++) {
-        const double normalUp = (*chunk.instances)[size_t(j) * STRIDE + 15];
+        const double normalUp = chunk.normalUpOf(size_t(j));
         size_t upIndex = 0;
         while (upIndex < ups.size() && !(ups[upIndex] == normalUp || (std::isnan(ups[upIndex]) && std::isnan(normalUp)))) upIndex++;
         if (upIndex == ups.size()) {
