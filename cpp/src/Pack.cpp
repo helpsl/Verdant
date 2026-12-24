@@ -1567,7 +1567,14 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   int clusterLitterId = -1;
   constexpr size_t LITTER_GONE_STRIDE = Grower::LeafSet::LITTER_STRIDE; // a gone row's position, length axis, order, light; when it fell
   // a leaf that fell from `from` lies flat, up to 0.3 of its fall from under it
-  auto fall = [&](std::vector<float>& rowStream, std::vector<float>& lifeStream, const Vec3& from, double length, double order, double light, double fell, double salt) {
+  // the litter, kept compact (its rows never bend) in pieces that fit room already freed
+  struct LitterPiece {
+    std::vector<CompactRow> rows;
+    std::vector<float> life;
+  };
+  constexpr size_t LITTER_PIECE_ROWS = size_t(1) << 18;
+  const LeafTone litterTone(config);
+  auto fall = [&](std::vector<LitterPiece>& pieces, const Vec3& from, double length, double order, double light, double fell, double salt) {
     auto chance = [&](uint32_t k) { return Hash32(from[0], from[1], from[2], length, salt, k) / 4294967296.0; };
     const double drift = js::Max(0, grower.heightOf(from)) * 0.3 * js::Sqrt(chance(1)), driftTurn = chance(2) * 2 * js::PI, lieTurn = chance(3) * 2 * js::PI;
     const Vec3 place = grower.liftTo(vector3::Add(from, vector3::Add(vector3::Scale(grower.sideAxisX, js::Cos(driftTurn) * drift), vector3::Scale(grower.sideAxisZ, js::Sin(driftTurn) * drift))), Grower::LEAF_FLOOR);
@@ -1575,9 +1582,17 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     // (face up: the leaves material's underside is a live leaf's)
     const Vec3 normal = grower.upAxis, across = vector3::Cross(normal, along);
     // (dead leaves differ more in brightness than live ones: an estimate)
-    Append(rowStream, {place[0], place[1], place[2], across[0] * length, across[1] * length, across[2] * length, normal[0] * length, normal[1] * length, normal[2] * length, along[0] * length, along[1] * length, along[2] * length, 0, 0, 0, 0,
-                       0.8 + 0.4 * chance(5), order, js::Max(0.22, light * 0.6), 0, 0, 0});
-    Append(lifeStream, {fell, js::POSITIVE_INFINITY}); // (on the ground still at the age)
+    std::vector<float> row;
+    row.reserve(STRIDE);
+    Append(row, {place[0], place[1], place[2], across[0] * length, across[1] * length, across[2] * length, normal[0] * length, normal[1] * length, normal[2] * length, along[0] * length, along[1] * length, along[2] * length, 0, 0, 0, 0,
+                 0.8 + 0.4 * chance(5), order, js::Max(0.22, light * 0.6), 0, 0, 0});
+    if (pieces.empty() || pieces.back().rows.size() == LITTER_PIECE_ROWS) {
+      pieces.emplace_back();
+      pieces.back().rows.reserve(LITTER_PIECE_ROWS);
+      pieces.back().life.reserve(LITTER_PIECE_ROWS * 2);
+    }
+    pieces.back().rows.push_back(CompactInstanceRow(row.data(), &litterTone));
+    Append(pieces.back().life, {fell, js::POSITIVE_INFINITY}); // (on the ground still at the age)
   };
   // each twig cluster leaf's falls on the ground at the age: onFall(from, length, order, light, fell, salt)
   auto clusterFalls = [&](const Grower::ClusterSet& clusterSet, auto&& onFall) {
@@ -1677,18 +1692,16 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     }
   }
   // the litter set of template id's rows and life, in the order they fell in above
-  auto makeLitter = [&](int id, std::vector<float>& rowStream, std::vector<float>& lifeStream) {
-    const size_t count = litterCount[id];
-    rowStream.reserve(count * STRIDE);
-    lifeStream.reserve(count * 2);
+  auto makeLitter = [&](int id, std::vector<LitterPiece>& pieces) {
+    pieces.reserve(litterCount[id] / LITTER_PIECE_ROWS + 1);
     for (size_t g = 0; g < litterGoneId.size(); g++) {
       if (litterGoneId[g] != id) continue;
       const float* entry = &litterGone[g * LITTER_GONE_STRIDE];
-      fall(rowStream, lifeStream, {entry[0], entry[1], entry[2]}, js::Hypot(entry[3], entry[4], entry[5]), entry[6], entry[7], entry[8], entry[3]);
+      fall(pieces, {entry[0], entry[1], entry[2]}, js::Hypot(entry[3], entry[4], entry[5]), entry[6], entry[7], entry[8], entry[3]);
     }
     if (id == clusterLitterId)
       for (const Grower::ClusterSet* clusterSet : litterClusters)
-        clusterFalls(*clusterSet, [&](const Vec3& from, double length, double order, double light, double fell, double salt) { fall(rowStream, lifeStream, from, length, order, light, fell, salt); });
+        clusterFalls(*clusterSet, [&](const Vec3& from, double length, double order, double light, double fell, double salt) { fall(pieces, from, length, order, light, fell, salt); });
   };
   for (const int reproductionIndex : grower.outReproductionSets) {
     Grower::ReproductionSet& reproductionSet = grower.reproductionSets[size_t(reproductionIndex)];
@@ -1748,25 +1761,35 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   size_t litterLeft = litterCount.size();
   std::vector<Chunk> keptForLitter; // the cluster sets' rows, until the litter is made from them
   for (SetAccumulator& accumulated : sets) {
-    std::vector<float> litterRowStream, litterLifeStream;
+    std::vector<LitterPiece> litterPieces;
     if (litterCount.count(accumulated.templateIndex)) {
-      makeLitter(accumulated.templateIndex, litterRowStream, litterLifeStream);
-      accumulated.chunks.push_back({&litterRowStream, int(litterRowStream.size() / STRIDE), nullptr, nullptr, &litterLifeStream, nullptr, nullptr});
+      makeLitter(accumulated.templateIndex, litterPieces);
+      for (LitterPiece& piece : litterPieces) accumulated.chunks.push_back({nullptr, int(piece.rows.size()), nullptr, nullptr, &piece.life, nullptr, nullptr, &piece.rows});
       litterLeft--;
     }
+    // (counted first, so each list is made at its size: one grown as it filled would want
+    // ever larger room)
     std::vector<double> ups;
-    std::vector<std::vector<Row>> byUp;
+    std::vector<size_t> upCounts;
+    auto upIndexOf = [&](double normalUp) {
+      size_t upIndex = 0;
+      while (upIndex < ups.size() && !(ups[upIndex] == normalUp || (std::isnan(ups[upIndex]) && std::isnan(normalUp)))) upIndex++;
+      return upIndex;
+    };
     for (const Chunk& chunk : accumulated.chunks)
       for (int j = 0; j < chunk.instanceCount; j++) {
         const double normalUp = chunk.normalUpOf(size_t(j));
-        size_t upIndex = 0;
-        while (upIndex < ups.size() && !(ups[upIndex] == normalUp || (std::isnan(ups[upIndex]) && std::isnan(normalUp)))) upIndex++;
+        const size_t upIndex = upIndexOf(normalUp);
         if (upIndex == ups.size()) {
           ups.push_back(normalUp);
-          byUp.emplace_back();
+          upCounts.push_back(0);
         }
-        byUp[upIndex].push_back({&chunk, size_t(j)});
+        upCounts[upIndex]++;
       }
+    std::vector<std::vector<Row>> byUp(ups.size());
+    for (size_t upIndex = 0; upIndex < ups.size(); upIndex++) byUp[upIndex].reserve(upCounts[upIndex]);
+    for (const Chunk& chunk : accumulated.chunks)
+      for (int j = 0; j < chunk.instanceCount; j++) byUp[upIndexOf(chunk.normalUpOf(size_t(j)))].push_back({&chunk, size_t(j)});
     for (size_t upIndex = 0; upIndex < ups.size(); upIndex++) {
       quantisedSets.push_back(QuantiseSet(accumulated.templateIndex, byUp[upIndex], accumulated.timed, accumulated.bends, ups[upIndex], tubeAge, accumulated.pigmentShare > 0 ? &leafTone : nullptr, accumulated.pigmentShare));
       quantisedSets.back().swells = accumulated.swells && quantisedSets.back().hasLife;
