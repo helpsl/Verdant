@@ -29,7 +29,6 @@ namespace verdant {
 namespace {
 
 constexpr double CROP_SET_MAX = 0.5, CROP_SET_YEARS = 3;
-constexpr int LEAF_INST_STRIDE = 22;
 
 // motion after a turn d (axis times angle, radians) about x
 Rigid TurnAbout(const Rigid& motion, const Vec3& turn, const Vec3& pivot) {
@@ -588,13 +587,30 @@ void Grower::finish() {
   for (ClusterSet& clusterSet : clusterSets) attachInstances(windIndex, clusterSet.instances, clusterSet.instanceCount, clusterSet.windCar, clusterSet.attach);
   for (ReproductionSet& reproductionSet : reproductionSets) attachInstances(windIndex, reproductionSet.instances, reproductionSet.instanceCount, reproductionSet.windCar, reproductionSet.attach);
   attachStalks(windIndex);
-  // Playback: the instances gone by the age move apart (st.gone), so the set itself is
-  // the plant at the age
+  // the rows gone by the age kept compact as they were made (keepLeafRow): attached as the
+  // others are, and never moved by the crop
+  for (LeafSet& leafSet : leafSets) {
+    if (!leafSet.gone) continue;
+    LeafSet::Gone& gone = *leafSet.gone;
+    gone.attach.assign(gone.rows.size(), -1);
+    if (!tubeNodePoints.empty())
+      for (size_t j = 0; j < gone.rows.size(); j++) {
+        CompactRow& row = gone.rows[j];
+        const double point = attachPointOf(windIndex, {row.position[0], row.position[1], row.position[2]}, j < gone.windCar.size() ? gone.windCar[j] : -1);
+        gone.attach[j] = int32_t(point);
+        if (point >= 0 && size_t(point) < tubePointNode.size()) row.sway = static_cast<float>(js::Max(0, row.sway - tubePointNode[size_t(point)]->wind[0]));
+      }
+    std::vector<int32_t>().swap(gone.windCar);
+    gone.hasCropOffsets = leafSet.hasCropOffsets;
+    if (gone.hasCropOffsets) gone.cropOffsets.assign(size_t(gone.instanceCount) * 3, 0.0F);
+  }
+  // Playback: the instances still in a set but gone by the age (the cluster reference tree's)
+  // move apart (st.gone), so the set itself is the plant at the age
   const LeafTone tone(config);
   const double litterYears = js::Max(0, config.leafLitterYears);
   for (LeafSet& leafSet : leafSets) {
     const std::vector<float>& lifetimes = leafSet.life;
-    if (lifetimes.empty() || !leafSet.instanceCount) continue;
+    if (lifetimes.empty() || !leafSet.instanceCount || leafSet.gone) continue;
     int goneCount = 0;
     for (int j = 0; j < leafSet.instanceCount; j++)
       if (lifetimes[size_t(2 * j + 1)] <= ageYears) goneCount++;

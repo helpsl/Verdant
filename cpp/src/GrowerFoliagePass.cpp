@@ -787,14 +787,7 @@ void Grower::axisFoliage() {
     const Vec3 frameY = vector3::Cross(direction, frameX);
     const double occlusion = Clamp(instanceLight(position), 0.22, 1.0);
     const double normalBias = leafSettings->normalBias * 0.5, tint = (1 + needleRandom.nextSigned() * 0.08) * LeafTone(config).brightness(position, direction);
-    Append(set.instances, {position[0], position[1], position[2], frameX[0] * segmentLength, frameX[1] * segmentLength, frameX[2] * segmentLength, frameY[0] * segmentLength, frameY[1] * segmentLength, frameY[2] * segmentLength,
-                           direction[0] * segmentLength, direction[1] * segmentLength, direction[2] * segmentLength, 0, 0, 0, normalBias, tint, order, occlusion, wind[0], wind[1], wind[2]});
-    Extend(set.timeline, instanceTimeline);
-    const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
-    Extend(set.life, life);
-    set.car.push_back(carNow);
-    set.windCar.push_back(windCarNow);
-    set.instanceCount++;
+    keepLeafRow(set, {position[0], position[1], position[2], frameX[0] * segmentLength, frameX[1] * segmentLength, frameX[2] * segmentLength, frameY[0] * segmentLength, frameY[1] * segmentLength, frameY[2] * segmentLength, direction[0] * segmentLength, direction[1] * segmentLength, direction[2] * segmentLength, 0, 0, 0, normalBias, tint, order, occlusion, wind[0], wind[1], wind[2]}, instanceTimeline, instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY});
     if (shownNow) leafCount += set.needlesPerInstance;
   };
   auto emitNeedles = [&](Branch& branch, const Params& settings, const std::vector<Node*>& nodes, bool shed) {
@@ -876,14 +869,7 @@ void Grower::axisFoliage() {
   };
   auto pushArmature = [&](LeafSet& set, const Vec3& position, const Vec3& direction, const Vec3& radial, double length, const Vec3& wind, double order, double occlusion) {
     const Vec3 frameX = vector3::Norm(vector3::Cross(direction, radial)), frameY = vector3::Cross(direction, frameX);
-    Append(set.instances, {position[0], position[1], position[2], frameX[0] * length, frameX[1] * length, frameX[2] * length, frameY[0] * length, frameY[1] * length, frameY[2] * length,
-                           direction[0] * length, direction[1] * length, direction[2] * length, 0, 0, 0, 0, 1, order, occlusion, wind[0], wind[1], wind[2]});
-    Extend(set.timeline, ALWAYS);
-    const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
-    Extend(set.life, life);
-    set.car.push_back(carNow);
-    set.windCar.push_back(windCarNow);
-    set.instanceCount++;
+    keepLeafRow(set, {position[0], position[1], position[2], frameX[0] * length, frameX[1] * length, frameX[2] * length, frameY[0] * length, frameY[1] * length, frameY[2] * length, direction[0] * length, direction[1] * length, direction[2] * length, 0, 0, 0, 0, 1, order, occlusion, wind[0], wind[1], wind[2]}, ALWAYS, instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY});
   };
   // the armature borne from a node's forming until its axis goes; false when it is not shown
   auto armatureLife = [&](const Branch& branch, const Node& node, bool shed) {
@@ -1030,15 +1016,7 @@ void Grower::axisFoliage() {
       const double radius = instanceSpan ? playbackRadius(branch, node, *instanceSpan) : node.radius;
       const Vec3 position = vector3::AddScaled(node.position, radial, radius * 0.8);
       LeafSet& set = catkinSet();
-      Append(set.instances, {position[0], position[1], position[2], frameX[0] * length, frameX[1] * length, frameX[2] * length, frameY[0] * length, frameY[1] * length, frameY[2] * length,
-                             direction[0] * length, direction[1] * length, direction[2] * length, 0, 0, 0, 0, 1, branch.order + 0.5, Clamp(node.occlusion, 0.22, 1.0), node.wind[0], node.wind[1],
-                             node.wind[2]});
-      Extend(set.timeline, timeline);
-      const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
-      Extend(set.life, life);
-      set.car.push_back(carNow);
-      set.windCar.push_back(windCarNow);
-      set.instanceCount++;
+      keepLeafRow(set, {position[0], position[1], position[2], frameX[0] * length, frameX[1] * length, frameX[2] * length, frameY[0] * length, frameY[1] * length, frameY[2] * length, direction[0] * length, direction[1] * length, direction[2] * length, 0, 0, 0, 0, 1, branch.order + 0.5, Clamp(node.occlusion, 0.22, 1.0), node.wind[0], node.wind[1], node.wind[2]}, timeline, instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY});
     }
     instanceSpan.reset();
   };
@@ -1077,16 +1055,9 @@ void Grower::axisFoliage() {
     const Vec3 position = vector3::AddScaled(axisPoint, radial, stemRadius - sag), across = vector3::Cross(radial, along);
     const Vec3 frameX = vector3::Scale(along, width), frameY = vector3::Scale(across, width), frameZ = vector3::Scale(radial, width);
     LeafSet& set = lumpSet(kind);
-    Append(set.instances, {position[0], position[1], position[2], frameX[0], frameX[1], frameX[2], frameY[0], frameY[1], frameY[2], frameZ[0], frameZ[1], frameZ[2], 0, 0, 0, 0, 1,
-                           order, Clamp(node.occlusion, 0.22, 1.0), node.wind[0], node.wind[1], node.wind[2]});
-    Extend(set.timeline, ALWAYS);
-    const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
-    Extend(set.life, life);
-    set.car.push_back(carNow);
-    set.windCar.push_back(windCarNow);
-    set.instanceCount++;
+    keepLeafRow(set, {position[0], position[1], position[2], frameX[0], frameX[1], frameX[2], frameY[0], frameY[1], frameY[2], frameZ[0], frameZ[1], frameZ[2], 0, 0, 0, 0, 1, order, Clamp(node.occlusion, 0.22, 1.0), node.wind[0], node.wind[1], node.wind[2]}, ALWAYS, instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY});
     lumpSizeSum[static_cast<size_t>(kind)] += 2 * vector3::Len(frameX);
-    set.needleWidth = lumpSizeSum[static_cast<size_t>(kind)] / set.instanceCount;
+    set.needleWidth = lumpSizeSum[static_cast<size_t>(kind)] / set.madeCount();
   };
   // the branches each axis has shed by the age
   std::map<const Branch*, std::vector<const Branch*>> shedFrom;
@@ -1393,14 +1364,7 @@ void Grower::axisFoliage() {
       LeafSet& set = leafSets[static_cast<size_t>(found->second)];
       const Vec3 across = vector3::Norm(vector3::Perp(node.normal, node.direction));
       const Vec3 frameX = vector3::Scale(across, radius), frameY = vector3::Scale(vector3::Cross(node.direction, across), radius), frameZ = vector3::Scale(node.direction, radius);
-      Append(set.instances, {node.position[0], node.position[1], node.position[2], frameX[0], frameX[1], frameX[2], frameY[0], frameY[1], frameY[2], frameZ[0], frameZ[1], frameZ[2], 0, 0,
-                             0, 0, 1, branch.order + 0.3, node.occlusion, node.wind[0], node.wind[1], node.wind[2]});
-      Extend(set.timeline, ALWAYS);
-      const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
-      Extend(set.life, life);
-      set.car.push_back(carNow);
-      set.windCar.push_back(windCarNow);
-      set.instanceCount++;
+      keepLeafRow(set, {node.position[0], node.position[1], node.position[2], frameX[0], frameX[1], frameX[2], frameY[0], frameY[1], frameY[2], frameZ[0], frameZ[1], frameZ[2], 0, 0, 0, 0, 1, branch.order + 0.3, node.occlusion, node.wind[0], node.wind[1], node.wind[2]}, ALWAYS, instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY});
     }
   }
   instanceSpan.reset();

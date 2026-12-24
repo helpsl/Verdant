@@ -34,6 +34,9 @@
 namespace verdant {
 
 inline constexpr double UNDEFINED_NUMBER = js::NOT_A_NUMBER;
+// a leaf set's instance row: base, width, normal and length axes, bend (3), normal bias,
+// brightness, order, light, wind (3)
+inline constexpr int LEAF_INST_STRIDE = 22;
 inline bool IsUndef(double value) { return std::isnan(value); }
 
 struct Branch;
@@ -646,13 +649,14 @@ public:
     struct Gone {
       std::vector<CompactRow> rows;
       std::vector<float> timeline, life, cropOffsets, litter;
-      std::vector<int32_t> attach;
+      std::vector<int32_t> attach, windCar; // (windCar until attached)
       bool hasCropOffsets = false;
       int instanceCount = 0;
     };
     // a gone leaf on the ground: its base, length axis, order, light, and when it fell
     static constexpr size_t LITTER_STRIDE = 9;
     std::optional<Gone> gone;
+    int madeCount() const { return instanceCount + (gone ? gone->instanceCount : 0); }
   };
   using Span = std::array<double, 2>;
   static constexpr double LEAF_FLOOR = 0.004;      // leaves rest this far above the substrate plane
@@ -753,6 +757,10 @@ public:
   void emitFoliarOrganBody(const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double size, const Vec3& wind,
                            double order, std::optional<double> archOverride, double colorTint);
   std::vector<int> leafTemplates(const Params* settings, std::optional<double> coil = std::nullopt);
+  // a leaf set's instance row (LEAF_INST_STRIDE values) as it is made: one gone by the age,
+  // playback's history, kept compact at once (LeafSet::Gone; not in the cluster reference
+  // tree, whose cut finds rows by their place)
+  void keepLeafRow(LeafSet& set, std::initializer_list<double> values, const Timeline& timeline, const Span& life);
   void addLeafInstance(LeafSet& set, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double length,
                        const Vec3& wind, double order);
   static std::vector<NodeFrame> frames(const std::vector<Node*>& nodes);

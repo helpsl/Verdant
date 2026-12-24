@@ -494,15 +494,41 @@ void Grower::addLeafInstance(LeafSet& set, const Vec3& basePoint, const Vec3& ou
     bendY = vector3::Dot(bendDirection, normalAxis);
   }
   const double occlusion = Clamp(instanceLight(basePoint), 0.22, 1.0);
-  Append(set.instances, {basePoint[0], basePoint[1], basePoint[2], widthAxis[0] * length, widthAxis[1] * length, widthAxis[2] * length, normalAxis[0] * length, normalAxis[1] * length,
-                         normalAxis[2] * length, lengthAxis[0] * length, lengthAxis[1] * length, lengthAxis[2] * length, bendX, bendY, curl, leafSettings->normalBias, LeafTone(config).brightness(basePoint, lengthAxis), order, occlusion,
-                         wind[0], wind[1], wind[2]});
-  Extend(set.timeline, instanceTimeline);
-  const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
-  Extend(set.life, life);
-  set.car.push_back(carNow);
-  set.windCar.push_back(windCarNow);
-  set.instanceCount++;
+  keepLeafRow(set,
+              {basePoint[0], basePoint[1], basePoint[2], widthAxis[0] * length, widthAxis[1] * length, widthAxis[2] * length, normalAxis[0] * length, normalAxis[1] * length,
+               normalAxis[2] * length, lengthAxis[0] * length, lengthAxis[1] * length, lengthAxis[2] * length, bendX, bendY, curl, leafSettings->normalBias, LeafTone(config).brightness(basePoint, lengthAxis), order, occlusion,
+               wind[0], wind[1], wind[2]},
+              instanceTimeline, instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY});
+}
+
+void Grower::keepLeafRow(LeafSet& set, std::initializer_list<double> values, const Timeline& timeline, const Span& life) {
+  std::array<float, LEAF_INST_STRIDE> row{};
+  std::transform(values.begin(), values.end(), row.begin(), [](double value) { return static_cast<float>(value); });
+  const std::array<float, 2> lifetime{static_cast<float>(life[0]), static_cast<float>(life[1])};
+  if (clusterRecord || !(lifetime[1] <= ageYears)) {
+    Extend(set.instances, row);
+    Extend(set.timeline, timeline);
+    Extend(set.life, lifetime);
+    set.car.push_back(carNow);
+    set.windCar.push_back(windCarNow);
+    set.instanceCount++;
+    return;
+  }
+  if (!set.gone) set.gone = LeafSet::Gone{};
+  LeafSet::Gone& gone = *set.gone;
+  const LeafTone tone(config);
+  Room(gone.rows, 1);
+  gone.rows.push_back(CompactInstanceRow(row.data(), &tone));
+  Extend(gone.timeline, timeline);
+  Extend(gone.life, lifetime);
+  Room(gone.windCar, 1);
+  gone.windCar.push_back(windCarNow);
+  gone.instanceCount++;
+  // (one on the ground at the age: litter)
+  const double litterYears = js::Max(0, config.leafLitterYears);
+  const float fell = lifetime[1];
+  if (!set.isWood && litterYears > 0 && upAxis[1] > 0.3 && ageYears < fell + litterYears)
+    Extend(gone.litter, std::array<float, LeafSet::LITTER_STRIDE>{row[0], row[1], row[2], row[9], row[10], row[11], row[17], row[18], fell});
 }
 
 std::vector<NodeFrame> Grower::frames(const std::vector<Node*>& nodes) {

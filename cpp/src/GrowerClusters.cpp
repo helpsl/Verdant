@@ -24,7 +24,6 @@
 namespace verdant {
 
 namespace {
-constexpr int LEAF_INST_STRIDE = 22;
 constexpr double CLUSTER_SCALE_MIN = 0.8, CLUSTER_SCALE_MAX = 1.25;
 constexpr double CLUSTER_REF_SEED = 0x5EEDC1;
 constexpr int NEEDLE_LEVELS = 5;              // NEEDLE_LOD_STEPS (a blade cluster has BLADE_LOD_LEVELS: one more, after the full one)
