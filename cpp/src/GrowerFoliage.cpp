@@ -501,6 +501,33 @@ void Grower::addLeafInstance(LeafSet& set, const Vec3& basePoint, const Vec3& ou
               instanceTimeline, instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY});
 }
 
+Grower::LeafSet::Gone& Grower::goneOf(LeafSet& set) {
+  if (set.gone) return *set.gone;
+  if (!goneBox) {
+    // every node, and room beyond for what leaves from them
+    std::array<float, 3> low{0, 0, 0}, high{0, 0, 0};
+    nodePool.forEach([&](const Node& node) {
+      for (size_t k = 0; k < 3; k++) {
+        low[k] = js::Min(low[k], node.position[k]);
+        high[k] = js::Max(high[k], node.position[k]);
+      }
+    });
+    double extent = 0;
+    for (size_t k = 0; k < 3; k++) extent = js::Max(extent, high[k] - low[k]);
+    const double margin = 0.5 + 0.25 * extent;
+    goneBox.emplace();
+    for (size_t k = 0; k < 3; k++) {
+      (*goneBox)[0][k] = static_cast<float>(low[k] - margin);
+      (*goneBox)[1][k] = static_cast<float>(high[k] - low[k] + 2 * margin);
+    }
+  }
+  set.gone = LeafSet::Gone{};
+  set.gone->rows.boxMin = (*goneBox)[0];
+  set.gone->rows.boxSpan = (*goneBox)[1];
+  set.gone->rows.age = ageYears;
+  return *set.gone;
+}
+
 void Grower::keepLeafRow(LeafSet& set, std::initializer_list<double> values, const Timeline& timeline, const Span& life) {
   std::array<float, LEAF_INST_STRIDE> row{};
   std::transform(values.begin(), values.end(), row.begin(), [](double value) { return static_cast<float>(value); });
@@ -514,13 +541,10 @@ void Grower::keepLeafRow(LeafSet& set, std::initializer_list<double> values, con
     set.instanceCount++;
     return;
   }
-  if (!set.gone) set.gone = LeafSet::Gone{};
-  LeafSet::Gone& gone = *set.gone;
+  LeafSet::Gone& gone = goneOf(set);
   const LeafTone tone(config);
-  Room(gone.rows, 1);
-  gone.rows.push_back(CompactInstanceRow(row.data(), &tone));
-  Extend(gone.timeline, timeline);
-  Extend(gone.life, lifetime);
+  const std::array<float, 4> times{static_cast<float>(timeline[0]), static_cast<float>(timeline[1]), static_cast<float>(timeline[2]), static_cast<float>(timeline[3])};
+  gone.rows.add(row.data(), times.data(), lifetime, &tone);
   Room(gone.windCar, 1);
   gone.windCar.push_back(windCarNow);
   gone.instanceCount++;

@@ -654,11 +654,11 @@ public:
     std::vector<float> cropOffsets;
     bool hasCropOffsets = false;
     std::vector<double> attach; // each instance's tube point in tubes.points (-1 none)
-    // the instances gone by the age (playback), apart: as CompactRows, with the same
+    // the instances gone by the age (playback), apart: as GoneRows, with the other
     // streams (attach as int32), and those on the ground at the age (litter: LITTER_STRIDE)
     struct Gone {
-      std::vector<CompactRow> rows;
-      std::vector<float> timeline, life, cropOffsets, litter;
+      GoneRows rows;
+      std::vector<float> cropOffsets, litter;
       std::vector<int32_t> attach, windCar; // (windCar until attached)
       bool hasCropOffsets = false;
       int instanceCount = 0;
@@ -771,6 +771,9 @@ public:
   // playback's history, kept compact at once (LeafSet::Gone; not in the cluster reference
   // tree, whose cut finds rows by their place)
   void keepLeafRow(LeafSet& set, std::initializer_list<double> values, const Timeline& timeline, const Span& life);
+  // set's gone rows, made on first use over a box holding every node
+  LeafSet::Gone& goneOf(LeafSet& set);
+  std::optional<std::array<std::array<float, 3>, 2>> goneBox; // (its least corner, its span)
   void addLeafInstance(LeafSet& set, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double length,
                        const Vec3& wind, double order);
   static std::vector<NodeFrame> frames(const std::vector<Node*>& nodes);

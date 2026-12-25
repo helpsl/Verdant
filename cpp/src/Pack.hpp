@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "Mesh.hpp"
@@ -27,6 +28,29 @@ struct CompactRow {
 struct LeafTone;
 // row (an instance row) as a CompactRow, its pigment by tone (none: 0)
 CompactRow CompactInstanceRow(const float* row, const LeafTone* tone);
+
+// The instances gone by the plant's age, as they are kept until packed: each row's record with
+// its position in 16 bits over a box about the plant, its times in 16 bits, its life as the
+// output's codes, and the colours and normal up-bias where they change (they seldom do)
+struct GoneRows {
+  struct Row {
+    std::array<uint8_t, 24> record; // the instance record, its bytes 0..5 the position over the box
+    float sway, phase;
+  };
+  std::vector<Row> rows;
+  std::vector<uint16_t> timeline, life;                      // 4 and 2 a row
+  std::vector<std::pair<uint32_t, float>> colors, normalUps; // (first row, value)
+  std::array<float, 3> boxMin{}, boxSpan{};
+  double age = 0; // the plant's (the life codes')
+  size_t size() const { return rows.size(); }
+  // row (an instance row) living over life, at the end; its pigment by tone (none: 0)
+  void add(const float* row, const float* timeline, const std::array<float, 2>& life, const LeafTone* tone);
+  std::array<float, 3> position(size_t j) const;
+  float color(size_t j) const;
+  float normalUp(size_t j) const;
+  float time(size_t j, size_t k) const;
+  void release();
+};
 
 struct PackOptions {
   uint64_t key = 0;                         // PlantOutput.key

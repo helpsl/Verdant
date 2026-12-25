@@ -417,7 +417,7 @@ T Get(const std::vector<uint8_t>& buffer, size_t offset) {
 }
 
 // a grower's instance set's streams (those it has; packing gives them back once read), and one instance of them
-// (instances or compact: its rows as floats or CompactRows; attach or attach32)
+// (instances, compact or gone: its rows as floats, CompactRows or GoneRows; attach or attach32)
 struct Chunk {
   std::vector<float>* instances;
   int instanceCount;
@@ -428,16 +428,20 @@ struct Chunk {
   std::vector<double>* attach;
   std::vector<CompactRow>* compact = nullptr;
   std::vector<int32_t>* attach32 = nullptr;
+  GoneRows* gone = nullptr;
   void release() const {
     for (std::vector<float>* stream : {instances, timeline, cropOffsets, life, anchor})
       if (stream) *stream = {};
     if (attach) *attach = {};
     if (compact) *compact = {};
     if (attach32) *attach32 = {};
+    if (gone) gone->release();
   }
   double attachOf(size_t j) const { return attach ? (*attach)[j] : attach32 ? (*attach32)[j]
                                                                             : -1; }
-  double normalUpOf(size_t j) const { return compact ? (*compact)[j].normalUp : (*instances)[j * STRIDE + 15]; }
+  double normalUpOf(size_t j) const { return gone ? gone->normalUp(j) : compact ? (*compact)[j].normalUp
+                                                                                : (*instances)[j * STRIDE + 15]; }
+  bool isKept() const { return compact || gone; } // (rows that never bend)
 };
 struct Row {
   const Chunk* of;
@@ -526,6 +530,11 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
   double colorMin = js::POSITIVE_INFINITY, colorMax = -js::POSITIVE_INFINITY, swayMax = 0, phaseMin = js::POSITIVE_INFINITY, phaseMax = -js::POSITIVE_INFINITY, bendMax = 0, loadMax = 0;
   // a row's values its set's ranges scale: position, colour, sway, phase
   auto scaledOf = [](const Row& row) {
+    if (row.of->gone) {
+      const GoneRows& gone = *row.of->gone;
+      const std::array<float, 3> position = gone.position(row.j);
+      return std::array<float, 6>{position[0], position[1], position[2], gone.color(row.j), gone.rows[row.j].sway, gone.rows[row.j].phase};
+    }
     if (row.of->compact) {
       const CompactRow& compact = (*row.of->compact)[row.j];
       return std::array<float, 6>{compact.position[0], compact.position[1], compact.position[2], compact.color, compact.sway, compact.phase};
@@ -551,7 +560,9 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
   for (size_t i = 0; i < rowCount; i++) {
     const Row& row = rows[i];
     const size_t byteOffset = i * 24;
-    if (row.of->compact)
+    if (row.of->gone)
+      std::memcpy(&bytes[byteOffset], row.of->gone->rows[row.j].record.data(), 24);
+    else if (row.of->compact)
       std::memcpy(&bytes[byteOffset], (*row.of->compact)[row.j].record.data(), 24);
     else
       EncodeOwnBytes(&(*row.of->instances)[row.j * STRIDE], &bytes[byteOffset], pigmentMax > 0 ? tone : nullptr);
@@ -562,7 +573,7 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
     bytes[byteOffset + 18] = static_cast<uint8_t>(Unorm(scaled[4], 0, swayMax, 255));
     Put<uint16_t>(bytes, byteOffset + 20, static_cast<uint16_t>(Unorm(scaled[5], phaseMin, phaseMax - phaseMin, 65535)));
     // (a compact row never bends: only leaves' are kept so)
-    if (bends && !row.of->compact) bendMax = js::Max(bendMax, (*row.of->instances)[row.j * STRIDE + 14]);
+    if (bends && !row.of->isKept()) bendMax = js::Max(bendMax, (*row.of->instances)[row.j * STRIDE + 14]);
   }
   quantised.positionMin = positionMin;
   quantised.positionRange = range3;
@@ -575,7 +586,11 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
   quantised.pigmentMax = pigmentMax;
   if (timed) {
     quantised.hasTimeline = true;
-    auto timeAt = [&](size_t i, size_t k) { const Row& row = rows[i]; return row.of->timeline ? (*row.of->timeline)[row.j * 4 + k] : ALWAYS_AT; };
+    auto timeAt = [&](size_t i, size_t k) -> double {
+      const Row& row = rows[i];
+      return row.of->gone ? row.of->gone->time(row.j, k) : row.of->timeline ? (*row.of->timeline)[row.j * 4 + k]
+                                                                            : ALWAYS_AT;
+    };
     bool same = true;
     for (size_t i = 1; i < rowCount && same; i++)
       for (size_t k = 0; k < 4; k++)
@@ -624,12 +639,21 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
   };
   bool anyLife = false;
   for (size_t i = 0; i < rowCount && !anyLife; i++) {
+    if (rows[i].of->gone) {
+      anyLife = true;
+      break;
+    }
     const auto lifespan = lifeOf(i);
     if (lifespan[0] > 0 || std::isfinite(lifespan[1])) anyLife = true;
   }
   if (anyLife && age > 0) {
     quantised.life.assign(rowCount * 2, 0);
     for (size_t i = 0; i < rowCount; i++) {
+      if (const GoneRows* gone = rows[i].of->gone) {
+        quantised.life[i * 2] = gone->life[rows[i].j * 2];
+        quantised.life[i * 2 + 1] = gone->life[rows[i].j * 2 + 1];
+        continue;
+      }
       const auto lifespan = lifeOf(i);
       quantised.life[i * 2] = static_cast<uint16_t>(js::Min(65534, Unorm(lifespan[0], 0, age, 65534, -1)));
       quantised.life[i * 2 + 1] = static_cast<uint16_t>(std::isfinite(lifespan[1]) ? js::Min(65534, Unorm(lifespan[1], 0, age, 65534, 1)) : 65535);
@@ -662,7 +686,7 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
   if (bendMax > 0) {
     quantised.bend.assign(rowCount * 4, 0);
     for (size_t i = 0; i < rowCount; i++) {
-      if (rows[i].of->compact) continue;
+      if (rows[i].of->isKept()) continue;
       const std::vector<float>& instanceData = *rows[i].of->instances;
       const size_t dataOffset = rows[i].j * STRIDE;
       Put<int8_t>(quantised.bend, i * 4, static_cast<int8_t>(Snorm(instanceData[dataOffset + 12], 127)));
@@ -1066,6 +1090,68 @@ CompactRow CompactInstanceRow(const float* row, const LeafTone* tone) {
   CompactRow compact{{row[0], row[1], row[2]}, row[16], row[19], row[21], row[15], {}};
   EncodeOwnBytes(row, compact.record.data(), tone);
   return compact;
+}
+
+namespace {
+// a gone row's times (of a year: the seasons) in 16 bits over this span; 0 always, 65535 never
+constexpr double GONE_TIME_LOW = -0.5, GONE_TIME_SPAN = 3, GONE_TIME_STEPS = 65533;
+template <class T>
+T RunValue(const std::vector<std::pair<uint32_t, T>>& runs, size_t j) {
+  auto after = std::upper_bound(runs.begin(), runs.end(), j, [](size_t index, const std::pair<uint32_t, T>& run) { return index < run.first; });
+  return after == runs.begin() ? T{} : std::prev(after)->second;
+}
+template <class T>
+void AddRun(std::vector<std::pair<uint32_t, T>>& runs, size_t j, T value) {
+  if (runs.empty() || !(runs.back().second == value || (std::isnan(runs.back().second) && std::isnan(value)))) runs.emplace_back(uint32_t(j), value);
+}
+} // namespace
+
+void GoneRows::add(const float* row, const float* times, const std::array<float, 2>& lifespan, const LeafTone* tone) {
+  const size_t j = rows.size();
+  Room(rows, 1);
+  Row& kept = rows.emplace_back();
+  EncodeOwnBytes(row, kept.record.data(), tone);
+  for (size_t k = 0; k < 3; k++) {
+    const auto code = static_cast<uint16_t>(Unorm(row[k], boxMin[k], boxSpan[k], 65535));
+    std::memcpy(kept.record.data() + k * 2, &code, sizeof code);
+  }
+  kept.sway = row[19];
+  kept.phase = row[21];
+  AddRun(colors, j, row[16]);
+  AddRun(normalUps, j, row[15]);
+  Room(timeline, 4);
+  for (size_t k = 0; k < 4; k++) {
+    const int timeKind = TimeKind(times[k]);
+    timeline.push_back(static_cast<uint16_t>(timeKind == 0 ? 0 : timeKind == 255 ? 65535
+                                                                                 : 1 + Unorm(times[k], GONE_TIME_LOW, GONE_TIME_SPAN, GONE_TIME_STEPS)));
+  }
+  // (the codes PackPlant gives a life over the plant's age)
+  Room(life, 2);
+  life.push_back(static_cast<uint16_t>(js::Min(65534, Unorm(lifespan[0], 0, age, 65534, -1))));
+  life.push_back(static_cast<uint16_t>(std::isfinite(lifespan[1]) ? js::Min(65534, Unorm(lifespan[1], 0, age, 65534, 1)) : 65535));
+}
+std::array<float, 3> GoneRows::position(size_t j) const {
+  std::array<float, 3> position{};
+  for (size_t k = 0; k < 3; k++) {
+    uint16_t code = 0;
+    std::memcpy(&code, rows[j].record.data() + k * 2, sizeof code);
+    position[k] = static_cast<float>(boxMin[k] + code / 65535.0 * boxSpan[k]);
+  }
+  return position;
+}
+float GoneRows::color(size_t j) const { return RunValue(colors, j); }
+float GoneRows::normalUp(size_t j) const { return RunValue(normalUps, j); }
+float GoneRows::time(size_t j, size_t k) const {
+  const uint16_t code = timeline[j * 4 + k];
+  return static_cast<float>(code == 0 ? ALWAYS_AT : code == 65535 ? NEVER_AT
+                                                                  : GONE_TIME_LOW + (code - 1) / GONE_TIME_STEPS * GONE_TIME_SPAN);
+}
+void GoneRows::release() {
+  std::vector<Row>().swap(rows);
+  std::vector<uint16_t>().swap(timeline);
+  std::vector<uint16_t>().swap(life);
+  colors = {};
+  normalUps = {};
 }
 
 void BladeRow(const Organ& organ, float* row) {
@@ -1528,8 +1614,8 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   }
   for (const Gone& goneRow : goneRows)
     addTo(goneRow.id, true, false,
-          {nullptr, goneRow.gone->instanceCount, ifPresent(goneRow.gone->timeline, true), ifPresent(goneRow.gone->cropOffsets, goneRow.gone->hasCropOffsets), ifPresent(goneRow.gone->life, true), nullptr, nullptr, &goneRow.gone->rows,
-           ifPresent(goneRow.gone->attach, true)},
+          {nullptr, goneRow.gone->instanceCount, nullptr, ifPresent(goneRow.gone->cropOffsets, goneRow.gone->hasCropOffsets), nullptr, nullptr, nullptr, nullptr,
+           ifPresent(goneRow.gone->attach, true), &goneRow.gone->rows},
           goneRow.pigmentShare);
   for (Grower::ClusterSet& clusterSet : grower.clusterSets) {
     const ClusterTemplate& clusterTemplate = (*grower.clusterContext->pool)[size_t(clusterSet.templateIndex)];
