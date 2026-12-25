@@ -808,36 +808,37 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
     for (size_t j = first; j < first + pointsOut[tube]; j++) pointIndexOf[j] = pointCount++;
   }
   const double age = tubeSet.age;
-  // each point as it goes out: its place and the time it formed (a growing tip's: where it is at the age)
-  std::vector<double> place(size_t(pointCount) * 3, 0), formedAt(pointCount, 0);
-  for (size_t tube = 0; tube < tubeCount; tube++) {
-    const auto first = static_cast<size_t>(tubes[tube * TUBE_STRIDE]);
-    for (size_t j = first; j < first + pointsOut[tube]; j++) {
-      const size_t pointOffset = j * TUBE_POINT_STRIDE, out = pointIndexOf[j];
-      const double formed = points[pointOffset + 6];
-      double reached = 1;
-      if (formed > age && j > first) {
-        const double before = points[pointOffset - TUBE_POINT_STRIDE + 6];
-        reached = formed > before ? Clamp((age - before) / (formed - before), 0, 1) : 1;
-        formedAt[out] = age;
-      } else {
-        formedAt[out] = formed;
-      }
-      for (size_t k = 0; k < 3; k++) place[out * 3 + k] = reached < 1 ? Mix(points[pointOffset - TUBE_POINT_STRIDE + k], points[pointOffset + k], reached) : points[pointOffset + k];
+  // each point as it goes out (point j of the tube from first): the time it formed and its
+  // place (a growing tip's: where it is at the age), worked out where needed rather than held
+  auto formedOut = [&](size_t first, size_t j) {
+    const double formed = points[j * TUBE_POINT_STRIDE + 6];
+    return formed > age && j > first ? age : formed;
+  };
+  auto placeOut = [&](size_t first, size_t j) {
+    const size_t pointOffset = j * TUBE_POINT_STRIDE;
+    const double formed = points[pointOffset + 6];
+    double reached = 1;
+    if (formed > age && j > first) {
+      const double before = points[pointOffset - TUBE_POINT_STRIDE + 6];
+      reached = formed > before ? Clamp((age - before) / (formed - before), 0, 1) : 1;
     }
-  }
+    Vec3 place;
+    for (size_t k = 0; k < 3; k++) place[k] = reached < 1 ? Mix(points[pointOffset - TUBE_POINT_STRIDE + k], points[pointOffset + k], reached) : points[pointOffset + k];
+    return place;
+  };
   Vec3 positionMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, positionMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   double timeMax = age, radiusMax = 0, growthRadiusMax = 0, turnMax = 0, frequencyMax = 0;
   for (size_t tube = 0; tube < tubeCount; tube++) {
     const auto first = static_cast<size_t>(tubes[tube * TUBE_STRIDE]);
     const double end = js::Min(age, tubes[tube * TUBE_STRIDE + 4]);
     for (size_t j = first; j < first + pointsOut[tube]; j++) {
-      const size_t pointOffset = j * TUBE_POINT_STRIDE, out = pointIndexOf[j];
+      const size_t pointOffset = j * TUBE_POINT_STRIDE;
+      const Vec3 place = placeOut(first, j);
       for (size_t k = 0; k < 3; k++) {
-        positionMin[k] = js::Min(positionMin[k], place[out * 3 + k]);
-        positionMax[k] = js::Max(positionMax[k], place[out * 3 + k]);
+        positionMin[k] = js::Min(positionMin[k], place[k]);
+        positionMax[k] = js::Max(positionMax[k], place[k]);
       }
-      timeMax = js::Max(timeMax, formedAt[out]);
+      timeMax = js::Max(timeMax, formedOut(first, j));
       radiusMax = js::Max(radiusMax, TubeRadiusAt(points, pointOffset, end));
       for (size_t k = 0; k < TUBE_KEYS; k++) growthRadiusMax = js::Max(growthRadiusMax, points[pointOffset + TP_R + k]);
       turnMax = js::Max(turnMax, points[pointOffset + TP_AO + 2]);
@@ -877,7 +878,8 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
     const double end = js::Min(age, death);
     for (size_t j = first; j < first + count; j++) {
       const size_t pointOffset = j * TUBE_POINT_STRIDE, out = pointIndexOf[j], pointByteOffset = out * TUBE_POINT_BYTES, growthPointOffset = out * TUBE_GROWTH_POINT_BYTES;
-      for (size_t k = 0; k < 3; k++) Put<uint16_t>(packed.pointBytes, pointByteOffset + k * 2, static_cast<uint16_t>(Unorm(place[out * 3 + k], positionMin[k], range[k], 65535)));
+      const Vec3 place = placeOut(first, j);
+      for (size_t k = 0; k < 3; k++) Put<uint16_t>(packed.pointBytes, pointByteOffset + k * 2, static_cast<uint16_t>(Unorm(place[k], positionMin[k], range[k], 65535)));
       const auto octNormal = OctEncode(points[pointOffset + 3], points[pointOffset + 4], points[pointOffset + 5]);
       Put<int8_t>(packed.pointBytes, pointByteOffset + 6, static_cast<int8_t>(octNormal[0]));
       Put<int8_t>(packed.pointBytes, pointByteOffset + 7, static_cast<int8_t>(octNormal[1]));
@@ -886,7 +888,7 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
       packed.pointBytes[pointByteOffset + 11] = static_cast<uint8_t>(Unorm(points[pointOffset + TP_AO + 1], 0, 1, 255));
       Put<uint16_t>(packed.windPointBytes, out * WIND_POINT_BYTES, static_cast<uint16_t>(Unorm(points[pointOffset + TP_AO + 2], 0, turnMax, 65535)));
       packed.windPointBytes[out * WIND_POINT_BYTES + 2] = static_cast<uint8_t>(Unorm(points[pointOffset + TP_AO + 3], 0, 1, 255));
-      const double startCode = Unorm(formedAt[out], 0, timeMax, 65535), startTime = startCode / 65535 * timeMax;
+      const double startCode = Unorm(formedOut(first, j), 0, timeMax, 65535), startTime = startCode / 65535 * timeMax;
       Put<uint16_t>(packed.growthPointBytes, growthPointOffset, static_cast<uint16_t>(startCode));
       double peakRadius = 0;
       for (size_t k = 0; k < TUBE_KEYS; k++) peakRadius = js::Max(peakRadius, points[pointOffset + TP_R + k]);

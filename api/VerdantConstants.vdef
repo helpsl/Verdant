@@ -33,4 +33,4 @@ const TIME_NEVER: f64 = 3
 const YEARS_NEVER: f64 = 1e9
 // The bytes in each part of an output block but its last (VerdantOutputPart): a block
 // longer than this comes in parts, to be joined in the host's own memory.
-const PART_BYTES: i32 = 1048576
+const PART_BYTES: i32 = 262144
