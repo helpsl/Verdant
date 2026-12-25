@@ -213,8 +213,6 @@ struct Branch {
   bool early = false;
   double stepLength = 0, internode = 0;
   int matureNodeCount = 0;
-  bool hasLeafAreas = false;
-  std::vector<double> leafAreas;
   std::optional<Sucker> sucker;
   double renewFrom = UNDEFINED_NUMBER;
   bool isAerial = false, inCluster = false;

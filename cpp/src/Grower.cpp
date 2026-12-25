@@ -780,11 +780,10 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   }
 
   // this axis's mature leaves now shade what grows after it
-  branch->leafAreas = nodeLeafAreas(*branch);
-  branch->hasLeafAreas = true;
+  const std::vector<double> leafAreas = nodeLeafAreas(*branch);
   const double clumping = Clamp(settings.clumpingIndex, 0.05, 1);
   for (size_t k = 0; k < branch->nodes.size(); k++)
-    if (branch->leafAreas[k] > 0) foliage.add(branch->nodes[k]->position, branch->leafAreas[k] * clumping);
+    if (leafAreas[k] > 0) foliage.add(branch->nodes[k]->position, leafAreas[k] * clumping);
 
   // buds on nodes inside the parent's wood break at the first node past its bark
   const double buriedReach = parentBranch ? parentBranch->nodes[static_cast<size_t>(parentIndex)]->radius * BURIED_BUD_RADII : 0;

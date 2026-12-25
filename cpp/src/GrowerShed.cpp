@@ -785,11 +785,20 @@ void Grower::shed() {
   std::erase_if(branches, [&](const Branch* branch) { return !shown(*branch); });
   foliage = FoliageLight(fieldExtent, foliageResolution);
   deposit(foliage, ageYears, leafAgeScale);
-  for (Branch* branch : branches) {
-    branch->hasLeafAreas = branch->hasLeafAreasAt;
-    branch->leafAreas = branch->leafAreasAt;
-  }
   hasFoliageAt = true;
+  // an axis shed before the age is kept for playback, which reads its dates and nodesAll
+  std::vector<const Branch*> shownAxes(branches.begin(), branches.end());
+  std::sort(shownAxes.begin(), shownAxes.end());
+  auto release = [](auto& list) { std::remove_reference_t<decltype(list)>().swap(list); };
+  for (const std::unique_ptr<Branch>& owned : branchPool) {
+    if (std::binary_search(shownAxes.begin(), shownAxes.end(), owned.get())) continue;
+    Branch& shedAxis = *owned;
+    if (shedAxis.hasNodesAll) release(shedAxis.nodes);
+    release(shedAxis.children);
+    release(shedAxis.leafAreasAt);
+    release(shedAxis.matureNodes);
+    release(shedAxis.matureChildNodes);
+  }
 }
 
 } // namespace verdant
