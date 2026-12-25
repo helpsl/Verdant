@@ -31,3 +31,6 @@ const TIME_ALWAYS: f64 = -2
 const TIME_NEVER: f64 = 3
 // A fall or death time that never comes (fruit that never falls).
 const YEARS_NEVER: f64 = 1e9
+// The bytes in each part of an output block but its last (VerdantOutputPart): a block
+// longer than this comes in parts, to be joined in the host's own memory.
+const PART_BYTES: i32 = 16777216

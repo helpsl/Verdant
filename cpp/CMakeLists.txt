@@ -73,7 +73,7 @@ set(VERDANT_SOURCES
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_root}/api/Verdant.vdef)
 function(verdant_header_functions out)
   file(STRINGS ${_root}/api/Verdant.vdef declarations REGEX "^function [A-Za-z]+")
-  set(names VerdantAlloc VerdantFree VerdantError VerdantOutputFree VerdantSetEvents)
+  set(names VerdantAlloc VerdantFree VerdantError VerdantOutputFree VerdantOutputPart VerdantSetEvents)
   foreach(declaration IN LISTS declarations)
     string(REGEX MATCH "^function ([A-Za-z]+)" _ "${declaration}")
     list(APPEND names Verdant${CMAKE_MATCH_1})

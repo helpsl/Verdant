@@ -33,12 +33,12 @@ extern "C" void* VerdantAlloc(uint32_t bytes) { return std::malloc(bytes ? bytes
 extern "C" void VerdantFree(void* memory) { std::free(memory); }                         // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): pairs VerdantAlloc
 
 namespace {
-std::vector<uint8_t> gOutput; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the C interface's output, read back by the host
-std::vector<char> gError;     // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): why the last call failed, read back by the host
+std::vector<std::vector<uint8_t>> gOutput; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the C interface's output in its parts, read back by the host
+std::vector<char> gError;                  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): why the last call failed, read back by the host
 // a call's start: no output, no error
 void Begin() {
   // (the last output's memory given back, not kept for this one: a large plant's block)
-  std::vector<uint8_t>().swap(gOutput);
+  gOutput = {};
   gError.clear();
 }
 void Fail(std::string_view why) { gError.assign(why.begin(), why.end()); }
@@ -47,7 +47,7 @@ template <class T>
 const VerdantBlock* Output(verdant::BlockWriter& block, const T& root) {
   const uint32_t offset = block.add(root);
   gOutput = block.finish(offset);
-  return reinterpret_cast<const VerdantBlock*>(gOutput.data()); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the block starts with its header
+  return reinterpret_cast<const VerdantBlock*>(gOutput[0].data()); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the block starts with its header
 }
 // FNV-1a 64
 uint64_t Fnv(uint64_t hash, const void* data, size_t size) {
@@ -132,7 +132,15 @@ extern "C" const char* VerdantDefaults(uint32_t* length) {
   *length = sizeof verdant::PARAM_DEFAULTS_JSON - 1;
   return verdant::PARAM_DEFAULTS_JSON;
 }
-extern "C" void VerdantOutputFree() { std::vector<uint8_t>().swap(gOutput); }
+extern "C" void VerdantOutputFree() { gOutput = {}; }
+extern "C" const uint8_t* VerdantOutputPart(uint32_t index, uint32_t* bytes) {
+  if (index >= gOutput.size()) {
+    *bytes = 0;
+    return nullptr;
+  }
+  *bytes = static_cast<uint32_t>(gOutput[index].size());
+  return gOutput[index].data();
+}
 
 namespace {
 struct FormSlot {

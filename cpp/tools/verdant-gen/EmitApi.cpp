@@ -182,7 +182,9 @@ std::string EmitApiC(const Definition& definition) {
   out += "void* " + P + "Alloc(uint32_t bytes);\nvoid " + P + "Free(void* memory);\n";
   out += "/* Why the last call that failed did: *length bytes of UTF-8, not zero-terminated; none after a\n * call that didn't. */\n";
   out += "const char* " + P + "Error(uint32_t* length);\n";
-  out += "/* Frees the last call's output. */\nvoid " + P + "OutputFree(void);\n\n";
+  out += "/* Frees the last call's output. */\nvoid " + P + "OutputFree(void);\n";
+  out += "/* The last call's output block in parts: part index's *bytes, null past the last. Each but the last\n * holds " + UpperSnakeName(P) + "_PART_BYTES; a block in more than one is read once joined. */\n";
+  out += "const uint8_t* " + P + "OutputPart(uint32_t index, uint32_t* bytes);\n\n";
   if (!definition.events.empty()) {
     for (const Event& event : definition.events) {
       out += CComment(event.doc);
@@ -398,7 +400,13 @@ export async function load(source, { raw = false } = {}) {
   const block = (pointer, read, name, optional) => {
     if (!pointer) return optional ? failed(name) : (failed(name), (() => { throw new Error('Verdant ' + name + ': no result'); })());
     const byteCount = new Uint32Array(W.memory.buffer, pointer, 1)[0];
-    const copy = W.memory.buffer.slice(pointer, pointer + byteCount);
+    // (joined from its parts: a large block is never one span of the module's memory)
+    const copy = new ArrayBuffer(byteCount), joined = new Uint8Array(copy);
+    for (let index = 0, at = 0; at < byteCount; index++) {
+      const part = W.VerdantOutputPart(index, scratch) >>> 0, length = word();
+      joined.set(bytesAt(part, length), at);
+      at += length;
+    }
     W.VerdantOutputFree();
     return raw ? copy : read(copy);
   };

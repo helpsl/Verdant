@@ -1921,16 +1921,9 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   for (size_t i = 0; i < packTemplates.size(); i++)
     if (used[i] && std::find(options.knownTemplates.begin(), options.knownTemplates.end(), packTemplates[i].key) == options.knownTemplates.end()) usedTemplates.push_back(&packTemplates[i]);
 
-  // room for the large lists at once: a block regrown as it fills would briefly hold two copies
-  size_t largeBytes = packedTubes.tubeBytes.size() + packedTubes.pointBytes.size() + packedTubes.windTubeBytes.size() + packedTubes.windPointBytes.size() + packedTubes.load.size() * 2 +
-                      packedTubes.growthTubeBytes.size() + packedTubes.growthPointBytes.size() + packedTubes.occlusionKeys.size();
-  for (const QuantisedSet& set : quantisedSets)
-    largeBytes += set.instances.size() + set.timelineBytes.size() + set.life.size() * 2 + set.anchor.size() * 4 + set.attach.size() * 4 + set.bend.size() + set.load.size() * 2 + 256;
   VerdantPlantResult result{};
   result.templates = block.records<VerdantTemplate>(usedTemplates.size());
   for (size_t i = 0; i < usedTemplates.size(); i++) block.putAt(result.templates.offset, i, WriteTempl(block, *usedTemplates[i]));
-  // (after the templates, which take their own room)
-  block.expect(largeBytes);
   VerdantPlantOutput& plant = result.plant;
   plant.key = options.key;
   plant.age = packedTubes.age;

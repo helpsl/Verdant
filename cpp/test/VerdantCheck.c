@@ -31,10 +31,29 @@ static uint64_t fnv(uint64_t h, const void* p, size_t n) {
   for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 0x100000001b3ull;
   return h;
 }
-/* A block's bytes. */
+/* The last call's output block's bytes, part by part (block is its first). */
 static uint64_t blockHash(uint64_t h, const VerdantBlock* block) {
   if (!block) return fnv(h, "none", 4);
-  return fnv(h, block, block->byteCount);
+  uint32_t bytes = 0;
+  for (uint32_t index = 0;; index++) {
+    const uint8_t* part = VerdantOutputPart(index, &bytes);
+    if (!part) return h;
+    h = fnv(h, part, bytes);
+  }
+}
+/* The last call's output block in one span: its parts joined, when there are more than one. */
+static uint8_t* joinedBlock;
+static const VerdantBlock* whole(const VerdantBlock* block) {
+  uint32_t bytes = 0;
+  if (!block || (VerdantOutputPart(0, &bytes), bytes >= block->byteCount)) return block;
+  free(joinedBlock);
+  joinedBlock = (uint8_t*)malloc(block->byteCount);
+  for (uint32_t index = 0, at = 0; at < block->byteCount; index++) {
+    const uint8_t* part = VerdantOutputPart(index, &bytes);
+    memcpy(joinedBlock + at, part, bytes);
+    at += bytes;
+  }
+  return (const VerdantBlock*)joinedBlock;
 }
 
 /* What the library reported while it grew a plant. */
@@ -196,7 +215,7 @@ static int presetLine(const char* path, const char* name, char* line) {
   }
   const uint64_t plant = ok ? blockHash(FNV_OFFSET, grown) : 0;
   uint64_t forms = 0;
-  if (ok && !formsHash(grown, &forms)) {
+  if (ok && !formsHash(whole(grown), &forms)) {
     fprintf(stderr, "%s: a recorded set's form was not read back\n", name);
     ok = 0;
   }
@@ -215,6 +234,8 @@ static int presetLine(const char* path, const char* name, char* line) {
     }
   }
   free(heard.pool);
+  free(joinedBlock);
+  joinedBlock = NULL;
   uint64_t materials = 0, site = 0;
   if (ok) {
     const VerdantBlock* block = VerdantMaterials(params, count);

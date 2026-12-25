@@ -11,26 +11,28 @@
 #include <string_view>
 #include <vector>
 
+#include "VerdantConstants.hpp"
 #include "VerdantOutput.h"
 
 namespace verdant {
 
+// The bytes go in pages of PART_BYTES: a large plant's block is never one request the heap
+// must find room for. The first page grows with the block until it is full.
 class BlockWriter {
 public:
-  BlockWriter() : bytes(sizeof(VerdantBlock), 0) {}
+  static constexpr size_t PAGE_BYTES = PART_BYTES;
+  BlockWriter() { reserve<VerdantBlock>(); }
 
   // count zeroed Ts at the end: their offset (never 0, even for none)
   template <class T>
   uint32_t reserve(size_t count = 1) {
-    const size_t offset = (bytes.size() + 7) / 8 * 8, end = offset + count * sizeof(T);
-    if (end > bytes.capacity()) bytes.reserve(end + end / 8); // past what expect made room for: grow by an eighth, not double
-    bytes.resize(end, 0);
+    const size_t offset = (size + 7) / 8 * 8;
+    size = offset + count * sizeof(T);
+    room();
     return static_cast<uint32_t>(offset);
   }
-  // room for about this many more bytes, so the lists that follow are written without regrowing
-  void expect(size_t moreBytes) { bytes.reserve(bytes.size() + moreBytes + moreBytes / 16); }
   template <class T>
-  void put(uint32_t offset, const T& value) { std::memcpy(bytes.data() + offset, &value, sizeof(T)); }
+  void put(uint32_t offset, const T& value) { write(offset, &value, sizeof(T)); }
   // the i-th of the Ts reserved at offset
   template <class T>
   void putAt(uint32_t offset, size_t i, const T& value) { put(static_cast<uint32_t>(offset + i * sizeof(T)), value); }
@@ -43,7 +45,7 @@ public:
   template <class T>
   VerdantList list(const T* data, size_t count) {
     const uint32_t offset = reserve<T>(count);
-    if (count) std::memcpy(bytes.data() + offset, data, count * sizeof(T));
+    if (count) write(offset, data, count * sizeof(T));
     return {offset, static_cast<uint32_t>(count)};
   }
   template <class T>
@@ -72,16 +74,42 @@ public:
     const VerdantList data = list(narrowed);
     return {data.offset, data.count, 2};
   }
-  // the block, its root the record at root
-  std::vector<uint8_t> finish(uint32_t root) {
-    bytes.resize((bytes.size() + 7) / 8 * 8, 0);
-    const VerdantBlock header{static_cast<uint32_t>(bytes.size()), root};
+  // the block, its root the record at root: its pages, the last cut to the block's end
+  std::vector<std::vector<uint8_t>> finish(uint32_t root) {
+    size = (size + 7) / 8 * 8;
+    room();
+    const VerdantBlock header{static_cast<uint32_t>(size), root};
     put(0, header);
-    return std::move(bytes);
+    pages.back().resize(size - (pages.size() - 1) * PAGE_BYTES);
+    pages.back().shrink_to_fit();
+    return std::move(pages);
   }
 
 private:
-  std::vector<uint8_t> bytes;
+  // zeroed pages to the block's end
+  void room() {
+    if (pages.empty()) pages.emplace_back();
+    if (pages.size() == 1 && pages[0].size() < PAGE_BYTES) {
+      if (size <= PAGE_BYTES) {
+        if (pages[0].size() < size) pages[0].resize(size, 0);
+        return;
+      }
+      pages[0].resize(PAGE_BYTES, 0);
+    }
+    while (pages.size() * PAGE_BYTES < size) pages.emplace_back(PAGE_BYTES, 0);
+  }
+  void write(size_t offset, const void* data, size_t count) {
+    const auto* from = static_cast<const uint8_t*>(data);
+    while (count) {
+      const size_t page = offset / PAGE_BYTES, at = offset % PAGE_BYTES, run = std::min(count, PAGE_BYTES - at);
+      std::memcpy(pages[page].data() + at, from, run);
+      offset += run;
+      from += run;
+      count -= run;
+    }
+  }
+  std::vector<std::vector<uint8_t>> pages;
+  size_t size = 0;
 };
 
 // a fixed array's values from any range of at least N
