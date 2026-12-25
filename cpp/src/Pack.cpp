@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <optional>
 #include <set>
@@ -1791,6 +1792,63 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
       for (const Grower::ClusterSet* clusterSet : litterClusters)
         clusterFalls(*clusterSet, [&](const Vec3& from, double length, double order, double light, double fell, double salt) { fall(pieces, from, length, order, light, fell, salt); });
   };
+  // the fruit on the ground at the age (fruit.groundYears): each fruit's falls, every year from
+  // the first after it appears, lying on its side where it landed; ripe from the fall till gone
+  // (a year or more: there all year, each year's fall that lies yet)
+  struct FallenFruit {
+    std::vector<float> instances, timeline, life;
+  };
+  std::deque<FallenFruit> fallenFruits;
+  const double groundYears = js::Max(0, config.fruitGroundYears);
+  auto fallenFruit = [&](const Grower::ReproductionSet& fruitSet, const PackTemplate& onTree, int treeId) {
+    if (!(groundYears > 0) || grower.isWeightless || grower.upAxis[1] <= 0.3 || fruitSet.life.empty()) return;
+    // (still, and drawn as they lie)
+    PackTemplate packTemplate = onTree;
+    packTemplate.hasCollider = false;
+    for (Part& part : packTemplate.parts)
+      for (std::optional<Stream>& level : part.lods)
+        if (level) std::fill(level->wind.begin(), level->wind.end(), 0.0F);
+    const int id = templateIndexOf(std::move(packTemplate));
+    if (id == treeId) return;
+    FallenFruit& fallen = fallenFruits.emplace_back();
+    const double age = grower.ageYears, drift = config.fruitWingCount > 0 ? 0.3 : 0.1;
+    auto lie = [&](const float* row, double fell, double salt, const std::array<double, 4>& times) {
+      auto chance = [&](uint32_t k) { return Hash32(row[0], row[1], row[2], salt, k) / 4294967296.0; };
+      const Vec3 from{row[0], row[1], row[2]};
+      const double scale = js::Hypot(row[9], row[10], row[11]), radius = (fruitSet.hasCollider ? fruitSet.colliderRadius : config.fruitScale) * scale;
+      const double reach = js::Max(0, grower.heightOf(from)) * drift * js::Sqrt(chance(1)), reachTurn = chance(2) * 2 * js::PI, lieTurn = chance(3) * 2 * js::PI;
+      const Vec3 place = grower.liftTo(vector3::Add(from, vector3::Add(vector3::Scale(grower.sideAxisX, js::Cos(reachTurn) * reach), vector3::Scale(grower.sideAxisZ, js::Sin(reachTurn) * reach))),
+                                       Grower::LEAF_FLOOR + radius);
+      // on its side: its length along the ground, its template X up
+      const Vec3 along = vector3::Add(vector3::Scale(grower.sideAxisX, js::Cos(lieTurn)), vector3::Scale(grower.sideAxisZ, js::Sin(lieTurn)));
+      const Vec3 up = grower.upAxis, side = vector3::Cross(along, up);
+      Append(fallen.instances, {place[0], place[1], place[2], up[0] * scale, up[1] * scale, up[2] * scale, side[0] * scale, side[1] * scale, side[2] * scale, along[0] * scale, along[1] * scale,
+                                along[2] * scale, 0, 0, 0, 0, 1, row[17], js::Max(0.22, row[18] * 0.6), 0, 0, 0});
+      Append(fallen.timeline, {times[0], times[1], times[2], times[3]});
+      Append(fallen.life, {fell, js::POSITIVE_INFINITY}); // (on the ground still at the age)
+    };
+    for (size_t j = 0; j < size_t(fruitSet.instanceCount); j++) {
+      const float* times = &fruitSet.timeline[j * 4];
+      // (each cycle once: a cycle that crosses the year's end is also in the set a year off)
+      if (times[0] < 0 || times[0] >= 1 || TimeKind(times[3]) != -1) continue;
+      const float* row = &fruitSet.instances[j * STRIDE];
+      const double fallsAt = times[3], firstYear = js::Ceil(fruitSet.life[j * 2] - fallsAt);
+      if (groundYears >= 1) {
+        for (double year = js::Max(firstYear, js::Floor(age - groundYears - fallsAt) + 1); year + fallsAt <= age; year++)
+          lie(row, year + fallsAt, year, {ALWAYS_AT, ALWAYS_AT, ALWAYS_AT, NEVER_AT});
+        continue;
+      }
+      if (firstYear + fallsAt > age) continue;
+      // (each year's, at its season)
+      const double season = fallsAt - js::Floor(fallsAt);
+      lie(row, firstYear + fallsAt, 0, {season, season, season, season + groundYears});
+      if (season + groundYears > 1 + 1e-6) lie(row, firstYear + fallsAt, 0, {season - 1, season - 1, season - 1, season + groundYears - 1});
+    }
+    if (fallen.life.empty()) return;
+    const int count = int(fallen.life.size() / 2);
+    addTo(id, true, false, {&fallen.instances, count, &fallen.timeline, nullptr, &fallen.life, nullptr, nullptr});
+    sets[setOf[id]].litter = true;
+  };
   for (const int reproductionIndex : grower.outReproductionSets) {
     Grower::ReproductionSet& reproductionSet = grower.reproductionSets[size_t(reproductionIndex)];
     PackTemplate packTemplate;
@@ -1825,6 +1883,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     if (reproductionSet.swells) sets[setOf[id]].swells = true;
     sets[setOf[id]].ripeNod = js::Max(sets[setOf[id]].ripeNod, reproductionSet.ripeNod);
     sets[setOf[id]].sizeAtSet = js::Max(sets[setOf[id]].sizeAtSet, reproductionSet.sizeAtSet);
+    if (reproductionSet.kind == 1 && !reproductionSet.onGround) fallenFruit(reproductionSet, packTemplates[size_t(id)], id);
   }
   const double tubeAge = grower.tubes.age;
   // the seasons in which the plant drawn changes: of the instances there at its age

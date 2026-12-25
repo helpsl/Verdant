@@ -343,6 +343,7 @@ struct ReproductionPass {
       if (!rest) {
         Grower::ReproductionSet newSet;
         newSet.name = FruitRest;
+        newSet.onGround = true;
         newSet.kind = 1;
         newSet.templateMesh = buildInto(buildRest);
         newSet.length = fruitLength;
