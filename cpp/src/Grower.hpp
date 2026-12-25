@@ -627,6 +627,10 @@ public:
   // the cluster cut, the recorders, the tubes
   bool hasClusterRoots = false;
   std::vector<Branch*> clusterRoots;
+  // the reference tree's: the clusters its templates are baked from (in clusterRoots), and their
+  // roots sorted, the only clusters whose wood it meshes
+  std::vector<size_t> templateClusters;
+  std::vector<const Branch*> templateRoots;
   bool recording = false;
   struct Recorder {
     bool wood; // records into the axis's wood ranges, else its foliage ranges
@@ -950,7 +954,9 @@ std::array<double, 8> DescribeCluster(const ClusterDesc& c);
 // a leaf template's vertex (position, normal) bent along its length (th: the curl)
 std::array<double, 6> BendLeafVertex(double positionX, double positionY, double positionZ, double normalX, double normalY, double normalZ, double bendX, double bendY, double curl);
 // The pool: count of the reference tree's clusters spread over their descriptions
-std::vector<ClusterTemplate> BakeClusterPool(const Grower& referenceTree, int count);
+// the clusterTemplates of roots most unlike each other, the most typical first (their indices)
+std::vector<size_t> PickClusterTemplates(const std::vector<Branch*>& roots, int count);
+std::vector<ClusterTemplate> BakeClusterPool(const Grower& referenceTree);
 // A plant: a tree cut into twig clusters first grows its reference tree (CLUSTER_REF_SEED,
 // its age rounded to clusterAgeStep, season 0) and bakes the pool from it, or takes a kept
 // one; then the plant itself, its clusters drawn from the pool. g->grow() grows it.

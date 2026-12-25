@@ -224,6 +224,11 @@ void Grower::clustersAndTubes() {
   }
   recording = (clusterContext != nullptr) && clusterContext->record;
   if (recording) {
+    templateClusters = PickClusterTemplates(clusterRoots, static_cast<int>(js::Max(1, js::Round(config.clusterTemplates))));
+    for (const size_t i : templateClusters) templateRoots.push_back(clusterRoots[i]);
+    std::sort(templateRoots.begin(), templateRoots.end());
+  }
+  if (recording) {
     tubes = TubeSet{};
     tubes.years = yearsToMaturity;
     tubes.age = ageYears;

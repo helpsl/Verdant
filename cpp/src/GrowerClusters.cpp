@@ -337,10 +337,8 @@ void ExpandLeafInstance(MeshBuffer& out, const MeshBuffer& leafTemplate, const s
   out.newTimeline = savedTimeline;
 }
 
-std::vector<ClusterTemplate> BakeClusterPool(const Grower& referenceTree, int count) {
-  const std::vector<Branch*>& roots = referenceTree.clusterRoots;
-  std::vector<ClusterTemplate> pool;
-  if (roots.empty()) return pool;
+std::vector<size_t> PickClusterTemplates(const std::vector<Branch*>& roots, int count) {
+  if (roots.empty()) return {};
   std::vector<std::array<double, 8>> descriptions;
   descriptions.reserve(roots.size());
   for (const Branch* root : roots) descriptions.push_back(DescribeCluster(*root->cluster));
@@ -365,7 +363,11 @@ std::vector<ClusterTemplate> BakeClusterPool(const Grower& referenceTree, int co
     picked.push_back(best);
     for (size_t i = 0; i < descriptions.size(); i++) minDistances[i] = js::Min(minDistances[i], DescDist(descriptions[i], descriptions[best]));
   }
-  for (const size_t i : picked) pool.push_back(BakeCluster(referenceTree, roots[i]));
+  return picked;
+}
+std::vector<ClusterTemplate> BakeClusterPool(const Grower& referenceTree) {
+  std::vector<ClusterTemplate> pool;
+  for (const size_t i : referenceTree.templateClusters) pool.push_back(BakeCluster(referenceTree, referenceTree.clusterRoots[i]));
   return pool;
 }
 
@@ -531,7 +533,7 @@ Plant::Plant(const PlantParams& params, const GrowHooks* hooks) : plantParams(pa
     {
       Grower referenceTree(referenceParams, nullptr, &referenceContext);
       referenceTree.grow();
-      baked = BakeClusterPool(referenceTree, static_cast<int>(js::Max(1, js::Round(config.clusterTemplates))));
+      baked = BakeClusterPool(referenceTree);
     }
     pool = KeepClusterPool(key, std::move(baked));
     if (hooks && hooks->onClusterPool) hooks->onClusterPool(key, *pool);

@@ -6,6 +6,7 @@
 #include "Mesh.hpp"
 #include "ParamEnums.hpp"
 #include "Params.hpp"
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -71,9 +72,9 @@ void Grower::woodMesh() {
   };
   for (Branch* stem : allStems) {
     Branch& branch = *stem;
-    // (only a twig cluster's wood, in the reference tree its templates are cut from: the
+    // (only the wood of the twig clusters the reference tree's templates are baked from: the
     // plant's wood is its tubes)
-    if (!clusterRecord || !branch.inCluster) continue;
+    if (!clusterRecord || !branch.inCluster || !std::binary_search(templateRoots.begin(), templateRoots.end(), branch.clusterRoot)) continue;
     record(woodRecorder, &branch);
     const bool hasButtress = !branch.isAerial && branch.order == 0 && config.buttressCount > 0 && config.buttressReach > 0.02;
     const double baseSides = branch.isAerial ? 6 : (isRibbed ? Clamp(js::Round(config.ribCount) * 4, 16, 48) : (branch.order == 0 ? 12 : (branch.order == 1 ? 8 : 6)));
