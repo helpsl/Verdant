@@ -281,7 +281,7 @@ void Grower::lateralRoots() {
   const size_t stemCount = rosette ? 1 : stems.size();
   const double perStem = js::Max(2, js::Round(count / js::Sqrt(static_cast<double>(stemCount))));
   for (size_t stem = 0; stem < stemCount; stem++) {
-    const Vec3 collar = rosette ? Vec3{0, 0, 0} : stems[stem]->nodes[0]->position;
+    const Vec3 collar = rosette ? Vec3{0, 0, 0} : Vec3(stems[stem]->nodes[0]->position);
     const double collarRadius = rosette ? Clamp(effectiveLeafSize * 0.02, 0.003, 0.05) : woodRadius(*stems[stem], *stems[stem]->nodes[0], ageYears);
     for (double k = 0; k < perStem; k++) {
       const double azimuth = (k / perStem) * js::PI * 2 + rootRandom.nextSigned() * 0.35;

@@ -148,12 +148,26 @@ private:
   const double* first = nullptr;
   uint32_t count = 0;
 };
+// A vector kept in single precision (a node's: millions are held at once), read and written as a Vec3
+struct Float3 {
+  std::array<float, 3> values{};
+  Float3() = default;
+  Float3(const Vec3& vector) : values{static_cast<float>(vector[0]), static_cast<float>(vector[1]), static_cast<float>(vector[2])} {} // NOLINT(google-explicit-constructor): stands for a Vec3
+  operator Vec3() const { return {values[0], values[1], values[2]}; }                                                                 // NOLINT(google-explicit-constructor): stands for a Vec3
+  Float3& operator=(const Vec3& vector) { return *this = Float3(vector); }
+  float& operator[](size_t i) { return values[i]; }
+  double operator[](size_t i) const { return values[i]; }
+  const float* begin() const { return values.data(); }
+  const float* end() const { return values.data() + 3; }
+};
+
+// (single precision: a 30 m tree's nodes to a few micrometres, its dates to minutes)
 struct Node {
-  Vec3 position{}, direction{}, normal{};
-  double radius = 0, axisFraction = 0;
-  Vec3 wind{};
-  double occlusion = 1;
-  double stemArea = UNDEFINED_NUMBER;
+  Float3 position{}, direction{}, normal{};
+  float radius = 0, axisFraction = 0;
+  Float3 wind{};
+  float occlusion = 1;
+  float stemArea = UNDEFINED_NUMBER;
   bool isNode = false;
   bool hasBuds = false; // only at a node: buds holds its bud azimuths
   bool inWood = false;  // inside the mature wood of a much thicker axis
@@ -170,11 +184,11 @@ struct Node {
   const Branch* axis = nullptr;
   // set from PASS 1A on: formed at t (t0 in the history, th in playback, ts as shown), path
   // distance d, crown time, spurs shed (spurOff), the mature radius
-  double formedAt = UNDEFINED_NUMBER, spurOff = UNDEFINED_NUMBER, pathDistance = UNDEFINED_NUMBER, shownFormedAt = UNDEFINED_NUMBER, playbackFormedAt = UNDEFINED_NUMBER, historyFormedAt = UNDEFINED_NUMBER, crownTime = UNDEFINED_NUMBER, matureRadius = UNDEFINED_NUMBER;
-  double sway = UNDEFINED_NUMBER; // PASS 2B
+  float formedAt = UNDEFINED_NUMBER, spurOff = UNDEFINED_NUMBER, pathDistance = UNDEFINED_NUMBER, shownFormedAt = UNDEFINED_NUMBER, playbackFormedAt = UNDEFINED_NUMBER, historyFormedAt = UNDEFINED_NUMBER, crownTime = UNDEFINED_NUMBER, matureRadius = UNDEFINED_NUMBER;
+  float sway = UNDEFINED_NUMBER; // PASS 2B
   // PASS 2B: the axis's own turn here from its base under the reference wind (radians), and
   // 0 where a support holds the node still (WindRig)
-  double windTurn = 0, windFree = 1;
+  float windTurn = 0, windFree = 1;
   bool hasCropMotion() const { return cropMotion >= 0; }
 };
 
