@@ -157,8 +157,8 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
   for (const Branch* branch : cluster.branches) {
     const uint32_t firstVertex = clusterTemplate.wood.count;
     const size_t firstIndex = clusterTemplate.wood.indices.size();
-    copyRanges(clusterTemplate.wood, referenceTree.wood, branch->woodRanges);
-    woodPieces.push_back({firstVertex, clusterTemplate.wood.count - firstVertex, firstIndex, clusterTemplate.wood.indices.size() - firstIndex, branch->woodRanges.size() == 1 ? static_cast<uint32_t>(branch->woodSides) : 0});
+    copyRanges(clusterTemplate.wood, referenceTree.wood, branch->recordRanges(true));
+    woodPieces.push_back({firstVertex, clusterTemplate.wood.count - firstVertex, firstIndex, clusterTemplate.wood.indices.size() - firstIndex, branch->recordRanges(true).size() == 1 ? static_cast<uint32_t>(branch->woodSides) : 0});
   }
   // the cluster's leaf instances: [set, first, end) per branch and pass
   struct Run {
@@ -167,7 +167,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
   };
   std::vector<Run> runs, woodRuns;
   for (const Branch* branch : cluster.branches)
-    for (const RecordRange& range : branch->foliageRanges)
+    for (const RecordRange& range : branch->recordRanges(false))
       for (size_t k = 0; k < range.until.leafSetSizes.size(); k++) {
         const size_t first = (k < range.from.leafSetSizes.size() ? range.from.leafSetSizes[k] : 0) / LEAF_INST_STRIDE, end = range.until.leafSetSizes[k] / LEAF_INST_STRIDE;
         const Grower::LeafSet& leafSet = referenceTree.leafSets[k];
@@ -215,7 +215,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
   size_t finestIndexCount = 0; // of the last level kept
   for (int level = 0; level < clusterLevels; level++) {
     MeshBuffer mesh;
-    for (const Branch* branch : cluster.branches) copyRanges(mesh, *referenceTree.leaves, branch->foliageRanges);
+    for (const Branch* branch : cluster.branches) copyRanges(mesh, *referenceTree.leaves, branch->recordRanges(false));
     for (const Run& run : runs) {
       const MeshBuffer* lodMesh = lodMeshOf(run, std::max(level, finestLevel));
       for (size_t j = run.first; j < run.end; j++) ExpandLeafInstance(mesh, *lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, &run.leafSet->timeline, j * 4, &tone, CLUSTER_PIGMENT_SHARE, referenceTree.config.trueNormals);
@@ -231,7 +231,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
     const size_t step = size_t{1} << thinning;
     const double growth = js::Sqrt(static_cast<double>(step));
     MeshBuffer mesh;
-    for (const Branch* branch : cluster.branches) copyRanges(mesh, *referenceTree.leaves, branch->foliageRanges);
+    for (const Branch* branch : cluster.branches) copyRanges(mesh, *referenceTree.leaves, branch->recordRanges(false));
     size_t leafIndex = 0;
     std::vector<float> grown(LEAF_INST_STRIDE);
     for (const Run& run : runs) {

@@ -209,7 +209,10 @@ RecordMark Grower::recordMark(bool isWood) const {
 void Grower::record(Recorder& recorder, Branch* branch) const {
   if (!recording) return;
   const RecordMark now = recordMark(recorder.wood);
-  if (recorder.currentBranch) (recorder.wood ? recorder.currentBranch->woodRanges : recorder.currentBranch->foliageRanges).push_back({recorder.startMark, now});
+  if (Branch* branch = recorder.currentBranch) {
+    if (!branch->record) branch->record = std::make_unique<Branch::Record>();
+    (recorder.wood ? branch->record->wood : branch->record->foliage).push_back({recorder.startMark, now});
+  }
   recorder.currentBranch = branch;
   if (branch) recorder.startMark = now;
 }

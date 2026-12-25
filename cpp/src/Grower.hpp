@@ -201,43 +201,64 @@ struct Sucker {
   double emergence, sizeFraction;
 };
 
+// (fields grouped by size: a beech holds 320,000)
 struct Branch {
   double clonalEmergence = 0; // a clonal stand's stem (and its laterals): its emergence, × the time to maturity
-  int order = 0, settingsOrder = 0;
-  std::vector<Node*> nodes;
-  std::vector<Child> children;
-  Branch* parentBranch = nullptr;
-  int parentIndex = -1;
   double baseRadius = 0, seed = 0, length = 0, birth = 0, bareFrom = js::POSITIVE_INFINITY, death = js::POSITIVE_INFINITY;
   double windFrequency = 0; // PASS 2B: its first bending mode with what it carries (Hz; 0 none)
-  bool early = false;
   double stepLength = 0, internode = 0;
-  int matureNodeCount = 0;
-  std::optional<Sucker> sucker;
   double renewFrom = UNDEFINED_NUMBER;
-  bool isAerial = false, inCluster = false;
   double deadFrom = js::POSITIVE_INFINITY; // the axis fraction its rooting medium kills it from (0: the whole axis)
   double rottedTo = 0;                     // the axis fraction its foot has rotted to in a wet medium
   // from PASS 1A on: shown dates (shownTime), leaf areas at a time and carried, the pipe
   // model's, playback's
-  bool hasShownTime = false;
   double shownBirth = 0, ownBirth = 0, shownRate = 0, shownMapEnd = 0;
   double shownTime(double yearTime) const { return yearTime >= shownMapEnd || !std::isfinite(yearTime) ? yearTime : js::Min(yearTime, shownBirth + js::Max(0, yearTime - ownBirth) * shownRate); }
   double renewFrom0 = UNDEFINED_NUMBER, death0 = UNDEFINED_NUMBER, deathX = UNDEFINED_NUMBER;
-  int8_t canLeaf = -1;
-  bool lostShoots = false;
-  bool hasLeafAreasAt = false;
-  std::vector<double> leafAreasAt;
   double carried = UNDEFINED_NUMBER, carriedAtStep = UNDEFINED_NUMBER, basePipeSum = UNDEFINED_NUMBER, matureTipRadius = UNDEFINED_NUMBER;
-  std::vector<double> carriedMax;
+  double bareGridAge = 0;
+  // a root's
+  double rootStart = 0, thicknessScale = 1, anchoredAt = js::POSITIVE_INFINITY;
+  std::optional<Sucker> sucker;
+
+  std::vector<Node*> nodes;
+  std::vector<Child> children;
+  Branch* parentBranch = nullptr;
+  std::vector<double> leafAreasAt, carriedMax;
   std::map<int, std::vector<Branch*>> kidsAt;
   std::vector<int32_t> crownIndices;
-  bool hasBareGrid = false;
-  double bareGridAge = 0;
   std::vector<double> bareGrid;
-  bool hasNodesAll = false, hasMatureNodes = false;
   std::vector<Node*> nodesAll, matureNodes;
-  std::vector<int> matureChildNodes; // each child's nodeIndex
+  std::vector<int> matureChildNodes;  // each child's nodeIndex
+  const Branch* rootStem = nullptr;   // a lateral root's stem
+  const Branch* collarStem = nullptr; // the stem whose collar a lateral root or its fork thickens with
+  // twig clusters
+  Branch* clusterRoot = nullptr;
+  std::unique_ptr<ClusterDesc> cluster; // a cluster root's
+  // the reference tree's: this axis's ranges in its wood mesh and in its leaves'
+  struct Record {
+    std::vector<RecordRange> wood, foliage;
+  };
+  std::unique_ptr<Record> record;
+  const std::vector<RecordRange>& recordRanges(bool wood) const {
+    static const std::vector<RecordRange> none;
+    return record ? (wood ? record->wood : record->foliage) : none;
+  }
+
+  int order = 0, settingsOrder = 0;
+  int parentIndex = -1;
+  int matureNodeCount = 0;
+  int rootPlanIndex = -1; // its origin's index in rootPlan, or -1
+  int woodSides = 0;      // of its sweep in the reference tree's wood mesh (rings of woodSides + 1 vertices)
+  int tubeIndex = -1;
+  int8_t canLeaf = -1;
+  bool early = false;
+  bool isAerial = false, inCluster = false;
+  bool hasShownTime = false;
+  bool lostShoots = false;
+  bool hasLeafAreasAt = false;
+  bool hasBareGrid = false;
+  bool hasNodesAll = false, hasMatureNodes = false;
   // an aerial root's
   bool isEpiphyte = false;
   bool isStolon = false; // a tuber's stolon, under the soil
@@ -246,16 +267,6 @@ struct Branch {
                                   Pale,
                                   Dry };
   BareRoot bareRoot = BareRoot::No;
-  double rootStart = 0, thicknessScale = 1, anchoredAt = js::POSITIVE_INFINITY;
-  int rootPlanIndex = -1;             // its origin's index in rootPlan, or -1
-  const Branch* rootStem = nullptr;   // a lateral root's stem
-  const Branch* collarStem = nullptr; // the stem whose collar a lateral root or its fork thickens with
-  // twig clusters
-  Branch* clusterRoot = nullptr;
-  std::unique_ptr<ClusterDesc> cluster; // a cluster root's
-  std::vector<RecordRange> woodRanges, foliageRanges;
-  int woodSides = 0; // of its sweep in the reference tree's wood mesh (rings of woodSides + 1 vertices)
-  int tubeIndex = -1;
 };
 
 // An aerial root's origin (PASS 1A, grown in PASS 1B)
@@ -618,7 +629,7 @@ public:
   std::vector<Branch*> clusterRoots;
   bool recording = false;
   struct Recorder {
-    bool wood; // records into woodRanges, else foliageRanges
+    bool wood; // records into the axis's wood ranges, else its foliage ranges
     Branch* currentBranch = nullptr;
     RecordMark startMark;
   };
