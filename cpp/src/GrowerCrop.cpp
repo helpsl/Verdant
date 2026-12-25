@@ -541,13 +541,8 @@ void Grower::releaseAxes() {
   nodeRoots = {};
   cars = {};
   branchPool.clear();
-  branchPool.shrink_to_fit();
-  nodeBlocks.clear();
-  nodeBlocks.shrink_to_fit();
-  nodesInBlock = NODE_BLOCK;
-  budBlocks.clear();
-  budBlocks.shrink_to_fit();
-  budsInBlock = BUD_BLOCK;
+  nodePool.clear();
+  budPool.clear();
   for (LeafSet& leafSet : leafSets) leafSet.car = leafSet.windCar = {};
   for (ClusterSet& clusterSet : clusterSets) clusterSet.car = clusterSet.windCar = {};
   for (ReproductionSet& reproductionSet : reproductionSets) reproductionSet.car = reproductionSet.windCar = {};

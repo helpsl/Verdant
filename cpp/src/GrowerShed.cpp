@@ -790,15 +790,14 @@ void Grower::shed() {
   std::vector<const Branch*> shownAxes(branches.begin(), branches.end());
   std::sort(shownAxes.begin(), shownAxes.end());
   auto release = [](auto& list) { std::remove_reference_t<decltype(list)>().swap(list); };
-  for (const std::unique_ptr<Branch>& owned : branchPool) {
-    if (std::binary_search(shownAxes.begin(), shownAxes.end(), owned.get())) continue;
-    Branch& shedAxis = *owned;
+  branchPool.forEach([&](Branch& shedAxis) {
+    if (std::binary_search(shownAxes.begin(), shownAxes.end(), &shedAxis)) return;
     if (shedAxis.hasNodesAll) release(shedAxis.nodes);
     release(shedAxis.children);
     release(shedAxis.leafAreasAt);
     release(shedAxis.matureNodes);
     release(shedAxis.matureChildNodes);
-  }
+  });
 }
 
 } // namespace verdant

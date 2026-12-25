@@ -28,6 +28,7 @@
 #include "Pack.hpp"
 #include "Params.hpp"
 #include "PlantParams.hpp"
+#include "Pool.hpp"
 #include "Support.hpp"
 #include "WoodSpace.hpp"
 
@@ -419,37 +420,19 @@ public:
     }
     return nodeRoots[size_t(node.root)];
   }
-  // bud azimuths in blocks, as nodes are
-  static constexpr size_t BUD_BLOCK = 8192;
-  std::vector<std::unique_ptr<double[]>> budBlocks;
-  size_t budsInBlock = BUD_BLOCK;
+  // the axes, their nodes and the nodes' bud azimuths, in chunks of about 10 MB, freed
+  // together once the plant is packed (releaseAxes)
+  Pool<double> budPool{1 << 20};
+  Pool<Node> nodePool{1 << 16};
+  Pool<Branch> branchPool{1 << 14};
   BudAzimuths keepBuds(const std::vector<double>& azimuths) {
     if (azimuths.empty()) return {};
-    if (budsInBlock + azimuths.size() > BUD_BLOCK) {
-      budBlocks.push_back(std::make_unique<double[]>(std::max(BUD_BLOCK, azimuths.size())));
-      budsInBlock = 0;
-    }
-    double* first = &budBlocks.back()[budsInBlock];
+    double* first = budPool.takeRun(azimuths.size());
     std::copy(azimuths.begin(), azimuths.end(), first);
-    budsInBlock += azimuths.size();
     return {first, uint32_t(azimuths.size())};
   }
-  // nodes in blocks: one allocation per NODE_BLOCK nodes, and none moves once made
-  static constexpr size_t NODE_BLOCK = 4096;
-  std::vector<std::unique_ptr<Node[]>> nodeBlocks;
-  size_t nodesInBlock = NODE_BLOCK;
-  std::vector<std::unique_ptr<Branch>> branchPool;
-  Node* newNode() {
-    if (nodesInBlock == NODE_BLOCK) {
-      nodeBlocks.push_back(std::make_unique<Node[]>(NODE_BLOCK));
-      nodesInBlock = 0;
-    }
-    return &nodeBlocks.back()[nodesInBlock++];
-  }
-  Branch* newBranch() {
-    branchPool.push_back(std::make_unique<Branch>());
-    return branchPool.back().get();
-  }
+  Node* newNode() { return nodePool.make(); }
+  Branch* newBranch() { return branchPool.make(); }
 
   PRNG random, leafRandom, reproductionRandom;
   MeshBuffer wood, leavesOwn, reproductionOwn;
