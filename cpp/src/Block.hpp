@@ -17,7 +17,8 @@
 namespace verdant {
 
 // The bytes go in pages of PART_BYTES: a large plant's block is never one request the heap
-// must find room for. The first page grows with the block until it is full.
+// must find room for, and a page fits the gaps the grown axes leave when they are freed
+// (wasm's heap never shrinks). The first page grows with the block until it is full.
 class BlockWriter {
 public:
   static constexpr size_t PAGE_BYTES = PART_BYTES;
