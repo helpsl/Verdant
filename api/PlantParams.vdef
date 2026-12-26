@@ -1216,7 +1216,10 @@ struct Wood {
   mossCover01: f64 = 0 @range(0, 1) @core(mossCover)
   // Albedo: moss.
   // Measured, mosses (pleurocarpous and cushion mosses, moist): about 0.05 .. 0.15 in green,
-  // darker in red and blue; dry moss paler and browner.
+  // darker in red and blue; dry moss paler and browner. Dense moss turf about 0.034 .. 0.055 at
+  // 550 nm, wet or dry (Lovelock & Robinson 2002, Plant Cell Environ. 25:1239); a pale sheet of
+  // epiphytic moss on an old oak about 0.12 in green, 0.8 × its bark's luminance, green over
+  // red about 1.4 (measured beside the bark in photographs).
   mossAlbedo: Albedo = [0.05, 0.1, 0.025] @range(0.02, 0.25) @core(mossColor)
   // Moss Upward: how strongly moss keeps to the bark's upper side (0 all round, 1 the top of a
   // limb about three times as covered as a trunk's side, its underside bare).
@@ -1224,6 +1227,22 @@ struct Wood {
   // Moss Shade: how strongly moss keeps to the shade (the bark's ambient occlusion: 0 alike in
   // sun and shade, 1 none in full light and twice the cover in deep shade).
   mossShade01: f64 = 0.7 @range(0, 1) @core(mossShade)
+  // Moss Furrow to Ridge: the moss's density in a furrow of the bark's full depth over its
+  // density on the ridges (between, by the depth): 1 alike, 0 on the ridges alone. Mosses hold
+  // water and silt in the furrows and colonise them first; on old oaks the moss runs up the
+  // furrows in strips (field accounts; photographs of mossy oak trunks).
+  mossFurrowToRidgeRatio: f64 = 2.5 @range(0, 6) @core(mossFurrowToRidge)
+  // Moss Half Height: the height up the stem (m) over which the moss's density halves, densest
+  // at the ground; 0 = the same at every height. Bryophytes dominate the sheltered, humid base
+  // of a trunk and thin upward, lichens taking the drier, lighter bark higher up (zonation by
+  // height and aspect on oak, holly and yew: UEA ePrints 63218; epiphyte surveys sampling the
+  // base to 1 m apart from the trunk above). A mossy old oak's film thins over about its
+  // first 1 .. 2 m.
+  mossHalfHeightM: f64 = 0 @range(0, 30) @core(mossHalfHeight)
+  // Moss Patchiness: 1 = in separate patches (cushions, mossCover01 of the bark), 0 = one film
+  // over the bark whose density is how much of it shows the moss (a mat of pleurocarpous
+  // mosses, Hypnum, Isothecium, spreading in sheets on old trunks).
+  mossPatchiness01: f64 = 1 @range(0, 1) @core(mossPatchiness)
   // Lichen Cover: the share of the bark that crustose and foliose lichens cover where they grow
   // best (Material.extras.bark.lichen); 0 = none. Under the moss, in patches about 2 cm
   // across, on stems from a few millimetres thick (fully from 8 mm).
@@ -1237,6 +1256,14 @@ struct Wood {
   // Lichen Shade: how strongly lichens keep to the shade (as mossShade01; most bark lichens
   // want light, 0).
   lichenShade01: f64 = 0 @range(0, 1) @core(lichenShade)
+  // Lichen Furrow to Ridge: as mossFurrowToRidgeRatio. Crustose lichens spread in broad crusts
+  // over the ridges' faces and leave the furrows to the moss: 0.4 most in the furrows' lee, 0
+  // on the ridges alone.
+  lichenFurrowToRidgeRatio: f64 = 0.4 @range(0, 6) @core(lichenFurrowToRidge)
+  // Lichen Half Height: as mossHalfHeightM; 0 = the same at every height.
+  lichenHalfHeightM: f64 = 0 @range(0, 30) @core(lichenHalfHeight)
+  // Lichen Patchiness: as mossPatchiness01 (0: one crust whose density shows).
+  lichenPatchiness01: f64 = 1 @range(0, 1) @core(lichenPatchiness)
   // Albedo: stem green.
   // Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
   // patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;

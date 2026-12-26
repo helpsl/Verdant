@@ -967,6 +967,15 @@ record BarkEpiphyte {
   fullFromRadiusM: f64
   // Its patches' size (m).
   patchM: f64
+  // wood.mossFurrowToRidgeRatio or lichenFurrowToRidgeRatio: its density in a furrow of the
+  // bark's full depth (Material.extras.bark's occlusion: 1 - its value) over that on the ridges.
+  furrowToRidgeRatio: f64
+  // wood.mossHalfHeightM or lichenHalfHeightM: its density × 2^(-height / halfHeightM) at a
+  // height above the ground (m); 0 none.
+  halfHeightM: f64
+  // wood.mossPatchiness01 or lichenPatchiness01: 1 in patches (patchM) covering its density's
+  // share of the bark, 0 one layer whose density is how much of it shows, between a mix.
+  patchiness01: f64
 }
 
 // wood.barkFurrowTwistDeg .. barkIrregularity01, each as the parameter is (clamped to its
