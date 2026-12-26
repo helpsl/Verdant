@@ -21,6 +21,10 @@ constexpr double STRIPE_SHARE = 0.45;
 constexpr double GLAND_RADIUS = 0.42, GLAND_DEPTH = 0.14;
 // a netting ridge's half-width and height over its cells' size
 constexpr double NET_HALF_WIDTH = 0.085, NET_HEIGHT = 0.07;
+// russet's and netting's roughness (matte cork)
+constexpr double MATTE_ROUGHNESS = 0.85;
+// a petal's margin passes 1 + this × petalEdgeTranslucency01 the light its middle does
+constexpr double EDGE_PASSES = 1.5;
 
 uint32_t Mix32(uint32_t x) {
   x ^= x >> 16;
@@ -306,12 +310,18 @@ PetalTexture MakePetals(const Params& config) {
   }
   return out;
 }
+// an albedo's share of the surface's own colour, per channel, at most 1 (glTF's factor)
+uint8_t FactorByte(double albedo, double own) {
+  const double factor = own > 1e-4 ? Clamp(albedo / own, 0, 1) : 1;
+  return static_cast<uint8_t>(js::Round(255 * (factor <= 0.0031308 ? 12.92 * factor : 1.055 * js::Pow(factor, 1 / 2.4) - 0.055)));
+}
 } // namespace
 
 bool FruitSkinPatterned(const Params& config) {
   return config.fruitBlush > 0 || js::Round(config.fruitStripeCount) >= 1 || config.fruitLenticelSpacing > 0 || config.fruitOilGlandSpacing > 0 || config.fruitRusset > 0 ||
          config.fruitNettingSpacing > 0;
 }
+double PetalLobes(const Params& config) { return Clamp(js::Round(js::OrElse(config.petalCount, 5)), 3, 60); }
 bool PetalsPatterned(const Params& config) {
   return js::Round(config.petalVeins) >= 1 || config.petalEyeReach > 0 || js::Round(config.petalSpots) >= 1 || config.petalEdgeTranslucency > 0;
 }
@@ -342,6 +352,49 @@ const PetalTexture& PetalMaps(const Params& config) {
   lastKey = key;
   made = true;
   return last;
+}
+
+FruitSkinImages FruitSkinGltf(const Params& config, const FruitSkinTexture& maps) {
+  FruitSkinImages out;
+  const size_t count = static_cast<size_t>(maps.width) * maps.height;
+  const Vec3 skin = HexRgb(config.fruitMatureColor.view()), russet = HexRgb(config.fruitRussetColor.view()), lenticel = HexRgb(config.fruitLenticelColor.view()),
+             netting = HexRgb(config.fruitNettingColor.view());
+  const double contrast = Clamp(config.fruitStripeContrast, 0, 1), roughness = Clamp(js::OrElse(config.reproRoughness, 0.5), 0, 1);
+  out.roughnessFactor = js::Max(roughness, MATTE_ROUGHNESS);
+  out.albedo.resize(count * 4);
+  out.surface.resize(count * 4);
+  for (size_t at = 0; at < count; at++) {
+    const uint8_t* texel = &maps.pattern[at * 4];
+    const double stripe = texel[0] / 255.0, russetShare = texel[1] / 255.0, lenticelShare = texel[2] / 255.0, netShare = texel[3] / 255.0;
+    const double matte = js::Max(russetShare, netShare);
+    for (size_t k = 0; k < 3; k++) {
+      const double striped = skin[k] * (1 - contrast * stripe);
+      const double albedo = Mix(Mix(Mix(striped, russet[k], russetShare), lenticel[k], lenticelShare), netting[k], netShare);
+      out.albedo[at * 4 + k] = FactorByte(albedo, skin[k]);
+    }
+    out.albedo[at * 4 + 3] = 255;
+    out.surface[at * 4] = Byte(1 - matte);
+    out.surface[at * 4 + 1] = Byte(Mix(roughness, MATTE_ROUGHNESS, matte) / out.roughnessFactor);
+    out.surface[at * 4 + 2] = 0;
+    out.surface[at * 4 + 3] = 255;
+  }
+  return out;
+}
+
+PetalImage PetalGltf(const Params& config, const PetalTexture& maps) {
+  PetalImage out;
+  const size_t count = static_cast<size_t>(maps.width) * maps.height;
+  const Vec3 petal = HexRgb(config.petalColor.view()), vein = HexRgb(config.petalVeinColor.view()), eye = HexRgb(config.petalEyeColor.view()), spot = HexRgb(config.petalSpotColor.view());
+  const double edge = Clamp(config.petalEdgeTranslucency, 0, 1);
+  out.transmissionScale = 1 + EDGE_PASSES * edge;
+  out.pixels.resize(count * 4);
+  for (size_t at = 0; at < count; at++) {
+    const uint8_t* texel = &maps.pixels[at * 4];
+    const double veinShare = texel[0] / 255.0, spotShare = texel[1] / 255.0, eyeShare = texel[2] / 255.0, margin = texel[3] / 255.0;
+    for (size_t k = 0; k < 3; k++) out.pixels[at * 4 + k] = FactorByte(Mix(Mix(Mix(petal[k], eye[k], eyeShare), vein[k], veinShare), spot[k], spotShare), petal[k]);
+    out.pixels[at * 4 + 3] = Byte((1 + EDGE_PASSES * edge * margin) / out.transmissionScale);
+  }
+  return out;
 }
 
 } // namespace verdant

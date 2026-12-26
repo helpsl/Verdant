@@ -7,7 +7,8 @@
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "wood.barkPattern: gnarled and fissured",
   "Leaves in opposite pairs (decussate) along slender shoots, a few short side twigs of two pairs; bud break halved for the two buds a node",
-  "wood.fluteDepthRatio: an old olive's bole deeply fluted, twisted along its spiral grain (often 20 .. 45°) and lumpy (estimates from photographs of centuries-old trees)"
+  "wood.fluteDepthRatio: an old olive's bole deeply fluted, twisted along its spiral grain (often 20 .. 45°) and lumpy (estimates from photographs of centuries-old trees)",
+  "fruit.lenticelSpacingM: olive: tiny pale lenticels about a millimetre apart, plainest on the green fruit, still seen on the black"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -122,6 +123,9 @@
   "orders[0].leaf.abaxialAlbedo": [0.45, 0.5, 0.4],
   "orders[0].leaf.springAlbedo": [0.157, 0.2, 0.116],
   "orders[0].leaf.summerAlbedo": [0.133, 0.188, 0.102],
-  "flower.petalAlbedo": [0.85, 0.818, 0.656]
+  "flower.petalAlbedo": [0.85, 0.818, 0.656],
+  "fruit.lenticelSpacingM": 0.0012,
+  "fruit.lenticelRadiusRatio": 0.1,
+  "fruit.lenticelAlbedo": [0.15, 0.13, 0.12]
  }
 }

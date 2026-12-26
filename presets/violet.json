@@ -5,7 +5,8 @@
   "orders[0].leaf.sizeM: blades orbicular-cordate, 2 .. 6 cm (larger after flowering), crenate, on petioles 5 .. 15 cm (Flora Europaea; Stace)",
   "rosette.stolonCount: long rooting stolons (runners) from the crown",
   "flower.petalLengthM: flowers 1.5 .. 2 cm, nodding, deep violet (or white), the lowest petal spurred and lined darker",
-  "ecology.warmestMonthMinC: its site: hedgebanks, woodland edges and scrub on fertile, often lime-rich soil"
+  "ecology.warmestMonthMinC: its site: hedgebanks, woodland edges and scrub on fertile, often lime-rich soil",
+  "flower.petalVeinCount: Viola: dark purple 'whisker' lines (5 .. 9) on the lower petals running out from a pale centre (petalEyeReach01)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -80,6 +81,11 @@
   "growth.ripeTimeYears": 0.3,
   "fruit.setFraction01": 0,
   "view.distanceM": 0.7,
-  "view.targetHeightM": 0.05
+  "view.targetHeightM": 0.05,
+  "flower.petalVeinCount": 7,
+  "flower.petalVeinReach01": 0.45,
+  "flower.petalVeinAlbedo": [0.04, 0.01, 0.1],
+  "flower.petalEyeReach01": 0.18,
+  "flower.petalEyeAlbedo": [0.8, 0.78, 0.8]
  }
 }

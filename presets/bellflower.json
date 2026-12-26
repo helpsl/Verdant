@@ -6,7 +6,8 @@
   "inflorescence.tierCount: 3 .. 8 flowers to a raceme, loose and one-sided (inflorescence.unitArcDeg)",
   "flower.petalLengthM: corolla broadly bell-shaped, 2.5 .. 4 cm long and as wide, five short lobes, blue-violet (or white)",
   "inflorescence.culmLeafCount: the flowering stems carry a few small linear leaves",
-  "ecology.warmestMonthMinC: its site: open woods and meadows of Europe to the Caucasus"
+  "ecology.warmestMonthMinC: its site: open woods and meadows of Europe to the Caucasus",
+  "flower.petalVeinCount: Campanula: faintly darker veins down each lobe of the bell, its thin rim translucent"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -77,6 +78,10 @@
   "fruit.setFraction01": 0,
   "view.distanceM": 2,
   "view.targetHeightM": 0.45,
-  "fruit.radiusM": 0.005
+  "fruit.radiusM": 0.005,
+  "flower.petalVeinCount": 5,
+  "flower.petalVeinReach01": 0.9,
+  "flower.petalVeinAlbedo": [0.2, 0.15, 0.6],
+  "flower.petalEdgeTranslucency01": 0.3
  }
 }

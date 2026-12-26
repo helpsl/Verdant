@@ -8,7 +8,8 @@
   "flower.stamenCount: the corona's filaments drawn as a ring of stamens",
   "fruit.radiusM: fruit globose to ovoid, 4 .. 8 cm, purple when ripe (the purple form)",
   "ecology.warmestMonthMinC: its site: subtropical South America; a crop of warm frost-free climates",
-  "growth.floweringTimeYears: flowers open one by one through the summer, each for a day; fruit ripen 70 .. 80 days after"
+  "growth.floweringTimeYears: flowers open one by one through the summer, each for a day; fruit ripen 70 .. 80 days after",
+  "fruit.lenticelSpacingM: purple granadilla: the dark rind finely speckled with pale dots some 2 .. 3 mm apart"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -120,6 +121,9 @@
   "fruit.immatureAlbedo": [0.08, 0.17, 0.04],
   "fruit.matureAlbedo": [0.09, 0.025, 0.06],
   "view.distanceM": 4.5,
-  "view.targetHeightM": 1.1
+  "view.targetHeightM": 1.1,
+  "fruit.lenticelSpacingM": 0.0025,
+  "fruit.lenticelRadiusRatio": 0.12,
+  "fruit.lenticelAlbedo": [0.4, 0.33, 0.35]
  }
 }

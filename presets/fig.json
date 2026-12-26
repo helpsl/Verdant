@@ -4,7 +4,8 @@
   "ecology.warmestMonthMinC: its site: Mediterranean, dry summers, roots in rock",
   "orders[0].leaf.marginLobeCount: wide and low on smooth grey limbs; big hand-lobed leaves; figs sit at the leaf bases",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "orders[0].leaf.laminaApexRoundness01: broad lobes with blunt, rounded tips, cut about half way in"
+  "orders[0].leaf.laminaApexRoundness01: broad lobes with blunt, rounded tips, cut about half way in",
+  "fruit.lenticelSpacingM: common fig ('Brown Turkey'): the purple-brown skin flecked with pale lenticels"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -106,6 +107,9 @@
   "orders[0].leaf.autumnAlbedo": [0.578, 0.434, 0.042],
   "flower.petalAlbedo": [0.254, 0.392, 0.068],
   "fruit.peakPos01": 0.68,
-  "orders[0].leaf.laminaApexRoundness01": 0.6
+  "orders[0].leaf.laminaApexRoundness01": 0.6,
+  "fruit.lenticelSpacingM": 0.003,
+  "fruit.lenticelRadiusRatio": 0.1,
+  "fruit.lenticelAlbedo": [0.3, 0.22, 0.25]
  }
 }
