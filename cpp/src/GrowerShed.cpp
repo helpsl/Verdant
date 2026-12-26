@@ -325,8 +325,9 @@ double Grower::leafAreaMax(const Branch& branch, double yearTime) const {
 FoliageLight Grower::foliageAt(double yearTime) {
   std::vector<std::pair<std::vector<double>, double>> keep;
   std::vector<bool> keepHas;
-  for (const Branch* branch : branches) {
-    keep.emplace_back(branch->leafAreasAt, branch->carried);
+  // (moved aside, not copied: deposit sets every axis's afresh)
+  for (Branch* branch : branches) {
+    keep.emplace_back(std::move(branch->leafAreasAt), branch->carried);
     keepHas.push_back(branch->hasLeafAreasAt);
   }
   FoliageLight field(fieldExtent, foliageResolution);
