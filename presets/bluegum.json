@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.barkPeelShare01, barkPlateAspectRatio, barkPeelCurl01, barkIrregularity01: Tasmanian blue gum's old bark shed in long vertical ribbons, several times longer than wide, curling off and hanging over the smooth fresh bark that covers most of the bole (bark descriptions: Flora of Australia, and Vaucher, Tree Bark: A Color Guide, 2003; sizes and shares estimated from their photographs)",
   "Tasmanian blue gum (Eucalyptus globulus): a tall evergreen tree, commonly 40-55 m, with a straight bole and an open, irregular crown of drooping limbs; adult leaves long, sickle-shaped and hanging; smooth bark shed in long ribbons; solitary cream flowers of massed stamens from a waxy blue-grey cap, then top-shaped woody capsules",
   "ecology.warmestMonthMinC: its site: cool-temperate oceanic forest of Tasmania and Victoria, frost-tender below about -7 C; widely planted",
   "orders[0].lengthM: mature trees 40-55 m (Flora of Australia; Boland et al., Forest Trees of Australia)",
@@ -82,6 +83,10 @@
   "wood.barkPattern": "ExfoliatingPatches",
   "wood.barkPatternScaleM": 0.15,
   "wood.barkRelief01": 0.25,
+  "wood.barkPeelShare01": 0.7,
+  "wood.barkPlateAspectRatio": 4,
+  "wood.barkPeelCurl01": 0.6,
+  "wood.barkIrregularity01": 0.7,
   "orders[0].leaf.droopDeg": 70,
   "material.leafCuticleGloss01": 0.5,
   "orders[0].leaf.springAlbedo": [0.08, 0.13, 0.08],

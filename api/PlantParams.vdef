@@ -1005,7 +1005,8 @@ struct Wood {
   barkFurrowTwistDeg: f64 = 0 @range(-45, 45) @core(barkTwist)
   // Ridge Interlace: 0 ridges running side by side (poplar, willow), 1 ridges parting and
   // joining in a net round lens-shaped furrows (ash's fine diamonds, black locust); on Fibrous,
-  // the strips braiding (redwood, cedar). Furrowed, Fibrous.
+  // the strips braiding (redwood, cedar). Furrowed, Fibrous. Measured: about 0.15 on oak, 0.2 on
+  // cork oak, 0.25 on black poplar, 0.8 .. 0.9 on ash.
   barkRidgeInterlace01: f64 = 0 @range(0, 1) @core(barkInterlace)
   // Ridge Breaks: cracks across the ridges, 0 unbroken ridges (ash), 1 ridges broken into short
   // blocks (oak, black cherry's old bark). Furrowed.
@@ -1017,9 +1018,11 @@ struct Wood {
   // Ridge Flatness: 0 ridges rounded across and plates flaking in layers, 1 flat-topped ridges
   // and plates between steep walls (black pine, cork oak, mature pear). Furrowed, Plated.
   barkRidgeFlat01: f64 = 0 @range(0, 1) @core(barkRidgeFlat)
-  // Plate Aspect: a plate's (or a flake's) length along the stem over its width; 0 the pattern's
-  // own (plates 2, flakes 1.7). Rounded so the tile repeats. Plated, Scaly. Measured: about 1 on
-  // persimmon's square "alligator" blocks, 1.5 .. 3 on pines, 2 .. 4 on larch.
+  // Plate Aspect: a plate's (or a flake's, or a shed patch's) length along the stem over its
+  // width; 0 the pattern's own (plates 2, flakes 1.7, patches 1.6). Rounded so the tile repeats.
+  // Plated, Scaly, ExfoliatingPatches. Measured: about 1 on persimmon's square "alligator"
+  // blocks, 1.5 .. 3 on pines, 2 .. 4 on larch; 1.2 .. 1.5 on plane's jigsaw patches, 3 .. 6 on
+  // eucalypts' ribbons.
   barkPlateAspectRatio: f64 = 0 @range(0, 6) @core(barkPlateAspect)
   // Crack Depth: how deep the cracks between plates go, 1 to the furrow's floor, 0 shallow lines
   // between plates. Plated, Scaly. Measured (as a share of the bark's thickness): deep on
