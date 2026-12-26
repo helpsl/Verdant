@@ -8,6 +8,7 @@
 #include "Block.hpp"
 #include "Grower.hpp"
 #include "JsMath.hpp"
+#include "LeafCards.hpp"
 #include "LeafTone.hpp"
 #include "LeafVeins.hpp"
 #include "Mesh.hpp"
@@ -29,6 +30,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -182,10 +184,20 @@ void StreamBounds(const Stream& stream, Vec3& boundsMin, Vec3& boundsMax) {
 
 VerdantTemplateMesh WriteTemplateStream(BlockWriter& block, const Stream& stream);
 
+// a leaves part's card levels (LeafCards): from lods[fromLevel], count cards, their mask
+struct Cards {
+  uint32_t fromLevel = 0, count = 0, maskWidth = 0, maskHeight = 0;
+  std::vector<uint8_t> mask;
+};
 struct Part {
   VerdantPartMaterial material;
   std::vector<std::optional<Stream>> lods;
+  std::optional<Cards> cards;
 };
+// the first level a leaves part's cards take: the first whose rows are at most this many
+constexpr double CARD_ROWS = 2;
+// a card is drawn where its mask covers at least this share of a texel (the full level's edge)
+constexpr double LEAF_CARD_ALPHA_CUTOFF = 0.5;
 struct PackTemplate {
   VerdantTemplateKind kind{};
   std::vector<Part> parts;
@@ -217,6 +229,13 @@ void FinishTempl(PackTemplate& packTemplate) {
     hasher.number(part.material);
     hasher.number(double(part.lods.size()));
     for (const auto& lod : part.lods) HashStream(hasher, lod ? &*lod : nullptr);
+    if (part.cards) {
+      hasher.string("cards");
+      hasher.number(part.cards->fromLevel);
+      hasher.number(part.cards->count);
+      hasher.number(part.cards->maskWidth);
+      hasher.bytes(part.cards->mask.data(), part.cards->mask.size());
+    }
   }
   packTemplate.key = hasher.hash;
   Vec3 boundsMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, boundsMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
@@ -230,6 +249,62 @@ void FinishTempl(PackTemplate& packTemplate) {
   } else {
     packTemplate.boundsMin = {0, 0, 0};
     packTemplate.boundsMax = {0, 0, 0};
+  }
+}
+// HostOptions.leafCards: a "rows" template's leaves part's coarse levels as cards, one for a
+// leaf, three for a twig cluster
+void AddCards(PackTemplate& packTemplate) {
+  if (!packTemplate.hasLodRows) return;
+  uint32_t fromLevel = 1;
+  while (fromLevel + 1 < TEMPLATE_LOD_LEVELS_MAX && TEMPLATE_LOD_ROWS[fromLevel] > CARD_ROWS) fromLevel++;
+  for (Part& part : packTemplate.parts) {
+    if (part.material != VerdantPartMaterialLeaves || part.lods.empty() || !part.lods[0] || part.lods[0]->index.empty()) continue;
+    const Stream& full = *part.lods[0];
+    const auto present = [](const std::vector<float>& values, bool has) { return has ? std::span<const float>(values) : std::span<const float>(); };
+    CardSource source;
+    source.vertexCount = full.vertexCount;
+    source.position = full.position;
+    source.normal = full.normal;
+    source.color = full.color;
+    source.color2 = present(full.color2, full.hasColor2);
+    source.color3 = present(full.color3, full.hasColor3);
+    source.timeline = present(full.timeline, full.hasTimeline);
+    source.origin = present(full.origin, full.hasOrigin);
+    source.loadOffset = present(full.loadOffset, full.hasLoad);
+    source.wind = full.wind;
+    source.order = full.order;
+    source.occlusion = full.occlusion;
+    source.index = full.index;
+    if (full.hasAttach) source.attach = full.attach;
+    const int count = packTemplate.kind == VerdantTemplateKindCluster ? 3 : 1;
+    CardLevel level = LeafCards(source, count);
+    if (level.vertexCount == 0) continue;
+    Stream cards;
+    cards.vertexCount = level.vertexCount;
+    cards.position = std::move(level.position);
+    cards.normal = std::move(level.normal);
+    cards.uv = std::move(level.uv);
+    cards.color = std::move(level.color);
+    cards.wind = std::move(level.wind);
+    cards.order = std::move(level.order);
+    cards.occlusion = std::move(level.occlusion);
+    cards.index = std::move(level.index);
+    cards.color2 = std::move(level.color2);
+    cards.hasColor2 = full.hasColor2;
+    cards.color3 = std::move(level.color3);
+    cards.hasColor3 = full.hasColor3;
+    cards.timeline = std::move(level.timeline);
+    cards.hasTimeline = full.hasTimeline;
+    cards.origin = std::move(level.origin);
+    cards.hasOrigin = full.hasOrigin;
+    cards.loadOffset = std::move(level.loadOffset);
+    cards.hasLoad = full.hasLoad;
+    cards.attach = std::move(level.attach);
+    cards.hasAttach = full.hasAttach;
+    if (part.lods.size() <= fromLevel) part.lods.resize(fromLevel + 1);
+    part.lods[fromLevel] = std::move(cards);
+    for (size_t later = fromLevel + 1; later < part.lods.size(); later++) part.lods[later].reset();
+    part.cards = Cards{fromLevel, static_cast<uint32_t>(count), level.maskWidth, level.maskHeight, std::move(level.mask)};
   }
 }
 VerdantBounds Bounds(const Vec3& boundsMin, const Vec3& boundsMax) {
@@ -250,6 +325,15 @@ VerdantTemplate WriteTempl(BlockWriter& block, const PackTemplate& packTemplate)
     written.lods = block.records<uint32_t>(part.lods.size());
     for (size_t level = 0; level < part.lods.size(); level++) {
       if (const std::optional<Stream>& lod = part.lods[level]; lod.has_value()) block.putAt(written.lods.offset, level, block.add(WriteTemplateStream(block, lod.value())));
+    }
+    if (part.cards) {
+      VerdantLeafCards cards{};
+      cards.fromLevel = part.cards->fromLevel;
+      cards.count = part.cards->count;
+      cards.mask.width = part.cards->maskWidth;
+      cards.mask.height = part.cards->maskHeight;
+      cards.mask.pixels = block.list(part.cards->mask);
+      written.cards = block.add(cards);
     }
     block.putAt(out.parts.offset, i, written);
   }
@@ -1517,6 +1601,14 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
   out.wood = Material(block, VerdantMaterialNameWood, config.woodRoughness, false, 0, {0, 0, 0}, 0, 0, 0, &config, false, barkImages);
   const Transmission reproductive = TransmissionOf(HexRgb(config.reproTransmittance.view()));
   Transmission leaf = TransmissionOf(LeafTransmittance(config));
+  if (config.leafCards) {
+    // (no veins: a card passes the blade's share as a whole)
+    VerdantMaterial cards = Material(block, VerdantMaterialNameLeaves, config.leafRoughness, config.leafTwoSided, leaf.factor, leaf.color, config.leafPubescence, config.leafGlaucousness,
+                                     config.leafCuticleGloss);
+    cards.alphaMode = VerdantAlphaModeMASK;
+    cards.alphaCutoff = block.add(LEAF_CARD_ALPHA_CUTOFF);
+    out.leafCards = block.add(cards);
+  }
   // (the veins hold back some light: the lamina passes the more, so the blade passes the given share)
   if (veins.width > 0 && leaf.factor > 0) leaf.factor = js::Min(1, leaf.factor / js::Max(0.05, veins.meanPassed));
   out.leaves = Material(block, VerdantMaterialNameLeaves, config.leafRoughness, config.leafTwoSided, leaf.factor, leaf.color, config.leafPubescence, config.leafGlaucousness,
@@ -1568,6 +1660,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   std::vector<SetAccumulator> sets;
   std::map<int, size_t> setOf;
   auto templateIndexOf = [&](PackTemplate&& packTemplate) {
+    if (config.leafCards) AddCards(packTemplate);
     FinishTempl(packTemplate);
     auto existing = byKey.find(packTemplate.key);
     if (existing != byKey.end()) return existing->second;

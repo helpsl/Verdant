@@ -1470,6 +1470,11 @@ struct HostOptions @options {
   // InstanceSet.normalUp and BladeShape.normalBias still give the lean, for one that wants
   // it). false: those meshes come with leaf.normalUpBias01 in their normals.
   trueNormals: bool = false
+  // true: the coarse levels of leaf and twig-cluster templates (those a viewer picks where a
+  // leaf is a few pixels long) are cards, quads whose outline is a mask baked from the full
+  // level (TemplatePart.cards; PlantMaterials.leafCards, alphaMode MASK), for a viewer that
+  // alpha-tests them. false: those levels are meshes of the simplified outline.
+  leafCards: bool = false
 }
 
 ts {
