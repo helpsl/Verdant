@@ -548,6 +548,8 @@ record TubeCrossSection {
 //
 // With a growth stream the set holds every tube the plant ever grew: one shed by `age`
 // has its points (where they were at its death, with its radius then) and draws none.
+// A dead axis standing on (wood.deadBranchYearsPerCm) has its death where it falls: its radius
+// keys end where its wood died, and at `age` its points' tint is dead bark (tintColors[0]).
 //
 // Tube records, 4 bytes each, little-endian, tube for tube with the set's:
 //

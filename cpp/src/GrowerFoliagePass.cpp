@@ -1065,7 +1065,7 @@ void Grower::axisFoliage() {
     const std::set<const Branch*> live(branches.begin(), branches.end());
     for (const Branch* axis : tubeAxes) {
       const Branch* parent = axis->parentBranch;
-      if (parent && !live.contains(axis) && axis->birth < ageYears && axis->death <= ageYears && axis->death < parent->death &&
+      if (parent && !live.contains(axis) && axis->birth < ageYears && axis->death + axis->deadStandYears <= ageYears && axis->death < parent->death &&
           axis->parentIndex < static_cast<int>((parent->hasNodesAll ? parent->nodesAll : parent->nodes).size()))
         shedFrom[parent].push_back(axis);
     }
@@ -1079,7 +1079,8 @@ void Grower::axisFoliage() {
         if (static_cast<size_t>(shedAxis->parentIndex) >= nodes.size()) continue;
         const Node& node = *nodes[static_cast<size_t>(shedAxis->parentIndex)];
         if (playbackOn) {
-          const double shedAt = !IsUndef(shedAxis->deathX) ? shedAxis->deathX : shedAxis->death;
+          // (a dead axis standing on falls deadStandYears after it died)
+          const double shedAt = (!IsUndef(shedAxis->deathX) ? shedAxis->deathX : shedAxis->death) + shedAxis->deadStandYears;
           instanceSpan = playbackLife(intersectIntervals({shedAt, js::POSITIVE_INFINITY}, axisInterval(branch)), !shed);
           if (!instanceSpan) continue;
         } else if (shed) {

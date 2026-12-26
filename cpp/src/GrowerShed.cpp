@@ -422,6 +422,7 @@ void Grower::engulf() {
       dying.pop_back();
       if (dead->death <= coveredAt) continue;
       dead->death = coveredAt;
+      dead->diedShaded = false;
       for (const Child& child : dead->children) dying.push_back(child.branch);
     }
   }
@@ -538,6 +539,7 @@ void Grower::shed() {
   auto kill = [](auto& self, Branch& branch, double deathTime) -> void {
     if (branch.death <= deathTime) return;
     branch.death = deathTime;
+    branch.diedShaded = true;
     for (const Child& child : branch.children) self(self, *child.branch, deathTime);
   };
   auto clumpingOf = [&](const Branch& branch) { return Clamp(orderSettings(settingsOrder(branch)).clumpingIndex, 0.05, 1); };

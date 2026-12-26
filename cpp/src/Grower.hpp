@@ -252,11 +252,13 @@ struct Branch {
   int rootPlanIndex = -1; // its origin's index in rootPlan, or -1
   int woodSides = 0;      // of its sweep in the reference tree's wood mesh (rings of woodSides + 1 vertices)
   int tubeIndex = -1;
+  float deadStandYears = 0; // how long its dead wood stands before it falls (wood.deadBranchYearsPerCm; from the tubes on)
   int8_t canLeaf = -1;
   bool early = false;
   bool isAerial = false, inCluster = false;
   bool hasShownTime = false;
   bool lostShoots = false;
+  bool diedShaded = false; // its leaves shaded out, it died standing: its wood may stand on dead
   bool hasLeafAreasAt = false;
   bool hasBareGrid = false;
   bool hasNodesAll = false, hasMatureNodes = false;
