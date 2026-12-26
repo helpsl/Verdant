@@ -270,7 +270,12 @@ export type Preset = VerdantPreset;
 // notched, toothed and fringed petal tips. fruit.shortWingCount, shortWingRatio01: short wings
 // beside the long. inflorescence.cauliflorousMaxOrder: cauliflory on branches (ramiflory).
 // staminate.lengthM: range 0.004 .. 0.8 (was 0.3), radiusM 0.0008 .. 0.2 (was 0.02): a cycad's
-// cone.
+// cone; an apical rosette's crown (a cycad's, a palm's) now bears catkins and cones too.
+// InflorescenceLayout.Cyme, CymeForm, inflorescence.cymeForm, cymeFlowerCount: dichasial and
+// scorpioid cymes. flower.hoodBractRatio: a hooded bract over each flower. acropetalYears also
+// opens a flowering spike's flowers from its base up, and a cyme's from its first.
+// staminate.tipLeanDeg: how far a terminal catkin leans off its shoot's line.
+// inflorescence.cauliflorousClusterCount: cauliflorous flowers in fascicles.
 // flower.calyxAlbedo: range 0.01 .. 0.85, any hue (was green, 0.01 .. 0.2).
 // fruit.blush01, blushAlbedo, blushStreaks01, stripeCount, stripeContrast01,
 // lenticelSpacingM, lenticelRadiusRatio, lenticelAlbedo, oilGlandSpacingM, russet01,

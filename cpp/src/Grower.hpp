@@ -789,6 +789,8 @@ public:
   static std::vector<NodeFrame> frames(const std::vector<Node*>& nodes);
   void basalRosette();
   void apicalRosette();
+  void emitCatkins(const Branch& onBranch, const std::vector<Node*>& onNodes, bool onShed);
+  int catkinTemplate = -1;
   void axisFoliage();
 
   // PASS 5: flowers and fruit
