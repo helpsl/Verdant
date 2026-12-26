@@ -818,13 +818,36 @@ struct Wood {
   // Branch Collar Swelling: a side branch thickened where it leaves its parent, out to 1.5 of its
   // radii beyond the bark.
   branchCollar01: f64 = 0 @range(0, 1) @core(branchCollar)
-  // Knots: where a branch was shed, a rounded stub of its wood left on the stem, grown over
-  // (occluded) as the stem thickens on; × the shed branch's base radius, 0 = none.
+  // Knots: where a branch was shed, a rounded stub of its wood left on the stem, × the shed
+  // branch's base radius, 0 = none. It comes when the branch is shed and shrinks as the stem
+  // thickens round it, grown over (occluded) once the stem has thickened by three times its
+  // width, leaving a low bulge of bark (a branch rose) there for good (small dead branches are
+  // occluded in about 5 .. 15 years in oak and beech, longer in slow conifers).
   knotSizeRatio: f64 = 0 @range(0, 1.5) @core(knotSize)
   // Burls: rounded, lumpy outgrowths of the wood on the trunk and main limbs, per metre of them.
+  // Each grows with the stem it is on.
   burlsPerM: f64 = 0 @range(0, 4) @core(burlDensity)
   // Burl size, × the stem's radius where it grows.
   burlSizeRatio: f64 = 0.45 @range(0.1, 1.2) @core(burlSize)
+  // Branch Scars: where a branch was shed, the eye-shaped scar it leaves in the bark, its half
+  // height × the shed branch's base radius, 0 = none. Drawn on the bark from when the branch
+  // is shed, widening with the stem as its bark stretches, till the stem there is old bark
+  // (oldBarkFromRadiusM). Smooth-barked trees keep them for decades: beech, birch, aspen,
+  // white poplar, walnut (a scar about as tall as the branch was thick: about 1).
+  branchScarSizeRatio: f64 = 0 @range(0, 2) @core(branchScarSize)
+  // Branch Scar Width: the eye's width over its height (beech about 1.2; birch and aspen,
+  // drawn wide by the bark's stretching, 2 .. 3).
+  branchScarWidthRatio: f64 = 1.5 @range(0.5, 4) @core(branchScarWidth)
+  // Branch Scar Chevron: the chevron of bark over a branch scar (beech's "Chinese moustache"),
+  // each of its arms reaching round the stem this × the eye's half width from over its
+  // middle, 0 = none (beech 2 .. 3, birch and poplar about 1.5).
+  branchScarChevronRatio: f64 = 0 @range(0, 4) @core(branchScarChevron)
+  // Branch Scar Chevron Droop: the arms' fall below the horizontal (beech about 25, aspen and
+  // poplar 35 .. 45).
+  branchScarChevronDroopDeg: f64 = 30 @range(0, 70) @core(branchScarChevronDroop)
+  // Albedo: branch scars (the eye and its chevron, at their darkest).
+  // Measured, dark bark and scar tissue: about 0.02 .. 0.1.
+  branchScarAlbedo: Albedo = [0.035, 0.032, 0.03] @range(0.01, 0.3) @core(branchScarColor)
   // Joint Constriction (ribbed and cladode stems).
   jointConstriction01: f64 = 0.42 @range(0, 0.8) @core(jointConstriction)
   // Radius Smoothing at Junctions.

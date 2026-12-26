@@ -213,6 +213,11 @@ export type Preset = VerdantPreset;
 // last PART_BYTES long, so a large plant's block needs no one span of the module's memory: the
 // generated module and worker join them; a C host joins them, or reads a block of one part
 // where it is.
+// Knots and burls in growth playback: a knot comes when its branch is shed and shrinks as the
+// stem grows over it, then leaves a low bulge of bark (its own set), a burl grows with its stem, each a run of instances seated on the stem
+// as it thickens (instance sets' life). wood.branchScarSizeRatio, branchScarWidthRatio,
+// branchScarChevronRatio, branchScarChevronDroopDeg and branchScarAlbedo: the eye-shaped
+// scar a shed branch leaves in the bark and the chevron over it, as wood instance sets.
 const API_VERSION: i32 = 39
 
 // A pass of the build as it starts: its name, and the fraction of the build done.

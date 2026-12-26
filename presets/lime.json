@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.burlsPerM: lime trunks commonly bear burrs with tufts of epicormic sprouts round their base (field guides; their number an estimate)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "maxAxes: above the 68521 axes it grows, so the crown is never cut short",
@@ -38,6 +39,8 @@
   "material.leafTransmittanceRatio": 0.525,
   "growth.leafOutTimeYears": 0.16,
   "wood.disusedPipesPerYear": 0.04,
+  "wood.burlsPerM": 0.4,
+  "wood.burlSizeRatio": 0.4,
   "growth.yearsToMaturity": 100,
   "growth.foliageSeasons": 1,
   "orders[0].branchingHabit": "Monopodial",

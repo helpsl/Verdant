@@ -56,8 +56,26 @@ constexpr int CATKIN_LOD_SIDES[3] = {6, 4, 3}, CATKIN_LOD_RINGS[3] = {12, 4, 2};
 constexpr double CATKIN_SCALE_RELIEF = 0.14, CATKIN_TIP_LEAN = 0.6, CATKIN_AXIL_LEAN = 1.0, CATKIN_GROWING_SPAN = 0.06, CATKIN_SHEDDING_SPAN = 0.03;
 // a leaf that outlives this much thickening of its wood, in its own sizes, is seated anew (at most so many times)
 constexpr double LEAF_SEAT_STEP = 0.3, MAX_LEAF_SEATS = 8;
-// knots and burls: sides per LOD; a knot's stub grown over on this scale (years)
+// knots and burls: sides per LOD
 constexpr int LUMP_LOD_SIDES[3] = {14, 8, 5};
+constexpr double KNOT_GROWN_OVER = 3; // a knot grown over once the stem has thickened by this × its width
+// a knot grown over leaves a low bulge of bark (a branch rose), this share of the knot's width,
+// rising this much × its half width
+constexpr double KNOT_HEALED_SHARE = 0.7, KNOT_HEALED_HEIGHT = 0.18;
+constexpr double KNOT_SEATS = 6; // the pieces a knot shrinks in as it is grown over
+// a mark on the bark (a knot, a burl, a scar) seated anew each time the stem's radius grows by
+// this share (playback), but not for less thickening than BARK_SEAT_LEAST_M (it floats less
+// than a pixel close up), and at most so many times
+constexpr double BARK_SEAT_GROWTH = 0.08, BARK_SEAT_LEAST_M = 0.002, MAX_BARK_SEATS = 16;
+constexpr double BARK_MARK_LEAST_M = 0.001; // a knot or scar less across is left out (under a pixel even close up)
+// branch scars: drawn on a stem of radius 1 (scaled by the stem's), one template for each
+// share of the stem's radius the scar's half height takes, the least and the step between;
+// raised off the bark by SCAR_LIFT (the chevron a little more, over the eye)
+constexpr double SCAR_SHARE_LEAST = 0.03, SCAR_SHARE_STEP = 1.4, SCAR_LIFT = 0.006;
+constexpr int SCAR_SHARE_COUNT = 9;
+constexpr int SCAR_LOD_SIDES[3] = {16, 10, 6}, SCAR_LOD_RINGS[3] = {4, 3, 2}, SCAR_LOD_ARM_STEPS[3] = {12, 8, 5};
+constexpr double SCAR_CHEVRON_GAP = 1.35;                       // the chevron's apex over the eye's middle, × its half height
+constexpr double SCAR_CHEVRON_THICKNESS = 0.32;                 // the chevron's width at its apex, × the eye's half height
 constexpr double KNOT_DARKENING = 0.2;                          // the stub's end grain, darker than the bark
 constexpr double KNOT_MAX_SHARE = 0.45;                         // a knot at most this share of the stem's radius
 constexpr double KNOT_HEIGHT = 0.4, BURL_HEIGHT = 0.95;         // a lump's rise over the bark, × its half width
@@ -89,6 +107,52 @@ MeshBuffer LumpMesh(const std::vector<LumpRing>& profile, int sides, double ripp
     for (uint32_t j = 0; j < static_cast<uint32_t>(sides); j++) {
       const uint32_t lower = r * stride + j, upper = lower + stride;
       mesh.quad(lower, lower + 1, upper, upper + 1);
+    }
+  return mesh;
+}
+// a branch scar on a stem of radius 1 about +x, its middle on +z: the eye, of half height
+// `halfHeight` and `widthRatio` times as wide, dark in its middle and fading to the bark at
+// its rim, its ends pointed round the stem; over it the chevron, its arms each reaching
+// `chevronReach` round the stem (rad) and falling at `droop` (rad), dark along their middle
+MeshBuffer ScarMesh(double halfHeight, double widthRatio, double chevronReach, double droop, size_t lod, const Color& barkColor, const Color& scarColor) {
+  MeshBuffer mesh;
+  auto addOnStem = [&](double x, double around, double lift, double u, double v, const Color& color) {
+    const Vec3 radial{0, js::Sin(around), js::Cos(around)};
+    return mesh.addVertex(vector3::Add({x, 0, 0}, vector3::Scale(radial, 1 + lift)), radial, u, v, color, {0, 0, 0}, 0, 1);
+  };
+  const int sides = SCAR_LOD_SIDES[lod], rings = SCAR_LOD_RINGS[lod];
+  const double halfWidth = js::Min(halfHeight * widthRatio, 1.2);
+  for (int ring = 0; ring < rings; ring++) {
+    const double out = js::Pow(static_cast<double>(ring) / (rings - 1), 0.8);
+    const Color color = color3::Lerp(scarColor, barkColor, js::Pow(Clamp((out - 0.45) / 0.55, 0, 1), 1.5));
+    for (int j = 0; j <= sides; j++) {
+      const double theta = static_cast<double>(j) / sides * js::PI * 2, rise = js::Sin(theta);
+      addOnStem(out * halfHeight * rise * (0.4 + 0.6 * js::Abs(rise)), out * halfWidth * js::Cos(theta), SCAR_LIFT, static_cast<double>(j) / sides, out, color);
+    }
+  }
+  const auto stride = static_cast<uint32_t>(sides + 1);
+  for (uint32_t ring = 0; ring + 1 < static_cast<uint32_t>(rings); ring++)
+    for (uint32_t j = 0; j < static_cast<uint32_t>(sides); j++) {
+      const uint32_t inner = ring * stride + j, outer = inner + stride;
+      mesh.quad(inner, inner + 1, outer, outer + 1);
+    }
+  if (!(chevronReach > 0)) return mesh;
+  // the chevron: one strip from tip to tip through its apex, an edge, its middle and an edge across
+  const double reach = js::Min(chevronReach, 2.6), apex = halfHeight * SCAR_CHEVRON_GAP, fall = reach * js::Tan(droop);
+  const int armSteps = SCAR_LOD_ARM_STEPS[lod];
+  const uint32_t first = mesh.count;
+  for (int step = -armSteps; step <= armSteps; step++) {
+    const double u = static_cast<double>(step) / armSteps, middle = apex - fall * js::Pow(js::Abs(u), 1.4);
+    const double halfThickness = 0.5 * SCAR_CHEVRON_THICKNESS * halfHeight * js::Pow(1 - js::Abs(u), 0.8);
+    const double v = (u + 1) / 2;
+    addOnStem(middle + halfThickness, u * reach, SCAR_LIFT * 1.3, v, 0, barkColor);
+    addOnStem(middle, u * reach, SCAR_LIFT * 1.3, v, 0.5, scarColor);
+    addOnStem(middle - halfThickness, u * reach, SCAR_LIFT * 1.3, v, 1, barkColor);
+  }
+  for (uint32_t step = 0; step < static_cast<uint32_t>(2 * armSteps); step++)
+    for (uint32_t edge = 0; edge < 2; edge++) {
+      const uint32_t corner = first + step * 3 + edge;
+      mesh.quad(corner, corner + 1, corner + 3, corner + 4);
     }
   return mesh;
 }
@@ -1020,11 +1084,13 @@ void Grower::axisFoliage() {
     }
     instanceSpan.reset();
   };
-  // knots (where a branch was shed, its stub grown over) and burls: lumps of wood on the bark
+  // knots (where a branch was shed, its stub grown over), the bulges they leave once grown
+  // over, and burls: lumps of wood on the bark
   enum class WoodLump { Knot,
-                        Burl };
-  std::array<int, 2> lumpTemplates{-1, -1};
-  std::array<double, 2> lumpSizeSum{0, 0};
+                        Burl,
+                        Healed };
+  std::array<int, 3> lumpTemplates{-1, -1, -1};
+  std::array<double, 3> lumpSizeSum{0, 0, 0};
   auto lumpSet = [&](WoodLump kind) -> LeafSet& {
     int& id = lumpTemplates[static_cast<size_t>(kind)];
     if (id < 0) {
@@ -1035,13 +1101,14 @@ void Grower::axisFoliage() {
         // a mound of half width 1 rising from the bark with no edge (its rim, at height 0,
         // is sunk where the bark curves away under it), over a wall down into the stem; a
         // knot's middle the dark end grain of the stub it grew over
-        const bool knot = kind == WoodLump::Knot;
-        const double rise = knot ? KNOT_HEIGHT : BURL_HEIGHT;
+        const bool knot = kind == WoodLump::Knot, healed = kind == WoodLump::Healed;
+        const double rise = knot ? KNOT_HEIGHT : healed ? KNOT_HEALED_HEIGHT
+                                                        : BURL_HEIGHT;
         std::vector<LumpRing> profile{{-0.6, 1, barkColor}};
         const std::vector<double> widths = lod == 0 ? std::vector<double>{1, 0.85, 0.68, 0.5, 0.32, 0.16, 0} : std::vector<double>{1, 0.7, 0.4, 0};
         for (const double width : widths)
           profile.push_back({rise * js::Pow(1 - width * width, 2), js::Max(1e-4, width), color3::Scale(barkColor, knot ? 1 - KNOT_DARKENING * Clamp((0.35 - width) / 0.2, 0, 1) : 0.95)});
-        leafSet.lods.push_back(LumpMesh(profile, LUMP_LOD_SIDES[lod], knot ? 0.05 : 0.1, knot ? KNOT_ALONG_STEM : BURL_ALONG_STEM));
+        leafSet.lods.push_back(LumpMesh(profile, LUMP_LOD_SIDES[lod], knot || healed ? 0.05 : 0.1, knot || healed ? KNOT_ALONG_STEM : BURL_ALONG_STEM));
       }
       id = static_cast<int>(leafSets.size());
       leafSets.push_back(std::move(leafSet));
@@ -1059,9 +1126,66 @@ void Grower::axisFoliage() {
     lumpSizeSum[static_cast<size_t>(kind)] += 2 * vector3::Len(frameX);
     set.needleWidth = lumpSizeSum[static_cast<size_t>(kind)] / set.madeCount();
   };
+  // branch scars: a template for each share of the stem's radius (SCAR_SHARE_LEAST ..)
+  std::array<int, SCAR_SHARE_COUNT> scarTemplates{};
+  scarTemplates.fill(-1);
+  auto scarSet = [&](int share) -> LeafSet& {
+    int& id = scarTemplates[static_cast<size_t>(share)];
+    if (id < 0) {
+      const double halfHeight = SCAR_SHARE_LEAST * js::Pow(SCAR_SHARE_STEP, share);
+      const double halfWidth = js::Min(halfHeight * config.branchScarWidth, 1.2);
+      LeafSet leafSet;
+      leafSet.isWood = true;
+      leafSet.needleWidth = 2 * halfHeight;
+      for (size_t lod = 0; lod < std::size(SCAR_LOD_SIDES); lod++)
+        leafSet.lods.push_back(ScarMesh(halfHeight, config.branchScarWidth, config.branchScarChevron * halfWidth, DegreesToRadians(Clamp(config.branchScarChevronDroop, 0, 70)), lod,
+                                        HexRgb(config.barkColor.view()), HexRgb(config.branchScarColor.view())));
+      id = static_cast<int>(leafSets.size());
+      leafSets.push_back(std::move(leafSet));
+    }
+    return leafSets[static_cast<size_t>(id)];
+  };
+  // the first time in [from, until] the stem's radius at a node is `radius` (until: never)
+  auto radiusReached = [&](const Branch& branch, const Node& node, double from, double until, double radius) {
+    if (woodRadius(branch, node, until) < radius) return until;
+    double low = from, high = until;
+    for (int halving = 0; halving < 30; halving++) {
+      const double middle = (low + high) / 2;
+      (woodRadius(branch, node, middle) < radius ? low : high) = middle;
+    }
+    return high;
+  };
+  // a mark on the bark at a node over `interval` (playback; `now`: there at the age), in pieces
+  // as the stem thickens under it: its radius growing by at most BARK_SEAT_GROWTH and `step`
+  // (m) a piece, neither less than BARK_SEAT_LEAST_M. Each piece's life, its time and the stem's radius at its end (so the mark is
+  // never under the bark), the age's for the one there at the age, and the radius at its start.
+  struct BarkSeat {
+    Span life;
+    double at, startRadius, endRadius;
+  };
+  auto barkSeats = [&](const Branch& branch, const Node& node, const Span& interval, bool now, double step) {
+    std::vector<BarkSeat> seats;
+    const std::optional<Span> life = playbackLife(interval, now);
+    if (!life) return seats;
+    const double from = (*life)[0], until = js::Min((*life)[1], ageYears);
+    const double startRadius = woodRadius(branch, node, from), endRadius = now ? node.radius : woodRadius(branch, node, until);
+    const double growth = startRadius > 1e-12 ? js::Max(1, endRadius / startRadius) : 1;
+    const double thickening = js::Max(0, endRadius - startRadius);
+    const double pieces = Clamp(js::Ceil(js::Max(js::Min(js::Log(growth) / js::Log(1 + BARK_SEAT_GROWTH), thickening / BARK_SEAT_LEAST_M), thickening / js::Max(step, BARK_SEAT_LEAST_M))), 1, MAX_BARK_SEATS);
+    double pieceStart = (*life)[0], pieceRadius = startRadius;
+    for (double piece = 1; piece <= pieces; piece++) {
+      const bool last = piece == pieces;
+      const double radius = last ? endRadius : startRadius * js::Pow(growth, piece / pieces);
+      const double pieceEnd = last ? (*life)[1] : radiusReached(branch, node, pieceStart, until, radius);
+      if (pieceEnd > pieceStart) seats.push_back({{pieceStart, pieceEnd}, last ? until : pieceEnd, pieceRadius, radius});
+      pieceStart = pieceEnd;
+      pieceRadius = radius;
+    }
+    return seats;
+  };
   // the branches each axis has shed by the age
   std::map<const Branch*, std::vector<const Branch*>> shedFrom;
-  if (config.knotSize > 0 && hasTubeAxes && !recording) {
+  if ((config.knotSize > 0 || config.branchScarSize > 0) && hasTubeAxes && !recording) {
     const std::set<const Branch*> live(branches.begin(), branches.end());
     for (const Branch* axis : tubeAxes) {
       const Branch* parent = axis->parentBranch;
@@ -1078,22 +1202,54 @@ void Grower::axisFoliage() {
       for (const Branch* shedAxis : found->second) {
         if (static_cast<size_t>(shedAxis->parentIndex) >= nodes.size()) continue;
         const Node& node = *nodes[static_cast<size_t>(shedAxis->parentIndex)];
-        if (playbackOn) {
-          const double shedAt = !IsUndef(shedAxis->deathX) ? shedAxis->deathX : shedAxis->death;
-          instanceSpan = playbackLife(intersectIntervals({shedAt, js::POSITIVE_INFINITY}, axisInterval(branch)), !shed);
-          if (!instanceSpan) continue;
-        } else if (shed) {
-          continue;
-        }
+        if (!playbackOn && shed) continue;
         const Vec3 shedDirection = shedAxis->nodes[0]->direction;
         const Vec3 outward = vector3::Sub(shedDirection, vector3::Scale(node.direction, vector3::Dot(shedDirection, node.direction)));
         if (vector3::Len(outward) < 1e-6) continue;
-        const double radius = instanceSpan ? playbackRadius(branch, node, *instanceSpan) : node.radius;
-        const double knotRadius = js::Min(config.knotSize * shedAxis->nodes[0]->radius, radius * KNOT_MAX_SHARE);
-        if (knotRadius < 1e-4) continue;
-        tagInstances('K', {branch.seed, shedAxis->seed});
-        const Vec3 radial = vector3::Norm(outward), along = vector3::Norm(vector3::Perp(node.direction, radial));
-        pushLump(WoodLump::Knot, node.position, radial, along, js::Min(knotRadius * 1.2, radius * LUMP_MAX_WIDTH), radius, node, order);
+        const Vec3 radial = vector3::Norm(outward), along = vector3::Norm(vector3::Perp(node.direction, radial)), across = vector3::Cross(radial, along);
+        const double shedAt = !IsUndef(shedAxis->deathX) ? shedAxis->deathX : shedAxis->death, branchRadius = shedAxis->nodes[0]->radius;
+        if (config.knotSize > 0 && !playbackOn) {
+          instanceSpan.reset();
+          const double knotRadius = js::Min(config.knotSize * branchRadius, node.radius * KNOT_MAX_SHARE);
+          if (knotRadius >= 1e-4) {
+            tagInstances('K', {branch.seed, shedAxis->seed});
+            pushLump(WoodLump::Knot, node.position, radial, along, js::Min(knotRadius * 1.2, node.radius * LUMP_MAX_WIDTH), node.radius, node, order);
+          }
+        }
+        // the knot from the shedding on, its width as the branch was shed shrinking as the stem
+        // thickens round it till it is grown over, then the bulge of bark it leaves
+        const double shedRadius = woodRadius(branch, node, js::Max(0, shedAt));
+        const double knotWidth = js::Min(js::Min(config.knotSize * branchRadius, shedRadius * KNOT_MAX_SHARE) * 1.2, shedRadius * LUMP_MAX_WIDTH);
+        if (config.knotSize > 0 && playbackOn && 2 * knotWidth >= BARK_MARK_LEAST_M) {
+          const double overgrowth = KNOT_GROWN_OVER * knotWidth;
+          const Span standing = intersectIntervals({shedAt, js::POSITIVE_INFINITY}, axisInterval(branch));
+          const double grownOver = radiusReached(branch, node, js::Max(0, shedAt), js::Min(standing[1], ageYears), shedRadius + overgrowth);
+          const bool now = !shed && woodRadius(branch, node, ageYears) < shedRadius + overgrowth;
+          tagInstances('K', {branch.seed, shedAxis->seed});
+          for (const BarkSeat& seat : barkSeats(branch, node, intersectIntervals(standing, {-js::POSITIVE_INFINITY, now ? js::POSITIVE_INFINITY : grownOver}), now, overgrowth / KNOT_SEATS)) {
+            const double width = knotWidth * (1 - (1 - KNOT_HEALED_SHARE) * Clamp(((seat.startRadius + seat.endRadius) / 2 - shedRadius) / overgrowth, 0, 1));
+            instanceSpan = seat.life;
+            pushLump(WoodLump::Knot, node.position, radial, along, width, seat.endRadius, node, order);
+          }
+          if (2 * KNOT_HEALED_SHARE * knotWidth >= BARK_MARK_LEAST_M)
+            for (const BarkSeat& seat : barkSeats(branch, node, intersectIntervals(standing, {grownOver, js::POSITIVE_INFINITY}), !shed && !now, js::POSITIVE_INFINITY)) {
+              instanceSpan = seat.life;
+              pushLump(WoodLump::Healed, node.position, radial, along, KNOT_HEALED_SHARE * knotWidth, seat.endRadius, node, order);
+            }
+        }
+        // the scar, on the stem from the shedding on, scaled with its radius as the bark stretches,
+        // till the old bark (its own pattern) takes over there
+        const bool oldBarkByAge = config.oldBarkFromRadius > 0 && woodRadius(branch, node, ageYears) >= config.oldBarkFromRadius;
+        if (config.branchScarSize > 0 && playbackOn && 2 * config.branchScarSize * branchRadius >= BARK_MARK_LEAST_M && !(config.oldBarkFromRadius > 0 && shedRadius >= config.oldBarkFromRadius)) {
+          const double scarEnd = oldBarkByAge ? radiusReached(branch, node, js::Max(0, shedAt), ageYears, config.oldBarkFromRadius) : js::POSITIVE_INFINITY;
+          const double share = config.branchScarSize * branchRadius / js::Max(1e-9, shedRadius);
+          const int shareIndex = static_cast<int>(Clamp(js::Round(js::Log(js::Max(share, 1e-6) / SCAR_SHARE_LEAST) / js::Log(SCAR_SHARE_STEP)), 0, SCAR_SHARE_COUNT - 1));
+          tagInstances('S', {branch.seed, shedAxis->seed});
+          for (const BarkSeat& seat : barkSeats(branch, node, intersectIntervals({shedAt, scarEnd}, axisInterval(branch)), !shed && !oldBarkByAge, js::POSITIVE_INFINITY)) {
+            const Vec3 frameX = vector3::Scale(along, seat.endRadius), frameY = vector3::Scale(across, seat.endRadius), frameZ = vector3::Scale(radial, seat.endRadius);
+            keepLeafRow(scarSet(shareIndex), {node.position[0], node.position[1], node.position[2], frameX[0], frameX[1], frameX[2], frameY[0], frameY[1], frameY[2], frameZ[0], frameZ[1], frameZ[2], 0, 0, 0, 0, 1, order, Clamp(node.occlusion, 0.22, 1.0), node.wind[0], node.wind[1], node.wind[2]}, ALWAYS, seat.life);
+          }
+        }
       }
     }
     if (config.burlDensity > 0 && branch.order <= 1 && nodes.size() > 1) {
@@ -1105,15 +1261,28 @@ void Grower::axisFoliage() {
         size_t i = 1;
         while (i + 1 < nodeDistances.size() && nodeDistances[i] < distance) i++;
         const Node &previous = *nodes[i - 1], &node = *nodes[i];
-        if (!armatureLife(branch, node, shed)) continue;
+        const bool now = !shed && node.formedAt <= ageYears;
+        if (!playbackOn && !now) continue;
         tagInstances('K', {branch.seed, double(burl), 1});
         const double t = Clamp((distance - nodeDistances[i - 1]) / js::Max(1e-9, nodeDistances[i] - nodeDistances[i - 1]), 0, 1);
         const Vec3 stemDirection = vector3::Norm(vector3::Lerp(previous.direction, node.direction, t));
         const Vec3 radial = vector3::RotAxis(vector3::Perp(previous.normal, stemDirection), stemDirection, Hash32(branch.seed, burl, 0x62757232) / 4294967296.0 * js::PI * 2);
-        const double stemRadius = instanceSpan ? Mix(playbackRadius(branch, previous, *instanceSpan), playbackRadius(branch, node, *instanceSpan), t) : Mix(previous.radius, node.radius, t);
-        const double burlRadius = Clamp(config.burlSize, 0.1, 1.2) * stemRadius;
-        pushLump(WoodLump::Burl, vector3::Lerp(previous.position, node.position, t), radial, vector3::Norm(vector3::Perp(stemDirection, radial)), js::Min(burlRadius, stemRadius * LUMP_MAX_WIDTH),
-                 stemRadius, node, order);
+        const Vec3 axisPoint = vector3::Lerp(previous.position, node.position, t), along = vector3::Norm(vector3::Perp(stemDirection, radial));
+        auto pushBurl = [&](double stemRadius) {
+          const double burlRadius = Clamp(config.burlSize, 0.1, 1.2) * stemRadius;
+          pushLump(WoodLump::Burl, axisPoint, radial, along, js::Min(burlRadius, stemRadius * LUMP_MAX_WIDTH), stemRadius, node, order);
+        };
+        if (!playbackOn) {
+          instanceSpan.reset();
+          pushBurl(Mix(previous.radius, node.radius, t));
+          continue;
+        }
+        // (the burl grows with its stem)
+        for (const BarkSeat& seat : barkSeats(branch, node, intersectIntervals({formedInterval(node)[0], js::POSITIVE_INFINITY}, axisInterval(branch)), now, js::POSITIVE_INFINITY)) {
+          instanceSpan = seat.life;
+          const double previousRadius = seat.at >= ageYears && now ? previous.radius : woodRadius(branch, previous, seat.at);
+          pushBurl(Mix(previousRadius, seat.endRadius, t));
+        }
       }
     }
     instanceSpan.reset();
