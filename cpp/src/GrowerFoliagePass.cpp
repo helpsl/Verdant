@@ -1356,12 +1356,14 @@ void Grower::axisFoliage() {
         if (static_cast<size_t>(shedAxis->parentIndex) >= nodes.size()) continue;
         const Node& node = *nodes[static_cast<size_t>(shedAxis->parentIndex)];
         if (!playbackOn && shed) continue;
-        const Vec3 shedDirection = shedAxis->nodes[0]->direction;
+        // (a shed axis's own nodes were let go when it was shed: its first is nodesAll's)
+        const Node& shedBase = *(shedAxis->hasNodesAll ? shedAxis->nodesAll : shedAxis->nodes)[0];
+        const Vec3 shedDirection = shedBase.direction;
         const Vec3 outward = vector3::Sub(shedDirection, vector3::Scale(node.direction, vector3::Dot(shedDirection, node.direction)));
         if (vector3::Len(outward) < 1e-6) continue;
         const Vec3 radial = vector3::Norm(outward), along = vector3::Norm(vector3::Perp(node.direction, radial)), across = vector3::Cross(radial, along);
         // (a dead axis standing on falls deadStandYears after it died)
-        const double shedAt = (!IsUndef(shedAxis->deathX) ? shedAxis->deathX : shedAxis->death) + shedAxis->deadStandYears, branchRadius = shedAxis->nodes[0]->radius;
+        const double shedAt = (!IsUndef(shedAxis->deathX) ? shedAxis->deathX : shedAxis->death) + shedAxis->deadStandYears, branchRadius = shedBase.radius;
         if (config.knotSize > 0 && !playbackOn) {
           instanceSpan.reset();
           const double knotRadius = js::Min(config.knotSize * branchRadius, node.radius * KNOT_MAX_SHARE);
