@@ -7,7 +7,8 @@
   "orders[0].leaf.laminaAspect: leaflets 5 .. 15 x 1 .. 2 cm, lanceolate, coarsely serrate",
   "orders[0].leaf.sizeM: petioles 3 .. 10 cm",
   "inflorescence.layout: female flowers in dense leafy clusters at the top (male in loose panicles); both small, greenish",
-  "orders[0].phyllotaxis: decussate low on the stem; drawn decussate throughout"
+  "orders[0].phyllotaxis: leaves opposite (decussate) at the lower nodes, alternate above (Flora of China, Cannabis; Small 2015); alternate drawn as a spiral",
+  "orders[0].juvenileNodeCount: the phyllotaxis turns from opposite to alternate after some 4 .. 8 node pairs, toward flowering (Heslop-Harrison 1956)"
  ],
  "params": {
   "ecology.warmestMonthMinC": 15,
@@ -45,7 +46,9 @@
   "orders[0].lengthM": 2.6,
   "orders[0].radiusScaleM": 0.014,
   "orders[0].internodeLengthM": 0.12,
-  "orders[0].phyllotaxis": "Decussate",
+  "orders[0].phyllotaxis": "Spiral",
+  "orders[0].juvenileNodeCount": 8,
+  "orders[0].juvenilePhyllotaxis": "Decussate",
   "orders[0].insertionAngleDeg": 35,
   "orders[0].branchingStart01": 0.45,
   "orders[0].budBreakProb01": 0.5,

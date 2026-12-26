@@ -215,6 +215,92 @@ export type Preset = VerdantPreset;
 // where it is.
 // wood.deadBranchYearsPerCm: shoots the shade killed stand on as dead wood, bare tubes in
 // tintColors[0] (dead bark) that stop thickening at their death and fall years later.
+// wood.fluteCount, fluteDepthRatio, fluteTwistDeg, lumpDepthRatio, lumpLengthRatio,
+// limbLobeRatio, limbLobeLengthRatio, oldWoodOnsetRadiusM, oldWoodFullRadiusM: old wood's
+// irregular cross-section, fluted, twisted, lumpy and lobed under its limbs, growing in with
+// the stem's radius, on tubes profiled for it (TubeCrossSection.fluteCount, fluteDepth,
+// fluteTwist, lumpDepth, lumpLength, lobeMax, oldWoodRadius); a tube point's bytes 12..15 (were
+// 0) hold its two lobes.
+// wood.stemCornerCount, stemCornerRounding01 and stemCornerRoundRadiusM, orders[].stemCornerCount:
+// angled stems, a rounded regular polygon in section, an order's own, rounding off as they
+// thicken; a tube record's byte 12 (was 0) its corners (TubeCrossSection.cornerRounding,
+// cornerRoundRadius). TubeGrowth point byte 15 (was 0): when the point's lobes begin.
+// orders[].juvenileNodeCount and juvenilePhyllotaxis: an axis's first nodes juvenile
+// (heteroblasty), their phyllotaxis their own; leaf.juvenileSizeRatio, juvenileLaminaAspect,
+// juvenilePetioleLengthRatio, juvenileLaminaBaseRoundness01 and juvenileAlbedo: those nodes'
+// leaves (their own templates).
+// orders[].whorlCount: range 2 .. 40 (was 8): a horsetail's or a Casuarina's crowded whorls.
+// orders[].needles.onShortShoots: a spur (shortShoots) bears a tuft of needles, one instance
+// of its own Needle template (a larch's, a cedar's).
+// orders[].needles.scaleBranchletsPerM, scaleBranchletLengthM and scaleBranchletAngleDeg: a
+// scale-leaved shoot's template carries its ultimate branchlets, cords off it (flat strips at
+// its third level on).
+// material.leafSori, leafSoriSizeRatio, leafSoriFrom01, leafSoriTo01: a fern's sori, dots or
+// lines on the secondary veins, raised in the leaves' normal map and dark in its A.
+// TubeSet's joints: a tube's surface grows out of its parent's by the vertex, not the ring (the
+// fillet by how its side faces the parent, so an even fork meets in one union and is no longer
+// held to 0.9 of its parent's width), seated on the parent's surface as its cross-section has
+// it (a fluted, lobed, polygonal or ribbed parent's, not its radius), and takes the parent's
+// bark (colour, AO and the pattern placed in the parent's space) over its collar. wood.branchBarkRidge01 and
+// branchCollarWrinkles01: the branch bark ridge in the crotch and the folds ringing a collar
+// (TubeSet.barkRidge, collarWrinkles).
+// wood.barkFurrowTwistDeg, barkRidgeInterlace01, barkRidgeBreak01, barkFurrowToRidgeRatio,
+// barkRidgeFlat01, barkPlateAspectRatio, barkCrackDepth01, barkLenticelLengthRatio,
+// barkLenticelSpacingRatio, barkPeelCurl01, barkPeelShare01, barkIrregularity01: the bark
+// pattern's shape, passed as BarkExtras.shape (BarkShape). BarkExtras.texture's maps are made
+// for the plant from its pattern and shape, not one set per pattern (the same layout and
+// meaning; at the shape's defaults, the pattern's maps as they were).
+// fruit.radiusM: range 0.0003 .. 0.32 (was 0.002), a fruit no longer at least 2 mm across.
+// flower.capitulumFruitCount, capitulumFruitSpreadDeg, capitulumFruitSink01: a capitulum's
+// achenes on its receptacle (a seed clock, a ripening sunflower); fruit.beakLengthM,
+// pappusLengthM, pappusSpreadDeg, pappusAlbedo: a fruit's beak and its parasol of bristles.
+// inflorescence.flowersPerWhorl: a raceme's flowers in whorls; unitArcDeg below 360 now makes a
+// raceme secund, its flowers to the side it nods to.
+// inflorescence.spatheCount, spatheLengthM, spatheWidthRatio, spatheSpreadDeg, spatheAlbedo,
+// spatheTipAlbedo: spathes and showy bracts with a size, lean and colour of their own.
+// inflorescence.peduncleBendDeg: a peduncle turning its head off the stalk's line.
+// inflorescence.umbelRayLengthM, umbelRaySpreadDeg, umbelletRayLengthM: an umbel's rays spread
+// over a cap, and a compound umbel's secondary rays drawn; unitsPerTier: range 1 .. 200 (was
+// 20), flowersPerCluster 1 .. 60 (was 40).
+// fruit.valveCount, valveOpenDeg, seedCount, seedRadiusM, seedAlbedo: a dehiscent fruit split
+// into valves when ripe, with its seeds bared (two instance sets per fruit, closed then open:
+// see InstanceSet.timeline).
+// staminate.stalkLengthM: a bare stalk under each catkin, pollen cone or strobilus.
+// inflorescence.rachisRadiusM: a rachis's own radius; tierCount: range 1 .. 48 (was 16).
+// inflorescence.acropetalYears: a raceme's flowers opening in order from its base up, its middle
+// at bloomTimeYears. inflorescence.scapeHeightRatio: range 0 .. 5 (was 0.1), and a water
+// rosette's scape follows it (0: the flower floats). flower.petalTipTeeth, petalToothDepth01:
+// notched, toothed and fringed petal tips. fruit.shortWingCount, shortWingRatio01: short wings
+// beside the long. inflorescence.cauliflorousMaxOrder: cauliflory on branches (ramiflory).
+// staminate.lengthM: range 0.004 .. 0.8 (was 0.3), radiusM 0.0008 .. 0.2 (was 0.02): a cycad's
+// cone.
+// flower.calyxAlbedo: range 0.01 .. 0.85, any hue (was green, 0.01 .. 0.2).
+// fruit.blush01, blushAlbedo, blushStreaks01, stripeCount, stripeContrast01,
+// lenticelSpacingM, lenticelRadiusRatio, lenticelAlbedo, oilGlandSpacingM, russet01,
+// russetAlbedo, nettingSpacingM, nettingAlbedo: a fruit's skin pattern (PlantMaterials.fruitSkin,
+// FruitSkin: a blush toward the light as it ripens, its pattern and relief maps).
+// flower.petalVeinCount, petalVeinReach01, petalVeinAlbedo, petalEyeReach01, petalEyeAlbedo,
+// petalSpotCount, petalSpotReach01, petalSpotAlbedo, petalEdgeTranslucency01: the petals'
+// pattern (PlantMaterials.petals, PetalPattern). On a plant with either, a reproductive
+// template's uv u is offset by the surface it lies on (FRUIT_SKIN_U, PETAL_U, COROLLA_TUBE_U).
+// HostOptions.leafCards: leaf and twig-cluster templates' coarse levels as cards whose outline
+// is a mask (TemplatePart.cards: LeafCards), drawn with PlantMaterials.leafCards (AlphaMode
+// MASK, Material.alphaCutoff).
+// Scale branchlets no longer add to the shoot's leaf area: the pipe model and the crown's
+// growth are as without them (juniper, whose preset is now common juniper's needles).
+// material.leafSoriAlbedo, Material.underside (LeafUnderside: its own image and soriColor): the
+// sori are the underside's only; the leaves' normalTexture has none.
+// inflorescence.spurFlowerShare01: flower clusters, and their fruit, at the tips of short shoots
+// (fruiting spurs) on wood a year old or more.
+// orders[].leaf.laminaFalcateRatio and BladeShape.falcate: a sickle-shaped blade, its midrib
+// swept to one side in the blade's plane (falcate × length × u²).
+// orders[].climbing.alongWires01: shoots trained along a trellis's wires or a pergola's beams,
+// turned up at a wire's end and back along the top one, not up the posts.
+// pattern (PlantMaterials.petals, PetalPattern). On a plant with either, a flower or fruit
+// template's patterned surfaces are parts of their own (PartMaterial fruitSkin, petals), each
+// with its glTF material (FruitSkin.material, PetalPattern.material: MaterialName fruitSkin,
+// petals; PbrMetallicRoughness.baseColorTexture, metallicRoughnessTexture,
+// Clearcoat.clearcoatTexture).
 // wood.mossCover01, mossAlbedo, mossUpward01, mossShade01, lichenCover01, lichenAlbedo,
 // lichenUpward01, lichenShade01: moss and lichen over the bark, BarkExtras.moss and lichen
 // (BarkEpiphyte), favouring the upper and the shaded side (extras.bark is then written for a

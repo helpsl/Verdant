@@ -7,7 +7,9 @@
   "orders[0].leaf.laminaBaseRoundness01: the blade cordate at the base",
   "orders[0].leaf.marginRuffle01: the margin undulate",
   "orders[0].leaf.leafDensity: 10 .. 20 fronds, evergreen; croziers in the centre in spring",
-  "material.leafCuticleGloss01: leathery, shining above"
+  "material.leafCuticleGloss01: leathery, shining above",
+  "material.leafSori: linear sori in a herringbone along the side veins beneath, 0.5 .. 1.5 mm wide, from near the midrib to two thirds of the way to the margin (Page, Ferns of Britain and Ireland)",
+  "material.leafVeinPairs: the side veins close, nearly at right angles to the midrib, once or twice forked: many pairs"
  ],
  "params": {
   "ecology.warmestMonthMinC": 10,
@@ -22,6 +24,14 @@
   "ecology.soilPHMax": 8.5,
   "material.leafRoughness01": 0.4,
   "material.leafCuticleGloss01": 0.45,
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 60,
+  "material.leafVeinAngleDeg": 72,
+  "material.leafVeinRelief01": 0.3,
+  "material.leafSori": "Lines",
+  "material.leafSoriSizeRatio": 0.002,
+  "material.leafSoriFrom01": 0.1,
+  "material.leafSoriTo01": 0.65,
   "material.leafTransmittanceRatio": 0.35,
   "seed": 41207,
   "habit.meristemLayout": "BasalRosette",

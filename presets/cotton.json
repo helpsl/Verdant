@@ -5,7 +5,7 @@
   "orders[0].lengthM: 1 .. 1.5 m as grown (Flora of China; Oosterhuis, Cotton growth and development)",
   "orders[0].leaf.sizeM: blades 7 .. 15 cm wide, cordate, palmately 3- (to 5-) lobed to about a third; petioles about as long as the blade",
   "flower.petalLengthM: petals 4 .. 5.5 cm, creamy white turning pink-red",
-  "fruit.radiusM: bolls 4 .. 6 cm long, ovoid with a pointed tip; drawn open: the white lint (cotton) at harvest",
+  "fruit.radiusM: bolls 4 .. 6 cm long, ovoid with a pointed tip, green, drying brown and splitting into 3 .. 5 valves (fruit.valveCount) that turn back to show a lock of white lint in each (fruit.seedCount, seedAlbedo; Oosterhuis, Cotton growth and development)",
   "environment.season01: shown at harvest, the leaves turning",
   "growth.leafAutumnTimeYears: the leaves redden as the plant senesces (and defoliants are used)"
  ],
@@ -102,8 +102,13 @@
   "fruit.ribCount": 4,
   "fruit.ribDepth01": 0.12,
   "fruit.gravitropism": 0,
+  "fruit.valveCount": 4,
+  "fruit.valveOpenDeg": 75,
+  "fruit.seedCount": 4,
+  "fruit.seedRadiusM": 0.015,
+  "fruit.seedAlbedo": [0.78, 0.77, 0.72],
   "fruit.immatureAlbedo": [0.1, 0.19, 0.06],
-  "fruit.matureAlbedo": [0.78, 0.77, 0.72],
+  "fruit.matureAlbedo": [0.2, 0.13, 0.07],
   "environment.season01": 0.7,
   "view.distanceM": 3.2,
   "view.targetHeightM": 0.75

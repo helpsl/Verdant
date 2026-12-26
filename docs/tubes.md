@@ -23,13 +23,13 @@ the history before it.)
 The set is **what is drawn**: a plant's, its wood at its age.
 
 - **Tubes**, 16 bytes each: first point, points drawn (`count`), parent tube, the parent's
-  point it starts at, branch order, cap kinds and flags (a root, a profiled
-  cross-section). Tubes come thickest first (by the largest radius among a tube's points),
+  point it starts at, its corners (a polygonal stem's; 0 round), branch order, cap kinds and
+  flags (a root, a profiled cross-section). Tubes come thickest first (by the largest radius among a tube's points),
   whatever their order, but never before their parent: a viewer short of budget draws the
   first so many.
 - **Points**, 16 bytes each, consecutive per tube from the base: position (unorm16 × 3 over
   the set's box), a frame normal (octahedral snorm8 × 2), one radius (unorm16 ×
-  `radiusMax`), AO, tint, and four spare bytes.
+  `radiusMax`), AO, tint, and the old wood's two lobes under limbs (snorm8 × 4).
 - **Per-set values**: the decode ranges (`positionMin`, `positionRange`, `radiusMax`), the
   junction swells and the cross-section, the tint's colour stops, and an optional
   `loadOffset` stream (the crop's weight bends the wood).
@@ -64,10 +64,27 @@ radius.
    the tangent, as the generator's own mesh does; flat is a fan.
 4. **Joints.** A child's first point lies on its parent's axis, inside the parent. The
    parent's surface hides the overlap; nothing is stitched. Where the child comes out
-   through the bark it swells into a collar and a fillet (`TubeSet.junctionSwell`,
-   `rootJunctionSwell`: the formula is in the API's comments).
+   through the bark it grows out of it, vertex by vertex, from one seat (the parent's
+   point, axis and surface there: its cross-section's radius toward each vertex, so a
+   fluted, lobed, polygonal or ribbed parent's collar follows its shape; no search over
+   other tubes): a collar and a fillet,
+   more in the crotch and none where an even fork's outer flank runs on along its parent,
+   so a fork meets in one union; its normal turned into the parent's; and over its
+   collar the parent's bark (colour, AO, and the pattern placed in the parent's space),
+   with the branch bark ridge and the collar's folds as shading (`TubeSet.junctionSwell`,
+   `rootJunctionSwell`, `barkRidge`, `collarWrinkles`: the formulas are in the API's
+   comments). The collar is 1.5 of the child's radii long, so it needs rings of its own:
+   see Span under Level of detail.
 5. **Cross-sections.** A tube is round unless its record's bit 5 says profiled: ribs, a
-   pad or buttresses (`TubeSet.crossSection`).
+   pad, corners (a polygonal stem) or buttresses, and old wood's flutes, lumps and lobes
+   under its limbs (`TubeSet.crossSection`; the formulas are in the API's comments). Old
+   wood grows in with the radius (`oldWoodRadius`), so a young stem of a profiled tube is
+   round; its flutes twist along the tube's length `v` and its lumps drift along it, and
+   each point's two lobes (bytes 12..15) are interpolated along a segment as its radius is.
+   A tube's corners are its own (an order's `stemCornerCount`) and take the place of ribs
+   or a pad; they round off between `cornerRoundRadius`' two radii, as a stem lignifies. In
+   growth playback a point's lobes show from the time its limbs began (the growth record's
+   byte 15), growing in to the age.
 6. **The crop.** Add `loadOffset × cropWeight(season)` to every point (`PlantOutput.cropLoad`;
    the same weight as the instances and meshes).
 7. **Wind.** See "Wind" below: the tubes bend as bones, and the instances ride their
@@ -85,10 +102,10 @@ pos      = posMin + vec3(P.x & 0xffff, P.x >> 16, P.y & 0xffff) / 65535 * posRan
 octUV    = snorm8((P.y >> 16) & 0xff), snorm8(P.y >> 24)
 radius   = (P.z & 0xffff) / 65535 * radiusMax
 ao, tint = (P.z >> 16) & 0xff, P.z >> 24                       (/ 255)
-                                                               (P.w is 0)
+lobes    = snorm8(P.w bytes 0..3) * lobeMax                    (two lobes: x, y each)
 
 tube T: first = T.x; count = T.y & 0xffff; parent = (T.y >> 16) | (T.z & 0xffff) << 16;
-        parentPoint = T.z >> 16;                               (T.w & 0xffff is 0)
+        parentPoint = T.z >> 16; corners = T.w & 0xff;         ((T.w >> 8) & 0xff is 0)
         order = (T.w >> 16) & 0xff; capStart = (T.w >> 24) & 3; capEnd = (T.w >> 26) & 3;
         root = (T.w >> 28) & 1; profiled = (T.w >> 29) & 1
 ```
@@ -112,7 +129,7 @@ the age.
   the age has its points (where they were at its death) and `count` 0, so the set as it
   is still draws only the plant at its age.
 - **Points**, 16 bytes each, point for point with the set's: when the point formed, the
-  largest radius key, five key times and six key radii.
+  largest radius key, five key times and six key radii, and when its lobes under limbs begin.
 - **`aoKeys`**, optional: pointCount × 4 unorm8, the point's AO at four earlier ages.
 - `age`, `timeMax` and a `radiusMax` of its own (a shed branch's keys may pass the set's).
 
@@ -129,6 +146,8 @@ The set of time `t`:
 4. **Radius at `t`.** From the point's six keys: linear between keys, held before the
    first and after the last. `end = min(age, death)` turns the key bytes back into times.
 5. **AO at `t`**: from `aoKeys` (see Shading).
+6. **Lobes at `t`**: none before the point's limbs began (`lobesFrom`), then growing in
+   linearly to the age.
 
 Everything else (frame, tint, wind, the crop's move) is the set's. At `t >= age` the set
 of `t` is the set.
@@ -138,7 +157,8 @@ growth point G:
 formed    = (G.x & 0xffff) / 65535 * timeMax                   (key 0's time)
 peak      = (G.x >> 16) / 65535 * growth.radiusMax             (the largest key's radius)
 keyTime1..5 = formed + (G.y bytes 0..3, G.z & 0xff) / 255 * max(0, end - formed)
-radius0..5  = peak * (G.z bytes 1..3, G.w bytes 0..2)^2 / 255^2        (G.w >> 24 is 0)
+radius0..5  = peak * (G.z bytes 1..3, G.w bytes 0..2)^2 / 255^2
+lobesFrom = (G.w >> 24) / 255 * age                            (lobes x clamp((t - lobesFrom) / (age - lobesFrom), 0, 1))
 
 growth tube (one word W): points = W & 0xffff;
         death = (W >> 16) == 0xffff ? never : (W >> 16) / 65534 * age
@@ -252,9 +272,12 @@ segments spanning 4 and 16 of them.
 - **Sides** (`TubeSides`: 3, 4, 6, 8, 12, 16, 24, 48; `TubeMaxPx`): the fewest whose
   polygon stays within a pixel of the circle (a polygon of S sides falls short by
   r (1 - cos(pi / S))), at most the tube's own: 12 on a trunk, 8 on its branches, 6
-  beyond, and as many as a profiled tube's ribs, pad or buttresses want (16 to 48). The
+  beyond, and as many as a profiled tube's ribs, pad or buttresses, corners or old wood want (12 to 48). The
   tube's base radius and its nearest point (base, middle or tip) decide. One count for the
   whole tube, so its rings always meet.
+  Old wood and corners count only once they show: a tube whose profile moves its surface by
+  `profile` of its radius is picked as one 1 + `profile` × `profileBend` as wide when that
+  is a pixel or more on screen (`TubeProfilePx`), and as round below it.
 - **Span** (`TubeSteps`: 1, 4, 16; `TubeBendPx`): a tube whose segments are straight (under
   `TubeCurveSides`, 8) is drawn over every 4th or 16th point, the longest that leaves the
   points passed within half a pixel of the segment on screen: a straight twig is one
@@ -264,8 +287,17 @@ segments spanning 4 and 16 of them.
 - **Tips**: a dome of three rings; at 3 or 4 sides a cone (its base ring and apex),
   6 triangles at 3 sides, not 18. On a spruce the domes over its twigs' tips were 640 000
   of its 1.05 M bark triangles.
-  A tube under a pixel in radius (`TubeCapPx`) has no tip drawn, and segments that span
-  several points have no collar worked out where they leave their parent.
+  A tube under a pixel in radius (`TubeCapPx`) has no tip drawn.
+- **Collars**: a child tube's first segment (from its parent's axis) runs to its second
+  point whatever its span, in two pieces, both of its class's rings: the collar, from the
+  base to where the axis is 1.5 of its radii out of the bark, its rings closing on the
+  bark (at R + 1.5 r (j / (n - 1))² from the parent's axis, ring 0 at the base), and the
+  rest of the segment, evenly. A curved tube's collar has four rings in that span, a
+  straight one's two (a cone from inside the bark to the collar's end). The collar is an
+  instance of its own in the segment list (the tube's number with its top bit set): one
+  more a child tube, none for ribbons. `tubes-to-mesh.js` gives its first segment the same
+  four collar rings. Tubes of three sides or fewer (`progTubeFar`) keep the crotch ridge's
+  shade but not its bump or the parent's bark pattern.
 - **Ribbons**: a tube under a pixel in radius is two triangles a segment facing the eye, as
   wide as the tube is seen from there and with a round stem's normals: two vertices a
   ring, 4 a piece, not 8. Tubes of three sides or fewer are drawn without the bark's
@@ -341,13 +373,33 @@ shader drops what was not picked.
   length, both over `scaleM`), which has no seam round the tube and none where it
   tapers, with the height's slope as the normal (`BarkGlsl` in the viewer's Shaders.ts). The
   tubes themselves are the same with or without a pattern.
+- **Bark at a joint.** Over a child's collar its bark is its parent's, blended into its own
+  (`TubeSet.junctionSwell`'s comments): the vertex passes a second place, in the parent's
+  space (round the parent from its frame normal at the seat, along it by the seat's arc
+  length), and the fragment samples the pattern twice where the blend is between 0 and 1,
+  once elsewhere. The page does so (`barkAt` in `BarkGlsl`). The ridge and the collar's
+  folds are heights the fragment turns into a bent normal from its screen derivatives
+  (`bumped`), so they need no rings of their own.
+- **Bark shape** (`extras.bark.shape`, API 39): the pattern's general controls, so oak, ash
+  and chestnut are not one Furrowed bark: the furrows' twist, ridges interlacing in a net
+  round lens-shaped furrows (ash) or broken into blocks (oak), the furrows' width against the
+  ridges', flat-topped ridges and plates, the plates' aspect and the depth of the cracks
+  between them, lenticels' length and spacing, the share of bark peeling and how far its
+  edges curl, and how irregular the pattern's scale is. The maps (`BarkTexture`) are baked
+  per plant from the pattern and these values (cpp/src/BarkTexture.cpp, `BarkMaps(BarkShape)`,
+  the last six shapes kept), at 128 texels a pattern size: a 512 × 1024 tile, 2 MB a map
+  and 4 MB a bark (8 MB with an old bark of another pattern). At 1.5 m from a trunk a
+  screen shows about 500 to 1000 pixels a metre, and the coarsest common pattern (0.08 m)
+  has 1600 texels a metre, so the density is not raised. A twist is rounded to a whole
+  number of lattice cells over the tile so it still repeats (steps of about 6° on the
+  coarsest patterns). The viewer draws the maps, so it draws the same variety; an engine
+  with its own bark shader reads `shape`.
 
 ## Not yet in tubes
 
 A node's ring and an internode's waist are in the tubes, as points of their own: the node's
 point swollen between two shoulder points, and a narrowed point midway between two nodes.
-The generator's wood mesh still has a few shapes that tubes lack: branch collars,
-buttresses, ribbed and flat (cladode) stems, and the blend of normals where a branch meets
-its parent. They are planned as generic tube values
+The generator's wood mesh still has a few shapes that tubes lack: buttresses, ribbed and
+flat (cladode) stems. They are planned as generic tube values
 (lobes, flattening, a radius profile at joints; docs/PLAN.md §5.4.6). The wood mesh leaves
 the API when they land.

@@ -8,7 +8,8 @@
   "inflorescence.peduncleGravitropism: the flowers nod on their stalks",
   "material.leafPubescence01: hispid: stiff white bristles all over",
   "growth.shootDieDownTimeYears: an annual, dying in autumn",
-  "ecology.warmestMonthMinC: its site: Mediterranean waste ground and gardens; a hardy annual"
+  "ecology.warmestMonthMinC: its site: Mediterranean waste ground and gardens; a hardy annual",
+  "flower.petalEyeReach01: Borago officinalis: the blue star's centre white where the corona's scales stand"
  ],
  "params": {
   "material.leafHairLengthM": 0.002,
@@ -100,6 +101,8 @@
   "view.distanceM": 1.8,
   "view.targetHeightM": 0.35,
   "fruit.radiusM": 0.004,
-  "wood.barkAlbedo": [0.1, 0.12, 0.05]
+  "wood.barkAlbedo": [0.1, 0.12, 0.05],
+  "flower.petalEyeReach01": 0.12,
+  "flower.petalEyeAlbedo": [0.8, 0.8, 0.82]
  }
 }

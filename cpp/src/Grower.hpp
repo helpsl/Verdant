@@ -94,10 +94,17 @@ struct TubeSet {
   std::vector<float> occlusionKeys;
   double years = 0, age = 0;
   double junctionSwell = 0, rootJunctionSwell = 0; // a branch's radius gain where it leaves its parent's bark (the collar and its fillet), a root's (the fillet)
+  double barkRidge = 0, collarWrinkles = 0;        // the branch bark ridge in a joint's crotch, the folds ringing its collar
   std::array<Vec3, 4> tintColors{};
   std::optional<std::array<double, 2>> dieDown; // the span of the year a herbaceous plant's green stems turn dead over
   // a profiled tube's cross-section (its record's bit 5): ribs, a flattened pad, a trunk's buttresses
   double ribCount = 0, ribDepth = 0, padWidth = 1, padThickness = 1, padRadius = 0, buttressCount = 0, buttressReach = 0;
+  // and old wood's: flutes (fluteTwist radians round a metre along), lumps (their phase a radian a
+  // lumpLength), the lobes under limbs (× a limb's radius, fading over limbLobeLength of the stem's
+  // diameter), grown in over the stem radii oldWoodOnset .. oldWoodFull (0: none)
+  std::vector<float> tubeCorners;                           // a polygonal stem's corners, a tube (empty: none)
+  double cornerRounding = 0, cornerRoundRadius[2] = {0, 0}; // the corners' radius × r; the stem radii they round off over
+  double fluteCount = 0, fluteDepth = 0, fluteTwist = 0, lumpDepth = 0, lumpLength = 0, limbLobe = 0, limbLobeLength = 0, oldWoodOnset = 0, oldWoodFull = 0;
   bool hasCropOffsets = false; // each point's further move under the full crop (3 a point)
   std::vector<float> cropOffsets;
 };
@@ -170,10 +177,11 @@ struct Node {
   float occlusion = 1;
   float stemArea = UNDEFINED_NUMBER;
   bool isNode = false;
-  bool hasBuds = false; // only at a node: buds holds its bud azimuths
-  bool inWood = false;  // inside the mature wood of a much thicker axis
-  int32_t support = -1; // in Grower::nodeSupports, where a support's surface meets the node; -1 none
-  int32_t root = -1;    // a root's node: in Grower::nodeRoots; -1 a shoot's
+  bool hasBuds = false;    // only at a node: buds holds its bud azimuths
+  bool inWood = false;     // inside the mature wood of a much thicker axis
+  bool isJuvenile = false; // among its axis's first juvenileNodeCount nodes
+  int32_t support = -1;    // in Grower::nodeSupports, where a support's surface meets the node; -1 none
+  int32_t root = -1;       // a root's node: in Grower::nodeRoots; -1 a shoot's
   // the crop's bend (PASS 6): this node's move as a rigid motion under the set past crops
   // left and under the full crop, and the summed turn
   int32_t cropMotion = -1; // in Grower::cropMotions; -1 none
@@ -556,6 +564,7 @@ public:
   double shortestInternode = js::POSITIVE_INFINITY;
   int maxBranches;
   std::vector<Params> orderConfigs;
+  std::vector<Params> juvenileConfigs; // orderConfigs' with the juvenile nodes' phyllotaxis and leaf (heteroblasty)
 
   // PASS 1's queues
   std::vector<QueuedAxis> growQueue, earlyQueue;
@@ -804,6 +813,7 @@ public:
     bool swells = false;   // its instances swell from the year each appears to maturity (tubers)
     double ripeNod = 0;    // radians its instances tilt by at full ripeness (InstanceSet.ripeNod)
     double sizeAtSet = 0;  // its instances' size as they set (InstanceSet.sizeAtSet)
+    bool dehisces = false; // its instances split open when ripe (the open fruit another set's): none falls closed
     double colliderRadius = 0, colliderHeight = 0, massKg = 0;
     double length = UNDEFINED_NUMBER, tipZ = UNDEFINED_NUMBER;
     std::vector<float> cropOffsets;
@@ -857,9 +867,29 @@ public:
   double lightIn(const FoliageLight& foliageLight, const Vec3& p) const;
   double lightAt(const Vec3& point) const { return lightIn(foliage, point); }
   const Params& orderSettings(double order) const { return orderConfigs[static_cast<size_t>(Clamp(js::Floor(order), 0, static_cast<double>(orderConfigs.size()) - 1))]; }
+  const Params& nodeSettings(double order, const Node& node) const {
+    return node.isJuvenile ? juvenileConfigs[static_cast<size_t>(Clamp(js::Floor(order), 0, static_cast<double>(juvenileConfigs.size()) - 1))] : orderSettings(order);
+  }
   static int settingsOrder(const Branch& branch) { return branch.settingsOrder; }
   // yearTime: NaN while growing
   std::vector<double> nodeLeafAreas(const Branch& br, double yearTime = js::NOT_A_NUMBER, double multiplier = 1, bool young = false) const;
+  // A short shoot's base, direction and tip, from its own hash, so a flowering spur's cluster
+  // (inflorescence.spurFlowerShare01) and the spur drawn agree.
+  struct SpurShape {
+    Vec3 base{}, direction{}, tip{};
+    double length = 0;
+  };
+  static SpurShape spurShape(const Params& settings, const Node& node, double budAzimuth, uint32_t spurHash) {
+    PRNG random(Hash32(spurHash, 0x73686170));
+    const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budAzimuth);
+    const double shootAngle = DegreesToRadians(settings.shortShootAngleDeg) + random.nextSigned() * 0.15;
+    SpurShape shape;
+    shape.direction = vector3::Norm(vector3::Add(vector3::Scale(radial, js::Sin(shootAngle)), vector3::Scale(node.direction, js::Cos(shootAngle))));
+    shape.length = settings.leafSize * settings.shortShootLengthFrac * random.range(0.7, 1.3);
+    shape.base = vector3::AddScaled(node.position, radial, node.radius * 0.85);
+    shape.tip = vector3::AddScaled(shape.base, shape.direction, shape.length);
+    return shape;
+  }
 
   size_t pendingAxes() const { return growingEarly ? 0 : branches.size() + growQueue.size() - growNext; }
   void queueEarly(Branch* parent, int nodeIndex, const AxisArgs& args);

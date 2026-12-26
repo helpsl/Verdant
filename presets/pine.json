@@ -1,6 +1,7 @@
 {
  "notes": [
   "wood.deadBranchYearsPerCm: dead branches stand some years on the bare trunk before they break off; thick ones longest (Mäkinen and Colin 1999; years per cm an estimate)",
+  "wood.barkPeelShare01, barkPeelCurl01: Scots pine's upper trunk flaking in thin curling orange papery scales; wood.barkPlateAspectRatio, barkCrackDepth01, barkFurrowToRidgeRatio, barkRidgeFlat01, barkIrregularity01: its lower trunk's long grey-brown plates about 2.5 times as long as wide between deep narrow fissures (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "fruit.groundYears: about how long a fallen fruit lies under the tree (its cones lie under the tree for several years before they rot; an estimate)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
@@ -85,6 +86,13 @@
   "wood.barkPattern": "PeelingPapery",
   "wood.barkPatternScaleM": 0.045,
   "wood.barkRelief01": 0.8,
+  "wood.barkPeelShare01": 0.6,
+  "wood.barkPeelCurl01": 0.6,
+  "wood.barkPlateAspectRatio": 2.5,
+  "wood.barkCrackDepth01": 0.9,
+  "wood.barkFurrowToRidgeRatio": 0.3,
+  "wood.barkRidgeFlat01": 0.4,
+  "wood.barkIrregularity01": 0.6,
   "orders[0].leaf.complexity": "Needle",
   "orders[0].leaf.sizeM": 0.07,
   "orders[0].leaf.laminaAspect": 0.04,

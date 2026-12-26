@@ -5,7 +5,8 @@
   "orders[0].leaf.sizeM: leaflets obcordate, 1 .. 2.5 cm across, on a petiole 5 .. 12 cm (Flora Europaea; Stace)",
   "orders[0].leaf.laminaApexRoundness01: the leaflets' notched tips drawn rounded",
   "flower.petalLengthM: petals 8 .. 15 mm, white veined lilac, five, forming a shallow cup; solitary on a stalk about as long as the leaves",
-  "ecology.warmestMonthMinC: its site: shady woods on moist acid humus across Europe and northern Asia"
+  "ecology.warmestMonthMinC: its site: shady woods on moist acid humus across Europe and northern Asia",
+  "flower.petalVeinCount: Oxalis acetosella: white petals traced with fine lilac veins, a small yellow spot at each base"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -72,6 +73,12 @@
   "growth.ripeTimeYears": 0.3,
   "fruit.setFraction01": 0,
   "view.distanceM": 0.55,
-  "view.targetHeightM": 0.05
+  "view.targetHeightM": 0.05,
+  "flower.petalVeinCount": 7,
+  "flower.petalVeinReach01": 0.85,
+  "flower.petalVeinAlbedo": [0.45, 0.25, 0.6],
+  "flower.petalEyeReach01": 0.08,
+  "flower.petalEyeAlbedo": [0.85, 0.7, 0.2],
+  "flower.petalEdgeTranslucency01": 0.3
  }
 }

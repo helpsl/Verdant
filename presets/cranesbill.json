@@ -7,7 +7,8 @@
   "flower.petalLengthM: flowers 3 .. 4 cm across, five broad rounded petals, violet-blue veined darker",
   "fruit.elongation: the beaked fruit, 2.5 .. 3 cm (the 'crane's bill'), upright",
   "ecology.warmestMonthMinC: its site: hay meadows and roadside verges on lime in Europe and Asia",
-  "growth.shootDieDownTimeYears: the shoots die down in autumn"
+  "growth.shootDieDownTimeYears: the shoots die down in autumn",
+  "flower.petalVeinCount: Geranium pratense: 5 .. 9 darker violet veins along each petal from a paler, whitish centre"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -112,6 +113,11 @@
   "fruit.matureAlbedo": [0.25, 0.18, 0.1],
   "view.distanceM": 2,
   "view.targetHeightM": 0.35,
-  "wood.barkAlbedo": [0.1, 0.12, 0.05]
+  "wood.barkAlbedo": [0.1, 0.12, 0.05],
+  "flower.petalVeinCount": 7,
+  "flower.petalVeinReach01": 0.8,
+  "flower.petalVeinAlbedo": [0.12, 0.06, 0.45],
+  "flower.petalEyeReach01": 0.15,
+  "flower.petalEyeAlbedo": [0.8, 0.8, 0.85]
  }
 }

@@ -377,6 +377,12 @@ TubeSet Grower::collectTubes() {
   const bool hasNodalRing = config.nodalRingBulge > 0.01, hasWaist = config.internodeConstriction > 0.01;
   const double ringScale = 1.0 + config.nodalRingBulge, waistScale = js::Max(0.12, 1.0 - config.internodeConstriction);
   const bool hasButtress = config.buttressCount > 0 && config.buttressReach > 0.02;
+  // a polygonal stem's corners, an order's own (orders[].stemCornerCount, null the plant's)
+  auto cornersOf = [&](const Branch& branch) { return branch.isAerial ? 0.0 : js::Round(orderSettings(settingsOrder(branch)).orderStemCorners); };
+  std::vector<float> tubeCorners;
+  // old wood's flutes, lumps and lobes under limbs, on axes grown past the onset radius
+  const bool hasFlutes = js::Round(config.fluteCount) >= 2 && config.fluteDepth > 0;
+  const bool hasOldWood = config.oldWoodFullRadius > 0 && (hasFlutes || config.lumpDepth > 0 || config.limbLobe > 0);
   const std::set<const Branch*> live(branches.begin(), branches.end());
   const std::vector<Branch*> list = hasTubeAxes ? tubeAxes : branches;
   // A point on a straight run is left out: one no axis or root leaves from, within STRAIGHT_RUN_TOLERANCE of its radius (half a millimetre at least) of the
@@ -513,7 +519,16 @@ TubeSet Grower::collectTubes() {
     tubeIndex[&branch] = tubeRecords.size() / TUBE_STRIDE;
     branch.tubeIndex = static_cast<int>(tubeRecords.size() / TUBE_STRIDE);
     const double parentPoint = branch.parentBranch ? static_cast<double>(nodePoints[branch.parentBranch][static_cast<size_t>(branch.parentIndex)]) - tubeRecords[tubeIndex[branch.parentBranch] * TUBE_STRIDE] : 0;
-    const bool profiled = isRibbed || isCladode || (hasButtress && branch.order == 0);
+    bool grownOld = false;
+    if (hasOldWood) {
+      const auto pointEnd = static_cast<size_t>(pointRecords.size() / TUBE_POINT_STRIDE);
+      for (auto j = static_cast<size_t>(first); j < pointEnd && !grownOld; j++)
+        for (int k = 0; k < TUBE_KEYS; k++) grownOld = grownOld || pointRecords[j * TUBE_POINT_STRIDE + 6 + TUBE_KEYS + k] >= config.oldWoodOnsetRadius;
+    }
+    const double corners = cornersOf(branch) >= 3 ? js::Min(cornersOf(branch), 255.0) : 0;
+    const bool profiled = isRibbed || isCladode || (hasButtress && branch.order == 0) || grownOld || corners > 0;
+    tubeCorners.resize(tubeRecords.size() / TUBE_STRIDE, 0);
+    tubeCorners.push_back(static_cast<float>(corners));
     windRecords.insert(windRecords.end(), {branch.windFrequency, std::fmod(branch.seed, WIND_PHASE_STEPS) / WIND_PHASE_STEPS * 2 * js::PI});
     tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(pointRecords.size()) / TUBE_POINT_STRIDE - first, branch.parentBranch ? static_cast<double>(tubeIndex[branch.parentBranch]) : -1,
                                            parentPoint, death, static_cast<double>(branch.order), TUBE_CAP_NONE, static_cast<double>(TUBE_CAP_ROUND | (profiled ? TUBE_PROFILED : 0))});
@@ -597,6 +612,8 @@ TubeSet Grower::collectTubes() {
   out.age = ageYears;
   out.junctionSwell = config.branchCollar + JUNCTION_FILLET * config.junctionBlend;
   out.rootJunctionSwell = JUNCTION_FILLET * config.junctionBlend;
+  out.barkRidge = config.branchBarkRidge;
+  out.collarWrinkles = config.collarWrinkles;
   if (isRibbed) {
     out.ribCount = js::Round(config.ribCount);
     out.ribDepth = config.ribDepth;
@@ -611,6 +628,52 @@ TubeSet Grower::collectTubes() {
   if (hasButtress) {
     out.buttressCount = js::Round(config.buttressCount);
     out.buttressReach = config.buttressReach;
+  }
+  tubeCorners.resize(tubeRecords.size() / TUBE_STRIDE, 0);
+  if (std::any_of(tubeCorners.begin(), tubeCorners.end(), [](float corners) { return corners > 0; })) {
+    out.tubeCorners = std::move(tubeCorners);
+    out.cornerRounding = Clamp(config.stemCornerRounding, 0, 1);
+    if (config.stemCornerRoundRadius > 0) {
+      out.cornerRoundRadius[0] = config.stemCornerRoundRadius / 2;
+      out.cornerRoundRadius[1] = config.stemCornerRoundRadius;
+    }
+  }
+  if (hasOldWood) {
+    // the trunk's radius at breast height (1.3 m up it, or a quarter of a shorter one's length): the
+    // scale of the flutes' twist and the lumps' length
+    double breastRadius = 0;
+    auto gap = [&](size_t a, size_t b) {
+      const double* from = &pointRecords[a * TUBE_POINT_STRIDE];
+      const double* to = &pointRecords[b * TUBE_POINT_STRIDE];
+      return js::Hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+    };
+    for (size_t tube = 0; tube < tubeRecords.size() / TUBE_STRIDE; tube++) {
+      const double* record = &tubeRecords[tube * TUBE_STRIDE];
+      if (record[5] != 0 || (static_cast<int>(record[7]) & TUBE_ROOT) != 0 || record[1] < 1) continue;
+      const auto first = static_cast<size_t>(record[0]), count = static_cast<size_t>(record[1]);
+      double length = 0;
+      for (size_t j = first + 1; j < first + count; j++) length += gap(j - 1, j);
+      const double height = js::Min(1.3, length / 4);
+      double along = 0;
+      size_t j = first;
+      while (j + 1 < first + count && along < height) {
+        along += gap(j, j + 1);
+        j++;
+      }
+      breastRadius = js::Max(breastRadius, pointRecords[j * TUBE_POINT_STRIDE + 6 + 2 * TUBE_KEYS - 1]);
+    }
+    breastRadius = js::Max(breastRadius, config.oldWoodOnsetRadius);
+    if (hasFlutes) {
+      out.fluteCount = js::Round(config.fluteCount);
+      out.fluteDepth = config.fluteDepth;
+      out.fluteTwist = js::Tan(DegreesToRadians(config.fluteTwist)) / breastRadius;
+    }
+    out.lumpDepth = config.lumpDepth;
+    out.lumpLength = config.lumpLength * breastRadius;
+    out.limbLobe = config.limbLobe;
+    out.limbLobeLength = config.limbLobeLength;
+    out.oldWoodOnset = config.oldWoodOnsetRadius;
+    out.oldWoodFull = js::Max(config.oldWoodFullRadius, config.oldWoodOnsetRadius * 1.01);
   }
   if (!IsNull(config.shootDieDownTime)) out.dieDown = {config.shootDieDownTime, config.shootDieDownTime + SHOOT_DIE_DOWN_SPAN};
   out.tintColors = {HexRgb(config.deadBarkColor.view()), barkColor, HexRgb(config.stemGreenColor.view()), paleRootColor()};

@@ -5,7 +5,7 @@
   "orders[0].leaf.sizeM: petioles 0.5 .. 1 m, blades 25 .. 70 x 10 .. 30 cm, oblong (Flora of Southern Africa; PlantZAfrica)",
   "orders[0].divergenceAngleDeg: distichous, the leaves in a flat fan",
   "inflorescence.scapeHeightRatio: the peduncles about as tall as the leaves, 1 .. 1.2 m",
-  "inflorescence.spatheWrap01: the spathe 10 .. 20 cm, held at right angles to the stalk, green flushed red-purple; drawn in the petal's colour",
+  "inflorescence.spatheWrap01: the spathe 10 .. 20 cm, a narrow boat held at right angles to the stalk, green flushed red-purple toward its edge and tip (PlantZAfrica, Strelitzia reginae); inflorescence.peduncleBendDeg: the peduncle turns through about 90 degrees under the spathe; fruit.gravitropism: the flowers rise from the spathe one after another, their sepals erect",
   "flower.petalLengthM: the three orange sepals about 10 cm; the blue petals (labellum) as long, fused into an arrow",
   "flower.petalAlbedo: orange; flower.labellumAlbedo: deep blue",
   "growth.bloomTimeYears: flowers most of the year, chiefly winter to spring"
@@ -59,8 +59,14 @@
   "inflorescence.scapeHeightRatio": 0.85,
   "inflorescence.scapeCount": 3,
   "inflorescence.scapeRadiusM": 0.009,
-  "inflorescence.spatheWrap01": 0.55,
+  "inflorescence.spatheWrap01": 1,
+  "inflorescence.spatheLengthM": 0.16,
+  "inflorescence.spatheWidthRatio": 0.25,
+  "inflorescence.spatheSpreadDeg": 5,
+  "inflorescence.spatheAlbedo": [0.07, 0.12, 0.06],
+  "inflorescence.spatheTipAlbedo": [0.2, 0.06, 0.12],
   "inflorescence.peduncleGravitropism": 0.3,
+  "inflorescence.peduncleBendDeg": 90,
   "growth.bloomTimeYears": 0.05,
   "growth.floweringTimeYears": 0.15,
   "growth.ripeTimeYears": 0.4,
@@ -74,7 +80,7 @@
   "fruit.setFraction01": 0.2,
   "fruit.radiusM": 0.02,
   "fruit.elongation": 1.5,
-  "fruit.gravitropism": 0.35,
+  "fruit.gravitropism": -0.5,
   "view.distanceM": 4,
   "view.targetHeightM": 0.8
  }

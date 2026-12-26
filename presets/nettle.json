@@ -7,7 +7,8 @@
   "inflorescence.spikeLengthM: catkin-like panicles 3 .. 10 cm, hanging in pairs from the leaf axils, greenish",
   "habit.clonalSpreadM: rhizomes spread a patch several metres across; drawn as one plant's metre-wide stand",
   "growth.shootDieDownTimeYears: the shoots die down in late autumn and stand dead over winter",
-  "ecology.soilFertilityNeeded01: its site: nitrogen-rich damp ground, farmyards, woodland edges"
+  "ecology.soilFertilityNeeded01: its site: nitrogen-rich damp ground, farmyards, woodland edges",
+  "wood.stemCornerCount: stems four-angled, as in the description (Stace, New Flora of the British Isles)"
  ],
  "params": {
   "material.leafHairLengthM": 0.0015,
@@ -34,6 +35,8 @@
   "material.leafRoughness01": 0.7,
   "material.leafTransmittanceRatio": 0.55,
   "wood.disusedPipesPerYear": 0,
+  "wood.stemCornerCount": 4,
+  "wood.stemCornerRounding01": 0.35,
   "wood.woodAreaPerLeafArea": 0.0001,
   "orders[0].tipRadiusRatio": 0.35,
   "orders[0].stemChlorophyll01": 0.8,

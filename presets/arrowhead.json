@@ -5,7 +5,7 @@
   "orders[0].leaf.sizeM: aerial blades 5 .. 25 cm, the basal lobes about as long as the end lobe; petioles to 60 cm (Stace; Preston and Croft, Aquatic Plants in Britain and Ireland)",
   "orders[0].leaf.lobing: the sagittate blade drawn as three palmate lobes, the outer two swept back",
   "environment.waterSurfaceHeightM: in 10 .. 50 cm of water",
-  "inflorescence.tierCount: flowers in whorls of 3, 3 .. 5 whorls, the lower female (a raceme's spiral here)",
+  "inflorescence.tierCount: flowers in whorls of 3 (inflorescence.flowersPerWhorl), 3 .. 5 whorls, the lower female (Stace)",
   "flower.petalLengthM: petals 10 .. 15 mm, white with a purple patch at the base",
   "growth.bloomTimeYears: in flower July and August",
   "the ribbon-like submerged and floating leaves of spring are not drawn"
@@ -58,7 +58,8 @@
   "inflorescence.scapeHeightRatio": 1.15,
   "inflorescence.scapeCount": 2,
   "inflorescence.scapeRadiusM": 0.005,
-  "inflorescence.tierCount": 3,
+  "inflorescence.tierCount": 4,
+  "inflorescence.flowersPerWhorl": 3,
   "inflorescence.peduncleLengthM": 0.2,
   "inflorescence.peduncleGravitropism": -0.9,
   "growth.bloomTimeYears": 0.42,
