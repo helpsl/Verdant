@@ -420,10 +420,8 @@ BarkShape BarkShapeOf(const Params& params, BarkPattern pattern) {
   if (furrowed || fibrous) out.interlace = Clamp(params.barkInterlace, 0, 1);
   if (furrowed) out.ridgeBreak = Clamp(params.barkRidgeBreak, 0, 1);
   if (furrowed || plated) out.ridgeFlat = Clamp(params.barkRidgeFlat, 0, 1);
-  if (plated || scaly) {
-    out.plateAspect = params.barkPlateAspect > 0 ? Clamp(params.barkPlateAspect, 0.2, 6) : 0;
-    out.crackDepth = Clamp(params.barkCrackDepth, 0, 1);
-  }
+  if (plated || scaly || pattern == BarkPattern::ExfoliatingPatches) out.plateAspect = params.barkPlateAspect > 0 ? Clamp(params.barkPlateAspect, 0.2, 6) : 0;
+  if (plated || scaly) out.crackDepth = Clamp(params.barkCrackDepth, 0, 1);
   if (lenticelled) {
     out.lenticelLength = Clamp(params.barkLenticelLength, 0.1, 4);
     out.lenticelSpacing = params.barkLenticelSpacing > 0 ? Clamp(params.barkLenticelSpacing, 0.05, 4) : 0;
