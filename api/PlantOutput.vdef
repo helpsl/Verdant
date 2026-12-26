@@ -44,6 +44,13 @@ record PlantMaterials @root {
   // petalSpotCount or petalEdgeTranslucency01 is set: drawn where a reproductive part's u is
   // PETAL_U .. +1 (a petal, a lip, a ray) or COROLLA_TUBE_U .. +1 (a fused corolla's tube).
   petals?: PetalPattern
+  // With HostOptions.leafCards: the surface of the card levels of leaves parts (LeafCards),
+  // the leaves' but alphaMode MASK with alphaCutoff 0.5, its base colour's alpha the drawn
+  // template part's mask (LeafCards.mask's A at the card's uv: a glTF file gives each such
+  // part's cards a copy of this material with the mask as its baseColorTexture). No
+  // normalTexture (a card's uv is its mask's, not a blade's), and its transmission the
+  // blade's own share, without the veins' texture. Absent without HostOptions.leafCards.
+  leafCards?: Material
 }
 
 // A fruit's skin pattern over its uv (u round it, its first value FRUIT_SKIN_U; v from the
@@ -321,6 +328,34 @@ record TemplatePart {
   // Its levels of detail, finest first: lods[0] is the full shape; a level is null where it
   // would not be coarser than the one before.
   lods: TemplateMesh?[]
+  // With HostOptions.leafCards, a leaves part of a "rows" template (a blade, a compound
+  // leaf, a twig cluster's foliage): its coarse levels as cards. Absent otherwise.
+  cards?: LeafCards
+}
+
+// A leaves part's coarse levels as cards (HostOptions.leafCards): flat quads whose outline
+// is a mask baked from the part's full level, drawn with PlantMaterials.leafCards (alpha
+// tested) where its levels are picked by distance as before.
+record LeafCards {
+  // lods[fromLevel] is the cards: the first level whose lodRows is at most 2, where one of
+  // the part's leaves is a few pixels long (the reference viewer: 8 or fewer). The levels
+  // after it are null; those before it are meshes in the part's own material.
+  fromLevel: u32
+  // The cards, two triangles each (vertices 4k .. 4k + 3 card k's): one for a leaf, on the
+  // plane that best fits its full level (the mean of its triangles' normals; its v along
+  // the leaf's +Z); three for a twig cluster, one square on to each axis of its template's
+  // frame through its box's middle. Each card's vertices carry its part's streams as they
+  // are near that corner (colours, wind, order, ao weighted by nearness), and its timeline
+  // the median of the part's.
+  count: u32
+  // The outline: A the share of each texel the part's full level (lods[0]) covers, seen
+  // square on to the card (4 × 4 samples a texel); RGB white. 128 texels along each card's
+  // longer side, with an empty border of 2; card k's tile in rows below card k + 1's, its uv
+  // the tile's corners. Clamped to its edges. Its mip levels' alpha wants scaling so the share
+  // of texels at or above alphaCutoff stays the full level's: a plain box filter's mean falls
+  // under the cutoff where leaves are sparse (a compound leaf, a cluster), and the cards fade
+  // away at a distance.
+  mask: Image
 }
 
 // A fruit's capsule along +Z from the origin, in the template's units.
@@ -740,6 +775,9 @@ record Material {
   // solid, its normals point outward.
   doubleSided: bool
   alphaMode: AlphaMode
+  // MASK: drawn only where the base colour's alpha is at least this (glTF's alphaCutoff);
+  // absent with OPAQUE.
+  alphaCutoff?: f64
   // The wood's, when wood.barkPattern is not Smooth or wood.oldBarkFromRadiusM or
   // wood.youngBarkToRadiusM is set: the
   // bark's pattern for the engine's shader (glTF keeps application data in `extras`). The
@@ -765,7 +803,7 @@ record Material {
 }
 
 enum MaterialName { wood leaves reproductive support }
-enum AlphaMode { OPAQUE }
+enum AlphaMode { OPAQUE MASK }
 
 record PbrMetallicRoughness {
   // Always white: the colour is per vertex.
