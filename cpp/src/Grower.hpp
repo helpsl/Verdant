@@ -170,10 +170,11 @@ struct Node {
   float occlusion = 1;
   float stemArea = UNDEFINED_NUMBER;
   bool isNode = false;
-  bool hasBuds = false; // only at a node: buds holds its bud azimuths
-  bool inWood = false;  // inside the mature wood of a much thicker axis
-  int32_t support = -1; // in Grower::nodeSupports, where a support's surface meets the node; -1 none
-  int32_t root = -1;    // a root's node: in Grower::nodeRoots; -1 a shoot's
+  bool hasBuds = false;    // only at a node: buds holds its bud azimuths
+  bool inWood = false;     // inside the mature wood of a much thicker axis
+  bool isJuvenile = false; // among its axis's first juvenileNodeCount nodes
+  int32_t support = -1;    // in Grower::nodeSupports, where a support's surface meets the node; -1 none
+  int32_t root = -1;       // a root's node: in Grower::nodeRoots; -1 a shoot's
   // the crop's bend (PASS 6): this node's move as a rigid motion under the set past crops
   // left and under the full crop, and the summed turn
   int32_t cropMotion = -1; // in Grower::cropMotions; -1 none
@@ -554,6 +555,7 @@ public:
   double shortestInternode = js::POSITIVE_INFINITY;
   int maxBranches;
   std::vector<Params> orderConfigs;
+  std::vector<Params> juvenileConfigs; // orderConfigs' with the juvenile nodes' phyllotaxis and leaf (heteroblasty)
 
   // PASS 1's queues
   std::vector<QueuedAxis> growQueue, earlyQueue;
@@ -855,6 +857,9 @@ public:
   double lightIn(const FoliageLight& foliageLight, const Vec3& p) const;
   double lightAt(const Vec3& point) const { return lightIn(foliage, point); }
   const Params& orderSettings(double order) const { return orderConfigs[static_cast<size_t>(Clamp(js::Floor(order), 0, static_cast<double>(orderConfigs.size()) - 1))]; }
+  const Params& nodeSettings(double order, const Node& node) const {
+    return node.isJuvenile ? juvenileConfigs[static_cast<size_t>(Clamp(js::Floor(order), 0, static_cast<double>(juvenileConfigs.size()) - 1))] : orderSettings(order);
+  }
   static int settingsOrder(const Branch& branch) { return branch.settingsOrder; }
   // yearTime: NaN while growing
   std::vector<double> nodeLeafAreas(const Branch& br, double yearTime = js::NOT_A_NUMBER, double multiplier = 1, bool young = false) const;

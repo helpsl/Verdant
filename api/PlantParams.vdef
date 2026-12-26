@@ -183,6 +183,15 @@ struct OrderParams {
   whorlTwistDeg: f64? = null @range(0, 180) @core(whorlTwist)
   // Pair Twist (Decussate).
   pairTwistDeg: f64 = 90 @range(0, 180) @core(pairTwist)
+  // Juvenile Nodes (heteroblasty): an axis's first this many nodes are juvenile, set by
+  // juvenilePhyllotaxis and bearing the leaf's juvenile form (leaf.juvenile*); the nodes above
+  // follow phyllotaxis and bear the adult leaf. 0 none. Measured: sunflower 2 .. 5 opposite pairs
+  // below the spiral; hemp 3 .. 8 decussate pairs below alternate leaves; Eucalyptus globulus some
+  // 20 .. 60 nodes of opposite, sessile, glaucous leaves on a sapling's stem and shoots.
+  juvenileNodeCount: f64 = 0 @range(0, 200)
+  // Juvenile Phyllotaxis: the juvenile nodes' (juvenileNodeCount). Spiral, Distichous, Decussate,
+  // Whorled.
+  juvenilePhyllotaxis: Phyllotaxis = Decussate
   // Random spread (degrees) of each rank's azimuth: a distichous leaf's, a decussate pair's (its
   // two buds stay opposite).
   rankJitterDeg: f64 = 11.459155902616464 @core(rankJitter)
@@ -299,6 +308,21 @@ struct Leaf {
   sizeM: f64 = 0.45 @core(leafSize)
   // Leaf Size at Axis Tip (× base).
   sizeAtTipRatio: f64 = 1 @range(0.1, 2) @core(leafSizeApical)
+  // Juvenile Leaf Size (× sizeM): a juvenile node's leaves (OrderParams.juvenileNodeCount).
+  // Measured: Eucalyptus globulus juvenile leaves 7 .. 16 cm against adult 10 .. 30 cm, about 0.5.
+  juvenileSizeRatio: f64 = 1 @range(0.1, 3)
+  // Juvenile Lamina Aspect (width / length) of a juvenile node's leaves. null = laminaAspect.
+  // Measured: Eucalyptus globulus juvenile 0.4 .. 0.8 (ovate to round), adult 0.1 .. 0.2.
+  juvenileLaminaAspect: f64? = null @range(0.01, 1.6)
+  // Juvenile Petiole Ratio (of leaf length) of a juvenile node's leaves. null = petioleLengthRatio.
+  // Measured: sessile or clasping 0 (Eucalyptus globulus juvenile); adult eucalypt 0.1 .. 0.15.
+  juvenilePetioleLengthRatio: f64? = null @range(0, 0.8)
+  // Juvenile Lamina Base: 0 tapered .. 1 rounded, of a juvenile node's leaves. null =
+  // laminaBaseRoundness01. A cordate, stem-clasping juvenile base about 1.
+  juvenileLaminaBaseRoundness01: f64? = null @range(0, 1)
+  // Juvenile Leaf Albedo: a juvenile node's leaves' spring and summer colour. null = the adult's.
+  // Measured: glaucous (waxy blue-grey) juvenile eucalypt leaves about [0.12, 0.16, 0.13].
+  juvenileAlbedo: Albedo? = null @range(0.01, 0.4) @core(juvenileLeafColor)
   // Leaf Type. Simple, Pinnate, Palmate, Needle, SpineCluster (bipinnate: compoundOrder 2).
   complexity: LeafComplexity = Simple @core(leafComplexity)
   // Compound Order: 1 pinnate, 2 bipinnate.

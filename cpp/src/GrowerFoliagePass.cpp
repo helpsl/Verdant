@@ -1721,6 +1721,10 @@ void Grower::axisFoliage() {
       Node& node = *nodes[i];
       if (!node.isNode) continue;
       const int nodeIndex = static_cast<int>(i);
+      // a juvenile node's leaves are the juvenile form's (heteroblasty)
+      const Params& leafParams = nodeSettings(settingsOrder(branch), node);
+      const double nodeLeafSize = &leafParams == &settings ? leafSize : leafParams.leafSize * leafAgeScale;
+      useLeafSettings(&leafParams);
       const int leafStage = shed ? 0 : leafState(branch, node, ageYears);
       const Span leafInterval = playbackOn ? leafingInterval(branch, node, false) : NONE, spurInterval = playbackOn ? leafingInterval(branch, node, true) : NONE;
       Span kidInterval = NONE;
@@ -1776,7 +1780,7 @@ void Grower::axisFoliage() {
         if (node.inWood) continue;
         // wood dead of its medium keeps its spines and a few dead leaves
         if (node.axisFraction >= branch.deadFrom ? !(settings.leafComplexity == LeafComplexity::SpineCluster || keepsDeadLeaves(branch, nodeIndex)) : diedBack(settings, branch, node.axisFraction)) continue;
-        const double clusterSize = settings.leafCluster;
+        const double clusterSize = leafParams.leafCluster;
         const size_t budCount = node.buds.size();
         std::vector<bool> spur(budCount, false);
         if (settings.shortShootFraction > 0 && !kid)
@@ -1811,7 +1815,7 @@ void Grower::axisFoliage() {
           if (effectiveProstration > 0.2) outDirection = vector3::Norm(vector3::Lerp(outDirection, vector3::Norm({radial[0] * 0.45, 1, radial[2] * 0.45}), effectiveProstration * 0.85));
           outDirection = pitchedLeaf(settings, droopedLeaf(settings, outDirection), [&] { return leafSource.nextSigned(); });
           Vec3 side = vector3::Norm(vector3::Cross(effectiveProstration > 0.2 ? Vec3{0, 1, 0} : Vec3(node.direction), radial));
-          const double nominalLeafSize = leafSize;
+          const double nominalLeafSize = nodeLeafSize;
           const NodeSupport& nodeSupport = supportOf(node);
           if (nodeSupport.normal && nodeSupport.radius < nominalLeafSize) {
             const double into = vector3::Dot(outDirection, *nodeSupport.normal);
@@ -1832,10 +1836,10 @@ void Grower::axisFoliage() {
             side = vector3::Norm(vector3::Cross(supportNormal, outDirection));
             basePoint = vector3::AddScaled(node.position, supportNormal, node.radius * 0.92);
           }
-          const double jitteredLeafSize = leafSize * leafSource.range(0.78, 1.18) * apicalScale(node);
+          const double jitteredLeafSize = nodeLeafSize * leafSource.range(0.78, 1.18) * apicalScale(node);
           if (inParent(branch, basePoint, shownNow ? std::nullopt : leafSpan)) continue;
           axisNode = AxisNode{&branch, &node};
-          placeLeaf(settings, basePoint, outDirection, side, jitteredLeafSize, node.wind, branch.order + 0.5);
+          placeLeaf(leafParams, basePoint, outDirection, side, jitteredLeafSize, node.wind, branch.order + 0.5);
           axisNode.reset();
         }
         tagInstances('L', {branch.seed, double(nodeIndex)}, true);
@@ -1844,7 +1848,7 @@ void Grower::axisFoliage() {
         node.radius = !shownNow && spurSpan ? playbackRadius(branch, node, *spurSpan) : radiusNow;
         if (showSpurs)
           for (size_t bud = 0; bud < budCount; bud++)
-            if (spur[bud]) emitShortShoot(branch, settings, node, node.buds[bud], leafSize * apicalScale(node), Hash32(branch.seed, nodeIndex, bud, 0x73706a));
+            if (spur[bud]) emitShortShoot(branch, leafParams, node, node.buds[bud], nodeLeafSize * apicalScale(node), Hash32(branch.seed, nodeIndex, bud, 0x73706a));
         node.radius = radiusNow;
         instanceSpan.reset();
         shownNow = true;

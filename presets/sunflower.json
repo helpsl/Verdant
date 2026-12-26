@@ -12,6 +12,8 @@
   "material.leafPubescence01: rough hairy leaves",
   "Sunflower: one stout unbranched stem, big rough heart-shaped leaves, one large head (a capitulum: a dark disc ringed with yellow rays) nodding at the top",
   "orders[0].leaf.petioleLengthRatio: big leaves hang from their stalks",
+  "orders[0].juvenileNodeCount: the proximal leaves opposite, those above alternate (Flora of North America, Helianthus annuus): the lowest 2 .. 5 pairs",
+  "orders[0].leaf.foliageStart01: by full bloom the lowest two or three leaves have withered",
   "inflorescence.peduncleLengthM: a bare neck curving over to the nodding head"
  ],
  "params": {
@@ -45,6 +47,9 @@
   "orderCount": 1,
   "orders[0].stemChlorophyll01": 0.9,
   "orders[0].phyllotaxis": "Spiral",
+  "orders[0].juvenileNodeCount": 5,
+  "orders[0].leaf.foliageStart01": 0.1,
+  "orders[0].juvenilePhyllotaxis": "Decussate",
   "orders[0].tropism.gravitropism": -0.9,
   "orders[0].tropism.selfWeightSag": 0.05,
   "orders[0].tropism.phototropism": 0.25,
