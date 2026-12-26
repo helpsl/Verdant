@@ -7,7 +7,7 @@
   "environment.waterSurfaceHeightM: still water about 0.7 m deep",
   "rosette.floatingLeaves01: all the leaves float",
   "flower.petalLengthM: flowers 10 .. 20 cm across, 20 .. 25 white petals in several whorls, four green sepals, many yellow stamens",
-  "inflorescence.scapeCount: flowers float on the surface or stand a little above it; drawn standing 13 .. 20 cm above it, as an emergent plant's are",
+  "inflorescence.scapeCount: flowers float on the surface or stand a little above it (inflorescence.scapeHeightRatio 0: floating), opening in the morning and closing by afternoon (Stace)",
   "ecology.warmestMonthMinC: its site: lakes, ponds and slow rivers of Europe, North Africa and the Middle East"
  ],
  "params": {
@@ -53,6 +53,7 @@
   "rosette.floatingLeaves01": 1,
   "inflorescence.layout": "Solitary",
   "inflorescence.scapeCount": 4,
+  "inflorescence.scapeHeightRatio": 0,
   "inflorescence.peduncleGravitropism": -0.95,
   "environment.season01": 0.42,
   "growth.bloomTimeYears": 0.42,

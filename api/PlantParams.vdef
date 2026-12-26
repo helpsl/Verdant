@@ -1149,10 +1149,11 @@ struct Staminate {
   countPerShoot: f64 = 2 @range(1, 24) @core(staminateCount)
   // The share of shoots that bear them.
   shootShare01: f64 = 0.6 @range(0, 1) @core(staminateShootShare)
-  // A catkin's length (m).
-  lengthM: f64 = 0.05 @range(0.004, 0.3) @core(staminateLength)
-  // A catkin's radius (m).
-  radiusM: f64 = 0.004 @range(0.0008, 0.02) @core(staminateRadius)
+  // A catkin's length (m). Measured: a birch's 3 .. 6 cm, a walnut's 5 .. 15, a cycad's
+  // male cone 30 .. 60 (Cycas revoluta; Flora of China).
+  lengthM: f64 = 0.05 @range(0.004, 0.8) @core(staminateLength)
+  // A catkin's radius (m). Measured: a birch's 3 .. 5 mm, a cycad's male cone 4 .. 8 cm.
+  radiusM: f64 = 0.004 @range(0.0008, 0.2) @core(staminateRadius)
   // A bare stalk (peduncle) under each catkin or pollen cone (m), in inflorescence.stalkAlbedo;
   // 0 = stalkless. Measured: a stag's-horn clubmoss's strobili on stalks 2 .. 12 cm (Stace), a
   // Ginkgo's pollen catkins on stalks about 1 cm.
@@ -1250,6 +1251,10 @@ struct Inflorescence {
   layout: InflorescenceLayout = None @core(inflorescenceType)
   // Inflorescence Position. Terminal, Axillary, Cauliflorous.
   position: InflorescencePosition = Terminal @core(inflPos)
+  // Cauliflorous: the highest branch order that bears flowers along its old wood (0 the trunk
+  // alone; more, ramiflory: along the branches too). Measured: a cocoa's trunk and main
+  // branches (1 .. 2), a redbud's trunk to its twigs, a mezereon's along every bare twig.
+  cauliflorousMaxOrder: f64 = 0 @range(0, 8)
   // Terminal Organ. None, BractBud, VegetativeCrown.
   terminalOrgan: TerminalOrgan = None
   // Most inflorescences on the plant. null = auto.
@@ -1268,9 +1273,11 @@ struct Inflorescence {
   // overlap); a panicle's side branches are up to 0.24 × this. Spike: the bare stalk under
   // the spike, bent by peduncleGravitropism (none on a scape).
   peduncleLengthM: f64 = 0.16 @core(peduncleLen)
-  // A ground rosette's scape (its leafless flowering stem) height, × leaf size. null = auto (about
-  // 1.1).
-  scapeHeightRatio: f64? = null @range(0.1, 5)
+  // A ground rosette's scape (its leafless flowering stem) height, × leaf size; a water
+  // rosette's, above the water (0: the flower floats on it, a water lily's). null = auto (about
+  // 1.1; in water 0.6 .. 0.95, or a buoyant plant's 0.36 .. 0.54 m). Measured: a white water
+  // lily's flowers float, or stand up to a few cm clear; a lotus's 1 .. 2 m over the water.
+  scapeHeightRatio: f64? = null @range(0, 5)
   // Scapes: the flowering stems (a grass's culms) a ground rosette or tussock sends up.
   // null = auto: 6 for a tussock, 3 for a floating rosette, else 1.
   scapeCount: f64? = null @range(1, 80)
@@ -1306,8 +1313,9 @@ struct Inflorescence {
   // mint's verticillasters of 6 .. 20 (Stace).
   flowersPerWhorl: f64 = 1 @range(1, 24)
   // How long (years) a raceme's flowering runs up it: each flower opens, and its fruit sets
-  // and ripens, later by its place along the rachis (0 at the base, 1 at the tip) times this
-  // (acropetal; on top of phenologySpread01). Measured: a foxglove's spike opens over 4 .. 6
+  // and ripens, later by its place along the rachis (0 at the base, 1 at the tip) less a half,
+  // times this, the middle of the raceme at bloomTimeYears (acropetal; on top of
+  // phenologySpread01). Measured: a foxglove's spike opens over 4 .. 6
   // weeks, about 0.1 (Stace; RHS), a bluebell's or a lupin's over 2 .. 3 weeks. 0 = together.
   acropetalYears: f64 = 0 @range(0, 0.4)
   // Flowers / Branches / Rays per Tier. A tiered whorl's units in each whorl; a panicle's side
@@ -1438,6 +1446,13 @@ struct Flower {
   labellumRatio: f64? = null @range(0.3, 2) @core(labellumScale)
   // Petal Apex (Pointed↔Rounded).
   petalApexRoundness01: f64 = 0 @range(0, 1) @core(petalApexShape)
+  // Teeth across each petal's (or ray floret's) tip: 2 a notched tip, more a toothed or fringed
+  // one; 0 = an entire tip. Measured: a primrose's or a dogwood bract's notch (2), a
+  // dandelion's or daisy's ligule 3 .. 5, a pink's or carnation's fringe 6 .. 12 (Stace).
+  petalTipTeeth: f64 = 0 @range(0, 24) @core(petalTeeth)
+  // How deep the tip's teeth cut, a share of the petal's length: a notch 0.1 .. 0.2, a
+  // carnation's fringe 0.15 .. 0.25, a fringed pink's (Dianthus superbus) up to 0.5.
+  petalToothDepth01: f64 = 0.15 @range(0.02, 0.6) @core(petalToothDepth)
   // Petal Curl (Across).
   petalCurl01: f64 = 0 @range(0, 1) @core(petalCurl)
   // Stamens: how many stand round the flower's centre, in place of a plain centre (0); a lotus's
@@ -1611,6 +1626,12 @@ struct Fruit {
   wingWidthRatio: f64 = 0.3 @range(0.05, 1.2) @core(fruitWingWidth)
   // Wing Lean off the Fruit's Axis.
   wingSpreadDeg: f64 = 0 @range(0, 90) @core(fruitWingSpreadDeg)
+  // Short wings beside the long (wingCount), all evenly round the fruit, at most 5 in all.
+  // Measured: a dipterocarp's (meranti's, Shorea) 2 short to its 3 long (Flora Malesiana);
+  // 0 = none.
+  shortWingCount: f64 = 0 @range(0, 4) @core(fruitShortWings)
+  // A short wing's length over a long one's. Measured: Shorea's 0.2 .. 0.5.
+  shortWingRatio01: f64 = 0.25 @range(0.05, 1) @core(fruitShortWingRatio)
   // Cupule (the share of the fruit a cup covers from its base: an acorn's cup, a husk, a burr).
   cupuleCover01: f64 = 0 @range(0, 1) @core(fruitCupuleCover)
   // Cupule Spines (0 a smooth cup .. 1 a chestnut's burr).
