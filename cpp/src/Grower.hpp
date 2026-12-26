@@ -102,7 +102,8 @@ struct TubeSet {
   // and old wood's: flutes (fluteTwist radians round a metre along), lumps (their phase a radian a
   // lumpLength), the lobes under limbs (× a limb's radius, fading over limbLobeLength of the stem's
   // diameter), grown in over the stem radii oldWoodOnset .. oldWoodFull (0: none)
-  double cornerCount = 0, cornerRounding = 0; // a polygonal stem's corners and their radius × r
+  std::vector<float> tubeCorners;                           // a polygonal stem's corners, a tube (empty: none)
+  double cornerRounding = 0, cornerRoundRadius[2] = {0, 0}; // the corners' radius × r; the stem radii they round off over
   double fluteCount = 0, fluteDepth = 0, fluteTwist = 0, lumpDepth = 0, lumpLength = 0, limbLobe = 0, limbLobeLength = 0, oldWoodOnset = 0, oldWoodFull = 0;
   bool hasCropOffsets = false; // each point's further move under the full crop (3 a point)
   std::vector<float> cropOffsets;

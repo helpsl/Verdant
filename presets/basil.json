@@ -8,7 +8,7 @@
   "orders[0].phyllotaxis: leaves opposite, in decussate pairs (Lamiaceae)",
   "growth.shootDieDownTimeYears: a frost-tender annual, killed by the first frost",
   "ecology.warmestMonthMinC: its site: a warm-season garden and pot herb from tropical Asia",
-  "orders[0].crossSection: the stems are square in life; drawn round"
+  "wood.stemCornerCount: stems square, bluntly angled and grooved (Lamiaceae; Flora of China), staying so as the annual stem hardens"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -40,6 +40,8 @@
   "material.reproductiveRoughness01": 0.6,
   "material.reproductiveTransmittance": [0.33, 0.3, 0.28],
   "wood.disusedPipesPerYear": 0,
+  "wood.stemCornerCount": 4,
+  "wood.stemCornerRounding01": 0.3,
   "wood.woodAreaPerLeafArea": 0.0001,
   "orders[0].tipRadiusRatio": 0.25,
   "orders[0].stemChlorophyll01": 0.9,

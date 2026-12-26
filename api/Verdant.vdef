@@ -221,8 +221,10 @@ export type Preset = VerdantPreset;
 // the stem's radius, on tubes profiled for it (TubeCrossSection.fluteCount, fluteDepth,
 // fluteTwist, lumpDepth, lumpLength, lobeMax, oldWoodRadius); a tube point's bytes 12..15 (were
 // 0) hold its two lobes.
-// wood.stemCornerCount and stemCornerRounding01: angled stems, a rounded regular polygon in
-// section (TubeCrossSection.cornerCount, cornerRounding), on every stem tube, profiled.
+// wood.stemCornerCount, stemCornerRounding01 and stemCornerRoundRadiusM, orders[].stemCornerCount:
+// angled stems, a rounded regular polygon in section, an order's own, rounding off as they
+// thicken; a tube record's byte 12 (was 0) its corners (TubeCrossSection.cornerRounding,
+// cornerRoundRadius). TubeGrowth point byte 15 (was 0): when the point's lobes begin.
 // orders[].juvenileNodeCount and juvenilePhyllotaxis: an axis's first nodes juvenile
 // (heteroblasty), their phyllotaxis their own; leaf.juvenileSizeRatio, juvenileLaminaAspect,
 // juvenilePetioleLengthRatio, juvenileLaminaBaseRoundness01 and juvenileAlbedo: those nodes'

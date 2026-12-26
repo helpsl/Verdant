@@ -23,8 +23,8 @@ the history before it.)
 The set is **what is drawn**: a plant's, its wood at its age.
 
 - **Tubes**, 16 bytes each: first point, points drawn (`count`), parent tube, the parent's
-  point it starts at, branch order, cap kinds and flags (a root, a profiled
-  cross-section). Tubes come thickest first (by the largest radius among a tube's points),
+  point it starts at, its corners (a polygonal stem's; 0 round), branch order, cap kinds and
+  flags (a root, a profiled cross-section). Tubes come thickest first (by the largest radius among a tube's points),
   whatever their order, but never before their parent: a viewer short of budget draws the
   first so many.
 - **Points**, 16 bytes each, consecutive per tube from the base: position (unorm16 × 3 over
@@ -81,6 +81,10 @@ radius.
    wood grows in with the radius (`oldWoodRadius`), so a young stem of a profiled tube is
    round; its flutes twist along the tube's length `v` and its lumps drift along it, and
    each point's two lobes (bytes 12..15) are interpolated along a segment as its radius is.
+   A tube's corners are its own (an order's `stemCornerCount`) and take the place of ribs
+   or a pad; they round off between `cornerRoundRadius`' two radii, as a stem lignifies. In
+   growth playback a point's lobes show from the time its limbs began (the growth record's
+   byte 15), growing in to the age.
 6. **The crop.** Add `loadOffset × cropWeight(season)` to every point (`PlantOutput.cropLoad`;
    the same weight as the instances and meshes).
 7. **Wind.** See "Wind" below: the tubes bend as bones, and the instances ride their
@@ -101,7 +105,7 @@ ao, tint = (P.z >> 16) & 0xff, P.z >> 24                       (/ 255)
 lobes    = snorm8(P.w bytes 0..3) * lobeMax                    (two lobes: x, y each)
 
 tube T: first = T.x; count = T.y & 0xffff; parent = (T.y >> 16) | (T.z & 0xffff) << 16;
-        parentPoint = T.z >> 16;                               (T.w & 0xffff is 0)
+        parentPoint = T.z >> 16; corners = T.w & 0xff;         ((T.w >> 8) & 0xff is 0)
         order = (T.w >> 16) & 0xff; capStart = (T.w >> 24) & 3; capEnd = (T.w >> 26) & 3;
         root = (T.w >> 28) & 1; profiled = (T.w >> 29) & 1
 ```
@@ -125,7 +129,7 @@ the age.
   the age has its points (where they were at its death) and `count` 0, so the set as it
   is still draws only the plant at its age.
 - **Points**, 16 bytes each, point for point with the set's: when the point formed, the
-  largest radius key, five key times and six key radii.
+  largest radius key, five key times and six key radii, and when its lobes under limbs begin.
 - **`aoKeys`**, optional: pointCount × 4 unorm8, the point's AO at four earlier ages.
 - `age`, `timeMax` and a `radiusMax` of its own (a shed branch's keys may pass the set's).
 
@@ -142,6 +146,8 @@ The set of time `t`:
 4. **Radius at `t`.** From the point's six keys: linear between keys, held before the
    first and after the last. `end = min(age, death)` turns the key bytes back into times.
 5. **AO at `t`**: from `aoKeys` (see Shading).
+6. **Lobes at `t`**: none before the point's limbs began (`lobesFrom`), then growing in
+   linearly to the age.
 
 Everything else (frame, tint, wind, the crop's move) is the set's. At `t >= age` the set
 of `t` is the set.
@@ -151,7 +157,8 @@ growth point G:
 formed    = (G.x & 0xffff) / 65535 * timeMax                   (key 0's time)
 peak      = (G.x >> 16) / 65535 * growth.radiusMax             (the largest key's radius)
 keyTime1..5 = formed + (G.y bytes 0..3, G.z & 0xff) / 255 * max(0, end - formed)
-radius0..5  = peak * (G.z bytes 1..3, G.w bytes 0..2)^2 / 255^2        (G.w >> 24 is 0)
+radius0..5  = peak * (G.z bytes 1..3, G.w bytes 0..2)^2 / 255^2
+lobesFrom = (G.w >> 24) / 255 * age                            (lobes x clamp((t - lobesFrom) / (age - lobesFrom), 0, 1))
 
 growth tube (one word W): points = W & 0xffff;
         death = (W >> 16) == 0xffff ? never : (W >> 16) / 65534 * age
