@@ -557,9 +557,11 @@ struct Needles {
   // per metre of it, alternately either side (in the spray's plane as far as sprayFlatness01
   // goes, else turned round the shoot), each a scaly cord as the shoot's, drawn with the shoot's
   // instances: the fine ramification that clothes a cypress's or a thuja's sprays, too many to
-  // grow as axes. 0 none. Measured: Thuja and Chamaecyparis branchlets 2 .. 6 mm apart a side
-  // (about 200 .. 600 per m); Cupressus, Juniperus scale sprays 100 .. 300; heather's crowded
-  // leafy short shoots 200 .. 400; tamarisk's 100 .. 200.
+  // grow as axes. They are drawn only: the shoot's leaf area (perM) already stands for its
+  // whole spray, so they leave the crown's growth as it is. 0 none. Measured: Thuja and
+  // Chamaecyparis branchlets 2 .. 6 mm apart a side (about 200 .. 600 per m); Cupressus,
+  // Juniperus scale sprays 100 .. 300; heather's crowded leafy short shoots 200 .. 400;
+  // tamarisk's 100 .. 200.
   scaleBranchletsPerM: f64 = 0 @range(0, 600) @core(scaleBranchletDensity)
   // Scale-leaf Branchlet Length (m). Measured: Thuja 5 .. 20 mm; Cupressus 5 .. 15 mm; heather's
   // short shoots 5 .. 25 mm; tamarisk's 10 .. 30 mm.
