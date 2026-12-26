@@ -47,7 +47,7 @@
   "orders[0].leaf.pinnaPairCount": 60,
   "orders[0].leaf.bladeArch": 0.25,
   "orders[0].leaf.bladeVFoldDeg": 40,
-  "orders[0].leaf.leafDensity": 2.4,
+  "orders[0].leaf.leafDensity": 4,
   "orders[0].leaf.abscission01": 0,
   "orders[0].leaf.petioleLengthRatio": 0.12,
   "orders[0].leaf.pinnaLengthRatio": 0.14,
@@ -82,6 +82,8 @@
   "environment.season01": 0.4,
   "orders[0].leaf.springAlbedo": [0.08, 0.16, 0.04],
   "orders[0].leaf.summerAlbedo": [0.024, 0.05, 0.015],
+  "orders[0].leaf.pinnaPeak01": 0.55,
+  "rosette.crownLeafStagger01": 0.25,
   "orders[0].leaf.laminaSag": 0.1,
   "orders[0].leaf.laminaCamber": -0.4
  }
