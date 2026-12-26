@@ -299,7 +299,9 @@ export type Preset = VerdantPreset;
 // FruitSkin.skinColor or PetalPattern.baseColor and tipColor, the skin's with its blush.
 // HostOptions.leafCards: leaf and twig-cluster templates' coarse levels as cards whose outline
 // is a mask (TemplatePart.cards: LeafCards), drawn with PlantMaterials.leafCards (AlphaMode
-// MASK, Material.alphaCutoff).
+// MASK, Material.alphaCutoff); the mask's RGB the leaves' normal map, and a twig cluster's
+// cards in up to four groups by when their leaves fall, never more triangles than the level
+// they stand in for.
 // Scale branchlets no longer add to the shoot's leaf area: the pipe model and the crown's
 // growth are as without them (juniper, whose preset is now common juniper's needles).
 // material.leafSoriAlbedo, Material.underside (LeafUnderside: its own image and soriColor): the
@@ -310,13 +312,6 @@ export type Preset = VerdantPreset;
 // swept to one side in the blade's plane (falcate × length × u²).
 // orders[].climbing.alongWires01: shoots trained along a trellis's wires or a pergola's beams,
 // turned up at a wire's end and back along the top one, not up the posts.
-// pattern (PlantMaterials.petals, PetalPattern). On a plant with either, a flower or fruit
-// template's patterned surfaces are parts of their own (PartMaterial fruitSkin, petals), each
-// with its glTF material (FruitSkin.material, PetalPattern.material: MaterialName fruitSkin,
-// petals; PbrMetallicRoughness.baseColorTexture, metallicRoughnessTexture,
-// Clearcoat.clearcoatTexture).
-// MASK, Material.alphaCutoff); the mask's RGB the leaves' normal map, and a twig cluster's
-// cards in up to four groups by when their leaves fall.
 const API_VERSION: i32 = 39
 
 // A pass of the build as it starts: its name, and the fraction of the build done.
