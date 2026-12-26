@@ -1187,9 +1187,8 @@ struct ReproductionPass {
       const double fusion = Clamp(js::OrElse(config.corollaFusion, 0), 0, 1);
       const double petalU = PetalsPatterned(config) ? PETAL_U : 0;
       const bool isZygo = config.floralSymmetry == FloralSymmetry::Zygomorphic;
-      const bool hasPetalTip = !config.petalTipColor.null && config.petalTipColor.n > 0;
-      const Vec3 petalBaseColor = hasPetalTip ? petalRgb : vector3::Scale(petalRgb, 0.82);
-      const Vec3 petalTipColor = hasPetalTip ? HexRgb(config.petalTipColor.view()) : vector3::Lerp(petalRgb, {1, 1, 1}, 0.22);
+      const PetalShades petalShades = PetalColors(config);
+      const Vec3 petalBaseColor = petalShades.base, petalTipColor = petalShades.tip;
       const bool hasLip = !config.labellumColor.null && config.labellumColor.n > 0;
       const Vec3 lipColor = hasLip ? HexRgb(config.labellumColor.view())
                                    : Vec3{Clamp(petalRgb[0] * 1.15, 0, 1), Clamp(petalRgb[1] * 0.55, 0, 1), Clamp(petalRgb[2] * 0.85, 0, 1)};

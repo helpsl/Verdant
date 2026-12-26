@@ -291,8 +291,12 @@ export type Preset = VerdantPreset;
 // FruitSkin: a blush toward the light as it ripens, its pattern and relief maps).
 // flower.petalVeinCount, petalVeinReach01, petalVeinAlbedo, petalEyeReach01, petalEyeAlbedo,
 // petalSpotCount, petalSpotReach01, petalSpotAlbedo, petalEdgeTranslucency01: the petals'
-// pattern (PlantMaterials.petals, PetalPattern). On a plant with either, a reproductive
-// template's uv u is offset by the surface it lies on (FRUIT_SKIN_U, PETAL_U, COROLLA_TUBE_U).
+// pattern (PlantMaterials.petals, PetalPattern). On a plant with either, a flower or fruit
+// template's patterned surfaces are parts of their own (PartMaterial fruitSkin, petals), each
+// with its glTF material (FruitSkin.material, PetalPattern.material: MaterialName fruitSkin,
+// petals; PbrMetallicRoughness.baseColorTexture, metallicRoughnessTexture,
+// Clearcoat.clearcoatTexture), its base colour the surface's own albedo drawn on
+// FruitSkin.skinColor or PetalPattern.baseColor and tipColor, the skin's with its blush.
 // HostOptions.leafCards: leaf and twig-cluster templates' coarse levels as cards whose outline
 // is a mask (TemplatePart.cards: LeafCards), drawn with PlantMaterials.leafCards (AlphaMode
 // MASK, Material.alphaCutoff).

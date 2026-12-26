@@ -1877,12 +1877,13 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     Fill(skin.russetColor, HexRgb(config.fruitRussetColor.view()));
     Fill(skin.lenticelColor, HexRgb(config.fruitLenticelColor.view()));
     Fill(skin.nettingColor, HexRgb(config.fruitNettingColor.view()));
+    Fill(skin.skinColor, HexRgb(config.fruitMatureColor.view()));
     SurfaceImages surface;
-    if (maps.width > 0) {
-      skin.pattern = block.add(addImage(maps.pattern, maps.width, maps.height, true));
-      skinImages = FruitSkinGltf(config, maps);
-      surface.baseColor = addImage(skinImages.albedo, maps.width, maps.height, true);
-      surface.roughness = surface.coat = addImage(skinImages.surface, maps.width, maps.height, true);
+    if (maps.width > 0) skin.pattern = block.add(addImage(maps.pattern, maps.width, maps.height, true));
+    skinImages = FruitSkinGltf(config, maps);
+    surface.baseColor = addImage(skinImages.albedo, skinImages.width, skinImages.height, true);
+    if (!skinImages.surface.empty()) {
+      surface.roughness = surface.coat = addImage(skinImages.surface, skinImages.width, skinImages.height, true);
       surface.roughnessFactor = skinImages.roughnessFactor;
     }
     if (!maps.normal.empty()) {
@@ -1900,6 +1901,9 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     Fill(petals.spotColor, HexRgb(config.petalSpotColor.view()));
     petals.edgeTranslucency01 = Clamp(config.petalEdgeTranslucency, 0, 1);
     petals.lobeCount = PetalLobes(config);
+    const PetalShades shades = PetalColors(config);
+    Fill(petals.baseColor, shades.base);
+    Fill(petals.tipColor, shades.tip);
     petals.texture = addImage(petalMaps.pixels, petalMaps.width, petalMaps.height, true);
     petalImage = PetalGltf(config, petalMaps);
     SurfaceImages surface;
