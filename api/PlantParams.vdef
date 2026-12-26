@@ -944,6 +944,15 @@ struct Wood {
   woodAreaPerLeafArea: f64 = 0.0002 @range(0.00002, 0.004)
   // Disused Pipes per Year of Wood Age.
   disusedPipesPerYear: f64 = 0.13 @range(0, 2)
+  // Stem Form: the disused pipes' growth with the wood's age, 1 linear; past 1 they gather in
+  // the old wood low on a stem, the young wood above holding fewer (at the plant's
+  // growth.yearsToMaturity, as many as at 1), so the bole tapers more toward its top and its
+  // form factor falls. Measured (fitted to stem volume equations for the trunk's breast-height
+  // diameter and height: Laasasenaho 1982, eq. 61.3, its coefficients as Kangas et al. 2020,
+  // Silva Fennica 54(4):10269, report them): Scots pine 3 (its volume from 1.22 to 1.09 times the
+  // equation's), silver birch 3 (1.15 to 1.10); a Norway spruce's stem is already under the
+  // equation's volume (0.87), so 1.
+  disusedPipesAgeExponent: f64 = 1 @range(1, 4)
   // Root flare: base radius multiplier over the lowest part of the trunk.
   rootFlareRatio: f64 = 1.4 @core(flare)
   // Caudex Swelling (Pachycaul). The bulge's added fraction of radius (to 1.4).
