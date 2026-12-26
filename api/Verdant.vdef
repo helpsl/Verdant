@@ -350,6 +350,10 @@ export type Preset = VerdantPreset;
 // lichenUpward01, lichenShade01: moss and lichen over the bark, BarkExtras.moss and lichen
 // (BarkEpiphyte), favouring the upper and the shaded side (extras.bark is then written for a
 // Smooth pattern too).
+// wood.mossFurrowToRidgeRatio, mossHalfHeightM, mossPatchiness01, lichenFurrowToRidgeRatio,
+// lichenHalfHeightM, lichenPatchiness01: BarkEpiphyte.furrowToRidgeRatio, halfHeightM and
+// patchiness01: moss and lichen kept to the furrows or the ridges, thinning up the stem, and
+// in patches or one film; the defaults as before.
 // flower.antherAlbedo and filamentAlbedo: the stamens' anthers and filaments in colours of
 // their own.
 // wood.budLengthM, budWidthRatio, budAngleDeg, budAlbedo, leafScarRatio, leafScarAlbedo:

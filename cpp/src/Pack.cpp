@@ -1704,7 +1704,7 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
       written.young = block.add(youngBark);
     }
     // moss cushions a few cm across on old wood; lichen crusts smaller, on twigs too
-    auto epiphyte = [&](double cover, std::string_view color, double upward, double shade, double fullFromRadius, double patch) {
+    auto epiphyte = [&](double cover, std::string_view color, double upward, double shade, double fullFromRadius, double patch, double furrowToRidge, double halfHeight, double patchiness) {
       VerdantBarkEpiphyte layer{};
       Fill(layer.color, HexRgb(color));
       layer.cover01 = Clamp(cover, 0, 1);
@@ -1712,10 +1712,13 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
       layer.shade01 = Clamp(shade, 0, 1);
       layer.fullFromRadiusM = fullFromRadius;
       layer.patchM = patch;
+      layer.furrowToRidgeRatio = Clamp(furrowToRidge, 0, 6);
+      layer.halfHeightM = Clamp(halfHeight, 0, 30);
+      layer.patchiness01 = Clamp(patchiness, 0, 1);
       return block.add(layer);
     };
-    if (mossy) written.moss = epiphyte(bark->mossCover, bark->mossColor.view(), bark->mossUpward, bark->mossShade, 0.015, 0.04);
-    if (lichened) written.lichen = epiphyte(bark->lichenCover, bark->lichenColor.view(), bark->lichenUpward, bark->lichenShade, 0.004, 0.02);
+    if (mossy) written.moss = epiphyte(bark->mossCover, bark->mossColor.view(), bark->mossUpward, bark->mossShade, 0.015, 0.04, bark->mossFurrowToRidge, bark->mossHalfHeight, bark->mossPatchiness);
+    if (lichened) written.lichen = epiphyte(bark->lichenCover, bark->lichenColor.view(), bark->lichenUpward, bark->lichenShade, 0.004, 0.02, bark->lichenFurrowToRidge, bark->lichenHalfHeight, bark->lichenPatchiness);
     out.extras = block.add(extras);
   }
   if (transmissionFactor <= 0 && hairFactor <= 0 && bloomFactor <= 0 && glossFactor <= 0) return out;
