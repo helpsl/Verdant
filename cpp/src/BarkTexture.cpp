@@ -153,6 +153,11 @@ PatternSample FurrowedAt(double x, double z, const BarkTerms& terms) {
     out.h = profile * (0.75 + 0.25 * id) - 0.22 * breaks * breaks * crack - 0.2 * (1 - 0.6 * shape.ridgeFlat) * fissure - 0.1 * strand * ridge;
     out.m = 1 - SmoothStep(0, 0.55, ridge) + 0.35 * breaks * crack + 0.3 * fissure;
     out.tone = 0.92 + 0.3 * id + 0.2 * (strand - 0.5);
+    if (terms.wild > 0) {
+      // very irregular bark: each block between the cracks standing at its own height, its own shade
+      out.h += terms.wild * 0.3 * (cracks.id - 0.5) * ridge;
+      out.tone += terms.wild * 0.2 * (cracks.id - 0.5) * ridge;
+    }
     return out;
   };
   PatternSample out = ridged(SmoothStep(0, 0.32 * terms.widen, c.inside), c.id, k);
