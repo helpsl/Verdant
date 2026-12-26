@@ -1,6 +1,7 @@
 {
  "notes": [
   "wood.branchScarSizeRatio: silver birch's white bark is marked with black, wide eye-shaped branch scars under dark chevrons, lost in the black fissured base (field guides; the scars' proportions estimated from photographs, their black as its lenticels')",
+  "wood.barkPeelShare01, barkPeelCurl01: silver birch's white bark peeling in a few thin curling strips (less than paper birch's); wood.barkLenticelLengthRatio, barkLenticelSpacingRatio: its dark horizontal lenticels 0.5 to 2 cm long, rows 1 to 4 cm apart; wood.barkRidgeBreak01, barkFurrowToRidgeRatio, barkIrregularity01: its black base broken into rugged blocks between wide fissures (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "maxAxes: above the 17101 axes it grows, so the crown is never cut short",
@@ -14,7 +15,8 @@
   "growth.leafOutTimeYears: birch early",
   "limbs short and ascending: a narrow crown",
   "twigs hang",
-  "wood.barkPattern: white papery sheets with dark lines and patches"
+  "wood.barkPattern: white papery sheets with dark lines and patches",
+  "wood.branchBarkRidge01, branchCollarWrinkles01: a birch's crotches carry the dark raised ridge that runs down either side of each branch, its black chevron on the white bark (Shigo 1985, Can. J. Bot. 63:1391); collars little folded; the heights estimates from photographs"
  ],
  "params": {
   "growth.leafLitterYears": 1.5,
@@ -80,9 +82,18 @@
   "orders[0].radiusScaleM": 0.2,
   "orders[0].insertionAngleDeg": 50,
   "wood.barkAlbedo": [0.723, 0.687, 0.624],
+  "wood.branchBarkRidge01": 0.9,
+  "wood.branchCollarWrinkles01": 0.3,
   "wood.barkPattern": "PeelingPapery",
   "wood.barkPatternScaleM": 0.05,
   "wood.barkRelief01": 0.5,
+  "wood.barkPeelShare01": 0.3,
+  "wood.barkPeelCurl01": 0.6,
+  "wood.barkLenticelLengthRatio": 0.3,
+  "wood.barkLenticelSpacingRatio": 0.4,
+  "wood.barkRidgeBreak01": 0.75,
+  "wood.barkFurrowToRidgeRatio": 1.2,
+  "wood.barkIrregularity01": 0.5,
   "wood.barkSecondaryAlbedo": [0.023, 0.02, 0.02],
   "orders[0].leaf.sizeM": 0.05,
   "orders[0].leaf.laminaAspect": 0.75,

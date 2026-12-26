@@ -8,6 +8,7 @@
 #include "Block.hpp"
 #include "Grower.hpp"
 #include "JsMath.hpp"
+#include "LeafCards.hpp"
 #include "LeafTone.hpp"
 #include "LeafVeins.hpp"
 #include "Mesh.hpp"
@@ -15,6 +16,7 @@
 #include "OrganSet.hpp"
 #include "ParamEnums.hpp"
 #include "Params.hpp"
+#include "ReproductiveSurface.hpp"
 #include "Support.hpp"
 #include "VerdantConstants.hpp"
 #include "VerdantOutput.h"
@@ -29,6 +31,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -96,17 +99,16 @@ Stream ToStream(const MeshBuffer& mesh) {
   }
   return stream;
 }
-// a template level's stream: the mesh's without the vertices no triangle uses (where a
-// row closes to a point, all but one of its vertices)
-Stream TemplateStream(const MeshBuffer& mesh) {
-  Stream stream = ToStream(mesh);
+// a stream without the vertices no triangle uses (where a row closes to a point, all but
+// one of its vertices)
+void Compact(Stream& stream) {
   constexpr uint32_t UNUSED = UINT32_MAX;
   std::vector<uint32_t> keptIndex(stream.vertexCount, UNUSED);
   for (const uint32_t vertex : stream.index) keptIndex[vertex] = 0;
   uint32_t keptCount = 0;
   for (uint32_t& kept : keptIndex)
     if (kept != UNUSED) kept = keptCount++;
-  if (keptCount == stream.vertexCount) return stream;
+  if (keptCount == stream.vertexCount) return;
   for (std::vector<float>* values : {&stream.position, &stream.normal, &stream.uv, &stream.color, &stream.color2, &stream.color3, &stream.timeline, &stream.origin, &stream.loadOffset, &stream.wind, &stream.order, &stream.occlusion}) {
     const size_t width = values->size() / stream.vertexCount;
     for (uint32_t vertex = 0; vertex < stream.vertexCount; vertex++) {
@@ -117,7 +119,58 @@ Stream TemplateStream(const MeshBuffer& mesh) {
   }
   for (uint32_t& vertex : stream.index) vertex = keptIndex[vertex];
   stream.vertexCount = keptCount;
+}
+Stream TemplateStream(const MeshBuffer& mesh) {
+  Stream stream = ToStream(mesh);
+  Compact(stream);
   return stream;
+}
+// A reproductive mesh's surfaces, by where the grower started their u (ReproductiveSurface):
+// each surface's triangles as a stream of its own, its u from 0 (a tube's round it a lobe a
+// unit); none where it has no triangles.
+enum class Surface { Plain,
+                     Skin,
+                     Petal,
+                     Tube };
+Surface SurfaceOf(double u) { return u >= COROLLA_TUBE_U ? Surface::Tube : u >= PETAL_U    ? Surface::Petal
+                                                                       : u >= FRUIT_SKIN_U ? Surface::Skin
+                                                                                           : Surface::Plain; }
+struct SurfaceStreams {
+  std::optional<Stream> plain, skin, petals;
+};
+SurfaceStreams SplitSurfaces(const MeshBuffer& mesh, double lobes) {
+  const Stream whole = ToStream(mesh);
+  auto keep = [&](bool (*on)(Surface)) -> std::optional<Stream> {
+    Stream stream = whole;
+    stream.index.clear();
+    for (size_t k = 0; k + 2 < whole.index.size(); k += 3)
+      if (on(SurfaceOf(whole.uv[size_t(whole.index[k]) * 2])))
+        stream.index.insert(stream.index.end(), {whole.index[k], whole.index[k + 1], whole.index[k + 2]});
+    if (stream.index.empty()) return std::nullopt;
+    Compact(stream);
+    for (size_t vertex = 0; vertex < stream.vertexCount; vertex++) {
+      float& u = stream.uv[vertex * 2];
+      switch (SurfaceOf(u)) {
+      case Surface::Skin:
+        u = static_cast<float>(u - FRUIT_SKIN_U);
+        break;
+      case Surface::Petal:
+        u = static_cast<float>(u - PETAL_U);
+        break;
+      case Surface::Tube:
+        u = static_cast<float>((u - COROLLA_TUBE_U) * lobes);
+        break;
+      case Surface::Plain:
+        break;
+      }
+    }
+    return stream;
+  };
+  SurfaceStreams out;
+  out.plain = keep([](Surface surface) { return surface == Surface::Plain; });
+  out.skin = keep([](Surface surface) { return surface == Surface::Skin; });
+  out.petals = keep([](Surface surface) { return surface == Surface::Petal || surface == Surface::Tube; });
+  return out;
 }
 void HashStream(Fnv& hasher, const Stream* stream) {
   if (!stream) {
@@ -182,10 +235,20 @@ void StreamBounds(const Stream& stream, Vec3& boundsMin, Vec3& boundsMax) {
 
 VerdantTemplateMesh WriteTemplateStream(BlockWriter& block, const Stream& stream);
 
+// a leaves part's card levels (LeafCards): from lods[fromLevel], count cards, their mask
+struct Cards {
+  uint32_t fromLevel = 0, count = 0, maskWidth = 0, maskHeight = 0;
+  std::vector<uint8_t> mask;
+};
 struct Part {
   VerdantPartMaterial material;
   std::vector<std::optional<Stream>> lods;
+  std::optional<Cards> cards;
 };
+// the first level a leaves part's cards take: the first whose rows are at most this many
+constexpr double CARD_ROWS = 2;
+// a card is drawn where its mask covers at least this share of a texel (the full level's edge)
+constexpr double LEAF_CARD_ALPHA_CUTOFF = 0.5;
 struct PackTemplate {
   VerdantTemplateKind kind{};
   std::vector<Part> parts;
@@ -217,6 +280,13 @@ void FinishTempl(PackTemplate& packTemplate) {
     hasher.number(part.material);
     hasher.number(double(part.lods.size()));
     for (const auto& lod : part.lods) HashStream(hasher, lod ? &*lod : nullptr);
+    if (part.cards) {
+      hasher.string("cards");
+      hasher.number(part.cards->fromLevel);
+      hasher.number(part.cards->count);
+      hasher.number(part.cards->maskWidth);
+      hasher.bytes(part.cards->mask.data(), part.cards->mask.size());
+    }
   }
   packTemplate.key = hasher.hash;
   Vec3 boundsMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, boundsMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
@@ -230,6 +300,66 @@ void FinishTempl(PackTemplate& packTemplate) {
   } else {
     packTemplate.boundsMin = {0, 0, 0};
     packTemplate.boundsMax = {0, 0, 0};
+  }
+}
+// HostOptions.leafCards: a "rows" template's leaves part's coarse levels as cards, one for a
+// leaf, three planes for a twig cluster (each in groups by when its leaves fall)
+void AddCards(PackTemplate& packTemplate) {
+  if (!packTemplate.hasLodRows) return;
+  uint32_t fromLevel = 1;
+  while (fromLevel + 1 < TEMPLATE_LOD_LEVELS_MAX && TEMPLATE_LOD_ROWS[fromLevel] > CARD_ROWS) fromLevel++;
+  for (Part& part : packTemplate.parts) {
+    if (part.material != VerdantPartMaterialLeaves || part.lods.empty() || !part.lods[0] || part.lods[0]->index.empty()) continue;
+    const Stream& full = *part.lods[0];
+    const auto present = [](const std::vector<float>& values, bool has) { return has ? std::span<const float>(values) : std::span<const float>(); };
+    CardSource source;
+    source.vertexCount = full.vertexCount;
+    source.position = full.position;
+    source.normal = full.normal;
+    source.color = full.color;
+    source.color2 = present(full.color2, full.hasColor2);
+    source.color3 = present(full.color3, full.hasColor3);
+    source.timeline = present(full.timeline, full.hasTimeline);
+    source.origin = present(full.origin, full.hasOrigin);
+    source.loadOffset = present(full.loadOffset, full.hasLoad);
+    source.wind = full.wind;
+    source.order = full.order;
+    source.occlusion = full.occlusion;
+    source.index = full.index;
+    if (full.hasAttach) source.attach = full.attach;
+    const int count = packTemplate.kind == VerdantTemplateKindCluster ? 3 : 1;
+    // (no more triangles than the coarsest level the cards stand in for)
+    size_t budget = full.index.size() / 3;
+    for (const auto& lod : part.lods)
+      if (lod && !lod->index.empty()) budget = std::min(budget, lod->index.size() / 3);
+    CardLevel level = LeafCards(source, count, budget);
+    if (level.vertexCount == 0) continue;
+    Stream cards;
+    cards.vertexCount = level.vertexCount;
+    cards.position = std::move(level.position);
+    cards.normal = std::move(level.normal);
+    cards.uv = std::move(level.uv);
+    cards.color = std::move(level.color);
+    cards.wind = std::move(level.wind);
+    cards.order = std::move(level.order);
+    cards.occlusion = std::move(level.occlusion);
+    cards.index = std::move(level.index);
+    cards.color2 = std::move(level.color2);
+    cards.hasColor2 = full.hasColor2;
+    cards.color3 = std::move(level.color3);
+    cards.hasColor3 = full.hasColor3;
+    cards.timeline = std::move(level.timeline);
+    cards.hasTimeline = full.hasTimeline;
+    cards.origin = std::move(level.origin);
+    cards.hasOrigin = full.hasOrigin;
+    cards.loadOffset = std::move(level.loadOffset);
+    cards.hasLoad = full.hasLoad;
+    cards.attach = std::move(level.attach);
+    cards.hasAttach = full.hasAttach;
+    if (part.lods.size() <= fromLevel) part.lods.resize(fromLevel + 1);
+    part.lods[fromLevel] = std::move(cards);
+    for (size_t later = fromLevel + 1; later < part.lods.size(); later++) part.lods[later].reset();
+    part.cards = Cards{fromLevel, level.cardCount, level.maskWidth, level.maskHeight, std::move(level.mask)};
   }
 }
 VerdantBounds Bounds(const Vec3& boundsMin, const Vec3& boundsMax) {
@@ -250,6 +380,15 @@ VerdantTemplate WriteTempl(BlockWriter& block, const PackTemplate& packTemplate)
     written.lods = block.records<uint32_t>(part.lods.size());
     for (size_t level = 0; level < part.lods.size(); level++) {
       if (const std::optional<Stream>& lod = part.lods[level]; lod.has_value()) block.putAt(written.lods.offset, level, block.add(WriteTemplateStream(block, lod.value())));
+    }
+    if (part.cards) {
+      VerdantLeafCards cards{};
+      cards.fromLevel = part.cards->fromLevel;
+      cards.count = part.cards->count;
+      cards.mask.width = part.cards->maskWidth;
+      cards.mask.height = part.cards->maskHeight;
+      cards.mask.pixels = block.list(part.cards->mask);
+      written.cards = block.add(cards);
     }
     block.putAt(out.parts.offset, i, written);
   }
@@ -711,7 +850,7 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
 
 constexpr int TP_R = 6 + TUBE_KEYS, TP_AO = 6 + 2 * TUBE_KEYS;
 // a tube record, a point record, and with the growth stream each one's record there (bytes)
-constexpr int TUBE_BYTES = 16, TUBE_POINT_BYTES = 16, TUBE_GROWTH_BYTES = 4, TUBE_GROWTH_POINT_BYTES = 16;
+constexpr int TUBE_BYTES = 16, TUBE_POINT_BYTES = 16, TUBE_GROWTH_BYTES = 4, TUBE_GROWTH_POINT_BYTES = 16, TUBE_SHED_LOBE_BYTES = 12;
 constexpr int WIND_TUBE_BYTES = 4, WIND_POINT_BYTES = 4;
 constexpr uint32_t NO_POINT = 0xffffffffu;
 std::array<int, 2> OctEncode(double x, double y, double z) {
@@ -729,7 +868,8 @@ struct PackedTubes {
   uint32_t tubeCount = 0, pointCount = 0;
   std::vector<uint8_t> tubeBytes, pointBytes;
   Vec3 positionMin{}, range{};
-  double age = 0, years = 0, radiusMax = 0, junctionSwell = 0, rootJunctionSwell = 0;
+  double age = 0, years = 0, radiusMax = 0, junctionSwell = 0, rootJunctionSwell = 0, barkRidge = 0, collarWrinkles = 0;
+  double lobeMax = 0; // the scale of the points' lobe bytes (TubeCrossSection.lobeMax)
   // the wind rig (WindRig): a record a tube and a point
   std::vector<uint8_t> windTubeBytes, windPointBytes;
   double frequencyMax = 0, turnMax = 0;
@@ -737,7 +877,7 @@ struct PackedTubes {
   std::vector<int16_t> load;
   double loadMax = 0;
   // the growth stream (TubeGrowth): each tube's and each point's history
-  std::vector<uint8_t> growthTubeBytes, growthPointBytes;
+  std::vector<uint8_t> growthTubeBytes, growthPointBytes, shedLobeBytes;
   double timeMax = 0, growthRadiusMax = 0;
   bool hasOcclusionKeys = false;
   std::vector<uint8_t> occlusionKeys;
@@ -812,6 +952,115 @@ std::vector<uint32_t> TubeOutputOrder(const TubeSet& tubeSet, const std::vector<
   }
   return outputOrder;
 }
+// Each point's lobes under the limbs its tube bears (TubeCrossSection; point bytes 12..15): two
+// a point, each x, y across the tube (along its frame normal, and tangent × frame normal) × the
+// point's radius. A limb a fifth of its parent's radius or more swells its parent under it by
+// limbLobe × its radius, fading over limbLobeLength of the parent's diameters down it and one
+// radius up; limbs take the two in turn up the parent, so a lobe changes smoothly along it.
+// The limbs standing at the age make `lobes` (and `onset`, when a point's began); those shed by
+// then make `shed`, as they were when shed, with `shedTimes`: when the point's began, were shed,
+// and were grown over (the parent's radius there grown by the limb's). Empty: no lobes.
+struct TubeLobeSet {
+  std::vector<double> lobes, onset, shed, shedTimes;
+};
+template <typename PlaceOut>
+TubeLobeSet TubeLobes(const TubeSet& tubeSet, const std::vector<size_t>& pointsOut, const PlaceOut& placeOut) {
+  constexpr double LIMB_LEAST = 0.2, LIMB_FULL = 1.0 / 3, LOBE_MOST = 0.6;
+  TubeLobeSet out;
+  if (!(tubeSet.limbLobe > 0 && tubeSet.oldWoodFull > 0)) return out;
+  const std::vector<float>&tubes = tubeSet.tubes, &points = tubeSet.points;
+  const size_t tubeCount = tubes.size() / TUBE_STRIDE, pointCount = points.size() / TUBE_POINT_STRIDE;
+  const double age = tubeSet.age;
+  std::vector<std::vector<size_t>> limbs(tubeCount);
+  for (size_t tube = 0; tube < tubeCount; tube++) {
+    const float* record = &tubes[tube * TUBE_STRIDE];
+    if (record[2] < 0 || (static_cast<int>(record[7]) & TUBE_ROOT) != 0 || pointsOut[tube] < 2) continue;
+    const auto parent = static_cast<size_t>(record[2]);
+    if ((static_cast<int>(tubes[parent * TUBE_STRIDE + 7]) & TUBE_PROFILED) != 0) limbs[parent].push_back(tube);
+  }
+  out.lobes.assign(pointCount * 4, 0);
+  out.onset.assign(pointCount, 0);
+  out.shed.assign(pointCount * 4, 0);
+  out.shedTimes.assign(pointCount * 3, 0);
+  auto unit = [](const Vec3& a) {
+    const double length = vector3::Len(a);
+    return length > 1e-12 ? vector3::Scale(a, 1 / length) : Vec3{0, 0, 0};
+  };
+  for (size_t parent = 0; parent < tubeCount; parent++) {
+    std::vector<size_t>& borne = limbs[parent];
+    const auto first = static_cast<size_t>(tubes[parent * TUBE_STRIDE]), count = pointsOut[parent];
+    if (borne.empty() || count < 2) continue;
+    std::sort(borne.begin(), borne.end(), [&](size_t a, size_t b) { return tubes[a * TUBE_STRIDE + 3] != tubes[b * TUBE_STRIDE + 3] ? tubes[a * TUBE_STRIDE + 3] < tubes[b * TUBE_STRIDE + 3] : a < b; });
+    const double end = js::Min(age, tubes[parent * TUBE_STRIDE + 4]);
+    std::vector<Vec3> place(count), across(count), side(count);
+    std::vector<double> along(count, 0);
+    for (size_t q = 0; q < count; q++) {
+      place[q] = placeOut(first, first + q);
+      if (q > 0) along[q] = along[q - 1] + vector3::Len(vector3::Sub(place[q], place[q - 1]));
+    }
+    for (size_t q = 0; q < count; q++) {
+      // the frame the viewer draws the point with
+      const Vec3 tangent = unit(vector3::Sub(place[std::min(q + 1, count - 1)], place[q > 0 ? q - 1 : q]));
+      const float* normal = &points[(first + q) * TUBE_POINT_STRIDE + 3];
+      across[q] = unit(vector3::AddScaled({normal[0], normal[1], normal[2]}, tangent, -(normal[0] * tangent[0] + normal[1] * tangent[1] + normal[2] * tangent[2])));
+      side[q] = vector3::Cross(tangent, across[q]);
+    }
+    auto radiusAt = [&](size_t q, double time) { return TubeRadiusAt(points, (first + q) * TUBE_POINT_STRIDE, time); };
+    size_t rank[2] = {0, 0};
+    for (const size_t limb : borne) {
+      const auto junction = static_cast<size_t>(tubes[limb * TUBE_STRIDE + 3]), limbFirst = static_cast<size_t>(tubes[limb * TUBE_STRIDE]);
+      if (junction >= count) continue;
+      const double death = tubes[limb * TUBE_STRIDE + 4], born = points[limbFirst * TUBE_POINT_STRIDE + 6];
+      const bool isShed = !(death > age);
+      // (a shed limb's lobe as it was when shed, the parent's radius then)
+      const double when = isShed ? js::Min(death, end) : end;
+      const double limbRadius = TubeRadiusAt(points, limbFirst * TUBE_POINT_STRIDE, js::Min(age, death)), seatRadius = radiusAt(junction, when);
+      const double share = SmoothStep(LIMB_LEAST, LIMB_FULL, limbRadius / js::Max(1e-9, seatRadius));
+      if (!(share > 0)) continue;
+      const size_t slot = rank[isShed ? 1 : 0]++ % 2;
+      double healed = age;
+      if (isShed && radiusAt(junction, age) >= seatRadius + limbRadius) {
+        double lo = when, hi = age;
+        for (int step = 0; step < 24; step++) {
+          const double mid = (lo + hi) / 2;
+          (radiusAt(junction, mid) >= seatRadius + limbRadius ? hi : lo) = mid;
+        }
+        healed = hi;
+      }
+      const Vec3 direction = vector3::Sub(placeOut(limbFirst, limbFirst + 1), placeOut(limbFirst, limbFirst));
+      const double below = tubeSet.limbLobeLength * 2 * seatRadius, above = seatRadius;
+      std::vector<double>& lobes = isShed ? out.shed : out.lobes;
+      for (size_t q = 0; q < count; q++) {
+        const double drop = along[junction] - along[q], x = drop >= 0 ? drop / below : -drop / above;
+        if (x >= 1) continue;
+        const Vec3 tangent = vector3::Cross(across[q], side[q]);
+        const Vec3 toward = unit(vector3::AddScaled(direction, tangent, -vector3::Dot(direction, tangent)));
+        const double swell = tubeSet.limbLobe * limbRadius * share * (1 - x) * (1 - x) / js::Max(1e-9, isShed ? radiusAt(q, when) : radiusAt(q, end));
+        lobes[(first + q) * 4 + slot * 2] += swell * vector3::Dot(toward, across[q]);
+        lobes[(first + q) * 4 + slot * 2 + 1] += swell * vector3::Dot(toward, side[q]);
+        if (!isShed) {
+          out.onset[first + q] = js::Max(out.onset[first + q], born);
+        } else {
+          double* times = &out.shedTimes[(first + q) * 3];
+          times[0] = js::Max(times[0], born);
+          times[1] = js::Max(times[1], when);
+          times[2] = js::Max(times[2], healed);
+        }
+      }
+    }
+    for (std::vector<double>* lobes : {&out.lobes, &out.shed})
+      for (size_t q = 0; q < count; q++)
+        for (size_t slot = 0; slot < 2; slot++) {
+          double* lobe = &(*lobes)[(first + q) * 4 + slot * 2];
+          const double size = js::Hypot(lobe[0], lobe[1]);
+          if (size > LOBE_MOST) {
+            lobe[0] *= LOBE_MOST / size;
+            lobe[1] *= LOBE_MOST / size;
+          }
+        }
+  }
+  return out;
+}
 // The tubes as they stand at the age (TubeSet: a place, a radius and a frame a point) and
 // how they came to (TubeGrowth: when each point formed, its radius over time, when a tube
 // was shed). A standing tube's tip, growing toward a point not yet formed, goes out where
@@ -853,6 +1102,10 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
   };
   Vec3 positionMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, positionMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   double timeMax = age, radiusMax = 0, growthRadiusMax = 0, turnMax = 0, frequencyMax = 0;
+  const TubeLobeSet lobeSet = TubeLobes(tubeSet, pointsOut, placeOut);
+  const std::vector<double>&lobes = lobeSet.lobes, &lobeOnset = lobeSet.onset;
+  for (const double lobe : lobes) packed.lobeMax = js::Max(packed.lobeMax, js::Abs(lobe));
+  for (const double lobe : lobeSet.shed) packed.lobeMax = js::Max(packed.lobeMax, js::Abs(lobe));
   for (size_t tube = 0; tube < tubeCount; tube++) {
     const auto first = static_cast<size_t>(tubes[tube * TUBE_STRIDE]);
     const double end = js::Min(age, tubes[tube * TUBE_STRIDE + 4]);
@@ -891,6 +1144,7 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
     Put<uint16_t>(packed.tubeBytes, tubeByteOffset + 4, static_cast<uint16_t>(stands ? count : 0));
     Put<uint32_t>(packed.tubeBytes, tubeByteOffset + 6, tubes[tubeOffset + 2] < 0 ? 0xffffffffu : packed.tubeIndexOf[static_cast<size_t>(tubes[tubeOffset + 2])]);
     Put<uint16_t>(packed.tubeBytes, tubeByteOffset + 10, static_cast<uint16_t>(tubes[tubeOffset + 3]));
+    if (i < tubeSet.tubeCorners.size()) packed.tubeBytes[tubeByteOffset + 12] = static_cast<uint8_t>(tubeSet.tubeCorners[i]);
     packed.tubeBytes[tubeByteOffset + 14] = static_cast<uint8_t>(tubes[tubeOffset + 5]);
     packed.tubeBytes[tubeByteOffset + 15] = static_cast<uint8_t>((static_cast<int>(tubes[tubeOffset + 6]) & 3) | ((static_cast<int>(tubes[tubeOffset + 7]) & 3) << 2) | (static_cast<int>(tubes[tubeOffset + 7]) & (TUBE_ROOT | TUBE_PROFILED)));
     Put<uint16_t>(packed.growthTubeBytes, growthByteOffset, static_cast<uint16_t>(count));
@@ -911,6 +1165,8 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
       Put<uint16_t>(packed.pointBytes, pointByteOffset + 8, static_cast<uint16_t>(radiusMax > 0 ? js::Min(65535, js::Round(TubeRadiusAt(points, pointOffset, end) / radiusMax * 65535)) : 0));
       packed.pointBytes[pointByteOffset + 10] = static_cast<uint8_t>(Unorm(points[pointOffset + TP_AO], 0, 1, 255));
       packed.pointBytes[pointByteOffset + 11] = static_cast<uint8_t>(Unorm(points[pointOffset + TP_AO + 1], 0, 1, 255));
+      if (packed.lobeMax > 0)
+        for (size_t k = 0; k < 4; k++) Put<int8_t>(packed.pointBytes, pointByteOffset + 12 + k, static_cast<int8_t>(Snorm(lobes[j * 4 + k] / packed.lobeMax, 127)));
       Put<uint16_t>(packed.windPointBytes, out * WIND_POINT_BYTES, static_cast<uint16_t>(Unorm(points[pointOffset + TP_AO + 2], 0, turnMax, 65535)));
       packed.windPointBytes[out * WIND_POINT_BYTES + 2] = static_cast<uint8_t>(Unorm(points[pointOffset + TP_AO + 3], 0, 1, 255));
       const double startCode = Unorm(formedOut(first, j), 0, timeMax, 65535), startTime = startCode / 65535 * timeMax;
@@ -922,6 +1178,22 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
       for (size_t k = 1; k < TUBE_KEYS; k++) packed.growthPointBytes[growthPointOffset + 3 + k] = static_cast<uint8_t>(Unorm(points[pointOffset + 6 + k], startTime, js::Max(0, end - startTime), 255));
       for (size_t k = 0; k < TUBE_KEYS; k++)
         packed.growthPointBytes[growthPointOffset + 9 + k] = static_cast<uint8_t>(decodedRadius > 0 ? js::Round(js::Sqrt(js::Min(1, js::Max(0, points[pointOffset + TP_R + k] / decodedRadius))) * 255) : 0);
+      if (packed.lobeMax > 0 && age > 0) packed.growthPointBytes[growthPointOffset + 15] = static_cast<uint8_t>(js::Min(255, js::Ceil(js::Max(0, lobeOnset[j]) / age * 255)));
+      int8_t shedCodes[4] = {0, 0, 0, 0};
+      if (packed.lobeMax > 0)
+        for (size_t k = 0; k < 4; k++) shedCodes[k] = static_cast<int8_t>(Snorm(lobeSet.shed[j * 4 + k] / packed.lobeMax, 127));
+      if (age > 0 && (shedCodes[0] != 0 || shedCodes[1] != 0 || shedCodes[2] != 0 || shedCodes[3] != 0)) {
+        // a shed limb's lobe (TubeGrowth.shedLobes): the point, the lobes, when they began, were shed and grown over
+        const size_t record = packed.shedLobeBytes.size();
+        packed.shedLobeBytes.resize(record + TUBE_SHED_LOBE_BYTES, 0);
+        Put<uint32_t>(packed.shedLobeBytes, record, out);
+        for (size_t k = 0; k < 4; k++) Put<int8_t>(packed.shedLobeBytes, record + 4 + k, shedCodes[k]);
+        const double* times = &lobeSet.shedTimes[j * 3];
+        const double began = js::Min(255, js::Ceil(js::Max(0, times[0]) / age * 255)), shed = js::Max(began, js::Min(255, js::Round(times[1] / age * 255)));
+        packed.shedLobeBytes[record + 8] = static_cast<uint8_t>(began);
+        packed.shedLobeBytes[record + 9] = static_cast<uint8_t>(shed);
+        packed.shedLobeBytes[record + 10] = static_cast<uint8_t>(js::Max(shed, js::Min(255, js::Floor(times[2] / age * 255))));
+      }
     }
   }
   if (tubeSet.hasCropOffsets) {
@@ -955,6 +1227,8 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
   packed.pointIndexOf = std::move(pointIndexOf);
   packed.junctionSwell = tubeSet.junctionSwell;
   packed.rootJunctionSwell = tubeSet.rootJunctionSwell;
+  packed.barkRidge = tubeSet.barkRidge;
+  packed.collarWrinkles = tubeSet.collarWrinkles;
   return packed;
 }
 // Of a set with lives, only the instances still there at the plant's age (gone 65535), in order
@@ -1031,6 +1305,7 @@ VerdantTubeSet WriteTubes(BlockWriter& block, const PackedTubes& packed, const T
   if (growth) {
     VerdantTubeGrowth written{};
     if (packed.hasOcclusionKeys) written.aoKeys = block.list(packed.occlusionKeys);
+    if (!packed.shedLobeBytes.empty()) written.shedLobes = block.list(packed.shedLobeBytes);
     written.age = packed.age;
     written.timeMax = packed.timeMax;
     written.radiusMax = packed.growthRadiusMax;
@@ -1047,12 +1322,14 @@ VerdantTubeSet WriteTubes(BlockWriter& block, const PackedTubes& packed, const T
   out.radiusMax = packed.radiusMax;
   out.junctionSwell = packed.junctionSwell;
   out.rootJunctionSwell = packed.rootJunctionSwell;
+  out.barkRidge = packed.barkRidge;
+  out.collarWrinkles = packed.collarWrinkles;
   std::vector<double> tintColors;
   for (const Vec3& color : tint.tintColors) tintColors.insert(tintColors.end(), color.begin(), color.end());
   out.tintColors = block.list(tintColors);
   out.tintColors.count /= 3;
   if (tint.dieDown) out.dieDown = block.add(*tint.dieDown);
-  out.crossSection = {tint.ribCount, tint.ribDepth, tint.padWidth, tint.padThickness, tint.padRadius, tint.buttressCount, tint.buttressReach};
+  out.crossSection = {tint.ribCount, tint.ribDepth, tint.padWidth, tint.padThickness, tint.padRadius, tint.buttressCount, tint.buttressReach, tint.cornerRounding, {tint.cornerRoundRadius[0], tint.cornerRoundRadius[1]}, tint.fluteCount, tint.fluteDepth, tint.fluteTwist, tint.lumpDepth, tint.lumpLength, packed.lobeMax, {tint.oldWoodOnset, tint.oldWoodFull}};
   return out;
 }
 
@@ -1065,6 +1342,7 @@ VerdantBladeShape WriteBladeShape(const OrganSet& organSet) {
   out.sag = LaminaSag(leafSettings);
   out.apexShape = leafSettings.laminaApexShape;
   out.baseShape = leafSettings.laminaBaseShape;
+  out.falcate = leafSettings.laminaFalcate;
   out.lobes = leafSettings.lobing == Lobing::Palmate ? 0 : js::Max(0, js::Round(js::OrElse(leafSettings.marginLobes, 0)));
   out.lobeDepth = leafSettings.marginLobeDepth;
   out.serration = leafSettings.marginSerration;
@@ -1327,12 +1605,22 @@ VerdantBarkTexture BarkTextureOf(uint32_t normal, uint32_t detail, double scale)
   return out;
 }
 
+// A patterned surface's glTF maps (PlantMaterials.images; NO_IMAGE: none): the base colour's,
+// the roughness's (over roughnessFactor), the relief's, the clear coat's, and the
+// transmission's (its factor times transmissionScale).
+struct SurfaceImages {
+  static constexpr uint32_t NO_IMAGE = UINT32_MAX;
+  uint32_t baseColor = NO_IMAGE, roughness = NO_IMAGE, normal = NO_IMAGE, coat = NO_IMAGE, transmission = NO_IMAGE;
+  double roughnessFactor = 0, transmissionScale = 1;
+};
 // bark: the wood's, its pattern written as extras.bark, its maps barkImages; veins: the vein
-// texture (images[0]) its normal map and its transmission's
+// texture (images[0]) its normal map and its transmission's; surface: a patterned surface's maps
 VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double roughness, bool doubleSided, double transmission, const Vec3& transmissionColor, double hairs = 0,
-                         double bloom = 0, double gloss = 0, const Params* bark = nullptr, bool veins = false, const BarkImages& barkImages = {}) {
-  const double transmissionFactor = Clamp(js::OrElse(transmission, 0), 0, 1), hairFactor = Clamp(js::OrElse(hairs, 0), 0, 1), bloomFactor = Clamp(js::OrElse(bloom, 0), 0, 1),
-               glossFactor = Clamp(js::OrElse(gloss, 0), 0, 1);
+                         double bloom = 0, double gloss = 0, const Params* bark = nullptr, bool veins = false, const BarkImages& barkImages = {},
+                         const SurfaceImages& surface = {}) {
+  constexpr uint32_t NO_IMAGE = SurfaceImages::NO_IMAGE;
+  const double transmissionFactor = Clamp(js::OrElse(transmission, 0) * (surface.transmission != NO_IMAGE ? surface.transmissionScale : 1), 0, 1),
+               hairFactor = Clamp(js::OrElse(hairs, 0), 0, 1), bloomFactor = Clamp(js::OrElse(bloom, 0), 0, 1), glossFactor = Clamp(js::OrElse(gloss, 0), 0, 1);
   const bool aged = bark != nullptr && bark->oldBarkFromRadius > 0;
   const bool young = bark != nullptr && bark->youngBarkToRadius > 0;
   const bool patterned = bark != nullptr && (bark->barkPattern != BarkPattern::Smooth || aged || young);
@@ -1343,6 +1631,17 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
   out.pbrMetallicRoughness.roughnessFactor = Clamp(roughness, 0, 1);
   out.doubleSided = static_cast<uint8_t>(doubleSided);
   out.alphaMode = VerdantAlphaModeOPAQUE;
+  if (surface.baseColor != NO_IMAGE) out.pbrMetallicRoughness.baseColorTexture = block.add(VerdantTextureInfo{surface.baseColor});
+  if (surface.roughness != NO_IMAGE) {
+    out.pbrMetallicRoughness.roughnessFactor = surface.roughnessFactor;
+    out.pbrMetallicRoughness.metallicRoughnessTexture = block.add(VerdantTextureInfo{surface.roughness});
+  }
+  if (surface.normal != NO_IMAGE) {
+    VerdantNormalTextureInfo normal{};
+    normal.index = surface.normal;
+    normal.scale = 1;
+    out.normalTexture = block.add(normal);
+  }
   if (veins) {
     VerdantNormalTextureInfo normal{};
     normal.index = 0;
@@ -1367,6 +1666,19 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
     written.relief01 = Clamp(bark->barkRelief, 0, 1);
     if (barkImages.normal != BarkImages::NO_IMAGE) written.texture = block.add(BarkTextureOf(barkImages.normal, barkImages.detail, written.scaleM));
     Fill(written.secondaryColor, HexRgb(bark->barkSecondaryColor.view()));
+    VerdantBarkShape& shape = written.shape;
+    shape.twistDeg = Clamp(bark->barkTwist, -45, 45);
+    shape.ridgeInterlace01 = Clamp(bark->barkInterlace, 0, 1);
+    shape.ridgeBreak01 = Clamp(bark->barkRidgeBreak, 0, 1);
+    shape.furrowToRidgeRatio = Clamp(bark->barkFurrowWidth, 0.05, 3);
+    shape.ridgeFlat01 = Clamp(bark->barkRidgeFlat, 0, 1);
+    shape.plateAspectRatio = Clamp(bark->barkPlateAspect, 0, 6);
+    shape.crackDepth01 = Clamp(bark->barkCrackDepth, 0, 1);
+    shape.lenticelLengthRatio = Clamp(bark->barkLenticelLength, 0.1, 4);
+    shape.lenticelSpacingRatio = Clamp(bark->barkLenticelSpacing, 0, 4);
+    shape.peelCurl01 = Clamp(bark->barkPeelCurl, 0, 1);
+    shape.peelShare01 = Clamp(bark->barkPeelShare, 0, 1);
+    shape.irregularity01 = Clamp(bark->barkIrregularity, 0, 1);
     if (aged) {
       VerdantOldBark old{};
       old.pattern = static_cast<uint8_t>(bark->oldBarkPattern);
@@ -1390,6 +1702,7 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
     diffuse.diffuseTransmissionFactor = transmissionFactor;
     Fill(diffuse.diffuseTransmissionColorFactor, transmissionColor);
     if (veins) diffuse.diffuseTransmissionTexture = block.add(VerdantTextureInfo{0});
+    if (surface.transmission != NO_IMAGE) diffuse.diffuseTransmissionTexture = block.add(VerdantTextureInfo{surface.transmission});
     extensions.KHR_materials_diffuse_transmission = block.add(diffuse);
   }
   if (hairFactor > 0 || bloomFactor > 0) {
@@ -1399,7 +1712,11 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
     sheen.sheenRoughnessFactor = (hairFactor * 0.55 + bloomFactor * 0.35) / (hairFactor + bloomFactor);
     extensions.KHR_materials_sheen = block.add(sheen);
   }
-  if (glossFactor > 0) extensions.KHR_materials_clearcoat = block.add(VerdantClearcoat{glossFactor, Mix(0.3, 0.06, glossFactor)});
+  if (glossFactor > 0) {
+    VerdantClearcoat coat{glossFactor, Mix(0.3, 0.06, glossFactor)};
+    if (surface.coat != NO_IMAGE) coat.clearcoatTexture = block.add(VerdantTextureInfo{surface.coat});
+    extensions.KHR_materials_clearcoat = block.add(coat);
+  }
   out.extensions = block.add(extensions);
   return out;
 }
@@ -1492,10 +1809,17 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     sizes.push_back({veins.width, veins.height});
     repeats.push_back(false);
   }
+  const auto undersideImage = static_cast<uint32_t>(pixels.size());
+  if (!veins.undersidePixels.empty()) {
+    pixels.push_back(&veins.undersidePixels);
+    sizes.push_back({veins.width, veins.height});
+    repeats.push_back(false);
+  }
   const bool aged = config.oldBarkFromRadius > 0;
   static const BarkTexture none;
-  const BarkTexture& barkMaps = BarkMaps(config.barkPattern);
-  const BarkTexture& oldMaps = aged && config.oldBarkPattern != config.barkPattern ? BarkMaps(config.oldBarkPattern) : none;
+  const BarkShape barkShape = BarkShapeOf(config, config.barkPattern), oldShape = BarkShapeOf(config, config.oldBarkPattern);
+  const BarkTexture& barkMaps = BarkMaps(barkShape);
+  const BarkTexture& oldMaps = aged && config.oldBarkPattern != config.barkPattern ? BarkMaps(oldShape) : none;
   BarkImages barkImages;
   auto addMaps = [&](const BarkTexture& maps, uint32_t& normal, uint32_t& detail) {
     if (maps.width == 0) return;
@@ -1515,12 +1839,87 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     barkImages.oldDetail = barkImages.detail;
   }
   out.wood = Material(block, VerdantMaterialNameWood, config.woodRoughness, false, 0, {0, 0, 0}, 0, 0, 0, &config, false, barkImages);
-  const Transmission reproductive = TransmissionOf(HexRgb(config.reproTransmittance.view()));
   Transmission leaf = TransmissionOf(LeafTransmittance(config));
+  if (config.leafCards) {
+    // (no veins: a card passes the blade's share as a whole)
+    VerdantMaterial cards = Material(block, VerdantMaterialNameLeaves, config.leafRoughness, config.leafTwoSided, leaf.factor, leaf.color, config.leafPubescence, config.leafGlaucousness,
+                                     config.leafCuticleGloss);
+    cards.alphaMode = VerdantAlphaModeMASK;
+    cards.alphaCutoff = block.add(LEAF_CARD_ALPHA_CUTOFF);
+    out.leafCards = block.add(cards);
+  }
   // (the veins hold back some light: the lamina passes the more, so the blade passes the given share)
   if (veins.width > 0 && leaf.factor > 0) leaf.factor = js::Min(1, leaf.factor / js::Max(0.05, veins.meanPassed));
   out.leaves = Material(block, VerdantMaterialNameLeaves, config.leafRoughness, config.leafTwoSided, leaf.factor, leaf.color, config.leafPubescence, config.leafGlaucousness,
                         config.leafCuticleGloss, nullptr, veins.width > 0);
+  // then the fruit skin's pattern and relief, then the petals'
+  auto addImage = [&](const std::vector<uint8_t>& image, uint32_t width, uint32_t height, bool repeat) {
+    pixels.push_back(&image);
+    sizes.push_back({width, height});
+    repeats.push_back(repeat);
+    return static_cast<uint32_t>(pixels.size() - 1);
+  };
+  const Transmission reproductive = TransmissionOf(HexRgb(config.reproTransmittance.view()));
+  auto reproductiveMaterial = [&](VerdantMaterialName name, const SurfaceImages& surface) {
+    return Material(block, name, config.reproRoughness, true, reproductive.factor, reproductive.color, 0, config.reproBloom, config.reproCuticleGloss, nullptr, false, {}, surface);
+  };
+  FruitSkinImages skinImages;
+  PetalImage petalImage;
+  if (FruitSkinPatterned(config)) {
+    const FruitSkinTexture& maps = FruitSkinMaps(config);
+    VerdantFruitSkin skin{};
+    skin.blush01 = Clamp(config.fruitBlush, 0, 1);
+    Fill(skin.blushColor, HexRgb(config.fruitBlushColor.view()));
+    skin.blushStreaks01 = Clamp(config.fruitBlushStreaks, 0, 1);
+    const double lightAzimuth = DegreesToRadians(config.lightAz), lightElevation = DegreesToRadians(config.lightEl);
+    Fill(skin.blushToward, vector3::Norm({js::Cos(lightElevation) * js::Cos(lightAzimuth), js::Sin(lightElevation), js::Cos(lightElevation) * js::Sin(lightAzimuth)}));
+    skin.stripeContrast01 = Clamp(config.fruitStripeContrast, 0, 1);
+    Fill(skin.russetColor, HexRgb(config.fruitRussetColor.view()));
+    Fill(skin.lenticelColor, HexRgb(config.fruitLenticelColor.view()));
+    Fill(skin.nettingColor, HexRgb(config.fruitNettingColor.view()));
+    Fill(skin.skinColor, HexRgb(config.fruitMatureColor.view()));
+    SurfaceImages surface;
+    if (maps.width > 0) skin.pattern = block.add(addImage(maps.pattern, maps.width, maps.height, true));
+    skinImages = FruitSkinGltf(config, maps);
+    surface.baseColor = addImage(skinImages.albedo, skinImages.width, skinImages.height, true);
+    if (!skinImages.surface.empty()) {
+      surface.roughness = surface.coat = addImage(skinImages.surface, skinImages.width, skinImages.height, true);
+      surface.roughnessFactor = skinImages.roughnessFactor;
+    }
+    if (!maps.normal.empty()) {
+      surface.normal = addImage(maps.normal, maps.width, maps.height, true);
+      skin.normal = block.add(surface.normal);
+    }
+    skin.material = reproductiveMaterial(VerdantMaterialNameFruitSkin, surface);
+    out.fruitSkin = block.add(skin);
+  }
+  const PetalTexture& petalMaps = PetalMaps(config);
+  if (petalMaps.width > 0) {
+    VerdantPetalPattern petals{};
+    Fill(petals.veinColor, HexRgb(config.petalVeinColor.view()));
+    Fill(petals.eyeColor, HexRgb(config.petalEyeColor.view()));
+    Fill(petals.spotColor, HexRgb(config.petalSpotColor.view()));
+    petals.edgeTranslucency01 = Clamp(config.petalEdgeTranslucency, 0, 1);
+    petals.lobeCount = PetalLobes(config);
+    const PetalShades shades = PetalColors(config);
+    Fill(petals.baseColor, shades.base);
+    Fill(petals.tipColor, shades.tip);
+    petals.texture = addImage(petalMaps.pixels, petalMaps.width, petalMaps.height, true);
+    petalImage = PetalGltf(config, petalMaps);
+    SurfaceImages surface;
+    surface.baseColor = surface.transmission = addImage(petalImage.pixels, petalMaps.width, petalMaps.height, true);
+    surface.transmissionScale = petalImage.transmissionScale;
+    petals.material = reproductiveMaterial(VerdantMaterialNamePetals, surface);
+    out.petals = block.add(petals);
+  }
+  if (!veins.undersidePixels.empty()) {
+    VerdantLeafUnderside underside{};
+    underside.texture.index = undersideImage;
+    underside.texture.scale = 1;
+    const Vec3 sori = HexRgb(config.leafSoriColor.view());
+    Fill(underside.soriColor, {sori[0], sori[1], sori[2]});
+    out.leaves.underside = block.add(underside);
+  }
   out.images = block.records<VerdantImage>(pixels.size());
   for (size_t k = 0; k < pixels.size(); k++) {
     VerdantImage image{};
@@ -1530,7 +1929,7 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     image.repeat = static_cast<uint8_t>(repeats[k]);
     block.putAt(out.images.offset, k, image);
   }
-  out.reproductive = Material(block, VerdantMaterialNameReproductive, config.reproRoughness, true, reproductive.factor, reproductive.color, 0, config.reproBloom, config.reproCuticleGloss);
+  out.reproductive = reproductiveMaterial(VerdantMaterialNameReproductive, {});
   out.support = Material(block, VerdantMaterialNameSupport, 0.7, false, 0, {0, 0, 0});
   return out;
 }
@@ -1568,6 +1967,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   std::vector<SetAccumulator> sets;
   std::map<int, size_t> setOf;
   auto templateIndexOf = [&](PackTemplate&& packTemplate) {
+    if (config.leafCards) AddCards(packTemplate);
     FinishTempl(packTemplate);
     auto existing = byKey.find(packTemplate.key);
     if (existing != byKey.end()) return existing->second;
@@ -1849,6 +2249,8 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     addTo(id, true, false, {&fallen.instances, count, &fallen.timeline, nullptr, &fallen.life, nullptr, nullptr});
     sets[setOf[id]].litter = true;
   };
+  const bool patternedSurfaces = FruitSkinPatterned(config) || PetalsPatterned(config);
+  const double lobeCount = PetalLobes(config);
   for (const int reproductionIndex : grower.outReproductionSets) {
     Grower::ReproductionSet& reproductionSet = grower.reproductionSets[size_t(reproductionIndex)];
     PackTemplate packTemplate;
@@ -1867,7 +2269,23 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
       packTemplate.lodKind = VerdantLodKindHull;
       packTemplate.lodSize = reproductionSet.lodSize;
     }
-    packTemplate.parts.push_back(std::move(reproductivePart));
+    if (!reproductionSet.leafMaterial && patternedSurfaces) {
+      // its patterned surfaces each a part in its own material, at the same levels
+      Part plain{VerdantPartMaterialReproductive, {}}, skin{VerdantPartMaterialFruitSkin, {}}, petals{VerdantPartMaterialPetals, {}};
+      for (size_t level = 0; level < reproductivePart.lods.size(); level++) {
+        const MeshBuffer* mesh = level == 0 ? &reproductionSet.templateMesh : &reproductionSet.coarseLevels[level - 1];
+        SurfaceStreams split = reproductivePart.lods[level] ? SplitSurfaces(*mesh, lobeCount) : SurfaceStreams{};
+        plain.lods.push_back(std::move(split.plain));
+        skin.lods.push_back(std::move(split.skin));
+        petals.lods.push_back(std::move(split.petals));
+      }
+      reproductivePart.lods.clear();
+      for (Part* part : {&plain, &skin, &petals}) {
+        while (!part->lods.empty() && !part->lods.back()) part->lods.pop_back();
+        if (!part->lods.empty() && part->lods[0]) packTemplate.parts.push_back(std::move(*part));
+      }
+    } else
+      packTemplate.parts.push_back(std::move(reproductivePart));
     packTemplate.timeline = reproductionSet.kind == 1 ? VerdantTimelineKindFruit : VerdantTimelineKindOrgan;
     if (reproductionSet.hasCollider) {
       packTemplate.hasCollider = true;
@@ -1883,7 +2301,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     if (reproductionSet.swells) sets[setOf[id]].swells = true;
     sets[setOf[id]].ripeNod = js::Max(sets[setOf[id]].ripeNod, reproductionSet.ripeNod);
     sets[setOf[id]].sizeAtSet = js::Max(sets[setOf[id]].sizeAtSet, reproductionSet.sizeAtSet);
-    if (reproductionSet.kind == 1 && !reproductionSet.onGround) fallenFruit(reproductionSet, packTemplates[size_t(id)], id);
+    if (reproductionSet.kind == 1 && !reproductionSet.onGround && !reproductionSet.dehisces) fallenFruit(reproductionSet, packTemplates[size_t(id)], id);
   }
   const double tubeAge = grower.tubes.age;
   // the seasons in which the plant drawn changes: of the instances there at its age

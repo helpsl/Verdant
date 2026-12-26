@@ -6,7 +6,8 @@
   "ecology.warmestMonthMinC: its site: temperate broadleaf woodland, deep rich soil",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "Japanese maple (Acer palmatum, a red-leaved Atropurpureum form; the species is green in summer): often several-stemmed and branched low, opposite (decussate) branching in layered tiers, a dome wider than tall; small deeply cut palmate leaves",
-  "wood.barkPattern: ridged with age"
+  "wood.barkPattern: ridged with age",
+  "wood.branchBarkRidge01, branchCollarWrinkles01: maples' crotch ridges raised and clear on the smoother young bark (Shigo 1985, Can. J. Bot. 63:1391); the heights estimates from photographs"
  ],
  "params": {
   "growth.leafLitterYears": 1,
@@ -59,6 +60,8 @@
   "wood.woodAreaPerLeafArea": 8e-05,
   "wood.disusedPipesPerYear": 0.05,
   "wood.barkAlbedo": [0.156, 0.114, 0.098],
+  "wood.branchBarkRidge01": 0.6,
+  "wood.branchCollarWrinkles01": 0.4,
   "wood.barkPattern": "Furrowed",
   "wood.barkPatternScaleM": 0.03,
   "wood.barkRelief01": 0.5,

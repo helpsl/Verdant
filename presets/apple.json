@@ -13,7 +13,12 @@
   "growth.leafOutTimeYears: apple: flowers as its leaves unfold",
   "growth.leafAutumnTimeYears: still green at harvest",
   "wood.barkPattern: grey-brown, flaking in small scales",
-  "orders[0].branchingStart01: a clear trunk of about a metre under an open-centred crown, no leader"
+  "orders[0].branchingStart01: a clear trunk of about a metre under an open-centred crown, no leader",
+  "wood.branchBarkRidge01: a faint ridge in an apple's crotches under its scaly bark; an estimate from photographs",
+  "wood.branchCollarWrinkles01: slight folds round an apple's branch bases; an estimate from photographs",
+  "fruit.blush01: a 'Gala'-type apple: a yellow ground (fruit.matureAlbedo) under a red blush over about 0.6 .. 0.9 of a sunny fruit, broken into streaks (blushStreaks01, stripeCount: some 30 .. 50 streaks round it)",
+  "fruit.lenticelSpacingM: apple lenticels about 10 .. 20 a cm² (2.5 .. 4 mm apart), 0.2 .. 0.6 mm across, pale corky dots; a little russet in the stalk cavity (fruit.russet01)",
+  "inflorescence.spurFlowerShare01: most apples are borne on spurs on two-year and older wood, each flowering spur a cluster of five or six blossoms; about half the spurs flower in a year (Westwood, Temperate-Zone Pomology; Forshey and Elfving, Hortic. Rev. 11)"
  ],
  "params": {
   "fruit.groundYears": 0.2,
@@ -67,6 +72,8 @@
   "orders[0].radiusScaleM": 0.15,
   "orders[0].insertionAngleDeg": 68,
   "wood.barkAlbedo": [0.144, 0.098, 0.065],
+  "wood.branchBarkRidge01": 0.35,
+  "wood.branchCollarWrinkles01": 0.35,
   "wood.barkPattern": "Scaly",
   "wood.barkPatternScaleM": 0.025,
   "wood.barkRelief01": 0.5,
@@ -96,6 +103,7 @@
   "inflorescence.layout": "Solitary",
   "inflorescence.position": "Terminal",
   "inflorescence.apexFlowerProb01": 0.5,
+  "inflorescence.spurFlowerShare01": 0.5,
   "inflorescence.maxCount": 3000,
   "environment.season01": 0.5,
   "growth.bloomTimeYears": 0.13,
@@ -108,8 +116,16 @@
   "fruit.polarIndent01": 0.12,
   "fruit.gravitropism": 0.9,
   "fruit.immatureAlbedo": [0.122, 0.2, 0.04],
-  "fruit.matureAlbedo": [0.578, 0.021, 0.023],
+  "fruit.matureAlbedo": [0.56, 0.4, 0.06],
   "view.distanceM": 8,
-  "view.targetHeightM": 2.4
+  "view.targetHeightM": 2.4,
+  "fruit.blush01": 0.8,
+  "fruit.blushAlbedo": [0.5, 0.03, 0.025],
+  "fruit.blushStreaks01": 0.4,
+  "fruit.stripeCount": 40,
+  "fruit.lenticelSpacingM": 0.003,
+  "fruit.lenticelRadiusRatio": 0.11,
+  "fruit.lenticelAlbedo": [0.56, 0.48, 0.28],
+  "fruit.russet01": 0.04
  }
 }
