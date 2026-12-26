@@ -958,7 +958,7 @@ struct ReproductionPass {
 
   // A flower's centre of stamens: they stand round its young receptacle (a fruit that ends in a
   // seeded face, in the floral centre's colour; else a small pistil), each a filament leaning out
-  // and an anther in the centre's colour.
+  // and an anther.
   void emitStamens(const Sock& sock, const Vec3& side, double petalLength) {
     const Vec3 centreRgb = HexRgb(config.floralCenterColor.view());
     const int variant = organVariant ? organVariant->variant : 0;
@@ -981,7 +981,8 @@ struct ReproductionPass {
       emitSphere(sock.position, receptacleRadius, receptacleRadius, centreRgb, sock.wind, sock.order, sock.occlusion, 3, 5);
     }
     const double stamenCount = js::Round(Clamp(config.stamenCount, 1, 400)), stamenLength = petalLength * Clamp(config.stamenLength, 0.05, 1.2);
-    const Vec3 filamentRgb = vector3::Lerp(centreRgb, {1, 1, 1}, 0.45);
+    const Vec3 filamentRgb = !config.filamentColor.null && config.filamentColor.n > 0 ? HexRgb(config.filamentColor.view()) : vector3::Lerp(centreRgb, {1, 1, 1}, 0.45);
+    const Vec3 antherRgb = !config.antherColor.null && config.antherColor.n > 0 ? HexRgb(config.antherColor.view()) : centreRgb;
     MeshBuffer& mesh = reproduction();
     for (double k = 0; k < stamenCount; k++) {
       const double azimuth = k * GOLDEN_ANGLE, place = (k + 0.5) / stamenCount;
@@ -996,7 +997,7 @@ struct ReproductionPass {
       const double rows[4][2] = {{0, STAMEN_FILAMENT_WIDTH}, {STAMEN_FILAMENT, STAMEN_FILAMENT_WIDTH}, {STAMEN_FILAMENT, STAMEN_ANTHER_WIDTH}, {1, STAMEN_ANTHER_WIDTH * 0.7}};
       for (const auto& row : rows) {
         const Vec3 center = vector3::AddScaled(base, direction, row[0] * length);
-        const Color color = row[1] < STAMEN_ANTHER_WIDTH * 0.5 ? filamentRgb : centreRgb;
+        const Color color = row[1] < STAMEN_ANTHER_WIDTH * 0.5 ? filamentRgb : antherRgb;
         mesh.addVertex(vector3::AddScaled(center, across, -row[1] * length), facing, 0, row[0], color, sock.wind, sock.order, sock.occlusion);
         mesh.addVertex(vector3::AddScaled(center, across, row[1] * length), facing, 1, row[0], color, sock.wind, sock.order, sock.occlusion);
       }

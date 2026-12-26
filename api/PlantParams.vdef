@@ -1224,6 +1224,14 @@ struct Flower {
   stamenCount: f64 = 0 @range(0, 400)
   // Stamen length (× petal length).
   stamenLengthRatio: f64 = 0.25 @range(0.05, 1.2) @core(stamenLength)
+  // Albedo: the stamens' anthers (their pollen sacs); null = the floral centre's colour.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // or pollen, low in the primaries it absorbs (yellow pollen about [0.7, 0.45, 0.03], purple-red
+  // anthers about [0.2, 0.02, 0.05]).
+  antherAlbedo: Albedo? = null @range(0.01, 0.85) @core(antherColor)
+  // Albedo: the stamens' filaments (their stalks); null = the floral centre's colour, paled.
+  // Measured, petals and other floral parts: white filaments about 0.6 .. 0.8.
+  filamentAlbedo: Albedo? = null @range(0.01, 0.85) @core(filamentColor)
   // Capitulum Ray Florets.
   rayFloretCount: f64 = 12 @range(3, 60) @core(rayCount)
   // Ray floret series: 1 a single ring; more, a double head whose inner series are shorter and
