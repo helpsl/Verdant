@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.barkRidgeInterlace01, barkRidgeBreak01, barkFurrowToRidgeRatio, barkIrregularity01: lime's fine, even net of ridges (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "maxAxes: above the 68521 axes it grows, so the crown is never cut short",
@@ -78,6 +79,10 @@
   "wood.barkPattern": "Furrowed",
   "wood.barkPatternScaleM": 0.025,
   "wood.barkRelief01": 0.5,
+  "wood.barkRidgeInterlace01": 0.5,
+  "wood.barkRidgeBreak01": 0.2,
+  "wood.barkFurrowToRidgeRatio": 0.5,
+  "wood.barkIrregularity01": 0.35,
   "orders[0].leaf.laminaBaseRoundness01": 0.9,
   "orders[0].leaf.marginSerration01": 0.1,
   "orders[0].leaf.marginToothCount": 14,

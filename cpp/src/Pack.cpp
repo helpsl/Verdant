@@ -1367,6 +1367,19 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
     written.relief01 = Clamp(bark->barkRelief, 0, 1);
     if (barkImages.normal != BarkImages::NO_IMAGE) written.texture = block.add(BarkTextureOf(barkImages.normal, barkImages.detail, written.scaleM));
     Fill(written.secondaryColor, HexRgb(bark->barkSecondaryColor.view()));
+    VerdantBarkShape& shape = written.shape;
+    shape.twistDeg = Clamp(bark->barkTwist, -45, 45);
+    shape.ridgeInterlace01 = Clamp(bark->barkInterlace, 0, 1);
+    shape.ridgeBreak01 = Clamp(bark->barkRidgeBreak, 0, 1);
+    shape.furrowToRidgeRatio = Clamp(bark->barkFurrowWidth, 0.05, 3);
+    shape.ridgeFlat01 = Clamp(bark->barkRidgeFlat, 0, 1);
+    shape.plateAspectRatio = Clamp(bark->barkPlateAspect, 0, 6);
+    shape.crackDepth01 = Clamp(bark->barkCrackDepth, 0, 1);
+    shape.lenticelLengthRatio = Clamp(bark->barkLenticelLength, 0.1, 4);
+    shape.lenticelSpacingRatio = Clamp(bark->barkLenticelSpacing, 0, 4);
+    shape.peelCurl01 = Clamp(bark->barkPeelCurl, 0, 1);
+    shape.peelShare01 = Clamp(bark->barkPeelShare, 0, 1);
+    shape.irregularity01 = Clamp(bark->barkIrregularity, 0, 1);
     if (aged) {
       VerdantOldBark old{};
       old.pattern = static_cast<uint8_t>(bark->oldBarkPattern);
@@ -1494,8 +1507,9 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
   }
   const bool aged = config.oldBarkFromRadius > 0;
   static const BarkTexture none;
-  const BarkTexture& barkMaps = BarkMaps(config.barkPattern);
-  const BarkTexture& oldMaps = aged && config.oldBarkPattern != config.barkPattern ? BarkMaps(config.oldBarkPattern) : none;
+  const BarkShape barkShape = BarkShapeOf(config, config.barkPattern), oldShape = BarkShapeOf(config, config.oldBarkPattern);
+  const BarkTexture& barkMaps = BarkMaps(barkShape);
+  const BarkTexture& oldMaps = aged && config.oldBarkPattern != config.barkPattern ? BarkMaps(oldShape) : none;
   BarkImages barkImages;
   auto addMaps = [&](const BarkTexture& maps, uint32_t& normal, uint32_t& detail) {
     if (maps.width == 0) return;

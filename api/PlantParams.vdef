@@ -856,6 +856,55 @@ struct Wood {
   // shed patches, lenticels, scars.
   // Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.
   barkSecondaryAlbedo: Albedo = [0.027, 0.02, 0.02] @range(0.02, 0.75) @core(barkSecondaryColor)
+  // The bark pattern's shape (the bark and old bark alike; each pattern reads the controls it
+  // has). Furrow Twist: the lean of the furrows, plates and fibres from the stem's axis, toward
+  // the bark maps' +u (round the stem) as they rise; rounded so the bark's tile repeats, to
+  // steps of about 6° on coarse patterns. Furrowed, Plated, Scaly, Fibrous.
+  // Measured: most trees 0; sweet chestnut's spiral furrows 20 .. 45 on old trunks, an old
+  // olive's or pomegranate's twisted trunk 15 .. 40, junipers' and cypresses' fibres 10 .. 30.
+  barkFurrowTwistDeg: f64 = 0 @range(-45, 45) @core(barkTwist)
+  // Ridge Interlace: 0 ridges running side by side (poplar, willow), 1 ridges parting and
+  // joining in a net round lens-shaped furrows (ash's fine diamonds, black locust); on Fibrous,
+  // the strips braiding (redwood, cedar). Furrowed, Fibrous.
+  barkRidgeInterlace01: f64 = 0 @range(0, 1) @core(barkInterlace)
+  // Ridge Breaks: cracks across the ridges, 0 unbroken ridges (ash), 1 ridges broken into short
+  // blocks (oak, black cherry's old bark). Furrowed.
+  barkRidgeBreak01: f64 = 0.5 @range(0, 1) @core(barkRidgeBreak)
+  // Furrow Width: a furrow's (or a fissure's between plates) width over a ridge's (or a plate's).
+  // Furrowed, Plated, Scaly, Fibrous. Measured: about 0.2 on black pine's and pear's plates,
+  // 0.3 .. 0.5 on ash, about 1 on oak and poplar, 1.5 .. 2 on cork oak's deep furrows.
+  barkFurrowToRidgeRatio: f64 = 0.3 @range(0.05, 3) @core(barkFurrowWidth)
+  // Ridge Flatness: 0 ridges rounded across and plates flaking in layers, 1 flat-topped ridges
+  // and plates between steep walls (black pine, cork oak, mature pear). Furrowed, Plated.
+  barkRidgeFlat01: f64 = 0 @range(0, 1) @core(barkRidgeFlat)
+  // Plate Aspect: a plate's (or a flake's) length along the stem over its width; 0 the pattern's
+  // own (plates 2, flakes 1.7). Rounded so the tile repeats. Plated, Scaly. Measured: about 1 on
+  // persimmon's square "alligator" blocks, 1.5 .. 3 on pines, 2 .. 4 on larch.
+  barkPlateAspectRatio: f64 = 0 @range(0, 6) @core(barkPlateAspect)
+  // Crack Depth: how deep the cracks between plates go, 1 to the furrow's floor, 0 shallow lines
+  // between plates. Plated, Scaly. Measured (as a share of the bark's thickness): deep on
+  // persimmon and old pines (0.8 .. 1), shallow on spruce's and apple's flakes (0.3 .. 0.5).
+  barkCrackDepth01: f64 = 1 @range(0, 1) @core(barkCrackDepth)
+  // Lenticel Length: a lenticel's length round the stem, × barkPatternScaleM. Lenticellate,
+  // PeelingPapery. Measured: cherry's horizontal bands 1 .. 5 cm (to 10 cm on Tibetan cherry),
+  // birch's 0.5 .. 2 cm, rowan's, hazel's and alder's short dots 2 .. 5 mm.
+  barkLenticelLengthRatio: f64 = 1 @range(0.1, 4) @core(barkLenticelLength)
+  // Lenticel Spacing: the rows' spacing along the stem, × barkPatternScaleM; 0 the pattern's
+  // own (Lenticellate 0.3, PeelingPapery 0.17). Lenticellate, PeelingPapery. Measured: cherry's
+  // bands 0.5 .. 2 cm apart, birch's 1 .. 4 cm.
+  barkLenticelSpacingRatio: f64 = 0 @range(0, 4) @core(barkLenticelSpacing)
+  // Peel Curl: how far a peeling sheet's or patch's edge curls back off the bark, 0 lying flat,
+  // 1 rolled (paper birch, river birch). PeelingPapery, ExfoliatingPatches.
+  barkPeelCurl01: f64 = 0 @range(0, 1) @core(barkPeelCurl)
+  // Peel Share: the share of the bark's surface peeling: lifted sheets on PeelingPapery, shed
+  // patches (fresh and recent) on ExfoliatingPatches; 0 the pattern's own (sheets 0.5, patches
+  // 0.7). Measured: silver birch about 0.2 .. 0.4, paper and river birch 0.5 .. 0.8; plane's
+  // patchwork 0.4 .. 0.7, eucalypts to 0.9.
+  barkPeelShare01: f64 = 0 @range(0, 1) @core(barkPeelShare)
+  // Irregularity: how much the pattern's scale wanders over the bark, 0 a regular pattern, 0.5
+  // as most bark, 1 plates and ridges of very mixed sizes (old oak, cork oak). Every pattern
+  // but RingScarred and LeafBases.
+  barkIrregularity01: f64 = 0.5 @range(0, 1) @core(barkIrregularity)
   // Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0:
   // one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper
   // trunk).

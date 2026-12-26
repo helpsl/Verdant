@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.barkPeelShare01, barkPeelCurl01: silver birch's white bark peeling in a few thin curling strips (less than paper birch's); wood.barkLenticelLengthRatio, barkLenticelSpacingRatio: its dark horizontal lenticels 0.5 to 2 cm long, rows 1 to 4 cm apart; wood.barkRidgeBreak01, barkFurrowToRidgeRatio, barkIrregularity01: its black base broken into rugged blocks between wide fissures (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "maxAxes: above the 17101 axes it grows, so the crown is never cut short",
@@ -77,6 +78,13 @@
   "wood.barkPattern": "PeelingPapery",
   "wood.barkPatternScaleM": 0.05,
   "wood.barkRelief01": 0.5,
+  "wood.barkPeelShare01": 0.3,
+  "wood.barkPeelCurl01": 0.4,
+  "wood.barkLenticelLengthRatio": 0.3,
+  "wood.barkLenticelSpacingRatio": 0.4,
+  "wood.barkRidgeBreak01": 0.75,
+  "wood.barkFurrowToRidgeRatio": 1.2,
+  "wood.barkIrregularity01": 0.7,
   "wood.barkSecondaryAlbedo": [0.023, 0.02, 0.02],
   "orders[0].leaf.sizeM": 0.05,
   "orders[0].leaf.laminaAspect": 0.75,

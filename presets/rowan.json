@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.barkLenticelLengthRatio: rowan's short horizontal lenticels, about 5 mm (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: boreal and upland woods, acid soil",
@@ -62,6 +63,7 @@
   "wood.barkPattern": "Lenticellate",
   "wood.barkPatternScaleM": 0.03,
   "wood.barkRelief01": 0.3,
+  "wood.barkLenticelLengthRatio": 0.2,
   "wood.barkSecondaryAlbedo": [0.479, 0.352, 0.216],
   "orders[0].leaf.sizeM": 0.17,
   "orders[0].leaf.laminaAspect": 0.32,
