@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -41,6 +42,8 @@ constexpr double ARMATURE_SPINE_BASE = 0.1, ARMATURE_PRICKLE_BASE = 0.35;
 // a node sheath's lengths (to its radius) that have a template: powers of this
 constexpr double SHEATH_LENGTH_STEP = 1.25;
 constexpr int ARMATURE_LOD_SIDES[3] = {6, 4, 3};
+// a hooked spine's rings along its curve
+constexpr int ARMATURE_HOOK_RINGS = 6;
 // a stolon's time to run out (fraction of the time to maturity); its daughter rosette's leaves (share of the
 // plant's count, and scale of their size)
 constexpr double STOLON_RUN_SPAN = 0.2, DAUGHTER_LEAF_SHARE = 0.35, DAUGHTER_LEAF_SCALE = 0.75;
@@ -178,11 +181,18 @@ void Grower::basalRosette() {
   enum Mode { None,
               Mesh,
               Sets };
-  const Mode organMode = organsOn && leafSettings->leafComplexity == LeafComplexity::Simple ? (config.organsAsMesh ? Mesh : Sets) : None;
+  // (a rosette's simple and palmate compound leaves are organs; a palmate one is a recorded organ)
+  const bool organLeaf = leafSettings->leafComplexity == LeafComplexity::Simple || leafSettings->leafComplexity == LeafComplexity::Palmate;
+  const Mode organMode = organsOn && organLeaf ? (config.organsAsMesh ? Mesh : Sets) : None;
   const bool organGpu = BladeIsFlat(*leafSettings) && !(waterY > 0.02);
-  const Mode frondMode = organsOn && leafSettings->leafComplexity == LeafComplexity::Pinnate && BladeIsOpen(*leafSettings) && !(leafSettings->midribRadius > 0)
-                             ? (config.organsAsMesh ? Mesh : Sets)
-                             : None;
+  auto frondModeOf = [&](const Params& blade) {
+    return organsOn && blade.leafComplexity == LeafComplexity::Pinnate && BladeIsOpen(blade) && !(blade.midribRadius > 0) ? (config.organsAsMesh ? Mesh : Sets) : None;
+  };
+  const Mode frondMode = frondModeOf(*leafSettings);
+  // the submerged form's leaves (leaf.submergedLeafShare01: the rosette's outermost, under water)
+  const Params* const rosetteSettings = leafSettings;
+  const Params& submergedSettings = submergedConfigs[0];
+  const double submergedShare = waterY > 0.02 ? Clamp(rosetteSettings->submergedLeafShare01, 0, 1) : 0;
   const Mode headMode = organsOn ? (config.organsAsMesh ? Mesh : Sets) : None;
   auto headLeafRadiusAt = [&](double atAge) { return config.leafSize * Mix(0.38, 1.0, atAge) * 0.27; };
   OrganSet* headSet = nullptr;
@@ -237,6 +247,11 @@ void Grower::basalRosette() {
         continue;
       }
       const Vec3 side = vector3::Norm(vector3::Cross(upAxis, radial));
+      const bool submergedLeaf = submergedShare > 0 && fraction > 1 - submergedShare && centre[1] < waterY;
+      if (submergedLeaf) useLeafSettings(&submergedSettings);
+      const double formScale = submergedLeaf ? js::Max(0, rosetteSettings->submergedSizeRatio) : 1;
+      const Mode leafFrondMode = submergedLeaf ? frondModeOf(submergedSettings) : frondMode;
+      const Mode leafOrganMode = submergedLeaf ? (leafFrondMode == None && organsOn ? (config.organsAsMesh ? Mesh : Sets) : None) : organMode;
       auto baseAt = [&](double atAge) {
         const double leafSize = config.leafSize * Mix(0.38, 1.0, ownAge(atAge)) * sizeScale, headRadius = leafSize * 0.27;
         const double crownOffset = config.crownRadius * js::Sqrt(fraction) * (heading > 0.3 ? 0.35 : 1.0) + (headShare > 0 ? headRadius * 0.55 : 0);
@@ -268,7 +283,7 @@ void Grower::basalRosette() {
       const double leafAge = youngFraction > 0 && fraction < youngFraction ? fraction / youngFraction : 1;
       const bool isDead = deadFraction > 0 && fraction > 1 - deadFraction;
       auto sizeAt = [&](double atAge) {
-        double leafSize = config.leafSize * Mix(0.38, 1.0, ownAge(atAge)) * sizeScale * sizeFactor;
+        double leafSize = config.leafSize * Mix(0.38, 1.0, ownAge(atAge)) * sizeScale * sizeFactor * formScale;
         if (leafAge < 1) leafSize *= Mix(0.25, 1, leafAge);
         return leafSize;
       };
@@ -292,16 +307,16 @@ void Grower::basalRosette() {
         for (int i = 0; i < 3; i++) error = js::Max(error, js::Abs(startBase[i] + (endBase[i] - startBase[i]) * age - basePoint[i]));
         return js::Max(error, js::Abs(startSize + (endSize - startSize) * age - size));
       };
-      if (frondMode != None) {
+      if (leafFrondMode != None) {
         std::vector<double> log;
         const DrawSource real = leafSource;
         leafSource.log = &log;
         MeshBuffer* keepBuffer = leaves;
         bladeContext.coilRows = (1 - 0.08) * initialCoil;
         MeshBuffer throwawayMesh;
-        if (frondMode == Sets) leaves = &throwawayMesh;
+        if (leafFrondMode == Sets) leaves = &throwawayMesh;
         emitFoliarOrgan(basePoint, direction, side, size, wind, 1, archUse, tint);
-        if (frondMode == Sets) organTris += static_cast<double>(leaves->indices.size()) / 3;
+        if (leafFrondMode == Sets) organTris += static_cast<double>(leaves->indices.size()) / 3;
         leaves = keepBuffer;
         leafSource = real;
         bladeContext.coilRows = 0;
@@ -335,7 +350,7 @@ void Grower::basalRosette() {
         organHooks.onBlade = onBlade;
         MeshBuffer scratch;
         EvalOrgan(*newSet, organ, 1, scratch, &organHooks);
-        std::vector<int> key = {1};
+        std::vector<int> key = {submergedLeaf ? 5 : 1};
         for (const auto& row : layout) key.insert(key.end(), row.begin(), row.end());
         OrganSet*& organSet = organSetsBy[key];
         if (!organSet) {
@@ -344,7 +359,7 @@ void Grower::basalRosette() {
           bladeOrgans.push_back(std::move(newSet));
         }
         organSet->organs.push_back(std::move(organ));
-      } else if (organMode != None) {
+      } else if (leafOrganMode != None) {
         struct Cap {
           double phase;
           int rows, columns;
@@ -358,9 +373,9 @@ void Grower::basalRosette() {
         bladeContext.onBlade = onBlade;
         MeshBuffer* keepBuffer = leaves;
         MeshBuffer throwawayMesh;
-        if (organMode == Sets) leaves = &throwawayMesh;
+        if (leafOrganMode == Sets) leaves = &throwawayMesh;
         emitFoliarOrgan(basePoint, direction, side, size, wind, 1, archUse, tint);
-        if (organMode == Sets) organTris += static_cast<double>(leaves->indices.size()) / 3;
+        if (leafOrganMode == Sets) organTris += static_cast<double>(leaves->indices.size()) / 3;
         leaves = keepBuffer;
         leafSource = real;
         bladeContext.onBlade = {};
@@ -391,7 +406,8 @@ void Grower::basalRosette() {
           organ.draws.assign(log.begin() + 1, log.end());
         }
         if (linearError(startBase, endBase, startSize, endSize) > 1e-9) Trap();
-        const std::vector<int> key = organGpu ? std::vector<int>{0, cap->rows, cap->columns} : std::vector<int>{2};
+        const std::vector<int> key = submergedLeaf ? std::vector<int>{3} : organGpu ? std::vector<int>{0, cap->rows, cap->columns}
+                                                                                    : std::vector<int>{2};
         OrganSet*& organSet = organSetsBy[key];
         if (!organSet) {
           std::unique_ptr<OrganSet> newSet = LeafSetOf(*this, OrganKind::Blade, false);
@@ -408,6 +424,7 @@ void Grower::basalRosette() {
         emitFoliarOrgan(basePoint, direction, side, size, wind, 1, archUse, tint);
       leafAgeNow = 1;
       baseLeafColor = keepColor;
+      if (submergedLeaf) useLeafSettings(rosetteSettings);
     }
   };
   rosette(vector3::Scale(upAxis, taprootShoulder()), count, 0, 1);
@@ -1024,9 +1041,11 @@ void Grower::axisFoliage() {
   // armature on the wood: stipular spines flanking each bud, prickles scattered on the bark
   enum class Armature { StipularSpine,
                         Prickle };
-  std::map<std::pair<const Params*, Armature>, int> armatureTemplateCache;
-  auto armatureTemplate = [&](const Params& settings, Armature kind) -> int {
-    auto found = armatureTemplateCache.find({&settings, kind});
+  std::map<std::tuple<const Params*, Armature, double, double>, int> armatureTemplateCache;
+  // (a hooked spine: its cone curved over `hook` rad toward the stem's base, -Y in its frame;
+  // lengthScale: its instances' longest length over the armature's own)
+  auto armatureTemplate = [&](const Params& settings, Armature kind, double hook = 0, double lengthScale = 1) -> int {
+    auto found = armatureTemplateCache.find({&settings, kind, hook, lengthScale});
     if (found != armatureTemplateCache.end()) return found->second;
     const double baseRadius = kind == Armature::Prickle ? ARMATURE_PRICKLE_BASE : ARMATURE_SPINE_BASE;
     const Color baseColor = HexRgb(settings.armatureColor.view()), tipColor = color3::Scale(baseColor, 0.72);
@@ -1044,13 +1063,39 @@ void Grower::axisFoliage() {
       }
       return coneMesh;
     };
+    // a hooked cone: rings along an arc of unit length turning `hook` rad, narrowing to the tip
+    auto hookedCone = [&](int sides) {
+      MeshBuffer coneMesh;
+      const int rings = ARMATURE_HOOK_RINGS;
+      auto along = [&](double t) { return Vec3{0, -(1 - js::Cos(hook * t)) / hook, js::Sin(hook * t) / hook}; };
+      auto tangent = [&](double t) { return Vec3{0, -js::Sin(hook * t), js::Cos(hook * t)}; };
+      for (int ring = 0; ring <= rings; ring++) {
+        const double t = static_cast<double>(ring) / rings;
+        const Vec3 centre = along(t), forward = tangent(t), upward = {0, forward[2], -forward[1]};
+        const Color ringColor = color3::Lerp(baseColor, tipColor, t);
+        for (int side = 0; side <= sides; side++) {
+          const double angle = side * 2 * js::PI / sides;
+          const Vec3 out = vector3::Add(vector3::Scale({1, 0, 0}, js::Cos(angle)), vector3::Scale(upward, js::Sin(angle)));
+          // (the cone's flank leaning toward its tip by its taper)
+          const Vec3 normal = vector3::Norm(vector3::AddScaled(out, forward, baseRadius));
+          coneMesh.addVertex(vector3::AddScaled(centre, out, baseRadius * (1 - t)), normal, side / static_cast<double>(sides), t, ringColor, {0, 0, 0}, 0, 1);
+        }
+      }
+      for (int ring = 0; ring < rings; ring++)
+        for (int side = 0; side < sides; side++) {
+          const uint32_t first = static_cast<uint32_t>(ring * (sides + 1) + side), next = first + static_cast<uint32_t>(sides + 1);
+          coneMesh.tri(first, first + 1, next + 1);
+          coneMesh.tri(first, next + 1, next);
+        }
+      return coneMesh;
+    };
     LeafSet leafSet;
     leafSet.isWood = true;
-    for (const int sides : ARMATURE_LOD_SIDES) leafSet.lods.push_back(cone(sides));
-    leafSet.needleWidth = 2 * baseRadius * (kind == Armature::Prickle ? settings.prickleLength : settings.stipularSpineLength);
+    for (const int sides : ARMATURE_LOD_SIDES) leafSet.lods.push_back(hook > 0 ? hookedCone(sides) : cone(sides));
+    leafSet.needleWidth = 2 * baseRadius * (kind == Armature::Prickle ? settings.prickleLength : settings.stipularSpineLength) * lengthScale;
     const int id = static_cast<int>(leafSets.size());
     leafSets.push_back(std::move(leafSet));
-    armatureTemplateCache[{&settings, kind}] = id;
+    armatureTemplateCache[{&settings, kind, hook, lengthScale}] = id;
     return id;
   };
   auto pushArmature = [&](LeafSet& set, const Vec3& position, const Vec3& direction, const Vec3& radial, double length, const Vec3& wind, double order, double occlusion) {
@@ -1075,7 +1120,14 @@ void Grower::axisFoliage() {
       return vector3::Norm(vector3::Add(vector3::Scale(axis, js::Cos(angle)), vector3::Scale(radial, js::Sin(angle))));
     };
     if (settings.stipularSpineLength > 0) {
-      LeafSet& set = leafSets[static_cast<size_t>(armatureTemplate(settings, Armature::StipularSpine))];
+      // the pair: the first spine on the bud's one side, the second (secondSpineLengthRatio
+      // as long, 0: none) on its other, each its own hook; one template when they curve alike
+      const double firstHook = DegreesToRadians(Clamp(settings.stipularSpineHookDeg, 0, 180));
+      const double secondRatio = Clamp(settings.secondSpineLength, 0, 2);
+      const double secondHook = IsNull(settings.secondSpineHookDeg) ? firstHook : DegreesToRadians(Clamp(settings.secondSpineHookDeg, 0, 180));
+      const bool sharedTemplate = secondHook == firstHook;
+      const int firstId = armatureTemplate(settings, Armature::StipularSpine, firstHook, sharedTemplate ? js::Max(1, secondRatio) : 1);
+      const int secondId = sharedTemplate ? firstId : armatureTemplate(settings, Armature::StipularSpine, secondHook, js::Max(1e-3, secondRatio));
       const double angle = DegreesToRadians(settings.stipularSpineAngleDeg);
       for (size_t i = 1; i < nodes.size(); i++) {
         const Node& node = *nodes[i];
@@ -1085,9 +1137,12 @@ void Grower::axisFoliage() {
         const std::vector<double> budAzimuths = node.buds.empty() ? std::vector<double>{0} : std::vector<double>(node.buds.begin(), node.buds.end());
         for (size_t bud = 0; bud < budAzimuths.size(); bud++)
           for (const double side : {-1.0, 1.0}) {
+            if (side > 0 && !(secondRatio > 0)) continue;
             const double azimuth = budAzimuths[bud] + side * STIPULE_AZIMUTH_OFFSET;
-            const double length = settings.stipularSpineLength * (0.85 + 0.3 * (Hash32(branch.seed, i, bud, side, 0x737470) / 4294967296.0));
+            double length = settings.stipularSpineLength * (0.85 + 0.3 * (Hash32(branch.seed, i, bud, side, 0x737470) / 4294967296.0));
+            if (side > 0 && secondRatio != 1) length *= secondRatio;
             const Vec3 radial = vector3::RotAxis(node.normal, node.direction, azimuth);
+            LeafSet& set = leafSets[static_cast<size_t>(side > 0 ? secondId : firstId)];
             pushArmature(set, vector3::AddScaled(node.position, radial, radius * 0.9), outward(node.direction, radial, angle), radial, length, node.wind, order, Clamp(node.occlusion, 0.22, 1.0));
           }
       }

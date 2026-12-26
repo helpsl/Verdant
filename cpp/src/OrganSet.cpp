@@ -205,7 +205,10 @@ void EvalOrgan(const OrganSet& organSet, const Organ& organ, double ageFraction,
   DrawSource draws = organ.hasDraws ? DrawSource::replay(organ.draws) : phase;
   leafContext.leafRandom = &draws;
   const uint32_t first = mesh.count;
-  BladeMesh(leafContext, base, organDirection, organSide, length, length * organ.aspect * 0.5, organ.arch, organ.camber, organ.ruffle, organ.petioleRatio, organWind, organ.order, organ.tint);
+  if (organSet.blade.leafComplexity == LeafComplexity::Palmate)
+    PalmateLeafMesh(leafContext, base, organDirection, organSide, length, organWind, organ.order, organ.arch, organ.tint);
+  else
+    BladeMesh(leafContext, base, organDirection, organSide, length, length * organ.aspect * 0.5, organ.arch, organ.camber, organ.ruffle, organ.petioleRatio, organWind, organ.order, organ.tint);
   mesh.newTimeline = savedTimeline;
   mesh.newOrigin = savedOrigin;
   if (organ.hasBend) BendMesh(mesh, first, organ.bend, scene.upAxis);

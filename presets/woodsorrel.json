@@ -3,7 +3,7 @@
   "Wood sorrel (Oxalis acetosella): a tiny woodland perennial 5 .. 15 cm from a creeping scaly rhizome, a tuft of long-stalked bright green leaves of three heart-shaped leaflets that fold down at night, and single white cup-shaped flowers veined lilac on slender stalks in spring",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "orders[0].leaf.sizeM: leaflets obcordate, 1 .. 2.5 cm across, on a petiole 5 .. 12 cm (Flora Europaea; Stace)",
-  "orders[0].leaf.laminaApexRoundness01: the leaflets' notched tips drawn rounded",
+  "orders[0].leaf.laminaApexNotch01: obcordate, each leaflet notched about a quarter of its length at the tip, its two sides rounded (Stace)",
   "flower.petalLengthM: petals 8 .. 15 mm, white veined lilac, five, forming a shallow cup; solitary on a stalk about as long as the leaves",
   "ecology.warmestMonthMinC: its site: shady woods on moist acid humus across Europe and northern Asia",
   "flower.petalVeinCount: Oxalis acetosella: white petals traced with fine lilac veins, a small yellow spot at each base"
@@ -44,6 +44,7 @@
   "orders[0].leaf.laminaAspect": 1.1,
   "orders[0].leaf.laminaPeakPos01": 0.75,
   "orders[0].leaf.laminaApexRoundness01": 1,
+  "orders[0].leaf.laminaApexNotch01": 0.25,
   "orders[0].leaf.petioleLengthRatio": 0.75,
   "orders[0].leaf.pinnaLengthRatio": 0.25,
   "orders[0].leaf.bladeArch": 0.1,

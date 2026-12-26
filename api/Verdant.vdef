@@ -312,6 +312,34 @@ export type Preset = VerdantPreset;
 // swept to one side in the blade's plane (falcate × length × u²).
 // orders[].climbing.alongWires01: shoots trained along a trellis's wires or a pergola's beams,
 // turned up at a wire's end and back along the top one, not up the posts.
+// leaf.marginLobeSweepDeg: a simple blade's lobes leaning toward its apex or its base
+// (runcinate); such a blade is a recorded organ set, not a BladeOrganSet.
+// leaf.basalLobeLengthRatio, basalLobeAngleDeg and basalLobeWidthRatio: a blade's two basal
+// lobes (cordate, sagittate, hastate), each a blade of its own beside the petiole's top; such
+// a blade is a recorded organ set.
+// leaf.lobing Palmate on a peltate blade: a pad lobed round its rim, veins to the lobes' tips.
+// A peltate leaf on a stem (leaf.petioleInsertion01 > 0.32 off the ground) is drawn; it was left out.
+// leaf.laminaRollDeg: a blade turned edge-on about its midrib (equitant); such a blade is a
+// recorded organ set.
+// flower.outerWhorlAngleDeg, innerWhorlAngleDeg, innerWhorlLengthRatio, innerWhorlWidthRatio,
+// innerWhorlApexRoundness01 and innerWhorlAlbedo: a perianth's outer and inner whorls apart
+// (an iris's falls and standards).
+// leaf.laminaApexNotch01: a notched (emarginate, obcordate) blade tip. leaf.laminaBaseOblique01:
+// a lopsided blade base. leaf.laminaKeel01: a thick lamina's underside keeled, its section
+// three-angled. Such blades are recorded organ sets.
+// armature.stipularSpineHookDeg, secondSpineLengthRatio and secondSpineHookDeg: a node's stipular
+// spines unequal (one straight, one short and hooked) or single; a hooked spine's template a
+// curved cone.
+// leaf.fanNotch01: a fan leaf's web cut back between its middle two segments (two-lobed).
+// LeafVenation Dichotomous: veins forking in two from the base, no midrib.
+// A rosette's palmate compound leaves (leaf.complexity Palmate: wood sorrel) are drawn, as
+// recorded organ sets; they were left out. leaf.laminaApexNotch01's sinus narrower.
+// leaf.submergedLeafShare01, submergedSizeRatio, submergedLaminaAspect, submergedSegmentPairs,
+// submergedBuoyancy and submergedAlbedo: leaves formed under water in their submerged form
+// (heterophylly), a ribbon or cut into thread-like segments; a rosette's are recorded organ sets.
+// leaf.marginSerration01 and marginToothCount on a peltate pad: its rim toothed (each lobe's).
+// A dichotomously veined fan (LeafVenation Dichotomous) textured across its web, its veins
+// running on from the segments'.
 const API_VERSION: i32 = 39
 
 // A pass of the build as it starts: its name, and the fraction of the build done.

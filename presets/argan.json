@@ -4,7 +4,7 @@
   "ecology.warmestMonthMinC: its site: semi-arid south-west Morocco, the Souss plain and Anti-Atlas foothills, on stony limy soil; drought-deciduous",
   "orders[0].lengthM: 8-10 m, the crown to 15 m across (Flora of North Africa; Msanda et al. 2005, Ecologia Mediterranea)",
   "orders[0].leaf.sizeM: leaves 1.5-4 cm, oblanceolate to spatulate, leathery, entire, in fascicles on short shoots (Flora Pratique du Maroc)",
-  "orders[0].armature.stipularSpineLengthM: branches spine-tipped; the thorns, single in life, drawn as the stem's paired spines",
+  "orders[0].armature.stipularSpineLengthM: branches spine-tipped; armature.secondSpineLengthRatio: the thorns single at the nodes, not paired",
   "fruit.radiusM: fruit a drupe 2-4 cm long, oval to round, green ripening yellow to brown (Msanda et al. 2005)",
   "flower.petalLengthM: flowers 3-4 mm, greenish yellow, 5-merous, clustered in the axils",
   "wood.barkPattern: dark grey-brown, deeply cracked into small plates, the trunk twisted",
@@ -135,6 +135,7 @@
   "orders[2].tropism.gravitropism": 0.25,
   "orders[0].armature.stipularSpineLengthM": 0.02,
   "orders[0].armature.stipularSpineAngleDeg": 50,
+  "orders[0].armature.secondSpineLengthRatio": 0,
   "orders[0].armature.albedo": [0.2, 0.17, 0.13]
  }
 }

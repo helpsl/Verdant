@@ -564,7 +564,8 @@ public:
   double shortestInternode = js::POSITIVE_INFINITY;
   int maxBranches;
   std::vector<Params> orderConfigs;
-  std::vector<Params> juvenileConfigs; // orderConfigs' with the juvenile nodes' phyllotaxis and leaf (heteroblasty)
+  std::vector<Params> juvenileConfigs;  // orderConfigs' with the juvenile nodes' phyllotaxis and leaf (heteroblasty)
+  std::vector<Params> submergedConfigs; // orderConfigs' with the submerged leaf form (heterophylly)
 
   // PASS 1's queues
   std::vector<QueuedAxis> growQueue, earlyQueue;
@@ -870,7 +871,10 @@ public:
   double lightAt(const Vec3& point) const { return lightIn(foliage, point); }
   const Params& orderSettings(double order) const { return orderConfigs[static_cast<size_t>(Clamp(js::Floor(order), 0, static_cast<double>(orderConfigs.size()) - 1))]; }
   const Params& nodeSettings(double order, const Node& node) const {
-    return node.isJuvenile ? juvenileConfigs[static_cast<size_t>(Clamp(js::Floor(order), 0, static_cast<double>(juvenileConfigs.size()) - 1))] : orderSettings(order);
+    // a node in the lower submergedLeafShare01 of the water's depth bears the submerged form
+    const size_t index = static_cast<size_t>(Clamp(js::Floor(order), 0, static_cast<double>(juvenileConfigs.size()) - 1));
+    if (waterY > 0.02 && orderConfigs[index].submergedLeafShare01 > 0 && node.position[1] < waterY * orderConfigs[index].submergedLeafShare01) return submergedConfigs[index];
+    return node.isJuvenile ? juvenileConfigs[index] : orderSettings(order);
   }
   static int settingsOrder(const Branch& branch) { return branch.settingsOrder; }
   // yearTime: NaN while growing
