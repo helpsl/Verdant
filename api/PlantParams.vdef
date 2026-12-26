@@ -39,7 +39,8 @@ enum DistichousPlane { Random Horizontal }
 
 enum FloralSymmetry { Actinomorphic Zygomorphic }
 
-enum InflorescenceLayout { None Solitary Raceme TieredWhorl Panicle Umbel Capitulum Strobilus Spike }
+enum InflorescenceLayout { None Solitary Raceme TieredWhorl Panicle Umbel Capitulum Strobilus Spike Cyme }
+enum CymeForm { Dichasial Scorpioid }
 
 enum SpikeFloret { Scale Spikelet Flower }
 
@@ -198,6 +199,10 @@ struct OrderParams {
   // Juvenile Phyllotaxis: the juvenile nodes' (juvenileNodeCount). Spiral, Distichous, Decussate,
   // Whorled.
   juvenilePhyllotaxis: Phyllotaxis = Decussate
+  // Stem Corners (this order's): as wood.stemCornerCount, for this order's stems (a horsetail's
+  // ribbed stem bears 4-angled branches; a sedge's triangular culm, round rays). Under 3: round.
+  // null = wood.stemCornerCount.
+  stemCornerCount: f64? = null @range(0, 8) @core(orderStemCorners)
   // Random spread (degrees) of each rank's azimuth: a distichous leaf's, a decussate pair's (its
   // two buds stay opposite).
   rankJitterDeg: f64 = 11.459155902616464 @core(rankJitter)
@@ -294,6 +299,13 @@ struct Climbing {
   // Tendril Coil Turns: a free tendril's helix; one that grasps a post, beam or wire winds on
   // it, as many turns as its length past the grasp allows, up to this.
   tendrilCoilTurns: f64 = 4 @range(0.5, 12) @core(tendrilCoils)
+  // Trained Along Wires: the share of shoots (each by chance) trained along a trellis's or a
+  // fence's wires, as a grower ties a vine's cordons and canes in: drawn to the nearest wire
+  // rather than the nearest support, so on reaching one it runs along it and, at its end, is
+  // drawn up to the next, not up the post. 0 none: up whatever is nearest. Measured: a
+  // trained grape, kiwifruit or passion fruit about 1 (its leader to the wire, its cordons
+  // and fruiting canes along it); an untrained climber 0.
+  alongWires01: f64 = 0 @range(0, 1) @core(climbAlongWires)
 }
 
 // Leaves borne on this order.
@@ -362,6 +374,11 @@ struct Leaf {
   // Basal Lobe Width: a basal lobe's width over its length, × the blade's own (arrowhead's
   // lobes narrower than its end lobe: about 0.6).
   basalLobeWidthRatio: f64 = 1 @range(0.1, 2)
+  // Falcate (sickle-shaped) lamina: its midrib swept to one side in the blade's plane, by
+  // this × the leaf's length at the tip (as the square of the way along the blade). 0
+  // straight. A juvenile node's leaves are straight. Measured: adult Eucalyptus globulus and
+  // E. camaldulensis leaves 0.1 .. 0.25; Acacia phyllodes (A. melanoxylon) about 0.1.
+  laminaFalcateRatio: f64 = 0 @range(0, 0.4) @core(laminaFalcate)
   // Lamina Thickness (Succulence).
   laminaThicknessM: f64 = 0 @range(0, 0.08) @core(laminaThickness)
   // Lamina Keel: a thick lamina's (laminaThicknessM over 0.002) underside from a lens (0, its
@@ -602,9 +619,11 @@ struct Needles {
   // per metre of it, alternately either side (in the spray's plane as far as sprayFlatness01
   // goes, else turned round the shoot), each a scaly cord as the shoot's, drawn with the shoot's
   // instances: the fine ramification that clothes a cypress's or a thuja's sprays, too many to
-  // grow as axes. 0 none. Measured: Thuja and Chamaecyparis branchlets 2 .. 6 mm apart a side
-  // (about 200 .. 600 per m); Cupressus, Juniperus scale sprays 100 .. 300; heather's crowded
-  // leafy short shoots 200 .. 400; tamarisk's 100 .. 200.
+  // grow as axes. They are drawn only: the shoot's leaf area (perM) already stands for its
+  // whole spray, so they leave the crown's growth as it is. 0 none. Measured: Thuja and
+  // Chamaecyparis branchlets 2 .. 6 mm apart a side (about 200 .. 600 per m); Cupressus,
+  // Juniperus scale sprays 100 .. 300; heather's crowded leafy short shoots 200 .. 400;
+  // tamarisk's 100 .. 200.
   scaleBranchletsPerM: f64 = 0 @range(0, 600) @core(scaleBranchletDensity)
   // Scale-leaf Branchlet Length (m). Measured: Thuja 5 .. 20 mm; Cupressus 5 .. 15 mm; heather's
   // short shoots 5 .. 25 mm; tamarisk's 10 .. 30 mm.
@@ -911,11 +930,17 @@ struct Wood {
   // Stem Corners: stems angled in section, a rounded regular polygon of this many corners with
   // its corners on the stem's radius (a sedge's triangular culm: papyrus, Cyperus, Carex, 3; the
   // square stems of the mint family: mint, basil, lavender, sage, 4; a summer squash's 5-angled
-  // stem, 5; a hop's six-angled bine, 6). Under 3: round. Every stem of the plant, not its roots.
+  // stem, 5; a hop's six-angled bine, 6). Under 3: round. Every stem of the plant (an order's own
+  // orders[].stemCornerCount sets its), not its roots.
   stemCornerCount: f64 = 0 @range(0, 8) @core(stemCorners)
   // Stem Corner Rounding: each corner's radius × the stem's radius, 0 sharp, 1 round (papyrus
   // about 0.2, mint about 0.3, a squash's or a hop's blunt angles about 0.5).
   stemCornerRounding01: f64 = 0.3 @range(0, 1) @core(stemCornerRounding)
+  // Stem Corners Round Off (m of radius): a stem that lignifies loses its angles as it thickens,
+  // its corners rounding from half this radius to round at it (a lavender's, rosemary's or
+  // sage's square shoots grow into round woody stems some 2 .. 4 mm in radius). 0: they never do
+  // (mint, basil, nettle, sedges).
+  stemCornerRoundRadiusM: f64 = 0 @range(0, 0.05) @core(stemCornerRoundRadius)
   // Old wood's cross-section: an old stem is not round. Its flutes, lumps and the lobes under its
   // limbs (below) grow in from oldWoodOnsetRadiusM to oldWoodFullRadiusM of radius, so young
   // stems and twigs stay round; the radius stands for the wood's age (a stem gains about 1 .. 5
@@ -1038,7 +1063,8 @@ struct Wood {
   barkFurrowTwistDeg: f64 = 0 @range(-45, 45) @core(barkTwist)
   // Ridge Interlace: 0 ridges running side by side (poplar, willow), 1 ridges parting and
   // joining in a net round lens-shaped furrows (ash's fine diamonds, black locust); on Fibrous,
-  // the strips braiding (redwood, cedar). Furrowed, Fibrous.
+  // the strips braiding (redwood, cedar). Furrowed, Fibrous. Measured: about 0.15 on oak, 0.2 on
+  // cork oak, 0.25 on black poplar, 0.8 .. 0.9 on ash.
   barkRidgeInterlace01: f64 = 0 @range(0, 1) @core(barkInterlace)
   // Ridge Breaks: cracks across the ridges, 0 unbroken ridges (ash), 1 ridges broken into short
   // blocks (oak, black cherry's old bark). Furrowed.
@@ -1050,9 +1076,11 @@ struct Wood {
   // Ridge Flatness: 0 ridges rounded across and plates flaking in layers, 1 flat-topped ridges
   // and plates between steep walls (black pine, cork oak, mature pear). Furrowed, Plated.
   barkRidgeFlat01: f64 = 0 @range(0, 1) @core(barkRidgeFlat)
-  // Plate Aspect: a plate's (or a flake's) length along the stem over its width; 0 the pattern's
-  // own (plates 2, flakes 1.7). Rounded so the tile repeats. Plated, Scaly. Measured: about 1 on
-  // persimmon's square "alligator" blocks, 1.5 .. 3 on pines, 2 .. 4 on larch.
+  // Plate Aspect: a plate's (or a flake's, or a shed patch's) length along the stem over its
+  // width; 0 the pattern's own (plates 2, flakes 1.7, patches 1.6). Rounded so the tile repeats.
+  // Plated, Scaly, ExfoliatingPatches. Measured: about 1 on persimmon's square "alligator"
+  // blocks, 1.5 .. 3 on pines, 2 .. 4 on larch; 1.2 .. 1.5 on plane's jigsaw patches, 3 .. 6 on
+  // eucalypts' ribbons.
   barkPlateAspectRatio: f64 = 0 @range(0, 6) @core(barkPlateAspect)
   // Crack Depth: how deep the cracks between plates go, 1 to the furrow's floor, 0 shallow lines
   // between plates. Plated, Scaly. Measured (as a share of the bark's thickness): deep on
@@ -1207,16 +1235,21 @@ struct Staminate {
   countPerShoot: f64 = 2 @range(1, 24) @core(staminateCount)
   // The share of shoots that bear them.
   shootShare01: f64 = 0.6 @range(0, 1) @core(staminateShootShare)
-  // A catkin's length (m).
-  lengthM: f64 = 0.05 @range(0.004, 0.3) @core(staminateLength)
-  // A catkin's radius (m).
-  radiusM: f64 = 0.004 @range(0.0008, 0.02) @core(staminateRadius)
+  // A catkin's length (m). Measured: a birch's 3 .. 6 cm, a walnut's 5 .. 15, a cycad's
+  // male cone 30 .. 60 (Cycas revoluta; Flora of China).
+  lengthM: f64 = 0.05 @range(0.004, 0.8) @core(staminateLength)
+  // A catkin's radius (m). Measured: a birch's 3 .. 5 mm, a cycad's male cone 4 .. 8 cm.
+  radiusM: f64 = 0.004 @range(0.0008, 0.2) @core(staminateRadius)
   // A bare stalk (peduncle) under each catkin or pollen cone (m), in inflorescence.stalkAlbedo;
   // 0 = stalkless. Measured: a stag's-horn clubmoss's strobili on stalks 2 .. 12 cm (Stace), a
   // Ginkgo's pollen catkins on stalks about 1 cm.
   stalkLengthM: f64 = 0 @range(0, 0.3) @core(staminateStalkLength)
   // How far it hangs: 0 stands out as its bud points, 1 hangs plumb (less with less gravity).
   pendulous01: f64 = 1 @range(0, 1) @core(staminatePendulous)
+  // How far a terminal catkin's bud points off its shoot's line (degrees), the catkin standing
+  // that far out from the tip; null = 34. Measured: a cycad's male cone erect on the stem's
+  // line (0); a birch's or an alder's catkins splayed 25 .. 45 off the twig's tip.
+  tipLeanDeg: f64? = null @range(0, 90) @core(staminateTipLean)
   // Its albedo in flower.
   // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
   // reflects its own colour up to that and absorbs the rest down to about 0.02.
@@ -1303,11 +1336,29 @@ struct Rosette {
 // Where and how flowers are borne.
 struct Inflorescence {
   // Inflorescence Type. None, Solitary, Raceme, TieredWhorl, Panicle, Umbel, Capitulum,
-  // Strobilus, Spike. A Spike is an unbranched axis of stalkless florets (a cereal ear, a
-  // catkin, a cattail), drawn as one template an ear: the spike* fields below size it.
+  // Strobilus, Spike, Cyme. A Spike is an unbranched axis of stalkless florets (a cereal ear, a
+  // catkin, a cattail), drawn as one template an ear: the spike* fields below size it. A Cyme's
+  // every axis ends in a flower and goes on from below it (cymeForm, cymeFlowerCount).
   layout: InflorescenceLayout = None @core(inflorescenceType)
+  // A cyme's branching. Dichasial: two laterals under each flower, pair on pair (a
+  // stitchwort's, a gentian's or an African violet's). Scorpioid: one lateral, on alternate
+  // sides, the whole coiled toward its tip like a scorpion's tail (a borage's, a
+  // forget-me-not's, a comfrey's).
+  cymeForm: CymeForm = Dichasial
+  // A cyme's flowers: a dichasium's are 1, 3, 7, 15, 31 or 63 (its levels; the nearest is
+  // drawn). Measured: an African violet's cymes 3 .. 10 flowers, a gentian's 3 .. 10, a
+  // borage's 5 .. 15, a forget-me-not's 10 .. 40 (Stace; Flora of China).
+  cymeFlowerCount: f64 = 7 @range(1, 63) @core(cymeFlowers)
   // Inflorescence Position. Terminal, Axillary, Cauliflorous.
   position: InflorescencePosition = Terminal @core(inflPos)
+  // Cauliflorous: the highest branch order that bears flowers along its old wood (0 the trunk
+  // alone; more, ramiflory: along the branches too). Measured: a cocoa's trunk and main
+  // branches (1 .. 2), a redbud's trunk to its twigs, a mezereon's along every bare twig.
+  cauliflorousMaxOrder: f64 = 0 @range(0, 8)
+  // Cauliflorous: flowers at each place on the old wood, side by side round the stem (a
+  // fascicle). Measured: a mezereon's in twos to fours (Stace), a redbud's 4 .. 8, a cocoa's
+  // cushions of tens over the years (Flora of China; Wood and Lass, Cocoa).
+  cauliflorousClusterCount: f64 = 1 @range(1, 12) @core(cauliflorousCluster)
   // Terminal Organ. None, BractBud, VegetativeCrown.
   terminalOrgan: TerminalOrgan = None
   // Most inflorescences on the plant. null = auto.
@@ -1326,9 +1377,11 @@ struct Inflorescence {
   // overlap); a panicle's side branches are up to 0.24 × this. Spike: the bare stalk under
   // the spike, bent by peduncleGravitropism (none on a scape).
   peduncleLengthM: f64 = 0.16 @core(peduncleLen)
-  // A ground rosette's scape (its leafless flowering stem) height, × leaf size. null = auto (about
-  // 1.1).
-  scapeHeightRatio: f64? = null @range(0.1, 5)
+  // A ground rosette's scape (its leafless flowering stem) height, × leaf size; a water
+  // rosette's, above the water (0: the flower floats on it, a water lily's). null = auto (about
+  // 1.1; in water 0.6 .. 0.95, or a buoyant plant's 0.36 .. 0.54 m). Measured: a white water
+  // lily's flowers float, or stand up to a few cm clear; a lotus's 1 .. 2 m over the water.
+  scapeHeightRatio: f64? = null @range(0, 5)
   // Scapes: the flowering stems (a grass's culms) a ground rosette or tussock sends up.
   // null = auto: 6 for a tussock, 3 for a floating rosette, else 1.
   scapeCount: f64? = null @range(1, 80)
@@ -1363,9 +1416,11 @@ struct Inflorescence {
   // arrowhead's whorls of 3 (3 .. 5 whorls), a water plantain's 3 .. 10, a dead-nettle's or
   // mint's verticillasters of 6 .. 20 (Stace).
   flowersPerWhorl: f64 = 1 @range(1, 24)
-  // How long (years) a raceme's flowering runs up it: each flower opens, and its fruit sets
-  // and ripens, later by its place along the rachis (0 at the base, 1 at the tip) times this
-  // (acropetal; on top of phenologySpread01). Measured: a foxglove's spike opens over 4 .. 6
+  // How long (years) a raceme's, a flowering spike's or a cyme's flowering runs (a cyme's from
+  // its first flower to its youngest): each flower opens, and its fruit sets
+  // and ripens, later by its place along the rachis (0 at the base, 1 at the tip) less a half,
+  // times this, the middle of the raceme at bloomTimeYears (acropetal; on top of
+  // phenologySpread01). Measured: a foxglove's spike opens over 4 .. 6
   // weeks, about 0.1 (Stace; RHS), a bluebell's or a lupin's over 2 .. 3 weeks. 0 = together.
   acropetalYears: f64 = 0 @range(0, 0.4)
   // Flowers / Branches / Rays per Tier. A tiered whorl's units in each whorl; a panicle's side
@@ -1423,6 +1478,12 @@ struct Inflorescence {
   apexFlowerTiltDeg: f64 = 0 @range(0, 90)
   // Apex Flowering Chance.
   apexFlowerProb01: f64 = 0.48 @range(0, 1) @core(apexFlowerProb)
+  // Flowering Spurs: the share of short shoots (orders[].shortShoots) that bear a cluster of
+  // flowersPerApex flowers at their tip, and the fruit after, on wood a year old or more
+  // (Terminal). 0 none. Measured: apple and pear bear most of their crop on spurs on two-year
+  // and older wood, about half the spurs flowering in a year (more in an "on" year); cherry
+  // and plum spurs alike.
+  spurFlowerShare01: f64 = 0 @range(0, 1) @core(spurFlowerShare)
   // Spathe Wrap: the spathe's length as a share of spatheLengthM; above 0.08 a spathe (a large
   // bract) stands at the stalk's top, below the flowers.
   spatheWrap01: f64 = 0 @range(0, 1) @core(spatheWrap)
@@ -1518,6 +1579,18 @@ struct Flower {
   labellumRatio: f64? = null @range(0.3, 2) @core(labellumScale)
   // Petal Apex (Pointed↔Rounded).
   petalApexRoundness01: f64 = 0 @range(0, 1) @core(petalApexShape)
+  // A hooded bract over each flower, cupped and arching from behind its base over its upper
+  // side, in inflorescence.bractAlbedo: its length over the petal's; 0 = none. Measured: a bear's
+  // breeches' spiny purple bract 3 .. 4 cm over a 4 .. 5 cm corolla (0.8), a shrimp plant's
+  // overlapping bracts (Stace; Flora of China).
+  hoodBractRatio: f64 = 0 @range(0, 3)
+  // Teeth across each petal's (or ray floret's) tip: 2 a notched tip, more a toothed or fringed
+  // one; 0 = an entire tip. Measured: a primrose's or a dogwood bract's notch (2), a
+  // dandelion's or daisy's ligule 3 .. 5, a pink's or carnation's fringe 6 .. 12 (Stace).
+  petalTipTeeth: f64 = 0 @range(0, 24) @core(petalTeeth)
+  // How deep the tip's teeth cut, a share of the petal's length: a notch 0.1 .. 0.2, a
+  // carnation's fringe 0.15 .. 0.25, a fringed pink's (Dianthus superbus) up to 0.5.
+  petalToothDepth01: f64 = 0.15 @range(0.02, 0.6) @core(petalToothDepth)
   // Petal Curl (Across).
   petalCurl01: f64 = 0 @range(0, 1) @core(petalCurl)
   // Stamens: how many stand round the flower's centre, in place of a plain centre (0); a lotus's
@@ -1597,6 +1670,43 @@ struct Flower {
   // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
   // reflects its own colour up to that and absorbs the rest down to about 0.02.
   rayAlbedo: Albedo = [0.85, 0.389, 0.013] @range(0.01, 0.85) @core(rayColor)
+  // Petal pattern (the flower's petals, lip and rays, in their uv: u across, v from base to
+  // tip; PlantMaterials.petals). All off by default.
+  // Petal Veins: coloured veins (nectar guides) fanning from the base, across a petal; 0 =
+  // none. Guides: a geranium's or a pansy's 5 .. 9, a rose's faint 10 .. 15, a lotus's 15 .. 25,
+  // a Phalaenopsis petal's 9 .. 13.
+  petalVeinCount: f64 = 0 @range(0, 30) @core(petalVeins)
+  // How far along the petal the veins run, a share of its length (a pansy's guides about
+  // 0.35, a lotus's veins 0.9).
+  petalVeinReach01: f64 = 0.6 @range(0.05, 1) @core(petalVeinReach)
+  // Albedo: the veins.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  petalVeinAlbedo: Albedo = [0.3, 0.05, 0.2] @range(0.01, 0.85) @core(petalVeinColor)
+  // Petal Eye: the throat colour toward a petal's base, as far as this share of its length
+  // along its middle (the blotch rounded off toward its margins); 0 = none. A tulip's basal
+  // blotch about 0.15 .. 0.25, a dahlia's or a rose's yellow base 0.15 .. 0.3, a lotus's
+  // pale base 0.4 .. 0.6.
+  petalEyeReach01: f64 = 0 @range(0, 0.9) @core(petalEyeReach)
+  // Albedo: the eye.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  petalEyeAlbedo: Albedo = [0.85, 0.6, 0.03] @range(0.01, 0.85) @core(petalEyeColor)
+  // Petal Spots: dots over a petal's lower part (a foxglove's throat holds about 20 .. 40, a
+  // tiger lily's tepal 30 .. 60, a Phalaenopsis lip's 10 .. 30); 0 = none.
+  petalSpotCount: f64 = 0 @range(0, 80) @core(petalSpots)
+  // How far along the petal the spots reach, a share of its length (a lily's about 0.6, a
+  // foxglove's throat 0.45).
+  petalSpotReach01: f64 = 0.5 @range(0.05, 1) @core(petalSpotReach)
+  // Albedo: the spots.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  petalSpotAlbedo: Albedo = [0.12, 0.02, 0.04] @range(0.01, 0.85) @core(petalSpotColor)
+  // Petal Edge Translucency: how much more light a petal's thin margin and tip pass than its
+  // middle (material.reproductiveTransmittance; up to 2.5 times it at 1). Thick waxy tepals
+  // (a tulip's, an orchid's) about 0.2 .. 0.4, thin petals (a rose's, a poppy's, a lotus's)
+  // 0.5 .. 0.8; 0 = even.
+  petalEdgeTranslucency01: f64 = 0 @range(0, 1) @core(petalEdgeTranslucency)
 }
 
 // The fruit.
@@ -1654,6 +1764,12 @@ struct Fruit {
   wingWidthRatio: f64 = 0.3 @range(0.05, 1.2) @core(fruitWingWidth)
   // Wing Lean off the Fruit's Axis.
   wingSpreadDeg: f64 = 0 @range(0, 90) @core(fruitWingSpreadDeg)
+  // Short wings beside the long (wingCount), all evenly round the fruit, at most 5 in all.
+  // Measured: a dipterocarp's (meranti's, Shorea) 2 short to its 3 long (Flora Malesiana);
+  // 0 = none.
+  shortWingCount: f64 = 0 @range(0, 4) @core(fruitShortWings)
+  // A short wing's length over a long one's. Measured: Shorea's 0.2 .. 0.5.
+  shortWingRatio01: f64 = 0.25 @range(0.05, 1) @core(fruitShortWingRatio)
   // Cupule (the share of the fruit a cup covers from its base: an acorn's cup, a husk, a burr).
   cupuleCover01: f64 = 0 @range(0, 1) @core(fruitCupuleCover)
   // Cupule Spines (0 a smooth cup .. 1 a chestnut's burr).
@@ -1728,6 +1844,57 @@ struct Fruit {
   // Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red
   // light, a lemon about 0.7 of red and green).
   matureAlbedo: Albedo = [0.716, 0.019, 0.019] @range(0.01, 0.8) @core(fruitMatureColor)
+  // Fruit skin pattern (on the fruit's skin, in its uv: u round it, v from stalk to tip;
+  // PlantMaterials.fruitSkin). All off by default.
+  // Blush: a second colour on the fruit's sunny side, coming as it ripens: the share of a
+  // fully lit fruit's skin it covers (a fruit in shade blushes less). 'Red Delicious' apple
+  // about 0.95, 'Gala' 0.6 .. 0.9, 'Pink Lady' 0.4 .. 0.6, 'Golden Delicious' 0 .. 0.15; peach
+  // 'Redhaven' 0.6 .. 0.8; mango 'Tommy Atkins' 0.5 .. 0.8, 'Kent' 0.1 .. 0.3; 'Williams' pear
+  // 0.1 .. 0.2; 0 = none.
+  blush01: f64 = 0 @range(0, 1) @core(fruitBlush)
+  // Albedo: the blush.
+  // Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red
+  // light, a lemon about 0.7 of red and green).
+  blushAlbedo: Albedo = [0.3, 0.02, 0.025] @range(0.01, 0.8) @core(fruitBlushColor)
+  // Blush Streaks: how much the blush is broken into streaks along the stripes (stripeCount):
+  // 0 a smooth wash (a peach), 1 streaks alone ('Gala' and 'Fuji' apples about 0.5 .. 0.7).
+  blushStreaks01: f64 = 0 @range(0, 1) @core(fruitBlushStreaks)
+  // Stripes: bands or streaks running from stalk to tip, round the fruit, with ragged edges
+  // (a watermelon's about 14 .. 20, a 'Delicata' squash's 10, an apple's blush streaks 30 ..
+  // 50); 0 = none.
+  stripeCount: f64 = 0 @range(0, 60) @core(fruitStripeCount)
+  // How much darker the stripes are than the skin's own colour (a 'Crimson Sweet'
+  // watermelon's dark bands about 0.6; 0 for stripes only the blush follows).
+  stripeContrast01: f64 = 0 @range(0, 1) @core(fruitStripeContrast)
+  // Lenticels (or speckles): the mean distance between the pale dots of a fruit's skin (m);
+  // 0 = none. Apple about 0.0025 .. 0.004, pear 0.0015 .. 0.0025, mango 0.002 .. 0.003; a
+  // speckled bean pod's flecks 0.004 .. 0.006.
+  lenticelSpacingM: f64 = 0 @range(0, 0.02) @core(fruitLenticelSpacing)
+  // A lenticel's radius over that spacing (an apple's or pear's dots about 0.1 .. 0.15, a
+  // mango's 0.08; speckle 0.25 .. 0.4).
+  lenticelRadiusRatio: f64 = 0.12 @range(0.03, 0.45) @core(fruitLenticelRadius)
+  // Albedo: the lenticels (corky tan to whitish).
+  // Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red
+  // light, a lemon about 0.7 of red and green).
+  lenticelAlbedo: Albedo = [0.5, 0.42, 0.24] @range(0.01, 0.8) @core(fruitLenticelColor)
+  // Oil Glands: the mean distance between the oil glands pitting a citrus peel (m); 0 =
+  // none. Measured: orange about 0.0011 .. 0.0016 (40 .. 90 a cm²), lemon 0.001 .. 0.0015.
+  oilGlandSpacingM: f64 = 0 @range(0, 0.005) @core(fruitOilGlandSpacing)
+  // Russet: the share of the skin covered by rough brown cork, in patches from the stalk
+  // end out ('Bosc' pear 0.9 .. 1, 'Conference' 0.3 .. 0.6, 'Egremont Russet' apple 0.9,
+  // 'Cox' 0.1 .. 0.2); matte. 0 = none.
+  russet01: f64 = 0 @range(0, 1) @core(fruitRusset)
+  // Albedo: the russet.
+  // Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red
+  // light, a lemon about 0.7 of red and green).
+  russetAlbedo: Albedo = [0.24, 0.13, 0.05] @range(0.01, 0.8) @core(fruitRussetColor)
+  // Netting: the mean size of the cells of the raised corky net over a muskmelon's skin (m);
+  // 0 = none. Cantaloupe about 0.005 .. 0.01, its ridges about a sixth of that wide.
+  nettingSpacingM: f64 = 0 @range(0, 0.03) @core(fruitNettingSpacing)
+  // Albedo: the netting (pale grey to tan cork).
+  // Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red
+  // light, a lemon about 0.7 of red and green).
+  nettingAlbedo: Albedo = [0.42, 0.37, 0.25] @range(0.01, 0.8) @core(fruitNettingColor)
 }
 
 // Surface values per mesh part, output as glTF 2.0 materials (PlantOutput.materials):
@@ -1824,6 +1991,9 @@ struct Material {
   // Leaf Sori To: where across the blade a line ends (Lines). Measured: hart's-tongue about
   // 0.6 .. 0.8.
   leafSoriTo01: f64 = 0.7 @range(0, 1) @core(leafSoriTo)
+  // Leaf Sori Albedo: the ripe sori's colour, on the underside only (Material.underside).
+  // Measured: ripe sporangia brown, about [0.10, 0.05, 0.02]; young ones paler and greener.
+  leafSoriAlbedo: Albedo = [0.1, 0.05, 0.02] @range(0.01, 0.4) @core(leafSoriColor)
   // Fruit Bloom. The waxy bloom on fruit (grapes, plums, blueberries): a bluish-white sheen
   // (KHR_materials_sheen).
   reproductiveBloom01: f64 = 0 @range(0, 1) @core(reproBloom)
@@ -1851,6 +2021,11 @@ struct HostOptions @options {
   // InstanceSet.normalUp and BladeShape.normalBias still give the lean, for one that wants
   // it). false: those meshes come with leaf.normalUpBias01 in their normals.
   trueNormals: bool = false
+  // true: the coarse levels of leaf and twig-cluster templates (those a viewer picks where a
+  // leaf is a few pixels long) are cards, quads whose outline is a mask baked from the full
+  // level (TemplatePart.cards; PlantMaterials.leafCards, alphaMode MASK), for a viewer that
+  // alpha-tests them. false: those levels are meshes of the simplified outline.
+  leafCards: bool = false
 }
 
 ts {

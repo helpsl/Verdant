@@ -166,44 +166,58 @@ LeafVeinTexture LeafVeins(const Params& config) {
   };
 
   std::vector<double> depth(static_cast<size_t>(VEIN_WIDTH) * VEIN_HEIGHT), shade(depth.size());
+  // the underside's (sori): its depth, the sori standing out of it, and their cover
+  std::vector<double> undersideDepth, cover;
+  if (hasSori) {
+    undersideDepth.resize(depth.size());
+    cover.resize(depth.size());
+  }
   for (uint32_t row = 0; row < VEIN_HEIGHT; row++)
     for (uint32_t column = 0; column < VEIN_WIDTH; column++) {
       const VeinSample at = sample((column + 0.5) / VEIN_WIDTH * 2 - 1, (row + 0.5) / VEIN_HEIGHT);
-      depth[row * VEIN_WIDTH + column] = at.relief * relief;
-      shade[row * VEIN_WIDTH + column] = at.shade * shadeShare;
-      // (a sorus stands out of the lamina, over the veins under it)
-      if (at.sorus > 0) {
-        depth[row * VEIN_WIDTH + column] = -at.sorus;
-        shade[row * VEIN_WIDTH + column] = js::Max(shade[row * VEIN_WIDTH + column], at.sorusShade);
-      }
+      const size_t i = row * VEIN_WIDTH + column;
+      depth[i] = at.relief * relief;
+      shade[i] = at.shade * shadeShare;
+      if (!hasSori) continue;
+      // (a sorus stands out of the underside, over the veins there; seen from beneath, the
+      // upper face's depth stands out)
+      undersideDepth[i] = at.sorus > 0 ? at.sorus : depth[i];
+      cover[i] = at.sorusShade / SORUS_SHADE;
+      shade[i] = js::Max(shade[i], at.sorusShade);
     }
   out.width = VEIN_WIDTH;
   out.height = VEIN_HEIGHT;
-  out.pixels.resize(depth.size() * 4);
   double passed = 0, area = 0;
-  for (uint32_t row = 0; row < VEIN_HEIGHT; row++) {
-    const double v = (row + 0.5) / VEIN_HEIGHT, envelope = Envelope(v, peakPow);
-    // a texel's size across and along (× the lamina's length)
-    const double texelAcross = aspect * envelope / VEIN_WIDTH, texelAlong = 1.0 / VEIN_HEIGHT;
-    const uint32_t below = row > 0 ? row - 1 : row, above = row + 1 < VEIN_HEIGHT ? row + 1 : row;
-    for (uint32_t column = 0; column < VEIN_WIDTH; column++) {
-      const uint32_t left = column > 0 ? column - 1 : column, right = column + 1 < VEIN_WIDTH ? column + 1 : column;
-      // the surface's height is -depth: its slope along +u and +v
-      const double slopeU = -(depth[row * VEIN_WIDTH + right] - depth[row * VEIN_WIDTH + left]) / ((right - left) * texelAcross);
-      const double slopeV = -(depth[above * VEIN_WIDTH + column] - depth[below * VEIN_WIDTH + column]) / ((above - below) * texelAlong);
-      const double length = js::Sqrt(1 + slopeU * slopeU + slopeV * slopeV);
-      // the normal (-slopeU, -slopeV, 1): R along +u, G along -v, B out of the face
-      const double alongU = -slopeU / length, alongMinusV = slopeV / length, outward = 1 / length;
-      const double pass = 1 - shade[row * VEIN_WIDTH + column];
-      uint8_t* texel = &out.pixels[(static_cast<size_t>(row) * VEIN_WIDTH + column) * 4];
-      texel[0] = static_cast<uint8_t>(js::Round(Clamp(0.5 + 0.5 * alongU, 0, 1) * 255));
-      texel[1] = static_cast<uint8_t>(js::Round(Clamp(0.5 + 0.5 * alongMinusV, 0, 1) * 255));
-      texel[2] = static_cast<uint8_t>(js::Round(Clamp(0.5 + 0.5 * outward, 0, 1) * 255));
-      texel[3] = static_cast<uint8_t>(js::Round(Clamp(pass, 0, 1) * 255));
-      passed += texel[3] / 255.0 * envelope;
-      area += envelope;
+  // a face's texels: its normal (RGB, or RG and the sori's cover in B), the light passed (A)
+  auto encode = [&](const std::vector<double>& faceDepth, const std::vector<double>* faceCover, std::vector<uint8_t>& pixels) {
+    pixels.resize(faceDepth.size() * 4);
+    for (uint32_t row = 0; row < VEIN_HEIGHT; row++) {
+      const double v = (row + 0.5) / VEIN_HEIGHT, envelope = Envelope(v, peakPow);
+      // a texel's size across and along (× the lamina's length)
+      const double texelAcross = aspect * envelope / VEIN_WIDTH, texelAlong = 1.0 / VEIN_HEIGHT;
+      const uint32_t below = row > 0 ? row - 1 : row, above = row + 1 < VEIN_HEIGHT ? row + 1 : row;
+      for (uint32_t column = 0; column < VEIN_WIDTH; column++) {
+        const uint32_t left = column > 0 ? column - 1 : column, right = column + 1 < VEIN_WIDTH ? column + 1 : column;
+        // the surface's height is -depth: its slope along +u and +v
+        const double slopeU = -(faceDepth[row * VEIN_WIDTH + right] - faceDepth[row * VEIN_WIDTH + left]) / ((right - left) * texelAcross);
+        const double slopeV = -(faceDepth[above * VEIN_WIDTH + column] - faceDepth[below * VEIN_WIDTH + column]) / ((above - below) * texelAlong);
+        const double length = js::Sqrt(1 + slopeU * slopeU + slopeV * slopeV);
+        // the normal (-slopeU, -slopeV, 1): R along +u, G along -v, B out of the face
+        const double alongU = -slopeU / length, alongMinusV = slopeV / length, outward = 1 / length;
+        const double pass = 1 - shade[row * VEIN_WIDTH + column];
+        uint8_t* texel = &pixels[(static_cast<size_t>(row) * VEIN_WIDTH + column) * 4];
+        texel[0] = static_cast<uint8_t>(js::Round(Clamp(0.5 + 0.5 * alongU, 0, 1) * 255));
+        texel[1] = static_cast<uint8_t>(js::Round(Clamp(0.5 + 0.5 * alongMinusV, 0, 1) * 255));
+        texel[2] = static_cast<uint8_t>(js::Round(Clamp(faceCover ? (*faceCover)[row * VEIN_WIDTH + column] : 0.5 + 0.5 * outward, 0, 1) * 255));
+        texel[3] = static_cast<uint8_t>(js::Round(Clamp(pass, 0, 1) * 255));
+        if (faceCover) continue;
+        passed += texel[3] / 255.0 * envelope;
+        area += envelope;
+      }
     }
-  }
+  };
+  encode(depth, nullptr, out.pixels);
+  if (hasSori) encode(undersideDepth, &cover, out.undersidePixels);
   out.meanPassed = area > 0 ? passed / area : 1;
   lastKey = key;
   last = out;

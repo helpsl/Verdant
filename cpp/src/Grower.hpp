@@ -102,7 +102,8 @@ struct TubeSet {
   // and old wood's: flutes (fluteTwist radians round a metre along), lumps (their phase a radian a
   // lumpLength), the lobes under limbs (× a limb's radius, fading over limbLobeLength of the stem's
   // diameter), grown in over the stem radii oldWoodOnset .. oldWoodFull (0: none)
-  double cornerCount = 0, cornerRounding = 0; // a polygonal stem's corners and their radius × r
+  std::vector<float> tubeCorners;                           // a polygonal stem's corners, a tube (empty: none)
+  double cornerRounding = 0, cornerRoundRadius[2] = {0, 0}; // the corners' radius × r; the stem radii they round off over
   double fluteCount = 0, fluteDepth = 0, fluteTwist = 0, lumpDepth = 0, lumpLength = 0, limbLobe = 0, limbLobeLength = 0, oldWoodOnset = 0, oldWoodFull = 0;
   bool hasCropOffsets = false; // each point's further move under the full crop (3 a point)
   std::vector<float> cropOffsets;
@@ -789,6 +790,8 @@ public:
   static std::vector<NodeFrame> frames(const std::vector<Node*>& nodes);
   void basalRosette();
   void apicalRosette();
+  void emitCatkins(const Branch& onBranch, const std::vector<Node*>& onNodes, bool onShed);
+  int catkinTemplate = -1;
   void axisFoliage();
 
   // PASS 5: flowers and fruit
@@ -872,6 +875,23 @@ public:
   static int settingsOrder(const Branch& branch) { return branch.settingsOrder; }
   // yearTime: NaN while growing
   std::vector<double> nodeLeafAreas(const Branch& br, double yearTime = js::NOT_A_NUMBER, double multiplier = 1, bool young = false) const;
+  // A short shoot's base, direction and tip, from its own hash, so a flowering spur's cluster
+  // (inflorescence.spurFlowerShare01) and the spur drawn agree.
+  struct SpurShape {
+    Vec3 base{}, direction{}, tip{};
+    double length = 0;
+  };
+  static SpurShape spurShape(const Params& settings, const Node& node, double budAzimuth, uint32_t spurHash) {
+    PRNG random(Hash32(spurHash, 0x73686170));
+    const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budAzimuth);
+    const double shootAngle = DegreesToRadians(settings.shortShootAngleDeg) + random.nextSigned() * 0.15;
+    SpurShape shape;
+    shape.direction = vector3::Norm(vector3::Add(vector3::Scale(radial, js::Sin(shootAngle)), vector3::Scale(node.direction, js::Cos(shootAngle))));
+    shape.length = settings.leafSize * settings.shortShootLengthFrac * random.range(0.7, 1.3);
+    shape.base = vector3::AddScaled(node.position, radial, node.radius * 0.85);
+    shape.tip = vector3::AddScaled(shape.base, shape.direction, shape.length);
+    return shape;
+  }
 
   size_t pendingAxes() const { return growingEarly ? 0 : branches.size() + growQueue.size() - growNext; }
   void queueEarly(Branch* parent, int nodeIndex, const AxisArgs& args);

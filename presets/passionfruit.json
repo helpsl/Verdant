@@ -8,7 +8,9 @@
   "flower.stamenCount: the corona's filaments drawn as a ring of stamens",
   "fruit.radiusM: fruit globose to ovoid, 4 .. 8 cm, purple when ripe (the purple form)",
   "ecology.warmestMonthMinC: its site: subtropical South America; a crop of warm frost-free climates",
-  "growth.floweringTimeYears: flowers open one by one through the summer, each for a day; fruit ripen 70 .. 80 days after"
+  "growth.floweringTimeYears: flowers open one by one through the summer, each for a day; fruit ripen 70 .. 80 days after",
+  "orders[0].climbing.alongWires01: trained as grown commercially: the leader up to the wire, the laterals tied along the wires and left to hang as a curtain from the top one (Morton, Fruits of Warm Climates; NSW DPI passionfruit growing guide)",
+  "fruit.lenticelSpacingM: purple granadilla: the dark rind finely speckled with pale dots some 2 .. 3 mm apart"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -58,6 +60,7 @@
   "environment.support.spanM": 2.4,
   "environment.support.offsetM": 0.08,
   "environment.support.wireSpacingM": 0.3,
+  "orders[0].climbing.alongWires01": 1,
   "orders[0].climbing.mode": "Tendril",
   "orders[0].climbing.thigmotropism": 4,
   "orders[0].climbing.contactGapM": 0.002,
@@ -120,6 +123,9 @@
   "fruit.immatureAlbedo": [0.08, 0.17, 0.04],
   "fruit.matureAlbedo": [0.09, 0.025, 0.06],
   "view.distanceM": 4.5,
-  "view.targetHeightM": 1.1
+  "view.targetHeightM": 1.1,
+  "fruit.lenticelSpacingM": 0.0025,
+  "fruit.lenticelRadiusRatio": 0.12,
+  "fruit.lenticelAlbedo": [0.4, 0.33, 0.35]
  }
 }

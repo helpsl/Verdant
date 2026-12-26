@@ -11,7 +11,8 @@
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "fruit.lenticelSpacingM: Asimina triloba: the ripe yellow-green skin blotched with brown flecks and spots"
  ],
  "params": {
   "growth.leafLitterYears": 0.8,
@@ -133,6 +134,9 @@
   "orders[0].leaf.laminaBaseRoundness01": 0,
   "orders[0].leaf.bladeArch": 0.4,
   "fruit.curvature01": 0.15,
-  "fruit.groundYears": 0.05
+  "fruit.groundYears": 0.05,
+  "fruit.lenticelSpacingM": 0.01,
+  "fruit.lenticelRadiusRatio": 0.25,
+  "fruit.lenticelAlbedo": [0.12, 0.09, 0.03]
  }
 }

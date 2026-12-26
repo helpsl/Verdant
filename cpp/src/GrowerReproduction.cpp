@@ -23,6 +23,7 @@
 #include "OrganSet.hpp"
 #include "ParamEnums.hpp"
 #include "Params.hpp"
+#include "ReproductiveSurface.hpp"
 #include "Support.hpp"
 
 namespace verdant {
@@ -48,6 +49,8 @@ constexpr double CLUSTER_SPREAD = 1.1, GOLDEN_ANGLE = 2.39996;
 constexpr double UMBEL_RING_STEP = 0.3;
 // an umbel's flowers at each ray's tip, at most; a spread umbel's rays' radius at their base (m)
 constexpr double UMBEL_CLUSTER_MAX = 60, UMBEL_RAY_RADIUS = 0.0012;
+// how far a floating flower's base stands over the water (m)
+constexpr double SCAPE_FLOAT_RISE = 0.01;
 constexpr double RACEME_PEDICEL_RATIO = 0.6; // a raceme's pedicel, in petal lengths
 // a raceme's rachis (radius at its base), in petal lengths, and its bounds (m): a heath's
 // 0.7 mm, an aloe's 4.5 mm
@@ -96,6 +99,15 @@ constexpr double RAY_JITTER_LENGTH = 0.18, RAY_JITTER_PLACE = 0.3, RAY_JITTER_LE
 // the least fruit radius drawn (m): an Arabidopsis silique's half width; a fruit is kept at
 // least as long as wide below a 2 mm radius
 constexpr double FRUIT_RADIUS_MIN = 0.0003;
+// a cauliflorous fascicle's flowers apart round the stem (radians)
+constexpr double CAULIFLOROUS_CLUSTER_TURN = 0.55;
+// a hooded bract: its base behind the flower's (petal lengths), its lean over it, its half
+// width (in its lengths) and its arch
+constexpr double HOOD_BASE_BACK = 0.08, HOOD_LEAN = 0.45, HOOD_HALF_WIDTH = 0.32, HOOD_CUP = 0.45;
+// cymes: at most this many flowers; a dichasium's forks (degrees off their axis) and how much
+// shorter each level; a scorpioid's flowers off its flanks (radians) and its curl (radians a
+// step at its tip)
+constexpr double CYME_FLOWERS_MAX = 63, CYME_FORK_DEG = 38, CYME_FORK_SHORTENING = 0.72, CYME_FLANK = 1.2, CYME_CURL = 0.9;
 double PericarpLength(double radius, double elongation) { return js::Max(js::Min(0.004, 2 * radius), radius * 2 * elongation); }
 double VariantDraw(int variant, uint32_t salt, int i) { return Hash32(0x5eed5eed, salt, variant, i) / 4294967296.0 * 2 - 1; }
 constexpr Timeline NO_BEND = {0, 0, 0, 0};
@@ -156,8 +168,9 @@ struct ReproductionPass {
   };
   struct PericarpOptions {
     double maxRadius = 0, elongation = 1, peak = 0.5, taper = 0, polarIndent = 0, ribCount = 0, ribDepth = 0, flat = 0, loment = 0, gravityBend = 0, curvature = 0;
+    double skinU = 0; // the skin's uv offset (FRUIT_SKIN_U on a patterned fruit's)
     bool packed = false, groundRest = false, noCalyx = false;
-    double wingCount = 0, wingLength = 1.5, wingWidth = 0.3, wingSpreadDeg = 0, cupuleCover = 0, cupuleSpines = 0;
+    double wingCount = 0, wingLength = 1.5, wingWidth = 0.3, wingSpreadDeg = 0, cupuleCover = 0, cupuleSpines = 0, shortWingCount = 0, shortWingRatio = 0.25;
     double truncation = 0, faceSeedCount = 0, faceSeedRadius = 0, faceSeedSink = 0;
     // split open into valveCount valves, each turned back valveOpen (radians) about the fruit's
     // base, baring seedCount seeds of seedRadius
@@ -466,46 +479,66 @@ struct ReproductionPass {
   }
 
   void emitPetal(const Vec3& base, const Vec3& direction, const Vec3& side, double length, double halfWidth, const Color& baseColor, const Color& tipColor,
-                 const Vec3& wind, double order, double occlusion, double cup = 0.14, double apex = 0, double curl = 0) const {
+                 const Vec3& wind, double order, double occlusion, double cup = 0.14, double apex = 0, double curl = 0, double surfaceU = 0, double teeth = 0,
+                 double toothDepth = 0) const {
     MeshBuffer& mesh = reproduction();
     const Vec3 upward = vector3::Norm(vector3::Cross(side, direction));
     const uint32_t baseVertex = mesh.count;
     const int segmentCount = apex > 0 ? 6 : 3;
+    // a toothed tip: the blade cut short by the teeth's depth, each tooth a triangle on the cut
+    const double toothCount = js::Round(Clamp(teeth, 0, 24)), cut = toothCount > 0 ? 1 - Clamp(toothDepth, 0.02, 0.6) : 1;
     auto widthAt = [&](double u) {
       const double pointedWidth = js::Sin(js::Pow(u, 0.7) * js::PI);
       const double roundedWidth = u < 0.65 ? js::Pow(js::Sin((js::PI / 2) * (u / 0.65)), 0.8)
                                            : js::Sqrt(js::Max(0, 1 - js::Pow((u - 0.65) / 0.35, 2)));
       return halfWidth * (apex > 0 ? Mix(pointedWidth, roundedWidth, apex) : pointedWidth);
     };
+    auto centerAt = [&](double u) { return vector3::Add(vector3::AddScaled(base, direction, u * length), vector3::Scale(upward, js::Sin(u * js::PI) * length * cup)); };
+    auto emitTeeth = [&]() {
+      if (toothCount <= 0) return;
+      const double widthCut = widthAt(cut);
+      const Vec3 cutCenter = centerAt(cut), tipCenter = centerAt(1);
+      const Color cutColor = color3::Lerp(baseColor, tipColor, cut);
+      for (double i = 0; i < toothCount; i++) {
+        const double left = -1 + 2 * i / toothCount, right = -1 + 2 * (i + 1) / toothCount, middle = (left + right) / 2;
+        const uint32_t first = mesh.count;
+        mesh.addVertex(vector3::AddScaled(cutCenter, side, left * widthCut), upward, surfaceU + (left + 1) / 2, cut, cutColor, wind, order, occlusion);
+        mesh.addVertex(vector3::AddScaled(cutCenter, side, right * widthCut), upward, surfaceU + (right + 1) / 2, cut, cutColor, wind, order, occlusion);
+        mesh.addVertex(vector3::AddScaled(tipCenter, side, middle * widthCut), upward, surfaceU + (middle + 1) / 2, 1, tipColor, wind, order, occlusion);
+        mesh.tri(first, first + 1, first + 2);
+      }
+    };
     if (curl > 0) {
       for (int s = 0; s <= segmentCount; s++) {
-        const double u = static_cast<double>(s) / segmentCount, widthNow = widthAt(u);
+        const double u = static_cast<double>(s) / segmentCount * cut, widthNow = widthAt(u);
         const Vec3 center = vector3::Add(vector3::AddScaled(base, direction, u * length), vector3::Scale(upward, js::Sin(u * js::PI) * length * cup));
         const Color color = color3::Lerp(baseColor, tipColor, u);
         const double lift = widthNow * curl * 0.7;
         const Vec3 leftNormal = vector3::Norm(vector3::AddScaled(upward, side, curl * 0.6)), rightNormal = vector3::Norm(vector3::AddScaled(upward, side, -curl * 0.6));
-        mesh.addVertex(vector3::AddScaled(vector3::AddScaled(center, side, -widthNow), upward, lift), leftNormal, 0, u, color, wind, order, occlusion);
-        mesh.addVertex(center, upward, 0.5, u, color, wind, order, occlusion);
-        mesh.addVertex(vector3::AddScaled(vector3::AddScaled(center, side, widthNow), upward, lift), rightNormal, 1, u, color, wind, order, occlusion);
+        mesh.addVertex(vector3::AddScaled(vector3::AddScaled(center, side, -widthNow), upward, lift), leftNormal, surfaceU, u, color, wind, order, occlusion);
+        mesh.addVertex(center, upward, surfaceU + 0.5, u, color, wind, order, occlusion);
+        mesh.addVertex(vector3::AddScaled(vector3::AddScaled(center, side, widthNow), upward, lift), rightNormal, surfaceU + 1, u, color, wind, order, occlusion);
       }
       for (int s = 0; s < segmentCount; s++) {
         const uint32_t rowStart = baseVertex + static_cast<uint32_t>(s * 3);
         mesh.quad(rowStart, rowStart + 1, rowStart + 3, rowStart + 4);
         mesh.quad(rowStart + 1, rowStart + 2, rowStart + 4, rowStart + 5);
       }
+      emitTeeth();
       return;
     }
     for (int s = 0; s <= segmentCount; s++) {
-      const double u = static_cast<double>(s) / segmentCount, widthNow = widthAt(u);
+      const double u = static_cast<double>(s) / segmentCount * cut, widthNow = widthAt(u);
       const Vec3 center = vector3::Add(vector3::AddScaled(base, direction, u * length), vector3::Scale(upward, js::Sin(u * js::PI) * length * cup));
       const Color color = color3::Lerp(baseColor, tipColor, u);
-      mesh.addVertex(vector3::AddScaled(center, side, -widthNow), upward, 0, u, color, wind, order, occlusion);
-      mesh.addVertex(vector3::AddScaled(center, side, widthNow), upward, 1, u, color, wind, order, occlusion);
+      mesh.addVertex(vector3::AddScaled(center, side, -widthNow), upward, surfaceU, u, color, wind, order, occlusion);
+      mesh.addVertex(vector3::AddScaled(center, side, widthNow), upward, surfaceU + 1, u, color, wind, order, occlusion);
     }
     for (int s = 0; s < segmentCount; s++) {
       const uint32_t rowStart = baseVertex + static_cast<uint32_t>(s * 2);
       mesh.quad(rowStart, rowStart + 1, rowStart + 2, rowStart + 3);
     }
+    emitTeeth();
   }
   void emitSphereAxis(const Vec3& center, const Vec3& axis, double sideRadius, double axisRadius, const Color& color, const Vec3& wind, double order, double occlusion,
                       int stacks = 4, int slices = 6) const {
@@ -751,7 +784,7 @@ struct ReproductionPass {
           ringNormal = vector3::Norm(vector3::Add(radialNormal, vector3::Scale(direction, -(0.5 - u) * 0.72)));
         }
         const double shade = (0.86 + 0.16 * (1 - u * 0.35)) * (ribCount > 0 ? 0.86 + 0.14 * js::Cos(theta * ribCount) * midFade : 1);
-        const uint32_t vertex = mesh.addVertex(ringPoint, ringNormal, static_cast<double>(j) / sides, ringShare, color3::Scale(color, shade), wind, order, occlusion);
+        const uint32_t vertex = mesh.addVertex(ringPoint, ringNormal, options.skinU + static_cast<double>(j) / sides, ringShare, color3::Scale(color, shade), wind, order, occlusion);
         if (column[1] >= 0) valveVertices.push_back({vertex, static_cast<uint32_t>(column[1])});
       }
       if (i == rings) break;
@@ -805,18 +838,21 @@ struct ReproductionPass {
       }
     }
     // wings: papery blades from the fruit's base, each leaning wingSpreadDeg off its axis
-    const int wingCount = static_cast<int>(Clamp(js::Round(options.wingCount), 0, FRUIT_WINGS_MAX));
+    // (and short wings after the long, as a dipterocarp's 2 short to its 3 long)
+    const int longWings = static_cast<int>(Clamp(js::Round(options.wingCount), 0, FRUIT_WINGS_MAX));
+    const int wingCount = longWings > 0 ? longWings + static_cast<int>(Clamp(js::Round(options.shortWingCount), 0, FRUIT_WINGS_MAX - longWings)) : 0;
     if (wingCount > 0 && options.wingLength > 0) {
       const SpinePoint& base = spine.front();
       const double wingLength = length * options.wingLength, spread = DegreesToRadians(Clamp(options.wingSpreadDeg, 0, 90));
       const Color wingColor = color3::Scale(color, FRUIT_WING_TINT);
       for (int k = 0; k < wingCount; k++) {
+        const double thisLength = k < longWings ? wingLength : wingLength * Clamp(options.shortWingRatio, 0.05, 1);
         const Vec3 radial = vector3::RotAxis(base.normal, base.direction, k * 2 * js::PI / wingCount);
         const Vec3 wingDirection = vector3::Norm(vector3::Add(vector3::Scale(base.direction, js::Cos(spread)), vector3::Scale(radial, js::Sin(spread))));
         // (its face turned so the blade's plane holds the axis: a samara's wing stands edge on to its seed's side)
         Vec3 wingSide = vector3::Cross(wingDirection, vector3::Cross(base.direction, radial));
         wingSide = vector3::Len(wingSide) > 1e-6 ? vector3::Norm(wingSide) : radial;
-        emitPetal(base.position, wingDirection, wingSide, wingLength, wingLength * options.wingWidth * 0.5, wingColor, wingColor, wind, order, occlusion, 0, 0.7);
+        emitPetal(base.position, wingDirection, wingSide, thisLength, thisLength * options.wingWidth * 0.5, wingColor, wingColor, wind, order, occlusion, 0, 0.7);
       }
     }
     // a cupule: a cup over the fruit's base, following its outline, smooth or set with spines
@@ -893,18 +929,19 @@ struct ReproductionPass {
           mesh.normals[vertex * 3 + k] = turnedNormal[k];
         }
       }
-      // the seeds it bares: a pod's in a row along its axis, a capsule's round its axis
+      // the seeds it bares: a pod's in a row along its axis, a capsule's round its axis, a
+      // lone one (a nut in its husk) on it
       const double seedCount = js::Round(Clamp(options.seedCount, 0, 40));
       const bool pod = options.elongation >= 2;
       for (double k = 0; k < seedCount && options.seedRadius > 0; k++) {
-        const double along = pod ? Mix(0.15, 0.85, seedCount > 1 ? k / (seedCount - 1) : 0.5) : Mix(0.3, 0.6, JsMod(k * 0.618034, 1));
+        const double along = pod ? Mix(0.15, 0.85, seedCount > 1 ? k / (seedCount - 1) : 0.5) : Mix(0.3, 0.6, seedCount > 1 ? JsMod(k * 0.618034, 1) : 0.5);
         const double ringAt = along * rings;
         const auto lower = static_cast<size_t>(js::Min(rings - 1, js::Floor(ringAt)));
         const double share = ringAt - static_cast<double>(lower);
         const SpinePoint &from = spine[lower], &to = spine[lower + 1];
         const Vec3 seedAxis = vector3::Norm(vector3::Lerp(from.direction, to.direction, share));
         const Vec3 radial = vector3::RotAxis(vector3::Norm(vector3::Lerp(from.normal, to.normal, share)), seedAxis, (k + 0.5) / js::Max(1, seedCount) * js::PI * 2);
-        const double offAxis = pod ? 0 : Mix(from.radius, to.radius, share) * SEED_OFF_AXIS;
+        const double offAxis = pod || seedCount < 2 ? 0 : Mix(from.radius, to.radius, share) * SEED_OFF_AXIS;
         emitSphereAxis(vector3::AddScaled(vector3::Lerp(from.position, to.position, share), radial, offAxis), seedAxis, options.seedRadius, options.seedRadius * 1.15, options.seedColor, wind,
                        order, occlusion, 4, 7);
       }
@@ -1013,7 +1050,10 @@ struct ReproductionPass {
       const SpikeFloretPlace place = spikeFloretAt(index * (floretCount / flowerCount), floretCount);
       const Vec3 flowerBase = vector3::Add(position, placed(vector3::AddScaled(place.base, place.outward, place.reach / js::Sin(SPIKE_FLORET_LEAN) * 0.55)));
       const Vec3 flowerDirection = vector3::Norm(placed(vector3::Add(place.radial, {0, 0, 0.45})));
+      const double siteStage = siteShift;
+      siteShift += (flowerCount > 1 ? index / (flowerCount - 1) - 0.5 : 0) * js::Max(0, config.acropetalYears);
       emitUnit({flowerBase, flowerDirection, vector3::Norm(placed(place.side)), sock.wind, sock.order, sock.occlusion}, 1, -1, 0);
+      siteShift = siteStage;
     }
   }
 
@@ -1045,17 +1085,31 @@ struct ReproductionPass {
     const double slant = sqrt(rimRadius * rimRadius + rimHeight * rimHeight);
     MeshBuffer& mesh = reproduction();
     const Vec3 axis = sock.direction;
+    const Vec3 baseColor = vector3::Scale(sums.baseColor, 1 / petalCount), tipColor = vector3::Scale(sums.tipColor, 1 / petalCount);
+    auto rim = [&](double turn, double u) {
+      const Vec3 radial = vector3::RotAxis(side, axis, turn * js::PI * 2);
+      return mesh.addVertex(vector3::AddScaled(vector3::AddScaled(sock.position, radial, rimRadius), axis, rimHeight),
+                            vector3::Add(vector3::Scale(radial, rimHeight / slant), vector3::Scale(axis, -rimRadius / slant)), u, 1, tipColor, sock.wind, sock.order, sock.occlusion);
+    };
+    coarseSpan = js::Max(2 * rimRadius, rimHeight);
+    if (PetalsPatterned(config)) {
+      // read as a corolla tube's surface: round it, an apex for each side and the seam's rim
+      // vertex twice, so u runs on unbroken
+      for (uint32_t k = 0; k < COROLLA_CONE_SIDES; k++) {
+        const double turn = static_cast<double>(k) / COROLLA_CONE_SIDES, next = static_cast<double>(k + 1) / COROLLA_CONE_SIDES;
+        const uint32_t apex = mesh.addVertex(sock.position, vector3::Scale(axis, -1), COROLLA_TUBE_U + (turn + next) / 2, 0, baseColor, sock.wind, sock.order, sock.occlusion);
+        const uint32_t from = rim(turn, COROLLA_TUBE_U + turn), to = rim(next, COROLLA_TUBE_U + next);
+        mesh.tri(apex, to, from);
+      }
+      return;
+    }
     // (the normals a petal's: off its lower face)
-    const uint32_t apex = mesh.addVertex(sock.position, vector3::Scale(axis, -1), 0.5, 0, vector3::Scale(sums.baseColor, 1 / petalCount), sock.wind, sock.order, sock.occlusion);
+    const uint32_t apex = mesh.addVertex(sock.position, vector3::Scale(axis, -1), 0.5, 0, baseColor, sock.wind, sock.order, sock.occlusion);
     for (uint32_t k = 0; k < COROLLA_CONE_SIDES; k++) {
       const double turn = static_cast<double>(k) / COROLLA_CONE_SIDES;
-      const Vec3 radial = vector3::RotAxis(side, axis, turn * js::PI * 2);
-      mesh.addVertex(vector3::AddScaled(vector3::AddScaled(sock.position, radial, rimRadius), axis, rimHeight),
-                     vector3::Add(vector3::Scale(radial, rimHeight / slant), vector3::Scale(axis, -rimRadius / slant)), turn, 1, vector3::Scale(sums.tipColor, 1 / petalCount), sock.wind, sock.order,
-                     sock.occlusion);
+      rim(turn, turn);
     }
     for (uint32_t k = 0; k < COROLLA_CONE_SIDES; k++) mesh.tri(apex, apex + 1 + (k + 1) % COROLLA_CONE_SIDES, apex + 1 + k);
-    coarseSpan = js::Max(2 * rimRadius, rimHeight);
   }
 
   // A flower's centre of stamens: they stand round its young receptacle (a fruit that ends in a
@@ -1077,6 +1131,7 @@ struct ReproductionPass {
       options.faceSeedRadius = config.fruitFaceSeedRadius * receptacleRadius / js::Max(FRUIT_RADIUS_MIN, config.fruitScale);
       options.faceSeedSink = config.fruitFaceSeedSink;
       options.baseRadius = receptacleBaseRadius();
+      options.skinU = FruitSkinPatterned(config) ? FRUIT_SKIN_U : 0;
       emitPericarp(sock.position, sock.direction, options, centreRgb, sock.wind, sock.order, sock.occlusion);
     } else {
       receptacleRadius *= 0.6;
@@ -1130,6 +1185,7 @@ struct ReproductionPass {
       const double petalCount = Clamp(js::Round(js::OrElse(config.petalCount, 5)), 3, 60);
       const double whorls = Clamp(js::Round(js::OrElse(config.corollaWhorls, 1)), 1, 4);
       const double fusion = Clamp(js::OrElse(config.corollaFusion, 0), 0, 1);
+      const double petalU = PetalsPatterned(config) ? PETAL_U : 0;
       const bool isZygo = config.floralSymmetry == FloralSymmetry::Zygomorphic;
       const bool hasPetalTip = !config.petalTipColor.null && config.petalTipColor.n > 0;
       const Vec3 petalBaseColor = hasPetalTip ? petalRgb : vector3::Scale(petalRgb, 0.82);
@@ -1141,6 +1197,13 @@ struct ReproductionPass {
       Vec3 lobeOrigin = sock.position;
       double tubeRimRadius = 0;
       MeshBuffer& mesh = reproduction();
+      if (config.hoodBractRatio > 0) {
+        // a hooded bract: from behind the flower's base, arching over its upper side
+        const double hoodLength = petalLength * Clamp(config.hoodBractRatio, 0, 3);
+        const Vec3 over = vector3::Norm(vector3::Cross(organDirection, side)), bractRgb = HexRgb(config.bractColor.view());
+        emitPetal(vector3::AddScaled(sock.position, over, -petalLength * HOOD_BASE_BACK), vector3::Norm(vector3::AddScaled(organDirection, over, HOOD_LEAN)), side, hoodLength,
+                  hoodLength * HOOD_HALF_WIDTH, bractRgb, vector3::Lerp(bractRgb, {1, 1, 1}, 0.12), sock.wind, sock.order, sock.occlusion, HOOD_CUP, 0.5);
+      }
       CorollaSums coneSums;
       auto tubeRadiusAt = [&](double u) { return petalLength * Mix(0.14, 0.34 + 0.14 * u, js::Pow(u, 0.75)) * Clamp(config.corollaTubeWidth, 0.2, 2); };
       if (fusion > 0.12) {
@@ -1160,7 +1223,8 @@ struct ReproductionPass {
             for (int j = 0; j <= sides; j++) {
               const double theta = (static_cast<double>(j) / sides) * js::PI * 2;
               const Vec3 radial = vector3::Add(vector3::Scale(side, js::Cos(theta)), vector3::Scale(binormal, js::Sin(theta)));
-              mesh.addVertex(vector3::AddScaled(center, radial, rNow), radial, static_cast<double>(j) / sides, u, color, sock.wind, sock.order, sock.occlusion);
+              mesh.addVertex(vector3::AddScaled(center, radial, rNow), radial, (petalU > 0 ? COROLLA_TUBE_U : 0) + static_cast<double>(j) / sides, u, color, sock.wind, sock.order,
+                             sock.occlusion);
             }
           }
           for (int ring = 0; ring < rings; ring++)
@@ -1255,7 +1319,8 @@ struct ReproductionPass {
             continue;
           }
           emitPetal(lobeStart, lobeDirection, vector3::Norm(vector3::Cross(organDirection, radial)), lobeLength, lobeHalfWidth, baseColor, tipColor, sock.wind, sock.order, sock.occlusion, cup,
-                    innerApex != outerApex ? Mix(outerApex, innerApex, whorlFraction) : outerApex, Clamp(js::OrElse(config.petalCurl, 0), 0, 1));
+                    innerApex != outerApex ? Mix(outerApex, innerApex, whorlFraction) : outerApex, Clamp(js::OrElse(config.petalCurl, 0), 0, 1), petalU, config.petalTeeth,
+                    config.petalToothDepth);
         }
       }
       const double tubeWidth = Clamp(config.corollaTubeWidth, 0.2, 2);
@@ -1289,6 +1354,8 @@ struct ReproductionPass {
       options.wingLength = config.fruitWingLength;
       options.wingWidth = config.fruitWingWidth;
       options.wingSpreadDeg = config.fruitWingSpreadDeg;
+      options.shortWingCount = config.fruitShortWings;
+      options.shortWingRatio = config.fruitShortWingRatio;
       options.cupuleCover = config.fruitCupuleCover;
       options.cupuleSpines = config.fruitCupuleSpines;
       options.truncation = config.fruitTruncation;
@@ -1304,6 +1371,7 @@ struct ReproductionPass {
         options.seedRadius = config.fruitSeedRadius * fruitRadius / js::Max(FRUIT_RADIUS_MIN, config.fruitScale);
         options.seedColor = HexRgb(config.fruitSeedColor.view());
       }
+      options.skinU = FruitSkinPatterned(config) ? FRUIT_SKIN_U : 0;
       const Tip pericarpTip = emitPericarp(sock.position, organDirection, options, fruitColor, sock.wind, sock.order, sock.occlusion);
       if (config.inflorescenceType == InflorescenceLayout::Solitary && config.terminalOrgan == TerminalOrgan::VegetativeCrown)
         emitTermOrgan(pericarpTip.tipPosition, pericarpTip.tipDirection, fruitRadius * 2.2, TerminalOrgan::VegetativeCrown, sock.wind, sock.order, sock.occlusion);
@@ -1335,6 +1403,62 @@ struct ReproductionPass {
     }
   }
 
+  // A cyme: each axis ends in a flower and goes on from below it. Dichasial: two laterals
+  // under every flower, a level a time; scorpioid (helicoid): one, on alternate sides, the
+  // whole coiled toward the youngest buds at its tip. The oldest flower opens first, the
+  // rest later by their place (acropetalYears).
+  void buildCyme(const Site& site, const Vec3& peduncleDirection, const Vec3& side, const Vec3& stalkColor, double bloom, double fruit, double ripe) {
+    const double flowerCount = Clamp(js::Round(config.cymeFlowers), 1, CYME_FLOWERS_MAX), opening = js::Max(0, config.acropetalYears);
+    // on a scape, from its top; else on a peduncle of its own
+    const double pedicel = js::Max(0.006, config.petalLength * RACEME_PEDICEL_RATIO), radius = site.hasCulm ? config.scapeRadius * 0.5 : solitaryPeduncleRadius() * 0.6;
+    const Vec3 headPosition = site.hasCulm ? site.position : vector3::AddScaled(site.position, peduncleDirection, config.peduncleLen * 0.55);
+    if (!site.hasCulm) stalk(site.position, headPosition, solitaryPeduncleRadius(), solitaryPeduncleRadius() * 0.8, stalkColor, site.wind, site.order, site.occlusion, 0.06);
+    const double siteStage = siteShift;
+    auto flower = [&](const Vec3& at, const Vec3& direction, const Vec3& flowerSide, double share) {
+      const Vec3 tip = vector3::AddScaled(at, direction, pedicel);
+      stalk(at, tip, radius * 0.6, radius * 0.5, stalkColor, site.wind, site.order, site.occlusion, 0);
+      const Vec3 unitDirection = vector3::Norm(vector3::Add(direction, vector3::Scale(grower.gravityDirection, grower.sensedGravity * config.fruitGrav * 0.6)));
+      siteShift = siteStage + (share - 0.5) * opening;
+      emitUnit({tip, unitDirection, flowerSide, site.wind, site.order, site.occlusion}, bloom, fruit, ripe, Mix(1, 0.8, share));
+      siteShift = siteStage;
+    };
+    if (config.cymeForm == CymeForm::Dichasial) {
+      const double levels = js::Max(0, js::Round(js::Log2(flowerCount + 1)) - 1);
+      const double spread = DegreesToRadians(CYME_FORK_DEG);
+      struct Fork {
+        Vec3 at, direction, side;
+        double level, length;
+      };
+      std::vector<Fork> forks{{headPosition, peduncleDirection, side, 0, js::Max(pedicel * 2, config.peduncleLen * 0.3)}};
+      for (size_t f = 0; f < forks.size(); f++) {
+        const Fork fork = forks[f];
+        flower(fork.at, fork.direction, fork.side, levels > 0 ? fork.level / levels : 0);
+        if (fork.level >= levels) continue;
+        // each pair turned a quarter from the last (decussate)
+        const Vec3 forkSide = vector3::Norm(vector3::Cross(fork.direction, fork.side));
+        for (double sign = -1; sign <= 1; sign += 2) {
+          const Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale(fork.direction, js::Cos(spread)), vector3::Scale(fork.side, sign * js::Sin(spread))));
+          const Vec3 end = vector3::AddScaled(fork.at, direction, fork.length);
+          stalk(fork.at, end, radius, radius * 0.8, stalkColor, site.wind, site.order, site.occlusion, 0);
+          forks.push_back({end, direction, forkSide, fork.level + 1, fork.length * CYME_FORK_SHORTENING});
+        }
+      }
+      return;
+    }
+    // scorpioid: an axis curling ever tighter, its flowers alternating on its two flanks
+    const Vec3 curlAxis = vector3::Norm(vector3::Cross(peduncleDirection, side));
+    const double step = js::Max(pedicel * 0.8, config.peduncleLen * 0.6 / flowerCount);
+    Vec3 at = headPosition, direction = peduncleDirection;
+    for (double k = 0; k < flowerCount; k++) {
+      const double share = flowerCount > 1 ? k / (flowerCount - 1) : 0;
+      const Vec3 flank = vector3::RotAxis(side, direction, JsMod(k, 2) < 1 ? CYME_FLANK : -CYME_FLANK);
+      flower(at, vector3::Norm(vector3::Add(flank, vector3::Scale(direction, 0.4))), vector3::Norm(vector3::Cross(direction, flank)), share);
+      const Vec3 next = vector3::AddScaled(at, direction, step);
+      stalk(at, next, Mix(radius, radius * 0.5, share), Mix(radius, radius * 0.5, share), stalkColor, site.wind, site.order, site.occlusion, 0);
+      at = next;
+      direction = vector3::RotAxis(direction, curlAxis, CYME_CURL * share);
+    }
+  }
   void buildScaffold(const Site& site, double bloom, double fruit, double ripe) {
     const InflorescenceLayout type = config.inflorescenceType;
     const Vec3 stalkColor = HexRgb(config.stalkColor.view());
@@ -1379,6 +1503,10 @@ struct ReproductionPass {
       const Vec3 unitDirection = vector3::Norm(vector3::Add(vector3::Scale(peduncleDirection, 0.42), vector3::Scale(grower.gravityDirection, grower.sensedGravity * config.fruitGrav * 0.88)));
       emitUnit({headPosition, unitDirection, side, site.wind, site.order, site.occlusion}, type == InflorescenceLayout::Strobilus ? 0 : bloom,
                type == InflorescenceLayout::Strobilus ? js::Max(0.5, fruit) : fruit, ripe);
+      return;
+    }
+    if (type == InflorescenceLayout::Cyme) {
+      buildCyme(site, peduncleDirection, side, stalkColor, bloom, fruit, ripe);
       return;
     }
     if (type == InflorescenceLayout::Capitulum) {
@@ -1476,7 +1604,7 @@ struct ReproductionPass {
           const auto frame = petalFrame(rayDirection, vector3::Norm(vector3::Cross(peduncleDirection, radial)), whorlLength * (1 + rayJitter * RAY_JITTER_LENGTH * rayDraw(2)));
           auto build = [&]() {
             emitPetal({0, 0, 0}, {0, 0, 1}, {1, 0, 0}, 1, rayWidth / rayLength, rayRgb, rayTipRgb, {0, 0, 0}, 0, 1, 0.14,
-                      Clamp(js::OrElse(config.petalApexShape, 0), 0, 1), Clamp(js::OrElse(config.petalCurl, 0), 0, 1));
+                      Clamp(js::OrElse(config.petalApexShape, 0), 0, 1), Clamp(js::OrElse(config.petalCurl, 0), 0, 1), PetalsPatterned(config) ? PETAL_U : 0, config.petalTeeth, config.petalToothDepth);
           };
           const Vec3 rayBase = vector3::AddScaled(vector3::AddScaled(headPosition, radial, 0.044 * headScale * (1 - inward)), peduncleDirection, hasCap ? capitulumRadius * 0.3 * inward : 0);
           organInstance(Ray, 0, 0, build, rayBase, frame[0], frame[1], frame[2], NO_BEND, flowerTimeline, siteSock, false);
@@ -1651,8 +1779,9 @@ struct ReproductionPass {
     };
     // A raceme's ripe fruit hang side by side, not one in another: while two (each its axis's
     // spheres of its radius) overlap, the pedicels lengthen (to the fruit's radius at most, as
-    // crowded fruit bend theirs out) and the rachis past peduncleLen
-    if (type == InflorescenceLayout::Raceme && !spikelets && config.fruitScale > 0) {
+    // crowded fruit bend theirs out) and the rachis past peduncleLen; a raceme that sets no fruit
+    // keeps its flowers' spacing
+    if (type == InflorescenceLayout::Raceme && !spikelets && config.fruitScale > 0 && config.fruitSet > 0) {
       const double elongation = js::Max(1, config.fruitElongation);
       auto overlaps = [&]() {
         std::vector<RacemeUnit> units;
@@ -1764,7 +1893,7 @@ struct ReproductionPass {
         } else {
           stalk(samplePoint.position, unit.stalkEnd, racemePedicel * 0.0625, racemePedicel * 0.05, stalkColor, site.wind, site.order, site.occlusion, 0);
           const double siteStage = siteShift;
-          siteShift += unit.u * js::Max(0, config.acropetalYears);
+          siteShift += (unit.u - 0.5) * js::Max(0, config.acropetalYears);
           emitUnit({unit.stalkEnd, unit.unitDirection, vector3::Norm(vector3::Cross(samplePoint.direction, radial)), site.wind, site.order, site.occlusion}, bloom, fruit, ripe, unit.scale);
           siteShift = siteStage;
         }
@@ -1959,7 +2088,39 @@ void ReproductionPass::run() {
       };
       if (siteCount() >= siteLimit || matureNodes.size() < 2) continue;
       siteRandom.setState(Nz(Hash32(branch.seed, 0x666c77)));
-      if (config.inflPos == InflorescencePosition::Cauliflorous && branch.order == 0) {
+      if (config.spurFlowerShare > 0 && config.inflPos == InflorescencePosition::Terminal) {
+        // flowering spurs: the short shoots the foliage draws (its own draws, from the same
+        // hashes), a cluster at the tip of a share of those on wood a year old
+        const Params& settings = grower.orderSettings(Grower::settingsOrder(branch));
+        const std::set<int> childNodes(branch.matureChildNodes.begin(), branch.matureChildNodes.end());
+        const double flowerCount = js::Max(1, js::Round(config.flowersPerApex)), phi = DegreesToRadians(config.apexFlowerAngleDeg);
+        PRNG spurRandom(1);
+        for (size_t i = 1; settings.shortShootFraction > 0 && i + 1 < matureNodes.size(); i++) {
+          Node* node = matureNodes[i];
+          if (childNodes.contains(static_cast<int>(i)) || node->formedAt > yearsToMaturity - 1) continue;
+          spurRandom.setState(Nz(Hash32(branch.seed, static_cast<double>(i), 0x737072)));
+          for (size_t bud = 0; bud < node->buds.size() && siteCount() < siteLimit; bud++) {
+            if (!(spurRandom.next() < settings.shortShootFraction)) continue;
+            const uint32_t spurHash = Hash32(branch.seed, static_cast<double>(i), static_cast<double>(bud), 0x73706a);
+            if (!(Hash32(spurHash, 0x666c73) / 4294967296.0 < config.spurFlowerShare)) continue;
+            const Grower::SpurShape shape = Grower::spurShape(settings, *node, node->buds[bud], spurHash);
+            const double spurRadius = js::Max(0.0012, js::Min(node->radius * 0.45, shape.length * 0.12));
+            const double startAzimuth = Hash32(spurHash, 0x617a) / 4294967296.0 * js::PI * 2;
+            for (double flower = 0; flower < flowerCount && siteCount() < siteLimit; flower++) {
+              const Vec3 radial = vector3::RotAxis(InitialNormal(shape.direction), shape.direction, startAzimuth + (flower / flowerCount) * js::PI * 2);
+              Site site;
+              site.position = vector3::AddScaled(shape.tip, radial, flowerCount > 1 ? spurRadius : 0);
+              site.direction = flowerCount > 1 ? vector3::Norm(vector3::Add(vector3::Scale(shape.direction, js::Cos(phi)), vector3::Scale(radial, js::Sin(phi)))) : shape.direction;
+              site.wind = node->wind;
+              site.order = branch.order + 0.8;
+              site.occlusion = node->occlusion;
+              site.node = node;
+              push(site);
+            }
+          }
+        }
+      }
+      if (config.inflPos == InflorescencePosition::Cauliflorous && branch.order <= Clamp(js::Round(config.cauliflorousMaxOrder), 0, 8)) {
         for (size_t i = 2; i + 1 < matureNodes.size(); i += 2)
           if (siteCount() < siteLimit && siteRandom.next() < 0.48) {
             Node* node = matureNodes[i];
@@ -1968,10 +2129,18 @@ void ReproductionPass::run() {
             site.position = vector3::AddScaled(node->position, radial, node->radius * 0.95);
             site.direction = radial;
             site.wind = node->wind;
-            site.order = 0.8;
+            site.order = branch.order + 0.8;
             site.occlusion = node->occlusion;
             site.node = node;
             push(site);
+            // a fascicle: the rest beside it, turned either way round the stem
+            const double clusterCount = Clamp(js::Round(config.cauliflorousCluster), 1, 12);
+            for (double c = 1; c < clusterCount && siteCount() < siteLimit; c++) {
+              const Vec3 beside = vector3::RotAxis(radial, node->direction, (JsMod(c, 2) < 1 ? -1 : 1) * js::Ceil(c / 2) * CAULIFLOROUS_CLUSTER_TURN);
+              site.position = vector3::AddScaled(node->position, beside, node->radius * 0.95);
+              site.direction = beside;
+              push(site);
+            }
           }
       } else if (config.inflPos == InflorescencePosition::Axillary) {
         const double probability = config.prostrate > 0.35 ? 0.55 : (config.inflorescenceType == InflorescenceLayout::Panicle ? 0.45 : 0.72);
@@ -2195,7 +2364,8 @@ void ReproductionPass::run() {
       const Vec3 culmBase = vector3::AddScaled(vector3::Scale(radial, baseRadius), grower.upAxis, 0.01);
       double culmHeight = NAN;
       if (grower.waterY > 0.05) {
-        culmHeight = grower.waterY + (config.buoyancy <= 0.2 ? grower.effectiveLeafSize * siteRandom.range(0.6, 0.95) : 0.36 + siteRandom.range(0, 0.18));
+        culmHeight = !IsNull(config.scapeHeightRatio) ? grower.waterY + js::Max(SCAPE_FLOAT_RISE, grower.effectiveLeafSize * Clamp(config.scapeHeightRatio, 0, 5) * siteRandom.range(0.95, 1.32) / 1.135)
+                                                      : grower.waterY + (config.buoyancy <= 0.2 ? grower.effectiveLeafSize * siteRandom.range(0.6, 0.95) : 0.36 + siteRandom.range(0, 0.18));
       } else {
         const double heightDraw = siteRandom.range(0.95, 1.32);
         culmHeight = grower.effectiveLeafSize * (IsNull(config.scapeHeightRatio) ? heightDraw : config.scapeHeightRatio * heightDraw / 1.135);

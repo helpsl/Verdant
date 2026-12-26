@@ -6,6 +6,7 @@
 
 #include "ParamEnums.hpp"
 #include "Params.hpp"
+#include "ReproductiveSurface.hpp"
 #include "Support.hpp"
 
 #include <array>
@@ -322,6 +323,11 @@ FruitLevels CoarseFruit(const MeshBuffer& fruit) {
   else
     hull = MeshBuffer{};
   if (octahedron.indices.size() >= finerIndexCount) octahedron = MeshBuffer{};
+  bool skinned = false;
+  for (size_t k = 0; k < fruit.uv.size() && !skinned; k += 2) skinned = fruit.uv[k] >= FRUIT_SKIN_U && fruit.uv[k] < PETAL_U;
+  if (skinned)
+    for (MeshBuffer* level : {&hull, &octahedron})
+      for (size_t k = 0; k < level->uv.size(); k += 2) level->uv[k] = static_cast<float>(level->uv[k] + FRUIT_SKIN_U);
   return levels;
 }
 
@@ -841,7 +847,9 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
     const Color rowColor = petioleRow ? color3::Scale(PetioleColor(leafSettings, baseColor, 1), colorTint) : color3::Lerp(baseColor, tipColor, u);
     if (hasPetioleTube && u <= petioleRatio + segmentFraction) petioleCentres.push_back({position, faceSide, faceUp, u});
     std::vector<RowPoint> rowPoints;
-    if (ridgeRadius > 0) midlinePoints.push_back(vector3::AddScaled(position, faceUp, -0.35 * ridgeRadius));
+    // a falcate blade's midrib swept to one side, the more toward its tip
+    const double falcateShift = isTubular ? 0 : leafSettings.laminaFalcate * length * bladeU * bladeU;
+    if (ridgeRadius > 0) midlinePoints.push_back(vector3::AddScaled(vector3::AddScaled(position, faceSide, falcateShift), faceUp, -0.35 * ridgeRadius));
     // (a furled leaf is rolled several turns: its tube is narrower than one turn's)
     const double furlScale = 1 / (1 + 2.2 * furl);
     if (isTubular) tubeRows.push_back({position, direction, faceSide, faceUp, js::Max(0.003, halfWidth / phiMax * furlScale), u});
@@ -870,7 +878,7 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
           slopeAcross = bullate * BULLA_HEIGHT * along * along * js::PI * bullaeAcross * js::Sin(2 * js::PI * bullaeAcross * absoluteX) * (x < 0 ? -1 : 1) / js::Cos(vFoldUse);
           slopeAlong = bullate * BULLA_HEIGHT * sideWidth * across * across * js::PI * bullaeAlong * js::Sin(2 * js::PI * bullaeAlong * bladeU) / (length * js::Max(0.05, 1 - petioleRatio));
         }
-        point = vector3::Add(vector3::AddScaled(position, faceSide, x * sideWidth * js::Cos(vFoldUse)), vector3::Scale(faceUp, foldLift + cupLift + ruffleLift + bullaLift));
+        point = vector3::Add(vector3::AddScaled(position, faceSide, x * sideWidth * js::Cos(vFoldUse) + falcateShift), vector3::Scale(faceUp, foldLift + cupLift + ruffleLift + bullaLift));
         // a swept lobe's part outside the sinus line leans along the midrib
         if (lobeSweep != 0 && !isCoarse) point = vector3::AddScaled(point, direction, js::Tan(lobeSweep) * js::Max(0, absoluteX * sideWidth - sinusHalfWidth));
         // a notched tip: the middle pulled back from the lobes either side, a narrow sinus

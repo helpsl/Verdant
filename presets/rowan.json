@@ -6,7 +6,8 @@
   "ecology.warmestMonthMinC: its site: boreal and upland woods, acid soil",
   "inflorescence.layout: flat heads of small white flowers, then bunches of red berries",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "wood.barkPattern: smooth, grey, with lenticels"
+  "wood.barkPattern: smooth, grey, with lenticels",
+  "wood.branchBarkRidge01, branchCollarWrinkles01: rowan's smooth bark shows the crotch ridges and the folded collars clearly (Shigo 1985, Can. J. Bot. 63:1391); the heights estimates from photographs"
  ],
  "params": {
   "growth.leafLitterYears": 1,
@@ -60,6 +61,8 @@
   "orders[0].radiusScaleM": 0.11,
   "orders[0].insertionAngleDeg": 48,
   "wood.barkAlbedo": [0.258, 0.231, 0.188],
+  "wood.branchBarkRidge01": 0.6,
+  "wood.branchCollarWrinkles01": 0.5,
   "wood.barkPattern": "Lenticellate",
   "wood.barkPatternScaleM": 0.03,
   "wood.barkRelief01": 0.3,

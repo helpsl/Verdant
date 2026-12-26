@@ -377,7 +377,9 @@ TubeSet Grower::collectTubes() {
   const bool hasNodalRing = config.nodalRingBulge > 0.01, hasWaist = config.internodeConstriction > 0.01;
   const double ringScale = 1.0 + config.nodalRingBulge, waistScale = js::Max(0.12, 1.0 - config.internodeConstriction);
   const bool hasButtress = config.buttressCount > 0 && config.buttressReach > 0.02;
-  const bool hasCorners = js::Round(config.stemCorners) >= 3; // a polygonal stem, every axis
+  // a polygonal stem's corners, an order's own (orders[].stemCornerCount, null the plant's)
+  auto cornersOf = [&](const Branch& branch) { return branch.isAerial ? 0.0 : js::Round(orderSettings(settingsOrder(branch)).orderStemCorners); };
+  std::vector<float> tubeCorners;
   // old wood's flutes, lumps and lobes under limbs, on axes grown past the onset radius
   const bool hasFlutes = js::Round(config.fluteCount) >= 2 && config.fluteDepth > 0;
   const bool hasOldWood = config.oldWoodFullRadius > 0 && (hasFlutes || config.lumpDepth > 0 || config.limbLobe > 0);
@@ -523,7 +525,10 @@ TubeSet Grower::collectTubes() {
       for (auto j = static_cast<size_t>(first); j < pointEnd && !grownOld; j++)
         for (int k = 0; k < TUBE_KEYS; k++) grownOld = grownOld || pointRecords[j * TUBE_POINT_STRIDE + 6 + TUBE_KEYS + k] >= config.oldWoodOnsetRadius;
     }
-    const bool profiled = isRibbed || isCladode || (hasButtress && branch.order == 0) || grownOld || hasCorners;
+    const double corners = cornersOf(branch) >= 3 ? js::Min(cornersOf(branch), 255.0) : 0;
+    const bool profiled = isRibbed || isCladode || (hasButtress && branch.order == 0) || grownOld || corners > 0;
+    tubeCorners.resize(tubeRecords.size() / TUBE_STRIDE, 0);
+    tubeCorners.push_back(static_cast<float>(corners));
     windRecords.insert(windRecords.end(), {branch.windFrequency, std::fmod(branch.seed, WIND_PHASE_STEPS) / WIND_PHASE_STEPS * 2 * js::PI});
     tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(pointRecords.size()) / TUBE_POINT_STRIDE - first, branch.parentBranch ? static_cast<double>(tubeIndex[branch.parentBranch]) : -1,
                                            parentPoint, death, static_cast<double>(branch.order), TUBE_CAP_NONE, static_cast<double>(TUBE_CAP_ROUND | (profiled ? TUBE_PROFILED : 0))});
@@ -624,9 +629,14 @@ TubeSet Grower::collectTubes() {
     out.buttressCount = js::Round(config.buttressCount);
     out.buttressReach = config.buttressReach;
   }
-  if (hasCorners) {
-    out.cornerCount = js::Round(config.stemCorners);
+  tubeCorners.resize(tubeRecords.size() / TUBE_STRIDE, 0);
+  if (std::any_of(tubeCorners.begin(), tubeCorners.end(), [](float corners) { return corners > 0; })) {
+    out.tubeCorners = std::move(tubeCorners);
     out.cornerRounding = Clamp(config.stemCornerRounding, 0, 1);
+    if (config.stemCornerRoundRadius > 0) {
+      out.cornerRoundRadius[0] = config.stemCornerRoundRadius / 2;
+      out.cornerRoundRadius[1] = config.stemCornerRoundRadius;
+    }
   }
   if (hasOldWood) {
     // the trunk's radius at breast height (1.3 m up it, or a quarter of a shorter one's length): the

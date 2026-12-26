@@ -4,7 +4,7 @@
   "ecology.warmestMonthMinC: its site: everwet lowland dipterocarp forest of Malaysia, Sumatra and Borneo, below about 700 m",
   "orders[0].lengthM: to 60 m, the bole clear for 30 m or more, buttresses to about 2 m (Ashton, Dipterocarpaceae, Flora Malesiana; Tree Flora of Sabah and Sarawak)",
   "orders[0].leaf.sizeM: leaves 8-14 cm, ovate, acuminate, leathery, with 12-15 pairs of veins, the underside with pale brown scurf (Tree Flora of Sabah and Sarawak)",
-  "fruit.wingCount: nut about 1.5 cm, with 3 long wings to 10 cm and 2 short ones; drawn as 3 equal long wings (Flora Malesiana)",
+  "fruit.wingCount: nut about 1.5 cm, with 3 long wings to 10 cm and 2 short ones about a quarter as long (fruit.shortWingCount, shortWingRatio01; Flora Malesiana)",
   "flower.petalLengthM: petals about 8 mm, cream, in axillary panicles, flowering in general mast years",
   "wood.barkPattern: grey-brown, shallowly fissured, flaking in small scales",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
@@ -111,6 +111,8 @@
   "fruit.wingLengthRatio": 5,
   "fruit.wingWidthRatio": 0.18,
   "fruit.wingSpreadDeg": 15,
+  "fruit.shortWingCount": 2,
+  "fruit.shortWingRatio01": 0.25,
   "fruit.immatureAlbedo": [0.13, 0.15, 0.05],
   "fruit.matureAlbedo": [0.35, 0.18, 0.08],
   "environment.season01": 0.42
