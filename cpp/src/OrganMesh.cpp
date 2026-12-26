@@ -592,7 +592,9 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
   if (leafSettings.marginSerration > 0.01) neededSegments = js::Max(neededSegments, serrationRows);
   if (leafSettings.laminaApexShape > 0.05 || leafSettings.laminaBaseShape > 0.05) neededSegments = js::Max(neededSegments, 12);
   const int lobes = isTubular || leafSettings.lobing == Lobing::Palmate ? 0 : static_cast<int>(js::Max(0, js::Round(js::OrElse(leafSettings.marginLobes, 0))));
-  if (lobes > 0) neededSegments = js::Max(neededSegments, js::Ceil(lobes * 6 / js::Max(0.05, 1 - petioleRatio)));
+  // marginLobeSweepDeg: a swept lobe's steep edge takes twice the rows
+  const double lobeSweep = lobes > 0 && leafSettings.leafComplexity == LeafComplexity::Simple ? DegreesToRadians(Clamp(leafSettings.marginLobeSweepDeg, -60, 60)) : 0;
+  if (lobes > 0) neededSegments = js::Max(neededSegments, js::Ceil(lobes * (lobeSweep != 0 ? 12 : 6) / js::Max(0.05, 1 - petioleRatio)));
   if (tearCount > 0) neededSegments = js::Max(neededSegments, js::Ceil((tearCount + 1) * 3 / js::Max(0.05, 1 - petioleRatio)));
   // a blistered blade: four rows a blister, four columns a blister a side
   const double bullate = isTubular ? 0 : Clamp(leafSettings.bladeBullate, 0, 1), bullaeAlong = Clamp(leafSettings.bullaeAlong, 2, 30), bullaeAcross = Clamp(leafSettings.bullaeAcross, 1, 5);
@@ -639,7 +641,9 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
   std::vector<Vec3> midlinePoints; // the midline, row by row (the midrib runs along it)
   const double ridgeRadius = !isTubular && leafSettings.midribRadius > 0 ? leafSettings.midribRadius * length : 0;
 
-  // the half-width at u along the leaf (petiole or blade), and its blade u
+  // the half-width at u along the leaf (petiole or blade), and its blade u; sinusHalfWidth
+  // the lobed margin's sinus line there
+  double sinusHalfWidth = 0;
   auto widthAt = [&](double u, double& bladeU) {
     bladeU = 0;
     if (u < petioleRatio && petioleRatio > 0.01) return js::Max(0.0015, maxHalfWidth * 0.045); // the petiole: ~1.5 cm across on a 45 cm leaf
@@ -653,7 +657,13 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
     double halfWidth = maxHalfWidth * envelope;
     // Lobed margin: marginLobes rounded lobes a side
     if (lobes > 0) {
-      const double lobeWave = js::Abs(js::Sin(js::PI * lobes * bladeU));
+      double lobeWave = js::Abs(js::Sin(js::PI * lobes * bladeU));
+      if (lobeSweep != 0) {
+        // the crest moved toward the end the lobe sweeps to, a sine rising to it and falling from it
+        const double phase = lobes * bladeU - floor(lobes * bladeU), crest = 0.5 + 0.4 * js::Sin(lobeSweep);
+        lobeWave = js::Sin(js::PI * (phase < crest ? 0.5 * phase / crest : 0.5 + 0.5 * (phase - crest) / (1 - crest)));
+        sinusHalfWidth = halfWidth * (1 - Clamp(leafSettings.marginLobeDepth, 0, 0.95));
+      }
       halfWidth *= 1 - Clamp(leafSettings.marginLobeDepth, 0, 0.95) * js::Pow(1 - lobeWave, 2.2);
     }
     if (!zigzagTeeth && leafSettings.marginSerration > 0.01) halfWidth *= 1 + leafSettings.marginSerration * js::Pow(js::Abs(js::Sin(bladeU * js::PI * teeth)), 2.6) * js::Sin(bladeU * js::PI);
@@ -709,6 +719,8 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
           slopeAlong = bullate * BULLA_HEIGHT * halfWidth * across * across * js::PI * bullaeAlong * js::Sin(2 * js::PI * bullaeAlong * bladeU) / (length * js::Max(0.05, 1 - petioleRatio));
         }
         point = vector3::Add(vector3::AddScaled(position, side, x * halfWidth * js::Cos(vFoldUse)), vector3::Scale(upward, foldLift + cupLift + ruffleLift + bullaLift));
+        // a swept lobe's part outside the sinus line leans along the midrib
+        if (lobeSweep != 0 && !isCoarse) point = vector3::AddScaled(point, direction, js::Tan(lobeSweep) * js::Max(0, absoluteX * halfWidth - sinusHalfWidth));
         rawNormal = vector3::Norm(vector3::Sub(vector3::Add(upward, vector3::Scale(side, -x * (js::Sin(vFoldUse) + camberAmount * 0.5) - slopeAcross)), vector3::Scale(direction, slopeAlong)));
       }
       if (leafContext.heightOf(point) < leafContext.leafFloor) point = leafContext.liftTo(point, leafContext.leafFloor);

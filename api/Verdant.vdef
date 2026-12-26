@@ -213,6 +213,8 @@ export type Preset = VerdantPreset;
 // last PART_BYTES long, so a large plant's block needs no one span of the module's memory: the
 // generated module and worker join them; a C host joins them, or reads a block of one part
 // where it is.
+// leaf.marginLobeSweepDeg: a simple blade's lobes leaning toward its apex or its base
+// (runcinate); such a blade is a recorded organ set, not a BladeOrganSet.
 const API_VERSION: i32 = 39
 
 // A pass of the build as it starts: its name, and the fraction of the build done.

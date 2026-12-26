@@ -356,6 +356,12 @@ struct Leaf {
   marginLobeCount: f64 = 0 @range(0, 12) @core(marginLobes)
   // Lobe Sinus Depth (to the midrib).
   marginLobeDepth01: f64 = 0.5 @range(0, 0.95) @core(marginLobeDepth)
+  // Lobe Sweep: how a simple blade's pinnate lobes lean along the midrib, each lobe's tip
+  // carried this angle off square toward the apex (positive) or the base (negative): the
+  // crest moves toward that end of the lobe and the lobe's outer part leans after it. 0 =
+  // square lobes. Runcinate leaves, lobes pointing back: about -35 .. -55 (dandelion, sow
+  // thistle, chicory, wild lettuce's lower leaves; Stace).
+  marginLobeSweepDeg: f64 = 0 @range(-60, 60)
   // How a simple blade's lobes are arranged. Pinnate: along the one midrib. Palmate: 2N + 1
   // lobes for marginLobeCount N, radiating from the petiole's top, each with its own midrib,
   // the outermost palmateHalfSpreadDeg from the middle one; marginLobeDepth01 is then the

@@ -16,7 +16,8 @@
 
 namespace verdant {
 
-// Open: no closure, tears or holes. Flat: an open simple blade on a flat stalk.
+// Open: no closure, tears or holes. Flat: an open simple blade on a flat stalk, its outline
+// one BladeShape draws (no swept lobes).
 inline bool BladeIsOpen(const Params& leafSettings) {
   return !(js::OrElse(leafSettings.laminaClosure, 0) > 0.12) && !(js::Round(js::OrElse(leafSettings.laminaTears, 0)) > 0) &&
          !(js::Round(js::OrElse(leafSettings.laminaHoles, 0)) > 0);
@@ -31,7 +32,7 @@ inline int PalmateLobeCount(const Params& leafSettings) {
 inline bool BladeIsFlat(const Params& leafSettings) {
   return leafSettings.leafComplexity == LeafComplexity::Simple && !(leafSettings.petioleInsertion > 0.32) && BladeIsOpen(leafSettings) &&
          PalmateLobeCount(leafSettings) == 0 &&
-         !(leafSettings.petioleThickness > 0 && leafSettings.petioleRatio > 0.01) && !(leafSettings.midribRadius > 0);
+         !(leafSettings.petioleThickness > 0 && leafSettings.petioleRatio > 0.01) && !(leafSettings.midribRadius > 0) && leafSettings.marginLobeSweepDeg == 0;
 }
 
 // The ruffle's waves along a blade when leaf.marginRuffleWaves is null: 22 rad, 3.5 waves.
