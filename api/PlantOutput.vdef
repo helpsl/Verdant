@@ -1201,6 +1201,9 @@ record FrondShape {
   circinateCoil: f64
   // The rachis's radius (× the frond's length; at least 1.5 mm).
   rachisRadius: f64
+  // Bipinnate: each pinna's rachilla's radius at the rachis (× the frond's length; 0 none),
+  // tapering to half at its last pinnules.
+  rachillaRadius: f64
   // A pinna's width / length.
   aspect: f64
   // The bare stipe's share of the frond; the rachis's segments; the points the stipe
@@ -1215,9 +1218,11 @@ record FrondShape {
 // walk bearing pinnae, each pinna a blade (BladeShape), with the stipe and rachis as
 // 5-sided tubes. The vertices, in order: each of `blades` (a grid as BladeOrganSet's, its
 // underside after it when thick), then the stipe tube ((stipeEnd + 1) rings × 6, when
-// stipeEnd > 0), then the rachis tube ((segments - stipeEnd + 1) rings × 6). A pinna
-// shorter than 6 mm at x is not drawn (it grows in). `organs`: organCount × 40 floats:
-// base [a 0..2, b 3..5]; dir 6..8; side 9..11; length [a 12, b 13]; arch 14; tint 15;
+// stipeEnd > 0), then the rachis tube ((segments - stipeEnd + 1) rings × 6), then, when
+// frond.rachillaRadius > 0, each pinna's rachilla (2 rings × 6, the pinnae in the order of
+// their first pinnule's blades: from the pinna's base on the rachis along it, to (subPairs -
+// 0.5) / subPairs of its length). A pinna shorter than 6 mm at x is not drawn (it grows
+// in). `organs`: organCount × 40 floats: base [a 0..2, b 3..5]; dir 6..8; side 9..11; length [a 12, b 13]; arch 14; tint 15;
 // wind 16..18; light 19; ageF 20 (the frond's own maturity: young ones are croziers);
 // timed 21 (timeline 24..27 as BladeOrganSet's); colour keys 28..36. `draws`:
 // organCount × drawCount, the frond's random draws in the order the walk takes them

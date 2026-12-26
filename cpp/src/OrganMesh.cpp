@@ -26,12 +26,18 @@ inline bool Truthy(double value) { return value != 0 && !std::isnan(value); }
 inline bool HasStr(const Str& text) { return !text.null && text.n > 0; }
 // the reach of a bipinnate pinna's leaflets to either side, of the pinna's length
 constexpr double BIPINNATE_PINNA_SPREAD = 0.55;
+// a rachilla's radius at its last pinnules, of its radius at the rachis
+constexpr double RACHILLA_TIP_TAPER = 0.5;
 // how far into the blade's base (of its length) a basal lobe sets off
 // a fan leaf's web, and its creases, darker than the blades
 constexpr double FAN_WEB_SHADE = 0.92, FAN_CREASE_SHADE = 0.8;
 // a dichotomously veined fan's web: rings from the base, so its texture follows the veins
 constexpr int FAN_WEB_RINGS = 4;
 constexpr double BASAL_LOBE_INSET = 0.25;
+// a capillary leaf's threads: sides; each fork's segments this much longer than the last's;
+// the threads' radius at the blade's base and at the tips, of laminaAspect × length / 2
+constexpr int CAPILLARY_SIDES = 3;
+constexpr double CAPILLARY_GROWTH = 1.15, CAPILLARY_BASE_RADIUS = 1.3, CAPILLARY_TIP_RADIUS = 0.8;
 } // namespace
 
 Color PetioleColor(const Params& leafSettings, const Color& leafColor, double darken) {
@@ -68,7 +74,9 @@ void PolyTube(MeshBuffer& mesh, const std::vector<Vec3>& points, double startRad
 }
 
 // A frond (pinnate leaf): a bare stipe (petioleRatio), then a rachis bearing pinnae in
-// pairs (bipinnate with compoundOrder 2), each pinna a blade (bladeMesh).
+// pairs (bipinnate with compoundOrder 2), each pinna a blade (bladeMesh). A bipinnate
+// frond's pinnae each on a rachilla (rachillaRadiusFrac), a tube out to its last pinnules,
+// drawn after the rachis.
 void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double frondLength, const Vec3& wind,
                double order, double arch, double colorTint) {
   const Params& leafSettings = *leafContext.leafSettings;
@@ -94,6 +102,8 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
   size_t stipeEnd = 0;
   int k = 0, interjectedPair = 1;
   const double rachisOcclusion = Clamp(leafContext.lightAt(basePoint), 0.22, 1.0);
+  const double rachillaRadius = isBipinnate ? frondLength * js::Max(0, leafSettings.rachillaRadiusFrac) : 0;
+  std::vector<std::array<Vec3, 2>> rachillae;
 
   for (int segment = 0; segment < segmentCount; segment++) {
     const double u = (segment + 0.5) * segmentFraction, span = js::Max(0.05, 1 - stipe);
@@ -128,6 +138,8 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
           for (int draw = 0; draw < leafletDraws; draw++) leafRandom.range(0, js::PI * 2);
         } else if (isBipinnate) {
           const double subPairs = js::Max(1, js::Round(leafSettings.subPinnaePairs));
+          // (its rachilla out to its last pinnules' base)
+          if (rachillaRadius > 0) rachillae.push_back({position, vector3::AddScaled(position, pinnaDirection, (subPairs - 0.5) / subPairs * pinnaLength)});
           for (int subPair = 0; subPair < subPairs; subPair++) {
             const double subPinnaU = (subPair + 0.5) / subPairs;
             const Vec3 subPinnaBase = vector3::AddScaled(position, pinnaDirection, subPinnaU * pinnaLength);
@@ -190,6 +202,8 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
              rachisRadius, color3::Lerp(green, Color(HexRgb(leafSettings.stipeColor.view())), 0.6), wind, order, rachisOcclusion);
   }
   PolyTube(leaves, std::vector<Vec3>(rachis.begin() + static_cast<std::ptrdiff_t>(stipeEnd), rachis.end()), rachisRadius, rachisRadius * 0.35, green, wind, order, rachisOcclusion);
+  for (const auto& rachilla : rachillae)
+    PolyTube(leaves, {rachilla[0], rachilla[1]}, rachillaRadius, rachillaRadius * RACHILLA_TIP_TAPER, green, wind, order, rachisOcclusion);
 }
 
 namespace {
@@ -724,6 +738,69 @@ void PalmateLeafMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3
   }
 }
 
+// A capillary leaf (leaf.capillaryForks): its petiole, then a blade of thread-like segments
+// forking capillaryForks times over, each into two capillaryForkAngleDeg apart, each fork's
+// plane a quarter turn round from the one before; each segment a straight 3-sided tube.
+// Coarser levels fork less (one fewer from level 2, two from 4), the threads as much
+// wider as there are fewer. It takes no draws.
+void CapillaryMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, const Vec3& sideHint, double length, double petioleRatio, const Vec3& wind,
+                   double order, double colorTint) {
+  const Params& leafSettings = *leafContext.leafSettings;
+  MeshBuffer& leaves = *leafContext.leaves;
+  const double occlusion = Clamp(leafContext.lightAt(basePoint), 0.22, 1.0);
+  const int forks = static_cast<int>(js::Round(Clamp(leafSettings.capillaryForks, 0, 6)));
+  const int dropped = static_cast<int>(js::Min(forks, (leafContext.bladeLod >= 2 ? 1 : 0) + (leafContext.bladeLod >= 4 ? 1 : 0))), drawn = forks - dropped;
+  const double threadRadius = 0.5 * Clamp(leafSettings.laminaAspect, 0.001, 0.2) * length * (1 << dropped);
+  const double halfAngle = DegreesToRadians(Clamp(leafSettings.capillaryForkAngleDeg, 5, 120)) * 0.5;
+  const double petiole = length * Clamp(petioleRatio, 0, 0.9), bladeLength = length - petiole;
+  double weightSum = 0;
+  for (int level = 0; level <= drawn; level++) weightSum += js::Pow(CAPILLARY_GROWTH, level);
+  // (where along the leaf, 0 .. 1, a level's segments start)
+  auto levelU = [&](int level) {
+    double before = 0;
+    for (int i = 0; i < level; i++) before += js::Pow(CAPILLARY_GROWTH, i);
+    return (petiole + bladeLength * before / weightSum) / length;
+  };
+  auto radiusAt = [&](int level) { return threadRadius * Mix(CAPILLARY_BASE_RADIUS, CAPILLARY_TIP_RADIUS, level / (drawn + 1.0)); };
+  auto thread = [&](const Vec3& from, const Vec3& to, double fromRadius, double toRadius, double fromU, double toU, const Color& color) {
+    const Vec3 tangent = vector3::Norm(vector3::Sub(to, from)), normal = InitialNormal(tangent), binormal = vector3::Cross(tangent, normal);
+    const uint32_t baseVertex = leaves.count;
+    const int stride = CAPILLARY_SIDES + 1;
+    for (int end = 0; end < 2; end++)
+      for (int j = 0; j <= CAPILLARY_SIDES; j++) {
+        const double angle = (static_cast<double>(j) / CAPILLARY_SIDES) * js::PI * 2, u = end ? toU : fromU;
+        const Vec3 radial = vector3::Add(vector3::Scale(normal, js::Cos(angle)), vector3::Scale(binormal, js::Sin(angle)));
+        leaves.addVertex(vector3::AddScaled(end ? to : from, radial, end ? toRadius : fromRadius), radial, static_cast<double>(j) / CAPILLARY_SIDES, u, color, WindU(wind, u), order, occlusion);
+      }
+    for (int j = 0; j < CAPILLARY_SIDES; j++) leaves.quad(baseVertex + j, baseVertex + j + 1, baseVertex + stride + j, baseVertex + stride + j + 1);
+  };
+  auto keepAbove = [&](const Vec3& point) { return leafContext.heightOf(point) < leafContext.leafFloor ? leafContext.liftTo(point, leafContext.leafFloor) : point; };
+  const Vec3 direction = vector3::Norm(startDirection);
+  Vec3 side = vector3::Norm(vector3::Perp(sideHint, direction));
+  if (vector3::Len(side) < 1e-4) side = InitialNormal(direction);
+  const Vec3 bladeBase = keepAbove(vector3::AddScaled(basePoint, direction, petiole));
+  if (petiole > 1e-5)
+    thread(basePoint, bladeBase, radiusAt(0) * 1.15, radiusAt(0), 0, petioleRatio, color3::Scale(PetioleColor(leafSettings, leafContext.baseLeafColor, 0.85), colorTint));
+  const Color threadColor = color3::Scale(leafContext.baseLeafColor, colorTint);
+  struct Segment {
+    Vec3 base, direction, across;
+    int level;
+  };
+  std::vector<Segment> segments{{bladeBase, direction, side, 0}};
+  while (!segments.empty()) {
+    const Segment segment = segments.back();
+    segments.pop_back();
+    const Vec3 tip = keepAbove(vector3::AddScaled(segment.base, segment.direction, bladeLength * js::Pow(CAPILLARY_GROWTH, segment.level) / weightSum));
+    thread(segment.base, tip, radiusAt(segment.level), radiusAt(segment.level + 1), levelU(segment.level), levelU(segment.level + 1), threadColor);
+    if (segment.level == drawn) continue;
+    // the fork in the plane of its segment and `across`; the next fork's a quarter turn round
+    for (const double sign : {-1.0, 1.0}) {
+      const Vec3 arm = vector3::Norm(vector3::Add(vector3::Scale(segment.direction, js::Cos(halfAngle)), vector3::Scale(segment.across, sign * js::Sin(halfAngle))));
+      segments.push_back({tip, arm, vector3::Norm(vector3::Cross(arm, segment.across)), segment.level + 1});
+    }
+  }
+}
+
 void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, const Vec3& sideHint, double length, double maxHalfWidth,
                double archAmount, double camberAmount, double ruffleAmount, double petioleRatio, const Vec3& wind, double order,
                double colorTint) {
@@ -737,6 +814,12 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
     // (a recorded organ: a pad has no rows or ruffle to keep, but it is one)
     if (leafContext.onBlade) leafContext.onBlade(0, 0, 0);
     PeltateMesh(leafContext, basePoint, startDirection, length, maxHalfWidth * 0.58, wind, order, colorTint);
+    return;
+  }
+  if (leafSettings.capillaryForks >= 0.5 && leafSettings.leafComplexity == LeafComplexity::Simple && !leafContext.palmateLobe) {
+    // (a recorded organ, as a pad)
+    if (leafContext.onBlade) leafContext.onBlade(0, 0, 0);
+    CapillaryMesh(leafContext, basePoint, startDirection, sideHint, length, petioleRatio, wind, order, colorTint);
     return;
   }
   // (its two coarsest levels: one blade, the leaf's width)

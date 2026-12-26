@@ -297,13 +297,15 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
     if (!settings.juvenileLeafColor.null && settings.juvenileLeafColor.n > 0) juvenile.leafSpringColor = juvenile.leafSummerColor = settings.juvenileLeafColor;
     juvenileConfigs.push_back(juvenile);
     // the submerged form (heterophylly): an undivided ribbon about as wide all along, or cut
-    // into thread-like segments, without petiole, lobes, teeth or fold, lifted by the water
+    // or forked into thread-like segments, without petiole, lobes, teeth or fold, lifted by the water
     Params submerged = settings;
     if (settings.submergedLeafShare01 > 0) {
-      const double segmentPairs = js::Round(Clamp(settings.submergedSegmentPairs, 0, 30));
+      const double forks = js::Round(Clamp(settings.submergedForkCount, 0, 6));
+      const double segmentPairs = forks > 0 ? 0 : js::Round(Clamp(settings.submergedSegmentPairs, 0, 30));
       submerged.leafSize *= js::Max(0, settings.submergedSizeRatio);
       submerged.leafComplexity = segmentPairs > 0 ? LeafComplexity::Pinnate : LeafComplexity::Simple;
       if (segmentPairs > 0) submerged.pinnaePairs = segmentPairs;
+      submerged.capillaryForks = forks;
       submerged.laminaAspect = Clamp(settings.submergedLaminaAspect, 0.005, 1);
       submerged.buoyancy = Clamp(settings.submergedBuoyancy, 0, 1);
       submerged.petioleRatio = submerged.petioleInsertion = submerged.petioleThickness = 0;

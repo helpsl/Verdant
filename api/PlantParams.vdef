@@ -372,6 +372,26 @@ struct Leaf {
   // Submerged Leaf Albedo: a submerged leaf's colour, thin and translucent. null = the aerial
   // leaf's. Measured: submerged leaves paler, bright or yellowish green, about [0.08, 0.17, 0.04].
   submergedAlbedo: Albedo? = null @range(0.01, 0.4)
+  // Submerged Forks: the submerged form's capillaryForkCount (with its capillaryForkAngleDeg,
+  // its threads submergedLaminaAspect × its length across); above 0 it takes the place of
+  // submergedSegmentPairs. 0: none. Measured: water crowfoot's capillary leaves forked
+  // 3 .. 4 times (Stace).
+  submergedForkCount: f64 = 0 @range(0, 6)
+  // Floating Leaves (heterophylly): of a rosette standing in water, this share of its leaves,
+  // those next inside its submerged ones (submergedLeafShare01), lie on the surface in their
+  // floating form: a plain blade (no basal lobes) flat on the water, its petiole run up to it
+  // (1.3 × the water's depth over the rosette). 0: none. Arrowhead (Sagittaria sagittifolia)
+  // about 0.2 in still water in summer, between its ribbons and its arrow-shaped aerial
+  // leaves; the floating leaves of other Sagittaria, of water plantains (Alisma) and of
+  // pondweeds (Potamogeton) alike (Preston and Croft, Aquatic Plants in Britain and Ireland).
+  floatingFormShare01: f64 = 0 @range(0, 1)
+  // Floating Blade Length: a floating leaf's blade, × the aerial leaf's (sizeM less its
+  // petiole). Sagittaria sagittifolia's floating blades, ovate to elliptic, about half the
+  // aerial blades' length (an estimate from photographs), 0.5.
+  floatingFormSizeRatio: f64 = 1 @range(0.05, 4)
+  // Floating Blade Aspect (width / length). null = laminaAspect. Elliptic blades about 0.35 ..
+  // 0.5; Sagittaria's about 0.4 (an estimate from photographs).
+  floatingFormLaminaAspect: f64? = null @range(0.02, 1.5)
   // Leaf Type. Simple, Pinnate, Palmate, Needle, SpineCluster (bipinnate: compoundOrder 2).
   complexity: LeafComplexity = Simple @core(leafComplexity)
   // Compound Order: 1 pinnate, 2 bipinnate.
@@ -432,6 +452,18 @@ struct Leaf {
   // 90: edge-on, its width in the plane it arches in: equitant leaves, folded and lying in the
   // fan's plane (iris, gladiolus, crocosmia, a two-ranked fan's leaves facing along it).
   laminaRollDeg: f64 = 0 @range(0, 90)
+  // Capillary Forks: a simple blade dissected into thread-like segments by repeated forking
+  // (dichotomous dissection): past its petiole it forks this many times over, each segment
+  // into two, each fork turned a quarter round from the one before it, so a leaf of n forks
+  // ends in 2^n threads, each fork's segments a little longer than the last's. Its threads
+  // are laminaAspect × the leaf's length across. 0: an ordinary blade. Measured: water
+  // crowfoot's (Ranunculus aquatilis) capillary leaves forked 3 .. 4 times; rigid hornwort's
+  // (Ceratophyllum demersum) 1 .. 2 times, soft hornwort's (C. submersum) 3 .. 4 (Stace).
+  capillaryForkCount: f64 = 0 @range(0, 6) @core(capillaryForks)
+  // Capillary Fork Angle: between the two arms of each of a capillary leaf's forks. About 50
+  // where the threads spread every way in the water (water crowfoot's); 30 .. 40 in a
+  // narrower brush (hornwort's).
+  capillaryForkAngleDeg: f64 = 45 @range(5, 120)
   // Petiole Ratio. Of leaf length. A peltate leaf's petiole is 1.4 × this of
   // the leaf's size and at least 0.3 of it; a floating pad's runs to the water's surface, and
   // an emergent one's (in water, buoyancy 0.2 or less) holds its pad 0.05 .. 0.55 of the leaf's
@@ -566,6 +598,14 @@ struct Leaf {
   circinateCoil: f64 = 0 @range(0, 14)
   // Rachis / Stipe Radius (of the frond).
   rachisRadiusRatio: f64 = 0.008 @range(0.001, 0.02) @core(rachisRadiusFrac)
+  // Rachilla Radius (of the frond): a twice-pinnate leaf's (compoundOrder 2) secondary stalks,
+  // each pinna's own rachis carrying its pinnules out from the main rachis, a tube tapering to
+  // half this at its last pinnules. 0: none drawn, the pinnules standing free of the rachis.
+  // Measured (from the leaves' proportions): about 1 mm across on a jacaranda's 30 .. 50 cm
+  // leaf (0.0012); 3 .. 4 mm on a tree fern's 2 .. 3 m frond (0.0008); 1 .. 2 mm on a
+  // carrot's 20 .. 40 cm leaf (0.002); a fraction of a millimetre on an acacia's 3 .. 7 cm
+  // leaf (0.003).
+  rachillaRadiusRatio: f64 = 0 @range(0, 0.01) @core(rachillaRadiusFrac)
   // Cladode Width (× radius).
   cladodeWidthRatio: f64 = 1.45 @range(0.5, 8) @core(cladodeWidth) @wholePlant
   // Cladode Thickness (× radius).

@@ -363,6 +363,14 @@ export type Preset = VerdantPreset;
 // (BarkShape.crackSpacingRatio): a Furrowed ridge's cross-cracks at a set spacing.
 // wood.disusedPipesAgeExponent: a stem's disused pipes gathering in its old wood, so its bole
 // tapers toward the top.
+// leaf.rachillaRadiusRatio and FrondShape.rachillaRadius: a twice-pinnate leaf's pinnae on
+// rachillae, tubes from the rachis out to their last pinnules (a FrondOrganSet's vertices
+// after the rachis tube).
+// leaf.capillaryForkCount, capillaryForkAngleDeg and submergedForkCount: a blade dissected by
+// repeated forking into thread-like segments (capillary leaves), a recorded organ.
+// leaf.floatingFormShare01, floatingFormSizeRatio and floatingFormLaminaAspect: a rosette's
+// floating leaves in water, plain blades flat on the surface on petioles run up to it, between
+// its submerged and aerial leaves; recorded organ sets.
 const API_VERSION: i32 = 39
 
 // A pass of the build as it starts: its name, and the fraction of the build done.

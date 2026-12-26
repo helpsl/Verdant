@@ -8,7 +8,10 @@
   "inflorescence.tierCount: flowers in whorls of 3 (inflorescence.flowersPerWhorl), 3 .. 5 whorls, the lower female (Stace)",
   "flower.petalLengthM: petals 10 .. 15 mm, white with a purple patch at the base",
   "growth.bloomTimeYears: in flower July and August",
-  "orders[0].leaf.submergedLeafShare01: heterophyllous: its first leaves of spring, and all in deep or fast water, are submerged ribbons 20 .. 80 cm long and 5 .. 20 mm wide, blunt, translucent, their tips trailing on the surface (Preston and Croft; Stace)"
+  "orders[0].leaf.submergedLeafShare01: heterophyllous: its first leaves of spring, and all in deep or fast water, are submerged ribbons 20 .. 80 cm long and 5 .. 20 mm wide, blunt, translucent, their tips trailing on the surface (Preston and Croft; Stace)",
+  "orders[0].leaf.floatingFormShare01: in still water some leaves float between the ribbons and the arrow-shaped aerial leaves: ovate to elliptic blades, without the backward lobes or with them only small, flat on the surface on long petioles (Preston and Croft)",
+  "orders[0].leaf.floatingFormSizeRatio: floating blades smaller than the aerial ones, about half their length (estimate from photographs)",
+  "orders[0].leaf.floatingFormLaminaAspect: the floating blades elliptic, about 0.4 as wide as long (estimate from photographs)"
  ],
  "params": {
   "ecology.warmestMonthMinC": 14,
@@ -40,6 +43,9 @@
   "orders[0].leaf.submergedLaminaAspect": 0.025,
   "orders[0].leaf.submergedBuoyancy": 0.5,
   "orders[0].leaf.submergedAlbedo": [0.08, 0.17, 0.04],
+  "orders[0].leaf.floatingFormShare01": 0.2,
+  "orders[0].leaf.floatingFormSizeRatio": 0.5,
+  "orders[0].leaf.floatingFormLaminaAspect": 0.4,
   "orders[0].leaf.basalLobeAngleDeg": 15,
   "orders[0].leaf.basalLobeWidthRatio": 0.55,
   "orders[0].leaf.laminaAspect": 0.22,
