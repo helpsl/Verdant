@@ -7,7 +7,8 @@
   "flower.petalLengthM: flowers 3 .. 5 cm across, petals with a long claw and a toothed blade, pink; a cylindrical calyx 2.5 .. 3 cm",
   "flower.corollaWhorlCount: garden carnations are double, petals in several whorls",
   "material.leafGlaucousness01: a heavy blue-grey bloom on leaves and stems",
-  "ecology.warmestMonthMinC: its site: Mediterranean rocks and walls; a cut-flower crop"
+  "ecology.warmestMonthMinC: its site: Mediterranean rocks and walls; a cut-flower crop",
+  "flower.petalTipTeeth: the petal's broad limb toothed or fringed across its tip, 8 .. 12 teeth a fifth of its length deep (Flora of China, Dianthus caryophyllus)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -87,6 +88,8 @@
   "flower.petalLengthM": 0.022,
   "flower.corollaCup": 0.35,
   "flower.petalApexRoundness01": 1,
+  "flower.petalTipTeeth": 9,
+  "flower.petalToothDepth01": 0.18,
   "flower.petalCurl01": 0.2,
   "flower.petalAlbedo": [0.8, 0.13, 0.27],
   "flower.petalTipAlbedo": [0.85, 0.22, 0.36],

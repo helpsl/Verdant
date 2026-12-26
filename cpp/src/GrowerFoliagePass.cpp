@@ -994,9 +994,9 @@ void Grower::axisFoliage() {
   auto catkinSet = [&]() -> LeafSet& {
     if (catkinTemplate < 0) {
       const Vec3 flowerColor = HexRgb(config.staminateColor.view());
-      const double radiusRatio = Clamp(config.staminateRadius, 0.0008, 0.02) / Clamp(config.staminateLength, 0.004, 0.3);
+      const double radiusRatio = Clamp(config.staminateRadius, 0.0008, 0.2) / Clamp(config.staminateLength, 0.004, 0.8);
       // a stalk under it (staminate.stalkLengthM), in catkin lengths
-      const double stalkShare = Clamp(config.staminateStalkLength, 0, 0.3) / Clamp(config.staminateLength, 0.004, 0.3);
+      const double stalkShare = Clamp(config.staminateStalkLength, 0, 0.3) / Clamp(config.staminateLength, 0.004, 0.8);
       auto keyedIn = [&](const Vec3& albedo, double shade) {
         Color color = Color::sized(9);
         for (int k = 0; k < 9; k++) color[k] = albedo[static_cast<size_t>(k % 3)] * shade;
@@ -1044,7 +1044,7 @@ void Grower::axisFoliage() {
           }
         leafSet.lods.push_back(std::move(mesh));
       }
-      leafSet.needleWidth = 2 * Clamp(config.staminateRadius, 0.0008, 0.02);
+      leafSet.needleWidth = 2 * Clamp(config.staminateRadius, 0.0008, 0.2);
       catkinTemplate = static_cast<int>(leafSets.size());
       leafSets.push_back(std::move(leafSet));
     }
@@ -1091,7 +1091,7 @@ void Grower::axisFoliage() {
       Vec3 frameX = vector3::Cross(direction, radial);
       frameX = vector3::Len(frameX) > 1e-6 ? vector3::Norm(frameX) : InitialNormal(direction);
       const Vec3 frameY = vector3::Cross(direction, frameX);
-      const double length = Clamp(config.staminateLength, 0.004, 0.3) * (0.8 + 0.4 * (Hash32(branch.seed, k, 0x636c6e) / 4294967296.0));
+      const double length = Clamp(config.staminateLength, 0.004, 0.8) * (0.8 + 0.4 * (Hash32(branch.seed, k, 0x636c6e) / 4294967296.0));
       const double radius = instanceSpan ? playbackRadius(branch, node, *instanceSpan) : node.radius;
       const Vec3 position = vector3::AddScaled(node.position, radial, radius * 0.8);
       LeafSet& set = catkinSet();
