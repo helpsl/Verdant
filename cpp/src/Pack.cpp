@@ -1524,6 +1524,7 @@ VerdantFrondOrganSet PackFrond(BlockWriter& block, const OrganSet& organSet, con
   frond.droopDeg = leafSettings.pinnaDroopDeg;
   frond.circinateCoil = leafSettings.circinateCoil;
   frond.rachisRadius = leafSettings.rachisRadiusFrac;
+  frond.rachillaRadius = compoundOrder >= 2 ? js::Max(0, leafSettings.rachillaRadiusFrac) : 0;
   frond.aspect = leafSettings.laminaAspect;
   frond.stipe = stipe;
   frond.segments = segmentCount;

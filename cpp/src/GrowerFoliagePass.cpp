@@ -47,6 +47,8 @@ constexpr int ARMATURE_HOOK_RINGS = 6;
 // a stolon's time to run out (fraction of the time to maturity); its daughter rosette's leaves (share of the
 // plant's count, and scale of their size)
 constexpr double STOLON_RUN_SPAN = 0.2, DAUGHTER_LEAF_SHARE = 0.35, DAUGHTER_LEAF_SCALE = 0.75;
+// a floating leaf's petiole, of the water's depth over its base (it rises at a slant), and its lift
+constexpr double FLOATING_PETIOLE_SLACK = 1.3, FLOATING_FORM_BUOYANCY = 1;
 // a stipule's azimuth either side of its bud
 constexpr double STIPULE_AZIMUTH_OFFSET = 0.7;
 // a scale-leaved shoot's levels; how much a flat spray thins it; its scales' relief
@@ -193,6 +195,20 @@ void Grower::basalRosette() {
   const Params* const rosetteSettings = leafSettings;
   const Params& submergedSettings = submergedConfigs[0];
   const double submergedShare = waterY > 0.02 ? Clamp(rosetteSettings->submergedLeafShare01, 0, 1) : 0;
+  // the floating form's (leaf.floatingFormShare01: the next inside, plain blades flat on the
+  // water, their petioles run up to it; the petiole's share set leaf by leaf, its girth the
+  // aerial leaf's)
+  Params floatingSettings = *rosetteSettings;
+  const double floatingShare = waterY > 0.02 ? Clamp(rosetteSettings->floatingFormShare01, 0, 1 - submergedShare) : 0;
+  const double floatingBladeShare = js::Max(0.05, 1 - rosetteSettings->petioleRatio) * js::Max(0, rosetteSettings->floatingFormSizeRatio);
+  if (floatingShare > 0) {
+    floatingSettings.basalLobeLengthRatio = floatingSettings.laminaBendDeg = floatingSettings.bladeVFold = floatingSettings.laminaCamber = floatingSettings.laminaRollDeg = 0;
+    floatingSettings.capillaryForks = 0;
+    floatingSettings.buoyancy = FLOATING_FORM_BUOYANCY;
+    if (!IsNull(rosetteSettings->floatingFormLaminaAspect)) floatingSettings.laminaAspect = rosetteSettings->floatingFormLaminaAspect;
+    const double typicalDepth = FLOATING_PETIOLE_SLACK * js::Max(0, waterY - taprootShoulder());
+    floatingSettings.petioleThickness *= config.leafSize / js::Max(1e-6, typicalDepth + config.leafSize * floatingBladeShare);
+  }
   const Mode headMode = organsOn ? (config.organsAsMesh ? Mesh : Sets) : None;
   auto headLeafRadiusAt = [&](double atAge) { return config.leafSize * Mix(0.38, 1.0, atAge) * 0.27; };
   OrganSet* headSet = nullptr;
@@ -248,10 +264,13 @@ void Grower::basalRosette() {
       }
       const Vec3 side = vector3::Norm(vector3::Cross(upAxis, radial));
       const bool submergedLeaf = submergedShare > 0 && fraction > 1 - submergedShare && centre[1] < waterY;
+      const bool floatingLeaf = !submergedLeaf && floatingShare > 0 && fraction > 1 - submergedShare - floatingShare && centre[1] < waterY;
       if (submergedLeaf) useLeafSettings(&submergedSettings);
-      const double formScale = submergedLeaf ? js::Max(0, rosetteSettings->submergedSizeRatio) : 1;
-      const Mode leafFrondMode = submergedLeaf ? frondModeOf(submergedSettings) : frondMode;
-      const Mode leafOrganMode = submergedLeaf ? (leafFrondMode == None && organsOn ? (config.organsAsMesh ? Mesh : Sets) : None) : organMode;
+      if (floatingLeaf) useLeafSettings(&floatingSettings, true);
+      double formScale = submergedLeaf ? js::Max(0, rosetteSettings->submergedSizeRatio) : 1;
+      const Mode leafFrondMode = submergedLeaf ? frondModeOf(submergedSettings) : floatingLeaf ? None
+                                                                                               : frondMode;
+      const Mode leafOrganMode = submergedLeaf || floatingLeaf ? (leafFrondMode == None && organsOn ? (config.organsAsMesh ? Mesh : Sets) : None) : organMode;
       auto baseAt = [&](double atAge) {
         const double leafSize = config.leafSize * Mix(0.38, 1.0, ownAge(atAge)) * sizeScale, headRadius = leafSize * 0.27;
         const double crownOffset = config.crownRadius * js::Sqrt(fraction) * (heading > 0.3 ? 0.35 : 1.0) + (headShare > 0 ? headRadius * 0.55 : 0);
@@ -278,6 +297,13 @@ void Grower::basalRosette() {
         pitch = Mix(innerPitch, outerPitch, fraction);
         archUse = config.bladeArch * Mix(0.6, 1.15, fraction);
         sizeFactor = Mix(0.55, 1.1, js::Sin(fraction * js::PI * 0.75 + 0.3));
+      }
+      if (floatingLeaf) {
+        // its petiole up to the water, its blade the aerial blade's × floatingFormSizeRatio
+        const double bladeLength = config.leafSize * sizeScale * sizeFactor * floatingBladeShare;
+        const double petioleLength = FLOATING_PETIOLE_SLACK * js::Max(0, waterY - baseAt(1)[1]);
+        floatingSettings.petioleRatio = petioleLength / js::Max(1e-6, petioleLength + bladeLength);
+        formScale = (petioleLength + bladeLength) / js::Max(1e-6, config.leafSize * sizeScale * sizeFactor);
       }
       const double youngFraction = Clamp(config.rosetteYoungFraction, 0, 0.9), deadFraction = Clamp(config.rosetteDeadFraction, 0, 0.9);
       const double leafAge = youngFraction > 0 && fraction < youngFraction ? fraction / youngFraction : 1;
@@ -406,8 +432,9 @@ void Grower::basalRosette() {
           organ.draws.assign(log.begin() + 1, log.end());
         }
         if (linearError(startBase, endBase, startSize, endSize) > 1e-9) Trap();
-        const std::vector<int> key = submergedLeaf ? std::vector<int>{3} : organGpu ? std::vector<int>{0, cap->rows, cap->columns}
-                                                                                    : std::vector<int>{2};
+        const std::vector<int> key = submergedLeaf ? std::vector<int>{3} : floatingLeaf ? std::vector<int>{4}
+                                                                       : organGpu       ? std::vector<int>{0, cap->rows, cap->columns}
+                                                                                        : std::vector<int>{2};
         OrganSet*& organSet = organSetsBy[key];
         if (!organSet) {
           std::unique_ptr<OrganSet> newSet = LeafSetOf(*this, OrganKind::Blade, false);
@@ -424,7 +451,7 @@ void Grower::basalRosette() {
         emitFoliarOrgan(basePoint, direction, side, size, wind, 1, archUse, tint);
       leafAgeNow = 1;
       baseLeafColor = keepColor;
-      if (submergedLeaf) useLeafSettings(rosetteSettings);
+      if (submergedLeaf || floatingLeaf) useLeafSettings(rosetteSettings);
     }
   };
   rosette(vector3::Scale(upAxis, taprootShoulder()), count, 0, 1);
