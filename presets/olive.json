@@ -6,7 +6,7 @@
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "wood.barkPattern: gnarled and fissured",
   "Leaves in opposite pairs (decussate) along slender shoots, a few short side twigs of two pairs; bud break halved for the two buds a node",
-  "wood.ribDepthRatio: an old bole twisted, fluted and lumpy with burls"
+  "wood.fluteDepthRatio: an old olive's bole deeply fluted, twisted along its spiral grain (often 20 .. 45°) and lumpy (estimates from photographs of centuries-old trees)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -42,6 +42,14 @@
   "growth.leafOutTimeYears": 0.1,
   "growth.leafAutumnTimeYears": 0.6,
   "wood.disusedPipesPerYear": 0.1,
+  "wood.fluteCount": 7,
+  "wood.fluteDepthRatio": 0.2,
+  "wood.fluteTwistDeg": 30,
+  "wood.lumpDepthRatio": 0.2,
+  "wood.lumpLengthRatio": 1.2,
+  "wood.limbLobeRatio": 0.3,
+  "wood.oldWoodOnsetRadiusM": 0.04,
+  "wood.oldWoodFullRadiusM": 0.25,
   "growth.yearsToMaturity": 50,
   "growth.foliageSeasons": 2,
   "orders[0].branchingHabit": "Sympodial",
@@ -62,8 +70,6 @@
   "wood.barkPatternScaleM": 0.025,
   "wood.barkRelief01": 0.6,
   "wood.burlsPerM": 1,
-  "wood.ribCount": 6,
-  "wood.ribDepthRatio": 0.15,
   "orders[0].leaf.sizeM": 0.06,
   "orders[0].leaf.laminaAspect": 0.2,
   "orders[0].leaf.laminaPeakPos01": 0.5,

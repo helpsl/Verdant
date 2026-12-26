@@ -5,7 +5,8 @@
   "ecology.warmestMonthMinC: its site: Mediterranean hills, dry stony limy soil",
   "orders[0].insertionAngleDeg: every limb held against the trunk: a dark spire",
   "orders[0].needles.scaleShootWidthM: scale leaves pressed to the shoot, drawn as scaly cords",
-  "wood.barkPattern: stringy, in long strips"
+  "wood.barkPattern: stringy, in long strips",
+  "wood.fluteCount: an old cypress's bole shallowly fluted and twisted, as old trees of the cypress family are (estimates from photographs)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -35,6 +36,12 @@
   "maxAxes": 162000,
   "wood.woodAreaPerLeafArea": 0.0001,
   "wood.disusedPipesPerYear": 0.03,
+  "wood.fluteCount": 6,
+  "wood.fluteDepthRatio": 0.08,
+  "wood.fluteTwistDeg": 12,
+  "wood.lumpDepthRatio": 0.04,
+  "wood.oldWoodOnsetRadiusM": 0.05,
+  "wood.oldWoodFullRadiusM": 0.3,
   "wood.barkAlbedo": [0.195, 0.144, 0.107],
   "wood.barkPattern": "Fibrous",
   "wood.barkPatternScaleM": 0.02,

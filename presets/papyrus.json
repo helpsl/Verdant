@@ -7,7 +7,7 @@
   "inflorescence.unitsPerTier: the umbel has 100 .. 200 rays 10 .. 30 cm long; drawn as 20 spokes, each with a cluster of 12",
   "inflorescence.peduncleLengthM: the umbel's rays measure 0.45 of it: about 30 cm",
   "flower.petalAlbedo: the spikelets brown",
-  "orders[0].crossSection: triangular culms drawn round"
+  "wood.stemCornerCount: the culm sharply triangular in section (Flora of Tropical East Africa)"
  ],
  "params": {
   "ecology.warmestMonthMinC": 20,
@@ -29,6 +29,8 @@
   "orders[0].apicalDominance01": 1,
   "orderCount": 1,
   "wood.disusedPipesPerYear": 0,
+  "wood.stemCornerCount": 3,
+  "wood.stemCornerRounding01": 0.2,
   "wood.woodAreaPerLeafArea": 6e-05,
   "wood.pipeModel": "Tips",
   "orders[0].stemChlorophyll01": 1,

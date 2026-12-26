@@ -29,7 +29,7 @@ The set is **what is drawn**: a plant's, its wood at its age.
   first so many.
 - **Points**, 16 bytes each, consecutive per tube from the base: position (unorm16 × 3 over
   the set's box), a frame normal (octahedral snorm8 × 2), one radius (unorm16 ×
-  `radiusMax`), AO, tint, and four spare bytes.
+  `radiusMax`), AO, tint, and the old wood's two lobes under limbs (snorm8 × 4).
 - **Per-set values**: the decode ranges (`positionMin`, `positionRange`, `radiusMax`), the
   junction swells and the cross-section, the tint's colour stops, and an optional
   `loadOffset` stream (the crop's weight bends the wood).
@@ -67,7 +67,11 @@ radius.
    through the bark it swells into a collar and a fillet (`TubeSet.junctionSwell`,
    `rootJunctionSwell`: the formula is in the API's comments).
 5. **Cross-sections.** A tube is round unless its record's bit 5 says profiled: ribs, a
-   pad or buttresses (`TubeSet.crossSection`).
+   pad, corners (a polygonal stem) or buttresses, and old wood's flutes, lumps and lobes
+   under its limbs (`TubeSet.crossSection`; the formulas are in the API's comments). Old
+   wood grows in with the radius (`oldWoodRadius`), so a young stem of a profiled tube is
+   round; its flutes twist along the tube's length `v` and its lumps drift along it, and
+   each point's two lobes (bytes 12..15) are interpolated along a segment as its radius is.
 6. **The crop.** Add `loadOffset × cropWeight(season)` to every point (`PlantOutput.cropLoad`;
    the same weight as the instances and meshes).
 7. **Wind.** See "Wind" below: the tubes bend as bones, and the instances ride their
@@ -85,7 +89,7 @@ pos      = posMin + vec3(P.x & 0xffff, P.x >> 16, P.y & 0xffff) / 65535 * posRan
 octUV    = snorm8((P.y >> 16) & 0xff), snorm8(P.y >> 24)
 radius   = (P.z & 0xffff) / 65535 * radiusMax
 ao, tint = (P.z >> 16) & 0xff, P.z >> 24                       (/ 255)
-                                                               (P.w is 0)
+lobes    = snorm8(P.w bytes 0..3) * lobeMax                    (two lobes: x, y each)
 
 tube T: first = T.x; count = T.y & 0xffff; parent = (T.y >> 16) | (T.z & 0xffff) << 16;
         parentPoint = T.z >> 16;                               (T.w & 0xffff is 0)
@@ -252,9 +256,12 @@ segments spanning 4 and 16 of them.
 - **Sides** (`TubeSides`: 3, 4, 6, 8, 12, 16, 24, 48; `TubeMaxPx`): the fewest whose
   polygon stays within a pixel of the circle (a polygon of S sides falls short by
   r (1 - cos(pi / S))), at most the tube's own: 12 on a trunk, 8 on its branches, 6
-  beyond, and as many as a profiled tube's ribs, pad or buttresses want (16 to 48). The
+  beyond, and as many as a profiled tube's ribs, pad or buttresses, corners or old wood want (12 to 48). The
   tube's base radius and its nearest point (base, middle or tip) decide. One count for the
   whole tube, so its rings always meet.
+  Old wood and corners count only once they show: a tube whose profile moves its surface by
+  `profile` of its radius is picked as one 1 + `profile` × `profileBend` as wide when that
+  is a pixel or more on screen (`TubeProfilePx`), and as round below it.
 - **Span** (`TubeSteps`: 1, 4, 16; `TubeBendPx`): a tube whose segments are straight (under
   `TubeCurveSides`, 8) is drawn over every 4th or 16th point, the longest that leaves the
   points passed within half a pixel of the segment on screen: a straight twig is one

@@ -8,7 +8,8 @@
   "orders[1].phyllotaxis: leaves and twigs in two flat ranks, the boughs in layers",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
-  "orders[1].budBreakProb01: open-grown, a dense dome leafy through its interior, low limbs"
+  "orders[1].budBreakProb01: open-grown, a dense dome leafy through its interior, low limbs",
+  "wood.limbLobeRatio: a smooth bole that swells into a lobe under each big limb, carrying it down the trunk (Mattheck, The Body Language of Trees; estimates from photographs)"
  ],
  "params": {
   "wood.deadBranchYearsPerCm": 0.5,
@@ -58,6 +59,11 @@
   "material.leafTransmittanceRatio": 0.525,
   "growth.leafOutTimeYears": 0.16,
   "wood.disusedPipesPerYear": 0.04,
+  "wood.lumpDepthRatio": 0.03,
+  "wood.limbLobeRatio": 0.5,
+  "wood.limbLobeLengthRatio": 3,
+  "wood.oldWoodOnsetRadiusM": 0.08,
+  "wood.oldWoodFullRadiusM": 0.4,
   "growth.yearsToMaturity": 100,
   "growth.foliageSeasons": 1,
   "orders[0].branchingHabit": "Monopodial",

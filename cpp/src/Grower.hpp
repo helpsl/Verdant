@@ -98,6 +98,11 @@ struct TubeSet {
   std::optional<std::array<double, 2>> dieDown; // the span of the year a herbaceous plant's green stems turn dead over
   // a profiled tube's cross-section (its record's bit 5): ribs, a flattened pad, a trunk's buttresses
   double ribCount = 0, ribDepth = 0, padWidth = 1, padThickness = 1, padRadius = 0, buttressCount = 0, buttressReach = 0;
+  // and old wood's: flutes (fluteTwist radians round a metre along), lumps (their phase a radian a
+  // lumpLength), the lobes under limbs (× a limb's radius, fading over limbLobeLength of the stem's
+  // diameter), grown in over the stem radii oldWoodOnset .. oldWoodFull (0: none)
+  double cornerCount = 0, cornerRounding = 0; // a polygonal stem's corners and their radius × r
+  double fluteCount = 0, fluteDepth = 0, fluteTwist = 0, lumpDepth = 0, lumpLength = 0, limbLobe = 0, limbLobeLength = 0, oldWoodOnset = 0, oldWoodFull = 0;
   bool hasCropOffsets = false; // each point's further move under the full crop (3 a point)
   std::vector<float> cropOffsets;
 };
