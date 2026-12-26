@@ -357,10 +357,11 @@ shader drops what was not picked.
   second colour (`secondaryColor`: furrows, fresh patches, lenticels, scars), for the
   engine's own bark shader or texture set. It belongs on points tinted bark or dead bark,
   not on green stems, and on stems wide enough to have it: the page fades it in from a
-  radius of a fifth of `scaleM` to four fifths. The page draws each as solid noise at the
-  surface point in the tube's own space (its place on the cross-section and the arc
-  length, both over `scaleM`), which has no seam round the tube and none where it
-  tapers, with the height's slope as the normal (`BarkGlsl` in the viewer's Shaders.ts). The
+  radius of a fifth of `scaleM` to four fifths. The page draws the baked maps
+  (`extras.bark.texture`) by the angle round the tube and the arc length: a whole number
+  of tiles round it, blended between the two counts nearest the girth so it has no seam
+  and none where it tapers, and `scaleM` metres per pattern size along it (`barkMaps` in
+  the viewer's Shaders.ts). The
   tubes themselves are the same with or without a pattern.
 - **Bark at a joint.** Over a child's collar its bark is its parent's, blended into its own
   (`TubeSet.junctionSwell`'s comments): the vertex passes a second place, in the parent's

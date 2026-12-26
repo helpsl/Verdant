@@ -91,6 +91,26 @@ struct Tile {
     out.inside = js::Sqrt(second) - out.nearest;
     return out;
   }
+  // lenses: one round each cell's point, halfWidth across and halfLength along (lattice
+  // cells), narrowing to points at its ends; how far inside the deepest-reaching one (> 0
+  // within a lens), and that lens's hash
+  struct Lens {
+    double inside, id;
+  };
+  static Lens Lenses(double x, double z, double fx, double fz, uint32_t salt, double warp, double lean, double jitter, double halfWidth, double halfLength) {
+    const Lattice at = At(x, z, fx, fz, warp, lean);
+    const double ix = js::Floor(at.x), iz = js::Floor(at.z), fxl = at.x - ix, fzl = at.z - iz;
+    Lens out{-9, 0};
+    for (int j = -2; j <= 2; j++)
+      for (int i = -1; i <= 1; i++) {
+        const int64_t cx = Wrap(ix + i, at.across), cz = Wrap(iz + j, at.along);
+        const double ox = Unit(cx, cz, salt), oz = Unit(cx, cz, salt + 101);
+        const double rx = i + 0.5 + jitter * (ox - 0.5) - fxl, rz = (j + 0.5 + jitter * (oz - 0.5) - fzl) / halfLength;
+        const double inside = halfWidth * (1 - rz * rz) - js::Abs(rx);
+        if (inside > out.inside) out = {inside, ox};
+      }
+    return out;
+  }
 };
 
 struct BarkSample {
@@ -137,18 +157,16 @@ PatternSample FurrowedAt(double x, double z, const BarkTerms& terms) {
   };
   PatternSample out = ridged(SmoothStep(0, 0.32 * terms.widen, c.inside), c.id, k);
   if (shape.interlace > 0) {
-    // ridges along a net's borders round lens-shaped furrows, the lenses shorter the more they
-    // interlace (a column of one cell is parallel ridges again)
-    const Tile::Cell net = Tile::Cells(x, z, 1.15, (1 + 2.2 * shape.interlace) / BARK_TILE_ALONG, 31, 0.35 * terms.calm * Tile::Noise(x, z, 0.8, 0.45, 32, 0, lean), lean, jitter, 1);
-    const double lensFrom = js::Max(0.02, 0.49 - 0.85 * BarkTerms::FurrowShare(shape.furrowToRidge)); // (measured: the lenses then take that share)
-    // (the ridges' tops lie on the net's borders: their heights and cracks vary smoothly there, not by cell)
+    // ridges in a net round lens-shaped furrows pointed at their ends: long lenses overlap end
+    // to end as furrows, and part into a net the more the ridges interlace
+    const double halfLength = Mix(0.8, 0.42, SmoothStep(0, 0.5, shape.interlace));
+    // (a lens's area is 8/3 its half-sizes' product; the 2.4: a lens's furrow colour is narrower than the lens, measured on the tile)
+    const double halfWidth = js::Min(0.45, 2.4 * BarkTerms::FurrowShare(shape.furrowToRidge) / (8.0 / 3 * js::Min(0.5, halfLength)));
+    const Tile::Lens lens = Tile::Lenses(x, z, 1.15, (1 + 2.2 * shape.interlace) / BARK_TILE_ALONG, 31, 0.35 * terms.calm * Tile::Noise(x, z, 0.8, 0.45, 32, 0, lean), lean, jitter, halfWidth, halfLength);
+    // (the ridges' tops lie between the lenses: their heights and cracks vary smoothly there, not by cell)
     const double rise = Tile::Noise(x, z, 1.2, 0.5, 33, 0, lean);
     const Tile::Cell netCracks = Tile::Cells(x, z, 2.4, 0.75 * (0.5 + shape.ridgeBreak), 3, 0, lean, jitter);
-    const PatternSample woven = ridged(1 - SmoothStep(lensFrom - 0.04, lensFrom + 0.3, net.inside), rise, netCracks);
-    const double w = SmoothStep(0, 0.2, shape.interlace);
-    out.h = Mix(out.h, woven.h, w);
-    out.m = Mix(out.m, woven.m, w);
-    out.tone = Mix(out.tone, woven.tone, w);
+    out = ridged(1 - SmoothStep(-0.02, 0.7 * halfWidth, lens.inside), rise, netCracks);
   }
   return out;
 }
@@ -210,11 +228,15 @@ PatternSample LenticelledAt(double x, double z, const BarkTerms& terms) {
     out.h = 1 - 0.3 * dash - 0.6 * scar - 0.4 * edge - 0.1 * over;
     out.tone = 0.93 + 0.12 * over;
     if (shape.peelCurl > 0) {
-      // a lifted sheet's edge rolled back, the inner bark in its shadow below
-      const double reachUp = 0.2 * shape.peelCurl, rise = f - from;
-      const double roll = over * SmoothStep(0, 0.2 * reachUp, rise) * (1 - SmoothStep(0.5 * reachUp, reachUp, rise)), shade = (1 - over) * (1 - SmoothStep(0, 0.8 * reachUp, from - f));
-      out.h -= shape.peelCurl * (0.35 * (1 - roll) + 0.35 * shade);
-      out.m = js::Max(out.m, shape.peelCurl * 0.9 * shade);
+      // a lifted sheet's edge rolled back in places, paler where it turns, the inner bark in
+      // its shadow below
+      const double lifting = shape.peelCurl * SmoothStep(0.38, 0.52, Tile::Noise(x, z, 1.1, 0.8, 34, 7));
+      const double reachUp = 0.35 * shape.peelCurl, rise = f - from;
+      const double roll = over * SmoothStep(0, 0.2 * reachUp, rise) * (1 - SmoothStep(0.5 * reachUp, reachUp, rise)), shade = (1 - over) * (1 - SmoothStep(0, 0.9 * reachUp, from - f));
+      // (the whole bark lowered by the curl's reach, so a roll stands above it)
+      out.h += 0.3 * lifting * roll - 0.5 * lifting * shade - 0.3 * shape.peelCurl;
+      out.m = js::Max(out.m, lifting * shade);
+      out.tone += 0.3 * lifting * roll;
     }
   } else {
     out.m = dash;
@@ -227,7 +249,9 @@ PatternSample LenticelledAt(double x, double z, const BarkTerms& terms) {
 PatternSample ExfoliatingAt(double x, double z, const BarkTerms& terms) {
   // two ages of fresh bark under the old
   const BarkShape& shape = terms.shape;
-  const double n = 0.6 * Tile::Noise(x, z, 0.9, 0.55, 15) + 0.4 * Tile::Noise(x, z, 2.1, 1.3, 16, 4);
+  // (patches stretched along the stem: a eucalypt's ribbons; their own aspect about 0.9 / 0.55)
+  const double along = shape.plateAspect > 0 ? 0.9 / 0.55 / shape.plateAspect : 1;
+  const double n = 0.6 * Tile::Noise(x, z, 0.9, 0.55 * along, 15) + 0.4 * Tile::Noise(x, z, 2.1, 1.3 * along, 16, 4);
   // (the patches' edges moved so about the share asked is shed: 0.7 at the pattern's own, measured on the tile)
   const double ownShare = 0.7, shed = 0.62 * ((shape.peelShare > 0 ? shape.peelShare : ownShare) - ownShare);
   const double fresh = SmoothStep(0.52 - shed, 0.535 - shed, n), recent = SmoothStep(0.40 - shed, 0.415 - shed, n);
