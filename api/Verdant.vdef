@@ -213,6 +213,59 @@ export type Preset = VerdantPreset;
 // last PART_BYTES long, so a large plant's block needs no one span of the module's memory: the
 // generated module and worker join them; a C host joins them, or reads a block of one part
 // where it is.
+// wood.deadBranchYearsPerCm: shoots the shade killed stand on as dead wood, bare tubes in
+// tintColors[0] (dead bark) that stop thickening at their death and fall years later.
+// wood.fluteCount, fluteDepthRatio, fluteTwistDeg, lumpDepthRatio, lumpLengthRatio,
+// limbLobeRatio, limbLobeLengthRatio, oldWoodOnsetRadiusM, oldWoodFullRadiusM: old wood's
+// irregular cross-section, fluted, twisted, lumpy and lobed under its limbs, growing in with
+// the stem's radius, on tubes profiled for it (TubeCrossSection.fluteCount, fluteDepth,
+// fluteTwist, lumpDepth, lumpLength, lobeMax, oldWoodRadius); a tube point's bytes 12..15 (were
+// 0) hold its two lobes.
+// wood.stemCornerCount and stemCornerRounding01: angled stems, a rounded regular polygon in
+// section (TubeCrossSection.cornerCount, cornerRounding), on every stem tube, profiled.
+// orders[].juvenileNodeCount and juvenilePhyllotaxis: an axis's first nodes juvenile
+// (heteroblasty), their phyllotaxis their own; leaf.juvenileSizeRatio, juvenileLaminaAspect,
+// juvenilePetioleLengthRatio, juvenileLaminaBaseRoundness01 and juvenileAlbedo: those nodes'
+// leaves (their own templates).
+// orders[].whorlCount: range 2 .. 40 (was 8): a horsetail's or a Casuarina's crowded whorls.
+// orders[].needles.onShortShoots: a spur (shortShoots) bears a tuft of needles, one instance
+// of its own Needle template (a larch's, a cedar's).
+// orders[].needles.scaleBranchletsPerM, scaleBranchletLengthM and scaleBranchletAngleDeg: a
+// scale-leaved shoot's template carries its ultimate branchlets, cords off it (flat strips at
+// its third level on).
+// material.leafSori, leafSoriSizeRatio, leafSoriFrom01, leafSoriTo01: a fern's sori, dots or
+// lines on the secondary veins, raised in the leaves' normal map and dark in its A.
+// TubeSet's joints: a tube's surface grows out of its parent's by the vertex, not the ring (the
+// fillet by how its side faces the parent, so an even fork meets in one union and is no longer
+// held to 0.9 of its parent's width), and takes the parent's bark (colour, AO and the pattern
+// placed in the parent's space) over its collar. wood.branchBarkRidge01 and
+// branchCollarWrinkles01: the branch bark ridge in the crotch and the folds ringing a collar
+// (TubeSet.barkRidge, collarWrinkles).
+// wood.barkFurrowTwistDeg, barkRidgeInterlace01, barkRidgeBreak01, barkFurrowToRidgeRatio,
+// barkRidgeFlat01, barkPlateAspectRatio, barkCrackDepth01, barkLenticelLengthRatio,
+// barkLenticelSpacingRatio, barkPeelCurl01, barkPeelShare01, barkIrregularity01: the bark
+// pattern's shape, passed as BarkExtras.shape (BarkShape). BarkExtras.texture's maps are made
+// for the plant from its pattern and shape, not one set per pattern (the same layout and
+// meaning; at the shape's defaults, the pattern's maps as they were).
+// fruit.radiusM: range 0.0003 .. 0.32 (was 0.002), a fruit no longer at least 2 mm across.
+// flower.capitulumFruitCount, capitulumFruitSpreadDeg, capitulumFruitSink01: a capitulum's
+// achenes on its receptacle (a seed clock, a ripening sunflower); fruit.beakLengthM,
+// pappusLengthM, pappusSpreadDeg, pappusAlbedo: a fruit's beak and its parasol of bristles.
+// inflorescence.flowersPerWhorl: a raceme's flowers in whorls; unitArcDeg below 360 now makes a
+// raceme secund, its flowers to the side it nods to.
+// inflorescence.spatheCount, spatheLengthM, spatheWidthRatio, spatheSpreadDeg, spatheAlbedo,
+// spatheTipAlbedo: spathes and showy bracts with a size, lean and colour of their own.
+// inflorescence.peduncleBendDeg: a peduncle turning its head off the stalk's line.
+// inflorescence.umbelRayLengthM, umbelRaySpreadDeg, umbelletRayLengthM: an umbel's rays spread
+// over a cap, and a compound umbel's secondary rays drawn; unitsPerTier: range 1 .. 200 (was
+// 20), flowersPerCluster 1 .. 60 (was 40).
+// fruit.valveCount, valveOpenDeg, seedCount, seedRadiusM, seedAlbedo: a dehiscent fruit split
+// into valves when ripe, with its seeds bared (two instance sets per fruit, closed then open:
+// see InstanceSet.timeline).
+// staminate.stalkLengthM: a bare stalk under each catkin, pollen cone or strobilus.
+// inflorescence.rachisRadiusM: a rachis's own radius; tierCount: range 1 .. 48 (was 16).
+// inflorescence.acropetalYears: a raceme's flowers opening in order from its base up.
+// flower.calyxAlbedo: range 0.01 .. 0.85, any hue (was green, 0.01 .. 0.2).
 // leaf.marginLobeSweepDeg: a simple blade's lobes leaning toward its apex or its base
 // (runcinate); such a blade is a recorded organ set, not a BladeOrganSet.
 // leaf.basalLobeLengthRatio, basalLobeAngleDeg and basalLobeWidthRatio: a blade's two basal

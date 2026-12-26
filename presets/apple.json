@@ -13,7 +13,9 @@
   "growth.leafOutTimeYears: apple: flowers as its leaves unfold",
   "growth.leafAutumnTimeYears: still green at harvest",
   "wood.barkPattern: grey-brown, flaking in small scales",
-  "orders[0].branchingStart01: a clear trunk of about a metre under an open-centred crown, no leader"
+  "orders[0].branchingStart01: a clear trunk of about a metre under an open-centred crown, no leader",
+  "wood.branchBarkRidge01: a faint ridge in an apple's crotches under its scaly bark; an estimate from photographs",
+  "wood.branchCollarWrinkles01: slight folds round an apple's branch bases; an estimate from photographs"
  ],
  "params": {
   "fruit.groundYears": 0.2,
@@ -67,6 +69,8 @@
   "orders[0].radiusScaleM": 0.15,
   "orders[0].insertionAngleDeg": 68,
   "wood.barkAlbedo": [0.144, 0.098, 0.065],
+  "wood.branchBarkRidge01": 0.35,
+  "wood.branchCollarWrinkles01": 0.35,
   "wood.barkPattern": "Scaly",
   "wood.barkPatternScaleM": 0.025,
   "wood.barkRelief01": 0.5,

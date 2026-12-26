@@ -5,6 +5,7 @@
 
 #include <array>
 #include <map>
+#include <tuple>
 
 namespace verdant {
 namespace {
@@ -34,19 +35,21 @@ double Fract(double x) { return x - js::Floor(x); }
 // The tile's own noise: x round the stem (0 .. BARK_TILE_ACROSS), z along it (0 ..
 // BARK_TILE_ALONG), in pattern sizes. Each term's frequency is rounded to a whole number of
 // lattice cells across the tile so the tile repeats; a warp (in lattice cells) moves where it
-// is read.
+// is read, and a lean (x's shift per unit of z, the twist's tangent) shears the lattice by a
+// whole number of cells over the tile.
 struct Tile {
   struct Lattice {
     int64_t across, along;
     double x, z;
   };
-  static Lattice At(double x, double z, double fx, double fz, double warp) {
+  static Lattice At(double x, double z, double fx, double fz, double warp, double lean = 0) {
     const auto across = static_cast<int64_t>(js::Max(1, js::Round(fx * BARK_TILE_ACROSS))), along = static_cast<int64_t>(js::Max(1, js::Round(fz * BARK_TILE_ALONG)));
-    return {across, along, x * static_cast<double>(across) / BARK_TILE_ACROSS + warp, z * static_cast<double>(along) / BARK_TILE_ALONG + warp};
+    const double shift = js::Round(lean * static_cast<double>(across) * BARK_TILE_ALONG / BARK_TILE_ACROSS);
+    return {across, along, x * static_cast<double>(across) / BARK_TILE_ACROSS + warp + z * shift / BARK_TILE_ALONG, z * static_cast<double>(along) / BARK_TILE_ALONG + warp};
   }
   // value noise, 0 .. 1
-  static double Noise(double x, double z, double fx, double fz, uint32_t salt, double warp = 0) {
-    const Lattice at = At(x, z, fx, fz, warp);
+  static double Noise(double x, double z, double fx, double fz, uint32_t salt, double warp = 0, double lean = 0) {
+    const Lattice at = At(x, z, fx, fz, warp, lean);
     const double ix = js::Floor(at.x), iz = js::Floor(at.z);
     double tx = at.x - ix, tz = at.z - iz;
     tx = tx * tx * (3 - 2 * tx);
@@ -58,21 +61,23 @@ struct Tile {
     return 0.5 * Noise(x, z, fx, fz, salt) + 0.3 * Noise(x, z, fx * 2.07, fz * 2.07, salt + 1) + 0.2 * Noise(x, z, fx * 4.3, fz * 4.3, salt + 2);
   }
   // cells: the distance to the nearest cell's point, how far inside its border, its hash,
-  // and from here to that point (lattice cells)
+  // and from here to that point (lattice cells); jitter: how far a cell's point strays from
+  // its centre, at most 0.6 of a cell; ring: cells more round the four searched (1: where
+  // inside matters deep within a cell, not only near its border)
   struct Cell {
     double nearest, inside, id, toX, toZ;
   };
-  static Cell Cells(double x, double z, double fx, double fz, uint32_t salt, double warp = 0) {
-    const Lattice at = At(x, z, fx, fz, warp);
+  static Cell Cells(double x, double z, double fx, double fz, uint32_t salt, double warp = 0, double lean = 0, double jitter = 0.6, int ring = 0) {
+    const Lattice at = At(x, z, fx, fz, warp, lean);
     // (the four cells round the nearest corner: their points keep off their cells' edges, so the nearest two are among them)
     const double ix = js::Floor(at.x - 0.5), iz = js::Floor(at.z - 0.5), fxl = at.x - ix, fzl = at.z - iz;
     double first = 9, second = 9;
     Cell out{};
-    for (int j = 0; j <= 1; j++)
-      for (int i = 0; i <= 1; i++) {
+    for (int j = -ring; j <= 1 + ring; j++)
+      for (int i = -ring; i <= 1 + ring; i++) {
         const int64_t cx = Wrap(ix + i, at.across), cz = Wrap(iz + j, at.along);
         const double ox = Unit(cx, cz, salt), oz = Unit(cx, cz, salt + 101);
-        const double rx = i + 0.2 + 0.6 * ox - fxl, rz = j + 0.2 + 0.6 * oz - fzl, d = rx * rx + rz * rz;
+        const double rx = i + (0.5 - 0.5 * jitter) + jitter * ox - fxl, rz = j + (0.5 - 0.5 * jitter) + jitter * oz - fzl, d = rx * rx + rz * rz;
         if (d < first) {
           second = first;
           first = d;
@@ -92,107 +97,231 @@ struct BarkSample {
   double height = 1, second = 0, tone = 1;
 };
 
-// The pattern at (x, z): as the viewer drew it on the stem, laid out flat
-BarkSample BarkAt(double x, double z, BarkPattern pattern) {
+// What a pattern draws at a place: its height, its second colour's share, its brightness and
+// how much of the bark's grain and weathering it takes
+struct PatternSample {
   double h = 1, m = 0, tone = 1, rough = 1;
-  switch (pattern) {
-  case BarkPattern::Furrowed: {
-    // long ridges that part and join over V-shaped furrows, their tops cracked across
-    const Tile::Cell c = Tile::Cells(x, z, 1.15, 0.1, 1, 0.35 * Tile::Noise(x, z, 0.8, 0.45, 2));
-    const double ridge = SmoothStep(0, 0.32, c.inside);
-    const Tile::Cell k = Tile::Cells(x, z, 2.4, 0.75, 3, c.id * 9);
-    const double crack = (1 - SmoothStep(0, 0.1, k.inside)) * ridge, strand = Tile::Noise(x, z, 10, 0.45, 4);
-    // (fine fissures along the ridges' tops)
-    const double fissure = (1 - SmoothStep(0, 0.16, js::Abs(Tile::Noise(x, z, 6, 0.3, 5, 2) - 0.5) * 2)) * ridge;
-    h = js::Sqrt(ridge) * (0.75 + 0.25 * c.id) - 0.22 * crack - 0.2 * fissure - 0.1 * strand * ridge;
-    m = 1 - SmoothStep(0, 0.55, ridge) + 0.35 * crack + 0.3 * fissure;
-    tone = 0.92 + 0.3 * c.id + 0.2 * (strand - 0.5);
-    break;
+};
+
+// A bark's shape controls as the patterns read them
+struct BarkTerms {
+  BarkShape shape;
+  // the twist's tangent; the furrows' width over their default's (the power: a furrow's share
+  // of the bark as furrowToRidge asks, measured on the tile); the pattern's own warps and
+  // cells' jitter (irregularity to 0.5); an extra warp of the pattern's scale (past 0.5)
+  double lean, widen, calm, wild;
+  explicit BarkTerms(const BarkShape& bark)
+      : shape(bark), lean(js::Tan(DegreesToRadians(bark.twistDeg))), widen(js::Pow(FurrowShare(bark.furrowToRidge) / FurrowShare(BarkShape{}.furrowToRidge), 1.25)),
+        calm(js::Min(1, bark.irregularity / 0.5)), wild(js::Max(0, bark.irregularity - 0.5) * 2) {}
+  double jitter() const { return 0.6 * calm; }
+  static double FurrowShare(double furrowToRidge) { return furrowToRidge / (1 + furrowToRidge); }
+};
+
+PatternSample FurrowedAt(double x, double z, const BarkTerms& terms) {
+  // long ridges that part and join over V-shaped furrows, their tops cracked across
+  const BarkShape& shape = terms.shape;
+  const double lean = terms.lean, jitter = terms.jitter(), breaks = shape.ridgeBreak / 0.5;
+  const Tile::Cell c = Tile::Cells(x, z, 1.15, 0.1, 1, 0.35 * terms.calm * Tile::Noise(x, z, 0.8, 0.45, 2, 0, lean), lean, jitter);
+  const Tile::Cell k = Tile::Cells(x, z, 2.4, 0.75 * (0.5 + shape.ridgeBreak), 3, c.id * 9, lean, jitter);
+  const double strand = Tile::Noise(x, z, 10, 0.45, 4, 0, lean);
+  // (fine fissures along the ridges' tops)
+  const double fissureLine = 1 - SmoothStep(0, 0.16, js::Abs(Tile::Noise(x, z, 6, 0.3, 5, 2, lean) - 0.5) * 2);
+  auto ridged = [&](double ridge, double id, const Tile::Cell& cracks) {
+    const double crack = (1 - SmoothStep(0, 0.1 * breaks, cracks.inside)) * ridge, fissure = fissureLine * ridge;
+    const double profile = Mix(js::Sqrt(ridge), SmoothStep(0, 0.3, ridge), shape.ridgeFlat);
+    PatternSample out;
+    out.h = profile * (0.75 + 0.25 * id) - 0.22 * breaks * breaks * crack - 0.2 * (1 - 0.6 * shape.ridgeFlat) * fissure - 0.1 * strand * ridge;
+    out.m = 1 - SmoothStep(0, 0.55, ridge) + 0.35 * breaks * crack + 0.3 * fissure;
+    out.tone = 0.92 + 0.3 * id + 0.2 * (strand - 0.5);
+    return out;
+  };
+  PatternSample out = ridged(SmoothStep(0, 0.32 * terms.widen, c.inside), c.id, k);
+  if (shape.interlace > 0) {
+    // ridges along a net's borders round lens-shaped furrows, the lenses shorter the more they
+    // interlace (a column of one cell is parallel ridges again)
+    const Tile::Cell net = Tile::Cells(x, z, 1.15, (1 + 2.2 * shape.interlace) / BARK_TILE_ALONG, 31, 0.35 * terms.calm * Tile::Noise(x, z, 0.8, 0.45, 32, 0, lean), lean, jitter, 1);
+    const double lensFrom = js::Max(0.02, 0.49 - 0.85 * BarkTerms::FurrowShare(shape.furrowToRidge)); // (measured: the lenses then take that share)
+    // (the ridges' tops lie on the net's borders: their heights and cracks vary smoothly there, not by cell)
+    const double rise = Tile::Noise(x, z, 1.2, 0.5, 33, 0, lean);
+    const Tile::Cell netCracks = Tile::Cells(x, z, 2.4, 0.75 * (0.5 + shape.ridgeBreak), 3, 0, lean, jitter);
+    const PatternSample woven = ridged(1 - SmoothStep(lensFrom - 0.04, lensFrom + 0.3, net.inside), rise, netCracks);
+    const double w = SmoothStep(0, 0.2, shape.interlace);
+    out.h = Mix(out.h, woven.h, w);
+    out.m = Mix(out.m, woven.m, w);
+    out.tone = Mix(out.tone, woven.tone, w);
   }
-  case BarkPattern::Plated: {
-    // plates longer than wide between fissures, each flaking in layers
-    const Tile::Cell c = Tile::Cells(x, z, 0.85, 0.34, 6, 0.3 * Tile::Noise(x, z, 1.2, 1.2, 7));
-    const double layer = Tile::Noise(x, z, 2.2, 0.9, 8, c.id * 13) * 3;
-    const double steps = (js::Floor(layer) + SmoothStep(0.42, 0.58, Fract(layer))) / 3;
-    h = SmoothStep(0, 0.13, c.inside) * (0.5 + 0.25 * c.id + 0.25 * steps);
-    m = 1 - SmoothStep(0.02, 0.16, c.inside);
-    tone = 0.85 + 0.3 * c.id + 0.25 * steps;
-    break;
-  }
-  case BarkPattern::Scaly: {
-    // small flakes, each lifting at its lower edge
-    const Tile::Cell c = Tile::Cells(x, z, 1.35, 0.8, 9);
-    h = SmoothStep(0, 0.1, c.inside) * Clamp(0.55 + 0.3 * c.id + 0.9 * c.toZ, 0.15, 1);
-    m = (1 - SmoothStep(0, 0.1, c.inside)) * 0.85;
-    tone = 0.82 + 0.45 * c.id;
-    break;
-  }
-  case BarkPattern::PeelingPapery:
-  case BarkPattern::Lenticellate: {
-    // lenticels, short lines across the stem, of two sizes
-    const bool papery = pattern == BarkPattern::PeelingPapery;
-    const Tile::Cell c = Tile::Cells(x, z, 0.5, papery ? 6 : 3.4, 10), c2 = Tile::Cells(x, z, 1.3, papery ? 14 : 8, 11, 5);
-    const double dash = js::Max((1 - SmoothStep(0.08, 0.26, c.nearest)) * (c.id >= 0.5 ? 1 : 0), (1 - SmoothStep(0.1, 0.3, c2.nearest)) * (c2.id >= 0.6 ? 0.7 : 0));
-    rough = 0.25;
-    if (papery) {
-      // sheets one over another, dark along their curling edges; scars wider than tall
-      const double sheet = Tile::Noise(x, z, 0.3, 1.2, 12, 5) * 2, over = Fract(sheet) >= 0.5 ? 1 : 0;
-      const double edge = 1 - SmoothStep(0, 0.025, js::Abs(Fract(sheet) - 0.5));
-      const double scar = SmoothStep(0.8, 0.86, Tile::Noise(x, z, 0.3, 1.6, 13, 3));
-      m = js::Max(dash * 0.85, js::Max(scar, edge * 0.4));
-      h = 1 - 0.3 * dash - 0.6 * scar - 0.4 * edge - 0.1 * over;
-      tone = 0.93 + 0.12 * over;
-    } else {
-      m = dash;
-      h = 0.7 + 0.3 * dash;
-      tone = 0.82 + 0.36 * Tile::Noise(x, z, 0.3, 4, 14); // (bands round the stem)
+  return out;
+}
+
+PatternSample PlatedAt(double x, double z, const BarkTerms& terms) {
+  // plates longer than wide between fissures, each flaking in layers
+  const BarkShape& shape = terms.shape;
+  const double aspect = shape.plateAspect > 0 ? shape.plateAspect : 2;
+  const Tile::Cell c = Tile::Cells(x, z, 0.85, 0.34 * (2 / aspect), 6, 0.3 * terms.calm * Tile::Noise(x, z, 1.2, 1.2, 7, 0, terms.lean), terms.lean, terms.jitter());
+  const double layer = Tile::Noise(x, z, 2.2, 0.9, 8, c.id * 13, terms.lean) * 3;
+  const double steps = (js::Floor(layer) + SmoothStep(0.42, 0.58, Fract(layer))) / 3;
+  const double wall = SmoothStep(0, 0.13 * terms.widen * (1 - 0.5 * shape.ridgeFlat), c.inside), top = 0.5 + 0.25 * c.id + 0.25 * (1 - shape.ridgeFlat) * steps;
+  PatternSample out;
+  out.h = wall * top + (1 - shape.crackDepth) * (1 - wall) * top;
+  out.m = 1 - SmoothStep(0.02 * terms.widen, 0.16 * terms.widen, c.inside);
+  out.tone = 0.85 + 0.3 * c.id + 0.25 * steps;
+  return out;
+}
+
+PatternSample ScalyAt(double x, double z, const BarkTerms& terms) {
+  // small flakes, each lifting at its lower edge
+  const BarkShape& shape = terms.shape;
+  const double aspect = shape.plateAspect > 0 ? shape.plateAspect : 1.7;
+  const Tile::Cell c = Tile::Cells(x, z, 1.35, 0.8 * (1.7 / aspect), 9, 0, terms.lean, terms.jitter());
+  const double wall = SmoothStep(0, 0.1 * terms.widen, c.inside), lift = Clamp(0.55 + 0.3 * c.id + 0.9 * c.toZ, 0.15, 1);
+  PatternSample out;
+  out.h = wall * lift + (1 - shape.crackDepth) * (1 - wall) * lift;
+  out.m = (1 - SmoothStep(0, 0.1 * terms.widen, c.inside)) * 0.85;
+  out.tone = 0.82 + 0.45 * c.id;
+  return out;
+}
+
+PatternSample LenticelledAt(double x, double z, const BarkTerms& terms) {
+  // lenticels, short lines across the stem, of two sizes
+  const BarkShape& shape = terms.shape;
+  const bool papery = shape.pattern == BarkPattern::PeelingPapery;
+  const double ownSpacing = papery ? 0.17 : 0.3, rows = ownSpacing / (shape.lenticelSpacing > 0 ? shape.lenticelSpacing : ownSpacing);
+  // a lenticel's distance from its cell's point: its length round the stem as asked, and its
+  // thickness its own, whatever the whole numbers of cells (fx, fz: the cells a pattern size
+  // holds at the default length and spacing)
+  auto reach = [&](const Tile::Cell& cell, double fx, double fz) {
+    const double cells = js::Max(1, js::Round(fx / shape.lenticelLength * BARK_TILE_ACROSS)), ownCells = js::Max(1, js::Round(fx * BARK_TILE_ACROSS));
+    const double stretch = shape.lenticelLength * cells / ownCells;
+    const double thin = js::Max(1, js::Round(fz * BARK_TILE_ALONG)) / js::Max(1, js::Round(fz * rows * BARK_TILE_ALONG));
+    return js::Sqrt(cell.toX / stretch * (cell.toX / stretch) + cell.toZ * thin * (cell.toZ * thin));
+  };
+  const double along = papery ? 6 : 3.4, along2 = papery ? 14 : 8;
+  const Tile::Cell c = Tile::Cells(x, z, 0.5 / shape.lenticelLength, along * rows, 10, 0, 0, terms.jitter());
+  const Tile::Cell c2 = Tile::Cells(x, z, 1.3 / shape.lenticelLength, along2 * rows, 11, 5, 0, terms.jitter());
+  const double dash = js::Max((1 - SmoothStep(0.08, 0.26, reach(c, 0.5, along))) * (c.id >= 0.5 ? 1 : 0), (1 - SmoothStep(0.1, 0.3, reach(c2, 1.3, along2))) * (c2.id >= 0.6 ? 0.7 : 0));
+  PatternSample out;
+  out.rough = 0.25;
+  if (papery) {
+    // sheets one over another, dark along their curling edges; scars wider than tall
+    const double sheet = Tile::Noise(x, z, 0.3, 1.2, 12, 5) * 2, from = 1 - (shape.peelShare > 0 ? shape.peelShare : 0.5), f = Fract(sheet), over = f >= from ? 1 : 0;
+    const double edge = 1 - SmoothStep(0, 0.025, js::Abs(f - from));
+    const double scar = SmoothStep(0.8, 0.86, Tile::Noise(x, z, 0.3, 1.6, 13, 3));
+    out.m = js::Max(dash * 0.85, js::Max(scar, edge * 0.4));
+    out.h = 1 - 0.3 * dash - 0.6 * scar - 0.4 * edge - 0.1 * over;
+    out.tone = 0.93 + 0.12 * over;
+    if (shape.peelCurl > 0) {
+      // a lifted sheet's edge rolled back, the inner bark in its shadow below
+      const double reachUp = 0.2 * shape.peelCurl, rise = f - from;
+      const double roll = over * SmoothStep(0, 0.2 * reachUp, rise) * (1 - SmoothStep(0.5 * reachUp, reachUp, rise)), shade = (1 - over) * (1 - SmoothStep(0, 0.8 * reachUp, from - f));
+      out.h -= shape.peelCurl * (0.35 * (1 - roll) + 0.35 * shade);
+      out.m = js::Max(out.m, shape.peelCurl * 0.9 * shade);
     }
-    break;
+  } else {
+    out.m = dash;
+    out.h = 0.7 + 0.3 * dash;
+    out.tone = 0.82 + 0.36 * Tile::Noise(x, z, 0.3, 4, 14); // (bands round the stem)
   }
-  case BarkPattern::ExfoliatingPatches: {
-    // two ages of fresh bark under the old
-    const double n = 0.6 * Tile::Noise(x, z, 0.9, 0.55, 15) + 0.4 * Tile::Noise(x, z, 2.1, 1.3, 16, 4);
-    const double fresh = SmoothStep(0.52, 0.535, n), recent = SmoothStep(0.40, 0.415, n);
-    m = js::Max(fresh, recent * 0.4);
-    h = 1 - 0.4 * recent - 0.4 * fresh;
-    tone = 0.9 + 0.2 * Tile::Noise(x, z, 1.5, 0.6, 17, 8);
-    rough = 0.3;
-    break;
+  return out;
+}
+
+PatternSample ExfoliatingAt(double x, double z, const BarkTerms& terms) {
+  // two ages of fresh bark under the old
+  const BarkShape& shape = terms.shape;
+  const double n = 0.6 * Tile::Noise(x, z, 0.9, 0.55, 15) + 0.4 * Tile::Noise(x, z, 2.1, 1.3, 16, 4);
+  // (the patches' edges moved so about the share asked is shed: 0.7 at the pattern's own, measured on the tile)
+  const double ownShare = 0.7, shed = 0.62 * ((shape.peelShare > 0 ? shape.peelShare : ownShare) - ownShare);
+  const double fresh = SmoothStep(0.52 - shed, 0.535 - shed, n), recent = SmoothStep(0.40 - shed, 0.415 - shed, n);
+  PatternSample out;
+  out.m = js::Max(fresh, recent * 0.4);
+  out.h = 1 - 0.4 * recent - 0.4 * fresh;
+  out.tone = 0.9 + 0.2 * Tile::Noise(x, z, 1.5, 0.6, 17, 8);
+  out.rough = 0.3;
+  if (shape.peelCurl > 0) {
+    // the old bark's edge lifting off a shed patch, its shadow on the fresh bark
+    const double edge = 0.40 - shed, lip = SmoothStep(edge - 0.05, edge - 0.01, n) * (1 - SmoothStep(edge - 0.004, edge, n));
+    const double shade = SmoothStep(edge, edge + 0.004, n) * (1 - SmoothStep(edge + 0.01, edge + 0.04, n));
+    out.h -= shape.peelCurl * (0.25 * (1 - lip) * (1 - recent) + 0.3 * shade);
+    out.m = js::Max(out.m, shape.peelCurl * 0.7 * shade);
   }
-  case BarkPattern::Fibrous: {
-    // strips along the stem, of fine strands
-    const double strip = Tile::Noise(x, z, 2.4, 0.06, 18, 0.8 * Tile::Noise(x, z, 0.9, 0.35, 19));
-    const double fine = Tile::Noise(x, z, 9, 0.16, 20), ridge = js::Abs(strip - 0.5) * 2;
-    h = 0.25 + 0.5 * SmoothStep(0, 0.5, ridge) + 0.25 * fine;
-    m = 1 - SmoothStep(0, 0.3, ridge);
-    tone = 0.8 + 0.35 * fine;
-    rough = 0.5;
-    break;
-  }
-  case BarkPattern::RingScarred: {
-    // a line round the stem every pattern size
-    const double f = Fract(z + 0.05 * Tile::Noise(x, z, 1.5, 0, 21)), d = js::Min(f, 1 - f);
-    const double line = 1 - SmoothStep(0.03, 0.09, d);
-    h = 1 - line;
-    m = line * 0.9;
-    tone = 0.9 + 0.2 * f;
-    rough = 0.5;
-    break;
-  }
-  case BarkPattern::LeafBases: {
-    // two crossing spirals of them, about one round the stem per pattern size
-    const double turn = js::Round(0.7 * BARK_TILE_ALONG) / BARK_TILE_ALONG;
-    const double fu = Fract(x + z * turn), fw = Fract(x - z * turn);
-    const double inside = js::Min(1 - js::Abs(2 * fu - 1), 1 - js::Abs(2 * fw - 1));
-    h = SmoothStep(0, 0.4, inside) * Mix(1, 0.45, Clamp(0.5 + 0.5 * (fu - fw), 0, 1));
-    m = 1 - SmoothStep(0, 0.22, inside);
-    const double up = js::Floor(x + z * turn), down = js::Floor(x - z * turn);
-    tone = 0.85 + 0.3 * Unit(Wrap(up + down, static_cast<int64_t>(2 * BARK_TILE_ACROSS)), Wrap(up - down, static_cast<int64_t>(js::Round(2 * turn * BARK_TILE_ALONG))), 22);
-    break;
-  }
+  return out;
+}
+
+PatternSample FibrousAt(double x, double z, const BarkTerms& terms) {
+  // strips along the stem, of fine strands, braiding the more they interlace
+  const BarkShape& shape = terms.shape;
+  const double braid = 1 + 2 * shape.interlace;
+  const double strip = Tile::Noise(x, z, 2.4, 0.06, 18, 0.8 * terms.calm * braid * Tile::Noise(x, z, 0.9, 0.35 * braid, 19, 0, terms.lean), terms.lean);
+  const double fine = Tile::Noise(x, z, 9, 0.16, 20, 0, terms.lean), ridge = js::Abs(strip - 0.5) * 2;
+  PatternSample out;
+  out.h = 0.25 + 0.5 * SmoothStep(0, 0.5 * terms.widen, ridge) + 0.25 * fine;
+  out.m = 1 - SmoothStep(0, 0.3 * terms.widen, ridge);
+  out.tone = 0.8 + 0.35 * fine;
+  out.rough = 0.5;
+  return out;
+}
+
+PatternSample RingScarredAt(double x, double z) {
+  // a line round the stem every pattern size
+  const double f = Fract(z + 0.05 * Tile::Noise(x, z, 1.5, 0, 21)), d = js::Min(f, 1 - f);
+  const double line = 1 - SmoothStep(0.03, 0.09, d);
+  PatternSample out;
+  out.h = 1 - line;
+  out.m = line * 0.9;
+  out.tone = 0.9 + 0.2 * f;
+  out.rough = 0.5;
+  return out;
+}
+
+PatternSample LeafBasesAt(double x, double z) {
+  // two crossing spirals of them, about one round the stem per pattern size
+  const double turn = js::Round(0.7 * BARK_TILE_ALONG) / BARK_TILE_ALONG;
+  const double fu = Fract(x + z * turn), fw = Fract(x - z * turn);
+  const double inside = js::Min(1 - js::Abs(2 * fu - 1), 1 - js::Abs(2 * fw - 1));
+  PatternSample out;
+  out.h = SmoothStep(0, 0.4, inside) * Mix(1, 0.45, Clamp(0.5 + 0.5 * (fu - fw), 0, 1));
+  out.m = 1 - SmoothStep(0, 0.22, inside);
+  const double up = js::Floor(x + z * turn), down = js::Floor(x - z * turn);
+  out.tone = 0.85 + 0.3 * Unit(Wrap(up + down, static_cast<int64_t>(2 * BARK_TILE_ACROSS)), Wrap(up - down, static_cast<int64_t>(js::Round(2 * turn * BARK_TILE_ALONG))), 22);
+  return out;
+}
+
+PatternSample PatternAt(double x, double z, const BarkTerms& terms) {
+  switch (terms.shape.pattern) {
+  case BarkPattern::Furrowed:
+    return FurrowedAt(x, z, terms);
+  case BarkPattern::Plated:
+    return PlatedAt(x, z, terms);
+  case BarkPattern::Scaly:
+    return ScalyAt(x, z, terms);
+  case BarkPattern::PeelingPapery:
+  case BarkPattern::Lenticellate:
+    return LenticelledAt(x, z, terms);
+  case BarkPattern::ExfoliatingPatches:
+    return ExfoliatingAt(x, z, terms);
+  case BarkPattern::Fibrous:
+    return FibrousAt(x, z, terms);
+  case BarkPattern::RingScarred:
+    return RingScarredAt(x, z);
+  case BarkPattern::LeafBases:
+    return LeafBasesAt(x, z);
   case BarkPattern::Smooth:
     break;
   }
+  return {};
+}
+
+// The bark at (x, z): as the viewer draws it on the stem, laid out flat
+BarkSample BarkAt(double x, double z, const BarkTerms& terms) {
+  double px = x, pz = z;
+  const BarkPattern pattern = terms.shape.pattern;
+  if (terms.wild > 0 && pattern != BarkPattern::RingScarred && pattern != BarkPattern::LeafBases) {
+    // (an irregular bark: its pattern stretched and squeezed, by half either way at most)
+    px += terms.wild * 0.45 * (Tile::Noise(x, z, 0.5, 0.25, 41) - 0.5) * 2;
+    pz += terms.wild * 0.9 * (Tile::Noise(x, z, 0.5, 0.25, 42) - 0.5) * 2;
+  }
+  const PatternSample at = PatternAt(px, pz, terms);
+  double h = at.h, m = at.m, tone = at.tone;
+  const double rough = at.rough;
   // every bark: its grain, and slow patches of weathering
   const double grain = Tile::Fbm(x, z, 7, 2.2, 23), weather = Tile::Noise(x, z, 0.4, 0.17, 26, 17);
   const double pits = Tile::Noise(x, z, 19, 7, 27, 31);
@@ -203,14 +332,15 @@ BarkSample BarkAt(double x, double z, BarkPattern pattern) {
 
 uint8_t Byte(double value) { return static_cast<uint8_t>(js::Round(Clamp(value, 0, 1) * 255)); }
 
-BarkTexture Make(BarkPattern pattern) {
+BarkTexture Make(const BarkShape& shape) {
   BarkTexture out;
-  if (pattern == BarkPattern::Smooth) return out;
+  if (shape.pattern == BarkPattern::Smooth) return out;
+  const BarkTerms terms(shape);
   const uint32_t width = static_cast<uint32_t>(BARK_TILE_ACROSS) * TEXELS_PER_SIZE, height = static_cast<uint32_t>(BARK_TILE_ALONG) * TEXELS_PER_SIZE;
   std::vector<BarkSample> samples(static_cast<size_t>(width) * height);
   for (uint32_t row = 0; row < height; row++)
     for (uint32_t column = 0; column < width; column++)
-      samples[static_cast<size_t>(row) * width + column] = BarkAt((column + 0.5) / TEXELS_PER_SIZE, (row + 0.5) / TEXELS_PER_SIZE, pattern);
+      samples[static_cast<size_t>(row) * width + column] = BarkAt((column + 0.5) / TEXELS_PER_SIZE, (row + 0.5) / TEXELS_PER_SIZE, terms);
   out.width = width;
   out.height = height;
   out.normal.resize(samples.size() * 4);
@@ -240,14 +370,73 @@ BarkTexture Make(BarkPattern pattern) {
   }
   return out;
 }
+
+// the shapes whose maps are kept (a few: one bark's and its old bark's, as the controls move)
+constexpr size_t BARK_MAPS_KEPT = 6;
 } // namespace
 
+bool BarkShape::operator<(const BarkShape& other) const {
+  auto fields = [](const BarkShape& bark) {
+    return std::tie(bark.pattern, bark.twistDeg, bark.interlace, bark.ridgeBreak, bark.furrowToRidge, bark.ridgeFlat, bark.plateAspect, bark.crackDepth, bark.lenticelLength,
+                    bark.lenticelSpacing, bark.peelCurl, bark.peelShare, bark.irregularity);
+  };
+  return fields(*this) < fields(other);
+}
+bool BarkShape::operator==(const BarkShape& other) const { return !(*this < other) && !(other < *this); }
+
+BarkShape BarkShapeOf(const Params& params, BarkPattern pattern) {
+  BarkShape out;
+  out.pattern = pattern;
+  const bool furrowed = pattern == BarkPattern::Furrowed, plated = pattern == BarkPattern::Plated, scaly = pattern == BarkPattern::Scaly, fibrous = pattern == BarkPattern::Fibrous;
+  const bool papery = pattern == BarkPattern::PeelingPapery, lenticelled = papery || pattern == BarkPattern::Lenticellate, peeling = papery || pattern == BarkPattern::ExfoliatingPatches;
+  if (furrowed || plated || scaly || fibrous) {
+    out.twistDeg = Clamp(params.barkTwist, -45, 45);
+    out.furrowToRidge = Clamp(params.barkFurrowWidth, 0.05, 3);
+  }
+  if (furrowed || fibrous) out.interlace = Clamp(params.barkInterlace, 0, 1);
+  if (furrowed) out.ridgeBreak = Clamp(params.barkRidgeBreak, 0, 1);
+  if (furrowed || plated) out.ridgeFlat = Clamp(params.barkRidgeFlat, 0, 1);
+  if (plated || scaly) {
+    out.plateAspect = params.barkPlateAspect > 0 ? Clamp(params.barkPlateAspect, 0.2, 6) : 0;
+    out.crackDepth = Clamp(params.barkCrackDepth, 0, 1);
+  }
+  if (lenticelled) {
+    out.lenticelLength = Clamp(params.barkLenticelLength, 0.1, 4);
+    out.lenticelSpacing = params.barkLenticelSpacing > 0 ? Clamp(params.barkLenticelSpacing, 0.05, 4) : 0;
+  }
+  if (peeling) {
+    out.peelCurl = Clamp(params.barkPeelCurl, 0, 1);
+    out.peelShare = params.barkPeelShare > 0 ? Clamp(params.barkPeelShare, 0.02, 0.98) : 0;
+  }
+  if (pattern != BarkPattern::RingScarred && pattern != BarkPattern::LeafBases) out.irregularity = Clamp(params.barkIrregularity, 0, 1);
+  return out;
+}
+
+const BarkTexture& BarkMaps(const BarkShape& shape) {
+  struct Kept {
+    BarkTexture maps;
+    uint64_t used = 0;
+  };
+  static std::map<BarkShape, Kept> kept;
+  static uint64_t uses = 0;
+  auto found = kept.find(shape);
+  if (found == kept.end()) {
+    if (kept.size() >= BARK_MAPS_KEPT) {
+      auto oldest = kept.begin();
+      for (auto at = kept.begin(); at != kept.end(); ++at)
+        if (at->second.used < oldest->second.used) oldest = at;
+      kept.erase(oldest);
+    }
+    found = kept.emplace(shape, Kept{Make(shape), 0}).first;
+  }
+  found->second.used = ++uses;
+  return found->second.maps;
+}
+
 const BarkTexture& BarkMaps(BarkPattern pattern) {
-  // (each pattern's made once: a plant built again keeps its bark's maps)
-  static std::map<int, BarkTexture> made;
-  auto found = made.find(static_cast<int>(pattern));
-  if (found != made.end()) return found->second;
-  return made.emplace(static_cast<int>(pattern), Make(pattern)).first->second;
+  BarkShape shape;
+  shape.pattern = pattern;
+  return BarkMaps(shape);
 }
 
 } // namespace verdant

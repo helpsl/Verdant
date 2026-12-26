@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.barkRidgeBreak01, barkFurrowToRidgeRatio, barkIrregularity01: black poplar's long parallel ridges, cross-cracked, between deep furrows as wide (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "maxAxes: above the 75006 axes it grows, so the crown is never cut short",
@@ -53,6 +54,9 @@
   "wood.barkPattern": "Furrowed",
   "wood.barkPatternScaleM": 0.05,
   "wood.barkRelief01": 0.7,
+  "wood.barkRidgeBreak01": 0.6,
+  "wood.barkFurrowToRidgeRatio": 1,
+  "wood.barkIrregularity01": 0.7,
   "orders[0].lengthM": 24,
   "orders[0].radiusScaleM": 0.3,
   "orders[0].acrotony01": 0.3,

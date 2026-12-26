@@ -320,6 +320,12 @@ record InstanceSet {
   //
   // (s: sizeAtSet, 0 when absent.)
   //
+  // A fruit that splits open (fruit.valveCount) is two sets of two templates, closed and
+  // open, one instance each per fruit at the same placement and index: the closed one's t2
+  // and t3 are both its ripe time, the open one's t0 .. t2 are that time and its t3 the
+  // fall, so one is drawn at a time. The open one's massKg is the closed one's, and only it
+  // falls (litter).
+  //
   // Rounding keeps each instance's order (t0 rounds down, t1 up, t2 down, t3 up). The
   // instance's index is stable: a game can hide one fruit and spawn it as its own object
   // (its template's mesh and collider at the instance's placement, size and ripeness).
@@ -424,7 +430,7 @@ record InstanceSet {
 // | 8..9   | unorm16 | radius: value / 65535 × radiusMax (m) |
 // | 10     | unorm8 | ambient occlusion |
 // | 11     | unorm8 | tint: 0..1 along tintColors (stops evenly spaced) |
-// | 12..15 | | 0 |
+// | 12..15 | snorm8 × 4 | the old wood's lobes under limbs (TubeSet.crossSection; 0 on a tube not profiled): two lobes, each x, y × lobeMax across the tube, x along the frame normal, y along tangent × frame normal |
 //
 // The last point of an axis still growing is its tip where it has got to, not a node.
 record TubeSet {
@@ -437,23 +443,48 @@ record TubeSet {
   positionMin: f64[3]
   positionRange: f64[3]
   radiusMax: f64
-  // A tube whose base lies within its parent's radius of the parent's point (a branch, or a
-  // lateral root from its stem's base) swells where it leaves the parent's bark, its collar
-  // and the fillet joining the two: its radius × (1 + junctionSwell × (1 - c²) × (1 - x)²),
-  // x = clamp((d - R) / (1.5 r), 0, 1), d the distance from the parent's axis at that
-  // point (past the parent's tip, from the tip), R the parent's radius there (a ribbed
-  // parent's: × (1 - ribDepth), its ribs' valleys), r the tube's
-  // base radius (all at the time drawn) and c the cosine between the tube's first segment
-  // and the parent's axis (a branch leaving along its parent has its collar in the
-  // parent's wood), but no wider than 0.9 R where the tube is narrower than that (a fork
-  // does not bulge). Within the parent (d < R) it is no wider than R × (0.7 + 0.2 d / R):
-  // under the bark, at its width where it comes out through it. A root (its record's bit 4) swells by rootJunctionSwell
-  // instead: a fillet, no collar.
-  // Its surface there is shaded as turning into the bark: a vertex's normal is mixed toward the
-  // direction from the parent's axis by 0.85 × (1 - smoothstep(R, R + 1.2 r, its own distance
-  // from that axis)), so the two meet without a crease.
+  // A joint. A tube whose base lies within 0.75 of its parent's radius of the parent's point (a
+  // branch, or a lateral root from its stem's base) is seated there: P that point, a the parent's
+  // axis at it (its tangent), R the parent's radius there (a ribbed parent's: × (1 - ribDepth), its
+  // ribs' valleys), r the tube's base radius and t its first segment's direction (all at the time
+  // drawn). Within its first 12 points, its surface grows out of the parent's:
+  // - Where. For a vertex of the tube at rim point v = o + ρ ω of a ring (o on its axis, ρ the
+  //   radius there before the swell, ω the unit direction out from the axis): q = v - P, its
+  //   distance from the parent's axis D = |q - a (q·a)| (past the parent's tip, q·a at most 0),
+  //   N that direction (unit) and x = clamp((D - R) / (1.5 r), 0, 1), from 0 at the bark to 1
+  //   at the collar's end. d is the same of o, the ring's centre. The swell takes these at v;
+  //   the normal, the bark and the ridge take them at the vertex as drawn (swollen).
+  // - The collar and the fillet: ρ × (1 + junctionSwell × f × (1 - x)²), f = clamp(1 - ω·N, 0,
+  //   1.5): 1 where the tube leaves the bark square, more on its side facing its parent (the
+  //   crotch), none where its surface runs on along the parent's (the outer flanks of an even
+  //   fork), so the two stems of a fork meet in one wider union with the crotch filled, not
+  //   in a V. A root (its record's bit 4) swells by rootJunctionSwell instead: a fillet, no
+  //   collar. Within the parent (d < R), ρ is at most max(R × (0.7 + 0.2 d / R), min(r, 0.97
+  //   R)): the swell kept under the bark, a fork's stem kept its width.
+  // - Its normal is mixed toward N by 0.85 × (1 - smoothstep(R, R + 1.2 r, D)), so the two
+  //   surfaces meet without a crease.
+  // - Its bark is the parent's, mixed into its own by w = 1 - smoothstep(0, 1, x): its colour
+  //   (tint and die-down) and AO toward those of the parent's point P, and the bark's pattern
+  //   (Material.extras.bark) sampled where the parent's would be for v, blended with its own
+  //   by w: round the parent from its frame normal n at P, the cross-section place
+  //   (q·n', q·(a × n')) with n' = n made square to a, and along it P's arc length on the parent
+  //   plus q·a; with the parent's pattern strength there (by that place's distance from the
+  //   parent's axis and P's tint). So the pattern runs on across the seam: a thin branch
+  //   leaving a textured trunk is textured where it leaves it.
+  // - The branch bark ridge and the collar's wrinkles (barkRidge, collarWrinkles) are heights
+  //   along the normal, for the shading (a bump on the normal, and darker). With u =
+  //   normalize(a - t (a·t)), the direction square to the tube toward its parent's tip (the
+  //   crotch; none when t lies along a), and side = smoothstep(0.1, 0.9, ω·u):
+  //   ridge h = barkRidge × r / 8 × side × sin(π min(1, x / 0.3)), its albedo × (1 - 0.45 ×
+  //   barkRidge × side × sin(π min(1, x / 0.3))); wrinkles h = collarWrinkles × r / 40 ×
+  //   (1 - x) × min(1, x / 0.1) × cos(12 π x) (six folds over the collar), the albedo in the
+  //   folds × (1 - 0.3 × collarWrinkles × (1 - x) × (0.5 - 0.5 cos(12 π x))).
   junctionSwell: f64
   rootJunctionSwell: f64
+  // The branch bark ridge's height and shade, 0 none (wood.branchBarkRidge01).
+  barkRidge: f64
+  // The depth of the folds ringing a branch's collar, 0 none (wood.branchCollarWrinkles01).
+  collarWrinkles: f64
   // A profiled tube's cross-section (its record's bit 5; other tubes are round). At angle
   // θ round the tube from its frame normal, radius r:
   // - ribs (ribCount > 0): r × (1 + ribDepth × cos(ribCount θ)); its colour × (0.86 + 0.14
@@ -462,13 +493,28 @@ record TubeSet {
   //   f × padWidth + e along the frame normal and f × padThickness + e across it;
   // - a trunk (order 0) with buttresses (buttressCount > 0) adds r × buttressReach × fade ×
   //   max(0, cos(buttressCount θ))⁵, fade = max(0, 1 - a / 0.45)^1.8, a the point's
-  //   fraction along the tube.
+  //   fraction along the tube;
+  // - else corners (cornerCount N >= 3): a rounded regular polygon, its corners at θ = 2πk / N on
+  //   r. With ψ = θ - (2π / N) round(θ N / 2π), q = cornerRounding × r (the corners' radius),
+  //   c = r - q, A = c cos(π/N) + q (the flats' distance), and ψT = atan2(q sin(π/N),
+  //   c + q cos(π/N)): for |ψ| >= ψT on a flat, A / cos(|ψ| - π/N), else on a corner,
+  //   c cos ψ + sqrt(q² - c² sin² ψ);
+  // - old wood (oldWoodRadius[1] > 0) adds r × m × (F + L + B), m = smoothstep(oldWoodRadius[0],
+  //   oldWoodRadius[1], r) (round below the first), with v the tube's length to the point (m,
+  //   along its points from its first), θ' = θ - fluteTwist × v, s = v / lumpLength, and phases
+  //   h0..h3 = 2π × byte k of ((tube + 1) × 0x9e3779b1 mod 2³²) / 256, tube the tube's index:
+  //   flutes F = fluteDepth × cos(X), X = fluteCount × θ' + 0.6 sin(θ' + h0 + s) (unevenly
+  //   spaced; none if fluteCount < 2), its colour × (1 - 0.6 × m × fluteDepth × (1 - cos X)) (a
+  //   groove's shade); lumps L = lumpDepth × (0.6 cos(2θ + h1 + s) + 0.4 cos(3θ + h2 - 1.3 s));
+  //   lobes B = Σ over the point's two lobes (x, y) of |(x, y)| × ((1 + cos(θ - atan2(y, x))) / 2)⁴.
+  //   lobeMax 0: no lobes.
   // Ribs fade at a junction, depth × f: on a ribbed tube leaving its parent, f = x² (3 - 2 x), x as
   // for junctionSwell (a round base, the ribs rising over 1.5 r); on a ribbed tube round the base
   // of a branch it bears (not a root; at a point within 2.5 r of the junction, the thickest such
   // branch, once it has formed), f = smoothstep(1.1 r, 2.2 r, q), q the distance of the tube's
   // surface there from the branch's first segment's ray and r the branch's base radius.
-  // A tip's dome fades ribs and buttresses by cos of its angle up the dome. A node's ring (the
+  // Old wood fades as ribs do on a tube leaving its parent (m × f).
+  // A tip's dome fades ribs, buttresses and old wood by cos of its angle up the dome. A node's ring (the
   // node's point swollen, a shoulder point 0.12 of an internode either side) and an
   // internode's waist (a point midway between two nodes) are points of their own, the radius
   // profile along a stem baked into its points' radii.
@@ -531,6 +577,24 @@ record TubeCrossSection {
   padRadius: f64
   buttressCount: f64
   buttressReach: f64
+  // Polygonal stems (wood.stemCornerCount): their corners (0: round) and the corners' radius × r.
+  cornerCount: f64
+  cornerRounding: f64
+  // Old wood's flutes: how many round a stem, their depth (× r), and their twist (radians round
+  // per metre along the tube: the trunk's spiral grain, tan(wood.fluteTwistDeg) over its radius
+  // at breast height).
+  fluteCount: f64
+  fluteDepth: f64
+  fluteTwist: f64
+  // Old wood's lumps: their depth (× r), and the length (m) along a tube over which their phase
+  // turns a radian.
+  lumpDepth: f64
+  lumpLength: f64
+  // The scale of the points' lobe bytes (× r): a lobe component is its snorm8 × lobeMax.
+  lobeMax: f64
+  // The stem radii (m) over which the old wood's profile grows in: none below the first, full
+  // from the second. [0, 0]: no old wood.
+  oldWoodRadius: f64[2]
 }
 
 // A tube set's history: with it a viewer makes the set of any time t from 0 to `age`
@@ -548,6 +612,8 @@ record TubeCrossSection {
 //
 // With a growth stream the set holds every tube the plant ever grew: one shed by `age`
 // has its points (where they were at its death, with its radius then) and draws none.
+// A dead axis standing on (wood.deadBranchYearsPerCm) has its death where it falls: its radius
+// keys end where its wood died, and at `age` its points' tint is dead bark (tintColors[0]).
 //
 // Tube records, 4 bytes each, little-endian, tube for tube with the set's:
 //
@@ -613,7 +679,9 @@ record Material {
   // along its lamina, 0 base and petiole, 1 tip): their relief, as glTF's normal map (RGB
   // 0.5 + 0.5 × the normal in the tangent frame: R along +u, G along -v (toward the image's
   // top), B out of the face; a vein a groove in the upper face, a ridge beneath). Its image's
-  // A is the light the veins pass (DiffuseTransmission.diffuseTransmissionTexture). Other
+  // A is the light the veins pass (DiffuseTransmission.diffuseTransmissionTexture). With
+  // material.leafSori, a fern's sori on the secondaries too: domes standing out of the face,
+  // passing little light. Other
   // parts in the material (petioles, needles, tendrils: u around, v along) read it as it lies.
   // The wood's: its bark's (BarkExtras.texture.normal), in the tile's uv, scale relief01.
   normalTexture?: NormalTextureInfo
@@ -658,10 +726,44 @@ record BarkExtras {
   young?: YoungBark
   // The pattern's maps, when it is not Smooth.
   texture?: BarkTexture
+  // The pattern's shape, the old bark's too (its maps are made from it): for an engine's own
+  // bark shader, as the maps are drawn.
+  shape: BarkShape
 }
 
-// A bark pattern's maps (PlantMaterials.images, repeating): one tile tileM[0] round a stem
-// (4 pattern sizes) and tileM[1] along it (8). On a tube: u the
+// wood.barkFurrowTwistDeg .. barkIrregularity01, each as the parameter is (clamped to its
+// range); a pattern reads those its parameter's doc names.
+record BarkShape {
+  // wood.barkFurrowTwistDeg: the furrows' lean toward +u as they rise (the maps round it to
+  // a whole number of cells over the tile).
+  twistDeg: f64
+  // wood.barkRidgeInterlace01.
+  ridgeInterlace01: f64
+  // wood.barkRidgeBreak01.
+  ridgeBreak01: f64
+  // wood.barkFurrowToRidgeRatio.
+  furrowToRidgeRatio: f64
+  // wood.barkRidgeFlat01.
+  ridgeFlat01: f64
+  // wood.barkPlateAspectRatio (0: the pattern's own).
+  plateAspectRatio: f64
+  // wood.barkCrackDepth01.
+  crackDepth01: f64
+  // wood.barkLenticelLengthRatio (× scaleM).
+  lenticelLengthRatio: f64
+  // wood.barkLenticelSpacingRatio (× scaleM; 0: the pattern's own).
+  lenticelSpacingRatio: f64
+  // wood.barkPeelCurl01.
+  peelCurl01: f64
+  // wood.barkPeelShare01 (0: the pattern's own).
+  peelShare01: f64
+  // wood.barkIrregularity01.
+  irregularity01: f64
+}
+
+// A bark pattern's maps (PlantMaterials.images, repeating), made for the plant from its
+// pattern and BarkShape: one tile tileM[0] round a stem (4 pattern sizes) and tileM[1] along
+// it (8). On a tube: u the
 // turns round it times n, the whole number of tiles nearest its girth over tileM[0] (at least
 // 1; where the girth moves from one n to the next, the two read and blended, so no seam
 // shows); v the length along it from its base over tileM[1]. Drawn on bark and dead bark (a

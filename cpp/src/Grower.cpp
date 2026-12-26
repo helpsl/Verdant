@@ -155,7 +155,7 @@ void Grower::stuntBySite(Params& settings) const {
   settings.tuberLength *= site.leafScale;
   settings.leafDensity *= site.leafCountScale;
   settings.windFlagging = js::Min(1, settings.windFlagging + site.flaggingGain);
-  for (Str* green : {&settings.leafSpringColor, &settings.leafSummerColor, &settings.leafAutumnColor, &settings.variegationColor, &settings.abaxialColor, &settings.sheathColor, &settings.midribColor, &settings.stemGreenColor})
+  for (Str* green : {&settings.leafSpringColor, &settings.leafSummerColor, &settings.leafAutumnColor, &settings.variegationColor, &settings.abaxialColor, &settings.sheathColor, &settings.midribColor, &settings.stemGreenColor, &settings.juvenileLeafColor})
     *green = HexToward(HexToward(*green, CHLOROTIC_COLOR, CHLOROSIS_REACH * site.chlorosis), settings.senescentColor.view(), site.browning);
   if (site.diebackShare > 0) {
     // a rosette dies from its oldest leaves in; a leaf on a dying shoot wilts
@@ -253,10 +253,13 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
     settings.leafyWhenYoung = settings.bearsLeaves != 0;
     if (IsNull(settings.segsPerM)) settings.segsPerM = k == 0 ? 5.5 : 4.5;
     if (IsNull(settings.nutationWavelength)) settings.nutationWavelength = 0.6;
-    if (IsNull(settings.leafCluster)) {
-      const double buds = settings.phyllo == Phyllotaxis::Whorled ? js::Max(2, js::Round(settings.whorlCount)) : (settings.phyllo == Phyllotaxis::Decussate ? 2 : 1);
-      settings.leafCluster = js::Max(1, js::Round((settings.crossSectionMode == CrossSection::Ribbed ? 3 : 2) * settings.leafDensity / buds));
-    }
+    // leaves per bud: so many a node whatever the phyllotaxis
+    auto autoLeafCluster = [&](Phyllotaxis phyllotaxis) {
+      const double buds = phyllotaxis == Phyllotaxis::Whorled ? js::Max(2, js::Round(settings.whorlCount)) : (phyllotaxis == Phyllotaxis::Decussate ? 2 : 1);
+      return js::Max(1, js::Round((settings.crossSectionMode == CrossSection::Ribbed ? 3 : 2) * settings.leafDensity / buds));
+    };
+    const bool autoCluster = IsNull(settings.leafCluster);
+    if (autoCluster) settings.leafCluster = autoLeafCluster(settings.phyllo);
     if (IsNull(settings.flexCompliance)) settings.flexCompliance = 0.25 + k * 0.55;
     if (IsNull(settings.nutationDegPerM)) settings.nutationDegPerM = (0.14 + k * 0.06) * (1 - settings.apical * 0.45) * 180 / js::PI;
     if (IsNull(settings.bendLimit)) settings.bendLimit = 0.22 + k * 0.06;
@@ -275,6 +278,15 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
     if (settings.bearsLeaves < 0) settings.bearsLeaves = k >= ((settings.acrotony < 0.35 || settings.stemChlorophyll > 0.5) ? 0 : js::Max(0, effectiveMaxOrder - 2)) ? 1 : 0;
     if (IsNull(settings.foliageStart)) settings.foliageStart = k == 0 && settings.crossSectionMode != CrossSection::Ribbed ? 0.25 : 0;
     orderConfigs.push_back(settings);
+    Params juvenile = settings;
+    juvenile.phyllo = settings.juvenilePhyllotaxis;
+    if (autoCluster) juvenile.leafCluster = autoLeafCluster(juvenile.phyllo);
+    juvenile.leafSize *= js::Max(0, settings.juvenileSizeRatio);
+    if (!IsNull(settings.juvenileLaminaAspect)) juvenile.laminaAspect = settings.juvenileLaminaAspect;
+    if (!IsNull(settings.juvenilePetioleLengthRatio)) juvenile.petioleRatio = settings.juvenilePetioleLengthRatio;
+    if (!IsNull(settings.juvenileLaminaBaseRoundness01)) juvenile.laminaBaseShape = settings.juvenileLaminaBaseRoundness01;
+    if (!settings.juvenileLeafColor.null && settings.juvenileLeafColor.n > 0) juvenile.leafSpringColor = juvenile.leafSummerColor = settings.juvenileLeafColor;
+    juvenileConfigs.push_back(juvenile);
   }
 
   effectiveHeight = config.trunkHeight * gravimorphLength;
@@ -338,9 +350,22 @@ std::vector<double> Grower::nodeLeafAreas(const Branch& branch, double yearTime,
     const int nodeLeafState = IsNull(yearTime) ? 2 : leafState(branch, *branch.nodes[i], yearTime);
     if (nodeLeafState == 0 || (nodeLeafState == 1 && !(shortShootFraction > 0))) continue;
     if (settings.leafComplexity == LeafComplexity::Needle) {
+      // (and a spur's tuft, needles.onShortShoots, at a node of any age)
+      const double needleArea = leafSize * leafSize * js::Max(0.02, settings.laminaAspect);
+      if (settings.needlesOnShortShoots && branch.nodes[i]->isNode)
+        areas[i] = shortShootFraction * js::Max(1, js::Round(settings.shortShootLeaves)) * needleArea * (branch.nodes[i]->hasBuds ? static_cast<double>(branch.nodes[i]->buds.size()) : 1);
       if (nodeLeafState < 2) continue;
       const double segmentLength = vector3::Len(vector3::Sub(branch.nodes[i]->position, branch.nodes[i - 1]->position));
-      areas[i] = settings.needlesPerM * segmentLength * leafSize * leafSize * js::Max(0.02, settings.laminaAspect);
+      areas[i] += settings.needlesPerM * segmentLength * leafSize * leafSize * js::Max(0.02, settings.laminaAspect);
+      // (and the scale-leaved branchlets off it, as so much more shoot)
+      if (settings.scaleShootWidth > 0 && settings.scaleBranchletDensity > 0) areas[i] *= 1 + settings.scaleBranchletDensity * settings.scaleBranchletLength;
+    } else if (branch.nodes[i]->isJuvenile) {
+      const Params& juvenile = nodeSettings(settingsOrder(branch), *branch.nodes[i]);
+      const double juvenileSize = juvenile.leafSize * multiplier;
+      const double juvenileOne = juvenileSize * juvenileSize * (juvenile.leafComplexity == LeafComplexity::Simple ? 0.3 * js::Max(0.01, juvenile.laminaAspect) * 2 : 0.35);
+      const double juvenilePerBud = juvenile.leafCluster * (1 - shortShootFraction) + shortShootFraction * js::Max(1, js::Round(juvenile.shortShootLeaves));
+      areas[i] = juvenileOne * (nodeLeafState == 2 ? juvenilePerBud : shortShootFraction * js::Max(1, js::Round(juvenile.shortShootLeaves))) *
+                 (branch.nodes[i]->hasBuds ? static_cast<double>(branch.nodes[i]->buds.size()) : 1);
     } else if (branch.nodes[i]->isNode) {
       areas[i] = one * (nodeLeafState == 2 ? perBud : shortShootFraction * js::Max(1, js::Round(settings.shortShootLeaves))) *
                  (branch.nodes[i]->hasBuds ? static_cast<double>(branch.nodes[i]->buds.size()) : 1);
@@ -480,8 +505,10 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
 
   // Phyllotaxis: the bud azimuths at node j, about the node's normal
   const double firstBudAzimuth = axisRandom.range(0, js::PI * 2), divergenceAngle = DegreesToRadians(settings.divAngle);
+  const double juvenileNodeCount = js::Max(0, js::Round(settings.juvenileNodeCount));
   auto budsAt = [&](int j) -> std::vector<double> {
-    if (settings.phyllo == Phyllotaxis::Distichous) {
+    const Phyllotaxis phyllotaxis = j < juvenileNodeCount ? settings.juvenilePhyllotaxis : settings.phyllo;
+    if (phyllotaxis == Phyllotaxis::Distichous) {
       double rankAzimuth = firstBudAzimuth;
       if (settings.distichousPlane == DistichousPlane::Horizontal) {
         const Vec3 horizontal = vector3::Cross(upAxis, direction);
@@ -489,13 +516,13 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       }
       return {rankAzimuth + j * js::PI + axisRandom.nextSigned() * DegreesToRadians(settings.rankJitter)};
     }
-    if (settings.phyllo == Phyllotaxis::Decussate) {
+    if (phyllotaxis == Phyllotaxis::Decussate) {
       // a pair turns as one, by a draw of its own: the axis's stream is as without it
       const double pairJitter = (Hash32(seed, j, 0x726b6a) / 4294967296.0 * 2 - 1) * DegreesToRadians(settings.rankJitter);
       const double pairAzimuth = firstBudAzimuth + j * DegreesToRadians(settings.pairTwist) + pairJitter;
       return {pairAzimuth, pairAzimuth + js::PI};
     }
-    if (settings.phyllo == Phyllotaxis::Whorled) {
+    if (phyllotaxis == Phyllotaxis::Whorled) {
       // whorlTwist null: successive whorls alternate, each member over a gap of the whorl below
       const double whorlCount = js::Max(2, js::Round(settings.whorlCount));
       const double whorlTwist = IsNull(settings.whorlTwist) ? js::PI / whorlCount : DegreesToRadians(settings.whorlTwist);
@@ -728,6 +755,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       node->isNode = isNode;
       if (isNode) {
         node->hasBuds = true;
+        node->isJuvenile = nodeNumber < juvenileNodeCount;
         node->buds = keepBuds(budsAt(nodeNumber++));
       }
       if (supported || supportNormal) {

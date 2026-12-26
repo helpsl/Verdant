@@ -6,7 +6,7 @@
   "orders[0].leaf.petioleInsertion01: peltate, the petiole joined inside the blade, the lobes and their veins radiating from it, the shortest lobes toward the stem (Flora of China, Ricinus communis)",
   "orders[0].leaf.sizeM: blades 15 .. 60 cm across, peltate, palmately 7 .. 11-lobed, serrate; petioles 15 .. 30 cm and more",
   "inflorescence.peduncleLengthM: racemes 15 .. 30 cm, erect, female flowers above, male below",
-  "fruit.radiusM: capsules 1.5 .. 2.5 cm, three-lobed, softly spiny, green turning red or brown",
+  "fruit.radiusM: capsules 1.5 .. 2.5 cm, three-lobed, softly spiny, green turning red or brown, splitting into 3 valves (fruit.valveCount) each with a mottled grey-brown seed 1 .. 1.7 cm long (fruit.seedRadiusM; Flora of China, Ricinus communis)",
   "wood.barkAlbedo: stems glaucous, often red-flushed"
  ],
  "params": {
@@ -99,6 +99,11 @@
   "fruit.cupuleCover01": 1,
   "fruit.cupuleSpines01": 0.5,
   "fruit.gravitropism": -0.2,
+  "fruit.valveCount": 3,
+  "fruit.valveOpenDeg": 40,
+  "fruit.seedCount": 3,
+  "fruit.seedRadiusM": 0.005,
+  "fruit.seedAlbedo": [0.3, 0.2, 0.13],
   "fruit.immatureAlbedo": [0.1, 0.19, 0.06],
   "fruit.matureAlbedo": [0.45, 0.06, 0.05],
   "environment.season01": 0.55,

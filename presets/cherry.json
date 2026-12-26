@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.barkLenticelLengthRatio, barkLenticelSpacingRatio, barkIrregularity01: wild cherry's long horizontal lenticel bands, 1 to 5 cm long and 0.5 to 2 cm apart (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: temperate orchards and wood edges",
@@ -64,6 +65,9 @@
   "wood.barkPattern": "Lenticellate",
   "wood.barkPatternScaleM": 0.04,
   "wood.barkRelief01": 0.4,
+  "wood.barkLenticelLengthRatio": 0.9,
+  "wood.barkLenticelSpacingRatio": 0.3,
+  "wood.barkIrregularity01": 0.4,
   "wood.barkSecondaryAlbedo": [0.578, 0.352, 0.188],
   "orders[0].leaf.sizeM": 0.11,
   "orders[0].leaf.laminaAspect": 0.48,

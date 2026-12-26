@@ -729,7 +729,8 @@ struct PackedTubes {
   uint32_t tubeCount = 0, pointCount = 0;
   std::vector<uint8_t> tubeBytes, pointBytes;
   Vec3 positionMin{}, range{};
-  double age = 0, years = 0, radiusMax = 0, junctionSwell = 0, rootJunctionSwell = 0;
+  double age = 0, years = 0, radiusMax = 0, junctionSwell = 0, rootJunctionSwell = 0, barkRidge = 0, collarWrinkles = 0;
+  double lobeMax = 0; // the scale of the points' lobe bytes (TubeCrossSection.lobeMax)
   // the wind rig (WindRig): a record a tube and a point
   std::vector<uint8_t> windTubeBytes, windPointBytes;
   double frequencyMax = 0, turnMax = 0;
@@ -812,6 +813,84 @@ std::vector<uint32_t> TubeOutputOrder(const TubeSet& tubeSet, const std::vector<
   }
   return outputOrder;
 }
+// Each point's lobes under the limbs its tube bears (TubeCrossSection; point bytes 12..15): two
+// a point, each x, y across the tube (along its frame normal, and tangent × frame normal) × the
+// point's radius. A limb a fifth of its parent's radius or more swells its parent under it by
+// limbLobe × its radius, fading over limbLobeLength of the parent's diameters down it and one
+// radius up; limbs take the two in turn up the parent, so a lobe changes smoothly along it.
+// Empty: no lobes.
+template <typename PlaceOut>
+std::vector<double> TubeLobes(const TubeSet& tubeSet, const std::vector<size_t>& pointsOut, const PlaceOut& placeOut) {
+  constexpr double LIMB_LEAST = 0.2, LIMB_FULL = 1.0 / 3, LOBE_MOST = 0.6;
+  std::vector<double> lobes;
+  if (!(tubeSet.limbLobe > 0 && tubeSet.oldWoodFull > 0)) return lobes;
+  const std::vector<float>&tubes = tubeSet.tubes, &points = tubeSet.points;
+  const size_t tubeCount = tubes.size() / TUBE_STRIDE;
+  const double age = tubeSet.age;
+  std::vector<std::vector<size_t>> limbs(tubeCount);
+  for (size_t tube = 0; tube < tubeCount; tube++) {
+    const float* record = &tubes[tube * TUBE_STRIDE];
+    if (record[2] < 0 || (static_cast<int>(record[7]) & TUBE_ROOT) != 0 || !(record[4] > age) || pointsOut[tube] < 2) continue;
+    const auto parent = static_cast<size_t>(record[2]);
+    if ((static_cast<int>(tubes[parent * TUBE_STRIDE + 7]) & TUBE_PROFILED) != 0) limbs[parent].push_back(tube);
+  }
+  lobes.assign(points.size() / TUBE_POINT_STRIDE * 4, 0);
+  auto unit = [](const Vec3& a) {
+    const double length = vector3::Len(a);
+    return length > 1e-12 ? vector3::Scale(a, 1 / length) : Vec3{0, 0, 0};
+  };
+  for (size_t parent = 0; parent < tubeCount; parent++) {
+    std::vector<size_t>& borne = limbs[parent];
+    const auto first = static_cast<size_t>(tubes[parent * TUBE_STRIDE]), count = pointsOut[parent];
+    if (borne.empty() || count < 2) continue;
+    std::sort(borne.begin(), borne.end(), [&](size_t a, size_t b) { return tubes[a * TUBE_STRIDE + 3] != tubes[b * TUBE_STRIDE + 3] ? tubes[a * TUBE_STRIDE + 3] < tubes[b * TUBE_STRIDE + 3] : a < b; });
+    const double end = js::Min(age, tubes[parent * TUBE_STRIDE + 4]);
+    std::vector<Vec3> place(count), across(count), side(count);
+    std::vector<double> along(count, 0), radius(count);
+    for (size_t q = 0; q < count; q++) {
+      place[q] = placeOut(first, first + q);
+      radius[q] = TubeRadiusAt(points, (first + q) * TUBE_POINT_STRIDE, end);
+      if (q > 0) along[q] = along[q - 1] + vector3::Len(vector3::Sub(place[q], place[q - 1]));
+    }
+    for (size_t q = 0; q < count; q++) {
+      // the frame the viewer draws the point with
+      const Vec3 tangent = unit(vector3::Sub(place[std::min(q + 1, count - 1)], place[q > 0 ? q - 1 : q]));
+      const float* normal = &points[(first + q) * TUBE_POINT_STRIDE + 3];
+      across[q] = unit(vector3::AddScaled({normal[0], normal[1], normal[2]}, tangent, -(normal[0] * tangent[0] + normal[1] * tangent[1] + normal[2] * tangent[2])));
+      side[q] = vector3::Cross(tangent, across[q]);
+    }
+    size_t rank = 0;
+    for (const size_t limb : borne) {
+      const auto junction = static_cast<size_t>(tubes[limb * TUBE_STRIDE + 3]), limbFirst = static_cast<size_t>(tubes[limb * TUBE_STRIDE]);
+      if (junction >= count) continue;
+      const double limbRadius = TubeRadiusAt(points, limbFirst * TUBE_POINT_STRIDE, js::Min(age, tubes[limb * TUBE_STRIDE + 4]));
+      const double share = SmoothStep(LIMB_LEAST, LIMB_FULL, limbRadius / js::Max(1e-9, radius[junction]));
+      if (!(share > 0)) continue;
+      const size_t slot = rank++ % 2;
+      const Vec3 out = vector3::Sub(placeOut(limbFirst, limbFirst + 1), placeOut(limbFirst, limbFirst));
+      const double below = tubeSet.limbLobeLength * 2 * radius[junction], above = radius[junction];
+      for (size_t q = 0; q < count; q++) {
+        const double drop = along[junction] - along[q], x = drop >= 0 ? drop / below : -drop / above;
+        if (x >= 1) continue;
+        const Vec3 tangent = vector3::Cross(across[q], side[q]);
+        const Vec3 toward = unit(vector3::AddScaled(out, tangent, -vector3::Dot(out, tangent)));
+        const double swell = tubeSet.limbLobe * limbRadius * share * (1 - x) * (1 - x) / js::Max(1e-9, radius[q]);
+        lobes[(first + q) * 4 + slot * 2] += swell * vector3::Dot(toward, across[q]);
+        lobes[(first + q) * 4 + slot * 2 + 1] += swell * vector3::Dot(toward, side[q]);
+      }
+    }
+    for (size_t q = 0; q < count; q++)
+      for (size_t slot = 0; slot < 2; slot++) {
+        double* lobe = &lobes[(first + q) * 4 + slot * 2];
+        const double size = js::Hypot(lobe[0], lobe[1]);
+        if (size > LOBE_MOST) {
+          lobe[0] *= LOBE_MOST / size;
+          lobe[1] *= LOBE_MOST / size;
+        }
+      }
+  }
+  return lobes;
+}
 // The tubes as they stand at the age (TubeSet: a place, a radius and a frame a point) and
 // how they came to (TubeGrowth: when each point formed, its radius over time, when a tube
 // was shed). A standing tube's tip, growing toward a point not yet formed, goes out where
@@ -853,6 +932,8 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
   };
   Vec3 positionMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, positionMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   double timeMax = age, radiusMax = 0, growthRadiusMax = 0, turnMax = 0, frequencyMax = 0;
+  const std::vector<double> lobes = TubeLobes(tubeSet, pointsOut, placeOut);
+  for (const double lobe : lobes) packed.lobeMax = js::Max(packed.lobeMax, js::Abs(lobe));
   for (size_t tube = 0; tube < tubeCount; tube++) {
     const auto first = static_cast<size_t>(tubes[tube * TUBE_STRIDE]);
     const double end = js::Min(age, tubes[tube * TUBE_STRIDE + 4]);
@@ -911,6 +992,8 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
       Put<uint16_t>(packed.pointBytes, pointByteOffset + 8, static_cast<uint16_t>(radiusMax > 0 ? js::Min(65535, js::Round(TubeRadiusAt(points, pointOffset, end) / radiusMax * 65535)) : 0));
       packed.pointBytes[pointByteOffset + 10] = static_cast<uint8_t>(Unorm(points[pointOffset + TP_AO], 0, 1, 255));
       packed.pointBytes[pointByteOffset + 11] = static_cast<uint8_t>(Unorm(points[pointOffset + TP_AO + 1], 0, 1, 255));
+      if (packed.lobeMax > 0)
+        for (size_t k = 0; k < 4; k++) Put<int8_t>(packed.pointBytes, pointByteOffset + 12 + k, static_cast<int8_t>(Snorm(lobes[j * 4 + k] / packed.lobeMax, 127)));
       Put<uint16_t>(packed.windPointBytes, out * WIND_POINT_BYTES, static_cast<uint16_t>(Unorm(points[pointOffset + TP_AO + 2], 0, turnMax, 65535)));
       packed.windPointBytes[out * WIND_POINT_BYTES + 2] = static_cast<uint8_t>(Unorm(points[pointOffset + TP_AO + 3], 0, 1, 255));
       const double startCode = Unorm(formedOut(first, j), 0, timeMax, 65535), startTime = startCode / 65535 * timeMax;
@@ -955,6 +1038,8 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
   packed.pointIndexOf = std::move(pointIndexOf);
   packed.junctionSwell = tubeSet.junctionSwell;
   packed.rootJunctionSwell = tubeSet.rootJunctionSwell;
+  packed.barkRidge = tubeSet.barkRidge;
+  packed.collarWrinkles = tubeSet.collarWrinkles;
   return packed;
 }
 // Of a set with lives, only the instances still there at the plant's age (gone 65535), in order
@@ -1047,12 +1132,14 @@ VerdantTubeSet WriteTubes(BlockWriter& block, const PackedTubes& packed, const T
   out.radiusMax = packed.radiusMax;
   out.junctionSwell = packed.junctionSwell;
   out.rootJunctionSwell = packed.rootJunctionSwell;
+  out.barkRidge = packed.barkRidge;
+  out.collarWrinkles = packed.collarWrinkles;
   std::vector<double> tintColors;
   for (const Vec3& color : tint.tintColors) tintColors.insert(tintColors.end(), color.begin(), color.end());
   out.tintColors = block.list(tintColors);
   out.tintColors.count /= 3;
   if (tint.dieDown) out.dieDown = block.add(*tint.dieDown);
-  out.crossSection = {tint.ribCount, tint.ribDepth, tint.padWidth, tint.padThickness, tint.padRadius, tint.buttressCount, tint.buttressReach};
+  out.crossSection = {tint.ribCount, tint.ribDepth, tint.padWidth, tint.padThickness, tint.padRadius, tint.buttressCount, tint.buttressReach, tint.cornerCount, tint.cornerRounding, tint.fluteCount, tint.fluteDepth, tint.fluteTwist, tint.lumpDepth, tint.lumpLength, packed.lobeMax, {tint.oldWoodOnset, tint.oldWoodFull}};
   return out;
 }
 
@@ -1367,6 +1454,19 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
     written.relief01 = Clamp(bark->barkRelief, 0, 1);
     if (barkImages.normal != BarkImages::NO_IMAGE) written.texture = block.add(BarkTextureOf(barkImages.normal, barkImages.detail, written.scaleM));
     Fill(written.secondaryColor, HexRgb(bark->barkSecondaryColor.view()));
+    VerdantBarkShape& shape = written.shape;
+    shape.twistDeg = Clamp(bark->barkTwist, -45, 45);
+    shape.ridgeInterlace01 = Clamp(bark->barkInterlace, 0, 1);
+    shape.ridgeBreak01 = Clamp(bark->barkRidgeBreak, 0, 1);
+    shape.furrowToRidgeRatio = Clamp(bark->barkFurrowWidth, 0.05, 3);
+    shape.ridgeFlat01 = Clamp(bark->barkRidgeFlat, 0, 1);
+    shape.plateAspectRatio = Clamp(bark->barkPlateAspect, 0, 6);
+    shape.crackDepth01 = Clamp(bark->barkCrackDepth, 0, 1);
+    shape.lenticelLengthRatio = Clamp(bark->barkLenticelLength, 0.1, 4);
+    shape.lenticelSpacingRatio = Clamp(bark->barkLenticelSpacing, 0, 4);
+    shape.peelCurl01 = Clamp(bark->barkPeelCurl, 0, 1);
+    shape.peelShare01 = Clamp(bark->barkPeelShare, 0, 1);
+    shape.irregularity01 = Clamp(bark->barkIrregularity, 0, 1);
     if (aged) {
       VerdantOldBark old{};
       old.pattern = static_cast<uint8_t>(bark->oldBarkPattern);
@@ -1494,8 +1594,9 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
   }
   const bool aged = config.oldBarkFromRadius > 0;
   static const BarkTexture none;
-  const BarkTexture& barkMaps = BarkMaps(config.barkPattern);
-  const BarkTexture& oldMaps = aged && config.oldBarkPattern != config.barkPattern ? BarkMaps(config.oldBarkPattern) : none;
+  const BarkShape barkShape = BarkShapeOf(config, config.barkPattern), oldShape = BarkShapeOf(config, config.oldBarkPattern);
+  const BarkTexture& barkMaps = BarkMaps(barkShape);
+  const BarkTexture& oldMaps = aged && config.oldBarkPattern != config.barkPattern ? BarkMaps(oldShape) : none;
   BarkImages barkImages;
   auto addMaps = [&](const BarkTexture& maps, uint32_t& normal, uint32_t& detail) {
     if (maps.width == 0) return;
@@ -1883,7 +1984,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     if (reproductionSet.swells) sets[setOf[id]].swells = true;
     sets[setOf[id]].ripeNod = js::Max(sets[setOf[id]].ripeNod, reproductionSet.ripeNod);
     sets[setOf[id]].sizeAtSet = js::Max(sets[setOf[id]].sizeAtSet, reproductionSet.sizeAtSet);
-    if (reproductionSet.kind == 1 && !reproductionSet.onGround) fallenFruit(reproductionSet, packTemplates[size_t(id)], id);
+    if (reproductionSet.kind == 1 && !reproductionSet.onGround && !reproductionSet.dehisces) fallenFruit(reproductionSet, packTemplates[size_t(id)], id);
   }
   const double tubeAge = grower.tubes.age;
   // the seasons in which the plant drawn changes: of the instances there at its age
