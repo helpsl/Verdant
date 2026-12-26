@@ -5,7 +5,8 @@
   "orders[0].leaf.petioleAlbedo: petioles in red-brown hairs",
   "ecology.warmestMonthMinC: its site: mild humid summers, sheltered from wind",
   "fruit.matureAlbedo: a vigorous vine trained over a pergola (a 1.8 m frame of rafters), its canes forming a roof of leaves; big round leaves; brown furred fruit hanging under the canes",
-  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small"
+  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
+  "orders[0].climbing.alongWires01: leaders and fruiting canes tied along the pergola's beams and wires (Ferguson, Kiwifruit: Science and Management)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -48,6 +49,7 @@
   "growth.yearsToMaturity": 6,
   "growth.foliageSeasons": 1,
   "orders[0].shortShoots.share01": 0,
+  "orders[0].climbing.alongWires01": 1,
   "orders[0].climbing.mode": "Tied",
   "orders[0].climbing.thigmotropism": 1.35,
   "environment.support.kind": "Pergola",

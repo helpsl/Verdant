@@ -9,7 +9,8 @@
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "wood.barkPattern: cracked into small square plates",
   "fruit.blush01: a 'Williams' pear: a faint red blush on about 0.1 .. 0.2 of a sunny fruit; dense brown lenticels 1.5 .. 2.5 mm apart (fruit.lenticelSpacingM); some russet from the stalk end (fruit.russet01, 'Conference' would be 0.3 .. 0.6)",
-  "wood.branchBarkRidge01, branchCollarWrinkles01: pear's crotch ridges and collar folds, lost in its blocky bark on old wood (Shigo 1985, Can. J. Bot. 63:1391); the heights estimates from photographs"
+  "wood.branchBarkRidge01, branchCollarWrinkles01: pear's crotch ridges and collar folds, lost in its blocky bark on old wood (Shigo 1985, Can. J. Bot. 63:1391); the heights estimates from photographs",
+  "inflorescence.spurFlowerShare01: pears fruit chiefly on spurs on two-year and older wood, a corymb of five to ten blossoms on each flowering spur; about half flowering in a year (Westwood, Temperate-Zone Pomology)"
  ],
  "params": {
   "fruit.groundYears": 0.2,
@@ -101,6 +102,7 @@
   "inflorescence.layout": "Solitary",
   "inflorescence.position": "Terminal",
   "inflorescence.apexFlowerProb01": 0.5,
+  "inflorescence.spurFlowerShare01": 0.5,
   "inflorescence.maxCount": 3000,
   "environment.season01": 0.5,
   "growth.bloomTimeYears": 0.13,

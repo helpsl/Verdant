@@ -18,7 +18,8 @@
   "one leaf a node (no spur rosettes), 12 cm internodes",
   "Bunches: a dense cone of berries about 20 cm long",
   "wood.barkPattern: shredding in strips",
-  "orders[2].climbing.thigmotropism: shoots tucked in between the catch wires (vertical shoot positioning), so the canopy stands as a hedge"
+  "orders[2].climbing.thigmotropism: shoots tucked in between the catch wires (vertical shoot positioning), so the canopy stands as a hedge",
+  "orders[0].climbing.alongWires01: the trunk and cordons trained and tied along the trellis wires, the shoots positioned between the catch wires above (Jackson, Wine Science; vertical shoot positioning)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -67,6 +68,7 @@
   "growth.yearsToMaturity": 6,
   "growth.foliageSeasons": 1,
   "orders[0].shortShoots.share01": 0,
+  "orders[0].climbing.alongWires01": 1,
   "orders[0].climbing.mode": "Tied",
   "orders[0].climbing.thigmotropism": 1.35,
   "environment.support.kind": "Trellis",

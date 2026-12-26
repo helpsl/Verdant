@@ -1968,6 +1968,38 @@ void ReproductionPass::run() {
       };
       if (siteCount() >= siteLimit || matureNodes.size() < 2) continue;
       siteRandom.setState(Nz(Hash32(branch.seed, 0x666c77)));
+      if (config.spurFlowerShare > 0 && config.inflPos == InflorescencePosition::Terminal) {
+        // flowering spurs: the short shoots the foliage draws (its own draws, from the same
+        // hashes), a cluster at the tip of a share of those on wood a year old
+        const Params& settings = grower.orderSettings(Grower::settingsOrder(branch));
+        const std::set<int> childNodes(branch.matureChildNodes.begin(), branch.matureChildNodes.end());
+        const double flowerCount = js::Max(1, js::Round(config.flowersPerApex)), phi = DegreesToRadians(config.apexFlowerAngleDeg);
+        PRNG spurRandom(1);
+        for (size_t i = 1; settings.shortShootFraction > 0 && i + 1 < matureNodes.size(); i++) {
+          Node* node = matureNodes[i];
+          if (childNodes.contains(static_cast<int>(i)) || node->formedAt > yearsToMaturity - 1) continue;
+          spurRandom.setState(Nz(Hash32(branch.seed, static_cast<double>(i), 0x737072)));
+          for (size_t bud = 0; bud < node->buds.size() && siteCount() < siteLimit; bud++) {
+            if (!(spurRandom.next() < settings.shortShootFraction)) continue;
+            const uint32_t spurHash = Hash32(branch.seed, static_cast<double>(i), static_cast<double>(bud), 0x73706a);
+            if (!(Hash32(spurHash, 0x666c73) / 4294967296.0 < config.spurFlowerShare)) continue;
+            const Grower::SpurShape shape = Grower::spurShape(settings, *node, node->buds[bud], spurHash);
+            const double spurRadius = js::Max(0.0012, js::Min(node->radius * 0.45, shape.length * 0.12));
+            const double startAzimuth = Hash32(spurHash, 0x617a) / 4294967296.0 * js::PI * 2;
+            for (double flower = 0; flower < flowerCount && siteCount() < siteLimit; flower++) {
+              const Vec3 radial = vector3::RotAxis(InitialNormal(shape.direction), shape.direction, startAzimuth + (flower / flowerCount) * js::PI * 2);
+              Site site;
+              site.position = vector3::AddScaled(shape.tip, radial, flowerCount > 1 ? spurRadius : 0);
+              site.direction = flowerCount > 1 ? vector3::Norm(vector3::Add(vector3::Scale(shape.direction, js::Cos(phi)), vector3::Scale(radial, js::Sin(phi)))) : shape.direction;
+              site.wind = node->wind;
+              site.order = branch.order + 0.8;
+              site.occlusion = node->occlusion;
+              site.node = node;
+              push(site);
+            }
+          }
+        }
+      }
       if (config.inflPos == InflorescencePosition::Cauliflorous && branch.order <= Clamp(js::Round(config.cauliflorousMaxOrder), 0, 8)) {
         for (size_t i = 2; i + 1 < matureNodes.size(); i += 2)
           if (siteCount() < siteLimit && siteRandom.next() < 0.48) {

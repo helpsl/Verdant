@@ -872,6 +872,23 @@ public:
   static int settingsOrder(const Branch& branch) { return branch.settingsOrder; }
   // yearTime: NaN while growing
   std::vector<double> nodeLeafAreas(const Branch& br, double yearTime = js::NOT_A_NUMBER, double multiplier = 1, bool young = false) const;
+  // A short shoot's base, direction and tip, from its own hash, so a flowering spur's cluster
+  // (inflorescence.spurFlowerShare01) and the spur drawn agree.
+  struct SpurShape {
+    Vec3 base{}, direction{}, tip{};
+    double length = 0;
+  };
+  static SpurShape spurShape(const Params& settings, const Node& node, double budAzimuth, uint32_t spurHash) {
+    PRNG random(Hash32(spurHash, 0x73686170));
+    const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budAzimuth);
+    const double shootAngle = DegreesToRadians(settings.shortShootAngleDeg) + random.nextSigned() * 0.15;
+    SpurShape shape;
+    shape.direction = vector3::Norm(vector3::Add(vector3::Scale(radial, js::Sin(shootAngle)), vector3::Scale(node.direction, js::Cos(shootAngle))));
+    shape.length = settings.leafSize * settings.shortShootLengthFrac * random.range(0.7, 1.3);
+    shape.base = vector3::AddScaled(node.position, radial, node.radius * 0.85);
+    shape.tip = vector3::AddScaled(shape.base, shape.direction, shape.length);
+    return shape;
+  }
 
   size_t pendingAxes() const { return growingEarly ? 0 : branches.size() + growQueue.size() - growNext; }
   void queueEarly(Branch* parent, int nodeIndex, const AxisArgs& args);
