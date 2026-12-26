@@ -26,6 +26,8 @@ inline bool HasStr(const Str& text) { return !text.null && text.n > 0; }
 // the reach of a bipinnate pinna's leaflets to either side, of the pinna's length
 constexpr double BIPINNATE_PINNA_SPREAD = 0.55;
 // how far into the blade's base (of its length) a basal lobe sets off
+// a fan leaf's web, and its creases, darker than the blades
+constexpr double FAN_WEB_SHADE = 0.92, FAN_CREASE_SHADE = 0.8;
 constexpr double BASAL_LOBE_INSET = 0.25;
 } // namespace
 
@@ -610,6 +612,59 @@ void BasalLobedMesh(LeafContext& leafContext, double lobeRatio, const Vec3& base
 }
 } // namespace
 
+// A palmate compound leaf (leaf.complexity Palmate): its petiole, its segments (pinnaPairCount,
+// at least 3) fanned over palmateSpreadDeg a side, each a blade, and a fan leaf's web joining
+// them out to palmateFusion01 of their length (fanNotch01 cut back between the middle two).
+void PalmateLeafMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double size, const Vec3& wind, double order,
+                     double arch, double colorTint) {
+  const Params& leafSettings = *leafContext.leafSettings;
+  MeshBuffer& leaves = *leafContext.leaves;
+  const double lobes = Clamp(js::Round(leafSettings.pinnaePairs), 3, 60);
+  const double petioleLength = size * leafSettings.petioleRatio;
+  const Vec3 fanBase = vector3::AddScaled(basePoint, outDirection, petioleLength);
+  if (petioleLength > 0.005) {
+    const double petioleRadius = js::Max(0.002, size * 0.01);
+    LeafTube(leaves, basePoint, fanBase, petioleRadius, petioleRadius * 0.8, PetioleColor(leafSettings, leafContext.baseLeafColor, 0.8), wind, order, Clamp(leafContext.lightAt(basePoint), 0.22, 1.0), PETIOLE_LOD_SEGMENTS[leafContext.bladeLod],
+             PETIOLE_LOD_SIDES[leafContext.bladeLod]);
+  }
+  const Vec3 fanAxis = vector3::Norm(vector3::Cross(sideHint, outDirection));
+  auto lobeDirectionAt = [&](double k) {
+    return vector3::Norm(vector3::RotAxis(outDirection, fanAxis, (lobes > 1 ? (k / (lobes - 1)) * 2 - 1 : 0) * DegreesToRadians(leafSettings.palmateSpreadDeg)));
+  };
+  auto lobeLengthAt = [&](double k) { return size * (1 - leafSettings.petioleRatio) * (1 - 0.32 * js::Abs(lobes > 1 ? (k / (lobes - 1)) * 2 - 1 : 0)); };
+  // a fan leaf: each segment joined to the next out to the fused share of its length, the
+  // blade between them folded down to a crease
+  const double fusion = Clamp(leafSettings.palmateFusion, 0, 1);
+  if (fusion > 0 && lobes > 1) {
+    MeshBuffer& mesh = leaves;
+    const double fold = js::Tan(DegreesToRadians(Clamp(leafSettings.plicationDeg, 0, 60)));
+    const double occlusion = Clamp(leafContext.lightAt(fanBase), 0.22, 1.0);
+    const Color webColor = color3::Scale(leafContext.baseLeafColor, FAN_WEB_SHADE);
+    // fanNotch01: the web between an even fan's middle two segments cut back, the fan two-lobed
+    const double notch = Clamp(leafSettings.fanNotch01, 0, 1), notchWeb = js::Floor(lobes / 2) * 2 == lobes ? lobes / 2 - 1 : -1;
+    for (double k = 0; k + 1 < lobes; k++) {
+      const double webFusion = notch > 0 && k == notchWeb ? fusion * (1 - notch) : fusion;
+      const Vec3 rib = vector3::AddScaled(fanBase, lobeDirectionAt(k), lobeLengthAt(k) * webFusion), nextRib = vector3::AddScaled(fanBase, lobeDirectionAt(k + 1), lobeLengthAt(k + 1) * webFusion);
+      const Vec3 crease = vector3::AddScaled(vector3::Lerp(rib, nextRib, 0.5), fanAxis, -0.5 * vector3::Len(vector3::Sub(nextRib, rib)) * fold);
+      const uint32_t baseVertex = mesh.count;
+      mesh.addVertex(fanBase, fanAxis, 0.5, 0, webColor, wind, order, occlusion);
+      mesh.addVertex(rib, fanAxis, 0, webFusion, webColor, wind, order, occlusion);
+      mesh.addVertex(crease, fanAxis, 0.5, webFusion, color3::Scale(webColor, FAN_CREASE_SHADE), wind, order, occlusion);
+      mesh.addVertex(nextRib, fanAxis, 1, webFusion, webColor, wind, order, occlusion);
+      mesh.tri(baseVertex, baseVertex + 1, baseVertex + 2);
+      mesh.tri(baseVertex, baseVertex + 2, baseVertex + 3);
+    }
+  }
+  for (double k = 0; k < lobes; k++) {
+    const double lobeOffset = lobes > 1 ? (k / (lobes - 1)) * 2 - 1 : 0;
+    const Vec3 lobeDirection = vector3::Norm(vector3::RotAxis(outDirection, fanAxis, lobeOffset * DegreesToRadians(leafSettings.palmateSpreadDeg)));
+    const Vec3 lobeSide = vector3::Norm(vector3::Cross(fanAxis, lobeDirection));
+    const double lobeLength = size * (1 - leafSettings.petioleRatio) * (1 - 0.32 * js::Abs(lobeOffset));
+    BladeMesh(leafContext, fanBase, lobeDirection, lobeSide, lobeLength, lobeLength * leafSettings.laminaAspect * 0.42, arch * 0.6, leafSettings.laminaCamber, leafSettings.marginRuffle, 0,
+              wind, order, colorTint);
+  }
+}
+
 void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, const Vec3& sideHint, double length, double maxHalfWidth,
                double archAmount, double camberAmount, double ruffleAmount, double petioleRatio, const Vec3& wind, double order,
                double colorTint) {
@@ -695,7 +750,8 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
                                       : bladeLod >= 5   ? 2
                                       : bladeLod >= 3   ? 3
                                       : blistered       ? static_cast<int>(js::Round(bullaeAcross)) * 8 + 1
-                                                        : ((camberAmount != 0 || ruffleAmount > 0.05 || isVolumetric || apexNotch > 0) ? 5 : 3);
+                                      : apexNotch > 0   ? 9
+                                                        : ((camberAmount != 0 || ruffleAmount > 0.05 || isVolumetric) ? 5 : 3);
   const double centreColumn = (columnCount - 1) / 2.0;
   const double segmentFraction = 1.0 / segmentCount, segmentLength = length * segmentFraction;
   Vec3 position = basePoint, direction = vector3::Norm(startDirection);
@@ -817,10 +873,10 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
         point = vector3::Add(vector3::AddScaled(position, faceSide, x * sideWidth * js::Cos(vFoldUse)), vector3::Scale(faceUp, foldLift + cupLift + ruffleLift + bullaLift));
         // a swept lobe's part outside the sinus line leans along the midrib
         if (lobeSweep != 0 && !isCoarse) point = vector3::AddScaled(point, direction, js::Tan(lobeSweep) * js::Max(0, absoluteX * sideWidth - sinusHalfWidth));
-        // a notched tip: the middle pulled back from the lobes either side
+        // a notched tip: the middle pulled back from the lobes either side, a narrow sinus
         if (apexNotch > 0 && !isCoarse) {
           const double notchRamp = Clamp((bladeU - (1 - 2 * apexNotch)) / (2 * apexNotch), 0, 1);
-          point = vector3::AddScaled(point, direction, -apexNotch * length * js::Max(0.05, 1 - petioleRatio) * js::Pow(1 - absoluteX, 1.5) * notchRamp * notchRamp);
+          point = vector3::AddScaled(point, direction, -apexNotch * length * js::Max(0.05, 1 - petioleRatio) * js::Pow(1 - absoluteX, 3) * notchRamp * notchRamp);
         }
         rawNormal = vector3::Norm(vector3::Sub(vector3::Add(faceUp, vector3::Scale(faceSide, -x * (js::Sin(vFoldUse) + camberAmount * 0.5) - slopeAcross)), vector3::Scale(direction, slopeAlong)));
       }

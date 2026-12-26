@@ -53,7 +53,7 @@ enum InflorescencePosition { Terminal Axillary Cauliflorous }
 
 enum LeafComplexity { Simple Pinnate Palmate Needle SpineCluster }
 
-enum LeafVenation { None Pinnate Parallel }
+enum LeafVenation { None Pinnate Parallel Dichotomous }
 
 // A fern's sori on its leaves' veins: none; round dots, one on each secondary vein; lines along
 // the secondaries.
@@ -436,6 +436,11 @@ struct Leaf {
   // Fan Leaf: the share of a palmate compound leaf's segments joined to their neighbours from the
   // base (0 free leaflets .. 1 one blade: a fan palm's).
   palmateFusion01: f64 = 0 @range(0, 1) @core(palmateFusion)
+  // Fan Leaf Notch: of a fan leaf (palmateFusion01 over 0) with an even count of segments, the
+  // share of the joined length cut back between its middle two, so the fan is two-lobed (0:
+  // joined as the rest). Measured: ginkgo, a notch 1/4 .. 1/2 of the blade on long shoots, often
+  // none on spur leaves (about 0.3 .. 0.6).
+  fanNotch01: f64 = 0 @range(0, 1)
   // Fan Leaf Pleating: how steeply the joined blade folds between its segments.
   plicationDeg: f64 = 25 @range(0, 60)
   // Leaf Variants: how many templates each leaf kind has; each leaf takes one by its own
@@ -659,10 +664,23 @@ struct Spines {
 // The stem's armature: stipular spines in pairs at the nodes (acacias), prickles from the
 // bark along it (roses, brambles).
 struct Armature {
-  // Stipular spines: a pair at each node, either side of the leaf (0: none).
+  // Stipular spines: a pair at each node, either side of the leaf (0: none); the second's
+  // length and curve secondSpineLengthRatio's and secondSpineHookDeg's.
   stipularSpineLengthM: f64 = 0 @range(0, 0.12) @core(stipularSpineLength)
   // Stipular Spine Angle to the Stem.
   stipularSpineAngleDeg: f64 = 60 @range(10, 90)
+  // Stipular Spine Hook (deg): how far a spine curves from its base to its tip, back toward
+  // the stem's base (0 straight). Measured: jujube's and Christ's thorn's short spine hooked
+  // back about 90 .. 140; most acacias' straight.
+  stipularSpineHookDeg: f64 = 0 @range(0, 180)
+  // Second Spine Length: the pair's second spine (on the bud's other side) as a share of the
+  // first's length; 0: one spine at each node, not a pair. Measured: jujube's hooked spine about
+  // 0.2 .. 0.5 of the straight one's (Ziziphus: one 1 .. 3 cm, the other a few mm); argan's thorns
+  // single (0); acacias' an equal pair (1).
+  secondSpineLengthRatio: f64 = 1 @range(0, 2) @core(secondSpineLength)
+  // Second Spine Hook (deg): the second spine's curve, as stipularSpineHookDeg; null: the
+  // first's. Measured: jujube's short spine hooked about 90 .. 140 when its long one is straight.
+  secondSpineHookDeg: f64? = null @range(0, 180)
   // Prickles per metre of stem (0: none).
   pricklesPerM: f64 = 0 @range(0, 200) @core(prickleDensity)
   // Prickle Length.
@@ -1767,9 +1785,12 @@ struct Material {
   // Pinnate: a midrib, leafVeinPairs secondaries a side leaving it at leafVeinAngleDeg and
   // curving toward the tip by the margin (most broadleaves; a palmately lobed leaf's lobes each
   // have their own midrib, so palmate venation). Parallel: leafVeinPairs veins a side along
-  // the blade, meeting at its tip (grasses, lilies, most monocots).
+  // the blade, meeting at its tip (grasses, lilies, most monocots). Dichotomous: no midrib, veins
+  // fanning from the base and forking in two again and again, leafVeinPairs veins a side by the
+  // end (ginkgo; maidenhair fern's pinnules).
   leafVenation: LeafVenation = None @core(leafVenation)
-  // Leaf Vein Pairs: secondary veins a side (Pinnate), or parallel veins a side (Parallel).
+  // Leaf Vein Pairs: secondary veins a side (Pinnate), parallel veins a side (Parallel), or
+  // veins a side at the forks' end (Dichotomous; rounded up to a power of two).
   // Measured: apple and cherry about 8 .. 12, beech 7 .. 10, hornbeam 10 .. 15, banana 60 ..
   // 100 (pinnate-parallel); grass blades 5 .. 15 a side.
   leafVeinPairs: f64 = 8 @range(1, 100) @core(leafVeinPairs)

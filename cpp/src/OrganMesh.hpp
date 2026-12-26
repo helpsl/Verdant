@@ -197,6 +197,8 @@ void SleeveMesh(MeshBuffer& leaves, const Vec3& position, const Vec3& direction,
 // leaf.petioleAlbedo, or the leaf's own colour × darken
 Color PetioleColor(const Params& leafSettings, const Color& leafColor, double darken);
 void SheathMesh(MeshBuffer& leaves, const std::vector<NodeFrame>& stemNodes, double sheathLength, double girthScale, double az, const Color& color);
+void PalmateLeafMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double size, const Vec3& wind, double order,
+                     double arch, double colorTint);
 void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, const Vec3& sideHint, double length, double maxHalfWidth,
                double archAmount, double camberAmount, double ruffleAmount, double petioleRatio, const Vec3& wind, double order,
                double colorTint = 1.0);

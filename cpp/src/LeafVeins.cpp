@@ -20,6 +20,8 @@ constexpr double MIDRIB_WIDTH = 0.01, SECONDARY_WIDTH = 0.0045, PARALLEL_WIDTH =
 constexpr double MIDRIB_SHADE = 1, SECONDARY_SHADE = 0.75, NET_SHADE = 0.45;
 // where a blade's secondaries leave the midrib: from this far along the lamina for this much of it
 constexpr double SECONDARY_START = 0.04, SECONDARY_SPAN = 0.86;
+// where a dichotomous blade's forks fall: from this far along the lamina over this much of it
+constexpr double DICHOTOMY_START = 0.04, DICHOTOMY_SPAN = 0.8;
 // a sorus: its rise over its radius (a low dome), and the light it holds back
 constexpr double SORUS_RISE = 0.45, SORUS_SHADE = 0.85;
 
@@ -83,7 +85,7 @@ LeafVeinTexture LeafVeins(const Params& config) {
   const std::array<double, 12> key{static_cast<double>(config.leafVenation), config.laminaAspect, config.laminaPeak, config.leafVeinPairs, config.leafVeinAngleDeg, config.leafVeinRelief,
                                    config.leafVeinShade, config.leafVeinNet, static_cast<double>(config.leafSori), config.leafSoriSize, config.leafSoriFrom, config.leafSoriTo};
   if (last.width > 0 && key == lastKey) return last;
-  const bool pinnate = config.leafVenation == LeafVenation::Pinnate;
+  const bool pinnate = config.leafVenation == LeafVenation::Pinnate, dichotomous = config.leafVenation == LeafVenation::Dichotomous;
   const double aspect = Clamp(config.laminaAspect, 0.01, 1.6), halfAspect = aspect / 2;
   const double peakPow = js::Log(0.5) / js::Log(Clamp(config.laminaPeak, 0.15, 0.85));
   const int pairs = static_cast<int>(js::Round(Clamp(config.leafVeinPairs, 1, 100)));
@@ -96,6 +98,12 @@ LeafVeinTexture LeafVeins(const Params& config) {
   // (a net cell a third of the secondaries' spacing, of the parallel veins' a cross-veinlet's)
   const double netCell = js::Max(0.006, pinnate ? spacing / 3 : 0.012);
   const uint32_t seed = Hash32(pairs, config.leafVeinAngleDeg, config.leafVenation == LeafVenation::Pinnate ? 1 : 2);
+  // Dichotomous: two veins from the base, each forking in two at forkCount places along the
+  // lamina, so 2^forkCount a side by the end (pairs, rounded up to a power of two)
+  const int forkCount = dichotomous ? static_cast<int>(js::Ceil(js::Log(pairs) / js::Log(2) - 1e-9)) : 0;
+  auto forkAt = [&](int level) { return level > forkCount ? 1.0 : DICHOTOMY_START + DICHOTOMY_SPAN * level / (forkCount + 1); };
+  // a vein's place across (-1 .. 1) at a level: 2^(level+1) of them, evenly
+  auto veinPlace = [](int level, double index) { return -1 + (2 * index + 1) / js::Pow(2, level + 1); };
 
   // a secondary's along-place where it leaves the midrib, on side s (0 left, 1 right)
   auto secondaryStart = [&](int side, int k) { return SECONDARY_START + (k + 0.5 + 0.25 * side + 0.3 * Jitter(Hash32(side, k, seed))) * spacing; };
@@ -103,8 +111,21 @@ LeafVeinTexture LeafVeins(const Params& config) {
   auto sample = [&](double x, double v) {
     VeinSample result;
     const double envelope = Envelope(v, peakPow), across = js::Abs(x) * halfAspect * envelope, margin = halfAspect * envelope;
-    result.add(across, MIDRIB_WIDTH * (1 - 0.7 * v) * (pinnate ? 1 : 0.6), MIDRIB_SHADE);
-    if (pinnate) {
+    if (!dichotomous) result.add(across, MIDRIB_WIDTH * (1 - 0.7 * v) * (pinnate ? 1 : 0.6), MIDRIB_SHADE);
+    if (dichotomous) {
+      // the level of forks passed at v, each vein of it turning out from its parent's place over
+      // the first half of its stretch
+      int level = 0;
+      while (level < forkCount && v >= forkAt(level + 1)) level++;
+      const double from = level == 0 ? 0 : forkAt(level), to = forkAt(level + 1);
+      const double turn = SmoothStep(0, 1, Clamp((v - from) / js::Max(1e-6, 0.5 * (to - from)), 0, 1));
+      const double count = js::Pow(2, level + 1);
+      for (double index = 0; index < count; index++) {
+        const double parent = level == 0 ? 0 : veinPlace(level - 1, js::Floor(index / 2));
+        const double place = Mix(parent, veinPlace(level, index), turn);
+        result.add(js::Abs(x - place) * margin, PARALLEL_WIDTH, SECONDARY_SHADE);
+      }
+    } else if (pinnate) {
       const int side = x < 0 ? 0 : 1;
       // V(X) = start + X cot(angle) (1 + 0.6 (X / halfAspect)²): bending toward the tip by the margin
       const double rise = across * cotangent * (1 + 0.6 * (across / halfAspect) * (across / halfAspect));
@@ -127,7 +148,7 @@ LeafVeinTexture LeafVeins(const Params& config) {
       const double place = js::Abs(x) * (pairs + 1), nearest = js::Round(place);
       if (nearest >= 1 && nearest <= pairs) result.add(js::Abs(place - nearest) / (pairs + 1) * margin, PARALLEL_WIDTH, SECONDARY_SHADE);
     }
-    if (net > 0) {
+    if (net > 0 && !dichotomous) {
       if (pinnate)
         result.add(NetDistance(x * halfAspect * envelope, v, netCell, seed), NET_WIDTH, NET_SHADE, net);
       else {
