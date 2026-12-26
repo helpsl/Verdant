@@ -6,7 +6,8 @@
   "ecology.warmestMonthMinC: its site: temperate orchards, deep soil",
   "orders[0].apicalDominance01: taller and narrower than an apple, the limbs steep; fruit widest toward the eye",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "wood.barkPattern: cracked into small square plates"
+  "wood.barkPattern: cracked into small square plates",
+  "inflorescence.spurFlowerShare01: pears fruit chiefly on spurs on two-year and older wood, a corymb of five to ten blossoms on each flowering spur; about half flowering in a year (Westwood, Temperate-Zone Pomology)"
  ],
  "params": {
   "fruit.groundYears": 0.2,
@@ -92,6 +93,7 @@
   "inflorescence.layout": "Solitary",
   "inflorescence.position": "Terminal",
   "inflorescence.apexFlowerProb01": 0.5,
+  "inflorescence.spurFlowerShare01": 0.5,
   "inflorescence.maxCount": 3000,
   "environment.season01": 0.5,
   "growth.bloomTimeYears": 0.13,

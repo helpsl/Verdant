@@ -1264,6 +1264,12 @@ struct Inflorescence {
   apexFlowerTiltDeg: f64 = 0 @range(0, 90)
   // Apex Flowering Chance.
   apexFlowerProb01: f64 = 0.48 @range(0, 1) @core(apexFlowerProb)
+  // Flowering Spurs: the share of short shoots (orders[].shortShoots) that bear a cluster of
+  // flowersPerApex flowers at their tip, and the fruit after, on wood a year old or more
+  // (Terminal). 0 none. Measured: apple and pear bear most of their crop on spurs on two-year
+  // and older wood, about half the spurs flowering in a year (more in an "on" year); cherry
+  // and plum spurs alike.
+  spurFlowerShare01: f64 = 0 @range(0, 1) @core(spurFlowerShare)
   // Spathe Wrap.
   spatheWrap01: f64 = 0 @range(0, 1) @core(spatheWrap)
   // Albedo: bract.

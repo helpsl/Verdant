@@ -239,6 +239,8 @@ export type Preset = VerdantPreset;
 // growth are as without them (juniper, whose preset is now common juniper's needles).
 // material.leafSoriAlbedo, Material.underside (LeafUnderside: its own image and soriColor): the
 // sori are the underside's only; the leaves' normalTexture has none.
+// inflorescence.spurFlowerShare01: flower clusters, and their fruit, at the tips of short shoots
+// (fruiting spurs) on wood a year old or more.
 const API_VERSION: i32 = 39
 
 // A pass of the build as it starts: its name, and the fraction of the build done.

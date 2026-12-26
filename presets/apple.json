@@ -13,7 +13,8 @@
   "growth.leafOutTimeYears: apple: flowers as its leaves unfold",
   "growth.leafAutumnTimeYears: still green at harvest",
   "wood.barkPattern: grey-brown, flaking in small scales",
-  "orders[0].branchingStart01: a clear trunk of about a metre under an open-centred crown, no leader"
+  "orders[0].branchingStart01: a clear trunk of about a metre under an open-centred crown, no leader",
+  "inflorescence.spurFlowerShare01: most apples are borne on spurs on two-year and older wood, each flowering spur a cluster of five or six blossoms; about half the spurs flower in a year (Westwood, Temperate-Zone Pomology; Forshey and Elfving, Hortic. Rev. 11)"
  ],
  "params": {
   "fruit.groundYears": 0.2,
@@ -96,6 +97,7 @@
   "inflorescence.layout": "Solitary",
   "inflorescence.position": "Terminal",
   "inflorescence.apexFlowerProb01": 0.5,
+  "inflorescence.spurFlowerShare01": 0.5,
   "inflorescence.maxCount": 3000,
   "environment.season01": 0.5,
   "growth.bloomTimeYears": 0.13,
