@@ -253,7 +253,7 @@ void FinishTempl(PackTemplate& packTemplate) {
   }
 }
 // HostOptions.leafCards: a "rows" template's leaves part's coarse levels as cards, one for a
-// leaf, three for a twig cluster
+// leaf, three planes for a twig cluster (each in groups by when its leaves fall)
 void AddCards(PackTemplate& packTemplate) {
   if (!packTemplate.hasLodRows) return;
   uint32_t fromLevel = 1;
@@ -305,7 +305,7 @@ void AddCards(PackTemplate& packTemplate) {
     if (part.lods.size() <= fromLevel) part.lods.resize(fromLevel + 1);
     part.lods[fromLevel] = std::move(cards);
     for (size_t later = fromLevel + 1; later < part.lods.size(); later++) part.lods[later].reset();
-    part.cards = Cards{fromLevel, static_cast<uint32_t>(count), level.maskWidth, level.maskHeight, std::move(level.mask)};
+    part.cards = Cards{fromLevel, level.cardCount, level.maskWidth, level.maskHeight, std::move(level.mask)};
   }
 }
 VerdantBounds Bounds(const Vec3& boundsMin, const Vec3& boundsMax) {
