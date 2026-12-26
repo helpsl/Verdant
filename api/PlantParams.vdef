@@ -1045,8 +1045,9 @@ struct Wood {
   // patchwork 0.4 .. 0.7, eucalypts to 0.9.
   barkPeelShare01: f64 = 0 @range(0, 1) @core(barkPeelShare)
   // Irregularity: how much the pattern's scale wanders over the bark, 0 a regular pattern, 0.5
-  // as most bark, 1 plates and ridges of very mixed sizes (old oak, cork oak). Every pattern
-  // but RingScarred and LeafBases.
+  // as most bark, 1 plates and ridges of very mixed sizes (old oak, cork oak); past 0.5 a
+  // Furrowed ridge's blocks also stand at uneven heights. Every pattern but RingScarred and
+  // LeafBases.
   barkIrregularity01: f64 = 0.5 @range(0, 1) @core(barkIrregularity)
   // Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0:
   // one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper
