@@ -558,9 +558,11 @@ record TubeSet {
   // at the time drawn). The parent's bark there is its surface: R(N) its radius at P in the
   // direction N square to a, its cross-section's (crossSection below: ribs, as faded round this
   // tube's base, a pad, corners, buttresses, and old wood's flutes, lumps and lobes, with the
-  // flutes shown in full) at the angle of N round the parent from its frame normal n; a round
-  // parent's is its radius. R alone is R(t'), t' = t made square to a: the bark where the tube
-  // leaves it. Within its first 12 points, its surface grows out of the parent's:
+  // flutes shown in full, their twist and lumps taken at the place's own distance along the
+  // parent: P's arc length plus q·a below) at the angle of N round the parent from its frame
+  // normal n; a round parent's is its radius. R alone is R(t'), t' = t made square to a: the
+  // bark where the tube leaves it. Within its first 12 points, its surface grows out of the
+  // parent's:
   // - Where. For a vertex of the tube at rim point v = o + ρ ω of a ring (o on its axis, ρ the
   //   radius there before the swell, ω the unit direction out from the axis): q = v - P, its
   //   distance from the parent's axis D = |q - a (q·a)| (past the parent's tip, q·a at most 0),
@@ -580,9 +582,14 @@ record TubeSet {
   // - Its bark is the parent's, mixed into its own by w = 1 - smoothstep(0, 1, x): its colour
   //   (tint and die-down) and AO toward those of the parent's point P, and the bark's pattern
   //   (Material.extras.bark) sampled where the parent's would be for v, blended with its own
-  //   by w: round the parent from its frame normal n at P, the cross-section place
-  //   (q·n', q·(a × n')) with n' = n made square to a, and along it P's arc length on the parent
-  //   plus q·a; with the parent's pattern strength there (by that place's distance from the
+  //   by height so the two interlock as they hand over: by smoothstep(0, 1, clamp(1.7 w - 0.35
+  //   + 0.35 (hp - h), 0, 1)), h and hp the two patterns' heights there (the D map's alpha,
+  //   0.5 where a pattern is not shown), so the parent's shows wholly at w = 1 and not at all
+  //   at w = 0; and that × smoothstep(0.1, 0.6, n·N), n the vertex's normal as turned above:
+  //   none where the surface does not face out from the parent's axis, which would stretch a
+  //   pattern laid round it. Its place: round the parent from its frame normal n at P, the
+  //   cross-section place (q·n', q·(a × n')) with n' = n made square to a, and along it P's
+  //   arc length on the parent plus q·a; with the parent's pattern strength there (by that place's distance from the
   //   parent's axis and P's tint). So the pattern runs on across the seam: a thin branch
   //   leaving a textured trunk is textured where it leaves it.
   // - The branch bark ridge and the collar's wrinkles (barkRidge, collarWrinkles) are heights

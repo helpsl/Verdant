@@ -289,8 +289,9 @@ segments spanning 4 and 16 of them.
   straight one's two (a cone from inside the bark to the collar's end). The collar is an
   instance of its own in the segment list (the tube's number with its top bit set): one
   more a child tube, none for ribbons. `tubes-to-mesh.js` gives its first segment the same
-  four collar rings. Tubes of three sides or fewer (`progTubeFar`) keep the crotch ridge's
-  shade but not its bump or the parent's bark pattern.
+  four collar rings. Tubes of three sides or fewer (`progTubeFar`), and the CPU mesh's
+  colours, keep the crotch ridge's shade and the collar folds' mean shade (1 - 0.15 ×
+  collarWrinkles × (1 - x)), but not their bumps or the parent's bark pattern.
 - **Ribbons**: a tube under a pixel in radius is two triangles a segment facing the eye, as
   wide as the tube is seen from there and with a round stem's normals: two vertices a
   ring, 4 a piece, not 8. Tubes of three sides or fewer are drawn without the bark's
