@@ -310,10 +310,10 @@ PetalTexture MakePetals(const Params& config) {
   }
   return out;
 }
-// an albedo's share of the surface's own colour, per channel, at most 1 (glTF's factor)
-uint8_t FactorByte(double albedo, double own) {
-  const double factor = own > 1e-4 ? Clamp(albedo / own, 0, 1) : 1;
-  return static_cast<uint8_t>(js::Round(255 * (factor <= 0.0031308 ? 12.92 * factor : 1.055 * js::Pow(factor, 1 / 2.4) - 0.055)));
+// a linear albedo as glTF's base colour reads it
+uint8_t SrgbByte(double albedo) {
+  const double x = Clamp(albedo, 0, 1);
+  return static_cast<uint8_t>(js::Round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * js::Pow(x, 1 / 2.4) - 0.055)));
 }
 } // namespace
 
@@ -354,25 +354,45 @@ const PetalTexture& PetalMaps(const Params& config) {
   return last;
 }
 
+PetalShades PetalColors(const Params& config) {
+  const Vec3 petal = HexRgb(config.petalColor.view());
+  if (!config.petalTipColor.null && config.petalTipColor.n > 0) return {petal, HexRgb(config.petalTipColor.view())};
+  return {vector3::Scale(petal, 0.82), vector3::Lerp(petal, {1, 1, 1}, 0.22)};
+}
+
 FruitSkinImages FruitSkinGltf(const Params& config, const FruitSkinTexture& maps) {
   FruitSkinImages out;
-  const size_t count = static_cast<size_t>(maps.width) * maps.height;
+  out.width = maps.width > 0 ? maps.width : SKIN_WIDTH;
+  out.height = maps.width > 0 ? maps.height : SKIN_HEIGHT_MIN;
+  const size_t count = static_cast<size_t>(out.width) * out.height;
   const Vec3 skin = HexRgb(config.fruitMatureColor.view()), russet = HexRgb(config.fruitRussetColor.view()), lenticel = HexRgb(config.fruitLenticelColor.view()),
-             netting = HexRgb(config.fruitNettingColor.view());
+             netting = HexRgb(config.fruitNettingColor.view()), blushColor = HexRgb(config.fruitBlushColor.view());
   const double contrast = Clamp(config.fruitStripeContrast, 0, 1), roughness = Clamp(js::OrElse(config.reproRoughness, 0.5), 0, 1);
+  const double blush = Clamp(config.fruitBlush, 0, 1), streaks = Clamp(config.fruitBlushStreaks, 0, 1);
+  // the blush as a viewer draws it on a ripe fruit in the open (FruitSkin), toward the light
+  // seen from a fruit that hangs from its stalk: up toward the stalk end by the light's
+  // elevation, and round it toward u = 0
+  const double elevation = DegreesToRadians(Clamp(js::OrElse(config.lightEl, 45), 0, 90)), edge = 1 - 2 * blush;
   out.roughnessFactor = js::Max(roughness, MATTE_ROUGHNESS);
   out.albedo.resize(count * 4);
-  out.surface.resize(count * 4);
+  if (maps.width > 0) out.surface.resize(count * 4);
   for (size_t at = 0; at < count; at++) {
-    const uint8_t* texel = &maps.pattern[at * 4];
-    const double stripe = texel[0] / 255.0, russetShare = texel[1] / 255.0, lenticelShare = texel[2] / 255.0, netShare = texel[3] / 255.0;
-    const double matte = js::Max(russetShare, netShare);
+    const uint8_t* texel = maps.width > 0 ? &maps.pattern[at * 4] : nullptr;
+    const double stripe = texel ? texel[0] / 255.0 : 0, russetShare = texel ? texel[1] / 255.0 : 0, lenticelShare = texel ? texel[2] / 255.0 : 0,
+                 netShare = texel ? texel[3] / 255.0 : 0;
+    double blushShare = 0;
+    if (blush > 0) {
+      const double around = (at % out.width + 0.5) / out.width * 2 * js::PI, polar = (at / out.width + 0.5) / out.height * js::PI;
+      const double toward = js::Sin(polar) * js::Cos(around) * js::Cos(elevation) + js::Cos(polar) * js::Sin(elevation);
+      blushShare = SmoothStep(edge - 0.3, edge + 0.3, toward) * Mix(1, stripe, streaks);
+    }
     for (size_t k = 0; k < 3; k++) {
-      const double striped = skin[k] * (1 - contrast * stripe);
-      const double albedo = Mix(Mix(Mix(striped, russet[k], russetShare), lenticel[k], lenticelShare), netting[k], netShare);
-      out.albedo[at * 4 + k] = FactorByte(albedo, skin[k]);
+      const double striped = Mix(skin[k] * (1 - contrast * stripe), blushColor[k], blushShare);
+      out.albedo[at * 4 + k] = SrgbByte(Mix(Mix(Mix(striped, russet[k], russetShare), lenticel[k], lenticelShare), netting[k], netShare));
     }
     out.albedo[at * 4 + 3] = 255;
+    if (!texel) continue;
+    const double matte = js::Max(russetShare, netShare);
     out.surface[at * 4] = Byte(1 - matte);
     out.surface[at * 4 + 1] = Byte(Mix(roughness, MATTE_ROUGHNESS, matte) / out.roughnessFactor);
     out.surface[at * 4 + 2] = 0;
@@ -383,16 +403,20 @@ FruitSkinImages FruitSkinGltf(const Params& config, const FruitSkinTexture& maps
 
 PetalImage PetalGltf(const Params& config, const PetalTexture& maps) {
   PetalImage out;
-  const size_t count = static_cast<size_t>(maps.width) * maps.height;
-  const Vec3 petal = HexRgb(config.petalColor.view()), vein = HexRgb(config.petalVeinColor.view()), eye = HexRgb(config.petalEyeColor.view()), spot = HexRgb(config.petalSpotColor.view());
+  const PetalShades own = PetalColors(config);
+  const Vec3 vein = HexRgb(config.petalVeinColor.view()), eye = HexRgb(config.petalEyeColor.view()), spot = HexRgb(config.petalSpotColor.view());
   const double edge = Clamp(config.petalEdgeTranslucency, 0, 1);
   out.transmissionScale = 1 + EDGE_PASSES * edge;
-  out.pixels.resize(count * 4);
-  for (size_t at = 0; at < count; at++) {
-    const uint8_t* texel = &maps.pixels[at * 4];
-    const double veinShare = texel[0] / 255.0, spotShare = texel[1] / 255.0, eyeShare = texel[2] / 255.0, margin = texel[3] / 255.0;
-    for (size_t k = 0; k < 3; k++) out.pixels[at * 4 + k] = FactorByte(Mix(Mix(Mix(petal[k], eye[k], eyeShare), vein[k], veinShare), spot[k], spotShare), petal[k]);
-    out.pixels[at * 4 + 3] = Byte((1 + EDGE_PASSES * edge * margin) / out.transmissionScale);
+  out.pixels.resize(static_cast<size_t>(maps.width) * maps.height * 4);
+  for (uint32_t row = 0; row < maps.height; row++) {
+    const Vec3 petal = vector3::Lerp(own.base, own.tip, (row + 0.5) / maps.height);
+    for (uint32_t column = 0; column < maps.width; column++) {
+      const size_t at = static_cast<size_t>(row) * maps.width + column;
+      const uint8_t* texel = &maps.pixels[at * 4];
+      const double veinShare = texel[0] / 255.0, spotShare = texel[1] / 255.0, eyeShare = texel[2] / 255.0, margin = texel[3] / 255.0;
+      for (size_t k = 0; k < 3; k++) out.pixels[at * 4 + k] = SrgbByte(Mix(Mix(Mix(petal[k], eye[k], eyeShare), vein[k], veinShare), spot[k], spotShare));
+      out.pixels[at * 4 + 3] = Byte((1 + EDGE_PASSES * edge * margin) / out.transmissionScale);
+    }
   }
   return out;
 }

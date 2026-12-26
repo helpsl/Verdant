@@ -71,12 +71,16 @@ record PlantMaterials @root {
 // 0.85 where they lie.
 record FruitSkin {
   // The skin as glTF's material (name fruitSkin): the reproductive material's, with
-  // pbrMetallicRoughness.baseColorTexture the pattern's albedo over fruit.matureAlbedo (the
-  // ripe skin's colour times it, but a feature lighter than the skin in a channel is only as
-  // light as the skin there), metallicRoughnessTexture its roughness (G) and
+  // pbrMetallicRoughness.baseColorTexture the ripe skin's albedo drawn on skinColor (its
+  // stripes, russet, lenticels and netting, and its blush at full ripeness on the side a fruit
+  // hanging from its stalk turns to the light: a fixed side, as the instances share the
+  // texture), metallicRoughnessTexture its roughness (G) and
   // KHR_materials_clearcoat.clearcoatTexture its coat (R: none on russet and netting), and
-  // normalTexture its relief.
+  // normalTexture its relief. A glTF mesh's COLOR_0 on it is a vertex's ripe colour over
+  // skinColor (1 where the fruit is its plain colour).
   material: Material
+  // fruit.matureAlbedo: the colour material's base colour texture is drawn on.
+  skinColor: f64[3]
   // fruit.blush01.
   blush01: f64
   // fruit.blushAlbedo.
@@ -110,10 +114,15 @@ record FruitSkin {
 // m, m the margin's share (texture's A).
 record PetalPattern {
   // The petals as glTF's material (name petals): the reproductive material's, with
-  // pbrMetallicRoughness.baseColorTexture the pattern's albedo over flower.petalAlbedo (a
-  // feature lighter than the petal in a channel only as light as the petal there; its A the
-  // margin's light) and the diffuse transmission's texture that A, its factor raised to match.
+  // pbrMetallicRoughness.baseColorTexture the petal's albedo drawn on its own colour, from
+  // baseColor at its base to tipColor at its tip (its A the margin's light), and the diffuse
+  // transmission's texture that A, its factor raised to match. A glTF mesh's COLOR_0 on it is
+  // a vertex's colour over mix(baseColor, tipColor, v) (1 but on a lip of its own colour).
   material: Material
+  // A petal's colour at its base (v 0) and its tip (v 1), as the plant's petals are coloured
+  // (flower.petalAlbedo, petalTipAlbedo).
+  baseColor: f64[3]
+  tipColor: f64[3]
   // flower.petalVeinAlbedo, petalEyeAlbedo, petalSpotAlbedo.
   veinColor: f64[3]
   eyeColor: f64[3]
