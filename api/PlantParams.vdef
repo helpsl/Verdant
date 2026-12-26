@@ -802,6 +802,52 @@ struct Wood {
   buttressFlangeCount: f64 = 0 @range(0, 10) @core(buttressCount)
   // Buttress Reach. × local radius.
   buttressReachRatio: f64 = 0 @range(0, 1.4) @core(buttressReach)
+  // Stem Corners: stems angled in section, a rounded regular polygon of this many corners with
+  // its corners on the stem's radius (a sedge's triangular culm: papyrus, Cyperus, Carex, 3; the
+  // square stems of the mint family: mint, basil, lavender, sage, 4; a summer squash's 5-angled
+  // stem, 5; a hop's six-angled bine, 6). Under 3: round. Every stem of the plant, not its roots.
+  stemCornerCount: f64 = 0 @range(0, 8) @core(stemCorners)
+  // Stem Corner Rounding: each corner's radius × the stem's radius, 0 sharp, 1 round (papyrus
+  // about 0.2, mint about 0.3, a squash's or a hop's blunt angles about 0.5).
+  stemCornerRounding01: f64 = 0.3 @range(0, 1) @core(stemCornerRounding)
+  // Old wood's cross-section: an old stem is not round. Its flutes, lumps and the lobes under its
+  // limbs (below) grow in from oldWoodOnsetRadiusM to oldWoodFullRadiusM of radius, so young
+  // stems and twigs stay round; the radius stands for the wood's age (a stem gains about 1 .. 5
+  // mm of radius a year: a hornbeam's bole fluted from about 10 cm across, at 25 .. 40 years).
+  // All of it 0 (the default): round wood.
+  // Flutes: ridges and grooves running up the old stem, this many round it (hornbeam about 5 ..
+  // 9, sinewy; an old yew, juniper or olive 6 .. 12, deep and twisted; tropical fluted boles
+  // 8 .. 16). Fewer than 2: none.
+  fluteCount: f64 = 0 @range(0, 16)
+  // Flute Depth: half the ridge-to-groove depth, × the stem's radius (hornbeam about 0.04 ..
+  // 0.08, an old yew or olive 0.12 .. 0.3, a fluted tropical bole 0.08 .. 0.2).
+  fluteDepthRatio: f64 = 0 @range(0, 0.35) @core(fluteDepth)
+  // Flute Twist: the angle the flutes lean from the stem's axis at the trunk's surface (degrees,
+  // positive: up and anticlockwise seen from above), as the spiral grain they follow; the same
+  // twist per metre on thinner wood. Spiral grain: most trees 0 .. 5 (wood-science surveys),
+  // hornbeam about 5 .. 15, sweet chestnut 10 .. 30, old juniper, olive and yew 20 .. 45
+  // (estimates from photographs of their boles).
+  fluteTwistDeg: f64 = 0 @range(-45, 45) @core(fluteTwist)
+  // Lumps: the old stem's low, broad irregularity (an old oak's uneven, bulging bole), its
+  // depth × the stem's radius (a straight forest bole about 0.02, an old open-grown oak 0.1 ..
+  // 0.2, an old olive 0.2 .. 0.3).
+  lumpDepthRatio: f64 = 0 @range(0, 0.3) @core(lumpDepth)
+  // Lump Length: how far along the stem the lumps run before they change, × the trunk's radius
+  // at breast height (about 1 .. 3).
+  lumpLengthRatio: f64 = 1.5 @range(0.3, 10) @core(lumpLength)
+  // Limb Lobes: the stem swollen under each large limb it bears, carrying the limb's wood down
+  // (Mattheck's axiom of uniform stress: the swell under a beech's or a plane's big limbs), at
+  // the limb's base by this × the limb's radius. Limbs a third of the stem's radius or more
+  // have their full lobe, those under a fifth none. Beech and plane about 0.3 .. 0.6 (an
+  // estimate from photographs and Mattheck's drawings), an old oak about 0.3.
+  limbLobeRatio: f64 = 0 @range(0, 1) @core(limbLobe)
+  // Limb Lobe Length: how far down the stem a lobe runs before it has faded, × the stem's
+  // diameter at the limb (about 1.5 .. 4).
+  limbLobeLengthRatio: f64 = 2.5 @range(0.5, 10) @core(limbLobeLength)
+  // Old Wood Onset (m): the stem radius at which the flutes, lumps and lobes begin to show.
+  oldWoodOnsetRadiusM: f64 = 0.04 @range(0.002, 1) @core(oldWoodOnsetRadius)
+  // Old Wood Full (m): the stem radius from which they are full.
+  oldWoodFullRadiusM: f64 = 0.25 @range(0.005, 3) @core(oldWoodFullRadius)
   // Rib Count.
   ribCount: f64 = 10 @range(4, 18)
   // Rib Depth. × radius.

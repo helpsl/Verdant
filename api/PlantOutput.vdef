@@ -424,7 +424,7 @@ record InstanceSet {
 // | 8..9   | unorm16 | radius: value / 65535 × radiusMax (m) |
 // | 10     | unorm8 | ambient occlusion |
 // | 11     | unorm8 | tint: 0..1 along tintColors (stops evenly spaced) |
-// | 12..15 | | 0 |
+// | 12..15 | snorm8 × 4 | the old wood's lobes under limbs (TubeSet.crossSection; 0 on a tube not profiled): two lobes, each x, y × lobeMax across the tube, x along the frame normal, y along tangent × frame normal |
 //
 // The last point of an axis still growing is its tip where it has got to, not a node.
 record TubeSet {
@@ -462,13 +462,28 @@ record TubeSet {
   //   f × padWidth + e along the frame normal and f × padThickness + e across it;
   // - a trunk (order 0) with buttresses (buttressCount > 0) adds r × buttressReach × fade ×
   //   max(0, cos(buttressCount θ))⁵, fade = max(0, 1 - a / 0.45)^1.8, a the point's
-  //   fraction along the tube.
+  //   fraction along the tube;
+  // - else corners (cornerCount N >= 3): a rounded regular polygon, its corners at θ = 2πk / N on
+  //   r. With ψ = θ - (2π / N) round(θ N / 2π), q = cornerRounding × r (the corners' radius),
+  //   c = r - q, A = c cos(π/N) + q (the flats' distance), and ψT = atan2(q sin(π/N),
+  //   c + q cos(π/N)): for |ψ| >= ψT on a flat, A / cos(|ψ| - π/N), else on a corner,
+  //   c cos ψ + sqrt(q² - c² sin² ψ);
+  // - old wood (oldWoodRadius[1] > 0) adds r × m × (F + L + B), m = smoothstep(oldWoodRadius[0],
+  //   oldWoodRadius[1], r) (round below the first), with v the tube's length to the point (m,
+  //   along its points from its first), θ' = θ - fluteTwist × v, s = v / lumpLength, and phases
+  //   h0..h3 = 2π × byte k of ((tube + 1) × 0x9e3779b1 mod 2³²) / 256, tube the tube's index:
+  //   flutes F = fluteDepth × cos(X), X = fluteCount × θ' + 0.6 sin(θ' + h0 + s) (unevenly
+  //   spaced; none if fluteCount < 2), its colour × (1 - 0.6 × m × fluteDepth × (1 - cos X)) (a
+  //   groove's shade); lumps L = lumpDepth × (0.6 cos(2θ + h1 + s) + 0.4 cos(3θ + h2 - 1.3 s));
+  //   lobes B = Σ over the point's two lobes (x, y) of |(x, y)| × ((1 + cos(θ - atan2(y, x))) / 2)⁴.
+  //   lobeMax 0: no lobes.
   // Ribs fade at a junction, depth × f: on a ribbed tube leaving its parent, f = x² (3 - 2 x), x as
   // for junctionSwell (a round base, the ribs rising over 1.5 r); on a ribbed tube round the base
   // of a branch it bears (not a root; at a point within 2.5 r of the junction, the thickest such
   // branch, once it has formed), f = smoothstep(1.1 r, 2.2 r, q), q the distance of the tube's
   // surface there from the branch's first segment's ray and r the branch's base radius.
-  // A tip's dome fades ribs and buttresses by cos of its angle up the dome. A node's ring (the
+  // Old wood fades as ribs do on a tube leaving its parent (m × f).
+  // A tip's dome fades ribs, buttresses and old wood by cos of its angle up the dome. A node's ring (the
   // node's point swollen, a shoulder point 0.12 of an internode either side) and an
   // internode's waist (a point midway between two nodes) are points of their own, the radius
   // profile along a stem baked into its points' radii.
@@ -531,6 +546,24 @@ record TubeCrossSection {
   padRadius: f64
   buttressCount: f64
   buttressReach: f64
+  // Polygonal stems (wood.stemCornerCount): their corners (0: round) and the corners' radius × r.
+  cornerCount: f64
+  cornerRounding: f64
+  // Old wood's flutes: how many round a stem, their depth (× r), and their twist (radians round
+  // per metre along the tube: the trunk's spiral grain, tan(wood.fluteTwistDeg) over its radius
+  // at breast height).
+  fluteCount: f64
+  fluteDepth: f64
+  fluteTwist: f64
+  // Old wood's lumps: their depth (× r), and the length (m) along a tube over which their phase
+  // turns a radian.
+  lumpDepth: f64
+  lumpLength: f64
+  // The scale of the points' lobe bytes (× r): a lobe component is its snorm8 × lobeMax.
+  lobeMax: f64
+  // The stem radii (m) over which the old wood's profile grows in: none below the first, full
+  // from the second. [0, 0]: no old wood.
+  oldWoodRadius: f64[2]
 }
 
 // A tube set's history: with it a viewer makes the set of any time t from 0 to `age`
