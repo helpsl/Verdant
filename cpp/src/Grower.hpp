@@ -169,28 +169,24 @@ struct Float3 {
   const float* end() const { return values.data() + 3; }
 };
 
-// (single precision: a 30 m tree's nodes to a few micrometres, its dates to minutes)
+// (single precision: a 30 m tree's nodes to a few micrometres, its dates to minutes; 132
+// bytes, with no pointer in it: a tall tree holds 15 million)
 struct Node {
   Float3 position{}, direction{}, normal{};
   float radius = 0, axisFraction = 0;
   Float3 wind{};
   float occlusion = 1;
   float stemArea = UNDEFINED_NUMBER;
-  bool isNode = false;
-  bool hasBuds = false;    // only at a node: buds holds its bud azimuths
-  bool inWood = false;     // inside the mature wood of a much thicker axis
-  bool isJuvenile = false; // among its axis's first juvenileNodeCount nodes
-  int32_t support = -1;    // in Grower::nodeSupports, where a support's surface meets the node; -1 none
-  int32_t root = -1;       // a root's node: in Grower::nodeRoots; -1 a shoot's
+  int32_t extra = -1; // in Grower::nodeExtras: its support's and root's places (Grower::supportOf, rootOf); -1 neither
   // the crop's bend (PASS 6): this node's move as a rigid motion under the set past crops
   // left and under the full crop, and the summed turn
   int32_t cropMotion = -1; // in Grower::cropMotions; -1 none
-  // set where instances are attached (Grower::attachIndex): the node's tube point
-  static constexpr uint32_t NO_POINT = UINT32_MAX;
+  // set where instances are attached (Grower::attachIndex): the node's tube point, and the first
+  // axis that holds the node (in Grower::nodeAxes, Grower::axisOf)
+  static constexpr uint32_t NO_POINT = UINT32_MAX, NO_AXIS = UINT32_MAX;
   uint32_t tubePoint = NO_POINT;
-  BudAzimuths buds;
-  // set where instances are attached (Grower::attachIndex): the first axis that holds the node
-  const Branch* axis = nullptr;
+  uint32_t axisAt = NO_AXIS;
+  uint32_t budsAt = 0; // its bud azimuths: budCount of them in Grower's bud arena (Grower::budsOf)
   // set from PASS 1A on: formed at t (t0 in the history, th in playback, ts as shown), path
   // distance d, crown time, spurs shed (spurOff), the mature radius
   float formedAt = UNDEFINED_NUMBER, spurOff = UNDEFINED_NUMBER, pathDistance = UNDEFINED_NUMBER, shownFormedAt = UNDEFINED_NUMBER, playbackFormedAt = UNDEFINED_NUMBER, historyFormedAt = UNDEFINED_NUMBER, crownTime = UNDEFINED_NUMBER, matureRadius = UNDEFINED_NUMBER;
@@ -198,8 +194,14 @@ struct Node {
   // PASS 2B: the axis's own turn here from its base under the reference wind (radians), and
   // 0 where a support holds the node still (WindRig)
   float windTurn = 0, windFree = 1;
+  bool isNode : 1 = false;
+  bool hasBuds : 1 = false;    // only at a node: buds holds its bud azimuths
+  bool inWood : 1 = false;     // inside the mature wood of a much thicker axis
+  bool isJuvenile : 1 = false; // among its axis's first juvenileNodeCount nodes
+  uint8_t budCount = 0;
   bool hasCropMotion() const { return cropMotion >= 0; }
 };
+static_assert(sizeof(Node) <= 132);
 
 struct Child {
   Branch* branch;
@@ -415,32 +417,51 @@ public:
   // what only some nodes have, apart so every node is smaller
   std::vector<NodeSupport> nodeSupports;
   std::vector<RootNode> nodeRoots;
+  // (each node that has either: its support's place in nodeSupports, its root's in nodeRoots; -1 none)
+  std::vector<std::array<int32_t, 2>> nodeExtras;
+  std::array<int32_t, 2>& extraOf(Node& node) {
+    if (node.extra < 0) {
+      node.extra = int32_t(nodeExtras.size());
+      nodeExtras.push_back({-1, -1});
+    }
+    return nodeExtras[size_t(node.extra)];
+  }
   const NodeSupport& supportOf(const Node& node) const {
     static const NodeSupport none;
-    return node.support < 0 ? none : nodeSupports[size_t(node.support)];
+    const int32_t at = node.extra < 0 ? -1 : nodeExtras[size_t(node.extra)][0];
+    return at < 0 ? none : nodeSupports[size_t(at)];
   }
   const RootNode& rootOf(const Node& node) const {
     static const RootNode none;
-    return node.root < 0 ? none : nodeRoots[size_t(node.root)];
+    const int32_t at = node.extra < 0 ? -1 : nodeExtras[size_t(node.extra)][1];
+    return at < 0 ? none : nodeRoots[size_t(at)];
   }
   RootNode& rootOf(Node& node) {
-    if (node.root < 0) {
-      node.root = int32_t(nodeRoots.size());
+    std::array<int32_t, 2>& extra = extraOf(node);
+    if (extra[1] < 0) {
+      extra[1] = int32_t(nodeRoots.size());
       nodeRoots.emplace_back();
     }
-    return nodeRoots[size_t(node.root)];
+    return nodeRoots[size_t(extra[1])];
   }
+  // the first axis that holds a node (set where instances are attached); nullptr none
+  std::vector<const Branch*> nodeAxes;
+  const Branch* axisOf(const Node& node) const { return node.axisAt == Node::NO_AXIS ? nullptr : nodeAxes[node.axisAt]; }
   // the axes, their nodes and the nodes' bud azimuths, in chunks of about 10 MB, freed
   // together once the plant is packed (releaseAxes)
   Pool<double> budPool{1 << 20};
   Pool<Node> nodePool{1 << 16};
   Pool<Branch> branchPool{1 << 14};
-  BudAzimuths keepBuds(const std::vector<double>& azimuths) {
-    if (azimuths.empty()) return {};
-    double* first = budPool.takeRun(azimuths.size());
-    std::copy(azimuths.begin(), azimuths.end(), first);
-    return {first, uint32_t(azimuths.size())};
+  void keepBuds(Node& node, const std::vector<double>& azimuths) {
+    node.budsAt = 0;
+    node.budCount = 0;
+    if (azimuths.empty()) return;
+    const size_t at = budPool.takeRunAt(azimuths.size());
+    std::copy(azimuths.begin(), azimuths.end(), budPool.at(at));
+    node.budsAt = uint32_t(at);
+    node.budCount = uint8_t(azimuths.size());
   }
+  BudAzimuths budsOf(const Node& node) const { return node.budCount == 0 ? BudAzimuths{} : BudAzimuths{budPool.at(node.budsAt), node.budCount}; }
   Node* newNode() { return nodePool.make(); }
   Branch* newBranch() { return branchPool.make(); }
 
@@ -921,7 +942,8 @@ public:
   void earlyBare();
   void setCrownTimes();
   bool canLeaf(Branch& br);
-  void deposit(FoliageLight& field, double yearTime, double multiplier);
+  // keepAreas: each axis keeps the leaf areas laid in (leafAreasAt); else they are let go
+  void deposit(FoliageLight& field, double yearTime, double multiplier, bool keepAreas = true);
   double leafAreaMax(const Branch& br, double yearTime) const;
   FoliageLight foliageAt(double yearTime);
   // PASS 2's: a node's radius at age x

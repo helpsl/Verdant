@@ -303,8 +303,12 @@ TubeSet Grower::collectTubes() {
   // the points as the output holds them (single precision), with what is read back of
   // them at full precision kept apart: each point's place and last radius key (its light,
   // the trunk's radius at breast height), and whether the tube being collected has grown old wood
-  std::vector<double> tubeRecords, windRecords, pointPlaces, pointOuterRadius;
+  // (in blocks: a tall tree's run to millions, and a growing vector is briefly held twice)
+  std::vector<double> tubeRecords, windRecords;
+  BlockList<Vec3> pointPlaces;
+  BlockList<double> pointOuterRadius;
   std::vector<float> pointRecords;
+  auto record = [&](std::initializer_list<double> values) { Append(pointRecords, values); };
   bool tubeGrownOld = false;
   constexpr int CAP_GRID = 64;
   struct CapGrid {
@@ -372,9 +376,8 @@ TubeSet Grower::collectTubes() {
   };
   auto pointAt = [&](Node* node, const Vec3& position, const double* keys, double radiusScale, double tint, double occlusion) {
     tubePointNode.push_back(node);
-    Room(pointPlaces, 3);
-    pointPlaces.insert(pointPlaces.end(), {position[0], position[1], position[2]});
-    Append(pointRecords, {position[0], position[1], position[2], node->normal[0], node->normal[1], node->normal[2]});
+    pointPlaces.push_back(position);
+    record({position[0], position[1], position[2], node->normal[0], node->normal[1], node->normal[2]});
     Room(pointRecords, 2 * TUBE_KEYS + 5);
     for (int k = 0; k < TUBE_KEYS; k++) pointRecords.push_back(static_cast<float>(keys[k]));
     for (int k = 0; k < TUBE_KEYS; k++) {
@@ -382,9 +385,8 @@ TubeSet Grower::collectTubes() {
       tubeGrownOld = tubeGrownOld || radius >= config.oldWoodOnsetRadius;
       pointRecords.push_back(static_cast<float>(radius));
     }
-    Room(pointOuterRadius, 1);
     pointOuterRadius.push_back(keys[2 * TUBE_KEYS - 1] * radiusScale);
-    Append(pointRecords, {occlusion, tint, node->windTurn, node->windFree, 0});
+    record({occlusion, tint, node->windTurn, node->windFree, 0});
   };
   auto point = [&](Node* node, const double* keys, double tint, double occlusion) { pointAt(node, node->position, keys, 1, tint, occlusion); };
   std::map<const Branch*, std::vector<size_t>>& nodePoints = tubeNodePoints;
@@ -617,7 +619,7 @@ TubeSet Grower::collectTubes() {
     for (int fieldIndex = 0; fieldIndex < 4; fieldIndex++) {
       const FoliageLight& field = shownField(TUBE_AO_K[fieldIndex]);
       for (size_t j = 0; j < pointCount; j++) {
-        out.occlusionKeys[j * 4 + fieldIndex] = static_cast<float>(Clamp(lightIn(field, {pointPlaces[j * 3], pointPlaces[j * 3 + 1], pointPlaces[j * 3 + 2]}), 0.15, 1.0));
+        out.occlusionKeys[j * 4 + fieldIndex] = static_cast<float>(Clamp(lightIn(field, pointPlaces[j]), 0.15, 1.0));
       }
     }
   }
@@ -659,8 +661,8 @@ TubeSet Grower::collectTubes() {
     // scale of the flutes' twist and the lumps' length
     double breastRadius = 0;
     auto gap = [&](size_t a, size_t b) {
-      const double* from = &pointPlaces[a * 3];
-      const double* to = &pointPlaces[b * 3];
+      const Vec3& from = pointPlaces[a];
+      const Vec3& to = pointPlaces[b];
       return js::Hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
     };
     for (size_t tube = 0; tube < tubeRecords.size() / TUBE_STRIDE; tube++) {

@@ -5,10 +5,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <optional>
 #include <vector>
 
 #include "Base.hpp"
+#include "Pool.hpp"
 #include "JsMath.hpp"
 
 namespace verdant {
@@ -117,7 +119,7 @@ private:
       int32_t head = -1;
     };
     std::vector<Slot> slots = std::vector<Slot>(INITIAL_SLOTS);
-    std::vector<Entry> entries;
+    BlockList<Entry> entries;
     size_t used = 0;
 
     size_t slotOf(uint64_t key) const {
@@ -172,9 +174,9 @@ private:
   }
 
   double fineCell, coarseCell, thickFrom;
-  std::vector<Segment> segments;
-  std::vector<Vec3> starts;
-  std::vector<const void*> axes; // each run of segments' axis, in the order added
+  BlockList<Segment> segments;
+  BlockList<Vec3> starts;
+  BlockList<const void*> axes; // each run of segments' axis, in the order added
   Grid fine, coarse;
 };
 

@@ -419,11 +419,19 @@ AttachIndex Grower::attachIndex() {
   }
   for (const std::vector<Branch*>* list : {&branches, &tubeAxes})
     for (const Branch* branch : *list) {
-      for (Node* node : branch->nodes)
-        if (!node->axis) node->axis = branch;
+      // (the axis's place in nodeAxes, taken when a node first needs it)
+      uint32_t axisAt = Node::NO_AXIS;
+      auto take = [&](Node* node) {
+        if (node->axisAt != Node::NO_AXIS) return;
+        if (axisAt == Node::NO_AXIS) {
+          axisAt = uint32_t(nodeAxes.size());
+          nodeAxes.push_back(branch);
+        }
+        node->axisAt = axisAt;
+      };
+      for (Node* node : branch->nodes) take(node);
       if (branch->hasNodesAll)
-        for (Node* node : branch->nodesAll)
-          if (!node->axis) node->axis = branch;
+        for (Node* node : branch->nodesAll) take(node);
     }
   for (size_t tube = 0; tube * TUBE_STRIDE < tubes.tubes.size(); tube++) {
     const float* record = &tubes.tubes[tube * TUBE_STRIDE];
@@ -466,9 +474,10 @@ double Grower::attachPointOf(const AttachIndex& index, const Vec3& position, int
   }
   for (int depth = 0; node && depth < 64; depth++) {
     if (node->tubePoint != Node::NO_POINT) return static_cast<double>(node->tubePoint);
-    if (!node->axis || node->axis->parentBranch == nullptr) break;
-    const Branch& parent = *node->axis->parentBranch;
-    const auto parentIndex = static_cast<size_t>(node->axis->parentIndex);
+    const Branch* axis = axisOf(*node);
+    if (!axis || axis->parentBranch == nullptr) break;
+    const Branch& parent = *axis->parentBranch;
+    const auto parentIndex = static_cast<size_t>(axis->parentIndex);
     node = parentIndex < nodesOf(parent).size() ? nodesOf(parent)[parentIndex] : nullptr;
   }
   double attach = -1;

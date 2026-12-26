@@ -1229,7 +1229,7 @@ void Grower::axisFoliage() {
         if (!node.isNode || !armatureLife(branch, node, shed)) continue;
         tagInstances('A', {branch.seed, double(i)});
         const double radius = barkRadius(node);
-        const std::vector<double> budAzimuths = node.buds.empty() ? std::vector<double>{0} : std::vector<double>(node.buds.begin(), node.buds.end());
+        const std::vector<double> budAzimuths = budsOf(node).empty() ? std::vector<double>{0} : std::vector<double>(budsOf(node).begin(), budsOf(node).end());
         for (size_t bud = 0; bud < budAzimuths.size(); bud++)
           for (const double side : {-1.0, 1.0}) {
             if (side > 0 && !(secondRatio > 0)) continue;
@@ -1533,15 +1533,15 @@ void Grower::axisFoliage() {
     const bool deciduous = settings.abscission > 0;
     for (size_t i = startIndex; i < nodes.size(); i++) {
       const Node& node = *nodes[i];
-      if (!node.isNode || node.inWood || node.buds.empty()) continue;
+      if (!node.isNode || node.inWood || budsOf(node).empty()) continue;
       const Span leaves = leafingInterval(branch, node, false);
       if (!(leaves[0] < leaves[1])) continue;
       double broken = js::POSITIVE_INFINITY;
       auto found = branch.kidsAt.find(static_cast<int>(i));
       if (found != branch.kidsAt.end())
         for (const Branch* kid : found->second) broken = js::Min(broken, axisInterval(*kid)[0]);
-      for (size_t k = 0; k < node.buds.size(); k++) {
-        const Vec3 radial = vector3::RotAxis(node.normal, node.direction, node.buds[k]);
+      for (size_t k = 0; k < budsOf(node).size(); k++) {
+        const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budsOf(node)[k]);
         if (config.leafScar > 0 && budLife(branch, {deciduous ? leaves[0] : leaves[1], leaves[1] + LEAF_SCAR_YEARS})) {
           tagInstances('R', {branch.seed, double(i), double(k)});
           const double radius = instanceSpan ? playbackRadius(branch, node, *instanceSpan) : node.radius, height = Clamp(config.leafScar, 0, 1) * radius / SCAR_STRETCH;
@@ -2144,10 +2144,10 @@ void Grower::axisFoliage() {
       const Color liveColor = baseLeafColor;
       for (size_t i = 1; i < js::Min(startIndex, nodes.size()); i++) {
         Node& node = *nodes[i];
-        if (!node.isNode || node.inWood || node.buds.empty()) continue;
+        if (!node.isNode || node.inWood || budsOf(node).empty()) continue;
         PRNG deadRandom(Nz(Hash32(branch.seed, static_cast<double>(i), 0x64656c)));
         if (!(deadRandom.next() < settings.deadLeavesKept)) continue;
-        const Vec3 radial = vector3::RotAxis(node.normal, node.direction, node.buds[0] + deadRandom.range(-0.4, 0.4));
+        const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budsOf(node)[0] + deadRandom.range(-0.4, 0.4));
         const Vec3 basePoint = vector3::AddScaled(node.position, radial, node.radius * 0.92);
         const Vec3 side = vector3::Norm(vector3::Cross(node.direction, radial));
         const double size = leafSize * deadRandom.range(0.6, 1) * apicalScale(node);
@@ -2289,7 +2289,7 @@ void Grower::axisFoliage() {
         // wood dead of its medium keeps its spines and a few dead leaves
         if (node.axisFraction >= branch.deadFrom ? !(settings.leafComplexity == LeafComplexity::SpineCluster || keepsDeadLeaves(branch, nodeIndex)) : diedBack(settings, branch, node.axisFraction)) continue;
         const double clusterSize = leafParams.leafCluster;
-        const size_t budCount = node.buds.size();
+        const size_t budCount = budsOf(node).size();
         std::vector<bool> spur(budCount, false);
         if (settings.shortShootFraction > 0 && !kid)
           for (size_t bud = 0; bud < budCount; bud++) spur[bud] = spurRandom.next() < settings.shortShootFraction;
@@ -2302,7 +2302,7 @@ void Grower::axisFoliage() {
           const double clusterSlot = JsMod(k, clusterSize);
           if (spur[bud] || !showLeaves || isNeedle) continue;
           const double spread = budCount == 1 ? divergenceAngle : (js::PI * 2) / (budTotal * clusterSize);
-          double azimuth = node.buds[bud] + clusterSlot * spread + leafSource.nextSigned() * 0.2;
+          double azimuth = budsOf(node)[bud] + clusterSlot * spread + leafSource.nextSigned() * 0.2;
           if (isRibbed) {
             const double ribIndex = js::Round((azimuth / (js::PI * 2)) * config.ribCount);
             azimuth = (ribIndex / config.ribCount) * js::PI * 2;
@@ -2356,12 +2356,12 @@ void Grower::axisFoliage() {
         node.radius = !shownNow && spurSpan ? playbackRadius(branch, node, *spurSpan) : radiusNow;
         if (showSpurs)
           for (size_t bud = 0; bud < budCount; bud++)
-            if (spur[bud]) emitShortShoot(branch, leafParams, node, node.buds[bud], nodeLeafSize * apicalScale(node), Hash32(branch.seed, nodeIndex, bud, 0x73706a));
+            if (spur[bud]) emitShortShoot(branch, leafParams, node, budsOf(node)[bud], nodeLeafSize * apicalScale(node), Hash32(branch.seed, nodeIndex, bud, 0x73706a));
         node.radius = radiusNow;
         instanceSpan.reset();
         shownNow = true;
         if ((leafNow || (axisOrgans && leafSpan)) && settings.tendrilProb > 0 && budCount > 0 && tendrilRandom.next() < settings.tendrilProb)
-          emitTendril(branch, settings, node, node.buds[0] + js::PI, leafSize, leafSpan, leafNow, InstTag{'T', 2, false, {branch.seed, double(nodeIndex), 0}});
+          emitTendril(branch, settings, node, budsOf(node)[0] + js::PI, leafSize, leafSpan, leafNow, InstTag{'T', 2, false, {branch.seed, double(nodeIndex), 0}});
       }
     }
   }

@@ -2100,11 +2100,11 @@ void ReproductionPass::run() {
           Node* node = matureNodes[i];
           if (childNodes.contains(static_cast<int>(i)) || node->formedAt > yearsToMaturity - 1) continue;
           spurRandom.setState(Nz(Hash32(branch.seed, static_cast<double>(i), 0x737072)));
-          for (size_t bud = 0; bud < node->buds.size() && siteCount() < siteLimit; bud++) {
+          for (size_t bud = 0; bud < grower.budsOf(*node).size() && siteCount() < siteLimit; bud++) {
             if (!(spurRandom.next() < settings.shortShootFraction)) continue;
             const uint32_t spurHash = Hash32(branch.seed, static_cast<double>(i), static_cast<double>(bud), 0x73706a);
             if (!(Hash32(spurHash, 0x666c73) / 4294967296.0 < config.spurFlowerShare)) continue;
-            const Grower::SpurShape shape = Grower::spurShape(settings, *node, node->buds[bud], spurHash);
+            const Grower::SpurShape shape = Grower::spurShape(settings, *node, grower.budsOf(*node)[bud], spurHash);
             const double spurRadius = js::Max(0.0012, js::Min(node->radius * 0.45, shape.length * 0.12));
             const double startAzimuth = Hash32(spurHash, 0x617a) / 4294967296.0 * js::PI * 2;
             for (double flower = 0; flower < flowerCount && siteCount() < siteLimit; flower++) {
@@ -2153,9 +2153,9 @@ void ReproductionPass::run() {
           for (size_t i = 1; i + 1 < matureNodes.size(); i++) {
             Node* node = matureNodes[i];
             if (!node->hasBuds) continue;
-            for (size_t bud = 0; bud < node->buds.size(); bud++)
+            for (size_t bud = 0; bud < grower.budsOf(*node).size(); bud++)
               if (siteCount() < siteLimit && (siteRandom.next() < probability || isRecording)) {
-                const Vec3 radial = vector3::RotAxis(node->normal, node->direction, node->buds[bud]);
+                const Vec3 radial = vector3::RotAxis(node->normal, node->direction, grower.budsOf(*node)[bud]);
                 Site site;
                 site.position = vector3::AddScaled(node->position, radial, node->radius * 0.9);
                 site.direction = vector3::Norm(vector3::Add(vector3::Scale(radial, 0.75), vector3::Scale(node->direction, 0.25)));
