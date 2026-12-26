@@ -1259,7 +1259,7 @@ struct ReproductionPass {
           const double azimuth = azimuthOffset + (k / petalCount) * js::PI * 2 + (petalVariant ? petalVariant->petal * 0.3 * (js::PI / petalCount) * petalDraw(0) : 0);
           const Vec3 radial = vector3::RotAxis(side, organDirection, azimuth);
           double lobeLength = whorlLength * (tubeRimRadius > 0 ? Clamp(config.corollaTubeWidth, 0.2, 1) : 1);
-          double lobeHalfWidth = whorlLength * (petalCount > 6 ? 0.30 : 0.42) * (1 + 0.5 * cupClamped) * (tubeRimRadius > 0 ? Clamp(config.corollaTubeWidth, 0.2, 2) : 1);
+          double lobeHalfWidth = whorlLength * (petalCount > 6 ? PETAL_HALF_WIDTH_MANY : PETAL_HALF_WIDTH) * (1 + 0.5 * cupClamped) * (tubeRimRadius > 0 ? Clamp(config.corollaTubeWidth, 0.2, 2) : 1);
           double cup = Mix(0.16, 0.42, cupClamped) * Mix(1, 0.35, (cupX - cupClamped) / 0.5);
           Vec3 baseColor = petalBaseColor, tipColor = petalTipColor;
           double outward = pitchOut, upward = pitchUp;

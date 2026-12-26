@@ -25,6 +25,21 @@ constexpr double NET_HALF_WIDTH = 0.085, NET_HEIGHT = 0.07;
 constexpr double MATTE_ROUGHNESS = 0.85;
 // a petal's margin passes 1 + this × petalEdgeTranslucency01 the light its middle does
 constexpr double EDGE_PASSES = 1.5;
+// stripes: how far a band wanders (of its spacing) over patches the fruit's radius over this
+// across; the count from which they turn to fine streaks, and fully
+constexpr double STRIPE_WANDER = 0.4, STRIPE_WANDER_SCALE = 2.5, FINE_STRIPES_FROM = 12, FINE_STRIPES_FULL = 36;
+// russet: patches the fruit's radius over this across, favoured by this much at the stalk end,
+// falling to nothing by this far along
+constexpr double RUSSET_SCALE = 3.2, RUSSET_STALK_BIAS = 0.45, RUSSET_STALK_END = 0.4;
+// a lenticel's rise (× the spacing); the netting's crossing ridges: the share of cells
+// crossed, their net's cells over the net's, and their strength
+constexpr double LENTICEL_RISE = 0.02, NET_CROSS_SHARE = 0.35, NET_CROSS_CELLS = 2.2, NET_CROSS_STRENGTH = 0.7;
+// a petal's veins: their waver (of their spacing), where they fade (of their reach), their
+// soft edge (of the spacing); the spots' span along from the base and across; their size
+// (× the root of the area each has); the eye's rounding off toward the margins and its edge's
+// softness (of its reach); the margin's start across (from the middle) and along
+constexpr double VEIN_WAVER = 0.05, VEIN_FADE_FROM = 0.55, VEIN_EDGE_FROM = 0.06, VEIN_EDGE_TO = 0.16, SPOT_FROM = 0.06, SPOT_ACROSS_FROM = 0.18, SPOT_ACROSS_SPAN = 0.64;
+constexpr double SPOT_RADIUS = 0.3, EYE_ROUNDING = 0.35, EYE_SOFTNESS = 0.15, MARGIN_FROM = 0.55, MARGIN_TIP_FROM = 0.8;
 
 uint32_t Mix32(uint32_t x) {
   x ^= x >> 16;
@@ -151,6 +166,9 @@ struct SkinGrid {
 
 uint8_t Byte(double x) { return static_cast<uint8_t>(js::Round(Clamp(x, 0, 1) * 255)); }
 
+uint32_t FruitSkinSeed(const Params& config) { return Hash32(js::Round(Clamp(config.fruitStripeCount, 0, 60)), config.fruitScale * 1e4, 0x5c1); }
+uint32_t PetalSeed(const Params& config) { return Hash32(js::Round(Clamp(config.petalVeins, 0, 30)), js::Round(Clamp(config.petalSpots, 0, 80)), 0x9e7a1); }
+
 FruitSkinTexture MakeFruitSkin(const Params& config) {
   FruitSkinTexture out;
   const double stripes = js::Round(Clamp(config.fruitStripeCount, 0, 60)), russet = Clamp(config.fruitRusset, 0, 1);
@@ -167,7 +185,7 @@ FruitSkinTexture MakeFruitSkin(const Params& config) {
   const size_t count = static_cast<size_t>(width) * height;
   std::vector<double> stripe(count, 0), russetNoise(count, 0), lenticel(count, 0), netting(count, 0), relief(count, 0);
   const double lenticelRadius = Clamp(config.fruitLenticelRadius, 0.03, 0.45);
-  const uint32_t seed = Hash32(stripes, config.fruitScale * 1e4, 0x5c1);
+  const uint32_t seed = FruitSkinSeed(config);
   for (uint32_t row = 0; row < height; row++) {
     const double v = (row + 0.5) / height, y = grid.arcAt(v), girth = 2 * js::PI * shape.radiusAt(v);
     for (uint32_t column = 0; column < width; column++) {
@@ -177,22 +195,22 @@ FruitSkinTexture MakeFruitSkin(const Params& config) {
       if (stripes >= 1) {
         // bands round the fruit that wander and fray along it; many fine ones (an apple's
         // streaks) each of its own width and broken along its length
-        const double wander = Fbm(vector3::Scale(p, 2.5 / shape.radius), seed) - 0.5, fray = Noise(vector3::Scale(p, 14 / shape.radius), seed + 7) - 0.5;
-        const double phase = stripes * around + 0.4 * wander;
+        const double wander = Fbm(vector3::Scale(p, STRIPE_WANDER_SCALE / shape.radius), seed) - 0.5, fray = Noise(vector3::Scale(p, 14 / shape.radius), seed + 7) - 0.5;
+        const double phase = stripes * around + STRIPE_WANDER * wander;
         const double band = js::Floor(phase), within = phase - band;
         const auto bands = static_cast<int64_t>(stripes), which = ((static_cast<int64_t>(band) % bands) + bands) % bands;
-        const double fine = SmoothStep(12, 36, stripes), share = Mix(STRIPE_SHARE, 0.2 + 0.6 * Unit(which, 0, 0, seed + 9), fine);
+        const double fine = SmoothStep(FINE_STRIPES_FROM, FINE_STRIPES_FULL, stripes), share = Mix(STRIPE_SHARE, 0.2 + 0.6 * Unit(which, 0, 0, seed + 9), fine);
         const double unbroken = Noise({static_cast<double>(which) * 7.3, v * 5, 0}, seed + 10) - 0.5 + 0.5 * (Unit(which, 1, 0, seed + 9) - 0.5);
         const double edge = js::Cos((within - 0.5) * 2 * js::PI) + 0.55 * fray - js::Cos(share * js::PI) - fine * 3 * js::Max(0.0, -unbroken);
         stripe[at] = SmoothStep(-0.12, 0.12, edge);
       }
       // (patches from the stalk end out)
-      if (russet > 0) russetNoise[at] = Fbm(vector3::Scale(p, 3.2 / shape.radius), seed + 11) + 0.45 * (1 - SmoothStep(0, 0.4, v));
+      if (russet > 0) russetNoise[at] = Fbm(vector3::Scale(p, RUSSET_SCALE / shape.radius), seed + 11) + RUSSET_STALK_BIAS * (1 - SmoothStep(0, RUSSET_STALK_END, v));
       if (lenticelSpacing > 0) {
         const Cells cells = grid.cells(around, y, girth, lenticelSpacing, seed + 21);
         const double radius = lenticelRadius * (0.65 + 0.7 * cells.id);
         lenticel[at] = 1 - SmoothStep(radius * 0.7, radius * 1.15, cells.nearest);
-        relief[at] += 0.02 * lenticelSpacing * Bump(cells.nearest / radius);
+        relief[at] += LENTICEL_RISE * lenticelSpacing * Bump(cells.nearest / radius);
       }
       if (glandSpacing > 0) {
         const Cells cells = grid.cells(around, y, girth, glandSpacing, seed + 31);
@@ -200,9 +218,9 @@ FruitSkinTexture MakeFruitSkin(const Params& config) {
       }
       if (netSpacing > 0) {
         // the net's ridges, and fainter ones crossing some of its cells
-        const Cells coarse = grid.cells(around, y, girth, netSpacing, seed + 41), fine = grid.cells(around, y, girth, netSpacing / 2.2, seed + 43);
+        const Cells coarse = grid.cells(around, y, girth, netSpacing, seed + 41), fine = grid.cells(around, y, girth, netSpacing / NET_CROSS_CELLS, seed + 43);
         const double ridge = 1 - SmoothStep(NET_HALF_WIDTH * 0.6, NET_HALF_WIDTH * 1.4, coarse.inside);
-        const double crossing = coarse.id < 0.35 ? 0.7 * (1 - SmoothStep(NET_HALF_WIDTH * 0.4, NET_HALF_WIDTH * 1.1, fine.inside)) : 0;
+        const double crossing = coarse.id < NET_CROSS_SHARE ? NET_CROSS_STRENGTH * (1 - SmoothStep(NET_HALF_WIDTH * 0.4, NET_HALF_WIDTH * 1.1, fine.inside)) : 0;
         netting[at] = js::Max(ridge, crossing);
         relief[at] += NET_HEIGHT * netSpacing * js::Max(Bump(coarse.inside / (NET_HALF_WIDTH * 1.6)), crossing * Bump(fine.inside / (NET_HALF_WIDTH * 1.2)));
       }
@@ -269,16 +287,16 @@ PetalTexture MakePetals(const Params& config) {
   PetalTexture out;
   const double veins = js::Round(Clamp(config.petalVeins, 0, 30)), veinReach = Clamp(config.petalVeinReach, 0.05, 1);
   const double eye = Clamp(config.petalEyeReach, 0, 0.9), spots = js::Round(Clamp(config.petalSpots, 0, 80)), spotReach = Clamp(config.petalSpotReach, 0.05, 1);
-  const uint32_t seed = Hash32(veins, spots, 0x9e7a1);
+  const uint32_t seed = PetalSeed(config);
   // the spots: scattered over the petal's middle from its base to spotReach, smaller outward
   struct Spot {
     double u, v, radius;
   };
   std::vector<Spot> spotPlaces;
-  const double spotArea = js::Max(0.01, (spotReach - 0.06) * 0.64);
+  const double spotArea = js::Max(0.01, (spotReach - SPOT_FROM) * SPOT_ACROSS_SPAN);
   for (double k = 0; k < spots; k++) {
-    const double v = 0.06 + (spotReach - 0.06) * (Hash32(seed, k, 1) / 4294967296.0), u = 0.18 + 0.64 * (Hash32(seed, k, 2) / 4294967296.0);
-    spotPlaces.push_back({u, v, 0.3 * js::Sqrt(spotArea / spots) * (0.6 + 0.6 * (Hash32(seed, k, 3) / 4294967296.0)) * (1.15 - 0.4 * v / spotReach)});
+    const double v = SPOT_FROM + (spotReach - SPOT_FROM) * (Hash32(seed, k, 1) / 4294967296.0), u = SPOT_ACROSS_FROM + SPOT_ACROSS_SPAN * (Hash32(seed, k, 2) / 4294967296.0);
+    spotPlaces.push_back({u, v, SPOT_RADIUS * js::Sqrt(spotArea / spots) * (0.6 + 0.6 * (Hash32(seed, k, 3) / 4294967296.0)) * (1.15 - 0.4 * v / spotReach)});
   }
   out.width = PETAL_WIDTH;
   out.height = PETAL_HEIGHT;
@@ -291,16 +309,16 @@ PetalTexture MakePetals(const Params& config) {
       if (veins >= 1 && v < veinReach) {
         // each vein at its place across, wavering a little, fading toward its end
         const double place = u * veins - 0.5, nearest = Clamp(js::Round(place), 0, veins - 1);
-        const double offset = place - nearest - 0.05 * js::Sin(v * 7 + nearest * 2.1);
-        const double strength = (1 - SmoothStep(veinReach * 0.55, veinReach, v)) * (0.65 + 0.35 * (1 - v / veinReach));
-        vein = strength * (1 - SmoothStep(0.06, 0.16, js::Abs(offset)));
+        const double offset = place - nearest - VEIN_WAVER * js::Sin(v * 7 + nearest * 2.1);
+        const double strength = (1 - SmoothStep(veinReach * VEIN_FADE_FROM, veinReach, v)) * (0.65 + 0.35 * (1 - v / veinReach));
+        vein = strength * (1 - SmoothStep(VEIN_EDGE_FROM, VEIN_EDGE_TO, js::Abs(offset)));
       }
       double spot = 0;
       for (const Spot& s : spotPlaces) spot = js::Max(spot, 1 - SmoothStep(s.radius * 0.75, s.radius * 1.1, js::Hypot((u - s.u) * PETAL_ASPECT, v - s.v)));
       // the eye: reaching furthest along the middle, rounded off toward the margins
-      const double eyeEdge = eye * (1 - 0.35 * across * across), soft = js::Max(0.02, 0.15 * eye);
+      const double eyeEdge = eye * (1 - EYE_ROUNDING * across * across), soft = js::Max(0.02, EYE_SOFTNESS * eye);
       const double eyeShare = eye > 0 ? 1 - SmoothStep(eyeEdge - soft, eyeEdge + soft, v) : 0;
-      const double margin = js::Max(SmoothStep(0.55, 1, across), SmoothStep(0.8, 1, v));
+      const double margin = js::Max(SmoothStep(MARGIN_FROM, 1, across), SmoothStep(MARGIN_TIP_FROM, 1, v));
       uint8_t* texel = &out.pixels[(static_cast<size_t>(row) * PETAL_WIDTH + column) * 4];
       texel[0] = Byte(vein);
       texel[1] = Byte(spot);
@@ -398,6 +416,68 @@ FruitSkinImages FruitSkinGltf(const Params& config, const FruitSkinTexture& maps
     out.surface[at * 4 + 2] = 0;
     out.surface[at * 4 + 3] = 255;
   }
+  return out;
+}
+
+FruitSkinLayout FruitSkinLayoutOf(const Params& config) {
+  FruitSkinLayout out;
+  out.stripes = js::Round(Clamp(config.fruitStripeCount, 0, 60));
+  out.russet = Clamp(config.fruitRusset, 0, 1);
+  out.lenticelSpacing = Clamp(config.fruitLenticelSpacing, 0, 0.02);
+  out.lenticelRadius = Clamp(config.fruitLenticelRadius, 0.03, 0.45);
+  out.glandSpacing = Clamp(config.fruitOilGlandSpacing, 0, 0.005);
+  out.netSpacing = Clamp(config.fruitNettingSpacing, 0, 0.03);
+  const SkinGrid grid{FruitShape(config)};
+  out.meridian = grid.length();
+  constexpr int every = SkinGrid::SAMPLES / FruitSkinLayout::OUTLINE_STEPS;
+  for (int k = 0; k <= SkinGrid::SAMPLES; k += every) {
+    out.arcs.push_back(grid.arcs[static_cast<size_t>(k)]);
+    out.girths.push_back(2 * js::PI * grid.radii[static_cast<size_t>(k)]);
+  }
+  out.stripeShare = STRIPE_SHARE;
+  out.fineFrom = FINE_STRIPES_FROM;
+  out.fineFull = FINE_STRIPES_FULL;
+  out.stripeWander = STRIPE_WANDER;
+  out.russetStalkEnd = RUSSET_STALK_END;
+  out.russetStalkBias = RUSSET_STALK_BIAS;
+  out.lenticelSpread = 0.35; // (radii 0.65 .. 1.35 ×)
+  out.lenticelRise = LENTICEL_RISE;
+  out.glandRadius = GLAND_RADIUS;
+  out.glandDepth = GLAND_DEPTH;
+  out.glandSpread = 0.3; // (depths 0.7 .. 1.3 ×)
+  out.netHalfWidth = NET_HALF_WIDTH;
+  out.netHeight = NET_HEIGHT;
+  out.netCrossShare = NET_CROSS_SHARE;
+  out.netCrossSize = 1 / NET_CROSS_CELLS;
+  out.netCrossStrength = NET_CROSS_STRENGTH;
+  out.corkRoughness = MATTE_ROUGHNESS;
+  out.seed = FruitSkinSeed(config);
+  return out;
+}
+
+PetalLayout PetalLayoutOf(const Params& config) {
+  PetalLayout out;
+  out.veins = js::Round(Clamp(config.petalVeins, 0, 30));
+  out.veinReach = Clamp(config.petalVeinReach, 0.05, 1);
+  out.veinFadeFrom = VEIN_FADE_FROM;
+  out.veinHalfWidth = (VEIN_EDGE_FROM + VEIN_EDGE_TO) / 2;
+  out.veinWaver = VEIN_WAVER;
+  out.eye = Clamp(config.petalEyeReach, 0, 0.9);
+  out.eyeRounding = EYE_ROUNDING;
+  out.eyeSoftness = EYE_SOFTNESS;
+  out.spots = js::Round(Clamp(config.petalSpots, 0, 80));
+  out.spotReach = Clamp(config.petalSpotReach, 0.05, 1);
+  out.spotFrom = SPOT_FROM;
+  out.spotAcrossFrom = SPOT_ACROSS_FROM;
+  out.spotAcrossTo = SPOT_ACROSS_FROM + SPOT_ACROSS_SPAN;
+  out.spotRadius = SPOT_RADIUS;
+  out.marginFrom = MARGIN_FROM;
+  out.marginTipFrom = MARGIN_TIP_FROM;
+  // (as the grower shapes an ordinary petal: its cup and a corolla tube's width widen it)
+  const double count = PetalLobes(config), cup = js::Min(1, Clamp(js::OrElse(config.corollaCup, 0), 0, 1.5));
+  const double tubeWidth = js::OrElse(config.corollaFusion, 0) > 0.12 ? Clamp(config.corollaTubeWidth, 0.2, 2) / Clamp(config.corollaTubeWidth, 0.2, 1) : 1;
+  out.widthRatio = 2 * (count > 6 ? PETAL_HALF_WIDTH_MANY : PETAL_HALF_WIDTH) * (1 + 0.5 * cup) * tubeWidth;
+  out.seed = PetalSeed(config);
   return out;
 }
 

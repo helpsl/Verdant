@@ -1614,6 +1614,59 @@ struct SurfaceImages {
   uint32_t baseColor = NO_IMAGE, roughness = NO_IMAGE, normal = NO_IMAGE, coat = NO_IMAGE, transmission = NO_IMAGE;
   double roughnessFactor = 0, transmissionScale = 1;
 };
+// How the reference viewer draws the bark (BarkExtras): the pattern from this share of its size
+// in a stem's radius, full from this; the old bark's band (of its radius) and its raggedness, a
+// noise with features its size over this; the young bark's band; moss's and lichen's grain
+constexpr double PATTERN_FROM_RADIUS = 0.2, PATTERN_FULL_RADIUS = 0.8, OLD_BARK_BAND_FROM = 0.85, OLD_BARK_BAND_TO = 1.15, OLD_BARK_RAGGED = 0.3, OLD_BARK_RAGGED_SIZE = 1 / 0.6;
+constexpr double YOUNG_BARK_BAND_FROM = 0.8, YOUNG_BARK_BAND_TO = 1.25, MOSS_SHOOT_M = 0.0015, LICHEN_AREOLE_M = 0.0012;
+// moss cushions a few cm across on old wood; lichen crusts smaller, on twigs too: the stem
+// radius each covers fully from, and its patches' size (m)
+constexpr double MOSS_FULL_FROM_RADIUS_M = 0.015, MOSS_PATCH_M = 0.04, LICHEN_FULL_FROM_RADIUS_M = 0.004, LICHEN_PATCH_M = 0.02;
+// a bark shape as the output has it: the controls, and the measures of the pattern drawn
+VerdantBarkShape BarkShapeRecord(const BarkShape& controls, const BarkShape& drawn) {
+  VerdantBarkShape shape{};
+  shape.twistDeg = controls.twistDeg;
+  shape.ridgeInterlace01 = controls.interlace;
+  shape.ridgeBreak01 = controls.ridgeBreak;
+  shape.furrowToRidgeRatio = controls.furrowToRidge;
+  shape.ridgeFlat01 = controls.ridgeFlat;
+  shape.plateAspectRatio = controls.plateAspect;
+  shape.crackDepth01 = controls.crackDepth;
+  shape.lenticelLengthRatio = controls.lenticelLength;
+  shape.lenticelSpacingRatio = controls.lenticelSpacing;
+  shape.peelCurl01 = controls.peelCurl;
+  shape.peelShare01 = controls.peelShare;
+  shape.irregularity01 = controls.irregularity;
+  shape.crackSpacingRatio = controls.crackSpacing;
+  const BarkMeasures measures = BarkMeasuresOf(drawn);
+  VerdantBarkMeasures& out = shape.measures;
+  out.unitWidthRatio = measures.unitWidth;
+  out.unitLengthRatio = measures.unitLength;
+  out.blockWidthRatio = measures.blockWidth;
+  out.blockLengthRatio = measures.blockLength;
+  out.crossCrackDepth01 = measures.crossCrackDepth;
+  out.crossCrackHalfWidthRatio = measures.crossCrackHalfWidth;
+  out.fissureSpacingRatio = measures.fissureSpacing;
+  out.fissureLengthRatio = measures.fissureLength;
+  out.fissureDepth01 = measures.fissureDepth;
+  out.lensWidthRatio = measures.lensWidth;
+  out.lensLengthRatio = measures.lensLength;
+  out.layerCount = measures.layerCount;
+  out.flakeLift01 = measures.flakeLift;
+  out.strandWidthRatio = measures.strandWidth;
+  out.heightSpread01 = measures.heightSpread;
+  out.toneSpread01 = measures.toneSpread;
+  out.lenticelShare01 = measures.lenticelShare;
+  out.smallLenticelRatio = measures.smallLenticel;
+  out.smallLenticelShare01 = measures.smallLenticelShare;
+  out.shedShare01 = measures.shedShare;
+  out.curlReach01 = measures.curlReach;
+  out.ringScarWidthRatio = measures.ringScarWidth;
+  out.parastichyLeanRatio = measures.parastichyLean;
+  out.weatheringWidthRatio = measures.weatheringWidth;
+  out.weatheringLengthRatio = measures.weatheringLength;
+  return shape;
+}
 // bark: the wood's, its pattern written as extras.bark, its maps barkImages; veins: the vein
 // texture (images[0]) its normal map and its transmission's; surface: a patterned surface's maps;
 // hairTint: the sheen's colour (silvery when none)
@@ -1670,20 +1723,13 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
     written.relief01 = Clamp(bark->barkRelief, 0, 1);
     if (barkImages.normal != BarkImages::NO_IMAGE) written.texture = block.add(BarkTextureOf(barkImages.normal, barkImages.detail, written.scaleM));
     Fill(written.secondaryColor, HexRgb(bark->barkSecondaryColor.view()));
-    VerdantBarkShape& shape = written.shape;
-    shape.twistDeg = Clamp(bark->barkTwist, -45, 45);
-    shape.ridgeInterlace01 = Clamp(bark->barkInterlace, 0, 1);
-    shape.ridgeBreak01 = Clamp(bark->barkRidgeBreak, 0, 1);
-    shape.furrowToRidgeRatio = Clamp(bark->barkFurrowWidth, 0.05, 3);
-    shape.ridgeFlat01 = Clamp(bark->barkRidgeFlat, 0, 1);
-    shape.plateAspectRatio = Clamp(bark->barkPlateAspect, 0, 6);
-    shape.crackDepth01 = Clamp(bark->barkCrackDepth, 0, 1);
-    shape.lenticelLengthRatio = Clamp(bark->barkLenticelLength, 0.1, 4);
-    shape.lenticelSpacingRatio = Clamp(bark->barkLenticelSpacing, 0, 4);
-    shape.peelCurl01 = Clamp(bark->barkPeelCurl, 0, 1);
-    shape.peelShare01 = Clamp(bark->barkPeelShare, 0, 1);
-    shape.irregularity01 = Clamp(bark->barkIrregularity, 0, 1);
-    shape.crackSpacingRatio = Clamp(bark->barkCrackSpacing, 0, 8);
+    written.shape = BarkShapeRecord(BarkControlsOf(*bark, false), BarkShapeOf(*bark, bark->barkPattern));
+    Fill(written.color, HexRgb(bark->barkColor.view()));
+    Fill(written.deadColor, HexRgb(bark->deadBarkColor.view()));
+    written.furrowDepthM = BARK_DEPTH * written.scaleM * written.relief01;
+    written.patternFromRadiusRatio = PATTERN_FROM_RADIUS;
+    written.patternFullRadiusRatio = PATTERN_FULL_RADIUS;
+    written.seed = BarkSeed(*bark);
     if (!bark->barkOuterColor.null && bark->barkOuterColor.n > 0) {
       VerdantOuterBark outer{};
       Fill(outer.color, HexRgb(bark->barkOuterColor.view()));
@@ -1695,16 +1741,23 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
       old.fromRadiusM = Clamp(bark->oldBarkFromRadius, 0, 1);
       Fill(old.color, HexRgb(bark->oldBarkColor.view()));
       if (barkImages.oldNormal != BarkImages::NO_IMAGE) old.texture = block.add(BarkTextureOf(barkImages.oldNormal, barkImages.oldDetail, written.scaleM));
+      old.shape = BarkShapeRecord(BarkControlsOf(*bark, true), BarkShapeOf(*bark, bark->oldBarkPattern, true));
+      old.bandFromRatio = OLD_BARK_BAND_FROM;
+      old.bandToRatio = OLD_BARK_BAND_TO;
+      old.bandRaggedRatio = OLD_BARK_RAGGED;
+      old.bandRaggedSizeRatio = OLD_BARK_RAGGED_SIZE;
       written.old = block.add(old);
     }
     if (young) {
       VerdantYoungBark youngBark{};
       youngBark.toRadiusM = Clamp(bark->youngBarkToRadius, 0, 0.2);
       Fill(youngBark.color, HexRgb(bark->youngBarkColor.view()));
+      youngBark.bandFromRatio = YOUNG_BARK_BAND_FROM;
+      youngBark.bandToRatio = YOUNG_BARK_BAND_TO;
       written.young = block.add(youngBark);
     }
-    // moss cushions a few cm across on old wood; lichen crusts smaller, on twigs too
-    auto epiphyte = [&](double cover, std::string_view color, double upward, double shade, double fullFromRadius, double patch, double furrowToRidge, double halfHeight, double patchiness) {
+    auto epiphyte = [&](double cover, std::string_view color, double upward, double shade, double fullFromRadius, double patch, double furrowToRidge, double halfHeight, double patchiness,
+                        double detail) {
       VerdantBarkEpiphyte layer{};
       Fill(layer.color, HexRgb(color));
       layer.cover01 = Clamp(cover, 0, 1);
@@ -1715,10 +1768,15 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
       layer.furrowToRidgeRatio = Clamp(furrowToRidge, 0, 6);
       layer.halfHeightM = Clamp(halfHeight, 0, 30);
       layer.patchiness01 = Clamp(patchiness, 0, 1);
+      layer.detailM = detail;
       return block.add(layer);
     };
-    if (mossy) written.moss = epiphyte(bark->mossCover, bark->mossColor.view(), bark->mossUpward, bark->mossShade, 0.015, 0.04, bark->mossFurrowToRidge, bark->mossHalfHeight, bark->mossPatchiness);
-    if (lichened) written.lichen = epiphyte(bark->lichenCover, bark->lichenColor.view(), bark->lichenUpward, bark->lichenShade, 0.004, 0.02, bark->lichenFurrowToRidge, bark->lichenHalfHeight, bark->lichenPatchiness);
+    if (mossy)
+      written.moss = epiphyte(bark->mossCover, bark->mossColor.view(), bark->mossUpward, bark->mossShade, MOSS_FULL_FROM_RADIUS_M, MOSS_PATCH_M, bark->mossFurrowToRidge, bark->mossHalfHeight,
+                              bark->mossPatchiness, MOSS_SHOOT_M);
+    if (lichened)
+      written.lichen = epiphyte(bark->lichenCover, bark->lichenColor.view(), bark->lichenUpward, bark->lichenShade, LICHEN_FULL_FROM_RADIUS_M, LICHEN_PATCH_M, bark->lichenFurrowToRidge,
+                                bark->lichenHalfHeight, bark->lichenPatchiness, LICHEN_AREOLE_M);
     out.extras = block.add(extras);
   }
   if (transmissionFactor <= 0 && hairFactor <= 0 && bloomFactor <= 0 && glossFactor <= 0) return out;
@@ -1825,11 +1883,13 @@ Transmission TransmissionOf(const Vec3& transmittance) {
 }
 VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
   VerdantPlantMaterials out{};
-  // the images: the leaves' veins, then the bark's maps, then the old bark's (its own pattern's)
+  // the images (HostOptions.bakeSurfaceImages; else none): the leaves' veins, then the bark's
+  // maps, then the old bark's (its own pattern's or shape's)
+  const bool bake = config.bakeSurfaceImages;
   std::vector<const std::vector<uint8_t>*> pixels;
   std::vector<std::array<uint32_t, 2>> sizes;
   std::vector<bool> repeats;
-  const LeafVeinTexture veins = LeafVeins(config);
+  const LeafVeinTexture veins = bake ? LeafVeins(config) : LeafVeinTexture{};
   if (veins.width > 0) {
     pixels.push_back(&veins.pixels);
     sizes.push_back({veins.width, veins.height});
@@ -1843,9 +1903,9 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
   }
   const bool aged = config.oldBarkFromRadius > 0;
   static const BarkTexture none;
-  const BarkShape barkShape = BarkShapeOf(config, config.barkPattern), oldShape = BarkShapeOf(config, config.oldBarkPattern);
-  const BarkTexture& barkMaps = BarkMaps(barkShape);
-  const BarkTexture& oldMaps = aged && config.oldBarkPattern != config.barkPattern ? BarkMaps(oldShape) : none;
+  const BarkShape barkShape = BarkShapeOf(config, config.barkPattern), oldShape = BarkShapeOf(config, config.oldBarkPattern, true);
+  const BarkTexture& barkMaps = bake ? BarkMaps(barkShape) : none;
+  const BarkTexture& oldMaps = bake && aged && !(oldShape == barkShape) ? BarkMaps(oldShape) : none;
   BarkImages barkImages;
   auto addMaps = [&](const BarkTexture& maps, uint32_t& normal, uint32_t& detail) {
     if (maps.width == 0) return;
@@ -1860,7 +1920,7 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
   addMaps(barkMaps, barkImages.normal, barkImages.detail);
   if (oldMaps.width > 0)
     addMaps(oldMaps, barkImages.oldNormal, barkImages.oldDetail);
-  else if (aged && config.oldBarkPattern != BarkPattern::Smooth) {
+  else if (bake && aged && config.oldBarkPattern != BarkPattern::Smooth) {
     barkImages.oldNormal = barkImages.normal;
     barkImages.oldDetail = barkImages.detail;
   }
@@ -1878,6 +1938,43 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
   if (veins.width > 0 && leaf.factor > 0) leaf.factor = js::Min(1, leaf.factor / js::Max(0.05, veins.meanPassed));
   out.leaves = Material(block, VerdantMaterialNameLeaves, config.leafRoughness, config.leafTwoSided, leaf.factor, leaf.color, config.leafPubescence, config.leafGlaucousness,
                         config.leafCuticleGloss, nullptr, veins.width > 0);
+  const LeafVenationLayout venation = LeafVenationOf(config);
+  if (config.leafVenation != LeafVenation::None) {
+    VerdantLeafVenation written{};
+    written.kind = static_cast<uint8_t>(config.leafVenation);
+    written.laminaAspectRatio = venation.aspect;
+    written.laminaPeakPos01 = venation.peak;
+    written.veinCount = venation.pairs;
+    written.secondaryAngleDeg = venation.angleDeg;
+    written.relief01 = venation.relief;
+    written.shade01 = venation.shade;
+    written.net01 = venation.net;
+    written.grooveDepthRatio = venation.grooveDepth;
+    written.midribHalfWidthRatio = venation.midribWidth;
+    written.midribTipRatio = venation.midribTip;
+    written.parallelMidribRatio = venation.parallelMidrib;
+    written.secondaryHalfWidthRatio = venation.secondaryWidth;
+    written.secondaryMarginRatio = venation.secondaryMargin;
+    written.parallelHalfWidthRatio = venation.parallelWidth;
+    written.netHalfWidthRatio = venation.netWidth;
+    written.midribShade01 = venation.midribShade;
+    written.secondaryShade01 = venation.secondaryShade;
+    written.netShade01 = venation.netShade;
+    written.secondaryFrom01 = venation.secondaryStart;
+    written.secondarySpan01 = venation.secondarySpan;
+    written.secondaryStagger01 = venation.secondaryStagger;
+    written.secondaryJitter01 = venation.secondaryJitter;
+    written.secondaryArch = venation.secondaryArch;
+    written.secondaryFadeFrom01 = venation.secondaryFadeFrom;
+    written.secondaryFadeTo01 = venation.secondaryFadeTo;
+    written.forkFrom01 = venation.forkStart;
+    written.forkSpan01 = venation.forkSpan;
+    written.areoleSizeRatio = venation.areoleSize;
+    written.crossVeinletShare01 = venation.crossVeinletShare;
+    written.meanLightPassed01 = venation.meanPassed;
+    written.seed = venation.seed;
+    out.leaves.venation = block.add(written);
+  }
   // then the fruit skin's pattern and relief, then the petals'
   auto addImage = [&](const std::vector<uint8_t>& image, uint32_t width, uint32_t height, bool repeat) {
     pixels.push_back(&image);
@@ -1905,7 +2002,8 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
   FruitSkinImages skinImages;
   PetalImage petalImage;
   if (FruitSkinPatterned(config)) {
-    const FruitSkinTexture& maps = FruitSkinMaps(config);
+    static const FruitSkinTexture noMaps;
+    const FruitSkinTexture& maps = bake ? FruitSkinMaps(config) : noMaps;
     VerdantFruitSkin skin{};
     skin.blush01 = Clamp(config.fruitBlush, 0, 1);
     Fill(skin.blushColor, HexRgb(config.fruitBlushColor.view()));
@@ -1917,23 +2015,52 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     Fill(skin.lenticelColor, HexRgb(config.fruitLenticelColor.view()));
     Fill(skin.nettingColor, HexRgb(config.fruitNettingColor.view()));
     Fill(skin.skinColor, HexRgb(config.fruitMatureColor.view()));
+    const FruitSkinLayout layout = FruitSkinLayoutOf(config);
+    skin.skinLengthM = layout.meridian;
+    skin.arcM = block.list(layout.arcs);
+    skin.girthM = block.list(layout.girths);
+    skin.stripeCount = layout.stripes;
+    skin.stripeShare01 = layout.stripeShare;
+    skin.fineStripesFromCount = layout.fineFrom;
+    skin.fineStripesFullCount = layout.fineFull;
+    skin.stripeWander01 = layout.stripeWander;
+    skin.russet01 = layout.russet;
+    skin.russetStalkEnd01 = layout.russetStalkEnd;
+    skin.russetStalkBias01 = layout.russetStalkBias;
+    skin.lenticelSpacingM = layout.lenticelSpacing;
+    skin.lenticelRadiusRatio = layout.lenticelRadius;
+    skin.lenticelSizeSpread01 = layout.lenticelSpread;
+    skin.lenticelRiseRatio = layout.lenticelRise;
+    skin.oilGlandSpacingM = layout.glandSpacing;
+    skin.glandPitRadiusRatio = layout.glandRadius;
+    skin.glandPitDepthRatio = layout.glandDepth;
+    skin.glandDepthSpread01 = layout.glandSpread;
+    skin.nettingSpacingM = layout.netSpacing;
+    skin.nettingRidgeHalfWidthRatio = layout.netHalfWidth;
+    skin.nettingRidgeHeightRatio = layout.netHeight;
+    skin.nettingCrossShare01 = layout.netCrossShare;
+    skin.nettingCrossSizeRatio = layout.netCrossSize;
+    skin.nettingCrossStrength01 = layout.netCrossStrength;
+    skin.corkRoughness01 = layout.corkRoughness;
+    skin.seed = layout.seed;
     SurfaceImages surface;
-    if (maps.width > 0) skin.pattern = block.add(addImage(maps.pattern, maps.width, maps.height, true));
-    skinImages = FruitSkinGltf(config, maps);
-    surface.baseColor = addImage(skinImages.albedo, skinImages.width, skinImages.height, true);
-    if (!skinImages.surface.empty()) {
-      surface.roughness = surface.coat = addImage(skinImages.surface, skinImages.width, skinImages.height, true);
-      surface.roughnessFactor = skinImages.roughnessFactor;
-    }
-    if (!maps.normal.empty()) {
-      surface.normal = addImage(maps.normal, maps.width, maps.height, true);
-      skin.normal = block.add(surface.normal);
+    if (bake) {
+      if (maps.width > 0) skin.pattern = block.add(addImage(maps.pattern, maps.width, maps.height, true));
+      skinImages = FruitSkinGltf(config, maps);
+      surface.baseColor = addImage(skinImages.albedo, skinImages.width, skinImages.height, true);
+      if (!skinImages.surface.empty()) {
+        surface.roughness = surface.coat = addImage(skinImages.surface, skinImages.width, skinImages.height, true);
+        surface.roughnessFactor = skinImages.roughnessFactor;
+      }
+      if (!maps.normal.empty()) {
+        surface.normal = addImage(maps.normal, maps.width, maps.height, true);
+        skin.normal = block.add(surface.normal);
+      }
     }
     skin.material = reproductiveMaterial(VerdantMaterialNameFruitSkin, surface);
     out.fruitSkin = block.add(skin);
   }
-  const PetalTexture& petalMaps = PetalMaps(config);
-  if (petalMaps.width > 0) {
+  if (PetalsPatterned(config)) {
     VerdantPetalPattern petals{};
     Fill(petals.veinColor, HexRgb(config.petalVeinColor.view()));
     Fill(petals.eyeColor, HexRgb(config.petalEyeColor.view()));
@@ -1943,20 +2070,54 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     const PetalShades shades = PetalColors(config);
     Fill(petals.baseColor, shades.base);
     Fill(petals.tipColor, shades.tip);
-    petals.texture = addImage(petalMaps.pixels, petalMaps.width, petalMaps.height, true);
-    petalImage = PetalGltf(config, petalMaps);
+    const PetalLayout layout = PetalLayoutOf(config);
+    petals.veinCount = layout.veins;
+    petals.veinReach01 = layout.veinReach;
+    petals.veinFadeFrom01 = layout.veinFadeFrom;
+    petals.veinHalfWidth01 = layout.veinHalfWidth;
+    petals.veinWaver01 = layout.veinWaver;
+    petals.eyeReach01 = layout.eye;
+    petals.eyeRounding01 = layout.eyeRounding;
+    petals.eyeSoftness01 = layout.eyeSoftness;
+    petals.spotCount = layout.spots;
+    petals.spotReach01 = layout.spotReach;
+    petals.spotFrom01 = layout.spotFrom;
+    petals.spotAcrossFrom01 = layout.spotAcrossFrom;
+    petals.spotAcrossTo01 = layout.spotAcrossTo;
+    petals.spotRadiusRatio = layout.spotRadius;
+    petals.marginFrom01 = layout.marginFrom;
+    petals.marginTipFrom01 = layout.marginTipFrom;
+    petals.widthRatio = layout.widthRatio;
+    petals.seed = layout.seed;
     SurfaceImages surface;
-    surface.baseColor = surface.transmission = addImage(petalImage.pixels, petalMaps.width, petalMaps.height, true);
-    surface.transmissionScale = petalImage.transmissionScale;
+    if (bake) {
+      const PetalTexture& petalMaps = PetalMaps(config);
+      petals.texture = block.add(addImage(petalMaps.pixels, petalMaps.width, petalMaps.height, true));
+      petalImage = PetalGltf(config, petalMaps);
+      surface.baseColor = surface.transmission = addImage(petalImage.pixels, petalMaps.width, petalMaps.height, true);
+      surface.transmissionScale = petalImage.transmissionScale;
+    }
     petals.material = reproductiveMaterial(VerdantMaterialNamePetals, surface);
     out.petals = block.add(petals);
   }
-  if (!veins.undersidePixels.empty()) {
+  {
     VerdantLeafUnderside underside{};
-    underside.texture.index = undersideImage;
-    underside.texture.scale = 1;
+    if (!veins.undersidePixels.empty()) {
+      VerdantNormalTextureInfo texture{};
+      texture.index = undersideImage;
+      texture.scale = 1;
+      underside.texture = block.add(texture);
+    }
     const Vec3 sori = HexRgb(config.leafSoriColor.view());
     Fill(underside.soriColor, {sori[0], sori[1], sori[2]});
+    Fill(underside.abaxialColor, HexRgb(config.abaxialColor.view()));
+    underside.roughness01 = Mix(out.leaves.pbrMetallicRoughness.roughnessFactor, 1, 0.5);
+    underside.sori = static_cast<uint8_t>(venation.sori);
+    underside.soriSizeRatio = venation.soriSize;
+    underside.soriFrom01 = venation.soriFrom;
+    underside.soriTo01 = venation.soriTo;
+    underside.soriRiseRatio = venation.soriRise;
+    underside.soriShade01 = venation.soriShade;
     out.leaves.underside = block.add(underside);
   }
   out.images = block.records<VerdantImage>(pixels.size());

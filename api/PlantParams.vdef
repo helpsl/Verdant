@@ -1185,10 +1185,11 @@ struct Wood {
   // barkAlbedo.
   // Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.
   barkOuterAlbedo: Albedo? = null @range(0.02, 0.75) @core(barkOuterColor)
-  // The bark pattern's shape (the bark and old bark alike; each pattern reads the controls it
-  // has). Furrow Twist: the lean of the furrows, plates and fibres from the stem's axis, toward
-  // the bark maps' +u (round the stem) as they rise; rounded so the bark's tile repeats, to
-  // steps of about 6° on coarse patterns. Furrowed, Plated, Scaly, Fibrous.
+  // The bark pattern's shape (the old bark's too, where its own oldBark* is null; each pattern
+  // reads the controls it has). Furrow Twist: the lean of the furrows, plates and fibres from
+  // the stem's axis, toward the bark maps' +u (round the stem) as they rise; rounded so the
+  // bark's tile repeats, to steps of about 6° on coarse patterns. Furrowed, Plated, Scaly,
+  // Fibrous.
   // Measured: most trees 0; sweet chestnut's spiral furrows 20 .. 45 on old trunks, an old
   // olive's or pomegranate's twisted trunk 15 .. 40, junipers' and cypresses' fibres 10 .. 30.
   barkFurrowTwistDeg: f64 = 0 @range(-45, 45) @core(barkTwist)
@@ -1244,6 +1245,11 @@ struct Wood {
   // Furrowed ridge's blocks also stand at uneven heights. Every pattern but RingScarred and
   // LeafBases.
   barkIrregularity01: f64 = 0.5 @range(0, 1) @core(barkIrregularity)
+  // Bark Seed: where the pattern's ridges, plates and lenticels fall. 0: the pattern's own
+  // layout, the same on every plant with the same bark; any other whole number gives each
+  // plant its own (set it from the plant's seed for a stand of trees). Passed as
+  // BarkExtras.seed.
+  barkSeed: f64 = 0 @range(0, 4294967295) @core(barkSeed)
   // Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0:
   // one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper
   // trunk).
@@ -1253,6 +1259,22 @@ struct Wood {
   // Albedo: old bark.
   // Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.
   oldBarkAlbedo: Albedo = [0.042, 0.032, 0.024] @range(0.02, 0.75) @core(oldBarkColor)
+  // The old bark's own shape (OldBark.shape), each as the bark's control of the same name
+  // reads it; null = the bark's (barkFurrowTwistDeg .. barkIrregularity01): a birch's fissured
+  // base, a pine's deep plates under the thin flakes of its upper trunk.
+  oldBarkFurrowTwistDeg: f64? = null @range(-45, 45) @core(oldBarkTwist)
+  oldBarkRidgeInterlace01: f64? = null @range(0, 1) @core(oldBarkInterlace)
+  oldBarkRidgeBreak01: f64? = null @range(0, 1) @core(oldBarkRidgeBreak)
+  oldBarkCrackSpacingRatio: f64? = null @range(0, 8) @core(oldBarkCrackSpacing)
+  oldBarkFurrowToRidgeRatio: f64? = null @range(0.05, 3) @core(oldBarkFurrowWidth)
+  oldBarkRidgeFlat01: f64? = null @range(0, 1) @core(oldBarkRidgeFlat)
+  oldBarkPlateAspectRatio: f64? = null @range(0, 6) @core(oldBarkPlateAspect)
+  oldBarkCrackDepth01: f64? = null @range(0, 1) @core(oldBarkCrackDepth)
+  oldBarkLenticelLengthRatio: f64? = null @range(0.1, 4) @core(oldBarkLenticelLength)
+  oldBarkLenticelSpacingRatio: f64? = null @range(0, 4) @core(oldBarkLenticelSpacing)
+  oldBarkPeelCurl01: f64? = null @range(0, 1) @core(oldBarkPeelCurl)
+  oldBarkPeelShare01: f64? = null @range(0, 1) @core(oldBarkPeelShare)
+  oldBarkIrregularity01: f64? = null @range(0, 1) @core(oldBarkIrregularity)
   // Young Bark: the stem radius below which the bark is the young shoots' own colour (0: none;
   // a birch's or an aspen's red-brown twigs under its white limbs, a dogwood's red shoots).
   youngBarkToRadiusM: f64 = 0 @range(0, 0.2) @core(youngBarkToRadius)
@@ -2251,6 +2273,15 @@ struct HostOptions @options {
   // level (TemplatePart.cards; PlantMaterials.leafCards, alphaMode MASK), for a viewer that
   // alpha-tests them. false: those levels are meshes of the simplified outline.
   leafCards: bool = false
+  // true: Verdant bakes its own images of the textured surfaces (PlantMaterials.images: the
+  // bark's and old bark's maps, the leaves' veins and underside, the fruit skin's and the
+  // petals'), and the materials index them. false: none of those images, nor the indices
+  // into them (BarkExtras.texture, OldBark.texture, Material.normalTexture and
+  // occlusionTexture, LeafUnderside.texture, FruitSkin.pattern and normal, PetalPattern.texture,
+  // the patterned surfaces' glTF textures); each surface's description (BarkExtras,
+  // LeafVenation, LeafUnderside, FruitSkin, PetalPattern) is the same either way and complete
+  // for a host to make its own images from. The leaf cards' masks follow leafCards.
+  bakeSurfaceImages: bool = true
 }
 
 ts {
