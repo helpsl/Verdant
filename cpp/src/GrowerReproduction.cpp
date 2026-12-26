@@ -1044,7 +1044,7 @@ struct ReproductionPass {
     organInstance(Spike, 0, 1, build, position, frame[0], frame[1], frame[2], NO_BEND, spikeletTimeline, sock, false);
     if (!flowering) return;
     // each flower its own instance, so it opens in its place
-    const double flowerCount = js::Min(floretCount, SPIKE_MAX_FLOWERS);
+    const double flowerCount = js::Min(floretCount, IsNull(config.spikeFlowerCount) ? SPIKE_MAX_FLOWERS : Clamp(js::Round(config.spikeFlowerCount), 1, 600));
     auto placed = [&](const Vec3& local) { return vector3::Add(vector3::Scale(frame[0], local[0]), vector3::Add(vector3::Scale(frame[1], local[1]), vector3::Scale(frame[2], local[2]))); };
     for (double index = 0; index < flowerCount; index++) {
       const SpikeFloretPlace place = spikeFloretAt(index * (floretCount / flowerCount), floretCount);
@@ -2095,8 +2095,11 @@ void ReproductionPass::run() {
         }
       }
       if (config.inflPos == InflorescencePosition::Cauliflorous && branch.order <= Clamp(js::Round(config.cauliflorousMaxOrder), 0, 8)) {
-        for (size_t i = 2; i + 1 < matureNodes.size(); i += 2)
-          if (siteCount() < siteLimit && siteRandom.next() < 0.48) {
+        // (null: every other node, about half of them)
+        const bool everyNode = !IsNull(config.cauliflorousNodeShare);
+        const double nodeShare = everyNode ? Clamp(config.cauliflorousNodeShare, 0, 1) : 0.48;
+        for (size_t i = 2; i + 1 < matureNodes.size(); i += everyNode ? 1 : 2)
+          if (siteCount() < siteLimit && siteRandom.next() < nodeShare) {
             Node* node = matureNodes[i];
             const Vec3 radial = vector3::RotAxis(node->normal, node->direction, siteRandom.range(0, 6.28));
             Site site;
@@ -2118,19 +2121,38 @@ void ReproductionPass::run() {
           }
       } else if (config.inflPos == InflorescencePosition::Axillary) {
         const double probability = config.prostrate > 0.35 ? 0.55 : (config.inflorescenceType == InflorescenceLayout::Panicle ? 0.45 : 0.72);
-        for (const int childIndex : branch.matureChildNodes)
-          if (siteCount() < siteLimit && (siteRandom.next() < probability || isRecording)) {
-            Node* node = matureNodes[size_t(childIndex)];
-            const Vec3 radial = vector3::RotAxis(node->normal, node->direction, siteRandom.range(0, 6.28));
-            Site site;
-            site.position = vector3::AddScaled(node->position, radial, node->radius * 0.9);
-            site.direction = vector3::Norm(vector3::Add(vector3::Scale(radial, 0.75), vector3::Scale(node->direction, 0.25)));
-            site.wind = node->wind;
-            site.order = branch.order + 0.8;
-            site.occlusion = node->occlusion;
-            site.node = node;
-            push(site);
+        if (config.axillaryLeafNodes) {
+          // in each leaf's axil, whether or not a branch grew there: toward its bud
+          for (size_t i = 1; i + 1 < matureNodes.size(); i++) {
+            Node* node = matureNodes[i];
+            if (!node->hasBuds) continue;
+            for (size_t bud = 0; bud < node->buds.size(); bud++)
+              if (siteCount() < siteLimit && (siteRandom.next() < probability || isRecording)) {
+                const Vec3 radial = vector3::RotAxis(node->normal, node->direction, node->buds[bud]);
+                Site site;
+                site.position = vector3::AddScaled(node->position, radial, node->radius * 0.9);
+                site.direction = vector3::Norm(vector3::Add(vector3::Scale(radial, 0.75), vector3::Scale(node->direction, 0.25)));
+                site.wind = node->wind;
+                site.order = branch.order + 0.8;
+                site.occlusion = node->occlusion;
+                site.node = node;
+                push(site);
+              }
           }
+        } else
+          for (const int childIndex : branch.matureChildNodes)
+            if (siteCount() < siteLimit && (siteRandom.next() < probability || isRecording)) {
+              Node* node = matureNodes[size_t(childIndex)];
+              const Vec3 radial = vector3::RotAxis(node->normal, node->direction, siteRandom.range(0, 6.28));
+              Site site;
+              site.position = vector3::AddScaled(node->position, radial, node->radius * 0.9);
+              site.direction = vector3::Norm(vector3::Add(vector3::Scale(radial, 0.75), vector3::Scale(node->direction, 0.25)));
+              site.wind = node->wind;
+              site.order = branch.order + 0.8;
+              site.occlusion = node->occlusion;
+              site.node = node;
+              push(site);
+            }
       } else if (branch.order >= js::Max(0, targetOrder - 1) && (siteRandom.next() < config.apexFlowerProb || isRecording)) {
         if (config.inflorescenceType == InflorescenceLayout::Strobilus) {
           Node* node = matureNodes[size_t(js::Floor(static_cast<double>(matureNodes.size()) * 0.68))];

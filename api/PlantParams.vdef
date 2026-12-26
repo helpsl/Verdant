@@ -1298,6 +1298,13 @@ struct Inflorescence {
   // fascicle). Measured: a mezereon's in twos to fours (Stace), a redbud's 4 .. 8, a cocoa's
   // cushions of tens over the years (Flora of China; Wood and Lass, Cocoa).
   cauliflorousClusterCount: f64 = 1 @range(1, 12) @core(cauliflorousCluster)
+  // Cauliflorous: the share of the old wood's nodes that flower, each node a chance; null =
+  // every other node at about a half (a quarter of them). Measured: a mezereon's flowers at
+  // nearly every node of last year's shoots (0.8 .. 0.9), a redbud's at most (Stace).
+  cauliflorousNodeShare01: f64? = null @range(0, 1) @core(cauliflorousNodeShare)
+  // Axillary: flowers in the leaves' axils, whether or not a branch grew there (an unbranched
+  // stem's, a gentian's or a dead-nettle's); false = only at the nodes that bore a branch.
+  axillaryLeafNodes: bool = false
   // Terminal Organ. None, BractBud, VegetativeCrown.
   terminalOrgan: TerminalOrgan = None
   // Most inflorescences on the plant. null = auto.
@@ -1389,6 +1396,10 @@ struct Inflorescence {
   spikeRadiusM: f64 = 0.008 @range(0.001, 0.06) @core(spikeRadius)
   // A spike's florets per metre of its length (4 to 600 are drawn).
   spikeFloretsPerM: f64 = 400 @range(20, 3000)
+  // A flowering spike's flowers, each its own and opening in its place, spread evenly over its
+  // florets (no more than them); null = its florets, at most 60. Measured: a great mullein's
+  // spike 150 .. 300 flowers over the season (Stace), a bear's breeches' 50 .. 80.
+  spikeFlowerCount: f64? = null @range(1, 600)
   // How far a spike narrows toward its tip (0 a cylinder, 1 to a point).
   spikeTaper01: f64 = 0.3 @range(0, 1) @core(spikeTaper)
   // What a spike's florets are. Scale: overlapping bracts (a catkin, a cattail). Spikelet:

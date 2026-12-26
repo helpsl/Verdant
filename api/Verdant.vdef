@@ -279,6 +279,9 @@ export type Preset = VerdantPreset;
 // opens a flowering spike's flowers from its base up, and a cyme's from its first.
 // staminate.tipLeanDeg: how far a terminal catkin leans off its shoot's line.
 // inflorescence.cauliflorousClusterCount: cauliflorous flowers in fascicles.
+// inflorescence.cauliflorousNodeShare01: how many of the old wood's nodes flower.
+// inflorescence.axillaryLeafNodes: axillary flowers in leaf axils, not only at branches.
+// inflorescence.spikeFlowerCount: a flowering spike's flowers (was at most 60).
 // flower.calyxAlbedo: range 0.01 .. 0.85, any hue (was green, 0.01 .. 0.2).
 // fruit.blush01, blushAlbedo, blushStreaks01, stripeCount, stripeContrast01,
 // lenticelSpacingM, lenticelRadiusRatio, lenticelAlbedo, oilGlandSpacingM, russet01,
