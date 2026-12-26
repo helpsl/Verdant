@@ -5,6 +5,7 @@
   "orders[0].lengthM: 1.5 .. 3 m as an annual, to 6 m perennial (Flora of China, Ricinus communis)",
   "orders[0].leaf.petioleInsertion01: peltate, the petiole joined inside the blade, the lobes and their veins radiating from it, the shortest lobes toward the stem (Flora of China, Ricinus communis)",
   "orders[0].leaf.sizeM: blades 15 .. 60 cm across, peltate, palmately 7 .. 11-lobed, serrate; petioles 15 .. 30 cm and more",
+  "orders[0].leaf.marginSerration01: each lobe's margin finely and irregularly serrate, its teeth gland-tipped, about 15 a lobe (Flora of China, Ricinus communis)",
   "inflorescence.peduncleLengthM: racemes 15 .. 30 cm, erect, female flowers above, male below",
   "fruit.radiusM: capsules 1.5 .. 2.5 cm, three-lobed, softly spiny, green turning red or brown, splitting into 3 valves (fruit.valveCount) each with a mottled grey-brown seed 1 .. 1.7 cm long (fruit.seedRadiusM; Flora of China, Ricinus communis)",
   "wood.barkAlbedo: stems glaucous, often red-flushed"

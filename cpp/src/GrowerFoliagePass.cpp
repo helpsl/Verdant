@@ -185,9 +185,14 @@ void Grower::basalRosette() {
   const bool organLeaf = leafSettings->leafComplexity == LeafComplexity::Simple || leafSettings->leafComplexity == LeafComplexity::Palmate;
   const Mode organMode = organsOn && organLeaf ? (config.organsAsMesh ? Mesh : Sets) : None;
   const bool organGpu = BladeIsFlat(*leafSettings) && !(waterY > 0.02);
-  const Mode frondMode = organsOn && leafSettings->leafComplexity == LeafComplexity::Pinnate && BladeIsOpen(*leafSettings) && !(leafSettings->midribRadius > 0)
-                             ? (config.organsAsMesh ? Mesh : Sets)
-                             : None;
+  auto frondModeOf = [&](const Params& blade) {
+    return organsOn && blade.leafComplexity == LeafComplexity::Pinnate && BladeIsOpen(blade) && !(blade.midribRadius > 0) ? (config.organsAsMesh ? Mesh : Sets) : None;
+  };
+  const Mode frondMode = frondModeOf(*leafSettings);
+  // the submerged form's leaves (leaf.submergedLeafShare01: the rosette's outermost, under water)
+  const Params* const rosetteSettings = leafSettings;
+  const Params& submergedSettings = submergedConfigs[0];
+  const double submergedShare = waterY > 0.02 ? Clamp(rosetteSettings->submergedLeafShare01, 0, 1) : 0;
   const Mode headMode = organsOn ? (config.organsAsMesh ? Mesh : Sets) : None;
   auto headLeafRadiusAt = [&](double atAge) { return config.leafSize * Mix(0.38, 1.0, atAge) * 0.27; };
   OrganSet* headSet = nullptr;
@@ -242,6 +247,11 @@ void Grower::basalRosette() {
         continue;
       }
       const Vec3 side = vector3::Norm(vector3::Cross(upAxis, radial));
+      const bool submergedLeaf = submergedShare > 0 && fraction > 1 - submergedShare && centre[1] < waterY;
+      if (submergedLeaf) useLeafSettings(&submergedSettings);
+      const double formScale = submergedLeaf ? js::Max(0, rosetteSettings->submergedSizeRatio) : 1;
+      const Mode leafFrondMode = submergedLeaf ? frondModeOf(submergedSettings) : frondMode;
+      const Mode leafOrganMode = submergedLeaf ? (leafFrondMode == None && organsOn ? (config.organsAsMesh ? Mesh : Sets) : None) : organMode;
       auto baseAt = [&](double atAge) {
         const double leafSize = config.leafSize * Mix(0.38, 1.0, ownAge(atAge)) * sizeScale, headRadius = leafSize * 0.27;
         const double crownOffset = config.crownRadius * js::Sqrt(fraction) * (heading > 0.3 ? 0.35 : 1.0) + (headShare > 0 ? headRadius * 0.55 : 0);
@@ -273,7 +283,7 @@ void Grower::basalRosette() {
       const double leafAge = youngFraction > 0 && fraction < youngFraction ? fraction / youngFraction : 1;
       const bool isDead = deadFraction > 0 && fraction > 1 - deadFraction;
       auto sizeAt = [&](double atAge) {
-        double leafSize = config.leafSize * Mix(0.38, 1.0, ownAge(atAge)) * sizeScale * sizeFactor;
+        double leafSize = config.leafSize * Mix(0.38, 1.0, ownAge(atAge)) * sizeScale * sizeFactor * formScale;
         if (leafAge < 1) leafSize *= Mix(0.25, 1, leafAge);
         return leafSize;
       };
@@ -297,16 +307,16 @@ void Grower::basalRosette() {
         for (int i = 0; i < 3; i++) error = js::Max(error, js::Abs(startBase[i] + (endBase[i] - startBase[i]) * age - basePoint[i]));
         return js::Max(error, js::Abs(startSize + (endSize - startSize) * age - size));
       };
-      if (frondMode != None) {
+      if (leafFrondMode != None) {
         std::vector<double> log;
         const DrawSource real = leafSource;
         leafSource.log = &log;
         MeshBuffer* keepBuffer = leaves;
         bladeContext.coilRows = (1 - 0.08) * initialCoil;
         MeshBuffer throwawayMesh;
-        if (frondMode == Sets) leaves = &throwawayMesh;
+        if (leafFrondMode == Sets) leaves = &throwawayMesh;
         emitFoliarOrgan(basePoint, direction, side, size, wind, 1, archUse, tint);
-        if (frondMode == Sets) organTris += static_cast<double>(leaves->indices.size()) / 3;
+        if (leafFrondMode == Sets) organTris += static_cast<double>(leaves->indices.size()) / 3;
         leaves = keepBuffer;
         leafSource = real;
         bladeContext.coilRows = 0;
@@ -340,7 +350,7 @@ void Grower::basalRosette() {
         organHooks.onBlade = onBlade;
         MeshBuffer scratch;
         EvalOrgan(*newSet, organ, 1, scratch, &organHooks);
-        std::vector<int> key = {1};
+        std::vector<int> key = {submergedLeaf ? 5 : 1};
         for (const auto& row : layout) key.insert(key.end(), row.begin(), row.end());
         OrganSet*& organSet = organSetsBy[key];
         if (!organSet) {
@@ -349,7 +359,7 @@ void Grower::basalRosette() {
           bladeOrgans.push_back(std::move(newSet));
         }
         organSet->organs.push_back(std::move(organ));
-      } else if (organMode != None) {
+      } else if (leafOrganMode != None) {
         struct Cap {
           double phase;
           int rows, columns;
@@ -363,9 +373,9 @@ void Grower::basalRosette() {
         bladeContext.onBlade = onBlade;
         MeshBuffer* keepBuffer = leaves;
         MeshBuffer throwawayMesh;
-        if (organMode == Sets) leaves = &throwawayMesh;
+        if (leafOrganMode == Sets) leaves = &throwawayMesh;
         emitFoliarOrgan(basePoint, direction, side, size, wind, 1, archUse, tint);
-        if (organMode == Sets) organTris += static_cast<double>(leaves->indices.size()) / 3;
+        if (leafOrganMode == Sets) organTris += static_cast<double>(leaves->indices.size()) / 3;
         leaves = keepBuffer;
         leafSource = real;
         bladeContext.onBlade = {};
@@ -396,7 +406,8 @@ void Grower::basalRosette() {
           organ.draws.assign(log.begin() + 1, log.end());
         }
         if (linearError(startBase, endBase, startSize, endSize) > 1e-9) Trap();
-        const std::vector<int> key = organGpu ? std::vector<int>{0, cap->rows, cap->columns} : std::vector<int>{2};
+        const std::vector<int> key = submergedLeaf ? std::vector<int>{3} : organGpu ? std::vector<int>{0, cap->rows, cap->columns}
+                                                                                    : std::vector<int>{2};
         OrganSet*& organSet = organSetsBy[key];
         if (!organSet) {
           std::unique_ptr<OrganSet> newSet = LeafSetOf(*this, OrganKind::Blade, false);
@@ -413,6 +424,7 @@ void Grower::basalRosette() {
         emitFoliarOrgan(basePoint, direction, side, size, wind, 1, archUse, tint);
       leafAgeNow = 1;
       baseLeafColor = keepColor;
+      if (submergedLeaf) useLeafSettings(rosetteSettings);
     }
   };
   rosette(vector3::Scale(upAxis, taprootShoulder()), count, 0, 1);

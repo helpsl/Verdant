@@ -21,6 +21,10 @@ namespace verdant {
 namespace {
 // a row-planted stem's stray off the row's line, as a share of the basal ring's offset
 constexpr double ROW_STRAY = 0.25;
+// a submerged ribbon's ends rounded off (laminaApexShape and laminaBaseShape): about as wide all along
+constexpr double SUBMERGED_RIBBON_ENDS = 0.85;
+// a dissected submerged leaf's axis a thread too (leaf.rachisRadiusRatio at most this)
+constexpr double SUBMERGED_RACHIS_RADIUS = 0.003;
 // an oval pad (cladode): where it is widest, how straight its sides run from the joint
 // (1 a wedge, 0.5 round), its width at the joint and at the tip as shares of its widest,
 // and how far out toward its rim a pad on it is seated
@@ -157,7 +161,8 @@ void Grower::stuntBySite(Params& settings) const {
   settings.tuberLength *= site.leafScale;
   settings.leafDensity *= site.leafCountScale;
   settings.windFlagging = js::Min(1, settings.windFlagging + site.flaggingGain);
-  for (Str* green : {&settings.leafSpringColor, &settings.leafSummerColor, &settings.leafAutumnColor, &settings.variegationColor, &settings.abaxialColor, &settings.sheathColor, &settings.midribColor, &settings.stemGreenColor, &settings.juvenileLeafColor})
+  for (Str* green : {&settings.leafSpringColor, &settings.leafSummerColor, &settings.leafAutumnColor, &settings.variegationColor, &settings.abaxialColor, &settings.sheathColor, &settings.midribColor, &settings.stemGreenColor, &settings.juvenileLeafColor,
+                     &settings.submergedAlbedo})
     *green = HexToward(HexToward(*green, CHLOROTIC_COLOR, CHLOROSIS_REACH * site.chlorosis), settings.senescentColor.view(), site.browning);
   if (site.diebackShare > 0) {
     // a rosette dies from its oldest leaves in; a leaf on a dying shoot wilts
@@ -291,6 +296,30 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
     if (!IsNull(settings.juvenileLaminaBaseRoundness01)) juvenile.laminaBaseShape = settings.juvenileLaminaBaseRoundness01;
     if (!settings.juvenileLeafColor.null && settings.juvenileLeafColor.n > 0) juvenile.leafSpringColor = juvenile.leafSummerColor = settings.juvenileLeafColor;
     juvenileConfigs.push_back(juvenile);
+    // the submerged form (heterophylly): an undivided ribbon about as wide all along, or cut
+    // into thread-like segments, without petiole, lobes, teeth or fold, lifted by the water
+    Params submerged = settings;
+    if (settings.submergedLeafShare01 > 0) {
+      const double segmentPairs = js::Round(Clamp(settings.submergedSegmentPairs, 0, 30));
+      submerged.leafSize *= js::Max(0, settings.submergedSizeRatio);
+      submerged.leafComplexity = segmentPairs > 0 ? LeafComplexity::Pinnate : LeafComplexity::Simple;
+      if (segmentPairs > 0) submerged.pinnaePairs = segmentPairs;
+      submerged.laminaAspect = Clamp(settings.submergedLaminaAspect, 0.005, 1);
+      submerged.buoyancy = Clamp(settings.submergedBuoyancy, 0, 1);
+      submerged.petioleRatio = submerged.petioleInsertion = submerged.petioleThickness = 0;
+      submerged.lobing = Lobing::Pinnate;
+      submerged.marginLobes = submerged.marginSerration = submerged.marginRuffle = submerged.basalLobeLengthRatio = 0;
+      submerged.laminaRollDeg = submerged.laminaApexNotch01 = submerged.laminaBaseOblique01 = submerged.laminaFalcate = 0;
+      submerged.laminaBendDeg = submerged.bladeVFold = submerged.laminaCamber = submerged.laminaThickness = submerged.laminaClosure = 0;
+      submerged.midribRadius = submerged.laminaHoles = submerged.laminaTears = submerged.bladeBullate = 0;
+      if (segmentPairs == 0) {
+        submerged.laminaApexShape = submerged.laminaBaseShape = SUBMERGED_RIBBON_ENDS;
+        submerged.laminaPeak = 0.5;
+      } else
+        submerged.rachisRadiusFrac = js::Min(settings.rachisRadiusFrac, SUBMERGED_RACHIS_RADIUS);
+      if (!settings.submergedAlbedo.null && settings.submergedAlbedo.n > 0) submerged.leafSpringColor = submerged.leafSummerColor = settings.submergedAlbedo;
+    }
+    submergedConfigs.push_back(std::move(submerged));
   }
 
   effectiveHeight = config.trunkHeight * gravimorphLength;

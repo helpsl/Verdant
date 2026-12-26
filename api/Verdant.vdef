@@ -332,6 +332,12 @@ export type Preset = VerdantPreset;
 // LeafVenation Dichotomous: veins forking in two from the base, no midrib.
 // A rosette's palmate compound leaves (leaf.complexity Palmate: wood sorrel) are drawn, as
 // recorded organ sets; they were left out. leaf.laminaApexNotch01's sinus narrower.
+// leaf.submergedLeafShare01, submergedSizeRatio, submergedLaminaAspect, submergedSegmentPairs,
+// submergedBuoyancy and submergedAlbedo: leaves formed under water in their submerged form
+// (heterophylly), a ribbon or cut into thread-like segments; a rosette's are recorded organ sets.
+// leaf.marginSerration01 and marginToothCount on a peltate pad: its rim toothed (each lobe's).
+// A dichotomously veined fan (LeafVenation Dichotomous) textured across its web, its veins
+// running on from the segments'.
 const API_VERSION: i32 = 39
 
 // A pass of the build as it starts: its name, and the fraction of the build done.

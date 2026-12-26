@@ -29,6 +29,8 @@ constexpr double BIPINNATE_PINNA_SPREAD = 0.55;
 // how far into the blade's base (of its length) a basal lobe sets off
 // a fan leaf's web, and its creases, darker than the blades
 constexpr double FAN_WEB_SHADE = 0.92, FAN_CREASE_SHADE = 0.8;
+// a dichotomously veined fan's web: rings from the base, so its texture follows the veins
+constexpr int FAN_WEB_RINGS = 4;
 constexpr double BASAL_LOBE_INSET = 0.25;
 } // namespace
 
@@ -371,6 +373,8 @@ constexpr double PAD_VEIN_LIGHTEN = 1.45, PAD_NAVEL_LIGHTEN = 1.8;
 constexpr int PAD_VEIN_SEGMENTS = 6;
 // the vertices round a lobed pad's rim a lobe, at least
 constexpr int PAD_LOBE_SEGMENTS = 10;
+// a pad's teeth (marginSerration01 ×) this share of its radius deep
+constexpr double PAD_TOOTH_DEPTH = 0.2;
 } // namespace
 void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, double length, double padRadius, const Vec3& wind,
                  double order, double colorTint) {
@@ -412,13 +416,33 @@ void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& st
   const double veinCount = js::Round(Clamp(leafSettings.padVeins, 0, 40));
   int segmentCount = fine ? static_cast<int>(js::Min(160, js::Max(20, js::Ceil(ruffleCycles * 8)))) : 20;
   // (a vertex on every vein)
-  const int veinStep = veinCount > 0 ? static_cast<int>(js::Max(PAD_VEIN_SEGMENTS, js::Ceil(segmentCount / veinCount))) : 0;
+  int veinStep = veinCount > 0 ? static_cast<int>(js::Max(PAD_VEIN_SEGMENTS, js::Ceil(segmentCount / veinCount))) : 0;
   if (veinCount > 0) segmentCount = veinStep * static_cast<int>(veinCount);
   // Palmately lobed (leaf.lobing Palmate): lobes round the rim from the sinus, an even number
   // of vertices each with one on its tip; the veins then run to the tips
   const int padLobes = PalmateLobeCount(leafSettings);
-  const int lobeSteps = padLobes > 0 ? 2 * static_cast<int>(js::Max(PAD_LOBE_SEGMENTS / 2, js::Ceil(segmentCount / (2.0 * padLobes)))) : 0;
+  int lobeSteps = padLobes > 0 ? 2 * static_cast<int>(js::Max(PAD_LOBE_SEGMENTS / 2, js::Ceil(segmentCount / (2.0 * padLobes)))) : 0;
   if (padLobes > 0) segmentCount = lobeSteps * padLobes;
+  // marginSerration01 on a pad: about marginToothCount teeth along each lobe's rim (an odd
+  // number, one on the lobe's tip), or round an unlobed pad's rim (a whole number between
+  // veins); a vertex on each tooth's tip and one in each notch
+  double padTeeth = 0;
+  if (leafSettings.marginSerration > 0.01) {
+    const double wanted = !IsNull(leafSettings.marginTeeth) ? js::Max(1, js::Round(leafSettings.marginTeeth)) : 10;
+    if (padLobes > 0) {
+      padTeeth = 2 * floor(wanted / 2) + 1;
+      lobeSteps = static_cast<int>(2 * padTeeth * js::Ceil(lobeSteps / (2 * padTeeth)));
+      segmentCount = lobeSteps * padLobes;
+    } else if (veinCount > 0) {
+      const double perVein = js::Max(1, js::Round(wanted / veinCount));
+      padTeeth = perVein * veinCount;
+      veinStep = static_cast<int>(2 * perVein * js::Ceil(veinStep / (2 * perVein)));
+      segmentCount = veinStep * static_cast<int>(veinCount);
+    } else {
+      padTeeth = wanted;
+      segmentCount = static_cast<int>(2 * padTeeth * js::Ceil(segmentCount / (2 * padTeeth)));
+    }
+  }
   const double padLobeDepth = Clamp(leafSettings.marginLobeDepth, 0, 0.95), padLobeTaper = Clamp(leafSettings.lobeTaper, 0, 0.9);
   const double padLobeApex = Clamp(leafSettings.laminaApexShape, 0, 1);
   // the rim's radius (of padRadius) at a share of the way round from the sinus
@@ -447,6 +471,11 @@ void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& st
       const double angle = notchAzimuth + Mix(sinusHalfAngle, js::PI * 2 - sinusHalfAngle, aroundFraction);
       Vec3 radialDirection = vector3::Add(vector3::Scale(referenceX, js::Cos(angle)), vector3::Scale(referenceZ, js::Sin(angle)));
       if (padLobes > 0) radialDirection = vector3::Scale(radialDirection, lobedRim(aroundFraction));
+      // (teeth on the rim: a triangle wave, a notch at each sinus and at the vertex before each tooth)
+      if (padTeeth > 0) {
+        const double toothPlace = aroundFraction * (padLobes > 0 ? padLobes : 1) * padTeeth, tooth = 1 - js::Abs(1 - 2 * (toothPlace - floor(toothPlace)));
+        radialDirection = vector3::Scale(radialDirection, 1 + leafSettings.marginSerration * PAD_TOOTH_DEPTH * tooth * js::Pow(ringFraction, 4));
+      }
       const double ruffleLift = leafSettings.marginRuffle * padRadius * 0.16 * (ringFraction * ringFraction) * js::Sin(angle * ruffleCycles);
       const double cup = leafSettings.laminaCamber * padRadius * 0.25 * (ringFraction * ringFraction);
       Vec3 point = vector3::Add(vector3::AddScaled(tip, radialDirection, ringFraction * padRadius), vector3::Scale(padUp, cup + ruffleLift));
@@ -647,12 +676,36 @@ void PalmateLeafMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3
     const double occlusion = Clamp(leafContext.lightAt(fanBase), 0.22, 1.0);
     const Color webColor = color3::Scale(leafContext.baseLeafColor, FAN_WEB_SHADE);
     // fanNotch01: the web between an even fan's middle two segments cut back, the fan two-lobed
+    // (a dichotomously veined fan, ginkgo's, is one lamina: its veins cross the web)
+    const bool veinedWeb = leafSettings.leafVenation == LeafVenation::Dichotomous;
     const double notch = Clamp(leafSettings.fanNotch01, 0, 1), notchWeb = js::Floor(lobes / 2) * 2 == lobes ? lobes / 2 - 1 : -1;
     for (double k = 0; k + 1 < lobes; k++) {
       const double webFusion = notch > 0 && k == notchWeb ? fusion * (1 - notch) : fusion;
       const Vec3 rib = vector3::AddScaled(fanBase, lobeDirectionAt(k), lobeLengthAt(k) * webFusion), nextRib = vector3::AddScaled(fanBase, lobeDirectionAt(k + 1), lobeLengthAt(k + 1) * webFusion);
       const Vec3 crease = vector3::AddScaled(vector3::Lerp(rib, nextRib, 0.5), fanAxis, -0.5 * vector3::Len(vector3::Sub(nextRib, rib)) * fold);
       const uint32_t baseVertex = mesh.count;
+      if (veinedWeb) {
+        // the web's halves textured as the segments' outer halves carried on to the crease (u
+        // from a segment's midrib, 0.5, to its margin), in rings, so its veins run on from theirs
+        const Color creaseColor = color3::Scale(webColor, FAN_CREASE_SHADE);
+        for (int ring = 0; ring <= FAN_WEB_RINGS; ring++) {
+          const double s = static_cast<double>(ring) / FAN_WEB_RINGS;
+          const Vec3 ribPoint = vector3::Lerp(fanBase, rib, s), creasePoint = vector3::Lerp(fanBase, crease, s), nextPoint = vector3::Lerp(fanBase, nextRib, s);
+          const Color ringCrease = color3::Lerp(webColor, creaseColor, s);
+          mesh.addVertex(ribPoint, fanAxis, 0.5, s * webFusion, webColor, wind, order, occlusion);
+          mesh.addVertex(creasePoint, fanAxis, 1, s * webFusion, ringCrease, wind, order, occlusion);
+          mesh.addVertex(creasePoint, fanAxis, 0, s * webFusion, ringCrease, wind, order, occlusion);
+          mesh.addVertex(nextPoint, fanAxis, 0.5, s * webFusion, webColor, wind, order, occlusion);
+        }
+        for (uint32_t ring = 0; ring < FAN_WEB_RINGS; ring++) {
+          const uint32_t inner = baseVertex + ring * 4, outer = inner + 4;
+          mesh.tri(inner, outer, outer + 1);
+          if (ring > 0) mesh.tri(inner, outer + 1, inner + 1);
+          mesh.tri(inner + 2, outer + 2, outer + 3);
+          if (ring > 0) mesh.tri(inner + 2, outer + 3, inner + 3);
+        }
+        continue;
+      }
       mesh.addVertex(fanBase, fanAxis, 0.5, 0, webColor, wind, order, occlusion);
       mesh.addVertex(rib, fanAxis, 0, webFusion, webColor, wind, order, occlusion);
       mesh.addVertex(crease, fanAxis, 0.5, webFusion, color3::Scale(webColor, FAN_CREASE_SHADE), wind, order, occlusion);

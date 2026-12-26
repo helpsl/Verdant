@@ -341,6 +341,37 @@ struct Leaf {
   // Juvenile Leaf Albedo: a juvenile node's leaves' spring and summer colour. null = the adult's.
   // Measured: glaucous (waxy blue-grey) juvenile eucalypt leaves about [0.12, 0.16, 0.13].
   juvenileAlbedo: Albedo? = null @range(0.01, 0.4) @core(juvenileLeafColor)
+  // Submerged Leaves (heterophylly): leaves formed under water (environment.waterSurfaceHeightM
+  // above their base) in their submerged form (leaf.submerged*): of a rosette's, this share,
+  // its outermost (the earliest, the spring's); on an axis, the nodes in this lower share of the
+  // water's depth. 0: none, every leaf the aerial form. Arrowhead (Sagittaria sagittifolia)
+  // about 0.3 in 20 .. 50 cm of water, all its leaves ribbons in deep or fast water; water
+  // crowfoot (Ranunculus aquatilis, R. peltatus) 1: every node under water bears capillary
+  // leaves, the floating ones lobed (Preston and Croft, Aquatic Plants in Britain and Ireland).
+  submergedLeafShare01: f64 = 0 @range(0, 1)
+  // Submerged Leaf Size (× sizeM). Measured: Sagittaria sagittifolia's ribbons 20 .. 80 cm
+  // (to 2 m in deep water) against aerial leaves of 30 .. 70 cm with their petioles, about
+  // 1.3; Ranunculus aquatilis's capillary leaves 2 .. 4 cm against floating leaves of 1 .. 3, about 1.3.
+  submergedSizeRatio: f64 = 1 @range(0.1, 4)
+  // Submerged Lamina Aspect (width / length) of a submerged leaf's blade, or of each segment of
+  // a dissected one: a ribbon's about the same width all along. Measured: Sagittaria
+  // sagittifolia ribbons 5 .. 20 mm wide, about 0.02 .. 0.03 (Vallisneria, Sparganium
+  // ribbons alike); capillary segments a fraction of a millimetre, 0.01 .. 0.03.
+  submergedLaminaAspect: f64 = 0.03 @range(0.005, 1)
+  // Submerged Segments: 0, a submerged leaf one undivided blade (a ribbon); above 0, cut
+  // pinnately into this many pairs of thread-like segments (laminaAspect
+  // submergedLaminaAspect): capillary, finely dissected submerged leaves. Measured: water
+  // crowfoot's leaves forked three or four times into 20 .. 60 capillary segments, about 10
+  // pairs; water milfoil (Myriophyllum spicatum) 13 .. 18 pairs (Stace).
+  submergedSegmentPairs: f64 = 0 @range(0, 30)
+  // Submerged Buoyancy: a submerged leaf's lift in water (as buoyancy, 0 .. 1), a ribbon rising
+  // toward the surface and, above 0.2, lying along it when it reaches it. Ribbons of
+  // Sagittaria and Vallisneria about 0.5 (their tips trail on the surface); capillary leaves
+  // about 0.1, spread in the water.
+  submergedBuoyancy: f64 = 0.5 @range(0, 1)
+  // Submerged Leaf Albedo: a submerged leaf's colour, thin and translucent. null = the aerial
+  // leaf's. Measured: submerged leaves paler, bright or yellowish green, about [0.08, 0.17, 0.04].
+  submergedAlbedo: Albedo? = null @range(0.01, 0.4)
   // Leaf Type. Simple, Pinnate, Palmate, Needle, SpineCluster (bipinnate: compoundOrder 2).
   complexity: LeafComplexity = Simple @core(leafComplexity)
   // Compound Order: 1 pinnate, 2 bipinnate.
