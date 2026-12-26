@@ -138,7 +138,7 @@ mountainpine plant=0fb98e0c17c2ef24 forms=e4ef2fdd0d51c626 materials=1c1c370c867
 mullein plant=621af4a2e24b6877 forms=ea44451fd10689cd materials=ff8ec42e01c3c726 site=4153c26e40fb93e8
 neem plant=6d86a6aabe69a43d forms=1cecb33b461625e4 materials=82302a34a1bb8f59 site=4153c26e40fb93e8
 nettle plant=a4a294d3e6dedebe forms=fd0ae2b0c773d371 materials=736c6f8f3d86df76 site=4153c26e40fb93e8
-oak plant=eb8f98fdab9c8db2 forms=fcf7a82c07b6522e materials=3941b72a0d2830e0 site=4153c26e40fb93e8
+oak plant=4bf02d41e52822cc forms=fcf7a82c07b6522e materials=8995179b32b13b89 site=4153c26e40fb93e8
 oats plant=cce78004b15dc10e forms=a40aa95b2f30a381 materials=be66bf7ae80c8a3a site=4153c26e40fb93e8
 oleander plant=80a1de13f5bb08a3 forms=c20becb46a19b5c8 materials=1d80bbe2206d9f4c site=4153c26e40fb93e8
 olive plant=bb935541818c97ce forms=265b100b7d4fff36 materials=d0bd9848e6500f93 site=4153c26e40fb93e8
