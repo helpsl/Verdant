@@ -64,8 +64,15 @@ radius.
    the tangent, as the generator's own mesh does; flat is a fan.
 4. **Joints.** A child's first point lies on its parent's axis, inside the parent. The
    parent's surface hides the overlap; nothing is stitched. Where the child comes out
-   through the bark it swells into a collar and a fillet (`TubeSet.junctionSwell`,
-   `rootJunctionSwell`: the formula is in the API's comments).
+   through the bark it grows out of it, vertex by vertex, from one seat (the parent's
+   point, axis and radius there; no search over other tubes): a collar and a fillet,
+   more in the crotch and none where an even fork's outer flank runs on along its parent,
+   so a fork meets in one union; its normal turned into the parent's; and over its
+   collar the parent's bark (colour, AO, and the pattern placed in the parent's space),
+   with the branch bark ridge and the collar's folds as shading (`TubeSet.junctionSwell`,
+   `rootJunctionSwell`, `barkRidge`, `collarWrinkles`: the formulas are in the API's
+   comments). The collar is 1.5 of the child's radii long, so it needs rings of its own:
+   see Span under Level of detail.
 5. **Cross-sections.** A tube is round unless its record's bit 5 says profiled: ribs, a
    pad, corners (a polygonal stem) or buttresses, and old wood's flutes, lumps and lobes
    under its limbs (`TubeSet.crossSection`; the formulas are in the API's comments). Old
@@ -271,8 +278,15 @@ segments spanning 4 and 16 of them.
 - **Tips**: a dome of three rings; at 3 or 4 sides a cone (its base ring and apex),
   6 triangles at 3 sides, not 18. On a spruce the domes over its twigs' tips were 640 000
   of its 1.05 M bark triangles.
-  A tube under a pixel in radius (`TubeCapPx`) has no tip drawn, and segments that span
-  several points have no collar worked out where they leave their parent.
+  A tube under a pixel in radius (`TubeCapPx`) has no tip drawn.
+- **Collars**: a child tube's first segment (from its parent's axis) runs to its second
+  point whatever its span, in two pieces, both of its class's rings: the collar, from the
+  base to where the axis is 1.5 of its radii out of the bark, its rings closing on the
+  bark (at R + 1.5 r (j / (n - 1))² from the parent's axis, ring 0 at the base), and the
+  rest of the segment, evenly. A curved tube's collar has four rings in that span, a
+  straight one's two (a cone from inside the bark to the collar's end). The collar is an
+  instance of its own in the segment list (the tube's number with its top bit set): one
+  more a child tube, none for ribbons.
 - **Ribbons**: a tube under a pixel in radius is two triangles a segment facing the eye, as
   wide as the tube is seen from there and with a round stem's normals: two vertices a
   ring, 4 a piece, not 8. Tubes of three sides or fewer are drawn without the bark's
@@ -348,13 +362,19 @@ shader drops what was not picked.
   length, both over `scaleM`), which has no seam round the tube and none where it
   tapers, with the height's slope as the normal (`BarkGlsl` in the viewer's Shaders.ts). The
   tubes themselves are the same with or without a pattern.
+- **Bark at a joint.** Over a child's collar its bark is its parent's, blended into its own
+  (`TubeSet.junctionSwell`'s comments): the vertex passes a second place, in the parent's
+  space (round the parent from its frame normal at the seat, along it by the seat's arc
+  length), and the fragment samples the pattern twice where the blend is between 0 and 1,
+  once elsewhere. The page does so (`barkAt` in `BarkGlsl`). The ridge and the collar's
+  folds are heights the fragment turns into a bent normal from its screen derivatives
+  (`bumped`), so they need no rings of their own.
 
 ## Not yet in tubes
 
 A node's ring and an internode's waist are in the tubes, as points of their own: the node's
 point swollen between two shoulder points, and a narrowed point midway between two nodes.
-The generator's wood mesh still has a few shapes that tubes lack: branch collars,
-buttresses, ribbed and flat (cladode) stems, and the blend of normals where a branch meets
-its parent. They are planned as generic tube values
+The generator's wood mesh still has a few shapes that tubes lack: buttresses, ribbed and
+flat (cladode) stems. They are planned as generic tube values
 (lobes, flattening, a radius profile at joints; docs/PLAN.md §5.4.6). The wood mesh leaves
 the API when they land.

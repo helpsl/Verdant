@@ -607,6 +607,8 @@ TubeSet Grower::collectTubes() {
   out.age = ageYears;
   out.junctionSwell = config.branchCollar + JUNCTION_FILLET * config.junctionBlend;
   out.rootJunctionSwell = JUNCTION_FILLET * config.junctionBlend;
+  out.barkRidge = config.branchBarkRidge;
+  out.collarWrinkles = config.collarWrinkles;
   if (isRibbed) {
     out.ribCount = js::Round(config.ribCount);
     out.ribDepth = config.ribDepth;

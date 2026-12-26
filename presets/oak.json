@@ -16,7 +16,9 @@
   "Open-grown habit: heavy limbs spreading wide and crooked, a crown wider than tall",
   "enough bud break to fill the crown between the limbs (it was see-through)",
   "wood.barkPattern: deeply furrowed",
-  "wood.lumpDepthRatio: an old open-grown oak's bole uneven and bulging, swelling under its great limbs; not fluted (estimates from photographs of old pedunculate oaks)"
+  "wood.lumpDepthRatio: an old open-grown oak's bole uneven and bulging, swelling under its great limbs; not fluted (estimates from photographs of old pedunculate oaks)",
+  "wood.branchBarkRidge01: oaks' branch bark ridges stand sharp and raised in the crotch (Shigo 1985, Can. J. Bot. 63:1391, his figures); the height an estimate from photographs",
+  "wood.branchCollarWrinkles01: old oaks' collars ringed with folds of furrowed bark; an estimate from photographs"
  ],
  "params": {
   "wood.deadBranchYearsPerCm": 1,
@@ -79,6 +81,8 @@
   "wood.oldWoodOnsetRadiusM": 0.06,
   "wood.oldWoodFullRadiusM": 0.5,
   "wood.barkAlbedo": [0.156, 0.133, 0.102],
+  "wood.branchBarkRidge01": 0.7,
+  "wood.branchCollarWrinkles01": 0.6,
   "wood.barkPattern": "Furrowed",
   "wood.barkPatternScaleM": 0.04,
   "wood.barkRelief01": 0.7,
