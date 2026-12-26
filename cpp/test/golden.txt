@@ -57,7 +57,7 @@ fern plant=5f60fc645b6059bf forms=cbf29ce484222325 materials=087d6c4aca6a87ec si
 fevertree plant=bbb3afe454283e2f forms=cbf29ce484222325 materials=b8cb0f070cebec8f site=4153c26e40fb93e8
 fig plant=7df46f0ed5a07db4 forms=3a21532a6e6d4140 materials=37c5473b8ebe3948 site=4153c26e40fb93e8
 gooseberry plant=31327eb55f99ec64 forms=0ef550f996baf58d materials=186a5742eb7720b2 site=4153c26e40fb93e8
-gorse plant=b8e315c1f4aa67b4 forms=3ba25e1051e09885 materials=f21ccdf7c2e6f977 site=4153c26e40fb93e8
+gorse plant=0cf928d2c14a449c forms=9afca930f5f5d1cf materials=4b47850f582d8793 site=4153c26e40fb93e8
 grape plant=05735429eeffffdb forms=b33a17b7fcdafcb6 materials=884c09858afd392e site=4153c26e40fb93e8
 grass plant=01b85f507996fa01 forms=a233ed9d205de9aa materials=26eb57b00bbc1ffd site=4153c26e40fb93e8
 greenalder plant=481227db7e305ca2 forms=d904629c3d4502ac materials=92e80eada4ba52af site=4153c26e40fb93e8
@@ -122,13 +122,13 @@ rice plant=0ae00b19124130e8 forms=2f927b6f69f1e255 materials=d9aab24d4e43850a si
 rose plant=235bbc9711734583 forms=cdccf56d5455fa3a materials=cf1ddb5b173a2eab site=4153c26e40fb93e8
 rowan plant=402e8be35592ef29 forms=76ccbd3bc37f12bd materials=ff9234ce18201295 site=4153c26e40fb93e8
 rye plant=ebbecf3f0a29f86a forms=43c910570f6c3051 materials=21df171b418b31f7 site=4153c26e40fb93e8
-sagebrush plant=a0752be4d6bb407d forms=cbf29ce484222325 materials=0509ea7c7f9483a3 site=4153c26e40fb93e8
+sagebrush plant=74cd01fc48cfa66c forms=de0edc94975249b4 materials=0509ea7c7f9483a3 site=4153c26e40fb93e8
 savannagrass plant=b9f92085b0c21ae7 forms=12525d1eb952c766 materials=6a480e6b6c2d6d8c site=4153c26e40fb93e8
 silverfir plant=f044e69dfa78aab9 forms=b7013071d3dc845b materials=3687667eddef59f7 site=4153c26e40fb93e8
 sorghum plant=00686c1ab5d3a28d forms=19c57dfbe22b8ee2 materials=232d590db6ae6ae2 site=4153c26e40fb93e8
 soybean plant=2594dbc3f01a19d6 forms=cfda192517ebc7d1 materials=fa99272837df9955 site=4153c26e40fb93e8
 spinach plant=4d5f241f59516032 forms=cbf29ce484222325 materials=ccb8818f3bcaa6d4 site=4153c26e40fb93e8
-spruce plant=9bdbe273b31f9568 forms=238c3fbd57ff1d7e materials=021e80c53d537db7 site=4153c26e40fb93e8
+spruce plant=33cc528827bd81f5 forms=ed88d3a4cb96df3a materials=021e80c53d537db7 site=4153c26e40fb93e8
 stonepine plant=4f9ec57e9d7cf61f forms=8baa8f108c8e3b66 materials=63b45847480c33c8 site=4153c26e40fb93e8
 strawberry plant=6e18bb092f44d484 forms=f1e721c3610d7bbc materials=5576e069bd427edd site=4153c26e40fb93e8
 sugarbeet plant=1c1c39b0d795b768 forms=cbf29ce484222325 materials=78e68b6d1f18d455 site=4153c26e40fb93e8
