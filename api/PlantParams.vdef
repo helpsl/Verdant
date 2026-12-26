@@ -54,7 +54,7 @@ enum InflorescencePosition { Terminal Axillary Cauliflorous }
 
 enum LeafComplexity { Simple Pinnate Palmate Needle SpineCluster }
 
-enum LeafVenation { None Pinnate Parallel }
+enum LeafVenation { None Pinnate Parallel Dichotomous }
 
 // A fern's sori on its leaves' veins: none; round dots, one on each secondary vein; lines along
 // the secondaries.
@@ -341,6 +341,37 @@ struct Leaf {
   // Juvenile Leaf Albedo: a juvenile node's leaves' spring and summer colour. null = the adult's.
   // Measured: glaucous (waxy blue-grey) juvenile eucalypt leaves about [0.12, 0.16, 0.13].
   juvenileAlbedo: Albedo? = null @range(0.01, 0.4) @core(juvenileLeafColor)
+  // Submerged Leaves (heterophylly): leaves formed under water (environment.waterSurfaceHeightM
+  // above their base) in their submerged form (leaf.submerged*): of a rosette's, this share,
+  // its outermost (the earliest, the spring's); on an axis, the nodes in this lower share of the
+  // water's depth. 0: none, every leaf the aerial form. Arrowhead (Sagittaria sagittifolia)
+  // about 0.3 in 20 .. 50 cm of water, all its leaves ribbons in deep or fast water; water
+  // crowfoot (Ranunculus aquatilis, R. peltatus) 1: every node under water bears capillary
+  // leaves, the floating ones lobed (Preston and Croft, Aquatic Plants in Britain and Ireland).
+  submergedLeafShare01: f64 = 0 @range(0, 1)
+  // Submerged Leaf Size (× sizeM). Measured: Sagittaria sagittifolia's ribbons 20 .. 80 cm
+  // (to 2 m in deep water) against aerial leaves of 30 .. 70 cm with their petioles, about
+  // 1.3; Ranunculus aquatilis's capillary leaves 2 .. 4 cm against floating leaves of 1 .. 3, about 1.3.
+  submergedSizeRatio: f64 = 1 @range(0.1, 4)
+  // Submerged Lamina Aspect (width / length) of a submerged leaf's blade, or of each segment of
+  // a dissected one: a ribbon's about the same width all along. Measured: Sagittaria
+  // sagittifolia ribbons 5 .. 20 mm wide, about 0.02 .. 0.03 (Vallisneria, Sparganium
+  // ribbons alike); capillary segments a fraction of a millimetre, 0.01 .. 0.03.
+  submergedLaminaAspect: f64 = 0.03 @range(0.005, 1)
+  // Submerged Segments: 0, a submerged leaf one undivided blade (a ribbon); above 0, cut
+  // pinnately into this many pairs of thread-like segments (laminaAspect
+  // submergedLaminaAspect): capillary, finely dissected submerged leaves. Measured: water
+  // crowfoot's leaves forked three or four times into 20 .. 60 capillary segments, about 10
+  // pairs; water milfoil (Myriophyllum spicatum) 13 .. 18 pairs (Stace).
+  submergedSegmentPairs: f64 = 0 @range(0, 30)
+  // Submerged Buoyancy: a submerged leaf's lift in water (as buoyancy, 0 .. 1), a ribbon rising
+  // toward the surface and, above 0.2, lying along it when it reaches it. Ribbons of
+  // Sagittaria and Vallisneria about 0.5 (their tips trail on the surface); capillary leaves
+  // about 0.1, spread in the water.
+  submergedBuoyancy: f64 = 0.5 @range(0, 1)
+  // Submerged Leaf Albedo: a submerged leaf's colour, thin and translucent. null = the aerial
+  // leaf's. Measured: submerged leaves paler, bright or yellowish green, about [0.08, 0.17, 0.04].
+  submergedAlbedo: Albedo? = null @range(0.01, 0.4)
   // Leaf Type. Simple, Pinnate, Palmate, Needle, SpineCluster (bipinnate: compoundOrder 2).
   complexity: LeafComplexity = Simple @core(leafComplexity)
   // Compound Order: 1 pinnate, 2 bipinnate.
@@ -352,8 +383,28 @@ struct Leaf {
   laminaPeakPos01: f64 = 0.45 @range(0.15, 0.85) @core(laminaPeak)
   // Lamina Apex: 0 acute .. 1 blunt.
   laminaApexRoundness01: f64 = 0 @range(0, 1) @core(laminaApexShape)
+  // Apex Notch: a blade's (or leaflet's) tip notched this share of its length deep, its two
+  // sides left as broad lobes (not a pinnate frond's). 0: none; emarginate 0.03 .. 0.08
+  // (white clover, box); obcordate 0.15 .. 0.3 (wood sorrel's heart-shaped leaflets; Stace).
+  laminaApexNotch01: f64 = 0 @range(0, 0.4)
   // Lamina Base: 0 tapered .. 1 rounded.
   laminaBaseRoundness01: f64 = 0 @range(0, 1) @core(laminaBaseShape)
+  // Oblique Base: one half of the blade (the same side on every leaf) sets off from the midrib this
+  // share of the blade's length further up than the other, the base lopsided (not a pinnate
+  // frond's). 0: symmetric; elm, lime 0.04 .. 0.1; begonia 0.15 .. 0.3 (Stace; RHS).
+  laminaBaseOblique01: f64 = 0 @range(0, 0.6)
+  // Basal Lobes: a simple open blade's two lobes either side of the petiole's top, in the
+  // blade's plane, each reaching this share of the blade's length past it (0: none). Short and
+  // broad, the base cordate (0.15 .. 0.3: violet, lime, black bindweed); long, sagittate
+  // (0.5 .. 1: arrowhead, Sagittaria sagittifolia, its basal lobes about as long as the end
+  // lobe; arum); spread out, hastate (0.2 .. 0.5: sheep's sorrel, field bindweed; Stace).
+  basalLobeLengthRatio: f64 = 0 @range(0, 1.2)
+  // Basal Lobe Angle: each basal lobe's angle off straight back along the petiole: 0 .. 35
+  // sagittate and cordate (the lobes pointing back), 70 .. 110 hastate (pointing out).
+  basalLobeAngleDeg: f64 = 25 @range(0, 120)
+  // Basal Lobe Width: a basal lobe's width over its length, × the blade's own (arrowhead's
+  // lobes narrower than its end lobe: about 0.6).
+  basalLobeWidthRatio: f64 = 1 @range(0.1, 2)
   // Falcate (sickle-shaped) lamina: its midrib swept to one side in the blade's plane, by
   // this × the leaf's length at the tip (as the square of the way along the blade). 0
   // straight. A juvenile node's leaves are straight. Measured: adult Eucalyptus globulus and
@@ -361,6 +412,11 @@ struct Leaf {
   laminaFalcateRatio: f64 = 0 @range(0, 0.4) @core(laminaFalcate)
   // Lamina Thickness (Succulence).
   laminaThicknessM: f64 = 0 @range(0, 0.08) @core(laminaThickness)
+  // Lamina Keel: a thick lamina's (laminaThicknessM over 0.002) underside from a lens (0, its
+  // depth 1 - x² across) to a keel (1, 1 - |x|): the section three-angled, a flat upper face
+  // over two that meet below (not a pinnate frond's). Ice plant, Carpobrotus edulis: sharply
+  // three-angled, 1; many Aizoaceae and stonecrops' leaves 0.5 .. 1.
+  laminaKeel01: f64 = 0 @range(0, 1)
   // Lamina Closure: sheet .. tube.
   laminaClosure01: f64 = 0 @range(0, 1) @core(laminaClosure)
   // Lamina Camber (U-Cup).
@@ -371,6 +427,11 @@ struct Leaf {
   bladeArch: f64 = 0.22 @range(-2.2, 1.8) @wholePlant
   // Lamina Fold (Conduplicate).
   bladeVFoldDeg: f64 = 14 @range(0, 65) @core(bladeVFold)
+  // Lamina Roll: a simple blade's faces turned about its midrib by this angle, while it arches
+  // and curves in its own plane as before. 0: its upper face toward the axis (dorsiventral);
+  // 90: edge-on, its width in the plane it arches in: equitant leaves, folded and lying in the
+  // fan's plane (iris, gladiolus, crocosmia, a two-ranked fan's leaves facing along it).
+  laminaRollDeg: f64 = 0 @range(0, 90)
   // Petiole Ratio. Of leaf length. A peltate leaf's petiole is 1.4 × this of
   // the leaf's size and at least 0.3 of it; a floating pad's runs to the water's surface, and
   // an emergent one's (in water, buoyancy 0.2 or less) holds its pad 0.05 .. 0.55 of the leaf's
@@ -403,16 +464,31 @@ struct Leaf {
   marginLobeCount: f64 = 0 @range(0, 12) @core(marginLobes)
   // Lobe Sinus Depth (to the midrib).
   marginLobeDepth01: f64 = 0.5 @range(0, 0.95) @core(marginLobeDepth)
+  // Lobe Sweep: how a simple blade's pinnate lobes lean along the midrib, each lobe's tip
+  // carried this angle off square toward the apex (positive) or the base (negative): the
+  // crest moves toward that end of the lobe and the lobe's outer part leans after it. 0 =
+  // square lobes. Runcinate leaves, lobes pointing back: about -35 .. -55 (dandelion, sow
+  // thistle, chicory, wild lettuce's lower leaves; Stace).
+  marginLobeSweepDeg: f64 = 0 @range(-60, 60)
   // How a simple blade's lobes are arranged. Pinnate: along the one midrib. Palmate: 2N + 1
   // lobes for marginLobeCount N, radiating from the petiole's top, each with its own midrib,
   // the outermost palmateHalfSpreadDeg from the middle one; marginLobeDepth01 is then the
-  // sinus's depth of a lobe's length.
+  // sinus's depth of a lobe's length. A peltate blade (petioleInsertion01 over 0.32) lobed
+  // Palmate has its 2N + 1 lobes evenly round the pad's rim from its sinus, which faces the
+  // petiole's foot, marginLobeDepth01 of the pad's radius deep, lobeTaper01 shortening those
+  // toward the sinus, laminaApexRoundness01 their tips, and padVeinCount over 0 a vein to each
+  // lobe's tip (a castor oil plant's: 7 .. 11 lobes cut halfway or more).
   lobing: Lobing = Pinnate
   // Palmate lobing: how much shorter the outermost lobes are than the middle one.
   lobeTaper01: f64 = 0.35 @range(0, 0.9) @core(lobeTaper)
   // Fan Leaf: the share of a palmate compound leaf's segments joined to their neighbours from the
   // base (0 free leaflets .. 1 one blade: a fan palm's).
   palmateFusion01: f64 = 0 @range(0, 1) @core(palmateFusion)
+  // Fan Leaf Notch: of a fan leaf (palmateFusion01 over 0) with an even count of segments, the
+  // share of the joined length cut back between its middle two, so the fan is two-lobed (0:
+  // joined as the rest). Measured: ginkgo, a notch 1/4 .. 1/2 of the blade on long shoots, often
+  // none on spur leaves (about 0.3 .. 0.6).
+  fanNotch01: f64 = 0 @range(0, 1)
   // Fan Leaf Pleating: how steeply the joined blade folds between its segments.
   plicationDeg: f64 = 25 @range(0, 60)
   // Leaf Variants: how many templates each leaf kind has; each leaf takes one by its own
@@ -638,10 +714,23 @@ struct Spines {
 // The stem's armature: stipular spines in pairs at the nodes (acacias), prickles from the
 // bark along it (roses, brambles).
 struct Armature {
-  // Stipular spines: a pair at each node, either side of the leaf (0: none).
+  // Stipular spines: a pair at each node, either side of the leaf (0: none); the second's
+  // length and curve secondSpineLengthRatio's and secondSpineHookDeg's.
   stipularSpineLengthM: f64 = 0 @range(0, 0.12) @core(stipularSpineLength)
   // Stipular Spine Angle to the Stem.
   stipularSpineAngleDeg: f64 = 60 @range(10, 90)
+  // Stipular Spine Hook (deg): how far a spine curves from its base to its tip, back toward
+  // the stem's base (0 straight). Measured: jujube's and Christ's thorn's short spine hooked
+  // back about 90 .. 140; most acacias' straight.
+  stipularSpineHookDeg: f64 = 0 @range(0, 180)
+  // Second Spine Length: the pair's second spine (on the bud's other side) as a share of the
+  // first's length; 0: one spine at each node, not a pair. Measured: jujube's hooked spine about
+  // 0.2 .. 0.5 of the straight one's (Ziziphus: one 1 .. 3 cm, the other a few mm); argan's thorns
+  // single (0); acacias' an equal pair (1).
+  secondSpineLengthRatio: f64 = 1 @range(0, 2) @core(secondSpineLength)
+  // Second Spine Hook (deg): the second spine's curve, as stipularSpineHookDeg; null: the
+  // first's. Measured: jujube's short spine hooked about 90 .. 140 when its long one is straight.
+  secondSpineHookDeg: f64? = null @range(0, 180)
   // Prickles per metre of stem (0: none).
   pricklesPerM: f64 = 0 @range(0, 200) @core(prickleDensity)
   // Prickle Length.
@@ -949,8 +1038,11 @@ struct Wood {
   // Branch Collar Swelling: a side branch thickened where it leaves its parent, out to 1.5 of its
   // radii beyond the bark.
   branchCollar01: f64 = 0 @range(0, 1) @core(branchCollar)
-  // Knots: where a branch was shed, a rounded stub of its wood left on the stem, grown over
-  // (occluded) as the stem thickens on; × the shed branch's base radius, 0 = none.
+  // Knots: where a branch was shed, a rounded stub of its wood left on the stem, × the shed
+  // branch's base radius, 0 = none. It comes when the branch is shed and shrinks as the stem
+  // thickens round it, grown over (occluded) once the stem has thickened by three times its
+  // width, leaving a low bulge of bark (a branch rose) there for good (small dead branches are
+  // occluded in about 5 .. 15 years in oak and beech, longer in slow conifers).
   knotSizeRatio: f64 = 0 @range(0, 1.5) @core(knotSize)
   // Dead Branch Retention: years a shoot the shade has killed (its leaves shaded out) stands on
   // the plant as bare dead wood (tubes in the dead bark's colour, wood.deadBarkAlbedo), per
@@ -961,10 +1053,51 @@ struct Wood {
   // hornbeam) drop them within a few years, under 1; dead branches stand longer the thicker
   // they are and the slower they rot (Mäkinen and Colin 1999, Scots pine).
   deadBranchYearsPerCm: f64 = 0 @range(0, 10) @core(deadBranchYears)
+  // Winter Buds: a bud in each leaf's axil on the leafy shoots, and one at each growing tip,
+  // there from the node's forming till a shoot breaks from it or the node's leaves are gone
+  // for good; its length at a tip (m), an axil's 0.75 of it. 0 = none. Winter twig keys
+  // (Johnson and More, Collins Tree Guide 2006; Stace 2019): beech 15-25 mm, slender;
+  // horse chestnut to 25 mm; ash, oak, lime, cherry 4-8 mm; apple, hazel about 4 mm.
+  budLengthM: f64 = 0 @range(0, 0.04) @core(budLength)
+  // Bud Width, × its length: slender and pointed 0.2 (beech), ovoid 0.5-0.6 (oak, lime),
+  // squat 0.9 (ash).
+  budWidthRatio: f64 = 0.5 @range(0.1, 1.2) @core(budWidth)
+  // Bud Angle to the Stem: 0 pressed flat to it (willow, apple), 60 spreading (beech).
+  budAngleDeg: f64 = 35 @range(0, 80)
+  // Albedo: the bud scales. Measured: brown scales about 0.05-0.25 (red over green and blue),
+  // black (ash) about 0.02, green (sycamore) about 0.1-0.2.
+  budAlbedo: Albedo = [0.2, 0.09, 0.04] @range(0.01, 0.6) @core(budColor)
+  // Leaf Scars: where a leaf has fallen, a low shield on the shoot under its bud, there four
+  // years after its node's leaves are gone; its width × the stem's diameter. 0 = none.
+  // Winter twig keys: small crescents 0.3-0.5 (beech, birch, cherry), half-round 0.5-0.6
+  // (oak, lime), large shields 0.8-1 (ash, horse chestnut, walnut).
+  leafScarRatio: f64 = 0 @range(0, 1) @core(leafScar)
+  // Albedo: a leaf scar's corky face. Measured: pale tan to grey-brown, about 0.15-0.4.
+  leafScarAlbedo: Albedo = [0.3, 0.21, 0.12] @range(0.05, 0.7) @core(leafScarColor)
   // Burls: rounded, lumpy outgrowths of the wood on the trunk and main limbs, per metre of them.
+  // Each grows with the stem it is on.
   burlsPerM: f64 = 0 @range(0, 4) @core(burlDensity)
   // Burl size, × the stem's radius where it grows.
   burlSizeRatio: f64 = 0.45 @range(0.1, 1.2) @core(burlSize)
+  // Branch Scars: where a branch was shed, the eye-shaped scar it leaves in the bark, its half
+  // height × the shed branch's base radius, 0 = none. Drawn on the bark from when the branch
+  // is shed, widening with the stem as its bark stretches, till the stem there is old bark
+  // (oldBarkFromRadiusM). Smooth-barked trees keep them for decades: beech, birch, aspen,
+  // white poplar, walnut (a scar about as tall as the branch was thick: about 1).
+  branchScarSizeRatio: f64 = 0 @range(0, 2) @core(branchScarSize)
+  // Branch Scar Width: the eye's width over its height (beech about 1.2; birch and aspen,
+  // drawn wide by the bark's stretching, 2 .. 3).
+  branchScarWidthRatio: f64 = 1.5 @range(0.5, 4) @core(branchScarWidth)
+  // Branch Scar Chevron: the chevron of bark over a branch scar (beech's "Chinese moustache"),
+  // each of its arms reaching round the stem this × the eye's half width from over its
+  // middle, 0 = none (beech 2 .. 3, birch and poplar about 1.5).
+  branchScarChevronRatio: f64 = 0 @range(0, 4) @core(branchScarChevron)
+  // Branch Scar Chevron Droop: the arms' fall below the horizontal (beech about 25, aspen and
+  // poplar 35 .. 45).
+  branchScarChevronDroopDeg: f64 = 30 @range(0, 70) @core(branchScarChevronDroop)
+  // Albedo: branch scars (the eye and its chevron, at their darkest).
+  // Measured, dark bark and scar tissue: about 0.02 .. 0.1.
+  branchScarAlbedo: Albedo = [0.035, 0.032, 0.03] @range(0.01, 0.3) @core(branchScarColor)
   // Joint Constriction (ribbed and cladode stems).
   jointConstriction01: f64 = 0.42 @range(0, 0.8) @core(jointConstriction)
   // Radius Smoothing at Junctions.
@@ -1077,6 +1210,33 @@ struct Wood {
   // Albedo: young bark.
   // Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.
   youngBarkAlbedo: Albedo = [0.09, 0.04, 0.025] @range(0.02, 0.75) @core(youngBarkColor)
+  // Moss Cover: the share of the bark that moss cushions cover where they grow best (the upper,
+  // shaded side of old wood; Material.extras.bark.moss); 0 = none. Over bark and dead wood, in
+  // patches a few centimetres across, on stems from about 1 cm thick (fully from 3 cm).
+  mossCover01: f64 = 0 @range(0, 1) @core(mossCover)
+  // Albedo: moss.
+  // Measured, mosses (pleurocarpous and cushion mosses, moist): about 0.05 .. 0.15 in green,
+  // darker in red and blue; dry moss paler and browner.
+  mossAlbedo: Albedo = [0.05, 0.1, 0.025] @range(0.02, 0.25) @core(mossColor)
+  // Moss Upward: how strongly moss keeps to the bark's upper side (0 all round, 1 the top of a
+  // limb about three times as covered as a trunk's side, its underside bare).
+  mossUpward01: f64 = 0.7 @range(0, 1) @core(mossUpward)
+  // Moss Shade: how strongly moss keeps to the shade (the bark's ambient occlusion: 0 alike in
+  // sun and shade, 1 none in full light and twice the cover in deep shade).
+  mossShade01: f64 = 0.7 @range(0, 1) @core(mossShade)
+  // Lichen Cover: the share of the bark that crustose and foliose lichens cover where they grow
+  // best (Material.extras.bark.lichen); 0 = none. Under the moss, in patches about 2 cm
+  // across, on stems from a few millimetres thick (fully from 8 mm).
+  lichenCover01: f64 = 0 @range(0, 1) @core(lichenCover)
+  // Albedo: lichen.
+  // Measured, crustose and foliose bark lichens: pale grey-green about 0.25 .. 0.45 (Lecanora,
+  // Parmelia, Hypogymnia), yellow-orange Xanthoria up to 0.5 in red.
+  lichenAlbedo: Albedo = [0.3, 0.33, 0.26] @range(0.05, 0.6) @core(lichenColor)
+  // Lichen Upward: how strongly lichens keep to the bark's upper side (as mossUpward01).
+  lichenUpward01: f64 = 0.2 @range(0, 1) @core(lichenUpward)
+  // Lichen Shade: how strongly lichens keep to the shade (as mossShade01; most bark lichens
+  // want light, 0).
+  lichenShade01: f64 = 0 @range(0, 1) @core(lichenShade)
   // Albedo: stem green.
   // Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
   // patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
@@ -1511,6 +1671,28 @@ struct Flower {
   petalJitter01: f64 = 0 @range(0, 1) @core(petalJitter)
   // Corolla Whorls (Double).
   corollaWhorlCount: f64 = 1 @range(1, 4) @core(corollaWhorls)
+  // Outer Whorl Angle: the outer perianth whorl's tepals (sepals) held this far off the flower's
+  // axis: 0 upright, 90 spread flat, past 90 hanging (an iris's falls about 120 .. 140, a
+  // turk's-cap lily's recurved 150). null = from corollaCup. Two whorls or more: each whorl
+  // its own angle, those between the outer and the inner one's in turn.
+  outerWhorlAngleDeg: f64? = null @range(0, 170)
+  // Inner Whorl Angle: the innermost whorl's, likewise (an iris's standards upright, about 10 ..
+  // 25; a lily's and an Alstroemeria's about as the outer). null = from corollaCup.
+  innerWhorlAngleDeg: f64? = null @range(0, 170)
+  // Inner Whorl Length: the innermost whorl's tepals' length × the outer's, the whorls between
+  // in turn (an iris's standards about 0.9 of its falls, a tulip's inner tepals as long).
+  innerWhorlLengthRatio: f64 = 0.68 @range(0.1, 2) @core(innerWhorlLength)
+  // Inner Whorl Width: the innermost whorl's tepals' width × the outer's (Alstroemeria's inner
+  // three narrower, about 0.6; a lily's inner broader, about 1.3).
+  innerWhorlWidthRatio: f64 = 1 @range(0.2, 3) @core(innerWhorlWidth)
+  // Inner Whorl Apex (Pointed↔Rounded): the innermost whorl's tips; null = petalApexRoundness01.
+  innerWhorlApexRoundness01: f64? = null @range(0, 1) @core(innerWhorlApexShape)
+  // Albedo of the innermost whorl's tepals, the whorls between running to it; null = the
+  // petal albedo (bicoloured irises' standards apart from their falls, Alstroemeria's streaked
+  // inner tepals).
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  innerWhorlAlbedo: Albedo? = null @range(0.01, 0.85) @core(innerWhorlColor)
   // Corolla Fusion: free petals .. tube.
   corollaFusion01: f64 = 0 @range(0, 1) @core(corollaFusion)
   // Corolla Cupping: 0 an open corolla, 1 a cup; above 1 the petals stand closed (a tulip's
@@ -1543,6 +1725,14 @@ struct Flower {
   stamenCount: f64 = 0 @range(0, 400)
   // Stamen length (× petal length).
   stamenLengthRatio: f64 = 0.25 @range(0.05, 1.2) @core(stamenLength)
+  // Albedo: the stamens' anthers (their pollen sacs); null = the floral centre's colour.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // or pollen, low in the primaries it absorbs (yellow pollen about [0.7, 0.45, 0.03], purple-red
+  // anthers about [0.2, 0.02, 0.05]).
+  antherAlbedo: Albedo? = null @range(0.01, 0.85) @core(antherColor)
+  // Albedo: the stamens' filaments (their stalks); null = the floral centre's colour, paled.
+  // Measured, petals and other floral parts: white filaments about 0.6 .. 0.8.
+  filamentAlbedo: Albedo? = null @range(0.01, 0.85) @core(filamentColor)
   // Capitulum Ray Florets.
   rayFloretCount: f64 = 12 @range(3, 60) @core(rayCount)
   // Ray floret series: 1 a single ring; more, a double head whose inner series are shorter and
@@ -1872,6 +2062,11 @@ struct Material {
   // angles (KHR_materials_sheen). Glabrous 0; tomato about 0.45, sunflower (hispid) 0.6, lamb's ear
   // 0.9.
   leafPubescence01: f64 = 0 @range(0, 1) @core(leafPubescence)
+  // Leaf Hair Length (m): hairs a viewer draws where a leaf is close (PlantOutput
+  // Material.hairs), leafPubescence01 their cover; the sheen alone from further. 0: the
+  // sheen alone. Measured: sage and tomato hairs about 0.3-1 mm, sunflower and borage
+  // bristles 1-2 mm, mullein's branched hairs 1-2 mm, lamb's ear 2-4 mm (Flora of China; Stace).
+  leafHairLengthM: f64 = 0 @range(0, 0.006) @core(leafHairLength)
   // Leaf Glaucousness. A bloom of epicuticular wax crystals: a fine bluish-white sheen
   // (KHR_materials_sheen). Cabbage about 0.75, echeveria 0.6, tulip 0.45.
   leafGlaucousness01: f64 = 0 @range(0, 1) @core(leafGlaucousness)
@@ -1897,9 +2092,12 @@ struct Material {
   // Pinnate: a midrib, leafVeinPairs secondaries a side leaving it at leafVeinAngleDeg and
   // curving toward the tip by the margin (most broadleaves; a palmately lobed leaf's lobes each
   // have their own midrib, so palmate venation). Parallel: leafVeinPairs veins a side along
-  // the blade, meeting at its tip (grasses, lilies, most monocots).
+  // the blade, meeting at its tip (grasses, lilies, most monocots). Dichotomous: no midrib, veins
+  // fanning from the base and forking in two again and again, leafVeinPairs veins a side by the
+  // end (ginkgo; maidenhair fern's pinnules).
   leafVenation: LeafVenation = None @core(leafVenation)
-  // Leaf Vein Pairs: secondary veins a side (Pinnate), or parallel veins a side (Parallel).
+  // Leaf Vein Pairs: secondary veins a side (Pinnate), parallel veins a side (Parallel), or
+  // veins a side at the forks' end (Dichotomous; rounded up to a power of two).
   // Measured: apple and cherry about 8 .. 12, beech 7 .. 10, hornbeam 10 .. 15, banana 60 ..
   // 100 (pinnate-parallel); grass blades 5 .. 15 a side.
   leafVeinPairs: f64 = 8 @range(1, 100) @core(leafVeinPairs)
@@ -1939,6 +2137,15 @@ struct Material {
   // Fruit Bloom. The waxy bloom on fruit (grapes, plums, blueberries): a bluish-white sheen
   // (KHR_materials_sheen).
   reproductiveBloom01: f64 = 0 @range(0, 1) @core(reproBloom)
+  // Fruit & Flower Pubescence. How densely hairs cover fruit and petals: a soft sheen in the
+  // hairs' colour at grazing angles (KHR_materials_sheen). Kiwi fruit about 0.9, peach 0.5.
+  reproductivePubescence01: f64 = 0 @range(0, 1) @core(reproPubescence)
+  // Fruit & Flower Hair Length (m): hairs a viewer draws where close (Material.hairs). 0: the
+  // sheen alone. Measured: peach fuzz about 0.2-0.5 mm, kiwi fruit hairs about 1 mm.
+  reproductiveHairLengthM: f64 = 0 @range(0, 0.006) @core(reproHairLength)
+  // Albedo: fruit and flower hairs. null: silvery, as a leaf's. Measured: kiwi's brown hairs
+  // about 0.1-0.25 (red over green and blue).
+  reproductiveHairAlbedo: Albedo? = null @range(0.02, 0.8) @core(reproHairColor)
   // Fruit & Petal Cuticle Gloss. A glossy skin (apples, peppers, tomatoes): a clear coat
   // (KHR_materials_clearcoat).
   reproductiveCuticleGloss01: f64 = 0 @range(0, 1) @core(reproCuticleGloss)

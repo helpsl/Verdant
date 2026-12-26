@@ -18,8 +18,10 @@ namespace {
 constexpr uint32_t MASK_TEXELS = 128, MASK_BORDER = 2;
 // samples along each side of a texel
 constexpr int MASK_SAMPLES = 4;
-// a twig cluster's cards for each axis: its leaves in this many groups by when they fall
+// a twig cluster's cards for each axis: its leaves in up to this many groups by when they
+// fall, groups whose median times are nearer than FALL_APART (of a year) made one
 constexpr size_t FALL_GROUPS = 4;
+constexpr double FALL_APART = 0.02;
 
 struct Card {
   Vec3 across{}, along{}, facing{}; // across × along = facing: its triangles counter-clockwise seen from it
@@ -37,11 +39,12 @@ Vec3 PointOf(std::span<const float> values, uint32_t vertex) { return {values[ve
 uint8_t Unorm8(double signedValue) { return static_cast<uint8_t>(js::Round(Clamp(0.5 + 0.5 * signedValue, 0, 1) * 255)); }
 } // namespace
 
-CardLevel LeafCards(const CardSource& fullLevel, int planeCount) {
+CardLevel LeafCards(const CardSource& fullLevel, int planeCount, size_t triangleBudget) {
   CardLevel out;
   const std::span<const uint32_t> index = fullLevel.index;
   const uint32_t vertexCount = fullLevel.vertexCount;
-  if (index.size() < 3 || vertexCount == 0) return out;
+  const auto planeTotal = static_cast<size_t>(planeCount);
+  if (index.size() < 3 || vertexCount == 0 || 2 * planeTotal > triangleBudget) return out;
   std::vector<bool> used(vertexCount, false);
   for (const uint32_t vertex : index) used[vertex] = true;
 
@@ -61,6 +64,17 @@ CardLevel LeafCards(const CardSource& fullLevel, int planeCount) {
       while (to > from && to < byFall.size() && fallOf(byFall[to]) == fallOf(byFall[to - 1])) to++;
       if (to > from) split.emplace_back(byFall.begin() + static_cast<std::ptrdiff_t>(from), byFall.begin() + static_cast<std::ptrdiff_t>(to));
       from = to;
+    }
+    // (fewer groups where their leaves fall together, or where the budget holds fewer: the
+    // two nearest in time made one)
+    const auto medianFall = [&](const std::vector<uint32_t>& group) { return fallOf(group[group.size() / 2]); };
+    while (split.size() > 1) {
+      size_t nearest = 0;
+      for (size_t k = 1; k + 1 < split.size(); k++)
+        if (medianFall(split[k + 1]) - medianFall(split[k]) < medianFall(split[nearest + 1]) - medianFall(split[nearest])) nearest = k;
+      if (medianFall(split[nearest + 1]) - medianFall(split[nearest]) >= FALL_APART && split.size() * 2 * planeTotal <= triangleBudget) break;
+      split[nearest].insert(split[nearest].end(), split[nearest + 1].begin(), split[nearest + 1].end());
+      split.erase(split.begin() + static_cast<std::ptrdiff_t>(nearest) + 1);
     }
     for (auto& group : split) std::sort(group.begin(), group.end(), [](uint32_t a, uint32_t b) { return a < b; });
     groups = std::move(split);

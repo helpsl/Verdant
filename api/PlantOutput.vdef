@@ -72,12 +72,16 @@ record PlantMaterials @root {
 // 0.85 where they lie.
 record FruitSkin {
   // The skin as glTF's material (name fruitSkin): the reproductive material's, with
-  // pbrMetallicRoughness.baseColorTexture the pattern's albedo over fruit.matureAlbedo (the
-  // ripe skin's colour times it, but a feature lighter than the skin in a channel is only as
-  // light as the skin there), metallicRoughnessTexture its roughness (G) and
+  // pbrMetallicRoughness.baseColorTexture the ripe skin's albedo drawn on skinColor (its
+  // stripes, russet, lenticels and netting, and its blush at full ripeness on the side a fruit
+  // hanging from its stalk turns to the light: a fixed side, as the instances share the
+  // texture), metallicRoughnessTexture its roughness (G) and
   // KHR_materials_clearcoat.clearcoatTexture its coat (R: none on russet and netting), and
-  // normalTexture its relief.
+  // normalTexture its relief. A glTF mesh's COLOR_0 on it is a vertex's ripe colour over
+  // skinColor (1 where the fruit is its plain colour).
   material: Material
+  // fruit.matureAlbedo: the colour material's base colour texture is drawn on.
+  skinColor: f64[3]
   // fruit.blush01.
   blush01: f64
   // fruit.blushAlbedo.
@@ -111,10 +115,15 @@ record FruitSkin {
 // m, m the margin's share (texture's A).
 record PetalPattern {
   // The petals as glTF's material (name petals): the reproductive material's, with
-  // pbrMetallicRoughness.baseColorTexture the pattern's albedo over flower.petalAlbedo (a
-  // feature lighter than the petal in a channel only as light as the petal there; its A the
-  // margin's light) and the diffuse transmission's texture that A, its factor raised to match.
+  // pbrMetallicRoughness.baseColorTexture the petal's albedo drawn on its own colour, from
+  // baseColor at its base to tipColor at its tip (its A the margin's light), and the diffuse
+  // transmission's texture that A, its factor raised to match. A glTF mesh's COLOR_0 on it is
+  // a vertex's colour over mix(baseColor, tipColor, v) (1 but on a lip of its own colour).
   material: Material
+  // A petal's colour at its base (v 0) and its tip (v 1), as the plant's petals are coloured
+  // (flower.petalAlbedo, petalTipAlbedo).
+  baseColor: f64[3]
+  tipColor: f64[3]
   // flower.petalVeinAlbedo, petalEyeAlbedo, petalSpotAlbedo.
   veinColor: f64[3]
   eyeColor: f64[3]
@@ -157,7 +166,10 @@ record OcclusionTextureInfo {
 // image in place of normalTexture's on back faces: RG the normal as normalTexture's (B out of
 // the face is sqrt(1 - R'² - G'²), R' and G' as -1 .. 1), B the sori's cover (0 .. 1), its
 // albedo mixed toward soriColor by it; A as normalTexture's. A sorus stands out of the
-// underside; the upper face's image has none.
+// underside; the upper face's image has none. glTF has no back-face material: a glTF file
+// gives the back faces a primitive of their own, wound the other way, in a single-sided
+// material whose normalTexture (RG negated, B out of the face) and baseColorTexture (toward
+// soriColor by B) are made from this image.
 record LeafUnderside {
   texture: NormalTextureInfo
   soriColor: f64[3]
@@ -371,7 +383,10 @@ record LeafCards {
   // the leaf's +Z); for a twig cluster, three planes, one square on to each axis of its
   // template's frame through its box's middle, and where its leaves have a per-vertex
   // timeline, those three for each of up to four groups of them by when they are gone (a
-  // quarter of its leaves each), so autumn thins the cluster group by group. Each card's
+  // quarter of its leaves each), so autumn thins the cluster group by group; groups whose
+  // median times are under 0.02 years apart are one. Never more triangles than the part's
+  // coarsest mesh level: groups are joined to fit, and a part where even one card for each
+  // plane is more keeps its meshes (no `cards`). Each card's
   // normal is its plane's (the mask's RGB is the leaves'); its other streams its leaves' as
   // they are near that corner (colours, wind, order, ao weighted by nearness), and its
   // timeline the median of its group's.
@@ -496,7 +511,8 @@ record InstanceSet {
   // since the plant began. count × 2 unorm16: appear = code / 65534 × lifeMax; gone the
   // same, or 65535 for "still there at the plant's age". lifeMax is the plant's age (the
   // tubes' `age`). A set holds every leaf, needle shoot and juvenile leaf the plant ever
-  // carried up to its age, those gone by then too: at growth time t (0 .. lifeMax) a
+  // carried up to its age, those gone by then too (and every knot, burl and branch scar,
+  // each a run of instances as its stem thickens): at growth time t (0 .. lifeMax) a
   // viewer draws instance i only while appear ≤ t < gone, so at t = lifeMax it draws the
   // plant as generated. Leaves grow with the plant: at time t scale every leaf and needle
   // set's instances by (0.38 + 0.62 x) / (0.38 + 0.62 a), x = max(0.08, t / years), a the
@@ -590,9 +606,11 @@ record TubeSet {
   // at the time drawn). The parent's bark there is its surface: R(N) its radius at P in the
   // direction N square to a, its cross-section's (crossSection below: ribs, as faded round this
   // tube's base, a pad, corners, buttresses, and old wood's flutes, lumps and lobes, with the
-  // flutes shown in full) at the angle of N round the parent from its frame normal n; a round
-  // parent's is its radius. R alone is R(t'), t' = t made square to a: the bark where the tube
-  // leaves it. Within its first 12 points, its surface grows out of the parent's:
+  // flutes shown in full, their twist and lumps taken at the place's own distance along the
+  // parent: P's arc length plus q·a below) at the angle of N round the parent from its frame
+  // normal n; a round parent's is its radius. R alone is R(t'), t' = t made square to a: the
+  // bark where the tube leaves it. Within its first 12 points, its surface grows out of the
+  // parent's:
   // - Where. For a vertex of the tube at rim point v = o + ρ ω of a ring (o on its axis, ρ the
   //   radius there before the swell, ω the unit direction out from the axis): q = v - P, its
   //   distance from the parent's axis D = |q - a (q·a)| (past the parent's tip, q·a at most 0),
@@ -612,9 +630,14 @@ record TubeSet {
   // - Its bark is the parent's, mixed into its own by w = 1 - smoothstep(0, 1, x): its colour
   //   (tint and die-down) and AO toward those of the parent's point P, and the bark's pattern
   //   (Material.extras.bark) sampled where the parent's would be for v, blended with its own
-  //   by w: round the parent from its frame normal n at P, the cross-section place
-  //   (q·n', q·(a × n')) with n' = n made square to a, and along it P's arc length on the parent
-  //   plus q·a; with the parent's pattern strength there (by that place's distance from the
+  //   by height so the two interlock as they hand over: by smoothstep(0, 1, clamp(1.7 w - 0.35
+  //   + 0.35 (hp - h), 0, 1)), h and hp the two patterns' heights there (the D map's alpha,
+  //   0.5 where a pattern is not shown), so the parent's shows wholly at w = 1 and not at all
+  //   at w = 0; and that × smoothstep(0.1, 0.6, n·N), n the vertex's normal as turned above:
+  //   none where the surface does not face out from the parent's axis, which would stretch a
+  //   pattern laid round it. Its place: round the parent from its frame normal n at P, the
+  //   cross-section place (q·n', q·(a × n')) with n' = n made square to a, and along it P's
+  //   arc length on the parent plus q·a; with the parent's pattern strength there (by that place's distance from the
   //   parent's axis and P's tint). So the pattern runs on across the seam: a thin branch
   //   leaving a textured trunk is textured where it leaves it.
   // - The branch bark ridge and the collar's wrinkles (barkRidge, collarWrinkles) are heights
@@ -856,6 +879,20 @@ record Material {
   occlusionTexture?: OcclusionTextureInfo
   // The leaves', with material.leafSori: their underside's image and the sori's colour.
   underside?: LeafUnderside
+  // Leaves and reproductive parts with hairs long enough to draw (material.leafHairLengthM,
+  // reproductiveHairLengthM): for a viewer to draw where they are close, as strands standing
+  // from the surface (the sheen in `extensions` is how they look from further).
+  hairs?: Hairs
+}
+
+record Hairs {
+  // How long they stand from the surface (m).
+  lengthM: f64
+  // How densely they cover it (leafPubescence01, reproductivePubescence01): glabrous 0, a hispid
+  // leaf about 0.6, a felt or a kiwi's fur about 0.9 (most of the surface hidden seen square on).
+  cover01: f64
+  // Linear albedo.
+  color: f64[3]
 }
 
 enum MaterialName { wood leaves reproductive support fruitSkin petals }
@@ -906,6 +943,30 @@ record BarkExtras {
   // The pattern's shape, the old bark's too (its maps are made from it): for an engine's own
   // bark shader, as the maps are drawn.
   shape: BarkShape
+  // With wood.mossCover01: moss over the bark, the old and young bark and the dead (a point's
+  // tint, as the pattern), over the lichen.
+  moss?: BarkEpiphyte
+  // With wood.lichenCover01: lichen over the bark, under the moss.
+  lichen?: BarkEpiphyte
+}
+
+// Moss or lichen over the bark, drawn over its colour, pattern and relief. At a point of
+// bark (its normal n, +Y up; its ambient occlusion a, 1 open; the tube's radius there r):
+//   density = clamp(cover01 × mix(1, clamp(0.5 + n.y, 0, 1.5), upward01)
+//                     × mix(1, 2 (1 - a), shade01) × smoothstep(fullFromRadiusM / 4, fullFromRadiusM, r), 0, 1)
+// and the layer covers the point where a noise over the bark's surface (0..1, about uniform,
+// in patches about patchM across, fixed to the bark) lies under density: about that share
+// of the bark there. Far off, its colour mixed in by density.
+record BarkEpiphyte {
+  // wood.mossAlbedo or wood.lichenAlbedo.
+  color: f64[3]
+  cover01: f64
+  upward01: f64
+  shade01: f64
+  // The stem radius it covers fully from (m); none under a quarter of it.
+  fullFromRadiusM: f64
+  // Its patches' size (m).
+  patchM: f64
 }
 
 // wood.barkFurrowTwistDeg .. barkIrregularity01, each as the parameter is (clamped to its
@@ -1254,7 +1315,13 @@ record PlantOutput {
   windRig?: WindRig
   // Instanced leaves, needles, twig clusters, node sheaths, spines, flowers and fruit, one
   // set per template (and per variant: leaf.variantCount, flower.variantCount,
-  // fruit.variantCount).
+  // fruit.variantCount); and marks on the bark in the wood material: knots, the bulges they
+  // leave once grown over and burls (a lump about +Z, its rim at the bark), and branch scars
+  // (an eye and its chevron drawn on a stem of radius 1 about +X, its middle on +Z, raised a
+  // little off it: placed at the stem's axis and scaled by the stem's radius, +X up the stem;
+  // one template for each share of the radius the scar takes). A mark that changes as its
+  // stem thickens is several instances, one after another in `life`, each seated on the stem
+  // as it is then.
   instanceSets: InstanceSet[]
   // Parametric organs (API 12): mesh foliage as its inputs over the growth time.
   organSets: OrganSet[]

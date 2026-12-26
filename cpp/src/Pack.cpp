@@ -328,7 +328,11 @@ void AddCards(PackTemplate& packTemplate) {
     source.index = full.index;
     if (full.hasAttach) source.attach = full.attach;
     const int count = packTemplate.kind == VerdantTemplateKindCluster ? 3 : 1;
-    CardLevel level = LeafCards(source, count);
+    // (no more triangles than the coarsest level the cards stand in for)
+    size_t budget = full.index.size() / 3;
+    for (const auto& lod : part.lods)
+      if (lod && !lod->index.empty()) budget = std::min(budget, lod->index.size() / 3);
+    CardLevel level = LeafCards(source, count, budget);
     if (level.vertexCount == 0) continue;
     Stream cards;
     cards.vertexCount = level.vertexCount;
@@ -1610,16 +1614,19 @@ struct SurfaceImages {
   double roughnessFactor = 0, transmissionScale = 1;
 };
 // bark: the wood's, its pattern written as extras.bark, its maps barkImages; veins: the vein
-// texture (images[0]) its normal map and its transmission's; surface: a patterned surface's maps
+// texture (images[0]) its normal map and its transmission's; surface: a patterned surface's maps;
+// hairTint: the sheen's colour (silvery when none)
+Vec3 SilveryHairs() { return LinRgb(0.86, 0.88, 0.82); }
 VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double roughness, bool doubleSided, double transmission, const Vec3& transmissionColor, double hairs = 0,
                          double bloom = 0, double gloss = 0, const Params* bark = nullptr, bool veins = false, const BarkImages& barkImages = {},
-                         const SurfaceImages& surface = {}) {
+                         const SurfaceImages& surface = {}, const Vec3* hairTint = nullptr) {
   constexpr uint32_t NO_IMAGE = SurfaceImages::NO_IMAGE;
   const double transmissionFactor = Clamp(js::OrElse(transmission, 0) * (surface.transmission != NO_IMAGE ? surface.transmissionScale : 1), 0, 1),
                hairFactor = Clamp(js::OrElse(hairs, 0), 0, 1), bloomFactor = Clamp(js::OrElse(bloom, 0), 0, 1), glossFactor = Clamp(js::OrElse(gloss, 0), 0, 1);
   const bool aged = bark != nullptr && bark->oldBarkFromRadius > 0;
   const bool young = bark != nullptr && bark->youngBarkToRadius > 0;
-  const bool patterned = bark != nullptr && (bark->barkPattern != BarkPattern::Smooth || aged || young);
+  const bool mossy = bark != nullptr && bark->mossCover > 0, lichened = bark != nullptr && bark->lichenCover > 0;
+  const bool patterned = bark != nullptr && (bark->barkPattern != BarkPattern::Smooth || aged || young || mossy || lichened);
   VerdantMaterial out{};
   out.name = static_cast<uint8_t>(name);
   Fill(out.pbrMetallicRoughness.baseColorFactor, {1, 1, 1, 1});
@@ -1695,6 +1702,19 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
       Fill(youngBark.color, HexRgb(bark->youngBarkColor.view()));
       written.young = block.add(youngBark);
     }
+    // moss cushions a few cm across on old wood; lichen crusts smaller, on twigs too
+    auto epiphyte = [&](double cover, std::string_view color, double upward, double shade, double fullFromRadius, double patch) {
+      VerdantBarkEpiphyte layer{};
+      Fill(layer.color, HexRgb(color));
+      layer.cover01 = Clamp(cover, 0, 1);
+      layer.upward01 = Clamp(upward, 0, 1);
+      layer.shade01 = Clamp(shade, 0, 1);
+      layer.fullFromRadiusM = fullFromRadius;
+      layer.patchM = patch;
+      return block.add(layer);
+    };
+    if (mossy) written.moss = epiphyte(bark->mossCover, bark->mossColor.view(), bark->mossUpward, bark->mossShade, 0.015, 0.04);
+    if (lichened) written.lichen = epiphyte(bark->lichenCover, bark->lichenColor.view(), bark->lichenUpward, bark->lichenShade, 0.004, 0.02);
     out.extras = block.add(extras);
   }
   if (transmissionFactor <= 0 && hairFactor <= 0 && bloomFactor <= 0 && glossFactor <= 0) return out;
@@ -1708,7 +1728,7 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
     extensions.KHR_materials_diffuse_transmission = block.add(diffuse);
   }
   if (hairFactor > 0 || bloomFactor > 0) {
-    const Vec3 hairColor = LinRgb(0.86, 0.88, 0.82), bloomColor = LinRgb(0.72, 0.80, 0.88);
+    const Vec3 hairColor = hairTint ? *hairTint : SilveryHairs(), bloomColor = LinRgb(0.72, 0.80, 0.88);
     VerdantSheen sheen{};
     for (size_t k = 0; k < 3; k++) sheen.sheenColorFactor[k] = Clamp(hairColor[k] * hairFactor + bloomColor[k] * bloomFactor * (1 - 0.5 * hairFactor), 0, 1);
     sheen.sheenRoughnessFactor = (hairFactor * 0.55 + bloomFactor * 0.35) / (hairFactor + bloomFactor);
@@ -1862,8 +1882,21 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     return static_cast<uint32_t>(pixels.size() - 1);
   };
   const Transmission reproductive = TransmissionOf(HexRgb(config.reproTransmittance.view()));
+  const bool tinted = !config.reproHairColor.null && config.reproHairColor.n > 0;
+  const Vec3 reproHairs = tinted ? HexRgb(config.reproHairColor.view()) : SilveryHairs();
+  auto hairs = [&](VerdantMaterial& material, double length, double cover, const Vec3& color) {
+    if (!(length > 0) || !(cover > 0)) return;
+    VerdantHairs written{};
+    written.lengthM = length;
+    written.cover01 = Clamp(cover, 0, 1);
+    Fill(written.color, color);
+    material.hairs = block.add(written);
+  };
   auto reproductiveMaterial = [&](VerdantMaterialName name, const SurfaceImages& surface) {
-    return Material(block, name, config.reproRoughness, true, reproductive.factor, reproductive.color, 0, config.reproBloom, config.reproCuticleGloss, nullptr, false, {}, surface);
+    VerdantMaterial material = Material(block, name, config.reproRoughness, true, reproductive.factor, reproductive.color, config.reproPubescence, config.reproBloom,
+                                        config.reproCuticleGloss, nullptr, false, {}, surface, &reproHairs);
+    hairs(material, config.reproHairLength, config.reproPubescence, reproHairs);
+    return material;
   };
   FruitSkinImages skinImages;
   PetalImage petalImage;
@@ -1879,12 +1912,13 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     Fill(skin.russetColor, HexRgb(config.fruitRussetColor.view()));
     Fill(skin.lenticelColor, HexRgb(config.fruitLenticelColor.view()));
     Fill(skin.nettingColor, HexRgb(config.fruitNettingColor.view()));
+    Fill(skin.skinColor, HexRgb(config.fruitMatureColor.view()));
     SurfaceImages surface;
-    if (maps.width > 0) {
-      skin.pattern = block.add(addImage(maps.pattern, maps.width, maps.height, true));
-      skinImages = FruitSkinGltf(config, maps);
-      surface.baseColor = addImage(skinImages.albedo, maps.width, maps.height, true);
-      surface.roughness = surface.coat = addImage(skinImages.surface, maps.width, maps.height, true);
+    if (maps.width > 0) skin.pattern = block.add(addImage(maps.pattern, maps.width, maps.height, true));
+    skinImages = FruitSkinGltf(config, maps);
+    surface.baseColor = addImage(skinImages.albedo, skinImages.width, skinImages.height, true);
+    if (!skinImages.surface.empty()) {
+      surface.roughness = surface.coat = addImage(skinImages.surface, skinImages.width, skinImages.height, true);
       surface.roughnessFactor = skinImages.roughnessFactor;
     }
     if (!maps.normal.empty()) {
@@ -1902,6 +1936,9 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     Fill(petals.spotColor, HexRgb(config.petalSpotColor.view()));
     petals.edgeTranslucency01 = Clamp(config.petalEdgeTranslucency, 0, 1);
     petals.lobeCount = PetalLobes(config);
+    const PetalShades shades = PetalColors(config);
+    Fill(petals.baseColor, shades.base);
+    Fill(petals.tipColor, shades.tip);
     petals.texture = addImage(petalMaps.pixels, petalMaps.width, petalMaps.height, true);
     petalImage = PetalGltf(config, petalMaps);
     SurfaceImages surface;
@@ -1928,6 +1965,7 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     block.putAt(out.images.offset, k, image);
   }
   out.reproductive = reproductiveMaterial(VerdantMaterialNameReproductive, {});
+  hairs(out.leaves, config.leafHairLength, config.leafPubescence, SilveryHairs());
   out.support = Material(block, VerdantMaterialNameSupport, 0.7, false, 0, {0, 0, 0});
   return out;
 }

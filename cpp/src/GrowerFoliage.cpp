@@ -21,7 +21,6 @@
 namespace verdant {
 
 namespace {
-constexpr double FAN_WEB_SHADE = 0.92, FAN_CREASE_SHADE = 0.8;
 constexpr double LEAF_FALL_SPAN = 0.12, LEAF_OUT_STAGGER = 0.03, LEAF_OUT_SPAN = 0.07;
 inline double JsMod(double a, double b) { return std::fmod(a, b); }
 } // namespace
@@ -278,47 +277,7 @@ void Grower::emitFoliarOrganBody(const Vec3& basePoint, const Vec3& outDirection
     return;
   }
   if (leafSettings->leafComplexity == LeafComplexity::Palmate) {
-    const double lobes = Clamp(js::Round(leafSettings->pinnaePairs), 3, 60);
-    const double petioleLength = size * leafSettings->petioleRatio;
-    const Vec3 fanBase = vector3::AddScaled(basePoint, outDirection, petioleLength);
-    if (petioleLength > 0.005) {
-      const double petioleRadius = js::Max(0.002, size * 0.01);
-      LeafTube(*leaves, basePoint, fanBase, petioleRadius, petioleRadius * 0.8, PetioleColor(*leafSettings, baseLeafColor, 0.8), wind, order, Clamp(lightAt(basePoint), 0.22, 1.0), PETIOLE_LOD_SEGMENTS[bladeLod],
-               PETIOLE_LOD_SIDES[bladeLod]);
-    }
-    const Vec3 fanAxis = vector3::Norm(vector3::Cross(sideHint, outDirection));
-    auto lobeDirectionAt = [&](double k) {
-      return vector3::Norm(vector3::RotAxis(outDirection, fanAxis, (lobes > 1 ? (k / (lobes - 1)) * 2 - 1 : 0) * DegreesToRadians(leafSettings->palmateSpreadDeg)));
-    };
-    auto lobeLengthAt = [&](double k) { return size * (1 - leafSettings->petioleRatio) * (1 - 0.32 * js::Abs(lobes > 1 ? (k / (lobes - 1)) * 2 - 1 : 0)); };
-    // a fan leaf: each segment joined to the next out to the fused share of its length, the
-    // blade between them folded down to a crease
-    const double fusion = Clamp(leafSettings->palmateFusion, 0, 1);
-    if (fusion > 0 && lobes > 1) {
-      MeshBuffer& mesh = *leaves;
-      const double fold = js::Tan(DegreesToRadians(Clamp(leafSettings->plicationDeg, 0, 60)));
-      const double occlusion = Clamp(lightAt(fanBase), 0.22, 1.0);
-      const Color webColor = color3::Scale(baseLeafColor, FAN_WEB_SHADE);
-      for (double k = 0; k + 1 < lobes; k++) {
-        const Vec3 rib = vector3::AddScaled(fanBase, lobeDirectionAt(k), lobeLengthAt(k) * fusion), nextRib = vector3::AddScaled(fanBase, lobeDirectionAt(k + 1), lobeLengthAt(k + 1) * fusion);
-        const Vec3 crease = vector3::AddScaled(vector3::Lerp(rib, nextRib, 0.5), fanAxis, -0.5 * vector3::Len(vector3::Sub(nextRib, rib)) * fold);
-        const uint32_t baseVertex = mesh.count;
-        mesh.addVertex(fanBase, fanAxis, 0.5, 0, webColor, wind, order, occlusion);
-        mesh.addVertex(rib, fanAxis, 0, fusion, webColor, wind, order, occlusion);
-        mesh.addVertex(crease, fanAxis, 0.5, fusion, color3::Scale(webColor, FAN_CREASE_SHADE), wind, order, occlusion);
-        mesh.addVertex(nextRib, fanAxis, 1, fusion, webColor, wind, order, occlusion);
-        mesh.tri(baseVertex, baseVertex + 1, baseVertex + 2);
-        mesh.tri(baseVertex, baseVertex + 2, baseVertex + 3);
-      }
-    }
-    for (double k = 0; k < lobes; k++) {
-      const double lobeOffset = lobes > 1 ? (k / (lobes - 1)) * 2 - 1 : 0;
-      const Vec3 lobeDirection = vector3::Norm(vector3::RotAxis(outDirection, fanAxis, lobeOffset * DegreesToRadians(leafSettings->palmateSpreadDeg)));
-      const Vec3 lobeSide = vector3::Norm(vector3::Cross(fanAxis, lobeDirection));
-      const double lobeLength = size * (1 - leafSettings->petioleRatio) * (1 - 0.32 * js::Abs(lobeOffset));
-      BladeMesh(bladeX(), fanBase, lobeDirection, lobeSide, lobeLength, lobeLength * leafSettings->laminaAspect * 0.42, arch * 0.6, leafSettings->laminaCamber, leafSettings->marginRuffle, 0,
-                wind, order, colorTint);
-    }
+    PalmateLeafMesh(bladeX(), basePoint, outDirection, sideHint, size, wind, order, arch, colorTint);
     return;
   }
   BladeMesh(bladeX(), basePoint, outDirection, sideHint, size, size * leafSettings->laminaAspect * 0.5, arch, leafSettings->laminaCamber, leafSettings->marginRuffle,

@@ -1,5 +1,9 @@
 {
  "notes": [
+  "flower.filamentAlbedo: white filaments",
+  "flower.antherAlbedo: purplish-red anthers",
+  "flower.stamenLengthRatio: see flower.stamenCount",
+  "flower.stamenCount: 20..30 stamens with purplish-red anthers on white filaments, about half the petals' length (Flora of China, Pyrus)",
   "wood.barkPlateAspectRatio, barkRidgeFlat01, barkFurrowToRidgeRatio, barkIrregularity01: pear's bark cracked into small, nearly square, flat plates between narrow fissures (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "fruit.groundYears: about how long a fallen fruit lies under the tree (windfall pears rot within weeks to two months; an estimate)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
@@ -13,6 +17,10 @@
   "inflorescence.spurFlowerShare01: pears fruit chiefly on spurs on two-year and older wood, a corymb of five to ten blossoms on each flowering spur; about half flowering in a year (Westwood, Temperate-Zone Pomology)"
  ],
  "params": {
+  "flower.filamentAlbedo": [0.7, 0.7, 0.65],
+  "flower.antherAlbedo": [0.2, 0.02, 0.05],
+  "flower.stamenLengthRatio": 0.5,
+  "flower.stamenCount": 25,
   "fruit.groundYears": 0.2,
   "growth.leafLitterYears": 1,
   "material.leafPigmentSpread01": 1,

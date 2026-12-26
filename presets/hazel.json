@@ -1,5 +1,10 @@
 {
  "notes": [
+  "wood.budLengthM: winter buds 4-5 mm long (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budWidthRatio: buds ovoid, blunt (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budAngleDeg: the buds' angle to the twig (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budAlbedo: bud scales green-brown (linear albedo an estimate)",
+  "wood.leafScarRatio: leaf scars small half-round (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
   "wood.barkLenticelLengthRatio: hazel's short pale lenticels, 2 to 5 mm (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "fruit.groundYears: about how long a fallen fruit lies under the tree (hazelnuts are taken by squirrels and mice over the winter; an estimate)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
@@ -11,6 +16,11 @@
   "wood.barkPattern: smooth with pale lenticels"
  ],
  "params": {
+  "wood.budLengthM": 0.005,
+  "wood.budWidthRatio": 0.7,
+  "wood.budAngleDeg": 45,
+  "wood.budAlbedo": [0.15, 0.12, 0.06],
+  "wood.leafScarRatio": 0.4,
   "fruit.groundYears": 0.3,
   "growth.leafLitterYears": 1.5,
   "material.leafPigmentSpread01": 1,

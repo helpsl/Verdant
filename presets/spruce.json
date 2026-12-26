@@ -1,5 +1,8 @@
 {
  "notes": [
+  "wood.knotSizeRatio: Norway spruce prunes itself poorly, its dead whorled branches persisting as stubs before they fall and are grown over (forestry: whorls of knots in spruce timber; the size an estimate)",
+  "wood.lichenShade01: lichens on its inner, shaded dead branches too (an estimate)",
+  "wood.lichenCover01: lichens (Hypogymnia, Usnea, Pseudevernia) grey-green over the lower dead branches and shaded bark (field accounts; the cover an estimate)",
   "Norway spruce (Picea abies): a dense, narrowly conical evergreen, its whorled limbs level or drooping with upturned tips, clothed to the ground when open-grown; short, stiff, four-angled dark green needles all round the shoots; red male cones in spring; long cylindrical cones hanging from the top of the crown, green or purplish, ripening brown in autumn",
   "wood.deadBranchYearsPerCm: a poor self-pruner: dead branches stay on the stem for decades, the lower trunk set with grey snags (forestry accounts; years per cm an estimate)",
   "wood.barkPlateAspectRatio, barkCrackDepth01, barkIrregularity01: Norway spruce's thin, roundish scales, shallowly lifting (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
@@ -27,6 +30,8 @@
   "orders[2].budBreakProb01: a spruce's lateral shoots each carry several side buds that nearly all break in the light (dense sprays): 1 on order 2, 0.85 on order 3"
  ],
  "params": {
+  "wood.lichenShade01": 0.3,
+  "wood.lichenCover01": 0.4,
   "wood.deadBranchYearsPerCm": 3,
   "fruit.groundYears": 2,
   "growth.leafLitterYears": 4,
@@ -97,6 +102,7 @@
   "orders[0].lateralLengthTaper": 1,
   "orders[0].branchingStart01": 0.04,
   "wood.disusedPipesPerYear": 0.05,
+  "wood.knotSizeRatio": 0.8,
   "wood.barkAlbedo": [0.144, 0.102, 0.08],
   "wood.barkPattern": "Scaly",
   "wood.barkPatternScaleM": 0.025,

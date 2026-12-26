@@ -16,7 +16,9 @@
 
 namespace verdant {
 
-// Open: no closure, tears or holes. Flat: an open simple blade on a flat stalk.
+// Open: no closure, tears or holes. Flat: an open simple blade on a flat stalk, its outline
+// one BladeShape draws (no swept or basal lobes, not rolled,
+// notched, oblique or keeled).
 inline bool BladeIsOpen(const Params& leafSettings) {
   return !(js::OrElse(leafSettings.laminaClosure, 0) > 0.12) && !(js::Round(js::OrElse(leafSettings.laminaTears, 0)) > 0) &&
          !(js::Round(js::OrElse(leafSettings.laminaHoles, 0)) > 0);
@@ -31,7 +33,9 @@ inline int PalmateLobeCount(const Params& leafSettings) {
 inline bool BladeIsFlat(const Params& leafSettings) {
   return leafSettings.leafComplexity == LeafComplexity::Simple && !(leafSettings.petioleInsertion > 0.32) && BladeIsOpen(leafSettings) &&
          PalmateLobeCount(leafSettings) == 0 &&
-         !(leafSettings.petioleThickness > 0 && leafSettings.petioleRatio > 0.01) && !(leafSettings.midribRadius > 0);
+         !(leafSettings.petioleThickness > 0 && leafSettings.petioleRatio > 0.01) && !(leafSettings.midribRadius > 0) && leafSettings.marginLobeSweepDeg == 0 &&
+         !(leafSettings.basalLobeLengthRatio > 0) && leafSettings.laminaRollDeg == 0 &&
+         !(leafSettings.laminaApexNotch01 > 0) && !(leafSettings.laminaBaseOblique01 > 0) && !(leafSettings.laminaKeel01 > 0);
 }
 
 // The ruffle's waves along a blade when leaf.marginRuffleWaves is null: 22 rad, 3.5 waves.
@@ -193,6 +197,8 @@ void SleeveMesh(MeshBuffer& leaves, const Vec3& position, const Vec3& direction,
 // leaf.petioleAlbedo, or the leaf's own colour × darken
 Color PetioleColor(const Params& leafSettings, const Color& leafColor, double darken);
 void SheathMesh(MeshBuffer& leaves, const std::vector<NodeFrame>& stemNodes, double sheathLength, double girthScale, double az, const Color& color);
+void PalmateLeafMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double size, const Vec3& wind, double order,
+                     double arch, double colorTint);
 void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, const Vec3& sideHint, double length, double maxHalfWidth,
                double archAmount, double camberAmount, double ruffleAmount, double petioleRatio, const Vec3& wind, double order,
                double colorTint = 1.0);

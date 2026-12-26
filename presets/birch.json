@@ -1,5 +1,11 @@
 {
  "notes": [
+  "wood.branchScarSizeRatio: silver birch's white bark is marked with black, wide eye-shaped branch scars under dark chevrons, lost in the black fissured base (field guides; the scars' proportions estimated from photographs, their black as its lenticels')",
+  "wood.budLengthM: winter buds 4-7 mm long (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budWidthRatio: buds narrow, pointed (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budAngleDeg: the buds' angle to the twig (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budAlbedo: bud scales dark brown (linear albedo an estimate)",
+  "wood.leafScarRatio: leaf scars small crescents (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
   "wood.barkPeelShare01, barkPeelCurl01: silver birch's white bark peeling in a few thin curling strips (less than paper birch's); wood.barkLenticelLengthRatio, barkLenticelSpacingRatio: its dark horizontal lenticels 0.5 to 2 cm long, rows 1 to 4 cm apart; wood.barkRidgeBreak01, barkFurrowToRidgeRatio, barkIrregularity01: its black base broken into rugged blocks between wide fissures (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
@@ -18,6 +24,11 @@
   "wood.branchBarkRidge01, branchCollarWrinkles01: a birch's crotches carry the dark raised ridge that runs down either side of each branch, its black chevron on the white bark (Shigo 1985, Can. J. Bot. 63:1391); collars little folded; the heights estimates from photographs"
  ],
  "params": {
+  "wood.budLengthM": 0.006,
+  "wood.budWidthRatio": 0.4,
+  "wood.budAngleDeg": 35,
+  "wood.budAlbedo": [0.12, 0.06, 0.03],
+  "wood.leafScarRatio": 0.4,
   "growth.leafLitterYears": 1.5,
   "material.leafPigmentSpread01": 1,
   "material.leafAlbedoSpread01": 0.1,
@@ -59,6 +70,11 @@
   "material.leafTransmittanceRatio": 0.675,
   "growth.leafOutTimeYears": 0.09,
   "wood.disusedPipesPerYear": 0.01,
+  "wood.branchScarSizeRatio": 1.2,
+  "wood.branchScarWidthRatio": 2.5,
+  "wood.branchScarChevronRatio": 1.5,
+  "wood.branchScarChevronDroopDeg": 35,
+  "wood.branchScarAlbedo": [0.025, 0.022, 0.02],
   "growth.juvenileFoliage01": 0.4,
   "seed": 52811,
   "growth.yearsToMaturity": 40,
