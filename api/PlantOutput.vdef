@@ -846,7 +846,8 @@ record Material {
 record Hairs {
   // How long they stand from the surface (m).
   lengthM: f64
-  // The share of the surface they cover (leafPubescence01, reproductivePubescence01).
+  // How densely they cover it (leafPubescence01, reproductivePubescence01): glabrous 0, a hispid
+  // leaf about 0.6, a felt or a kiwi's fur about 0.9 (most of the surface hidden seen square on).
   cover01: f64
   // Linear albedo.
   color: f64[3]
