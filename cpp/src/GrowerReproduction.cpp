@@ -99,6 +99,15 @@ constexpr double RAY_JITTER_LENGTH = 0.18, RAY_JITTER_PLACE = 0.3, RAY_JITTER_LE
 // the least fruit radius drawn (m): an Arabidopsis silique's half width; a fruit is kept at
 // least as long as wide below a 2 mm radius
 constexpr double FRUIT_RADIUS_MIN = 0.0003;
+// a cauliflorous fascicle's flowers apart round the stem (radians)
+constexpr double CAULIFLOROUS_CLUSTER_TURN = 0.55;
+// a hooded bract: its base behind the flower's (petal lengths), its lean over it, its half
+// width (in its lengths) and its arch
+constexpr double HOOD_BASE_BACK = 0.08, HOOD_LEAN = 0.45, HOOD_HALF_WIDTH = 0.32, HOOD_CUP = 0.45;
+// cymes: at most this many flowers; a dichasium's forks (degrees off their axis) and how much
+// shorter each level; a scorpioid's flowers off its flanks (radians) and its curl (radians a
+// step at its tip)
+constexpr double CYME_FLOWERS_MAX = 63, CYME_FORK_DEG = 38, CYME_FORK_SHORTENING = 0.72, CYME_FLANK = 1.2, CYME_CURL = 0.9;
 double PericarpLength(double radius, double elongation) { return js::Max(js::Min(0.004, 2 * radius), radius * 2 * elongation); }
 double VariantDraw(int variant, uint32_t salt, int i) { return Hash32(0x5eed5eed, salt, variant, i) / 4294967296.0 * 2 - 1; }
 constexpr Timeline NO_BEND = {0, 0, 0, 0};
@@ -1041,7 +1050,10 @@ struct ReproductionPass {
       const SpikeFloretPlace place = spikeFloretAt(index * (floretCount / flowerCount), floretCount);
       const Vec3 flowerBase = vector3::Add(position, placed(vector3::AddScaled(place.base, place.outward, place.reach / js::Sin(SPIKE_FLORET_LEAN) * 0.55)));
       const Vec3 flowerDirection = vector3::Norm(placed(vector3::Add(place.radial, {0, 0, 0.45})));
+      const double siteStage = siteShift;
+      siteShift += (flowerCount > 1 ? index / (flowerCount - 1) - 0.5 : 0) * js::Max(0, config.acropetalYears);
       emitUnit({flowerBase, flowerDirection, vector3::Norm(placed(place.side)), sock.wind, sock.order, sock.occlusion}, 1, -1, 0);
+      siteShift = siteStage;
     }
   }
 
@@ -1185,6 +1197,13 @@ struct ReproductionPass {
       Vec3 lobeOrigin = sock.position;
       double tubeRimRadius = 0;
       MeshBuffer& mesh = reproduction();
+      if (config.hoodBractRatio > 0) {
+        // a hooded bract: from behind the flower's base, arching over its upper side
+        const double hoodLength = petalLength * Clamp(config.hoodBractRatio, 0, 3);
+        const Vec3 over = vector3::Norm(vector3::Cross(organDirection, side)), bractRgb = HexRgb(config.bractColor.view());
+        emitPetal(vector3::AddScaled(sock.position, over, -petalLength * HOOD_BASE_BACK), vector3::Norm(vector3::AddScaled(organDirection, over, HOOD_LEAN)), side, hoodLength,
+                  hoodLength * HOOD_HALF_WIDTH, bractRgb, vector3::Lerp(bractRgb, {1, 1, 1}, 0.12), sock.wind, sock.order, sock.occlusion, HOOD_CUP, 0.5);
+      }
       CorollaSums coneSums;
       auto tubeRadiusAt = [&](double u) { return petalLength * Mix(0.14, 0.34 + 0.14 * u, js::Pow(u, 0.75)) * Clamp(config.corollaTubeWidth, 0.2, 2); };
       if (fusion > 0.12) {
@@ -1358,6 +1377,62 @@ struct ReproductionPass {
     }
   }
 
+  // A cyme: each axis ends in a flower and goes on from below it. Dichasial: two laterals
+  // under every flower, a level a time; scorpioid (helicoid): one, on alternate sides, the
+  // whole coiled toward the youngest buds at its tip. The oldest flower opens first, the
+  // rest later by their place (acropetalYears).
+  void buildCyme(const Site& site, const Vec3& peduncleDirection, const Vec3& side, const Vec3& stalkColor, double bloom, double fruit, double ripe) {
+    const double flowerCount = Clamp(js::Round(config.cymeFlowers), 1, CYME_FLOWERS_MAX), opening = js::Max(0, config.acropetalYears);
+    // on a scape, from its top; else on a peduncle of its own
+    const double pedicel = js::Max(0.006, config.petalLength * RACEME_PEDICEL_RATIO), radius = site.hasCulm ? config.scapeRadius * 0.5 : solitaryPeduncleRadius() * 0.6;
+    const Vec3 headPosition = site.hasCulm ? site.position : vector3::AddScaled(site.position, peduncleDirection, config.peduncleLen * 0.55);
+    if (!site.hasCulm) stalk(site.position, headPosition, solitaryPeduncleRadius(), solitaryPeduncleRadius() * 0.8, stalkColor, site.wind, site.order, site.occlusion, 0.06);
+    const double siteStage = siteShift;
+    auto flower = [&](const Vec3& at, const Vec3& direction, const Vec3& flowerSide, double share) {
+      const Vec3 tip = vector3::AddScaled(at, direction, pedicel);
+      stalk(at, tip, radius * 0.6, radius * 0.5, stalkColor, site.wind, site.order, site.occlusion, 0);
+      const Vec3 unitDirection = vector3::Norm(vector3::Add(direction, vector3::Scale(grower.gravityDirection, grower.sensedGravity * config.fruitGrav * 0.6)));
+      siteShift = siteStage + (share - 0.5) * opening;
+      emitUnit({tip, unitDirection, flowerSide, site.wind, site.order, site.occlusion}, bloom, fruit, ripe, Mix(1, 0.8, share));
+      siteShift = siteStage;
+    };
+    if (config.cymeForm == CymeForm::Dichasial) {
+      const double levels = js::Max(0, js::Round(js::Log2(flowerCount + 1)) - 1);
+      const double spread = DegreesToRadians(CYME_FORK_DEG);
+      struct Fork {
+        Vec3 at, direction, side;
+        double level, length;
+      };
+      std::vector<Fork> forks{{headPosition, peduncleDirection, side, 0, js::Max(pedicel * 2, config.peduncleLen * 0.3)}};
+      for (size_t f = 0; f < forks.size(); f++) {
+        const Fork fork = forks[f];
+        flower(fork.at, fork.direction, fork.side, levels > 0 ? fork.level / levels : 0);
+        if (fork.level >= levels) continue;
+        // each pair turned a quarter from the last (decussate)
+        const Vec3 forkSide = vector3::Norm(vector3::Cross(fork.direction, fork.side));
+        for (double sign = -1; sign <= 1; sign += 2) {
+          const Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale(fork.direction, js::Cos(spread)), vector3::Scale(fork.side, sign * js::Sin(spread))));
+          const Vec3 end = vector3::AddScaled(fork.at, direction, fork.length);
+          stalk(fork.at, end, radius, radius * 0.8, stalkColor, site.wind, site.order, site.occlusion, 0);
+          forks.push_back({end, direction, forkSide, fork.level + 1, fork.length * CYME_FORK_SHORTENING});
+        }
+      }
+      return;
+    }
+    // scorpioid: an axis curling ever tighter, its flowers alternating on its two flanks
+    const Vec3 curlAxis = vector3::Norm(vector3::Cross(peduncleDirection, side));
+    const double step = js::Max(pedicel * 0.8, config.peduncleLen * 0.6 / flowerCount);
+    Vec3 at = headPosition, direction = peduncleDirection;
+    for (double k = 0; k < flowerCount; k++) {
+      const double share = flowerCount > 1 ? k / (flowerCount - 1) : 0;
+      const Vec3 flank = vector3::RotAxis(side, direction, JsMod(k, 2) < 1 ? CYME_FLANK : -CYME_FLANK);
+      flower(at, vector3::Norm(vector3::Add(flank, vector3::Scale(direction, 0.4))), vector3::Norm(vector3::Cross(direction, flank)), share);
+      const Vec3 next = vector3::AddScaled(at, direction, step);
+      stalk(at, next, Mix(radius, radius * 0.5, share), Mix(radius, radius * 0.5, share), stalkColor, site.wind, site.order, site.occlusion, 0);
+      at = next;
+      direction = vector3::RotAxis(direction, curlAxis, CYME_CURL * share);
+    }
+  }
   void buildScaffold(const Site& site, double bloom, double fruit, double ripe) {
     const InflorescenceLayout type = config.inflorescenceType;
     const Vec3 stalkColor = HexRgb(config.stalkColor.view());
@@ -1402,6 +1477,10 @@ struct ReproductionPass {
       const Vec3 unitDirection = vector3::Norm(vector3::Add(vector3::Scale(peduncleDirection, 0.42), vector3::Scale(grower.gravityDirection, grower.sensedGravity * config.fruitGrav * 0.88)));
       emitUnit({headPosition, unitDirection, side, site.wind, site.order, site.occlusion}, type == InflorescenceLayout::Strobilus ? 0 : bloom,
                type == InflorescenceLayout::Strobilus ? js::Max(0.5, fruit) : fruit, ripe);
+      return;
+    }
+    if (type == InflorescenceLayout::Cyme) {
+      buildCyme(site, peduncleDirection, side, stalkColor, bloom, fruit, ripe);
       return;
     }
     if (type == InflorescenceLayout::Capitulum) {
@@ -2028,6 +2107,14 @@ void ReproductionPass::run() {
             site.occlusion = node->occlusion;
             site.node = node;
             push(site);
+            // a fascicle: the rest beside it, turned either way round the stem
+            const double clusterCount = Clamp(js::Round(config.cauliflorousCluster), 1, 12);
+            for (double c = 1; c < clusterCount && siteCount() < siteLimit; c++) {
+              const Vec3 beside = vector3::RotAxis(radial, node->direction, (JsMod(c, 2) < 1 ? -1 : 1) * js::Ceil(c / 2) * CAULIFLOROUS_CLUSTER_TURN);
+              site.position = vector3::AddScaled(node->position, beside, node->radius * 0.95);
+              site.direction = beside;
+              push(site);
+            }
           }
       } else if (config.inflPos == InflorescencePosition::Axillary) {
         const double probability = config.prostrate > 0.35 ? 0.55 : (config.inflorescenceType == InflorescenceLayout::Panicle ? 0.45 : 0.72);

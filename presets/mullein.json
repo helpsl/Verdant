@@ -8,7 +8,7 @@
   "flower.petalLengthM: corolla 1.5 .. 3 cm across, five rounded lobes, yellow",
   "inflorescence.culmLeafCount: the stem leaves run down the stem in wings (decurrent)",
   "ecology.warmestMonthMinC: its site: dry disturbed ground, waste places, gravel, across Europe and Asia",
-  "growth.floweringTimeYears: flowers June to September, a few at a time from the base of the spike up"
+  "growth.floweringTimeYears: flowers June to September, a few at a time from the base of the spike up (inflorescence.acropetalYears 0.2 over the spike, each flower open a day or so, drawn as 0.05 of the year; Stace)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -57,6 +57,7 @@
   "rosette.innerLeafAngleDeg": 40,
   "rosette.outerLeafAngleDeg": 80,
   "inflorescence.layout": "Spike",
+  "inflorescence.acropetalYears": 0.2,
   "inflorescence.scapeCount": 1,
   "inflorescence.scapeHeightRatio": 4.5,
   "inflorescence.scapeRadiusM": 0.015,
@@ -79,7 +80,7 @@
   "flower.calyxAlbedo": [0.15, 0.19, 0.14],
   "environment.season01": 0.42,
   "growth.bloomTimeYears": 0.42,
-  "growth.floweringTimeYears": 0.15,
+  "growth.floweringTimeYears": 0.05,
   "growth.ripeTimeYears": 0.6,
   "fruit.setFraction01": 0,
   "view.distanceM": 3.4,

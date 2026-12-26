@@ -39,7 +39,8 @@ enum DistichousPlane { Random Horizontal }
 
 enum FloralSymmetry { Actinomorphic Zygomorphic }
 
-enum InflorescenceLayout { None Solitary Raceme TieredWhorl Panicle Umbel Capitulum Strobilus Spike }
+enum InflorescenceLayout { None Solitary Raceme TieredWhorl Panicle Umbel Capitulum Strobilus Spike Cyme }
+enum CymeForm { Dichasial Scorpioid }
 
 enum SpikeFloret { Scale Spikelet Flower }
 
@@ -1184,6 +1185,10 @@ struct Staminate {
   stalkLengthM: f64 = 0 @range(0, 0.3) @core(staminateStalkLength)
   // How far it hangs: 0 stands out as its bud points, 1 hangs plumb (less with less gravity).
   pendulous01: f64 = 1 @range(0, 1) @core(staminatePendulous)
+  // How far a terminal catkin's bud points off its shoot's line (degrees), the catkin standing
+  // that far out from the tip; null = 34. Measured: a cycad's male cone erect on the stem's
+  // line (0); a birch's or an alder's catkins splayed 25 .. 45 off the twig's tip.
+  tipLeanDeg: f64? = null @range(0, 90) @core(staminateTipLean)
   // Its albedo in flower.
   // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
   // reflects its own colour up to that and absorbs the rest down to about 0.02.
@@ -1270,15 +1275,29 @@ struct Rosette {
 // Where and how flowers are borne.
 struct Inflorescence {
   // Inflorescence Type. None, Solitary, Raceme, TieredWhorl, Panicle, Umbel, Capitulum,
-  // Strobilus, Spike. A Spike is an unbranched axis of stalkless florets (a cereal ear, a
-  // catkin, a cattail), drawn as one template an ear: the spike* fields below size it.
+  // Strobilus, Spike, Cyme. A Spike is an unbranched axis of stalkless florets (a cereal ear, a
+  // catkin, a cattail), drawn as one template an ear: the spike* fields below size it. A Cyme's
+  // every axis ends in a flower and goes on from below it (cymeForm, cymeFlowerCount).
   layout: InflorescenceLayout = None @core(inflorescenceType)
+  // A cyme's branching. Dichasial: two laterals under each flower, pair on pair (a
+  // stitchwort's, a gentian's or an African violet's). Scorpioid: one lateral, on alternate
+  // sides, the whole coiled toward its tip like a scorpion's tail (a borage's, a
+  // forget-me-not's, a comfrey's).
+  cymeForm: CymeForm = Dichasial
+  // A cyme's flowers: a dichasium's are 1, 3, 7, 15, 31 or 63 (its levels; the nearest is
+  // drawn). Measured: an African violet's cymes 3 .. 10 flowers, a gentian's 3 .. 10, a
+  // borage's 5 .. 15, a forget-me-not's 10 .. 40 (Stace; Flora of China).
+  cymeFlowerCount: f64 = 7 @range(1, 63) @core(cymeFlowers)
   // Inflorescence Position. Terminal, Axillary, Cauliflorous.
   position: InflorescencePosition = Terminal @core(inflPos)
   // Cauliflorous: the highest branch order that bears flowers along its old wood (0 the trunk
   // alone; more, ramiflory: along the branches too). Measured: a cocoa's trunk and main
   // branches (1 .. 2), a redbud's trunk to its twigs, a mezereon's along every bare twig.
   cauliflorousMaxOrder: f64 = 0 @range(0, 8)
+  // Cauliflorous: flowers at each place on the old wood, side by side round the stem (a
+  // fascicle). Measured: a mezereon's in twos to fours (Stace), a redbud's 4 .. 8, a cocoa's
+  // cushions of tens over the years (Flora of China; Wood and Lass, Cocoa).
+  cauliflorousClusterCount: f64 = 1 @range(1, 12) @core(cauliflorousCluster)
   // Terminal Organ. None, BractBud, VegetativeCrown.
   terminalOrgan: TerminalOrgan = None
   // Most inflorescences on the plant. null = auto.
@@ -1336,7 +1355,8 @@ struct Inflorescence {
   // arrowhead's whorls of 3 (3 .. 5 whorls), a water plantain's 3 .. 10, a dead-nettle's or
   // mint's verticillasters of 6 .. 20 (Stace).
   flowersPerWhorl: f64 = 1 @range(1, 24)
-  // How long (years) a raceme's flowering runs up it: each flower opens, and its fruit sets
+  // How long (years) a raceme's, a flowering spike's or a cyme's flowering runs (a cyme's from
+  // its first flower to its youngest): each flower opens, and its fruit sets
   // and ripens, later by its place along the rachis (0 at the base, 1 at the tip) less a half,
   // times this, the middle of the raceme at bloomTimeYears (acropetal; on top of
   // phenologySpread01). Measured: a foxglove's spike opens over 4 .. 6
@@ -1476,6 +1496,11 @@ struct Flower {
   labellumRatio: f64? = null @range(0.3, 2) @core(labellumScale)
   // Petal Apex (Pointed↔Rounded).
   petalApexRoundness01: f64 = 0 @range(0, 1) @core(petalApexShape)
+  // A hooded bract over each flower, cupped and arching from behind its base over its upper
+  // side, in inflorescence.bractAlbedo: its length over the petal's; 0 = none. Measured: a bear's
+  // breeches' spiny purple bract 3 .. 4 cm over a 4 .. 5 cm corolla (0.8), a shrimp plant's
+  // overlapping bracts (Stace; Flora of China).
+  hoodBractRatio: f64 = 0 @range(0, 3)
   // Teeth across each petal's (or ray floret's) tip: 2 a notched tip, more a toothed or fringed
   // one; 0 = an entire tip. Measured: a primrose's or a dogwood bract's notch (2), a
   // dandelion's or daisy's ligule 3 .. 5, a pink's or carnation's fringe 6 .. 12 (Stace).
