@@ -224,7 +224,9 @@ export type Preset = VerdantPreset;
 // wood.stemCornerCount, stemCornerRounding01 and stemCornerRoundRadiusM, orders[].stemCornerCount:
 // angled stems, a rounded regular polygon in section, an order's own, rounding off as they
 // thicken; a tube record's byte 12 (was 0) its corners (TubeCrossSection.cornerRounding,
-// cornerRoundRadius). TubeGrowth point byte 15 (was 0): when the point's lobes begin.
+// cornerRoundRadius). TubeGrowth point byte 15 (was 0): when the point's lobes begin;
+// TubeGrowth.shedLobes: the lobes of limbs shed by the age, while they lived and until grown
+// over. A flute's floor dims the sky its AO sees by its own depth and width (was its colour by 0.6).
 // orders[].juvenileNodeCount and juvenilePhyllotaxis: an axis's first nodes juvenile
 // (heteroblasty), their phyllotaxis their own; leaf.juvenileSizeRatio, juvenileLaminaAspect,
 // juvenilePetioleLengthRatio, juvenileLaminaBaseRoundness01 and juvenileAlbedo: those nodes'

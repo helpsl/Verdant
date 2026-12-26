@@ -846,7 +846,7 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
 
 constexpr int TP_R = 6 + TUBE_KEYS, TP_AO = 6 + 2 * TUBE_KEYS;
 // a tube record, a point record, and with the growth stream each one's record there (bytes)
-constexpr int TUBE_BYTES = 16, TUBE_POINT_BYTES = 16, TUBE_GROWTH_BYTES = 4, TUBE_GROWTH_POINT_BYTES = 16;
+constexpr int TUBE_BYTES = 16, TUBE_POINT_BYTES = 16, TUBE_GROWTH_BYTES = 4, TUBE_GROWTH_POINT_BYTES = 16, TUBE_SHED_LOBE_BYTES = 12;
 constexpr int WIND_TUBE_BYTES = 4, WIND_POINT_BYTES = 4;
 constexpr uint32_t NO_POINT = 0xffffffffu;
 std::array<int, 2> OctEncode(double x, double y, double z) {
@@ -873,7 +873,7 @@ struct PackedTubes {
   std::vector<int16_t> load;
   double loadMax = 0;
   // the growth stream (TubeGrowth): each tube's and each point's history
-  std::vector<uint8_t> growthTubeBytes, growthPointBytes;
+  std::vector<uint8_t> growthTubeBytes, growthPointBytes, shedLobeBytes;
   double timeMax = 0, growthRadiusMax = 0;
   bool hasOcclusionKeys = false;
   std::vector<uint8_t> occlusionKeys;
@@ -953,24 +953,31 @@ std::vector<uint32_t> TubeOutputOrder(const TubeSet& tubeSet, const std::vector<
 // point's radius. A limb a fifth of its parent's radius or more swells its parent under it by
 // limbLobe × its radius, fading over limbLobeLength of the parent's diameters down it and one
 // radius up; limbs take the two in turn up the parent, so a lobe changes smoothly along it.
-// Empty: no lobes.
+// The limbs standing at the age make `lobes` (and `onset`, when a point's began); those shed by
+// then make `shed`, as they were when shed, with `shedTimes`: when the point's began, were shed,
+// and were grown over (the parent's radius there grown by the limb's). Empty: no lobes.
+struct TubeLobeSet {
+  std::vector<double> lobes, onset, shed, shedTimes;
+};
 template <typename PlaceOut>
-std::vector<double> TubeLobes(const TubeSet& tubeSet, const std::vector<size_t>& pointsOut, const PlaceOut& placeOut, std::vector<double>& onset) {
+TubeLobeSet TubeLobes(const TubeSet& tubeSet, const std::vector<size_t>& pointsOut, const PlaceOut& placeOut) {
   constexpr double LIMB_LEAST = 0.2, LIMB_FULL = 1.0 / 3, LOBE_MOST = 0.6;
-  std::vector<double> lobes;
-  if (!(tubeSet.limbLobe > 0 && tubeSet.oldWoodFull > 0)) return lobes;
+  TubeLobeSet out;
+  if (!(tubeSet.limbLobe > 0 && tubeSet.oldWoodFull > 0)) return out;
   const std::vector<float>&tubes = tubeSet.tubes, &points = tubeSet.points;
-  const size_t tubeCount = tubes.size() / TUBE_STRIDE;
+  const size_t tubeCount = tubes.size() / TUBE_STRIDE, pointCount = points.size() / TUBE_POINT_STRIDE;
   const double age = tubeSet.age;
   std::vector<std::vector<size_t>> limbs(tubeCount);
   for (size_t tube = 0; tube < tubeCount; tube++) {
     const float* record = &tubes[tube * TUBE_STRIDE];
-    if (record[2] < 0 || (static_cast<int>(record[7]) & TUBE_ROOT) != 0 || !(record[4] > age) || pointsOut[tube] < 2) continue;
+    if (record[2] < 0 || (static_cast<int>(record[7]) & TUBE_ROOT) != 0 || pointsOut[tube] < 2) continue;
     const auto parent = static_cast<size_t>(record[2]);
     if ((static_cast<int>(tubes[parent * TUBE_STRIDE + 7]) & TUBE_PROFILED) != 0) limbs[parent].push_back(tube);
   }
-  lobes.assign(points.size() / TUBE_POINT_STRIDE * 4, 0);
-  onset.assign(points.size() / TUBE_POINT_STRIDE, 0);
+  out.lobes.assign(pointCount * 4, 0);
+  out.onset.assign(pointCount, 0);
+  out.shed.assign(pointCount * 4, 0);
+  out.shedTimes.assign(pointCount * 3, 0);
   auto unit = [](const Vec3& a) {
     const double length = vector3::Len(a);
     return length > 1e-12 ? vector3::Scale(a, 1 / length) : Vec3{0, 0, 0};
@@ -982,10 +989,9 @@ std::vector<double> TubeLobes(const TubeSet& tubeSet, const std::vector<size_t>&
     std::sort(borne.begin(), borne.end(), [&](size_t a, size_t b) { return tubes[a * TUBE_STRIDE + 3] != tubes[b * TUBE_STRIDE + 3] ? tubes[a * TUBE_STRIDE + 3] < tubes[b * TUBE_STRIDE + 3] : a < b; });
     const double end = js::Min(age, tubes[parent * TUBE_STRIDE + 4]);
     std::vector<Vec3> place(count), across(count), side(count);
-    std::vector<double> along(count, 0), radius(count);
+    std::vector<double> along(count, 0);
     for (size_t q = 0; q < count; q++) {
       place[q] = placeOut(first, first + q);
-      radius[q] = TubeRadiusAt(points, (first + q) * TUBE_POINT_STRIDE, end);
       if (q > 0) along[q] = along[q - 1] + vector3::Len(vector3::Sub(place[q], place[q - 1]));
     }
     for (size_t q = 0; q < count; q++) {
@@ -995,39 +1001,61 @@ std::vector<double> TubeLobes(const TubeSet& tubeSet, const std::vector<size_t>&
       across[q] = unit(vector3::AddScaled({normal[0], normal[1], normal[2]}, tangent, -(normal[0] * tangent[0] + normal[1] * tangent[1] + normal[2] * tangent[2])));
       side[q] = vector3::Cross(tangent, across[q]);
     }
-    size_t rank = 0;
+    auto radiusAt = [&](size_t q, double time) { return TubeRadiusAt(points, (first + q) * TUBE_POINT_STRIDE, time); };
+    size_t rank[2] = {0, 0};
     for (const size_t limb : borne) {
       const auto junction = static_cast<size_t>(tubes[limb * TUBE_STRIDE + 3]), limbFirst = static_cast<size_t>(tubes[limb * TUBE_STRIDE]);
       if (junction >= count) continue;
-      const double limbRadius = TubeRadiusAt(points, limbFirst * TUBE_POINT_STRIDE, js::Min(age, tubes[limb * TUBE_STRIDE + 4]));
-      const double share = SmoothStep(LIMB_LEAST, LIMB_FULL, limbRadius / js::Max(1e-9, radius[junction]));
+      const double death = tubes[limb * TUBE_STRIDE + 4], born = points[limbFirst * TUBE_POINT_STRIDE + 6];
+      const bool isShed = !(death > age);
+      // (a shed limb's lobe as it was when shed, the parent's radius then)
+      const double when = isShed ? js::Min(death, end) : end;
+      const double limbRadius = TubeRadiusAt(points, limbFirst * TUBE_POINT_STRIDE, js::Min(age, death)), seatRadius = radiusAt(junction, when);
+      const double share = SmoothStep(LIMB_LEAST, LIMB_FULL, limbRadius / js::Max(1e-9, seatRadius));
       if (!(share > 0)) continue;
-      const size_t slot = rank++ % 2;
-      const Vec3 out = vector3::Sub(placeOut(limbFirst, limbFirst + 1), placeOut(limbFirst, limbFirst));
-      const double born = points[limbFirst * TUBE_POINT_STRIDE + 6];
-      const double below = tubeSet.limbLobeLength * 2 * radius[junction], above = radius[junction];
+      const size_t slot = rank[isShed ? 1 : 0]++ % 2;
+      double healed = age;
+      if (isShed && radiusAt(junction, age) >= seatRadius + limbRadius) {
+        double lo = when, hi = age;
+        for (int step = 0; step < 24; step++) {
+          const double mid = (lo + hi) / 2;
+          (radiusAt(junction, mid) >= seatRadius + limbRadius ? hi : lo) = mid;
+        }
+        healed = hi;
+      }
+      const Vec3 direction = vector3::Sub(placeOut(limbFirst, limbFirst + 1), placeOut(limbFirst, limbFirst));
+      const double below = tubeSet.limbLobeLength * 2 * seatRadius, above = seatRadius;
+      std::vector<double>& lobes = isShed ? out.shed : out.lobes;
       for (size_t q = 0; q < count; q++) {
         const double drop = along[junction] - along[q], x = drop >= 0 ? drop / below : -drop / above;
         if (x >= 1) continue;
         const Vec3 tangent = vector3::Cross(across[q], side[q]);
-        const Vec3 toward = unit(vector3::AddScaled(out, tangent, -vector3::Dot(out, tangent)));
-        const double swell = tubeSet.limbLobe * limbRadius * share * (1 - x) * (1 - x) / js::Max(1e-9, radius[q]);
+        const Vec3 toward = unit(vector3::AddScaled(direction, tangent, -vector3::Dot(direction, tangent)));
+        const double swell = tubeSet.limbLobe * limbRadius * share * (1 - x) * (1 - x) / js::Max(1e-9, isShed ? radiusAt(q, when) : radiusAt(q, end));
         lobes[(first + q) * 4 + slot * 2] += swell * vector3::Dot(toward, across[q]);
         lobes[(first + q) * 4 + slot * 2 + 1] += swell * vector3::Dot(toward, side[q]);
-        onset[first + q] = js::Max(onset[first + q], born);
-      }
-    }
-    for (size_t q = 0; q < count; q++)
-      for (size_t slot = 0; slot < 2; slot++) {
-        double* lobe = &lobes[(first + q) * 4 + slot * 2];
-        const double size = js::Hypot(lobe[0], lobe[1]);
-        if (size > LOBE_MOST) {
-          lobe[0] *= LOBE_MOST / size;
-          lobe[1] *= LOBE_MOST / size;
+        if (!isShed) {
+          out.onset[first + q] = js::Max(out.onset[first + q], born);
+        } else {
+          double* times = &out.shedTimes[(first + q) * 3];
+          times[0] = js::Max(times[0], born);
+          times[1] = js::Max(times[1], when);
+          times[2] = js::Max(times[2], healed);
         }
       }
+    }
+    for (std::vector<double>* lobes : {&out.lobes, &out.shed})
+      for (size_t q = 0; q < count; q++)
+        for (size_t slot = 0; slot < 2; slot++) {
+          double* lobe = &(*lobes)[(first + q) * 4 + slot * 2];
+          const double size = js::Hypot(lobe[0], lobe[1]);
+          if (size > LOBE_MOST) {
+            lobe[0] *= LOBE_MOST / size;
+            lobe[1] *= LOBE_MOST / size;
+          }
+        }
   }
-  return lobes;
+  return out;
 }
 // The tubes as they stand at the age (TubeSet: a place, a radius and a frame a point) and
 // how they came to (TubeGrowth: when each point formed, its radius over time, when a tube
@@ -1070,9 +1098,10 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
   };
   Vec3 positionMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, positionMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   double timeMax = age, radiusMax = 0, growthRadiusMax = 0, turnMax = 0, frequencyMax = 0;
-  std::vector<double> lobeOnset;
-  const std::vector<double> lobes = TubeLobes(tubeSet, pointsOut, placeOut, lobeOnset);
+  const TubeLobeSet lobeSet = TubeLobes(tubeSet, pointsOut, placeOut);
+  const std::vector<double>&lobes = lobeSet.lobes, &lobeOnset = lobeSet.onset;
   for (const double lobe : lobes) packed.lobeMax = js::Max(packed.lobeMax, js::Abs(lobe));
+  for (const double lobe : lobeSet.shed) packed.lobeMax = js::Max(packed.lobeMax, js::Abs(lobe));
   for (size_t tube = 0; tube < tubeCount; tube++) {
     const auto first = static_cast<size_t>(tubes[tube * TUBE_STRIDE]);
     const double end = js::Min(age, tubes[tube * TUBE_STRIDE + 4]);
@@ -1146,6 +1175,21 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
       for (size_t k = 0; k < TUBE_KEYS; k++)
         packed.growthPointBytes[growthPointOffset + 9 + k] = static_cast<uint8_t>(decodedRadius > 0 ? js::Round(js::Sqrt(js::Min(1, js::Max(0, points[pointOffset + TP_R + k] / decodedRadius))) * 255) : 0);
       if (packed.lobeMax > 0 && age > 0) packed.growthPointBytes[growthPointOffset + 15] = static_cast<uint8_t>(js::Min(255, js::Ceil(js::Max(0, lobeOnset[j]) / age * 255)));
+      int8_t shedCodes[4] = {0, 0, 0, 0};
+      if (packed.lobeMax > 0)
+        for (size_t k = 0; k < 4; k++) shedCodes[k] = static_cast<int8_t>(Snorm(lobeSet.shed[j * 4 + k] / packed.lobeMax, 127));
+      if (age > 0 && (shedCodes[0] != 0 || shedCodes[1] != 0 || shedCodes[2] != 0 || shedCodes[3] != 0)) {
+        // a shed limb's lobe (TubeGrowth.shedLobes): the point, the lobes, when they began, were shed and grown over
+        const size_t record = packed.shedLobeBytes.size();
+        packed.shedLobeBytes.resize(record + TUBE_SHED_LOBE_BYTES, 0);
+        Put<uint32_t>(packed.shedLobeBytes, record, out);
+        for (size_t k = 0; k < 4; k++) Put<int8_t>(packed.shedLobeBytes, record + 4 + k, shedCodes[k]);
+        const double* times = &lobeSet.shedTimes[j * 3];
+        const double began = js::Min(255, js::Ceil(js::Max(0, times[0]) / age * 255)), shed = js::Max(began, js::Min(255, js::Round(times[1] / age * 255)));
+        packed.shedLobeBytes[record + 8] = static_cast<uint8_t>(began);
+        packed.shedLobeBytes[record + 9] = static_cast<uint8_t>(shed);
+        packed.shedLobeBytes[record + 10] = static_cast<uint8_t>(js::Max(shed, js::Min(255, js::Floor(times[2] / age * 255))));
+      }
     }
   }
   if (tubeSet.hasCropOffsets) {
@@ -1257,6 +1301,7 @@ VerdantTubeSet WriteTubes(BlockWriter& block, const PackedTubes& packed, const T
   if (growth) {
     VerdantTubeGrowth written{};
     if (packed.hasOcclusionKeys) written.aoKeys = block.list(packed.occlusionKeys);
+    if (!packed.shedLobeBytes.empty()) written.shedLobes = block.list(packed.shedLobeBytes);
     written.age = packed.age;
     written.timeMax = packed.timeMax;
     written.radiusMax = packed.growthRadiusMax;

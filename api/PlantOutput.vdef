@@ -652,9 +652,11 @@ record TubeSet {
   //   along its points from its first), θ' = θ - fluteTwist × v, s = v / lumpLength, and phases
   //   h0..h3 = 2π × byte k of ((tube + 1) × 0x9e3779b1 mod 2³²) / 256, tube the tube's index:
   //   flutes F = fluteDepth × cos(X), X = fluteCount × θ' + 0.6 sin(θ' + h0 + s) (unevenly
-  //   spaced; none if fluteCount < 2), its colour × (1 - 0.25 × m × fluteDepth × (1 - cos X)) (a
-  //   groove's sky hidden: a groove fluteDepth deep and 2π / fluteCount wide sees some 85 .. 95%
-  //   of the sky its ridges do, the light on it the engine's own); lumps L = lumpDepth × (0.6 cos(2θ + h1 + s) + 0.4 cos(3θ + h2 - 1.3 s));
+  //   spaced; none if fluteCount < 2), its AO × mix(1, V, (1 - cos X) / 2), V = a / sqrt(a² +
+  //   (2 m fluteDepth)²), a = π / fluteCount (a groove's floor, 2 m fluteDepth r below its ridges
+  //   2πr / fluteCount apart, sees the sky between them as a trench's floor does: the sky's
+  //   light only, the sun's is the surface's own); lumps L = lumpDepth × (0.6 cos(2θ + h1 + s) +
+  //   0.4 cos(3θ + h2 - 1.3 s));
   //   lobes B = Σ over the point's two lobes (x, y) of |(x, y)| × ((1 + cos(θ - atan2(y, x))) / 2)⁴.
   //   lobeMax 0: no lobes.
   // Ribs fade at a junction, depth × f: on a ribbed tube leaving its parent, f = x² (3 - 2 x), x as
@@ -799,6 +801,16 @@ record TubeGrowth {
   // plant played back is lit as the young crown lit it, not the grown one. Absent: the
   // record's at every time.
   aoKeys?: u8[]
+  // The lobes under limbs shed by `age` (TubeSet.crossSection): their trunk swelled under them
+  // while they lived and has grown over them since, so the set at `age` has none of them.
+  // Records of 12 bytes, a point's each, little-endian: bytes 0..3 the point (uint32), 4..7 its
+  // two lobes (snorm8 × 4 × lobeMax, as a point's bytes 12..15), 8..10 when they began, were
+  // shed and were grown over (unorm8 × 3: value / 255 × age; the last of the point's limbs'
+  // each: the trunk's radius there grown by the limb's), 11 0. At time t a point's lobes are
+  // its own (bytes 12..15, grown in from byte 15 of its record here) plus these × s, s rising
+  // linearly from 0 when they began to 1 when shed and falling back to 0 when grown over (0
+  // outside), the sum clamped to ±lobeMax. Absent: no limb with a lobe was shed.
+  shedLobes?: u8[]
 }
 
 // A mesh part's surface (params.material) as a glTF 2.0 material object, the JSON a
