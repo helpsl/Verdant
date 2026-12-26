@@ -3,6 +3,7 @@
 //   FruitSkinPatterned(config), PetalsPatterned(config) -> bool
 //   FruitSkinMaps(config) -> const FruitSkinTexture&
 //   PetalMaps(config) -> const PetalTexture&
+//   PetalColors(config) -> PetalShades
 //   FruitSkinGltf(config, maps), PetalGltf(config, maps) -> images
 #pragma once
 
@@ -42,17 +43,25 @@ struct PetalTexture {
 };
 const PetalTexture& PetalMaps(const Params& config);
 
-// The skin's glTF maps, the size of FruitSkinTexture's: albedo, the base colour's factor over
-// fruit.matureAlbedo (RGB sRGB-encoded, as glTF's base colour; A 1); surface, R the clear
-// coat's share, G the roughness over roughnessFactor (B 0, A 1).
+// A petal's colour at its base and its tip (v 0, 1), as the grower colours the petals.
+struct PetalShades {
+  Vec3 base, tip;
+};
+PetalShades PetalColors(const Params& config);
+
+// The skin's glTF maps: albedo, the ripe skin's base colour (RGB sRGB-encoded, as glTF's; A
+// 1), its blush baked toward the light; surface, R the clear coat's share, G the roughness
+// over roughnessFactor (B 0, A 1), empty with no pattern. width × height:
+// FruitSkinTexture's, or a blush's own where there is no pattern.
 struct FruitSkinImages {
+  uint32_t width = 0, height = 0;
   std::vector<uint8_t> albedo, surface;
   double roughnessFactor = 0;
 };
 FruitSkinImages FruitSkinGltf(const Params& config, const FruitSkinTexture& maps);
 
-// The petals' glTF map, PetalTexture's size: RGB the base colour's factor over
-// flower.petalAlbedo (sRGB-encoded), A the light passed over transmissionScale times
+// The petals' glTF map, PetalTexture's size: RGB the petal's base colour (sRGB-encoded) on
+// PetalColors' along v, A the light passed over transmissionScale times
 // reproductiveTransmittance's.
 struct PetalImage {
   std::vector<uint8_t> pixels;

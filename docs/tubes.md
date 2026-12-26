@@ -84,7 +84,9 @@ radius.
    A tube's corners are its own (an order's `stemCornerCount`) and take the place of ribs
    or a pad; they round off between `cornerRoundRadius`' two radii, as a stem lignifies. In
    growth playback a point's lobes show from the time its limbs began (the growth record's
-   byte 15), growing in to the age.
+   byte 15), growing in to the age, and a shed limb's while it lived, until the trunk grew
+   over it (`TubeGrowth.shedLobes`). A flute's floor sees less sky: its AO is dimmed by the
+   groove's own depth and width (a trench's view factor), not its colour.
 6. **The crop.** Add `loadOffset × cropWeight(season)` to every point (`PlantOutput.cropLoad`;
    the same weight as the instances and meshes).
 7. **Wind.** See "Wind" below: the tubes bend as bones, and the instances ride their
@@ -131,6 +133,9 @@ the age.
 - **Points**, 16 bytes each, point for point with the set's: when the point formed, the
   largest radius key, five key times and six key radii, and when its lobes under limbs begin.
 - **`aoKeys`**, optional: pointCount × 4 unorm8, the point's AO at four earlier ages.
+- **`shedLobes`**, optional: 12-byte records, a point's each, of the lobes under limbs shed by
+  the age (none of them in the set itself): the point, its two lobes, and when they began,
+  were shed and were grown over.
 - `age`, `timeMax` and a `radiusMax` of its own (a shed branch's keys may pass the set's).
 
 The set of time `t`:
@@ -147,7 +152,8 @@ The set of time `t`:
    first and after the last. `end = min(age, death)` turns the key bytes back into times.
 5. **AO at `t`**: from `aoKeys` (see Shading).
 6. **Lobes at `t`**: none before the point's limbs began (`lobesFrom`), then growing in
-   linearly to the age.
+   linearly to the age; plus a `shedLobes` record's, rising from when they began to when
+   shed and falling to none when grown over; the sum clamped to ±lobeMax.
 
 Everything else (frame, tint, wind, the crop's move) is the set's. At `t >= age` the set
 of `t` is the set.
@@ -368,10 +374,11 @@ shader drops what was not picked.
   second colour (`secondaryColor`: furrows, fresh patches, lenticels, scars), for the
   engine's own bark shader or texture set. It belongs on points tinted bark or dead bark,
   not on green stems, and on stems wide enough to have it: the page fades it in from a
-  radius of a fifth of `scaleM` to four fifths. The page draws each as solid noise at the
-  surface point in the tube's own space (its place on the cross-section and the arc
-  length, both over `scaleM`), which has no seam round the tube and none where it
-  tapers, with the height's slope as the normal (`BarkGlsl` in the viewer's Shaders.ts). The
+  radius of a fifth of `scaleM` to four fifths. The page draws the baked maps
+  (`extras.bark.texture`) by the angle round the tube and the arc length: a whole number
+  of tiles round it, blended between the two counts nearest the girth so it has no seam
+  and none where it tapers, and `scaleM` metres per pattern size along it (`barkMaps` in
+  the viewer's Shaders.ts). The
   tubes themselves are the same with or without a pattern.
 - **Bark at a joint.** Over a child's collar its bark is its parent's, blended into its own
   (`TubeSet.junctionSwell`'s comments): the vertex passes a second place, in the parent's

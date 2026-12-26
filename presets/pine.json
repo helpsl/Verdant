@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.oldBarkFromRadiusM: the thick plated bark gives way to the thin orange flaking bark over a band between 5.8 and 9.1 m up in 84-year Scots pines of 34.5 cm DBH (Wilms, Duppel, Cremer & Berendt 2021, Forests 12:1386), where a Scots pine's taper puts the stem's radius at about 0.15 and 0.13 m (the taper an estimate)",
   "wood.deadBranchYearsPerCm: dead branches stand some years on the bare trunk before they break off; thick ones longest (Mäkinen and Colin 1999; years per cm an estimate)",
   "wood.barkPeelShare01, barkPeelCurl01: Scots pine's upper trunk flaking in thin curling orange papery scales; wood.barkPlateAspectRatio, barkCrackDepth01, barkFurrowToRidgeRatio, barkRidgeFlat01, barkIrregularity01: its lower trunk's long grey-brown plates about 2.5 times as long as wide between deep narrow fissures (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "fruit.groundYears: about how long a fallen fruit lies under the tree (its cones lie under the tree for several years before they rot; an estimate)",
@@ -27,7 +28,7 @@
   "material.leafPigmentSpread01": 1,
   "material.leafAlbedoSpread01": 0.1,
   "material.leafShadePigment01": 0.4,
-  "wood.oldBarkFromRadiusM": 0.1,
+  "wood.oldBarkFromRadiusM": 0.14,
   "wood.oldBarkPattern": "Plated",
   "wood.oldBarkAlbedo": [0.156, 0.084, 0.058],
   "staminate.layout": "Catkin",

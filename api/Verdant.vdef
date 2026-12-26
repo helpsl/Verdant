@@ -224,7 +224,9 @@ export type Preset = VerdantPreset;
 // wood.stemCornerCount, stemCornerRounding01 and stemCornerRoundRadiusM, orders[].stemCornerCount:
 // angled stems, a rounded regular polygon in section, an order's own, rounding off as they
 // thicken; a tube record's byte 12 (was 0) its corners (TubeCrossSection.cornerRounding,
-// cornerRoundRadius). TubeGrowth point byte 15 (was 0): when the point's lobes begin.
+// cornerRoundRadius). TubeGrowth point byte 15 (was 0): when the point's lobes begin;
+// TubeGrowth.shedLobes: the lobes of limbs shed by the age, while they lived and until grown
+// over. A flute's floor dims the sky its AO sees by its own depth and width (was its colour by 0.6).
 // orders[].juvenileNodeCount and juvenilePhyllotaxis: an axis's first nodes juvenile
 // (heteroblasty), their phyllotaxis their own; leaf.juvenileSizeRatio, juvenileLaminaAspect,
 // juvenilePetioleLengthRatio, juvenileLaminaBaseRoundness01 and juvenileAlbedo: those nodes'
@@ -273,7 +275,15 @@ export type Preset = VerdantPreset;
 // notched, toothed and fringed petal tips. fruit.shortWingCount, shortWingRatio01: short wings
 // beside the long. inflorescence.cauliflorousMaxOrder: cauliflory on branches (ramiflory).
 // staminate.lengthM: range 0.004 .. 0.8 (was 0.3), radiusM 0.0008 .. 0.2 (was 0.02): a cycad's
-// cone.
+// cone; an apical rosette's crown (a cycad's, a palm's) now bears catkins and cones too.
+// InflorescenceLayout.Cyme, CymeForm, inflorescence.cymeForm, cymeFlowerCount: dichasial and
+// scorpioid cymes. flower.hoodBractRatio: a hooded bract over each flower. acropetalYears also
+// opens a flowering spike's flowers from its base up, and a cyme's from its first.
+// staminate.tipLeanDeg: how far a terminal catkin leans off its shoot's line.
+// inflorescence.cauliflorousClusterCount: cauliflorous flowers in fascicles.
+// inflorescence.cauliflorousNodeShare01: how many of the old wood's nodes flower.
+// inflorescence.axillaryLeafNodes: axillary flowers in leaf axils, not only at branches.
+// inflorescence.spikeFlowerCount: a flowering spike's flowers (was at most 60).
 // flower.calyxAlbedo: range 0.01 .. 0.85, any hue (was green, 0.01 .. 0.2).
 // fruit.blush01, blushAlbedo, blushStreaks01, stripeCount, stripeContrast01,
 // lenticelSpacingM, lenticelRadiusRatio, lenticelAlbedo, oilGlandSpacingM, russet01,
@@ -281,11 +291,17 @@ export type Preset = VerdantPreset;
 // FruitSkin: a blush toward the light as it ripens, its pattern and relief maps).
 // flower.petalVeinCount, petalVeinReach01, petalVeinAlbedo, petalEyeReach01, petalEyeAlbedo,
 // petalSpotCount, petalSpotReach01, petalSpotAlbedo, petalEdgeTranslucency01: the petals'
-// pattern (PlantMaterials.petals, PetalPattern). On a plant with either, a reproductive
-// template's uv u is offset by the surface it lies on (FRUIT_SKIN_U, PETAL_U, COROLLA_TUBE_U).
+// pattern (PlantMaterials.petals, PetalPattern). On a plant with either, a flower or fruit
+// template's patterned surfaces are parts of their own (PartMaterial fruitSkin, petals), each
+// with its glTF material (FruitSkin.material, PetalPattern.material: MaterialName fruitSkin,
+// petals; PbrMetallicRoughness.baseColorTexture, metallicRoughnessTexture,
+// Clearcoat.clearcoatTexture), its base colour the surface's own albedo drawn on
+// FruitSkin.skinColor or PetalPattern.baseColor and tipColor, the skin's with its blush.
 // HostOptions.leafCards: leaf and twig-cluster templates' coarse levels as cards whose outline
 // is a mask (TemplatePart.cards: LeafCards), drawn with PlantMaterials.leafCards (AlphaMode
-// MASK, Material.alphaCutoff).
+// MASK, Material.alphaCutoff); the mask's RGB the leaves' normal map, and a twig cluster's
+// cards in up to four groups by when their leaves fall, never more triangles than the level
+// they stand in for.
 // Scale branchlets no longer add to the shoot's leaf area: the pipe model and the crown's
 // growth are as without them (juniper, whose preset is now common juniper's needles).
 // material.leafSoriAlbedo, Material.underside (LeafUnderside: its own image and soriColor): the
@@ -296,11 +312,6 @@ export type Preset = VerdantPreset;
 // swept to one side in the blade's plane (falcate × length × u²).
 // orders[].climbing.alongWires01: shoots trained along a trellis's wires or a pergola's beams,
 // turned up at a wire's end and back along the top one, not up the posts.
-// pattern (PlantMaterials.petals, PetalPattern). On a plant with either, a flower or fruit
-// template's patterned surfaces are parts of their own (PartMaterial fruitSkin, petals), each
-// with its glTF material (FruitSkin.material, PetalPattern.material: MaterialName fruitSkin,
-// petals; PbrMetallicRoughness.baseColorTexture, metallicRoughnessTexture,
-// Clearcoat.clearcoatTexture).
 // wood.mossCover01, mossAlbedo, mossUpward01, mossShade01, lichenCover01, lichenAlbedo,
 // lichenUpward01, lichenShade01: moss and lichen over the bark, BarkExtras.moss and lichen
 // (BarkEpiphyte), favouring the upper and the shaded side (extras.bark is then written for a

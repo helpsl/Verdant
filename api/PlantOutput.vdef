@@ -47,9 +47,10 @@ record PlantMaterials @root {
   // With HostOptions.leafCards: the surface of the card levels of leaves parts (LeafCards),
   // the leaves' but alphaMode MASK with alphaCutoff 0.5, its base colour's alpha the drawn
   // template part's mask (LeafCards.mask's A at the card's uv: a glTF file gives each such
-  // part's cards a copy of this material with the mask as its baseColorTexture). No
-  // normalTexture (a card's uv is its mask's, not a blade's), and its transmission the
-  // blade's own share, without the veins' texture. Absent without HostOptions.leafCards.
+  // part's cards a copy of this material with the mask as its baseColorTexture), its normal
+  // map the same mask's RGB (that copy's normalTexture, scale 1; no index here: a card's uv
+  // is its mask's, not a blade's), and its transmission the blade's own share, without the
+  // veins' texture. Absent without HostOptions.leafCards.
   leafCards?: Material
 }
 
@@ -71,12 +72,16 @@ record PlantMaterials @root {
 // 0.85 where they lie.
 record FruitSkin {
   // The skin as glTF's material (name fruitSkin): the reproductive material's, with
-  // pbrMetallicRoughness.baseColorTexture the pattern's albedo over fruit.matureAlbedo (the
-  // ripe skin's colour times it, but a feature lighter than the skin in a channel is only as
-  // light as the skin there), metallicRoughnessTexture its roughness (G) and
+  // pbrMetallicRoughness.baseColorTexture the ripe skin's albedo drawn on skinColor (its
+  // stripes, russet, lenticels and netting, and its blush at full ripeness on the side a fruit
+  // hanging from its stalk turns to the light: a fixed side, as the instances share the
+  // texture), metallicRoughnessTexture its roughness (G) and
   // KHR_materials_clearcoat.clearcoatTexture its coat (R: none on russet and netting), and
-  // normalTexture its relief.
+  // normalTexture its relief. A glTF mesh's COLOR_0 on it is a vertex's ripe colour over
+  // skinColor (1 where the fruit is its plain colour).
   material: Material
+  // fruit.matureAlbedo: the colour material's base colour texture is drawn on.
+  skinColor: f64[3]
   // fruit.blush01.
   blush01: f64
   // fruit.blushAlbedo.
@@ -110,10 +115,15 @@ record FruitSkin {
 // m, m the margin's share (texture's A).
 record PetalPattern {
   // The petals as glTF's material (name petals): the reproductive material's, with
-  // pbrMetallicRoughness.baseColorTexture the pattern's albedo over flower.petalAlbedo (a
-  // feature lighter than the petal in a channel only as light as the petal there; its A the
-  // margin's light) and the diffuse transmission's texture that A, its factor raised to match.
+  // pbrMetallicRoughness.baseColorTexture the petal's albedo drawn on its own colour, from
+  // baseColor at its base to tipColor at its tip (its A the margin's light), and the diffuse
+  // transmission's texture that A, its factor raised to match. A glTF mesh's COLOR_0 on it is
+  // a vertex's colour over mix(baseColor, tipColor, v) (1 but on a lip of its own colour).
   material: Material
+  // A petal's colour at its base (v 0) and its tip (v 1), as the plant's petals are coloured
+  // (flower.petalAlbedo, petalTipAlbedo).
+  baseColor: f64[3]
+  tipColor: f64[3]
   // flower.petalVeinAlbedo, petalEyeAlbedo, petalSpotAlbedo.
   veinColor: f64[3]
   eyeColor: f64[3]
@@ -367,13 +377,22 @@ record LeafCards {
   fromLevel: u32
   // The cards, two triangles each (vertices 4k .. 4k + 3 card k's): one for a leaf, on the
   // plane that best fits its full level (the mean of its triangles' normals; its v along
-  // the leaf's +Z); three for a twig cluster, one square on to each axis of its template's
-  // frame through its box's middle. Each card's vertices carry its part's streams as they
-  // are near that corner (colours, wind, order, ao weighted by nearness), and its timeline
-  // the median of the part's.
+  // the leaf's +Z); for a twig cluster, three planes, one square on to each axis of its
+  // template's frame through its box's middle, and where its leaves have a per-vertex
+  // timeline, those three for each of up to four groups of them by when they are gone (a
+  // quarter of its leaves each), so autumn thins the cluster group by group; groups whose
+  // median times are under 0.02 years apart are one. Never more triangles than the part's
+  // coarsest mesh level: groups are joined to fit, and a part where even one card for each
+  // plane is more keeps its meshes (no `cards`). Each card's
+  // normal is its plane's (the mask's RGB is the leaves'); its other streams its leaves' as
+  // they are near that corner (colours, wind, order, ao weighted by nearness), and its
+  // timeline the median of its group's.
   count: u32
   // The outline: A the share of each texel the part's full level (lods[0]) covers, seen
-  // square on to the card (4 × 4 samples a texel); RGB white. 128 texels along each card's
+  // square on to the card (4 × 4 samples a texel); RGB the normal there of the leaf nearest
+  // the card's face (a face turned away, turned back), as glTF's normal map in the card's
+  // frame: 0.5 + 0.5 × the normal, R along +u, G along -v, B out of the card (bare texels
+  // 0.5, 0.5, 1). It keeps a card's shading the leaves': their tilts, curl and up-bias. 128 texels along each card's
   // longer side, with an empty border of 2; card k's tile in rows below card k + 1's, its uv
   // the tile's corners. Clamped to its edges. Its mip levels' alpha wants scaling so the share
   // of texels at or above alphaCutoff stays the full level's: a plain box filter's mean falls
@@ -645,9 +664,11 @@ record TubeSet {
   //   along its points from its first), θ' = θ - fluteTwist × v, s = v / lumpLength, and phases
   //   h0..h3 = 2π × byte k of ((tube + 1) × 0x9e3779b1 mod 2³²) / 256, tube the tube's index:
   //   flutes F = fluteDepth × cos(X), X = fluteCount × θ' + 0.6 sin(θ' + h0 + s) (unevenly
-  //   spaced; none if fluteCount < 2), its colour × (1 - 0.25 × m × fluteDepth × (1 - cos X)) (a
-  //   groove's sky hidden: a groove fluteDepth deep and 2π / fluteCount wide sees some 85 .. 95%
-  //   of the sky its ridges do, the light on it the engine's own); lumps L = lumpDepth × (0.6 cos(2θ + h1 + s) + 0.4 cos(3θ + h2 - 1.3 s));
+  //   spaced; none if fluteCount < 2), its AO × mix(1, V, (1 - cos X) / 2), V = a / sqrt(a² +
+  //   (2 m fluteDepth)²), a = π / fluteCount (a groove's floor, 2 m fluteDepth r below its ridges
+  //   2πr / fluteCount apart, sees the sky between them as a trench's floor does: the sky's
+  //   light only, the sun's is the surface's own); lumps L = lumpDepth × (0.6 cos(2θ + h1 + s) +
+  //   0.4 cos(3θ + h2 - 1.3 s));
   //   lobes B = Σ over the point's two lobes (x, y) of |(x, y)| × ((1 + cos(θ - atan2(y, x))) / 2)⁴.
   //   lobeMax 0: no lobes.
   // Ribs fade at a junction, depth × f: on a ribbed tube leaving its parent, f = x² (3 - 2 x), x as
@@ -792,6 +813,16 @@ record TubeGrowth {
   // plant played back is lit as the young crown lit it, not the grown one. Absent: the
   // record's at every time.
   aoKeys?: u8[]
+  // The lobes under limbs shed by `age` (TubeSet.crossSection): their trunk swelled under them
+  // while they lived and has grown over them since, so the set at `age` has none of them.
+  // Records of 12 bytes, a point's each, little-endian: bytes 0..3 the point (uint32), 4..7 its
+  // two lobes (snorm8 × 4 × lobeMax, as a point's bytes 12..15), 8..10 when they began, were
+  // shed and were grown over (unorm8 × 3: value / 255 × age; the last of the point's limbs'
+  // each: the trunk's radius there grown by the limb's), 11 0. At time t a point's lobes are
+  // its own (bytes 12..15, grown in from byte 15 of its record here) plus these × s, s rising
+  // linearly from 0 when they began to 1 when shed and falling back to 0 when grown over (0
+  // outside), the sum clamped to ±lobeMax. Absent: no limb with a lobe was shed.
+  shedLobes?: u8[]
 }
 
 // A mesh part's surface (params.material) as a glTF 2.0 material object, the JSON a
