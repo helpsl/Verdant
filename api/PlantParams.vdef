@@ -549,6 +549,11 @@ struct Needles {
   // Scale-leaf Spray Flatness (0 a round cord, turned any way .. 1 a flat one, lying level: a
   // thuja's).
   sprayFlatness01: f64 = 0 @range(0, 1) @core(sprayFlatness)
+  // Needles on Short Shoots: with shortShoots.share01, a spur (brachyblast) bears a tuft of
+  // shortShoots.leafCount needles from its tip, splayed up to shortShoots.leafSpreadDeg, on the
+  // nodes past their first foliageSeasons too (false: needles only singly along the shoots).
+  // Measured: larch 20 .. 40 needles a spur, splayed 30 .. 60 degrees; cedar 15 .. 45.
+  onShortShoots: bool = false @core(needlesOnShortShoots)
 }
 
 // Spurs (short shoots) and their leaves.

@@ -350,9 +350,13 @@ std::vector<double> Grower::nodeLeafAreas(const Branch& branch, double yearTime,
     const int nodeLeafState = IsNull(yearTime) ? 2 : leafState(branch, *branch.nodes[i], yearTime);
     if (nodeLeafState == 0 || (nodeLeafState == 1 && !(shortShootFraction > 0))) continue;
     if (settings.leafComplexity == LeafComplexity::Needle) {
+      // (and a spur's tuft, needles.onShortShoots, at a node of any age)
+      const double needleArea = leafSize * leafSize * js::Max(0.02, settings.laminaAspect);
+      if (settings.needlesOnShortShoots && branch.nodes[i]->isNode)
+        areas[i] = shortShootFraction * js::Max(1, js::Round(settings.shortShootLeaves)) * needleArea * (branch.nodes[i]->hasBuds ? static_cast<double>(branch.nodes[i]->buds.size()) : 1);
       if (nodeLeafState < 2) continue;
       const double segmentLength = vector3::Len(vector3::Sub(branch.nodes[i]->position, branch.nodes[i - 1]->position));
-      areas[i] = settings.needlesPerM * segmentLength * leafSize * leafSize * js::Max(0.02, settings.laminaAspect);
+      areas[i] += settings.needlesPerM * segmentLength * leafSize * leafSize * js::Max(0.02, settings.laminaAspect);
     } else if (branch.nodes[i]->isJuvenile) {
       const Params& juvenile = nodeSettings(settingsOrder(branch), *branch.nodes[i]);
       const double juvenileSize = juvenile.leafSize * multiplier;

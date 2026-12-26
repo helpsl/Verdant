@@ -47,6 +47,10 @@ constexpr double STOLON_RUN_SPAN = 0.2, DAUGHTER_LEAF_SHARE = 0.35, DAUGHTER_LEA
 // a stipule's azimuth either side of its bud
 constexpr double STIPULE_AZIMUTH_OFFSET = 0.7;
 // a scale-leaved shoot's levels; how much a flat spray thins it; its scales' relief
+// a spur's needle tuft: its template's draws, and how far (× a needle's length) its needles
+// leave the spur's tip
+constexpr uint32_t NEEDLE_TUFT_SEED = 0x74756674;
+constexpr double NEEDLE_TUFT_CROWN = 0.03;
 constexpr int SCALE_SHOOT_LOD_SIDES[] = {6, 4, 3};
 constexpr double SCALE_SHOOT_THINNING = 0.75, SCALE_SHOOT_RELIEF = 0.12, SCALES_PER_ROW = 4, SCALE_SHOOT_RINGS_MAX = 16;
 // a catkin's levels; how far its scales stand in and out of its outline; its lean from the
@@ -660,6 +664,43 @@ void Grower::axisFoliage() {
     const double parentRadius = life ? playbackRadius(parent, parentNode, *life) : parentNode.radius;
     return vector3::Len(radial) < parentRadius * (isRibbed ? 1 + config.ribDepth : 1.02) && js::Abs(vector3::Dot(offset, parentNode.direction)) < parentRadius * 3;
   };
+  // a needle from base to tip, flat across widthAxis and depthAxis
+  struct Needle {
+    Vec3 base, tip, widthAxis, depthAxis;
+  };
+  // needles drawn at a level: every `every`th kept, each widened as much (but kept no wider
+  // than NEEDLE_LOD_MAX_HALF_WIDTH of needleLength), a flat blade from NEEDLE_BLADE_STEP on
+  auto needleSpikes = [](const std::vector<Needle>& needles, double needleLength, double halfWidth, const Color& baseColor, const Color& tipColor, int every) {
+    MeshBuffer lodMesh;
+    const int keepEvery = static_cast<int>(js::Max(1, js::Min(every, js::Floor(NEEDLE_LOD_MAX_HALF_WIDTH * needleLength / halfWidth))));
+    const double spikeWidth = halfWidth * keepEvery;
+    for (size_t q = 0; q < needles.size(); q += static_cast<size_t>(keepEvery)) {
+      const Needle& needle = needles[q];
+      if (every >= NEEDLE_BLADE_STEP) {
+        // two triangles back to back, each kept needle's a quarter turn from the last's
+        const Vec3& across = (q / static_cast<size_t>(keepEvery)) % 2 == 0 ? needle.widthAxis : needle.depthAxis;
+        const Vec3 left = vector3::AddScaled(needle.base, across, spikeWidth), right = vector3::AddScaled(needle.base, across, -spikeWidth);
+        const Vec3 faceNormal = vector3::Norm(vector3::Cross(vector3::Sub(right, left), vector3::Sub(needle.tip, left)));
+        for (const double facing : {1.0, -1.0}) {
+          const Vec3 normal = vector3::Scale(faceNormal, facing);
+          const uint32_t firstVertex = lodMesh.addVertex(facing > 0 ? left : right, normal, 0, 0, baseColor, {0, 0, 0}, 0, 1);
+          lodMesh.addVertex(facing > 0 ? right : left, normal, 1, 0, baseColor, {0, 0, 0}, 0, 1);
+          lodMesh.addVertex(needle.tip, normal, 0.5, 1, tipColor, {0, 0.15, 0}, 0, 1);
+          lodMesh.tri(firstVertex, firstVertex + 1, firstVertex + 2);
+        }
+        continue;
+      }
+      const Vec3 ring[4] = {vector3::AddScaled(needle.base, needle.widthAxis, spikeWidth), vector3::AddScaled(needle.base, needle.depthAxis, spikeWidth * 0.7), vector3::AddScaled(needle.base, needle.widthAxis, -spikeWidth),
+                            vector3::AddScaled(needle.base, needle.depthAxis, -spikeWidth * 0.7)};
+      // a four-sided spike of five vertices: the ring's normals out from the needle's axis
+      const Vec3 ringNormals[4] = {needle.widthAxis, needle.depthAxis, vector3::Scale(needle.widthAxis, -1), vector3::Scale(needle.depthAxis, -1)};
+      const uint32_t firstVertex = lodMesh.addVertex(ring[0], ringNormals[0], 0, 0, baseColor, {0, 0, 0}, 0, 1);
+      for (int corner = 1; corner < 4; corner++) lodMesh.addVertex(ring[corner], ringNormals[corner], corner % 2, 0, baseColor, {0, 0, 0}, 0, 1);
+      const uint32_t tipVertex = lodMesh.addVertex(needle.tip, vector3::Norm(vector3::Sub(needle.tip, needle.base)), 0.5, 1, tipColor, {0, 0.15, 0}, 0, 1);
+      for (uint32_t corner = 0; corner < 4; corner++) lodMesh.tri(firstVertex + corner, firstVertex + (corner + 1) % 4, tipVertex);
+    }
+    return lodMesh;
+  };
   // needles
   PRNG needleRandom(js::ToUint32(js::ToInt32(config.seed) ^ 0x2545F491));
   std::map<const Params*, std::map<std::pair<int, double>, int>> needleTemplateCache;
@@ -712,9 +753,6 @@ void Grower::axisFoliage() {
     const double needleAngle = DegreesToRadians(settings.needleAngleDeg);
     PRNG templateRandom(js::ToUint32(static_cast<double>(0x2545F491 ^ js::Imul(radiusBin + 64, static_cast<int32_t>(0x9E3779B1u)))));
     const Color baseColor = color3::Scale(baseLeafColor, 0.78), tipColor = color3::Scale(baseLeafColor, 1.08);
-    struct Needle {
-      Vec3 base, tip, widthAxis, depthAxis;
-    };
     std::vector<Needle> needles;
     for (double k = 0; k < sites; k++) {
       const double z = (k + 0.5) / sites, azimuth = k * 2.39996;
@@ -734,39 +772,8 @@ void Grower::axisFoliage() {
         needles.push_back({base, tipPoint, vector3::Norm(vector3::Cross(direction, radial)), vector3::Norm(vector3::Cross(direction, vector3::Norm(vector3::Cross(direction, radial))))});
       }
     }
-    auto spikes = [&](int every) {
-      MeshBuffer lodMesh;
-      const int keepEvery = static_cast<int>(js::Max(1, js::Min(every, js::Floor(NEEDLE_LOD_MAX_HALF_WIDTH * needleLength / halfWidth))));
-      const double spikeWidth = halfWidth * keepEvery;
-      for (size_t q = 0; q < needles.size(); q += static_cast<size_t>(keepEvery)) {
-        const Needle& needle = needles[q];
-        if (every >= NEEDLE_BLADE_STEP) {
-          // two triangles back to back, each kept needle's a quarter turn from the last's
-          const Vec3& across = (q / static_cast<size_t>(keepEvery)) % 2 == 0 ? needle.widthAxis : needle.depthAxis;
-          const Vec3 left = vector3::AddScaled(needle.base, across, spikeWidth), right = vector3::AddScaled(needle.base, across, -spikeWidth);
-          const Vec3 faceNormal = vector3::Norm(vector3::Cross(vector3::Sub(right, left), vector3::Sub(needle.tip, left)));
-          for (const double facing : {1.0, -1.0}) {
-            const Vec3 normal = vector3::Scale(faceNormal, facing);
-            const uint32_t firstVertex = lodMesh.addVertex(facing > 0 ? left : right, normal, 0, 0, baseColor, {0, 0, 0}, 0, 1);
-            lodMesh.addVertex(facing > 0 ? right : left, normal, 1, 0, baseColor, {0, 0, 0}, 0, 1);
-            lodMesh.addVertex(needle.tip, normal, 0.5, 1, tipColor, {0, 0.15, 0}, 0, 1);
-            lodMesh.tri(firstVertex, firstVertex + 1, firstVertex + 2);
-          }
-          continue;
-        }
-        const Vec3 ring[4] = {vector3::AddScaled(needle.base, needle.widthAxis, spikeWidth), vector3::AddScaled(needle.base, needle.depthAxis, spikeWidth * 0.7), vector3::AddScaled(needle.base, needle.widthAxis, -spikeWidth),
-                              vector3::AddScaled(needle.base, needle.depthAxis, -spikeWidth * 0.7)};
-        // a four-sided spike of five vertices: the ring's normals out from the needle's axis
-        const Vec3 ringNormals[4] = {needle.widthAxis, needle.depthAxis, vector3::Scale(needle.widthAxis, -1), vector3::Scale(needle.depthAxis, -1)};
-        const uint32_t firstVertex = lodMesh.addVertex(ring[0], ringNormals[0], 0, 0, baseColor, {0, 0, 0}, 0, 1);
-        for (int corner = 1; corner < 4; corner++) lodMesh.addVertex(ring[corner], ringNormals[corner], corner % 2, 0, baseColor, {0, 0, 0}, 0, 1);
-        const uint32_t tipVertex = lodMesh.addVertex(needle.tip, vector3::Norm(vector3::Sub(needle.tip, needle.base)), 0.5, 1, tipColor, {0, 0.15, 0}, 0, 1);
-        for (uint32_t corner = 0; corner < 4; corner++) lodMesh.tri(firstVertex + corner, firstVertex + (corner + 1) % 4, tipVertex);
-      }
-      return lodMesh;
-    };
     LeafSet leafSet;
-    for (const int lodStep : NEEDLE_LOD_STEPS) leafSet.lods.push_back(spikes(lodStep));
+    for (const int lodStep : NEEDLE_LOD_STEPS) leafSet.lods.push_back(needleSpikes(needles, needleLength, halfWidth, baseColor, tipColor, lodStep));
     leafSet.needleWidth = 2 * halfWidth * segmentLength;
     leafSet.needlesPerInstance = static_cast<int>(sites * fascicleSize);
     const int id = static_cast<int>(leafSets.size());
@@ -1299,6 +1306,36 @@ void Grower::axisFoliage() {
   };
   // spurs
   PRNG spurRandom(js::ToUint32(js::ToInt32(config.seed) ^ 0x3C6EF372));
+  // a spur's tuft of needles (needles.onShortShoots): shortShootLeaves needles from its tip along
+  // +Z, the outer the more splayed, to shortShootLeafAngleDeg; each 1 long
+  std::map<const Params*, int> needleTuftCache;
+  auto needleTuftTemplate = [&](const Params& settings) -> int {
+    auto found = needleTuftCache.find(&settings);
+    if (found != needleTuftCache.end()) return found->second;
+    const double count = js::Max(1, js::Round(settings.shortShootLeaves)), splay = DegreesToRadians(settings.shortShootLeafAngleDeg);
+    const double halfWidth = js::Max(0.02, settings.laminaAspect) * 0.5;
+    PRNG templateRandom(NEEDLE_TUFT_SEED);
+    std::vector<Needle> needles;
+    for (double k = 0; k < count; k++) {
+      const double share = (k + 0.5) / count, tilt = splay * js::Sqrt(share) + templateRandom.nextSigned() * 0.08, azimuth = k * 2.39996;
+      const Vec3 radial = {js::Cos(azimuth), js::Sin(azimuth), 0};
+      const Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale({0, 0, 1}, js::Cos(tilt)), vector3::Scale(radial, js::Sin(tilt))));
+      const double length = 1 + templateRandom.nextSigned() * 0.12;
+      // (the inner needles leave the spur's crown, the outer its rim)
+      const Vec3 base = vector3::AddScaled({0, 0, NEEDLE_TUFT_CROWN * (1 - share)}, radial, NEEDLE_TUFT_CROWN * share);
+      const Vec3 widthAxis = vector3::Norm(vector3::Cross(direction, radial));
+      needles.push_back({base, vector3::AddScaled(base, direction, length), widthAxis, vector3::Norm(vector3::Cross(direction, widthAxis))});
+    }
+    const Color baseColor = color3::Scale(baseLeafColor, 0.78), tipColor = color3::Scale(baseLeafColor, 1.08);
+    LeafSet leafSet;
+    for (const int lodStep : NEEDLE_LOD_STEPS) leafSet.lods.push_back(needleSpikes(needles, 1, halfWidth, baseColor, tipColor, lodStep));
+    leafSet.needleWidth = 2 * halfWidth * settings.leafSize;
+    leafSet.needlesPerInstance = static_cast<int>(count);
+    const int id = static_cast<int>(leafSets.size());
+    leafSets.push_back(std::move(leafSet));
+    needleTuftCache[&settings] = id;
+    return id;
+  };
   auto emitShortShoot = [&](Branch& branch, const Params& settings, const Node& node, double budAzimuth, double leafSize, uint32_t spurHash) {
     const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budAzimuth);
     const double shootAngle = DegreesToRadians(settings.shortShootAngleDeg) + spurRandom.nextSigned() * 0.15;
@@ -1307,6 +1344,19 @@ void Grower::axisFoliage() {
     const Vec3 shootBase = vector3::AddScaled(node.position, radial, node.radius * 0.85), shootTip = vector3::AddScaled(shootBase, shootDirection, shootLength);
     const double radius = js::Max(0.0012, js::Min(node.radius * 0.45, shootLength * 0.12));
     if (shownNow) addShootTube(branch, node, {node.position, shootBase, shootTip}, radius, radius * 0.8, node.occlusion);
+    if (settings.leafComplexity == LeafComplexity::Needle) {
+      LeafSet& set = leafSets[static_cast<size_t>(needleTuftTemplate(settings))];
+      const double shownScale = shownNow || !instanceSpan ? 1 : Mix(0.38, 1, Clamp(((*instanceSpan)[0] + (*instanceSpan)[1]) / 2 / yearsToMaturity, 0.08, 1)) / leafAgeScale;
+      const double length = leafSize * shownScale * spurRandom.range(0.78, 1.18);
+      const Vec3 frameX = vector3::Norm(vector3::RotAxis(InitialNormal(shootDirection), shootDirection, spurRandom.range(0, 6.28))), frameY = vector3::Cross(shootDirection, frameX);
+      const double occlusion = Clamp(instanceLight(shootTip), 0.22, 1.0);
+      const double tint = (1 + spurRandom.nextSigned() * 0.08) * LeafTone(config).brightness(shootTip, shootDirection);
+      const std::optional<Timeline> timeline = leafLife(spurRandom.next());
+      keepLeafRow(set, {shootTip[0], shootTip[1], shootTip[2], frameX[0] * length, frameX[1] * length, frameX[2] * length, frameY[0] * length, frameY[1] * length, frameY[2] * length, shootDirection[0] * length, shootDirection[1] * length, shootDirection[2] * length, 0, 0, 0, leafSettings->normalBias * 0.5, tint, branch.order + 0.5, occlusion, node.wind[0], node.wind[1], node.wind[2]},
+                  timeline ? *timeline : ALWAYS, instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY});
+      if (shownNow) leafCount += set.needlesPerInstance;
+      return;
+    }
     const double shootLeafCount = js::Max(1, js::Round(settings.shortShootLeaves));
     const double leafAngle = DegreesToRadians(settings.shortShootLeafAngleDeg);
     const Vec3 referenceNormal = InitialNormal(shootDirection);
@@ -1614,12 +1664,14 @@ void Grower::axisFoliage() {
     emitCatkins(branch, nodes, shed);
     if (!settings.leafyWhenYoung) continue;
     useLeafSettings(&settings);
-    if (settings.leafComplexity == LeafComplexity::Needle) {
+    const bool isNeedle = settings.leafComplexity == LeafComplexity::Needle;
+    if (isNeedle) {
       emitNeedles(branch, settings, nodes, shed);
       emitJuvenile(branch, settings, 0, nodes, shed);
-      continue;
+      // (on to the nodes for their spurs' tufts)
+      if (!(settings.needlesOnShortShoots && settings.shortShootFraction > 0)) continue;
     }
-    if (settings.leafComplexity != LeafComplexity::SpineCluster && !isRibbed)
+    if (!isNeedle && settings.leafComplexity != LeafComplexity::SpineCluster && !isRibbed)
       emitJuvenile(branch, settings, static_cast<int>(js::Floor(branch.matureNodeCount * settings.foliageStart)), nodes, shed);
     const double divergenceAngle = DegreesToRadians(settings.divAngle);
     const double leafSize = settings.leafSize * leafAgeScale;
@@ -1792,7 +1844,7 @@ void Grower::axisFoliage() {
         for (double k = 0; k < budTotal * clusterSize; k++) {
           const auto bud = static_cast<size_t>(js::Floor(k / clusterSize));
           const double clusterSlot = JsMod(k, clusterSize);
-          if (spur[bud] || !showLeaves) continue;
+          if (spur[bud] || !showLeaves || isNeedle) continue;
           const double spread = budCount == 1 ? divergenceAngle : (js::PI * 2) / (budTotal * clusterSize);
           double azimuth = node.buds[bud] + clusterSlot * spread + leafSource.nextSigned() * 0.2;
           if (isRibbed) {
