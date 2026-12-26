@@ -1565,6 +1565,9 @@ struct Material {
   // Leaf Sori To: where across the blade a line ends (Lines). Measured: hart's-tongue about
   // 0.6 .. 0.8.
   leafSoriTo01: f64 = 0.7 @range(0, 1) @core(leafSoriTo)
+  // Leaf Sori Albedo: the ripe sori's colour, on the underside only (Material.underside).
+  // Measured: ripe sporangia brown, about [0.10, 0.05, 0.02]; young ones paler and greener.
+  leafSoriAlbedo: Albedo = [0.1, 0.05, 0.02] @range(0.01, 0.4) @core(leafSoriColor)
   // Fruit Bloom. The waxy bloom on fruit (grapes, plums, blueberries): a bluish-white sheen
   // (KHR_materials_sheen).
   reproductiveBloom01: f64 = 0 @range(0, 1) @core(reproBloom)

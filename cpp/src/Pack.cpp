@@ -1575,6 +1575,12 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     sizes.push_back({veins.width, veins.height});
     repeats.push_back(false);
   }
+  const auto undersideImage = static_cast<uint32_t>(pixels.size());
+  if (!veins.undersidePixels.empty()) {
+    pixels.push_back(&veins.undersidePixels);
+    sizes.push_back({veins.width, veins.height});
+    repeats.push_back(false);
+  }
   const bool aged = config.oldBarkFromRadius > 0;
   static const BarkTexture none;
   const BarkTexture& barkMaps = BarkMaps(config.barkPattern);
@@ -1604,6 +1610,14 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
   if (veins.width > 0 && leaf.factor > 0) leaf.factor = js::Min(1, leaf.factor / js::Max(0.05, veins.meanPassed));
   out.leaves = Material(block, VerdantMaterialNameLeaves, config.leafRoughness, config.leafTwoSided, leaf.factor, leaf.color, config.leafPubescence, config.leafGlaucousness,
                         config.leafCuticleGloss, nullptr, veins.width > 0);
+  if (!veins.undersidePixels.empty()) {
+    VerdantLeafUnderside underside{};
+    underside.texture.index = undersideImage;
+    underside.texture.scale = 1;
+    const Vec3 sori = HexRgb(config.leafSoriColor.view());
+    Fill(underside.soriColor, {sori[0], sori[1], sori[2]});
+    out.leaves.underside = block.add(underside);
+  }
   out.images = block.records<VerdantImage>(pixels.size());
   for (size_t k = 0; k < pixels.size(); k++) {
     VerdantImage image{};

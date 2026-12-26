@@ -60,6 +60,16 @@ record OcclusionTextureInfo {
   strength: f64
 }
 
+// A leaf's underside where it differs from the upper face (material.leafSori): its own
+// image in place of normalTexture's on back faces: RG the normal as normalTexture's (B out of
+// the face is sqrt(1 - R'² - G'²), R' and G' as -1 .. 1), B the sori's cover (0 .. 1), its
+// albedo mixed toward soriColor by it; A as normalTexture's. A sorus stands out of the
+// underside; the upper face's image has none.
+record LeafUnderside {
+  texture: NormalTextureInfo
+  soriColor: f64[3]
+}
+
 // glTF's normalTexture: a texture of tangent-space normals, scale times their lean.
 record NormalTextureInfo {
   index: u32
@@ -649,14 +659,16 @@ record Material {
   // 0.5 + 0.5 × the normal in the tangent frame: R along +u, G along -v (toward the image's
   // top), B out of the face; a vein a groove in the upper face, a ridge beneath). Its image's
   // A is the light the veins pass (DiffuseTransmission.diffuseTransmissionTexture). With
-  // material.leafSori, a fern's sori on the secondaries too: domes standing out of the face,
-  // passing little light. Other
+  // material.leafSori, a fern's sori pass little light too (their relief and colour are the
+  // underside's: underside). Other
   // parts in the material (petioles, needles, tendrils: u around, v along) read it as it lies.
   // The wood's: its bark's (BarkExtras.texture.normal), in the tile's uv, scale relief01.
   normalTexture?: NormalTextureInfo
   // The wood's, with bark maps: their occlusion (BarkExtras.texture.detail's R), in the tile's
   // uv, strength relief01.
   occlusionTexture?: OcclusionTextureInfo
+  // The leaves', with material.leafSori: their underside's image and the sori's colour.
+  underside?: LeafUnderside
 }
 
 enum MaterialName { wood leaves reproductive support }
