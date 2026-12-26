@@ -379,7 +379,12 @@ shader drops what was not picked.
   (`extras.bark.texture`) by the angle round the tube and the arc length: a whole number
   of tiles round it, blended between the two counts nearest the girth so it has no seam
   and none where it tapers, and `scaleM` metres per pattern size along it (`barkMaps` in
-  the viewer's Shaders.ts). With an outer colour (`outer`, API 39: a eucalypt's grey-brown
+  the viewer's Shaders.ts). So its blocks don't repeat on a grid, the page reads the tile
+  stochastically (Heitz and Neyret 2018): at three offsets a point, one for each corner of a
+  triangle lattice whose cells are 2 pattern sizes round and 4 along, a whole number round the
+  tube so it closes. The offsets go round and along, with no rotation, and the three are blended
+  in Gaussianized values so the contrast holds (`bStochastic`). A glTF export carries the plain
+  repeating tile. With an outer colour (`outer`, API 39: a eucalypt's grey-brown
   strips) the pattern's bark takes it in place of the point's bark colour, by the same fade,
   so thin limbs keep their own. The
   tubes themselves are the same with or without a pattern.
