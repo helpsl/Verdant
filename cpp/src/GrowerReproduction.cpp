@@ -1189,6 +1189,7 @@ struct ReproductionPass {
       const bool isZygo = config.floralSymmetry == FloralSymmetry::Zygomorphic;
       const PetalShades petalShades = PetalColors(config);
       const Vec3 petalBaseColor = petalShades.base, petalTipColor = petalShades.tip;
+      const bool hasPetalTip = !config.petalTipColor.null && config.petalTipColor.n > 0;
       const bool hasLip = !config.labellumColor.null && config.labellumColor.n > 0;
       const Vec3 lipColor = hasLip ? HexRgb(config.labellumColor.view())
                                    : Vec3{Clamp(petalRgb[0] * 1.15, 0, 1), Clamp(petalRgb[1] * 0.55, 0, 1), Clamp(petalRgb[2] * 0.85, 0, 1)};
