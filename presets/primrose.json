@@ -6,7 +6,9 @@
   "orders[0].leaf.bladeBullate01: the blistered, wrinkled blade",
   "inflorescence.scapeCount: a dozen or more flowers a plant, each solitary on a pedicel 6 .. 12 cm",
   "flower.petalLengthM: corolla 2 .. 4 cm across, five notched lobes (flower.petalTipTeeth 2, the notch about a sixth of the lobe), pale sulphur-yellow with a darker yellow eye",
-  "ecology.warmestMonthMinC: its site: woodland, hedgebanks and grassland of western Europe"
+  "ecology.warmestMonthMinC: its site: woodland, hedgebanks and grassland of western Europe",
+  "flower.petalLengthM: corolla 2 .. 4 cm across, five notched lobes, pale sulphur-yellow with a darker yellow eye",
+  "flower.petalEyeReach01: Primula vulgaris: pale yellow petals with a deeper egg-yolk eye about the throat, a quarter of the limb"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -78,6 +80,8 @@
   "growth.ripeTimeYears": 0.3,
   "fruit.setFraction01": 0,
   "view.distanceM": 0.8,
-  "view.targetHeightM": 0.06
+  "view.targetHeightM": 0.06,
+  "flower.petalEyeReach01": 0.25,
+  "flower.petalEyeAlbedo": [0.85, 0.5, 0.06]
  }
 }

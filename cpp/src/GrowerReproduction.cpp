@@ -1073,17 +1073,31 @@ struct ReproductionPass {
     const double slant = sqrt(rimRadius * rimRadius + rimHeight * rimHeight);
     MeshBuffer& mesh = reproduction();
     const Vec3 axis = sock.direction;
+    const Vec3 baseColor = vector3::Scale(sums.baseColor, 1 / petalCount), tipColor = vector3::Scale(sums.tipColor, 1 / petalCount);
+    auto rim = [&](double turn, double u) {
+      const Vec3 radial = vector3::RotAxis(side, axis, turn * js::PI * 2);
+      return mesh.addVertex(vector3::AddScaled(vector3::AddScaled(sock.position, radial, rimRadius), axis, rimHeight),
+                            vector3::Add(vector3::Scale(radial, rimHeight / slant), vector3::Scale(axis, -rimRadius / slant)), u, 1, tipColor, sock.wind, sock.order, sock.occlusion);
+    };
+    coarseSpan = js::Max(2 * rimRadius, rimHeight);
+    if (PetalsPatterned(config)) {
+      // read as a corolla tube's surface: round it, an apex for each side and the seam's rim
+      // vertex twice, so u runs on unbroken
+      for (uint32_t k = 0; k < COROLLA_CONE_SIDES; k++) {
+        const double turn = static_cast<double>(k) / COROLLA_CONE_SIDES, next = static_cast<double>(k + 1) / COROLLA_CONE_SIDES;
+        const uint32_t apex = mesh.addVertex(sock.position, vector3::Scale(axis, -1), COROLLA_TUBE_U + (turn + next) / 2, 0, baseColor, sock.wind, sock.order, sock.occlusion);
+        const uint32_t from = rim(turn, COROLLA_TUBE_U + turn), to = rim(next, COROLLA_TUBE_U + next);
+        mesh.tri(apex, to, from);
+      }
+      return;
+    }
     // (the normals a petal's: off its lower face)
-    const uint32_t apex = mesh.addVertex(sock.position, vector3::Scale(axis, -1), 0.5, 0, vector3::Scale(sums.baseColor, 1 / petalCount), sock.wind, sock.order, sock.occlusion);
+    const uint32_t apex = mesh.addVertex(sock.position, vector3::Scale(axis, -1), 0.5, 0, baseColor, sock.wind, sock.order, sock.occlusion);
     for (uint32_t k = 0; k < COROLLA_CONE_SIDES; k++) {
       const double turn = static_cast<double>(k) / COROLLA_CONE_SIDES;
-      const Vec3 radial = vector3::RotAxis(side, axis, turn * js::PI * 2);
-      mesh.addVertex(vector3::AddScaled(vector3::AddScaled(sock.position, radial, rimRadius), axis, rimHeight),
-                     vector3::Add(vector3::Scale(radial, rimHeight / slant), vector3::Scale(axis, -rimRadius / slant)), turn, 1, vector3::Scale(sums.tipColor, 1 / petalCount), sock.wind, sock.order,
-                     sock.occlusion);
+      rim(turn, turn);
     }
     for (uint32_t k = 0; k < COROLLA_CONE_SIDES; k++) mesh.tri(apex, apex + 1 + (k + 1) % COROLLA_CONE_SIDES, apex + 1 + k);
-    coarseSpan = js::Max(2 * rimRadius, rimHeight);
   }
 
   // A flower's centre of stamens: they stand round its young receptacle (a fruit that ends in a
@@ -1105,6 +1119,7 @@ struct ReproductionPass {
       options.faceSeedRadius = config.fruitFaceSeedRadius * receptacleRadius / js::Max(FRUIT_RADIUS_MIN, config.fruitScale);
       options.faceSeedSink = config.fruitFaceSeedSink;
       options.baseRadius = receptacleBaseRadius();
+      options.skinU = FruitSkinPatterned(config) ? FRUIT_SKIN_U : 0;
       emitPericarp(sock.position, sock.direction, options, centreRgb, sock.wind, sock.order, sock.occlusion);
     } else {
       receptacleRadius *= 0.6;

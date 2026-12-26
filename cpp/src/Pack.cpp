@@ -99,17 +99,16 @@ Stream ToStream(const MeshBuffer& mesh) {
   }
   return stream;
 }
-// a template level's stream: the mesh's without the vertices no triangle uses (where a
-// row closes to a point, all but one of its vertices)
-Stream TemplateStream(const MeshBuffer& mesh) {
-  Stream stream = ToStream(mesh);
+// a stream without the vertices no triangle uses (where a row closes to a point, all but
+// one of its vertices)
+void Compact(Stream& stream) {
   constexpr uint32_t UNUSED = UINT32_MAX;
   std::vector<uint32_t> keptIndex(stream.vertexCount, UNUSED);
   for (const uint32_t vertex : stream.index) keptIndex[vertex] = 0;
   uint32_t keptCount = 0;
   for (uint32_t& kept : keptIndex)
     if (kept != UNUSED) kept = keptCount++;
-  if (keptCount == stream.vertexCount) return stream;
+  if (keptCount == stream.vertexCount) return;
   for (std::vector<float>* values : {&stream.position, &stream.normal, &stream.uv, &stream.color, &stream.color2, &stream.color3, &stream.timeline, &stream.origin, &stream.loadOffset, &stream.wind, &stream.order, &stream.occlusion}) {
     const size_t width = values->size() / stream.vertexCount;
     for (uint32_t vertex = 0; vertex < stream.vertexCount; vertex++) {
@@ -120,7 +119,58 @@ Stream TemplateStream(const MeshBuffer& mesh) {
   }
   for (uint32_t& vertex : stream.index) vertex = keptIndex[vertex];
   stream.vertexCount = keptCount;
+}
+Stream TemplateStream(const MeshBuffer& mesh) {
+  Stream stream = ToStream(mesh);
+  Compact(stream);
   return stream;
+}
+// A reproductive mesh's surfaces, by where the grower started their u (ReproductiveSurface):
+// each surface's triangles as a stream of its own, its u from 0 (a tube's round it a lobe a
+// unit); none where it has no triangles.
+enum class Surface { Plain,
+                     Skin,
+                     Petal,
+                     Tube };
+Surface SurfaceOf(double u) { return u >= COROLLA_TUBE_U ? Surface::Tube : u >= PETAL_U    ? Surface::Petal
+                                                                       : u >= FRUIT_SKIN_U ? Surface::Skin
+                                                                                           : Surface::Plain; }
+struct SurfaceStreams {
+  std::optional<Stream> plain, skin, petals;
+};
+SurfaceStreams SplitSurfaces(const MeshBuffer& mesh, double lobes) {
+  const Stream whole = ToStream(mesh);
+  auto keep = [&](bool (*on)(Surface)) -> std::optional<Stream> {
+    Stream stream = whole;
+    stream.index.clear();
+    for (size_t k = 0; k + 2 < whole.index.size(); k += 3)
+      if (on(SurfaceOf(whole.uv[size_t(whole.index[k]) * 2])))
+        stream.index.insert(stream.index.end(), {whole.index[k], whole.index[k + 1], whole.index[k + 2]});
+    if (stream.index.empty()) return std::nullopt;
+    Compact(stream);
+    for (size_t vertex = 0; vertex < stream.vertexCount; vertex++) {
+      float& u = stream.uv[vertex * 2];
+      switch (SurfaceOf(u)) {
+      case Surface::Skin:
+        u = static_cast<float>(u - FRUIT_SKIN_U);
+        break;
+      case Surface::Petal:
+        u = static_cast<float>(u - PETAL_U);
+        break;
+      case Surface::Tube:
+        u = static_cast<float>((u - COROLLA_TUBE_U) * lobes);
+        break;
+      case Surface::Plain:
+        break;
+      }
+    }
+    return stream;
+  };
+  SurfaceStreams out;
+  out.plain = keep([](Surface surface) { return surface == Surface::Plain; });
+  out.skin = keep([](Surface surface) { return surface == Surface::Skin; });
+  out.petals = keep([](Surface surface) { return surface == Surface::Petal || surface == Surface::Tube; });
+  return out;
 }
 void HashStream(Fnv& hasher, const Stream* stream) {
   if (!stream) {
@@ -1506,12 +1556,22 @@ VerdantBarkTexture BarkTextureOf(uint32_t normal, uint32_t detail, double scale)
   return out;
 }
 
+// A patterned surface's glTF maps (PlantMaterials.images; NO_IMAGE: none): the base colour's,
+// the roughness's (over roughnessFactor), the relief's, the clear coat's, and the
+// transmission's (its factor times transmissionScale).
+struct SurfaceImages {
+  static constexpr uint32_t NO_IMAGE = UINT32_MAX;
+  uint32_t baseColor = NO_IMAGE, roughness = NO_IMAGE, normal = NO_IMAGE, coat = NO_IMAGE, transmission = NO_IMAGE;
+  double roughnessFactor = 0, transmissionScale = 1;
+};
 // bark: the wood's, its pattern written as extras.bark, its maps barkImages; veins: the vein
-// texture (images[0]) its normal map and its transmission's
+// texture (images[0]) its normal map and its transmission's; surface: a patterned surface's maps
 VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double roughness, bool doubleSided, double transmission, const Vec3& transmissionColor, double hairs = 0,
-                         double bloom = 0, double gloss = 0, const Params* bark = nullptr, bool veins = false, const BarkImages& barkImages = {}) {
-  const double transmissionFactor = Clamp(js::OrElse(transmission, 0), 0, 1), hairFactor = Clamp(js::OrElse(hairs, 0), 0, 1), bloomFactor = Clamp(js::OrElse(bloom, 0), 0, 1),
-               glossFactor = Clamp(js::OrElse(gloss, 0), 0, 1);
+                         double bloom = 0, double gloss = 0, const Params* bark = nullptr, bool veins = false, const BarkImages& barkImages = {},
+                         const SurfaceImages& surface = {}) {
+  constexpr uint32_t NO_IMAGE = SurfaceImages::NO_IMAGE;
+  const double transmissionFactor = Clamp(js::OrElse(transmission, 0) * (surface.transmission != NO_IMAGE ? surface.transmissionScale : 1), 0, 1),
+               hairFactor = Clamp(js::OrElse(hairs, 0), 0, 1), bloomFactor = Clamp(js::OrElse(bloom, 0), 0, 1), glossFactor = Clamp(js::OrElse(gloss, 0), 0, 1);
   const bool aged = bark != nullptr && bark->oldBarkFromRadius > 0;
   const bool young = bark != nullptr && bark->youngBarkToRadius > 0;
   const bool patterned = bark != nullptr && (bark->barkPattern != BarkPattern::Smooth || aged || young);
@@ -1522,6 +1582,17 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
   out.pbrMetallicRoughness.roughnessFactor = Clamp(roughness, 0, 1);
   out.doubleSided = static_cast<uint8_t>(doubleSided);
   out.alphaMode = VerdantAlphaModeOPAQUE;
+  if (surface.baseColor != NO_IMAGE) out.pbrMetallicRoughness.baseColorTexture = block.add(VerdantTextureInfo{surface.baseColor});
+  if (surface.roughness != NO_IMAGE) {
+    out.pbrMetallicRoughness.roughnessFactor = surface.roughnessFactor;
+    out.pbrMetallicRoughness.metallicRoughnessTexture = block.add(VerdantTextureInfo{surface.roughness});
+  }
+  if (surface.normal != NO_IMAGE) {
+    VerdantNormalTextureInfo normal{};
+    normal.index = surface.normal;
+    normal.scale = 1;
+    out.normalTexture = block.add(normal);
+  }
   if (veins) {
     VerdantNormalTextureInfo normal{};
     normal.index = 0;
@@ -1582,6 +1653,7 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
     diffuse.diffuseTransmissionFactor = transmissionFactor;
     Fill(diffuse.diffuseTransmissionColorFactor, transmissionColor);
     if (veins) diffuse.diffuseTransmissionTexture = block.add(VerdantTextureInfo{0});
+    if (surface.transmission != NO_IMAGE) diffuse.diffuseTransmissionTexture = block.add(VerdantTextureInfo{surface.transmission});
     extensions.KHR_materials_diffuse_transmission = block.add(diffuse);
   }
   if (hairFactor > 0 || bloomFactor > 0) {
@@ -1591,7 +1663,11 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
     sheen.sheenRoughnessFactor = (hairFactor * 0.55 + bloomFactor * 0.35) / (hairFactor + bloomFactor);
     extensions.KHR_materials_sheen = block.add(sheen);
   }
-  if (glossFactor > 0) extensions.KHR_materials_clearcoat = block.add(VerdantClearcoat{glossFactor, Mix(0.3, 0.06, glossFactor)});
+  if (glossFactor > 0) {
+    VerdantClearcoat coat{glossFactor, Mix(0.3, 0.06, glossFactor)};
+    if (surface.coat != NO_IMAGE) coat.clearcoatTexture = block.add(VerdantTextureInfo{surface.coat});
+    extensions.KHR_materials_clearcoat = block.add(coat);
+  }
   out.extensions = block.add(extensions);
   return out;
 }
@@ -1714,7 +1790,6 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     barkImages.oldDetail = barkImages.detail;
   }
   out.wood = Material(block, VerdantMaterialNameWood, config.woodRoughness, false, 0, {0, 0, 0}, 0, 0, 0, &config, false, barkImages);
-  const Transmission reproductive = TransmissionOf(HexRgb(config.reproTransmittance.view()));
   Transmission leaf = TransmissionOf(LeafTransmittance(config));
   if (config.leafCards) {
     // (no veins: a card passes the blade's share as a whole)
@@ -1735,6 +1810,12 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     repeats.push_back(repeat);
     return static_cast<uint32_t>(pixels.size() - 1);
   };
+  const Transmission reproductive = TransmissionOf(HexRgb(config.reproTransmittance.view()));
+  auto reproductiveMaterial = [&](VerdantMaterialName name, const SurfaceImages& surface) {
+    return Material(block, name, config.reproRoughness, true, reproductive.factor, reproductive.color, 0, config.reproBloom, config.reproCuticleGloss, nullptr, false, {}, surface);
+  };
+  FruitSkinImages skinImages;
+  PetalImage petalImage;
   if (FruitSkinPatterned(config)) {
     const FruitSkinTexture& maps = FruitSkinMaps(config);
     VerdantFruitSkin skin{};
@@ -1747,8 +1828,19 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     Fill(skin.russetColor, HexRgb(config.fruitRussetColor.view()));
     Fill(skin.lenticelColor, HexRgb(config.fruitLenticelColor.view()));
     Fill(skin.nettingColor, HexRgb(config.fruitNettingColor.view()));
-    if (maps.width > 0) skin.pattern = block.add(addImage(maps.pattern, maps.width, maps.height, true));
-    if (!maps.normal.empty()) skin.normal = block.add(addImage(maps.normal, maps.width, maps.height, true));
+    SurfaceImages surface;
+    if (maps.width > 0) {
+      skin.pattern = block.add(addImage(maps.pattern, maps.width, maps.height, true));
+      skinImages = FruitSkinGltf(config, maps);
+      surface.baseColor = addImage(skinImages.albedo, maps.width, maps.height, true);
+      surface.roughness = surface.coat = addImage(skinImages.surface, maps.width, maps.height, true);
+      surface.roughnessFactor = skinImages.roughnessFactor;
+    }
+    if (!maps.normal.empty()) {
+      surface.normal = addImage(maps.normal, maps.width, maps.height, true);
+      skin.normal = block.add(surface.normal);
+    }
+    skin.material = reproductiveMaterial(VerdantMaterialNameFruitSkin, surface);
     out.fruitSkin = block.add(skin);
   }
   const PetalTexture& petalMaps = PetalMaps(config);
@@ -1758,8 +1850,13 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     Fill(petals.eyeColor, HexRgb(config.petalEyeColor.view()));
     Fill(petals.spotColor, HexRgb(config.petalSpotColor.view()));
     petals.edgeTranslucency01 = Clamp(config.petalEdgeTranslucency, 0, 1);
-    petals.lobeCount = Clamp(js::Round(js::OrElse(config.petalCount, 5)), 3, 60);
-    petals.texture = addImage(petalMaps.pixels, petalMaps.width, petalMaps.height, false);
+    petals.lobeCount = PetalLobes(config);
+    petals.texture = addImage(petalMaps.pixels, petalMaps.width, petalMaps.height, true);
+    petalImage = PetalGltf(config, petalMaps);
+    SurfaceImages surface;
+    surface.baseColor = surface.transmission = addImage(petalImage.pixels, petalMaps.width, petalMaps.height, true);
+    surface.transmissionScale = petalImage.transmissionScale;
+    petals.material = reproductiveMaterial(VerdantMaterialNamePetals, surface);
     out.petals = block.add(petals);
   }
   if (!veins.undersidePixels.empty()) {
@@ -1779,7 +1876,7 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     image.repeat = static_cast<uint8_t>(repeats[k]);
     block.putAt(out.images.offset, k, image);
   }
-  out.reproductive = Material(block, VerdantMaterialNameReproductive, config.reproRoughness, true, reproductive.factor, reproductive.color, 0, config.reproBloom, config.reproCuticleGloss);
+  out.reproductive = reproductiveMaterial(VerdantMaterialNameReproductive, {});
   out.support = Material(block, VerdantMaterialNameSupport, 0.7, false, 0, {0, 0, 0});
   return out;
 }
@@ -2099,6 +2196,8 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     addTo(id, true, false, {&fallen.instances, count, &fallen.timeline, nullptr, &fallen.life, nullptr, nullptr});
     sets[setOf[id]].litter = true;
   };
+  const bool patternedSurfaces = FruitSkinPatterned(config) || PetalsPatterned(config);
+  const double lobeCount = PetalLobes(config);
   for (const int reproductionIndex : grower.outReproductionSets) {
     Grower::ReproductionSet& reproductionSet = grower.reproductionSets[size_t(reproductionIndex)];
     PackTemplate packTemplate;
@@ -2117,7 +2216,23 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
       packTemplate.lodKind = VerdantLodKindHull;
       packTemplate.lodSize = reproductionSet.lodSize;
     }
-    packTemplate.parts.push_back(std::move(reproductivePart));
+    if (!reproductionSet.leafMaterial && patternedSurfaces) {
+      // its patterned surfaces each a part in its own material, at the same levels
+      Part plain{VerdantPartMaterialReproductive, {}}, skin{VerdantPartMaterialFruitSkin, {}}, petals{VerdantPartMaterialPetals, {}};
+      for (size_t level = 0; level < reproductivePart.lods.size(); level++) {
+        const MeshBuffer* mesh = level == 0 ? &reproductionSet.templateMesh : &reproductionSet.coarseLevels[level - 1];
+        SurfaceStreams split = reproductivePart.lods[level] ? SplitSurfaces(*mesh, lobeCount) : SurfaceStreams{};
+        plain.lods.push_back(std::move(split.plain));
+        skin.lods.push_back(std::move(split.skin));
+        petals.lods.push_back(std::move(split.petals));
+      }
+      reproductivePart.lods.clear();
+      for (Part* part : {&plain, &skin, &petals}) {
+        while (!part->lods.empty() && !part->lods.back()) part->lods.pop_back();
+        if (!part->lods.empty() && part->lods[0]) packTemplate.parts.push_back(std::move(*part));
+      }
+    } else
+      packTemplate.parts.push_back(std::move(reproductivePart));
     packTemplate.timeline = reproductionSet.kind == 1 ? VerdantTimelineKindFruit : VerdantTimelineKindOrgan;
     if (reproductionSet.hasCollider) {
       packTemplate.hasCollider = true;

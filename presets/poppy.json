@@ -8,7 +8,8 @@
   "fruit.distalTruncation01: capsule obovoid, 1 .. 2 cm, hairless, crowned with a flat disc of 8 .. 12 stigmatic rays",
   "material.reproductiveTransmittance: thin, translucent petals",
   "growth.shootDieDownTimeYears: an annual, dead by late summer",
-  "ecology.warmestMonthMinC: its site: arable fields and disturbed ground across Europe and Asia"
+  "ecology.warmestMonthMinC: its site: arable fields and disturbed ground across Europe and Asia",
+  "flower.petalEyeReach01: Papaver rhoeas: a black blotch at each petal's base, about a fifth of its length; the papery petals glow at their thin margins against the light (petalEdgeTranslucency01)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -112,6 +113,9 @@
   "fruit.matureAlbedo": [0.3, 0.25, 0.15],
   "view.distanceM": 1.5,
   "view.targetHeightM": 0.32,
-  "wood.barkAlbedo": [0.1, 0.12, 0.05]
+  "wood.barkAlbedo": [0.1, 0.12, 0.05],
+  "flower.petalEyeReach01": 0.18,
+  "flower.petalEyeAlbedo": [0.015, 0.012, 0.012],
+  "flower.petalEdgeTranslucency01": 0.6
  }
 }

@@ -7,7 +7,8 @@
   "flower.petalLengthM: corolla tubular-campanulate, 4 .. 5.5 cm, purple (rarely white), spotted dark purple in white rings inside the lower lip",
   "inflorescence.peduncleGravitropism: the flowers droop along the stem",
   "ecology.warmestMonthMinC: its site: acid woodland clearings, heaths and banks of western Europe",
-  "inflorescence.acropetalYears: the raceme opens from the bottom up over 4 .. 6 weeks, June to August, so a spike carries fruit below, open flowers and buds above at once (RHS)"
+  "inflorescence.acropetalYears: the raceme opens from the bottom up over 4 .. 6 weeks, June to August, so a spike carries fruit below, open flowers and buds above at once (RHS)",
+  "flower.petalSpotCount: Digitalis purpurea: the corolla's lower inside freckled with some 20 .. 40 dark maroon spots, each ringed paler, over a pale throat patch (petalEyeReach01) running out about two thirds of the tube"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -83,6 +84,12 @@
   "fruit.setFraction01": 0,
   "view.distanceM": 3.2,
   "view.targetHeightM": 0.75,
-  "fruit.radiusM": 0.005
+  "fruit.radiusM": 0.005,
+  "flower.petalSpotCount": 30,
+  "flower.petalSpotReach01": 0.75,
+  "flower.petalSpotAlbedo": [0.12, 0.01, 0.08],
+  "flower.petalEyeReach01": 0.4,
+  "flower.petalEyeAlbedo": [0.72, 0.55, 0.66],
+  "flower.petalEdgeTranslucency01": 0.2
  }
 }

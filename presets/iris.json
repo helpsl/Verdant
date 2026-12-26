@@ -9,7 +9,8 @@
   "inflorescence.tierCount: 3 .. 6 flowers a stem (a raceme's 4 at least)",
   "flower.petalLengthM: tepals 7 .. 9 cm, the flower 10 cm across; falls and standards drawn as one ring of six",
   "flower.petalAlbedo: violet to blue-purple, the commonest wild form",
-  "fruit.radiusM: a capsule 5 x 2 cm, seldom set in gardens"
+  "fruit.radiusM: a capsule 5 x 2 cm, seldom set in gardens",
+  "flower.petalVeinCount: bearded iris: dark violet veins (nectar guides) fanning over the falls' lower half from a yellow beard and signal patch at their base (petalEyeReach01)"
  ],
  "params": {
   "ecology.warmestMonthMinC": 14,
@@ -74,6 +75,12 @@
   "fruit.elongation": 2.5,
   "fruit.gravitropism": -0.5,
   "view.distanceM": 2.2,
-  "view.targetHeightM": 0.45
+  "view.targetHeightM": 0.45,
+  "flower.petalVeinCount": 14,
+  "flower.petalVeinReach01": 0.55,
+  "flower.petalVeinAlbedo": [0.08, 0.02, 0.2],
+  "flower.petalEyeReach01": 0.3,
+  "flower.petalEyeAlbedo": [0.85, 0.7, 0.15],
+  "flower.petalEdgeTranslucency01": 0.3
  }
 }

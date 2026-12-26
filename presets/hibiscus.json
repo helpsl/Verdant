@@ -6,7 +6,8 @@
   "orders[0].leaf.sizeM: blades 4 .. 9 (to 15) x 2 .. 5 cm, broadly ovate, coarsely toothed above the middle, glossy; petioles 5 .. 20 mm",
   "flower.petalLengthM: petals 5 .. 8 cm, obovate; the flower 10 .. 15 cm across; the staminal column (4 .. 8 cm) is not drawn",
   "flower.petalAlbedo: scarlet red, the wild form; cultivars every warm colour",
-  "growth.floweringTimeYears: in flower most of the year, each flower for a day; drawn long-lived so that many are open at once"
+  "growth.floweringTimeYears: in flower most of the year, each flower for a day; drawn long-lived so that many are open at once",
+  "flower.petalEyeReach01: Hibiscus rosa-sinensis: a dark crimson eye at the petals' base, its darker veins fanning out over the limb's lower half"
  ],
  "params": {
   "ecology.warmestMonthMinC": 20,
@@ -94,6 +95,12 @@
   "growth.phenologySpread01": 0.1,
   "environment.season01": 0.45,
   "view.distanceM": 4,
-  "view.targetHeightM": 1.05
+  "view.targetHeightM": 1.05,
+  "flower.petalEyeReach01": 0.2,
+  "flower.petalEyeAlbedo": [0.18, 0.01, 0.02],
+  "flower.petalVeinCount": 15,
+  "flower.petalVeinReach01": 0.6,
+  "flower.petalVeinAlbedo": [0.35, 0.01, 0.02],
+  "flower.petalEdgeTranslucency01": 0.3
  }
 }
