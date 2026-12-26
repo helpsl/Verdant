@@ -65,7 +65,9 @@ radius.
 4. **Joints.** A child's first point lies on its parent's axis, inside the parent. The
    parent's surface hides the overlap; nothing is stitched. Where the child comes out
    through the bark it grows out of it, vertex by vertex, from one seat (the parent's
-   point, axis and radius there; no search over other tubes): a collar and a fillet,
+   point, axis and surface there: its cross-section's radius toward each vertex, so a
+   fluted, lobed, polygonal or ribbed parent's collar follows its shape; no search over
+   other tubes): a collar and a fillet,
    more in the crotch and none where an even fork's outer flank runs on along its parent,
    so a fork meets in one union; its normal turned into the parent's; and over its
    collar the parent's bark (colour, AO, and the pattern placed in the parent's space),
@@ -286,7 +288,9 @@ segments spanning 4 and 16 of them.
   rest of the segment, evenly. A curved tube's collar has four rings in that span, a
   straight one's two (a cone from inside the bark to the collar's end). The collar is an
   instance of its own in the segment list (the tube's number with its top bit set): one
-  more a child tube, none for ribbons.
+  more a child tube, none for ribbons. `tubes-to-mesh.js` gives its first segment the same
+  four collar rings. Tubes of three sides or fewer (`progTubeFar`) keep the crotch ridge's
+  shade but not its bump or the parent's bark pattern.
 - **Ribbons**: a tube under a pixel in radius is two triangles a segment facing the eye, as
   wide as the tube is seen from there and with a round stem's normals: two vertices a
   ring, 4 a piece, not 8. Tubes of three sides or fewer are drawn without the bark's

@@ -519,14 +519,19 @@ record TubeSet {
   radiusMax: f64
   // A joint. A tube whose base lies within 0.75 of its parent's radius of the parent's point (a
   // branch, or a lateral root from its stem's base) is seated there: P that point, a the parent's
-  // axis at it (its tangent), R the parent's radius there (a ribbed parent's: × (1 - ribDepth), its
-  // ribs' valleys), r the tube's base radius and t its first segment's direction (all at the time
-  // drawn). Within its first 12 points, its surface grows out of the parent's:
+  // axis at it (its tangent), r the tube's base radius and t its first segment's direction (all
+  // at the time drawn). The parent's bark there is its surface: R(N) its radius at P in the
+  // direction N square to a, its cross-section's (crossSection below: ribs, as faded round this
+  // tube's base, a pad, corners, buttresses, and old wood's flutes, lumps and lobes, with the
+  // flutes shown in full) at the angle of N round the parent from its frame normal n; a round
+  // parent's is its radius. R alone is R(t'), t' = t made square to a: the bark where the tube
+  // leaves it. Within its first 12 points, its surface grows out of the parent's:
   // - Where. For a vertex of the tube at rim point v = o + ρ ω of a ring (o on its axis, ρ the
   //   radius there before the swell, ω the unit direction out from the axis): q = v - P, its
   //   distance from the parent's axis D = |q - a (q·a)| (past the parent's tip, q·a at most 0),
-  //   N that direction (unit) and x = clamp((D - R) / (1.5 r), 0, 1), from 0 at the bark to 1
-  //   at the collar's end. d is the same of o, the ring's centre. The swell takes these at v;
+  //   N that direction (unit) and x = clamp((D - R(N)) / (1.5 r), 0, 1), from 0 at the bark to
+  //   1 at the collar's end: a fluted or lobed parent's collar follows its grooves and lobes.
+  //   d is the same of o, the ring's centre. The swell takes these at v;
   //   the normal, the bark and the ridge take them at the vertex as drawn (swollen).
   // - The collar and the fillet: ρ × (1 + junctionSwell × f × (1 - x)²), f = clamp(1 - ω·N, 0,
   //   1.5): 1 where the tube leaves the bark square, more on its side facing its parent (the
@@ -535,7 +540,7 @@ record TubeSet {
   //   in a V. A root (its record's bit 4) swells by rootJunctionSwell instead: a fillet, no
   //   collar. Within the parent (d < R), ρ is at most max(R × (0.7 + 0.2 d / R), min(r, 0.97
   //   R)): the swell kept under the bark, a fork's stem kept its width.
-  // - Its normal is mixed toward N by 0.85 × (1 - smoothstep(R, R + 1.2 r, D)), so the two
+  // - Its normal is mixed toward N by 0.85 × (1 - smoothstep(R(N), R(N) + 1.2 r, D)), so the two
   //   surfaces meet without a crease.
   // - Its bark is the parent's, mixed into its own by w = 1 - smoothstep(0, 1, x): its colour
   //   (tint and die-down) and AO toward those of the parent's point P, and the bark's pattern

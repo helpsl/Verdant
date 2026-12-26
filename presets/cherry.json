@@ -7,7 +7,8 @@
   "inflorescence.peduncleLengthM: fruit in twos and threes on long stalks; glossy banded bark",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "wood.barkPattern: glossy, banded with pale lenticels",
-  "growth.ripeTimeYears: sweet cherries ripen 60-75 days after bloom, in June and July"
+  "growth.ripeTimeYears: sweet cherries ripen 60-75 days after bloom, in June and July",
+  "wood.branchBarkRidge01, branchCollarWrinkles01: a cherry's collars stand out as rings of folded bark round each limb's base, its crotch ridges raised (Shigo 1985, Can. J. Bot. 63:1391); the heights estimates from photographs"
  ],
  "params": {
   "growth.leafLitterYears": 1,
@@ -62,6 +63,8 @@
   "orders[0].radiusScaleM": 0.17,
   "orders[0].insertionAngleDeg": 52,
   "wood.barkAlbedo": [0.144, 0.042, 0.03],
+  "wood.branchBarkRidge01": 0.6,
+  "wood.branchCollarWrinkles01": 0.7,
   "wood.barkPattern": "Lenticellate",
   "wood.barkPatternScaleM": 0.04,
   "wood.barkRelief01": 0.4,

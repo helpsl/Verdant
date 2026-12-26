@@ -237,8 +237,9 @@ export type Preset = VerdantPreset;
 // lines on the secondary veins, raised in the leaves' normal map and dark in its A.
 // TubeSet's joints: a tube's surface grows out of its parent's by the vertex, not the ring (the
 // fillet by how its side faces the parent, so an even fork meets in one union and is no longer
-// held to 0.9 of its parent's width), and takes the parent's bark (colour, AO and the pattern
-// placed in the parent's space) over its collar. wood.branchBarkRidge01 and
+// held to 0.9 of its parent's width), seated on the parent's surface as its cross-section has
+// it (a fluted, lobed, polygonal or ribbed parent's, not its radius), and takes the parent's
+// bark (colour, AO and the pattern placed in the parent's space) over its collar. wood.branchBarkRidge01 and
 // branchCollarWrinkles01: the branch bark ridge in the crotch and the folds ringing a collar
 // (TubeSet.barkRidge, collarWrinkles).
 // wood.barkFurrowTwistDeg, barkRidgeInterlace01, barkRidgeBreak01, barkFurrowToRidgeRatio,

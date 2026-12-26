@@ -9,7 +9,8 @@
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
   "wood.barkPattern: fine, even ridges",
-  "wood.lumpDepthRatio: an old lime's bole lumpy with bosses and burrs, swelling under its limbs (estimates from photographs)"
+  "wood.lumpDepthRatio: an old lime's bole lumpy with bosses and burrs, swelling under its limbs (estimates from photographs)",
+  "wood.branchBarkRidge01, branchCollarWrinkles01: limes' collars swollen and folded under their limbs, the crotch ridges raised (Shigo 1985, Can. J. Bot. 63:1391); the heights estimates from photographs"
  ],
  "params": {
   "growth.leafLitterYears": 1,
@@ -81,6 +82,8 @@
   "orders[0].shadeTolerance01": 0.75,
   "orders[1].tropism.selfWeightSag": 0.35,
   "wood.barkAlbedo": [0.159, 0.141, 0.114],
+  "wood.branchBarkRidge01": 0.5,
+  "wood.branchCollarWrinkles01": 0.6,
   "wood.barkPattern": "Furrowed",
   "wood.barkPatternScaleM": 0.025,
   "wood.barkRelief01": 0.5,
