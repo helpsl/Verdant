@@ -72,7 +72,10 @@ void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf) {
         const double pipeTotal = pipeSum + js::Pow(leafRadius, pipeExponent);
         if (i == 0) branch.basePipeSum = pipeTotal;
         const double woodAge = js::Max(0, pipeEnd(branch) - js::OrElse(branch.nodes[i]->formedAt, 0));
-        radius = js::Pow(pipeTotal, 1 / pipeExponent) * js::Sqrt(1 + config.disusedPipesPerYear * woodAge);
+        // (the disused share past linear in the wood's age: young upper wood holding fewer, so the bole tapers)
+        const double ageExponent = Clamp(config.disusedPipesAgeExponent, 1, 4);
+        const double disused = ageExponent == 1 ? woodAge : yearsToMaturity * js::Pow(woodAge / js::Max(1, yearsToMaturity), ageExponent);
+        radius = js::Pow(pipeTotal, 1 / pipeExponent) * js::Sqrt(1 + config.disusedPipesPerYear * disused);
       } else {
         radius = js::Pow(pipeSum, 1 / pipeExponent);
       }
