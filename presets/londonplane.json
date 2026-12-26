@@ -125,14 +125,11 @@
   "wood.barkPattern": "ExfoliatingPatches",
   "wood.barkPatternScaleM": 0.12,
   "wood.barkRelief01": 0.2,
-  "wood.barkPeelShare01": 0.55,
   "wood.barkPlateAspectRatio": 1.3,
   "wood.barkPeelCurl01": 0.15,
   "wood.barkIrregularity01": 0.6,
   "wood.barkSecondaryAlbedo": [0.5, 0.48, 0.3],
   "wood.barkPeelShare01": 0.55,
-  "wood.barkPeelCurl01": 0.1,
-  "wood.barkIrregularity01": 0.7,
   "orders[0].leaf.abaxialAlbedo": [0.1, 0.16, 0.07],
   "environment.season01": 0.45
  }
