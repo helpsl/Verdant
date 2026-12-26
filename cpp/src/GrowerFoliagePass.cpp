@@ -94,7 +94,7 @@ constexpr double KNOT_ALONG_STEM = 1.5, BURL_ALONG_STEM = 1.15; // lumps spread 
 constexpr double LUMP_MAX_WIDTH = 0.6;                          // a lump's half width at most this share of the stem's radius
 // winter buds and leaf scars: sides per LOD; an axil's bud × a tip's; a scar's rise × its
 // half height, its width × its height; years a scar stays legible past its node's leaves
-constexpr int BUD_LOD_SIDES[3] = {6, 4, 3}, SCAR_LOD_SIDES[3] = {10, 6, 4};
+constexpr int BUD_LOD_SIDES[3] = {6, 4, 3}, LEAF_SCAR_LOD_SIDES[3] = {10, 6, 4};
 constexpr double AXIL_BUD_SHARE = 0.75, SCAR_RISE = 0.12, SCAR_STRETCH = 1.4, LEAF_SCAR_YEARS = 4;
 
 struct LumpRing {
@@ -1464,18 +1464,18 @@ void Grower::axisFoliage() {
     }
     return leafSets[static_cast<size_t>(budTemplate)];
   };
-  auto scarSet = [&]() -> LeafSet& {
+  auto leafScarSet = [&]() -> LeafSet& {
     if (scarTemplate < 0) {
       const Color barkColor = HexRgb(config.youngBarkColor.view()), face = HexRgb(config.leafScarColor.view());
       LeafSet leafSet;
       leafSet.isWood = true;
-      for (size_t lod = 0; lod < std::size(SCAR_LOD_SIDES); lod++) {
+      for (size_t lod = 0; lod < std::size(LEAF_SCAR_LOD_SIDES); lod++) {
         // a raised rim round a flat face, the bundle traces in it a little darker
         std::vector<LumpRing> profile{{-0.6, 1, barkColor}, {SCAR_RISE, 1, face}};
         if (lod == 0) profile.push_back({SCAR_RISE, 0.75, face});
         profile.push_back({SCAR_RISE * 0.7, 0.55, color3::Scale(face, 0.8)});
         profile.push_back({SCAR_RISE * 0.7, 1e-4, color3::Scale(face, 0.9)});
-        leafSet.lods.push_back(LumpMesh(profile, SCAR_LOD_SIDES[lod], 0.04, SCAR_STRETCH));
+        leafSet.lods.push_back(LumpMesh(profile, LEAF_SCAR_LOD_SIDES[lod], 0.04, SCAR_STRETCH));
       }
       leafSet.needleWidth = 2 * SCAR_STRETCH;
       scarTemplate = static_cast<int>(leafSets.size());
@@ -1519,7 +1519,7 @@ void Grower::axisFoliage() {
           const double sag = radius - js::Sqrt(js::Max(0, radius * radius - js::Pow(height * SCAR_STRETCH, 2)));
           const Vec3 across = vector3::Norm(vector3::Cross(node.direction, radial)), up = vector3::Cross(radial, across);
           const Vec3 position = vector3::AddScaled(vector3::AddScaled(node.position, radial, radius - sag), up, -height);
-          keepLeafRow(scarSet(), {position[0], position[1], position[2], across[0] * height, across[1] * height, across[2] * height, up[0] * height, up[1] * height, up[2] * height, radial[0] * height, radial[1] * height, radial[2] * height, 0, 0, 0, 0, 1, order, Clamp(node.occlusion, 0.22, 1.0), node.wind[0], node.wind[1], node.wind[2]}, ALWAYS, instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY});
+          keepLeafRow(leafScarSet(), {position[0], position[1], position[2], across[0] * height, across[1] * height, across[2] * height, up[0] * height, up[1] * height, up[2] * height, radial[0] * height, radial[1] * height, radial[2] * height, 0, 0, 0, 0, 1, order, Clamp(node.occlusion, 0.22, 1.0), node.wind[0], node.wind[1], node.wind[2]}, ALWAYS, instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY});
         }
         if (config.budLength > 0 && budLife(branch, {formedInterval(node)[0], js::Min(leaves[1], broken)})) {
           tagInstances('U', {branch.seed, double(i), double(k)});
