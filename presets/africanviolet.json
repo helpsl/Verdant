@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafHairLengthM: leaf hairs: soft spreading hairs about 1-2 mm long (length an estimate from it)",
   "African violet (Streptocarpus ionanthus, formerly Saintpaulia): a flat rosette 15 .. 30 cm across of round, velvety, long-stalked leaves, with small clusters of violet five-lobed flowers with a golden eye held just above it",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "orders[0].leaf.sizeM: leaf blades ovate to round, 3 .. 8 cm, on petioles 3 .. 10 cm, densely hairy, margins faintly crenate, often purplish beneath (Flora of Tropical East Africa)",
@@ -9,6 +10,7 @@
   "ecology.warmestMonthMinC: its site: shaded humid rocks of the Tanzanian and Kenyan coast forests; a houseplant elsewhere"
  ],
  "params": {
+  "material.leafHairLengthM": 0.0015,
   "material.leafPigmentSpread01": 1,
   "material.leafAlbedoSpread01": 0.1,
   "material.leafShadePigment01": 0.4,

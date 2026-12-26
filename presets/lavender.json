@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafHairLengthM: leaf hairs: a grey felt of short branched hairs, about 0.2-0.4 mm (length an estimate from it)",
   "English lavender (Lavandula angustifolia): a rounded evergreen subshrub 40 .. 60 cm high and as wide, woody at the base, crowded with erect shoots of narrow grey-felted leaves in opposite pairs; in midsummer each shoot ends in a long bare stalk carrying a dense spike of small violet-blue two-lipped flowers",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "orders[0].leaf.sizeM: leaves linear, 2 .. 4 cm by 2 .. 4 mm, margins rolled under, grey with stellate hairs (Flora Europaea; RHS)",
@@ -14,6 +15,7 @@
   "wood.stemCornerCount: shoots four-angled (Lamiaceae), the old stems woody and round below: drawn rounding off at 1.5 .. 3 mm of radius (Flora Europaea; RHS)"
  ],
  "params": {
+  "material.leafHairLengthM": 0.0003,
   "material.leafPigmentSpread01": 1,
   "material.leafAlbedoSpread01": 0.1,
   "material.leafShadePigment01": 0.4,

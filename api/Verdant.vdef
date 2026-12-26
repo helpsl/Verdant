@@ -346,6 +346,18 @@ export type Preset = VerdantPreset;
 // wood.branchScarSizeRatio, branchScarWidthRatio, branchScarChevronRatio,
 // branchScarChevronDroopDeg and branchScarAlbedo: the eye-shaped scar a shed branch leaves in
 // the bark and the chevron over it, as wood instance sets.
+// wood.mossCover01, mossAlbedo, mossUpward01, mossShade01, lichenCover01, lichenAlbedo,
+// lichenUpward01, lichenShade01: moss and lichen over the bark, BarkExtras.moss and lichen
+// (BarkEpiphyte), favouring the upper and the shaded side (extras.bark is then written for a
+// Smooth pattern too).
+// flower.antherAlbedo and filamentAlbedo: the stamens' anthers and filaments in colours of
+// their own.
+// wood.budLengthM, budWidthRatio, budAngleDeg, budAlbedo, leafScarRatio, leafScarAlbedo:
+// winter buds in the leaf axils and at the shoot tips, and leaf scars under them: two more
+// wood templates and their instance sets.
+// material.leafHairLengthM, reproductivePubescence01, reproductiveHairLengthM,
+// reproductiveHairAlbedo: hairs on leaves, fruit and flowers for a viewer to draw close up
+// (Material.hairs), and a sheen in their colour on fruit and flowers.
 const API_VERSION: i32 = 39
 
 // A pass of the build as it starts: its name, and the fraction of the build done.

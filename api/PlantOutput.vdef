@@ -879,6 +879,20 @@ record Material {
   occlusionTexture?: OcclusionTextureInfo
   // The leaves', with material.leafSori: their underside's image and the sori's colour.
   underside?: LeafUnderside
+  // Leaves and reproductive parts with hairs long enough to draw (material.leafHairLengthM,
+  // reproductiveHairLengthM): for a viewer to draw where they are close, as strands standing
+  // from the surface (the sheen in `extensions` is how they look from further).
+  hairs?: Hairs
+}
+
+record Hairs {
+  // How long they stand from the surface (m).
+  lengthM: f64
+  // How densely they cover it (leafPubescence01, reproductivePubescence01): glabrous 0, a hispid
+  // leaf about 0.6, a felt or a kiwi's fur about 0.9 (most of the surface hidden seen square on).
+  cover01: f64
+  // Linear albedo.
+  color: f64[3]
 }
 
 enum MaterialName { wood leaves reproductive support fruitSkin petals }
@@ -925,6 +939,30 @@ record BarkExtras {
   // The pattern's shape, the old bark's too (its maps are made from it): for an engine's own
   // bark shader, as the maps are drawn.
   shape: BarkShape
+  // With wood.mossCover01: moss over the bark, the old and young bark and the dead (a point's
+  // tint, as the pattern), over the lichen.
+  moss?: BarkEpiphyte
+  // With wood.lichenCover01: lichen over the bark, under the moss.
+  lichen?: BarkEpiphyte
+}
+
+// Moss or lichen over the bark, drawn over its colour, pattern and relief. At a point of
+// bark (its normal n, +Y up; its ambient occlusion a, 1 open; the tube's radius there r):
+//   density = clamp(cover01 × mix(1, clamp(0.5 + n.y, 0, 1.5), upward01)
+//                     × mix(1, 2 (1 - a), shade01) × smoothstep(fullFromRadiusM / 4, fullFromRadiusM, r), 0, 1)
+// and the layer covers the point where a noise over the bark's surface (0..1, about uniform,
+// in patches about patchM across, fixed to the bark) lies under density: about that share
+// of the bark there. Far off, its colour mixed in by density.
+record BarkEpiphyte {
+  // wood.mossAlbedo or wood.lichenAlbedo.
+  color: f64[3]
+  cover01: f64
+  upward01: f64
+  shade01: f64
+  // The stem radius it covers fully from (m); none under a quarter of it.
+  fullFromRadiusM: f64
+  // Its patches' size (m).
+  patchM: f64
 }
 
 // wood.barkFurrowTwistDeg .. barkIrregularity01, each as the parameter is (clamped to its

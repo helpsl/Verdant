@@ -1053,6 +1053,27 @@ struct Wood {
   // hornbeam) drop them within a few years, under 1; dead branches stand longer the thicker
   // they are and the slower they rot (Mäkinen and Colin 1999, Scots pine).
   deadBranchYearsPerCm: f64 = 0 @range(0, 10) @core(deadBranchYears)
+  // Winter Buds: a bud in each leaf's axil on the leafy shoots, and one at each growing tip,
+  // there from the node's forming till a shoot breaks from it or the node's leaves are gone
+  // for good; its length at a tip (m), an axil's 0.75 of it. 0 = none. Winter twig keys
+  // (Johnson and More, Collins Tree Guide 2006; Stace 2019): beech 15-25 mm, slender;
+  // horse chestnut to 25 mm; ash, oak, lime, cherry 4-8 mm; apple, hazel about 4 mm.
+  budLengthM: f64 = 0 @range(0, 0.04) @core(budLength)
+  // Bud Width, × its length: slender and pointed 0.2 (beech), ovoid 0.5-0.6 (oak, lime),
+  // squat 0.9 (ash).
+  budWidthRatio: f64 = 0.5 @range(0.1, 1.2) @core(budWidth)
+  // Bud Angle to the Stem: 0 pressed flat to it (willow, apple), 60 spreading (beech).
+  budAngleDeg: f64 = 35 @range(0, 80)
+  // Albedo: the bud scales. Measured: brown scales about 0.05-0.25 (red over green and blue),
+  // black (ash) about 0.02, green (sycamore) about 0.1-0.2.
+  budAlbedo: Albedo = [0.2, 0.09, 0.04] @range(0.01, 0.6) @core(budColor)
+  // Leaf Scars: where a leaf has fallen, a low shield on the shoot under its bud, there four
+  // years after its node's leaves are gone; its width × the stem's diameter. 0 = none.
+  // Winter twig keys: small crescents 0.3-0.5 (beech, birch, cherry), half-round 0.5-0.6
+  // (oak, lime), large shields 0.8-1 (ash, horse chestnut, walnut).
+  leafScarRatio: f64 = 0 @range(0, 1) @core(leafScar)
+  // Albedo: a leaf scar's corky face. Measured: pale tan to grey-brown, about 0.15-0.4.
+  leafScarAlbedo: Albedo = [0.3, 0.21, 0.12] @range(0.05, 0.7) @core(leafScarColor)
   // Burls: rounded, lumpy outgrowths of the wood on the trunk and main limbs, per metre of them.
   // Each grows with the stem it is on.
   burlsPerM: f64 = 0 @range(0, 4) @core(burlDensity)
@@ -1176,6 +1197,33 @@ struct Wood {
   // Albedo: young bark.
   // Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.
   youngBarkAlbedo: Albedo = [0.09, 0.04, 0.025] @range(0.02, 0.75) @core(youngBarkColor)
+  // Moss Cover: the share of the bark that moss cushions cover where they grow best (the upper,
+  // shaded side of old wood; Material.extras.bark.moss); 0 = none. Over bark and dead wood, in
+  // patches a few centimetres across, on stems from about 1 cm thick (fully from 3 cm).
+  mossCover01: f64 = 0 @range(0, 1) @core(mossCover)
+  // Albedo: moss.
+  // Measured, mosses (pleurocarpous and cushion mosses, moist): about 0.05 .. 0.15 in green,
+  // darker in red and blue; dry moss paler and browner.
+  mossAlbedo: Albedo = [0.05, 0.1, 0.025] @range(0.02, 0.25) @core(mossColor)
+  // Moss Upward: how strongly moss keeps to the bark's upper side (0 all round, 1 the top of a
+  // limb about three times as covered as a trunk's side, its underside bare).
+  mossUpward01: f64 = 0.7 @range(0, 1) @core(mossUpward)
+  // Moss Shade: how strongly moss keeps to the shade (the bark's ambient occlusion: 0 alike in
+  // sun and shade, 1 none in full light and twice the cover in deep shade).
+  mossShade01: f64 = 0.7 @range(0, 1) @core(mossShade)
+  // Lichen Cover: the share of the bark that crustose and foliose lichens cover where they grow
+  // best (Material.extras.bark.lichen); 0 = none. Under the moss, in patches about 2 cm
+  // across, on stems from a few millimetres thick (fully from 8 mm).
+  lichenCover01: f64 = 0 @range(0, 1) @core(lichenCover)
+  // Albedo: lichen.
+  // Measured, crustose and foliose bark lichens: pale grey-green about 0.25 .. 0.45 (Lecanora,
+  // Parmelia, Hypogymnia), yellow-orange Xanthoria up to 0.5 in red.
+  lichenAlbedo: Albedo = [0.3, 0.33, 0.26] @range(0.05, 0.6) @core(lichenColor)
+  // Lichen Upward: how strongly lichens keep to the bark's upper side (as mossUpward01).
+  lichenUpward01: f64 = 0.2 @range(0, 1) @core(lichenUpward)
+  // Lichen Shade: how strongly lichens keep to the shade (as mossShade01; most bark lichens
+  // want light, 0).
+  lichenShade01: f64 = 0 @range(0, 1) @core(lichenShade)
   // Albedo: stem green.
   // Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
   // patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
@@ -1664,6 +1712,14 @@ struct Flower {
   stamenCount: f64 = 0 @range(0, 400)
   // Stamen length (× petal length).
   stamenLengthRatio: f64 = 0.25 @range(0.05, 1.2) @core(stamenLength)
+  // Albedo: the stamens' anthers (their pollen sacs); null = the floral centre's colour.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // or pollen, low in the primaries it absorbs (yellow pollen about [0.7, 0.45, 0.03], purple-red
+  // anthers about [0.2, 0.02, 0.05]).
+  antherAlbedo: Albedo? = null @range(0.01, 0.85) @core(antherColor)
+  // Albedo: the stamens' filaments (their stalks); null = the floral centre's colour, paled.
+  // Measured, petals and other floral parts: white filaments about 0.6 .. 0.8.
+  filamentAlbedo: Albedo? = null @range(0.01, 0.85) @core(filamentColor)
   // Capitulum Ray Florets.
   rayFloretCount: f64 = 12 @range(3, 60) @core(rayCount)
   // Ray floret series: 1 a single ring; more, a double head whose inner series are shorter and
@@ -1993,6 +2049,11 @@ struct Material {
   // angles (KHR_materials_sheen). Glabrous 0; tomato about 0.45, sunflower (hispid) 0.6, lamb's ear
   // 0.9.
   leafPubescence01: f64 = 0 @range(0, 1) @core(leafPubescence)
+  // Leaf Hair Length (m): hairs a viewer draws where a leaf is close (PlantOutput
+  // Material.hairs), leafPubescence01 their cover; the sheen alone from further. 0: the
+  // sheen alone. Measured: sage and tomato hairs about 0.3-1 mm, sunflower and borage
+  // bristles 1-2 mm, mullein's branched hairs 1-2 mm, lamb's ear 2-4 mm (Flora of China; Stace).
+  leafHairLengthM: f64 = 0 @range(0, 0.006) @core(leafHairLength)
   // Leaf Glaucousness. A bloom of epicuticular wax crystals: a fine bluish-white sheen
   // (KHR_materials_sheen). Cabbage about 0.75, echeveria 0.6, tulip 0.45.
   leafGlaucousness01: f64 = 0 @range(0, 1) @core(leafGlaucousness)
@@ -2063,6 +2124,15 @@ struct Material {
   // Fruit Bloom. The waxy bloom on fruit (grapes, plums, blueberries): a bluish-white sheen
   // (KHR_materials_sheen).
   reproductiveBloom01: f64 = 0 @range(0, 1) @core(reproBloom)
+  // Fruit & Flower Pubescence. How densely hairs cover fruit and petals: a soft sheen in the
+  // hairs' colour at grazing angles (KHR_materials_sheen). Kiwi fruit about 0.9, peach 0.5.
+  reproductivePubescence01: f64 = 0 @range(0, 1) @core(reproPubescence)
+  // Fruit & Flower Hair Length (m): hairs a viewer draws where close (Material.hairs). 0: the
+  // sheen alone. Measured: peach fuzz about 0.2-0.5 mm, kiwi fruit hairs about 1 mm.
+  reproductiveHairLengthM: f64 = 0 @range(0, 0.006) @core(reproHairLength)
+  // Albedo: fruit and flower hairs. null: silvery, as a leaf's. Measured: kiwi's brown hairs
+  // about 0.1-0.25 (red over green and blue).
+  reproductiveHairAlbedo: Albedo? = null @range(0.02, 0.8) @core(reproHairColor)
   // Fruit & Petal Cuticle Gloss. A glossy skin (apples, peppers, tomatoes): a clear coat
   // (KHR_materials_clearcoat).
   reproductiveCuticleGloss01: f64 = 0 @range(0, 1) @core(reproCuticleGloss)
