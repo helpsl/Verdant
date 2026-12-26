@@ -328,7 +328,11 @@ void AddCards(PackTemplate& packTemplate) {
     source.index = full.index;
     if (full.hasAttach) source.attach = full.attach;
     const int count = packTemplate.kind == VerdantTemplateKindCluster ? 3 : 1;
-    CardLevel level = LeafCards(source, count);
+    // (no more triangles than the coarsest level the cards stand in for)
+    size_t budget = full.index.size() / 3;
+    for (const auto& lod : part.lods)
+      if (lod && !lod->index.empty()) budget = std::min(budget, lod->index.size() / 3);
+    CardLevel level = LeafCards(source, count, budget);
     if (level.vertexCount == 0) continue;
     Stream cards;
     cards.vertexCount = level.vertexCount;

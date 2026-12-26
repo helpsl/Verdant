@@ -371,7 +371,10 @@ record LeafCards {
   // the leaf's +Z); for a twig cluster, three planes, one square on to each axis of its
   // template's frame through its box's middle, and where its leaves have a per-vertex
   // timeline, those three for each of up to four groups of them by when they are gone (a
-  // quarter of its leaves each), so autumn thins the cluster group by group. Each card's
+  // quarter of its leaves each), so autumn thins the cluster group by group; groups whose
+  // median times are under 0.02 years apart are one. Never more triangles than the part's
+  // coarsest mesh level: groups are joined to fit, and a part where even one card for each
+  // plane is more keeps its meshes (no `cards`). Each card's
   // normal is its plane's (the mask's RGB is the leaves'); its other streams its leaves' as
   // they are near that corner (colours, wind, order, ao weighted by nearness), and its
   // timeline the median of its group's.
