@@ -4,6 +4,7 @@
   "maxAxes: above the 30251 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: boreal heath to dry chalk, open ground",
   "orders[0].needles.scaleShootWidthM: scale leaves on flattish sprays, drawn as scaly cords",
+  "orders[0].needles.scaleBranchletsPerM: the shoots beset with short four-sided ultimate branchlets about 1 mm thick, 5 .. 15 mm long (Farjon, Juniperus)",
   "wood.barkPattern: thin, shredding in strips",
   "orders[0].branchingStart01: common juniper is several-stemmed and clothed in shoots almost to the ground",
   "wood.fluteCount: old stems fluted and twisted along a strong spiral grain under the shredding bark (estimates from photographs)"
@@ -14,6 +15,9 @@
   "material.leafShadePigment01": 0.4,
   "orders[0].needles.scaleShootWidthM": 0.003,
   "orders[0].needles.sprayFlatness01": 0.5,
+  "orders[0].needles.scaleBranchletsPerM": 150,
+  "orders[0].needles.scaleBranchletLengthM": 0.01,
+  "orders[0].needles.scaleBranchletAngleDeg": 45,
   "ecology.warmestMonthMinC": 8,
   "ecology.warmestMonthMaxC": 28,
   "ecology.coldestMonthMinC": -40,

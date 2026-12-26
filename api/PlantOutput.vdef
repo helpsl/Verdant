@@ -648,7 +648,9 @@ record Material {
   // along its lamina, 0 base and petiole, 1 tip): their relief, as glTF's normal map (RGB
   // 0.5 + 0.5 × the normal in the tangent frame: R along +u, G along -v (toward the image's
   // top), B out of the face; a vein a groove in the upper face, a ridge beneath). Its image's
-  // A is the light the veins pass (DiffuseTransmission.diffuseTransmissionTexture). Other
+  // A is the light the veins pass (DiffuseTransmission.diffuseTransmissionTexture). With
+  // material.leafSori, a fern's sori on the secondaries too: domes standing out of the face,
+  // passing little light. Other
   // parts in the material (petioles, needles, tendrils: u around, v along) read it as it lies.
   // The wood's: its bark's (BarkExtras.texture.normal), in the tile's uv, scale relief01.
   normalTexture?: NormalTextureInfo

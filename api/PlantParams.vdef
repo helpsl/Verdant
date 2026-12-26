@@ -55,6 +55,10 @@ enum LeafComplexity { Simple Pinnate Palmate Needle SpineCluster }
 
 enum LeafVenation { None Pinnate Parallel }
 
+// A fern's sori on its leaves' veins: none; round dots, one on each secondary vein; lines along
+// the secondaries.
+enum LeafSori { None Dots Lines }
+
 enum Lobing { Pinnate Palmate }
 
 enum MeristemLayout { BranchingAxes BasalRosette ApicalRosette CaespitoseTussock }
@@ -176,13 +180,24 @@ struct OrderParams {
   // Divergence Angle: the turn between successive leaves or buds of a spiral, and the spread of a
   // bud's leaves. Whorls turn by whorlTwistDeg, decussate pairs by pairTwistDeg.
   divergenceAngleDeg: f64 = 137.5 @range(30, 180) @core(divAngle)
-  // Whorl Count (Whorled).
-  whorlCount: f64 = 4 @range(2, 8)
+  // Whorl Count (Whorled): buds (each a leaf cluster and a shoot) a node. Measured: Galium 4 .. 9
+  // leaves; Hippuris 6 .. 12; field horsetail 10 .. 20 branches, great horsetail to 40;
+  // Casuarina 6 .. 20 scale leaves.
+  whorlCount: f64 = 4 @range(2, 40)
   // Whorl Twist (Whorled): the turn between successive whorls. null = 180 / whorlCount, so each
   // member stands over a gap of the whorl below.
   whorlTwistDeg: f64? = null @range(0, 180) @core(whorlTwist)
   // Pair Twist (Decussate).
   pairTwistDeg: f64 = 90 @range(0, 180) @core(pairTwist)
+  // Juvenile Nodes (heteroblasty): an axis's first this many nodes are juvenile, set by
+  // juvenilePhyllotaxis and bearing the leaf's juvenile form (leaf.juvenile*); the nodes above
+  // follow phyllotaxis and bear the adult leaf. 0 none. Measured: sunflower 2 .. 5 opposite pairs
+  // below the spiral; hemp 3 .. 8 decussate pairs below alternate leaves; Eucalyptus globulus some
+  // 20 .. 60 nodes of opposite, sessile, glaucous leaves on a sapling's stem and shoots.
+  juvenileNodeCount: f64 = 0 @range(0, 200)
+  // Juvenile Phyllotaxis: the juvenile nodes' (juvenileNodeCount). Spiral, Distichous, Decussate,
+  // Whorled.
+  juvenilePhyllotaxis: Phyllotaxis = Decussate
   // Random spread (degrees) of each rank's azimuth: a distichous leaf's, a decussate pair's (its
   // two buds stay opposite).
   rankJitterDeg: f64 = 11.459155902616464 @core(rankJitter)
@@ -299,6 +314,21 @@ struct Leaf {
   sizeM: f64 = 0.45 @core(leafSize)
   // Leaf Size at Axis Tip (× base).
   sizeAtTipRatio: f64 = 1 @range(0.1, 2) @core(leafSizeApical)
+  // Juvenile Leaf Size (× sizeM): a juvenile node's leaves (OrderParams.juvenileNodeCount).
+  // Measured: Eucalyptus globulus juvenile leaves 7 .. 16 cm against adult 10 .. 30 cm, about 0.5.
+  juvenileSizeRatio: f64 = 1 @range(0.1, 3)
+  // Juvenile Lamina Aspect (width / length) of a juvenile node's leaves. null = laminaAspect.
+  // Measured: Eucalyptus globulus juvenile 0.4 .. 0.8 (ovate to round), adult 0.1 .. 0.2.
+  juvenileLaminaAspect: f64? = null @range(0.01, 1.6)
+  // Juvenile Petiole Ratio (of leaf length) of a juvenile node's leaves. null = petioleLengthRatio.
+  // Measured: sessile or clasping 0 (Eucalyptus globulus juvenile); adult eucalypt 0.1 .. 0.15.
+  juvenilePetioleLengthRatio: f64? = null @range(0, 0.8)
+  // Juvenile Lamina Base: 0 tapered .. 1 rounded, of a juvenile node's leaves. null =
+  // laminaBaseRoundness01. A cordate, stem-clasping juvenile base about 1.
+  juvenileLaminaBaseRoundness01: f64? = null @range(0, 1)
+  // Juvenile Leaf Albedo: a juvenile node's leaves' spring and summer colour. null = the adult's.
+  // Measured: glaucous (waxy blue-grey) juvenile eucalypt leaves about [0.12, 0.16, 0.13].
+  juvenileAlbedo: Albedo? = null @range(0.01, 0.4) @core(juvenileLeafColor)
   // Leaf Type. Simple, Pinnate, Palmate, Needle, SpineCluster (bipinnate: compoundOrder 2).
   complexity: LeafComplexity = Simple @core(leafComplexity)
   // Compound Order: 1 pinnate, 2 bipinnate.
@@ -523,6 +553,24 @@ struct Needles {
   // Scale-leaf Spray Flatness (0 a round cord, turned any way .. 1 a flat one, lying level: a
   // thuja's).
   sprayFlatness01: f64 = 0 @range(0, 1) @core(sprayFlatness)
+  // Scale-leaf Branchlets: the ultimate branchlets off a scale-leaved shoot (scaleShootWidthM),
+  // per metre of it, alternately either side (in the spray's plane as far as sprayFlatness01
+  // goes, else turned round the shoot), each a scaly cord as the shoot's, drawn with the shoot's
+  // instances: the fine ramification that clothes a cypress's or a thuja's sprays, too many to
+  // grow as axes. 0 none. Measured: Thuja and Chamaecyparis branchlets 2 .. 6 mm apart a side
+  // (about 200 .. 600 per m); Cupressus, Juniperus scale sprays 100 .. 300; heather's crowded
+  // leafy short shoots 200 .. 400; tamarisk's 100 .. 200.
+  scaleBranchletsPerM: f64 = 0 @range(0, 600) @core(scaleBranchletDensity)
+  // Scale-leaf Branchlet Length (m). Measured: Thuja 5 .. 20 mm; Cupressus 5 .. 15 mm; heather's
+  // short shoots 5 .. 25 mm; tamarisk's 10 .. 30 mm.
+  scaleBranchletLengthM: f64 = 0.01 @range(0.002, 0.08) @core(scaleBranchletLength)
+  // Scale-leaf Branchlet Angle to the shoot (degrees). Measured: 30 .. 60.
+  scaleBranchletAngleDeg: f64 = 45 @range(10, 90) @core(scaleBranchletAngle)
+  // Needles on Short Shoots: with shortShoots.share01, a spur (brachyblast) bears a tuft of
+  // shortShoots.leafCount needles from its tip, splayed up to shortShoots.leafSpreadDeg, on the
+  // nodes past their first foliageSeasons too (false: needles only singly along the shoots).
+  // Measured: larch 20 .. 40 needles a spur, splayed 30 .. 60 degrees; cedar 15 .. 45.
+  onShortShoots: bool = false @core(needlesOnShortShoots)
 }
 
 // Spurs (short shoots) and their leaves.
@@ -1498,6 +1546,23 @@ struct Material {
   // Leaf Vein Net: how strongly the fine net of veins between the secondaries (the areoles
   // they close) shows, 0 none.
   leafVeinNet01: f64 = 0.5 @range(0, 1) @core(leafVeinNet)
+  // Leaf Sori: a fern's spore clusters on the underside, drawn into the veins' texture (with
+  // leafVenation Pinnate) on each secondary vein: raised in its relief and holding back the
+  // light through the lamina, so they show as dark spots against the sun. None; Dots: one
+  // round sorus a secondary (most ferns: Dryopteris, Polypodium, Polystichum); Lines: a sorus
+  // along each secondary (Asplenium, hart's-tongue's herringbone).
+  leafSori: LeafSori = None @core(leafSori)
+  // Leaf Sorus Size: a dot's radius or a line's half-width (× the lamina's length). Measured:
+  // Dryopteris sori about 1 mm across on a 1 .. 2 cm pinnule (0.03); hart's-tongue's lines
+  // 0.5 .. 1.5 mm wide on a 20 .. 40 cm frond (about 0.002).
+  leafSoriSizeRatio: f64 = 0.03 @range(0.001, 0.1) @core(leafSoriSize)
+  // Leaf Sori From: where across the blade (0 the midrib .. 1 the margin) a dot sits, or a line
+  // starts, on its secondary. Measured: Dryopteris near the midrib, about 0.3; Polypodium
+  // midway, 0.5; hart's-tongue's lines from about 0.1.
+  leafSoriFrom01: f64 = 0.3 @range(0, 1) @core(leafSoriFrom)
+  // Leaf Sori To: where across the blade a line ends (Lines). Measured: hart's-tongue about
+  // 0.6 .. 0.8.
+  leafSoriTo01: f64 = 0.7 @range(0, 1) @core(leafSoriTo)
   // Fruit Bloom. The waxy bloom on fruit (grapes, plums, blueberries): a bluish-white sheen
   // (KHR_materials_sheen).
   reproductiveBloom01: f64 = 0 @range(0, 1) @core(reproBloom)

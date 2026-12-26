@@ -6,7 +6,8 @@
   "orders[0].insertionAngleDeg: every limb held against the trunk: a dark spire",
   "orders[0].needles.scaleShootWidthM: scale leaves pressed to the shoot, drawn as scaly cords",
   "wood.barkPattern: stringy, in long strips",
-  "wood.fluteCount: an old cypress's bole shallowly fluted and twisted, as old trees of the cypress family are (estimates from photographs)"
+  "wood.fluteCount: an old cypress's bole shallowly fluted and twisted, as old trees of the cypress family are (estimates from photographs)",
+  "orders[0].needles.scaleBranchletsPerM: the sprays end in crowded, irregularly set ultimate branchlets 1 mm thick and 5 .. 15 mm long, a few mm apart (Farjon, Cupressus sempervirens)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -14,6 +15,9 @@
   "material.leafShadePigment01": 0.4,
   "orders[0].needles.scaleShootWidthM": 0.004,
   "orders[0].needles.sprayFlatness01": 0.25,
+  "orders[0].needles.scaleBranchletsPerM": 200,
+  "orders[0].needles.scaleBranchletLengthM": 0.01,
+  "orders[0].needles.scaleBranchletAngleDeg": 40,
   "ecology.warmestMonthMinC": 21,
   "ecology.warmestMonthMaxC": 36,
   "ecology.coldestMonthMinC": -10,
