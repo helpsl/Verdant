@@ -176,7 +176,7 @@ void LeafTube(MeshBuffer& leaves, const Vec3& start, const Vec3& end, double sta
 // slice and coloured as their mean, closed to a point at each end. The octahedron: the
 // hull's two ends and the four ends of its widest ring's axes, grown about its middle to
 // the hull's surface area. Each is empty where it has no fewer triangles than the level
-// before. length: the fruit's along Z.
+// before. length: the fruit's along Z. A patterned skin's u offset (FRUIT_SKIN_U) is kept on both.
 inline constexpr int FRUIT_HULL_RINGS = 4, FRUIT_HULL_SIDES = 6;
 struct FruitLevels {
   MeshBuffer hull, octahedron;

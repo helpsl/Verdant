@@ -6,6 +6,7 @@
 
 #include "ParamEnums.hpp"
 #include "Params.hpp"
+#include "ReproductiveSurface.hpp"
 #include "Support.hpp"
 
 #include <array>
@@ -318,6 +319,11 @@ FruitLevels CoarseFruit(const MeshBuffer& fruit) {
   else
     hull = MeshBuffer{};
   if (octahedron.indices.size() >= finerIndexCount) octahedron = MeshBuffer{};
+  bool skinned = false;
+  for (size_t k = 0; k < fruit.uv.size() && !skinned; k += 2) skinned = fruit.uv[k] >= FRUIT_SKIN_U && fruit.uv[k] < PETAL_U;
+  if (skinned)
+    for (MeshBuffer* level : {&hull, &octahedron})
+      for (size_t k = 0; k < level->uv.size(); k += 2) level->uv[k] = static_cast<float>(level->uv[k] + FRUIT_SKIN_U);
   return levels;
 }
 

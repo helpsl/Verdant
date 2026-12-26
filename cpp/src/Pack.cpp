@@ -15,6 +15,7 @@
 #include "OrganSet.hpp"
 #include "ParamEnums.hpp"
 #include "Params.hpp"
+#include "ReproductiveSurface.hpp"
 #include "Support.hpp"
 #include "VerdantConstants.hpp"
 #include "VerdantOutput.h"
@@ -1521,6 +1522,40 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
   if (veins.width > 0 && leaf.factor > 0) leaf.factor = js::Min(1, leaf.factor / js::Max(0.05, veins.meanPassed));
   out.leaves = Material(block, VerdantMaterialNameLeaves, config.leafRoughness, config.leafTwoSided, leaf.factor, leaf.color, config.leafPubescence, config.leafGlaucousness,
                         config.leafCuticleGloss, nullptr, veins.width > 0);
+  // then the fruit skin's pattern and relief, then the petals'
+  auto addImage = [&](const std::vector<uint8_t>& image, uint32_t width, uint32_t height, bool repeat) {
+    pixels.push_back(&image);
+    sizes.push_back({width, height});
+    repeats.push_back(repeat);
+    return static_cast<uint32_t>(pixels.size() - 1);
+  };
+  if (FruitSkinPatterned(config)) {
+    const FruitSkinTexture& maps = FruitSkinMaps(config);
+    VerdantFruitSkin skin{};
+    skin.blush01 = Clamp(config.fruitBlush, 0, 1);
+    Fill(skin.blushColor, HexRgb(config.fruitBlushColor.view()));
+    skin.blushStreaks01 = Clamp(config.fruitBlushStreaks, 0, 1);
+    const double lightAzimuth = DegreesToRadians(config.lightAz), lightElevation = DegreesToRadians(config.lightEl);
+    Fill(skin.blushToward, vector3::Norm({js::Cos(lightElevation) * js::Cos(lightAzimuth), js::Sin(lightElevation), js::Cos(lightElevation) * js::Sin(lightAzimuth)}));
+    skin.stripeContrast01 = Clamp(config.fruitStripeContrast, 0, 1);
+    Fill(skin.russetColor, HexRgb(config.fruitRussetColor.view()));
+    Fill(skin.lenticelColor, HexRgb(config.fruitLenticelColor.view()));
+    Fill(skin.nettingColor, HexRgb(config.fruitNettingColor.view()));
+    if (maps.width > 0) skin.pattern = block.add(addImage(maps.pattern, maps.width, maps.height, true));
+    if (!maps.normal.empty()) skin.normal = block.add(addImage(maps.normal, maps.width, maps.height, true));
+    out.fruitSkin = block.add(skin);
+  }
+  const PetalTexture& petalMaps = PetalMaps(config);
+  if (petalMaps.width > 0) {
+    VerdantPetalPattern petals{};
+    Fill(petals.veinColor, HexRgb(config.petalVeinColor.view()));
+    Fill(petals.eyeColor, HexRgb(config.petalEyeColor.view()));
+    Fill(petals.spotColor, HexRgb(config.petalSpotColor.view()));
+    petals.edgeTranslucency01 = Clamp(config.petalEdgeTranslucency, 0, 1);
+    petals.lobeCount = Clamp(js::Round(js::OrElse(config.petalCount, 5)), 3, 60);
+    petals.texture = addImage(petalMaps.pixels, petalMaps.width, petalMaps.height, false);
+    out.petals = block.add(petals);
+  }
   out.images = block.records<VerdantImage>(pixels.size());
   for (size_t k = 0; k < pixels.size(); k++) {
     VerdantImage image{};

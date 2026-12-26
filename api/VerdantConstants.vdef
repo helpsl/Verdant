@@ -34,3 +34,13 @@ const YEARS_NEVER: f64 = 1e9
 // The bytes in each part of an output block but its last (VerdantOutputPart): a block
 // longer than this comes in parts, to be joined in the host's own memory.
 const PART_BYTES: i32 = 262144
+
+// A reproductive part's uv u starts here on a fruit's skin, when the plant's skin has a
+// pattern (MeshStream.uv, PlantMaterials.fruitSkin).
+const FRUIT_SKIN_U: f64 = 2
+// A reproductive part's uv u starts here on a petal, a lip or a ray, when the plant's petals
+// have a pattern (PlantMaterials.petals).
+const PETAL_U: f64 = 4
+// A reproductive part's uv u starts here round a fused corolla's tube, when the plant's petals
+// have a pattern.
+const COROLLA_TUBE_U: f64 = 6

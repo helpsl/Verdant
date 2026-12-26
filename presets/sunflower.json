@@ -12,7 +12,8 @@
   "material.leafPubescence01: rough hairy leaves",
   "Sunflower: one stout unbranched stem, big rough heart-shaped leaves, one large head (a capitulum: a dark disc ringed with yellow rays) nodding at the top",
   "orders[0].leaf.petioleLengthRatio: big leaves hang from their stalks",
-  "inflorescence.peduncleLengthM: a bare neck curving over to the nodding head"
+  "inflorescence.peduncleLengthM: a bare neck curving over to the nodding head",
+  "flower.petalVeinCount: a sunflower's ray (a ligule) runs with some 8 .. 10 parallel veins, a deeper yellow than the lamina between them"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -90,6 +91,10 @@
   "flower.openFloretAlbedo": [0.45, 0.24, 0.02],
   "flower.openFloretShare01": 0.25,
   "view.distanceM": 3.6,
-  "view.targetHeightM": 1.3
+  "view.targetHeightM": 1.3,
+  "flower.petalVeinCount": 9,
+  "flower.petalVeinReach01": 0.9,
+  "flower.petalVeinAlbedo": [0.7, 0.33, 0.01],
+  "flower.petalEdgeTranslucency01": 0.4
  }
 }

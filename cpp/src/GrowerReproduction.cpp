@@ -23,6 +23,7 @@
 #include "OrganSet.hpp"
 #include "ParamEnums.hpp"
 #include "Params.hpp"
+#include "ReproductiveSurface.hpp"
 #include "Support.hpp"
 
 namespace verdant {
@@ -141,6 +142,7 @@ struct ReproductionPass {
   };
   struct PericarpOptions {
     double maxRadius = 0, elongation = 1, peak = 0.5, taper = 0, polarIndent = 0, ribCount = 0, ribDepth = 0, flat = 0, loment = 0, gravityBend = 0, curvature = 0;
+    double skinU = 0; // the skin's uv offset (FRUIT_SKIN_U on a patterned fruit's)
     bool packed = false, groundRest = false, noCalyx = false;
     double wingCount = 0, wingLength = 1.5, wingWidth = 0.3, wingSpreadDeg = 0, cupuleCover = 0, cupuleSpines = 0;
     double truncation = 0, faceSeedCount = 0, faceSeedRadius = 0, faceSeedSink = 0;
@@ -425,7 +427,7 @@ struct ReproductionPass {
   }
 
   void emitPetal(const Vec3& base, const Vec3& direction, const Vec3& side, double length, double halfWidth, const Color& baseColor, const Color& tipColor,
-                 const Vec3& wind, double order, double occlusion, double cup = 0.14, double apex = 0, double curl = 0) const {
+                 const Vec3& wind, double order, double occlusion, double cup = 0.14, double apex = 0, double curl = 0, double surfaceU = 0) const {
     MeshBuffer& mesh = reproduction();
     const Vec3 upward = vector3::Norm(vector3::Cross(side, direction));
     const uint32_t baseVertex = mesh.count;
@@ -443,9 +445,9 @@ struct ReproductionPass {
         const Color color = color3::Lerp(baseColor, tipColor, u);
         const double lift = widthNow * curl * 0.7;
         const Vec3 leftNormal = vector3::Norm(vector3::AddScaled(upward, side, curl * 0.6)), rightNormal = vector3::Norm(vector3::AddScaled(upward, side, -curl * 0.6));
-        mesh.addVertex(vector3::AddScaled(vector3::AddScaled(center, side, -widthNow), upward, lift), leftNormal, 0, u, color, wind, order, occlusion);
-        mesh.addVertex(center, upward, 0.5, u, color, wind, order, occlusion);
-        mesh.addVertex(vector3::AddScaled(vector3::AddScaled(center, side, widthNow), upward, lift), rightNormal, 1, u, color, wind, order, occlusion);
+        mesh.addVertex(vector3::AddScaled(vector3::AddScaled(center, side, -widthNow), upward, lift), leftNormal, surfaceU, u, color, wind, order, occlusion);
+        mesh.addVertex(center, upward, surfaceU + 0.5, u, color, wind, order, occlusion);
+        mesh.addVertex(vector3::AddScaled(vector3::AddScaled(center, side, widthNow), upward, lift), rightNormal, surfaceU + 1, u, color, wind, order, occlusion);
       }
       for (int s = 0; s < segmentCount; s++) {
         const uint32_t rowStart = baseVertex + static_cast<uint32_t>(s * 3);
@@ -458,8 +460,8 @@ struct ReproductionPass {
       const double u = static_cast<double>(s) / segmentCount, widthNow = widthAt(u);
       const Vec3 center = vector3::Add(vector3::AddScaled(base, direction, u * length), vector3::Scale(upward, js::Sin(u * js::PI) * length * cup));
       const Color color = color3::Lerp(baseColor, tipColor, u);
-      mesh.addVertex(vector3::AddScaled(center, side, -widthNow), upward, 0, u, color, wind, order, occlusion);
-      mesh.addVertex(vector3::AddScaled(center, side, widthNow), upward, 1, u, color, wind, order, occlusion);
+      mesh.addVertex(vector3::AddScaled(center, side, -widthNow), upward, surfaceU, u, color, wind, order, occlusion);
+      mesh.addVertex(vector3::AddScaled(center, side, widthNow), upward, surfaceU + 1, u, color, wind, order, occlusion);
     }
     for (int s = 0; s < segmentCount; s++) {
       const uint32_t rowStart = baseVertex + static_cast<uint32_t>(s * 2);
@@ -697,7 +699,7 @@ struct ReproductionPass {
           ringNormal = vector3::Norm(vector3::Add(radialNormal, vector3::Scale(direction, -(0.5 - u) * 0.72)));
         }
         const double shade = (0.86 + 0.16 * (1 - u * 0.35)) * (ribCount > 0 ? 0.86 + 0.14 * js::Cos(theta * ribCount) * midFade : 1);
-        mesh.addVertex(ringPoint, ringNormal, static_cast<double>(j) / sides, ringShare, color3::Scale(color, shade), wind, order, occlusion);
+        mesh.addVertex(ringPoint, ringNormal, options.skinU + static_cast<double>(j) / sides, ringShare, color3::Scale(color, shade), wind, order, occlusion);
       }
       if (i == rings) break;
       if (!resting) {
@@ -1028,6 +1030,7 @@ struct ReproductionPass {
       const double petalCount = Clamp(js::Round(js::OrElse(config.petalCount, 5)), 3, 60);
       const double whorls = Clamp(js::Round(js::OrElse(config.corollaWhorls, 1)), 1, 4);
       const double fusion = Clamp(js::OrElse(config.corollaFusion, 0), 0, 1);
+      const double petalU = PetalsPatterned(config) ? PETAL_U : 0;
       const bool isZygo = config.floralSymmetry == FloralSymmetry::Zygomorphic;
       const bool hasPetalTip = !config.petalTipColor.null && config.petalTipColor.n > 0;
       const Vec3 petalBaseColor = hasPetalTip ? petalRgb : vector3::Scale(petalRgb, 0.82);
@@ -1058,7 +1061,8 @@ struct ReproductionPass {
             for (int j = 0; j <= sides; j++) {
               const double theta = (static_cast<double>(j) / sides) * js::PI * 2;
               const Vec3 radial = vector3::Add(vector3::Scale(side, js::Cos(theta)), vector3::Scale(binormal, js::Sin(theta)));
-              mesh.addVertex(vector3::AddScaled(center, radial, rNow), radial, static_cast<double>(j) / sides, u, color, sock.wind, sock.order, sock.occlusion);
+              mesh.addVertex(vector3::AddScaled(center, radial, rNow), radial, (petalU > 0 ? COROLLA_TUBE_U : 0) + static_cast<double>(j) / sides, u, color, sock.wind, sock.order,
+                             sock.occlusion);
             }
           }
           for (int ring = 0; ring < rings; ring++)
@@ -1128,7 +1132,7 @@ struct ReproductionPass {
             continue;
           }
           emitPetal(lobeStart, lobeDirection, vector3::Norm(vector3::Cross(organDirection, radial)), lobeLength, lobeHalfWidth, baseColor, tipColor, sock.wind, sock.order, sock.occlusion, cup,
-                    Clamp(js::OrElse(config.petalApexShape, 0), 0, 1), Clamp(js::OrElse(config.petalCurl, 0), 0, 1));
+                    Clamp(js::OrElse(config.petalApexShape, 0), 0, 1), Clamp(js::OrElse(config.petalCurl, 0), 0, 1), petalU);
         }
       }
       const double tubeWidth = Clamp(config.corollaTubeWidth, 0.2, 2);
@@ -1170,6 +1174,7 @@ struct ReproductionPass {
       options.faceSeedRadius = config.fruitFaceSeedRadius * fruitRadius / js::Max(0.002, config.fruitScale);
       options.faceSeedSink = config.fruitFaceSeedSink;
       options.baseRadius = receptacleBaseRadius();
+      options.skinU = FruitSkinPatterned(config) ? FRUIT_SKIN_U : 0;
       const Tip pericarpTip = emitPericarp(sock.position, organDirection, options, fruitColor, sock.wind, sock.order, sock.occlusion);
       if (config.inflorescenceType == InflorescenceLayout::Solitary && config.terminalOrgan == TerminalOrgan::VegetativeCrown)
         emitTermOrgan(pericarpTip.tipPosition, pericarpTip.tipDirection, fruitRadius * 2.2, TerminalOrgan::VegetativeCrown, sock.wind, sock.order, sock.occlusion);
@@ -1296,7 +1301,7 @@ struct ReproductionPass {
           const auto frame = petalFrame(rayDirection, vector3::Norm(vector3::Cross(peduncleDirection, radial)), whorlLength * (1 + rayJitter * RAY_JITTER_LENGTH * rayDraw(2)));
           auto build = [&]() {
             emitPetal({0, 0, 0}, {0, 0, 1}, {1, 0, 0}, 1, rayWidth / rayLength, rayRgb, rayTipRgb, {0, 0, 0}, 0, 1, 0.14,
-                      Clamp(js::OrElse(config.petalApexShape, 0), 0, 1), Clamp(js::OrElse(config.petalCurl, 0), 0, 1));
+                      Clamp(js::OrElse(config.petalApexShape, 0), 0, 1), Clamp(js::OrElse(config.petalCurl, 0), 0, 1), PetalsPatterned(config) ? PETAL_U : 0);
           };
           const Vec3 rayBase = vector3::AddScaled(vector3::AddScaled(headPosition, radial, 0.044 * headScale * (1 - inward)), peduncleDirection, hasCap ? capitulumRadius * 0.3 * inward : 0);
           organInstance(Ray, 0, 0, build, rayBase, frame[0], frame[1], frame[2], NO_BEND, flowerTimeline, siteSock, false);
