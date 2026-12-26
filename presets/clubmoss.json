@@ -5,7 +5,7 @@
   "orders[0].lengthM: runners to 1 m and more, 2 .. 3 mm thick (Stace; Flora of North America, Lycopodium clavatum)",
   "orders[0].needles.scaleShootWidthM: leaves 3 .. 5 mm, crowded all round: a leafy shoot about 8 mm across, drawn as one scaly cord",
   "orders[1].lengthRatio: upright branches 5 .. 15 cm, forking",
-  "staminate.lengthM: strobili 2 .. 5 cm x 4 .. 5 mm, two or three on a stalk, yellowish; drawn as stiff cones at the branch tips",
+  "staminate.lengthM: strobili 2 .. 5 cm x 4 .. 5 mm, two or three together, yellowish, on stalks 2 .. 12 cm (staminate.stalkLengthM; Stace; Flora of North America, Lycopodium clavatum)",
   "staminate.bloomTimeYears: spores shed July to August",
   "material.leafTransmittanceRatio: tough small leaves"
  ],
@@ -77,6 +77,7 @@
   "staminate.shootShare01": 0.35,
   "staminate.lengthM": 0.035,
   "staminate.radiusM": 0.0025,
+  "staminate.stalkLengthM": 0.06,
   "staminate.pendulous01": 0,
   "staminate.albedo": [0.55, 0.5, 0.15],
   "staminate.bloomTimeYears": 0.3,

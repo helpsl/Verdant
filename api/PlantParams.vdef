@@ -989,6 +989,10 @@ struct Staminate {
   lengthM: f64 = 0.05 @range(0.004, 0.3) @core(staminateLength)
   // A catkin's radius (m).
   radiusM: f64 = 0.004 @range(0.0008, 0.02) @core(staminateRadius)
+  // A bare stalk (peduncle) under each catkin or pollen cone (m), in inflorescence.stalkAlbedo;
+  // 0 = stalkless. Measured: a stag's-horn clubmoss's strobili on stalks 2 .. 12 cm (Stace), a
+  // Ginkgo's pollen catkins on stalks about 1 cm.
+  stalkLengthM: f64 = 0 @range(0, 0.3) @core(staminateStalkLength)
   // How far it hangs: 0 stands out as its bud points, 1 hangs plumb (less with less gravity).
   pendulous01: f64 = 1 @range(0, 1) @core(staminatePendulous)
   // Its albedo in flower.
@@ -1108,6 +1112,11 @@ struct Inflorescence {
   scapeCount: f64? = null @range(1, 80)
   // A ground rosette's scape radius at its base (m).
   scapeRadiusM: f64 = 0.012 @range(0.0005, 0.08) @core(scapeRadius)
+  // The rachis's radius at its base (m), tapering to 0.45 of it at the tip, for every layout
+  // with one; null = from the layout: a tiered whorl's 2.8 cm (a banana's), a panicle's from
+  // its fruit or scape, a spike's from its radius, a raceme's from its petals. Measured: a
+  // basil's or mint's flowering stem 1 .. 2 mm, a banana's 2 .. 4 cm.
+  rachisRadiusM: f64? = null @range(0.0003, 0.05) @core(rachisRadius)
   // Culm Leaves: stem leaves on each scape (a grass's culm), at nodes over its lower two thirds,
   // alternate, each a sheath round the culm most of the way to the next node and a blade arching
   // out from its top, in the leaves' summer albedo. 0 = a bare scape.
@@ -1117,16 +1126,47 @@ struct Inflorescence {
   culmLeafLengthRatio: f64 = 0.4 @range(0.05, 1.5) @core(culmLeafLength)
   // Peduncle Gravitropism at 1 g: -1 up .. 1 down.
   peduncleGravitropism: f64 = 0.45 @range(-1, 1) @core(peduncleGrav)
+  // Peduncle Bend: how far (degrees) the top of a lone flower's, a capitulum's or an umbel's
+  // peduncle (or scape) turns its head off the stalk's line, down toward gravity, in place of
+  // peduncleGravitropism's lean: 90 holds it level, more nods it past level. Measured: a bird of
+  // paradise's spathe at about 90 to its peduncle, a ripe sunflower's head 120 .. 160, a
+  // snowdrop's or a fritillary's flower about 150 .. 170. null = none.
+  peduncleBendDeg: f64? = null @range(0, 180) @core(peduncleBend)
   // Tiers along the Rachis. A tiered whorl's and a panicle's tiers along the rachis; a raceme has 2
-  // x this many florets, at least 4; the other layouts do not read it.
-  tierCount: f64 = 4 @range(1, 16) @core(whorlTiers)
+  // x this many florets, at least 4 (with flowersPerWhorl above 1, this many whorls); the other
+  // layouts do not read it. Measured: a foxglove's raceme 20 .. 80 flowers (Stace).
+  tierCount: f64 = 4 @range(1, 48) @core(whorlTiers)
+  // A raceme's flowers at each node: 1 alternate, on the golden angle; more, in whorls of this
+  // many evenly round the rachis, each whorl turned half a step from the last. Measured: an
+  // arrowhead's whorls of 3 (3 .. 5 whorls), a water plantain's 3 .. 10, a dead-nettle's or
+  // mint's verticillasters of 6 .. 20 (Stace).
+  flowersPerWhorl: f64 = 1 @range(1, 24)
+  // How long (years) a raceme's flowering runs up it: each flower opens, and its fruit sets
+  // and ripens, later by its place along the rachis (0 at the base, 1 at the tip) times this
+  // (acropetal; on top of phenologySpread01). Measured: a foxglove's spike opens over 4 .. 6
+  // weeks, about 0.1 (Stace; RHS), a bluebell's or a lupin's over 2 .. 3 weeks. 0 = together.
+  acropetalYears: f64 = 0 @range(0, 0.4)
   // Flowers / Branches / Rays per Tier. A tiered whorl's units in each whorl; a panicle's side
-  // branches in a tier, fewer toward the tip (to a quarter), at least 2; an umbel's rays; a raceme
-  // does not read it.
-  unitsPerTier: f64 = 6 @range(1, 20)
-  // Panicle: flowers in the umbellate cluster at each side branch's tip (an agave's); umbel: at
-  // each spoke's tip, the spokes then of three lengths (an elder's cyme); 1 = one flower.
-  flowersPerCluster: f64 = 1 @range(1, 40) @core(panicleClusterSize)
+  // branches in a tier, fewer toward the tip (to a quarter), at least 2; an umbel's rays (a
+  // carrot's 20 .. 40, a hogweed's 15 .. 30, a papyrus's 100 .. 200); a raceme does not read it.
+  unitsPerTier: f64 = 6 @range(1, 200)
+  // Panicle: flowers in the umbellate cluster at each side branch's tip (an agave's, at most
+  // 40); umbel: at each ray's tip (an umbellet; a carrot's 15 .. 60 flowers), at most 60, the
+  // rays then of three lengths (an elder's cyme) unless umbelRaySpreadDeg is set; 1 = one flower.
+  flowersPerCluster: f64 = 1 @range(1, 60) @core(panicleClusterSize)
+  // An umbel's ray length (m); null = 0.45 × peduncleLengthM, at least 0.06. Measured: a
+  // carrot's 3 .. 7 cm, a hogweed's 5 .. 10 cm, a papyrus's 10 .. 30 cm (Flora of Tropical East
+  // Africa).
+  umbelRayLengthM: f64? = null @range(0.003, 0.5) @core(umbelRayLength)
+  // The angle (degrees) an umbel's outermost rays stand from its peduncle, the rays spread evenly
+  // over the cap within it, all as long, each umbellet facing along its ray: a carrot's flat
+  // umbel about 70, a hogweed's 80, a papyrus's globe of rays 150. null = every ray at about 57
+  // degrees, in a ring.
+  umbelRaySpreadDeg: f64? = null @range(5, 175) @core(umbelRaySpread)
+  // A compound umbel's secondary rays (each umbellet flower's pedicel, m), drawn as stalks; null =
+  // 1.5 × petal length, at least 6 mm, not drawn. Measured: a carrot's 2 .. 10 mm, a hogweed's
+  // 5 .. 15 mm, a papyrus's 3 .. 5 spikelet-bearing rays 1 .. 3 cm.
+  umbelletRayLengthM: f64? = null @range(0.001, 0.2) @core(umbelletRayLength)
   // A spike's length (m): the part of its axis that bears florets.
   spikeLengthM: f64 = 0.08 @range(0.005, 0.6) @core(spikeLength)
   // A spike's radius at its widest, florets included (m).
@@ -1145,7 +1185,9 @@ struct Inflorescence {
   spikeRowCount: f64? = null @range(1, 12) @core(spikeRows)
   // The awn (bristle) at each floret's tip (m); 0 = awnless.
   spikeAwnLengthM: f64 = 0 @range(0, 0.25) @core(spikeAwnLength)
-  // Arc (degrees, 30..360) a tier's units spread over round the axis.
+  // Arc (degrees, 30..360) a tier's units spread over round the axis. A raceme's flowers too:
+  // under 360 they all stand to one side (a secund raceme), over this arc centred on the side
+  // its rachis bows down to: a bluebell's, a foxglove's or a lily of the valley's about 90 .. 120.
   unitArcDeg: f64 = 360
   // How far a tier's units point outward (with unitAlong).
   unitSplay01: f64 = 0.86 @core(unitSplay)
@@ -1159,8 +1201,32 @@ struct Inflorescence {
   apexFlowerTiltDeg: f64 = 0 @range(0, 90)
   // Apex Flowering Chance.
   apexFlowerProb01: f64 = 0.48 @range(0, 1) @core(apexFlowerProb)
-  // Spathe Wrap.
+  // Spathe Wrap: the spathe's length as a share of spatheLengthM; above 0.08 a spathe (a large
+  // bract) stands at the stalk's top, below the flowers.
   spatheWrap01: f64 = 0 @range(0, 1) @core(spatheWrap)
+  // Spathes: bracts like it evenly round the stalk's top. Measured: an arum's, a calla's or a
+  // bird of paradise's 1; a bougainvillea's 3 round each cluster of 3 flowers.
+  spatheCount: f64 = 1 @range(1, 12)
+  // A spathe's length (m) at a spatheWrap01 of 1; null = 1.94 × the petal length, at least 8 cm.
+  // Measured: a bird of paradise's 10 .. 20 cm, a lords-and-ladies' 15 .. 25 cm, an Anthurium's
+  // 8 .. 20 cm, a bougainvillea's bracts 2.5 .. 5 cm.
+  spatheLengthM: f64? = null @range(0.005, 0.6) @core(spatheLength)
+  // A spathe's width over its length (an Anthurium's heart-shaped spathe about 0.7, a
+  // bougainvillea's ovate bract 0.6, a bird of paradise's boat 0.25).
+  spatheWidthRatio: f64 = 0.96 @range(0.1, 1.5) @core(spatheWidth)
+  // The angle (degrees) a spathe leans from the stalk's line; null = about 16. An arum's hood
+  // stands near 10, an Anthurium's spathe spreads 60 .. 90, a bird of paradise's boat about 90
+  // from its peduncle.
+  spatheSpreadDeg: f64? = null @range(0, 120) @core(spatheSpread)
+  // Albedo of the spathe, from its base; null = the petal albedo.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  spatheAlbedo: Albedo? = null @range(0.01, 0.85) @core(spatheColor)
+  // Albedo of the spathe's tip, its colour running to it from the base; null = the spathe
+  // albedo (white, when that is null too).
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  spatheTipAlbedo: Albedo? = null @range(0.01, 0.85) @core(spatheTipColor)
   // Albedo: bract.
   // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
   // reflects its own colour up to that and absorbs the rest down to about 0.02.
@@ -1237,6 +1303,18 @@ struct Flower {
   // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
   // reflects its own colour up to that and absorbs the rest down to about 0.02.
   openFloretAlbedo: Albedo? = null @range(0.01, 0.85) @core(openFloretColor)
+  // Capitulum fruit: the achenes a head ripens, each an instance of the fruit template (without
+  // a flower) on the receptacle, from the fruit's set; 0 = the head bears none. Measured: a
+  // dandelion's 150 .. 200, a salsify's 50 .. 80, a sunflower's 1000 .. 2000.
+  capitulumFruitCount: f64 = 0 @range(0, 2000) @core(capitulumFruits)
+  // The angle (degrees) a capitulum's outermost fruit point from its axis, the fruit spread
+  // evenly over the directions within it: up to 90 their feet spread over the disc's face (a
+  // sunflower's achenes stand in it, about 10); past 90 round the receptacle's dome (a
+  // dandelion's or salsify's seed clock, a near sphere: 160 .. 170).
+  capitulumFruitSpreadDeg: f64 = 90 @range(0, 180) @core(capitulumFruitSpread)
+  // How deep a capitulum's fruit stand in the head, a share of their length (a sunflower's
+  // achenes about 0.7, their tops showing; a clock's 0, on the receptacle).
+  capitulumFruitSink01: f64 = 0 @range(0, 1) @core(capitulumFruitSink)
   // Involucre: the bracts (phyllaries) that cup a capitulum's back, in overlapping series round
   // its rim, in the calyx's albedo; 0 = none.
   involucreBractCount: f64 = 0 @range(0, 120) @core(involucreBracts)
@@ -1260,8 +1338,9 @@ struct Flower {
   // Albedo: calyx.
   // Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
   // patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
-  // chlorophyll absorbs much of the red and blue, not all.
-  calyxAlbedo: Albedo = [0.075, 0.166, 0.034] @range(0.01, 0.2) @chroma(0.45, 0.9, 0.2, 0.8) @core(calyxColor)
+  // chlorophyll absorbs much of the red and blue, not all. A coloured calyx is a petal's
+  // (fuchsia's red sepals, a hellebore's or clematis's): up to about 0.85, down to 0.02.
+  calyxAlbedo: Albedo = [0.075, 0.166, 0.034] @range(0.01, 0.85) @core(calyxColor)
   // Albedo: floral center.
   // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
   // reflects its own colour up to that and absorbs the rest down to about 0.02.
@@ -1282,8 +1361,10 @@ struct Fruit {
   aggregation: PericarpAggregation = Simple @core(fruitAggregation)
   // Drupelets (Fruitlets).
   subunitCount: f64 = 22 @range(4, 200)
-  // Fruit Radius (m).
-  radiusM: f64 = 0.045 @range(0.002, 0.32) @core(fruitScale)
+  // Fruit Radius (m): half the fruit's greatest width. Measured: an Arabidopsis silique about
+  // 0.4 mm, a poppy capsule 6 .. 10 mm, a cherry 10 mm, an apple 35 .. 45 mm. Below 2 mm a
+  // fruit is drawn at least as long as it is wide.
+  radiusM: f64 = 0.045 @range(0.0003, 0.32) @core(fruitScale)
   // Fruit Elongation (length / width).
   elongation: f64 = 1.1 @range(0.45, 16) @core(fruitElongation)
   // Fruit Density (kg/m³). A fruit's mass at full size is this times
@@ -1351,6 +1432,42 @@ struct Fruit {
   // acorns, beech mast, chestnuts, walnuts about 0.4 (taken or sprouting by spring); pine and
   // spruce cones 2 .. 5. Fir and cedar cones shatter on the tree: 0.
   groundYears: f64 = 0 @range(0, 10) @core(fruitGroundYears)
+  // Beak: a slender stalk from the fruit's tip to its pappus (m, on a full-size fruit; 0 none).
+  // Measured: a dandelion's achene 3 .. 4 mm with a beak 8 .. 12 mm, a salsify's 10 .. 30 mm
+  // (Stace).
+  beakLengthM: f64 = 0 @range(0, 0.1) @core(fruitBeakLength)
+  // Pappus: a parasol of bristles at the fruit's tip (or its beak's), each as long as this (m, on
+  // a full-size fruit; 0 none). Measured: a dandelion's 5 .. 7 mm, a salsify's feathery 15 .. 30
+  // mm, a thistle's 15 .. 25 mm.
+  pappusLengthM: f64 = 0 @range(0, 0.1) @core(fruitPappusLength)
+  // How far (degrees) the pappus bristles spread from the fruit's axis: a dandelion's parasol
+  // about 80, a thistle's or cotton grass's brush 30 .. 50.
+  pappusSpreadDeg: f64 = 75 @range(5, 120) @core(fruitPappusSpreadDeg)
+  // Albedo: pappus.
+  // Measured, dead and dry tissue and hairs: straw and dead leaves about 0.1 .. 0.5; white hairs
+  // (a pappus, cotton lint) about 0.7 .. 0.85.
+  pappusAlbedo: Albedo = [0.8, 0.8, 0.78] @range(0.02, 0.85) @core(fruitPappusColor)
+  // Valves: a dehiscent fruit splits into this many when ripe, each turning back from its base
+  // by valveOpenDeg, and stays open till it falls (the closed fruit and the open one are
+  // separate instance sets of one fruit, the closed gone as the open appears); 0 (or 1) stays
+  // closed. Measured: a pea pod's or a silique's 2, a lily's, a horse chestnut's or a castor's
+  // capsule 3, a cotton boll 3 .. 5. With a cupule, the cupule splits with it.
+  valveCount: f64 = 0 @range(0, 6) @core(fruitValves)
+  // How far (degrees) an open fruit's valves turn back from its axis (a cotton boll's or a horse
+  // chestnut's husk about 60 .. 90, a pea pod gaping 15 .. 25).
+  valveOpenDeg: f64 = 60 @range(5, 170) @core(fruitValveOpenDeg)
+  // Seeds an open fruit bares: a long one's (elongation 2 or more) in a row along its axis, a
+  // round one's round its axis. Measured: a pea's 4 .. 10, a horse chestnut's 1 .. 3; a cotton
+  // boll's 3 .. 5 locks of lint.
+  seedCount: f64 = 0 @range(0, 40) @core(fruitSeedCount)
+  // A bared seed's radius (m, in a full-size fruit). Measured: a pea's 3 .. 5 mm, a horse
+  // chestnut's 12 .. 20 mm, a castor's 4 .. 6 mm; a cotton boll's locks of lint swell to about
+  // the boll's radius.
+  seedRadiusM: f64 = 0.004 @range(0.0003, 0.05) @core(fruitSeedRadius)
+  // Albedo: seed (the bared seeds, or a cotton boll's lint).
+  // Measured, seeds and lint: a pea's green about [0.15, 0.25, 0.08], a conker's red-brown about
+  // [0.2, 0.07, 0.03], cotton lint about 0.75 .. 0.8.
+  seedAlbedo: Albedo = [0.2, 0.1, 0.04] @range(0.02, 0.85) @core(fruitSeedColor)
   // Seeds set in the flat face a distal truncation leaves, on the golden angle (a lotus's
   // receptacle holds about 10 .. 30); 0 = none.
   faceSeedCount: f64 = 0 @range(0, 60) @core(fruitFaceSeeds)

@@ -213,6 +213,25 @@ export type Preset = VerdantPreset;
 // last PART_BYTES long, so a large plant's block needs no one span of the module's memory: the
 // generated module and worker join them; a C host joins them, or reads a block of one part
 // where it is.
+// fruit.radiusM: range 0.0003 .. 0.32 (was 0.002), a fruit no longer at least 2 mm across.
+// flower.capitulumFruitCount, capitulumFruitSpreadDeg, capitulumFruitSink01: a capitulum's
+// achenes on its receptacle (a seed clock, a ripening sunflower); fruit.beakLengthM,
+// pappusLengthM, pappusSpreadDeg, pappusAlbedo: a fruit's beak and its parasol of bristles.
+// inflorescence.flowersPerWhorl: a raceme's flowers in whorls; unitArcDeg below 360 now makes a
+// raceme secund, its flowers to the side it nods to.
+// inflorescence.spatheCount, spatheLengthM, spatheWidthRatio, spatheSpreadDeg, spatheAlbedo,
+// spatheTipAlbedo: spathes and showy bracts with a size, lean and colour of their own.
+// inflorescence.peduncleBendDeg: a peduncle turning its head off the stalk's line.
+// inflorescence.umbelRayLengthM, umbelRaySpreadDeg, umbelletRayLengthM: an umbel's rays spread
+// over a cap, and a compound umbel's secondary rays drawn; unitsPerTier: range 1 .. 200 (was
+// 20), flowersPerCluster 1 .. 60 (was 40).
+// fruit.valveCount, valveOpenDeg, seedCount, seedRadiusM, seedAlbedo: a dehiscent fruit split
+// into valves when ripe, with its seeds bared (two instance sets per fruit, closed then open:
+// see InstanceSet.timeline).
+// staminate.stalkLengthM: a bare stalk under each catkin, pollen cone or strobilus.
+// inflorescence.rachisRadiusM: a rachis's own radius; tierCount: range 1 .. 48 (was 16).
+// inflorescence.acropetalYears: a raceme's flowers opening in order from its base up.
+// flower.calyxAlbedo: range 0.01 .. 0.85, any hue (was green, 0.01 .. 0.2).
 const API_VERSION: i32 = 39
 
 // A pass of the build as it starts: its name, and the fraction of the build done.

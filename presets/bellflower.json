@@ -3,7 +3,7 @@
   "Peach-leaved bellflower (Campanula persicifolia): a perennial with an evergreen rosette of narrow glossy leaves, sending up slender leafy stems 50 .. 90 cm topped by a loose one-sided raceme of wide open lilac-blue bells",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "orders[0].leaf.sizeM: rosette leaves oblanceolate, 10 .. 20 cm by 1 .. 1.5 cm, finely crenate; the stem leaves linear, smaller (Flora Europaea; Stace)",
-  "inflorescence.tierCount: 3 .. 8 flowers to a raceme",
+  "inflorescence.tierCount: 3 .. 8 flowers to a raceme, loose and one-sided (inflorescence.unitArcDeg)",
   "flower.petalLengthM: corolla broadly bell-shaped, 2.5 .. 4 cm long and as wide, five short lobes, blue-violet (or white)",
   "inflorescence.culmLeafCount: the flowering stems carry a few small linear leaves",
   "ecology.warmestMonthMinC: its site: open woods and meadows of Europe to the Caucasus"
@@ -59,6 +59,7 @@
   "inflorescence.culmLeafCount": 4,
   "inflorescence.culmLeafLengthRatio": 0.5,
   "inflorescence.tierCount": 3,
+  "inflorescence.unitArcDeg": 120,
   "inflorescence.peduncleLengthM": 0.2,
   "inflorescence.peduncleGravitropism": -0.6,
   "flower.petalCount": 5,

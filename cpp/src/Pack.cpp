@@ -1883,7 +1883,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     if (reproductionSet.swells) sets[setOf[id]].swells = true;
     sets[setOf[id]].ripeNod = js::Max(sets[setOf[id]].ripeNod, reproductionSet.ripeNod);
     sets[setOf[id]].sizeAtSet = js::Max(sets[setOf[id]].sizeAtSet, reproductionSet.sizeAtSet);
-    if (reproductionSet.kind == 1 && !reproductionSet.onGround) fallenFruit(reproductionSet, packTemplates[size_t(id)], id);
+    if (reproductionSet.kind == 1 && !reproductionSet.onGround && !reproductionSet.dehisces) fallenFruit(reproductionSet, packTemplates[size_t(id)], id);
   }
   const double tubeAge = grower.tubes.age;
   // the seasons in which the plant drawn changes: of the instances there at its age

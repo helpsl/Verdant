@@ -53,6 +53,8 @@ constexpr double SCALE_SHOOT_THINNING = 0.75, SCALE_SHOOT_RELIEF = 0.12, SCALES_
 // shoot's axis at the tip and in an axil (rad); how long it takes to lengthen before it is
 // out, and to drop once shed (years)
 constexpr int CATKIN_LOD_SIDES[3] = {6, 4, 3}, CATKIN_LOD_RINGS[3] = {12, 4, 2};
+// a stalked catkin's or strobilus's stalk radius, in the catkin's radii
+constexpr double CATKIN_STALK_RADIUS = 0.35;
 constexpr double CATKIN_SCALE_RELIEF = 0.14, CATKIN_TIP_LEAN = 0.6, CATKIN_AXIL_LEAN = 1.0, CATKIN_GROWING_SPAN = 0.06, CATKIN_SHEDDING_SPAN = 0.03;
 // a leaf that outlives this much thickening of its wood, in its own sizes, is seated anew (at most so many times)
 constexpr double LEAF_SEAT_STEP = 0.3, MAX_LEAF_SEATS = 8;
@@ -936,15 +938,34 @@ void Grower::axisFoliage() {
     if (catkinTemplate < 0) {
       const Vec3 flowerColor = HexRgb(config.staminateColor.view());
       const double radiusRatio = Clamp(config.staminateRadius, 0.0008, 0.02) / Clamp(config.staminateLength, 0.004, 0.3);
-      auto keyed = [&](double shade) {
+      // a stalk under it (staminate.stalkLengthM), in catkin lengths
+      const double stalkShare = Clamp(config.staminateStalkLength, 0, 0.3) / Clamp(config.staminateLength, 0.004, 0.3);
+      auto keyedIn = [&](const Vec3& albedo, double shade) {
         Color color = Color::sized(9);
-        for (int k = 0; k < 9; k++) color[k] = flowerColor[static_cast<size_t>(k % 3)] * shade;
+        for (int k = 0; k < 9; k++) color[k] = albedo[static_cast<size_t>(k % 3)] * shade;
         return color;
       };
+      auto keyed = [&](double shade) { return keyedIn(flowerColor, shade); };
       LeafSet leafSet;
       for (size_t lod = 0; lod < std::size(CATKIN_LOD_SIDES); lod++) {
         const int sides = CATKIN_LOD_SIDES[lod], rings = CATKIN_LOD_RINGS[lod];
         MeshBuffer mesh;
+        if (stalkShare > 0) {
+          const Color stalkColor = keyedIn(HexRgb(config.stalkColor.view()), 1);
+          const double stalkRadius = radiusRatio * CATKIN_STALK_RADIUS;
+          for (int ring = 0; ring <= 1; ring++)
+            for (int side = 0; side <= sides; side++) {
+              const double angle = static_cast<double>(side) / sides * 2 * js::PI, along = ring * stalkShare;
+              mesh.addVertex({js::Cos(angle) * stalkRadius, js::Sin(angle) * stalkRadius, along}, {js::Cos(angle), js::Sin(angle), 0}, static_cast<double>(side) / sides, 0, stalkColor,
+                             {0, 0.5 * along / (1 + stalkShare), 0}, 0, 1);
+            }
+          const uint32_t stride = static_cast<uint32_t>(sides) + 1;
+          for (uint32_t side = 0; side < static_cast<uint32_t>(sides); side++) {
+            mesh.tri(side, side + 1, side + stride);
+            mesh.tri(side + 1, side + stride + 1, side + stride);
+          }
+        }
+        const uint32_t catkinStart = mesh.count;
         for (int ring = 0; ring <= rings; ring++) {
           const double along = static_cast<double>(ring) / rings;
           // a blunt spindle; at the full level its rings stand in and out, light and dark, as its scales do
@@ -953,13 +974,14 @@ void Grower::axisFoliage() {
           const Color color = keyed(scaled ? (ring % 2 ? 1.12 : 0.8) : 1);
           for (int side = 0; side <= sides; side++) {
             const double angle = static_cast<double>(side) / sides * 2 * js::PI;
-            mesh.addVertex({js::Cos(angle) * radius, js::Sin(angle) * radius, along}, {js::Cos(angle), js::Sin(angle), 0}, static_cast<double>(side) / sides, along, color, {0, 0.5 * along, 0}, 0, 1);
+            mesh.addVertex({js::Cos(angle) * radius, js::Sin(angle) * radius, stalkShare + along}, {js::Cos(angle), js::Sin(angle), 0}, static_cast<double>(side) / sides, along, color,
+                           {0, 0.5 * (stalkShare + along) / (1 + stalkShare), 0}, 0, 1);
           }
         }
         const uint32_t stride = static_cast<uint32_t>(sides) + 1;
         for (uint32_t ring = 0; ring < static_cast<uint32_t>(rings); ring++)
           for (uint32_t side = 0; side < static_cast<uint32_t>(sides); side++) {
-            const uint32_t corner = ring * stride + side;
+            const uint32_t corner = catkinStart + ring * stride + side;
             mesh.tri(corner, corner + 1, corner + stride);
             mesh.tri(corner + 1, corner + stride + 1, corner + stride);
           }
