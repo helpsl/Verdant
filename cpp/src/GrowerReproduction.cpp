@@ -1240,6 +1240,7 @@ struct ReproductionPass {
       const bool whorlAngled = !IsNull(config.outerWhorlAngleDeg) || !IsNull(config.innerWhorlAngleDeg);
       const bool hasInnerColor = !config.innerWhorlColor.null && config.innerWhorlColor.n > 0;
       const Vec3 innerRgb = hasInnerColor ? HexRgb(config.innerWhorlColor.view()) : petalRgb;
+      const bool hasPetalTip = !config.petalTipColor.null && config.petalTipColor.n > 0;
       const Vec3 innerBaseColor = hasPetalTip ? innerRgb : vector3::Scale(innerRgb, 0.82);
       const Vec3 innerTipColor = hasPetalTip ? petalTipColor : vector3::Lerp(innerRgb, {1, 1, 1}, 0.22);
       const double outerApex = Clamp(js::OrElse(config.petalApexShape, 0), 0, 1);
