@@ -388,7 +388,7 @@ std::vector<double> Grower::nodeLeafAreas(const Branch& branch, double yearTime,
       // (and a spur's tuft, needles.onShortShoots, at a node of any age)
       const double needleArea = leafSize * leafSize * js::Max(0.02, settings.laminaAspect);
       if (settings.needlesOnShortShoots && branch.nodes[i]->isNode)
-        areas[i] = shortShootFraction * js::Max(1, js::Round(settings.shortShootLeaves)) * needleArea * (branch.nodes[i]->hasBuds ? static_cast<double>(branch.nodes[i]->buds.size()) : 1);
+        areas[i] = shortShootFraction * js::Max(1, js::Round(settings.shortShootLeaves)) * needleArea * (branch.nodes[i]->hasBuds ? static_cast<double>(budsOf(*branch.nodes[i]).size()) : 1);
       if (nodeLeafState < 2) continue;
       const double segmentLength = vector3::Len(vector3::Sub(branch.nodes[i]->position, branch.nodes[i - 1]->position));
       areas[i] += settings.needlesPerM * segmentLength * leafSize * leafSize * js::Max(0.02, settings.laminaAspect);
@@ -398,10 +398,10 @@ std::vector<double> Grower::nodeLeafAreas(const Branch& branch, double yearTime,
       const double juvenileOne = juvenileSize * juvenileSize * (juvenile.leafComplexity == LeafComplexity::Simple ? 0.3 * js::Max(0.01, juvenile.laminaAspect) * 2 : 0.35);
       const double juvenilePerBud = juvenile.leafCluster * (1 - shortShootFraction) + shortShootFraction * js::Max(1, js::Round(juvenile.shortShootLeaves));
       areas[i] = juvenileOne * (nodeLeafState == 2 ? juvenilePerBud : shortShootFraction * js::Max(1, js::Round(juvenile.shortShootLeaves))) *
-                 (branch.nodes[i]->hasBuds ? static_cast<double>(branch.nodes[i]->buds.size()) : 1);
+                 (branch.nodes[i]->hasBuds ? static_cast<double>(budsOf(*branch.nodes[i]).size()) : 1);
     } else if (branch.nodes[i]->isNode) {
       areas[i] = one * (nodeLeafState == 2 ? perBud : shortShootFraction * js::Max(1, js::Round(settings.shortShootLeaves))) *
-                 (branch.nodes[i]->hasBuds ? static_cast<double>(branch.nodes[i]->buds.size()) : 1);
+                 (branch.nodes[i]->hasBuds ? static_cast<double>(budsOf(*branch.nodes[i]).size()) : 1);
     }
   }
   return areas;
@@ -805,10 +805,10 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       if (isNode) {
         node->hasBuds = true;
         node->isJuvenile = nodeNumber < juvenileNodeCount;
-        node->buds = keepBuds(budsAt(nodeNumber++));
+        keepBuds(*node, budsAt(nodeNumber++));
       }
       if (supported || supportNormal) {
-        node->support = int32_t(nodeSupports.size());
+        extraOf(*node)[0] = int32_t(nodeSupports.size());
         nodeSupports.push_back({supported, supportNormal, supportRadius});
       }
       branch->nodes.push_back(node);
@@ -839,7 +839,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
 
     // Node deflection
     if (isNode && settings.nodeDeflectionDeg > 0) {
-      const BudAzimuths& buds = branch->nodes.back()->buds;
+      const BudAzimuths buds = budsOf(*branch->nodes.back());
       double budSumX = 0, budSumY = 0;
       for (const double budAzimuth : buds) {
         budSumX += js::Cos(budAzimuth);
@@ -884,9 +884,9 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       if (axisRandom.next() > settings.budBreakProb) continue;
       if (nodeIndex == shootsAt) continue; // (a node's buds break once)
       shootsAt = nodeIndex;
-      for (size_t budIndex = 0; budIndex < node.buds.size(); budIndex++) {
+      for (size_t budIndex = 0; budIndex < budsOf(node).size(); budIndex++) {
         if (pendingAxes() >= static_cast<size_t>(maxBranches)) break;
-        const double budAzimuth = settings.crossSectionMode == CrossSection::CladodeFlat ? (js::Cos(node.buds[budIndex]) >= 0 ? 0 : js::PI) : node.buds[budIndex];
+        const double budAzimuth = settings.crossSectionMode == CrossSection::CladodeFlat ? (js::Cos(budsOf(node)[budIndex]) >= 0 ? 0 : js::PI) : budsOf(node)[budIndex];
         const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budAzimuth + axisRandom.nextSigned() * DegreesToRadians(settings.azimuthJitter));
         const double insertionAngle = lowGravityInsertion(DegreesToRadians(childSettings.insertionAngle + axisRandom.nextSigned() * childSettings.insertionJitter));
         const Vec3 childDirection = procumbent(vector3::Norm(vector3::Add(vector3::Scale(node.direction, js::Cos(insertionAngle)), vector3::Scale(radial, js::Sin(insertionAngle)))));
@@ -921,9 +921,9 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       if (hashFraction(0, 0x657262) > settings.budBreakProb) continue;
       // the parent was this share of its length when the crown's base rose past the shoot and shed it
       const double youngShare = js::Min(1, node.axisFraction / settings.spawnStart);
-      for (size_t budIndex = 0; budIndex < node.buds.size(); budIndex++) {
+      for (size_t budIndex = 0; budIndex < budsOf(node).size(); budIndex++) {
         const auto budSlot = static_cast<double>(budIndex);
-        const Vec3 radial = vector3::RotAxis(node.normal, node.direction, node.buds[budIndex] + (hashFraction(budSlot, 0x65617a) * 2 - 1) * DegreesToRadians(settings.azimuthJitter));
+        const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budsOf(node)[budIndex] + (hashFraction(budSlot, 0x65617a) * 2 - 1) * DegreesToRadians(settings.azimuthJitter));
         const double insertionAngle = lowGravityInsertion(DegreesToRadians(childSettings.insertionAngle + (hashFraction(budSlot, 0x65696e) * 2 - 1) * childSettings.insertionJitter));
         const Vec3 childDirection = procumbent(vector3::Norm(vector3::Add(vector3::Scale(node.direction, js::Cos(insertionAngle)), vector3::Scale(radial, js::Sin(insertionAngle)))));
         const double lengthWeight = Mix(js::Max(0.03, 1.05 - node.axisFraction * settings.lateralLengthTaper), 0.45 + js::Sin(node.axisFraction * js::PI) * 0.65, settings.acrotony);

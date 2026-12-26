@@ -271,26 +271,39 @@ bool Grower::canLeaf(Branch& branch) {
   return leafy;
 }
 
-void Grower::deposit(FoliageLight& field, double yearTime, double multiplier) {
+void Grower::deposit(FoliageLight& field, double yearTime, double multiplier, bool keepAreas) {
   const double woodPerLeafArea = js::Max(1e-6, config.woodAreaPerLeafArea);
-  for (Branch* branch : branches) {
+  // (not kept: each axis's leaf areas summed now and worked out again as it is laid in the
+  // field, so they are never all held at once; a tall tree's nodes run to millions)
+  std::vector<double> ownTotals;
+  if (!keepAreas) ownTotals.assign(branches.size(), 0.0);
+  for (size_t branchIndex = 0; branchIndex < branches.size(); branchIndex++) {
+    Branch* branch = branches[branchIndex];
     branch->hasLeafAreasAt = branch->birth <= yearTime && branch->death > yearTime;
     if (branch->hasLeafAreasAt)
       branch->leafAreasAt = nodeLeafAreas(*branch, yearTime, multiplier);
     else
       branch->leafAreasAt.clear();
+    if (!keepAreas) {
+      for (const double area : branch->leafAreasAt) ownTotals[branchIndex] += area;
+      std::vector<double>().swap(branch->leafAreasAt);
+    }
   }
   for (size_t branchIndex = branches.size(); branchIndex-- > 0;) {
     Branch* branch = branches[branchIndex];
     double total = 0;
     if (branch->hasLeafAreasAt) {
-      for (const double area : branch->leafAreasAt) total += area;
+      if (keepAreas)
+        for (const double area : branch->leafAreasAt) total += area;
+      else
+        total = ownTotals[branchIndex];
       for (const Child& child : branch->children) total += js::OrElse(child.branch->carried, 0);
     }
     branch->carried = total;
   }
   for (Branch* branch : branches) {
     if (!branch->hasLeafAreasAt) continue;
+    if (!keepAreas) branch->leafAreasAt = nodeLeafAreas(*branch, yearTime, multiplier);
     const double clumping = Clamp(orderSettings(settingsOrder(*branch)).clumpingIndex, 0.05, 1);
     const bool byLeaves = canLeaf(*branch);
     const std::vector<Node*>& nodes = branch->nodes;
@@ -312,6 +325,7 @@ void Grower::deposit(FoliageLight& field, double yearTime, double multiplier) {
       }
       if (branch->leafAreasAt[i] > 0) field.add(node.position, branch->leafAreasAt[i] * clumping);
     }
+    if (!keepAreas) std::vector<double>().swap(branch->leafAreasAt);
   }
 }
 
@@ -331,7 +345,7 @@ FoliageLight Grower::foliageAt(double yearTime) {
     keepHas.push_back(branch->hasLeafAreasAt);
   }
   FoliageLight field(fieldExtent, foliageResolution);
-  deposit(field, yearTime, Mix(0.38, 1.0, Clamp(yearTime / yearsToMaturity, 0, 1)));
+  deposit(field, yearTime, Mix(0.38, 1.0, Clamp(yearTime / yearsToMaturity, 0, 1)), false);
   for (size_t i = 0; i < branches.size(); i++) {
     branches[i]->leafAreasAt = std::move(keep[i].first);
     branches[i]->carried = keep[i].second;
@@ -776,7 +790,7 @@ void Grower::shed() {
         node->position = vector3::Lerp(keptNode->position, cutNode->position, js::Max(fraction, 1e-3));
         node->isNode = false;
         node->hasBuds = false;
-        node->buds.clear();
+        node->budCount = 0;
         node->formedAt = ageYears;
         nodes.push_back(node);
       }
