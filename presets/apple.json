@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.lichenCover01: old orchard trees carry grey-green lichens (Evernia, Parmelia) on limbs and twigs (field accounts; the cover an estimate)",
   "flower.filamentAlbedo: white filaments",
   "flower.antherAlbedo: yellow pollen",
   "flower.stamenLengthRatio: see flower.stamenCount",
@@ -20,6 +21,7 @@
   "orders[0].branchingStart01: a clear trunk of about a metre under an open-centred crown, no leader"
  ],
  "params": {
+  "wood.lichenCover01": 0.3,
   "flower.filamentAlbedo": [0.7, 0.7, 0.65],
   "flower.antherAlbedo": [0.7, 0.45, 0.03],
   "flower.stamenLengthRatio": 0.45,

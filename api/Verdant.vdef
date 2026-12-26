@@ -215,6 +215,10 @@ export type Preset = VerdantPreset;
 // where it is.
 // wood.deadBranchYearsPerCm: shoots the shade killed stand on as dead wood, bare tubes in
 // tintColors[0] (dead bark) that stop thickening at their death and fall years later.
+// wood.mossCover01, mossAlbedo, mossUpward01, mossShade01, lichenCover01, lichenAlbedo,
+// lichenUpward01, lichenShade01: moss and lichen over the bark, BarkExtras.moss and lichen
+// (BarkEpiphyte), favouring the upper and the shaded side (extras.bark is then written for a
+// Smooth pattern too).
 // flower.antherAlbedo and filamentAlbedo: the stamens' anthers and filaments in colours of
 // their own.
 const API_VERSION: i32 = 39

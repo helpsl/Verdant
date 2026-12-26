@@ -880,6 +880,33 @@ struct Wood {
   // Albedo: young bark.
   // Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.
   youngBarkAlbedo: Albedo = [0.09, 0.04, 0.025] @range(0.02, 0.75) @core(youngBarkColor)
+  // Moss Cover: the share of the bark that moss cushions cover where they grow best (the upper,
+  // shaded side of old wood; Material.extras.bark.moss); 0 = none. Over bark and dead wood, in
+  // patches a few centimetres across, on stems from about 1 cm thick (fully from 3 cm).
+  mossCover01: f64 = 0 @range(0, 1) @core(mossCover)
+  // Albedo: moss.
+  // Measured, mosses (pleurocarpous and cushion mosses, moist): about 0.05 .. 0.15 in green,
+  // darker in red and blue; dry moss paler and browner.
+  mossAlbedo: Albedo = [0.05, 0.1, 0.025] @range(0.02, 0.25) @core(mossColor)
+  // Moss Upward: how strongly moss keeps to the bark's upper side (0 all round, 1 the top of a
+  // limb about three times as covered as a trunk's side, its underside bare).
+  mossUpward01: f64 = 0.7 @range(0, 1) @core(mossUpward)
+  // Moss Shade: how strongly moss keeps to the shade (the bark's ambient occlusion: 0 alike in
+  // sun and shade, 1 none in full light and twice the cover in deep shade).
+  mossShade01: f64 = 0.7 @range(0, 1) @core(mossShade)
+  // Lichen Cover: the share of the bark that crustose and foliose lichens cover where they grow
+  // best (Material.extras.bark.lichen); 0 = none. Under the moss, in patches about 2 cm
+  // across, on stems from a few millimetres thick (fully from 8 mm).
+  lichenCover01: f64 = 0 @range(0, 1) @core(lichenCover)
+  // Albedo: lichen.
+  // Measured, crustose and foliose bark lichens: pale grey-green about 0.25 .. 0.45 (Lecanora,
+  // Parmelia, Hypogymnia), yellow-orange Xanthoria up to 0.5 in red.
+  lichenAlbedo: Albedo = [0.3, 0.33, 0.26] @range(0.05, 0.6) @core(lichenColor)
+  // Lichen Upward: how strongly lichens keep to the bark's upper side (as mossUpward01).
+  lichenUpward01: f64 = 0.2 @range(0, 1) @core(lichenUpward)
+  // Lichen Shade: how strongly lichens keep to the shade (as mossShade01; most bark lichens
+  // want light, 0).
+  lichenShade01: f64 = 0 @range(0, 1) @core(lichenShade)
   // Albedo: stem green.
   // Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
   // patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;

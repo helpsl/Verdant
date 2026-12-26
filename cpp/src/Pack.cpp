@@ -1335,7 +1335,8 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
                glossFactor = Clamp(js::OrElse(gloss, 0), 0, 1);
   const bool aged = bark != nullptr && bark->oldBarkFromRadius > 0;
   const bool young = bark != nullptr && bark->youngBarkToRadius > 0;
-  const bool patterned = bark != nullptr && (bark->barkPattern != BarkPattern::Smooth || aged || young);
+  const bool mossy = bark != nullptr && bark->mossCover > 0, lichened = bark != nullptr && bark->lichenCover > 0;
+  const bool patterned = bark != nullptr && (bark->barkPattern != BarkPattern::Smooth || aged || young || mossy || lichened);
   VerdantMaterial out{};
   out.name = static_cast<uint8_t>(name);
   Fill(out.pbrMetallicRoughness.baseColorFactor, {1, 1, 1, 1});
@@ -1381,6 +1382,19 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
       Fill(youngBark.color, HexRgb(bark->youngBarkColor.view()));
       written.young = block.add(youngBark);
     }
+    // moss cushions a few cm across on old wood; lichen crusts smaller, on twigs too
+    auto epiphyte = [&](double cover, std::string_view color, double upward, double shade, double fullFromRadius, double patch) {
+      VerdantBarkEpiphyte layer{};
+      Fill(layer.color, HexRgb(color));
+      layer.cover01 = Clamp(cover, 0, 1);
+      layer.upward01 = Clamp(upward, 0, 1);
+      layer.shade01 = Clamp(shade, 0, 1);
+      layer.fullFromRadiusM = fullFromRadius;
+      layer.patchM = patch;
+      return block.add(layer);
+    };
+    if (mossy) written.moss = epiphyte(bark->mossCover, bark->mossColor.view(), bark->mossUpward, bark->mossShade, 0.015, 0.04);
+    if (lichened) written.lichen = epiphyte(bark->lichenCover, bark->lichenColor.view(), bark->lichenUpward, bark->lichenShade, 0.004, 0.02);
     out.extras = block.add(extras);
   }
   if (transmissionFactor <= 0 && hairFactor <= 0 && bloomFactor <= 0 && glossFactor <= 0) return out;

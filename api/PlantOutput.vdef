@@ -660,6 +660,30 @@ record BarkExtras {
   young?: YoungBark
   // The pattern's maps, when it is not Smooth.
   texture?: BarkTexture
+  // With wood.mossCover01: moss over the bark, the old and young bark and the dead (a point's
+  // tint, as the pattern), over the lichen.
+  moss?: BarkEpiphyte
+  // With wood.lichenCover01: lichen over the bark, under the moss.
+  lichen?: BarkEpiphyte
+}
+
+// Moss or lichen over the bark, drawn over its colour, pattern and relief. At a point of
+// bark (its normal n, +Y up; its ambient occlusion a, 1 open; the tube's radius there r):
+//   density = clamp(cover01 × mix(1, clamp(0.5 + n.y, 0, 1.5), upward01)
+//                     × mix(1, 2 (1 - a), shade01) × smoothstep(fullFromRadiusM / 4, fullFromRadiusM, r), 0, 1)
+// and the layer covers the point where a noise over the bark's surface (0..1, about uniform,
+// in patches about patchM across, fixed to the bark) lies under density: about that share
+// of the bark there. Far off, its colour mixed in by density.
+record BarkEpiphyte {
+  // wood.mossAlbedo or wood.lichenAlbedo.
+  color: f64[3]
+  cover01: f64
+  upward01: f64
+  shade01: f64
+  // The stem radius it covers fully from (m); none under a quarter of it.
+  fullFromRadiusM: f64
+  // Its patches' size (m).
+  patchM: f64
 }
 
 // A bark pattern's maps (PlantMaterials.images, repeating): one tile tileM[0] round a stem

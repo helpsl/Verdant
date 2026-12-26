@@ -1,5 +1,7 @@
 {
  "notes": [
+  "wood.lichenCover01: and foliose and crustose lichens (Parmelia, Lecanora) over the rest of the bark (an estimate)",
+  "wood.mossCover01: old oaks carry moss on the upper sides of limbs and the shaded trunk, richest in humid sites (field accounts; the cover an estimate)",
   "wood.deadBranchYearsPerCm: shaded-out branches die back and stand a few years as dead wood in the crown (an estimate)",
   "fruit.groundYears: about how long a fallen fruit lies under the tree (acorns are taken by jays and squirrels or sprout by spring; an estimate)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
@@ -18,6 +20,8 @@
   "wood.barkPattern: deeply furrowed"
  ],
  "params": {
+  "wood.lichenCover01": 0.3,
+  "wood.mossCover01": 0.3,
   "wood.deadBranchYearsPerCm": 1,
   "fruit.groundYears": 0.4,
   "growth.leafLitterYears": 2,

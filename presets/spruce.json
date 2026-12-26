@@ -1,5 +1,7 @@
 {
  "notes": [
+  "wood.lichenShade01: lichens on its inner, shaded dead branches too (an estimate)",
+  "wood.lichenCover01: lichens (Hypogymnia, Usnea, Pseudevernia) grey-green over the lower dead branches and shaded bark (field accounts; the cover an estimate)",
   "wood.deadBranchYearsPerCm: a poor self-pruner: dead branches stay on the stem for decades, the lower trunk set with grey snags (forestry accounts; years per cm an estimate)",
   "fruit.groundYears: about how long a fallen fruit lies under the tree (its cones lie a few years before they rot; an estimate)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
@@ -21,6 +23,8 @@
   "wood.barkPattern: thin round scales"
  ],
  "params": {
+  "wood.lichenShade01": 0.3,
+  "wood.lichenCover01": 0.4,
   "wood.deadBranchYearsPerCm": 3,
   "fruit.groundYears": 2,
   "growth.leafLitterYears": 4,
