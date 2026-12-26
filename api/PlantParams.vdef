@@ -198,6 +198,10 @@ struct OrderParams {
   // Juvenile Phyllotaxis: the juvenile nodes' (juvenileNodeCount). Spiral, Distichous, Decussate,
   // Whorled.
   juvenilePhyllotaxis: Phyllotaxis = Decussate
+  // Stem Corners (this order's): as wood.stemCornerCount, for this order's stems (a horsetail's
+  // ribbed stem bears 4-angled branches; a sedge's triangular culm, round rays). Under 3: round.
+  // null = wood.stemCornerCount.
+  stemCornerCount: f64? = null @range(0, 8) @core(orderStemCorners)
   // Random spread (degrees) of each rank's azimuth: a distichous leaf's, a decussate pair's (its
   // two buds stay opposite).
   rankJitterDeg: f64 = 11.459155902616464 @core(rankJitter)
@@ -853,11 +857,17 @@ struct Wood {
   // Stem Corners: stems angled in section, a rounded regular polygon of this many corners with
   // its corners on the stem's radius (a sedge's triangular culm: papyrus, Cyperus, Carex, 3; the
   // square stems of the mint family: mint, basil, lavender, sage, 4; a summer squash's 5-angled
-  // stem, 5; a hop's six-angled bine, 6). Under 3: round. Every stem of the plant, not its roots.
+  // stem, 5; a hop's six-angled bine, 6). Under 3: round. Every stem of the plant (an order's own
+  // orders[].stemCornerCount sets its), not its roots.
   stemCornerCount: f64 = 0 @range(0, 8) @core(stemCorners)
   // Stem Corner Rounding: each corner's radius × the stem's radius, 0 sharp, 1 round (papyrus
   // about 0.2, mint about 0.3, a squash's or a hop's blunt angles about 0.5).
   stemCornerRounding01: f64 = 0.3 @range(0, 1) @core(stemCornerRounding)
+  // Stem Corners Round Off (m of radius): a stem that lignifies loses its angles as it thickens,
+  // its corners rounding from half this radius to round at it (a lavender's, rosemary's or
+  // sage's square shoots grow into round woody stems some 2 .. 4 mm in radius). 0: they never do
+  // (mint, basil, nettle, sedges).
+  stemCornerRoundRadiusM: f64 = 0 @range(0, 0.05) @core(stemCornerRoundRadius)
   // Old wood's cross-section: an old stem is not round. Its flutes, lumps and the lobes under its
   // limbs (below) grow in from oldWoodOnsetRadiusM to oldWoodFullRadiusM of radius, so young
   // stems and twigs stay round; the radius stands for the wood's age (a stem gains about 1 .. 5

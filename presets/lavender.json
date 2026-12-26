@@ -10,7 +10,8 @@
   "growth.bloomTimeYears: flowers June to August",
   "material.leafPubescence01: leaves and stems felted with branched hairs",
   "ecology.warmestMonthMinC: its site: dry, stony Mediterranean hillsides on lime; hardy to about -20 °C in well-drained soil",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "wood.stemCornerCount: shoots four-angled (Lamiaceae), the old stems woody and round below: drawn rounding off at 1.5 .. 3 mm of radius (Flora Europaea; RHS)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -41,6 +42,9 @@
   "material.reproductiveRoughness01": 0.7,
   "material.reproductiveTransmittance": [0.2, 0.14, 0.3],
   "wood.disusedPipesPerYear": 0.04,
+  "wood.stemCornerCount": 4,
+  "wood.stemCornerRounding01": 0.3,
+  "wood.stemCornerRoundRadiusM": 0.003,
   "wood.woodAreaPerLeafArea": 0.0002,
   "wood.barkAlbedo": [0.16, 0.13, 0.1],
   "wood.barkPattern": "Fibrous",

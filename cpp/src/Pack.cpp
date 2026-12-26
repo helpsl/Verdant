@@ -820,7 +820,7 @@ std::vector<uint32_t> TubeOutputOrder(const TubeSet& tubeSet, const std::vector<
 // radius up; limbs take the two in turn up the parent, so a lobe changes smoothly along it.
 // Empty: no lobes.
 template <typename PlaceOut>
-std::vector<double> TubeLobes(const TubeSet& tubeSet, const std::vector<size_t>& pointsOut, const PlaceOut& placeOut) {
+std::vector<double> TubeLobes(const TubeSet& tubeSet, const std::vector<size_t>& pointsOut, const PlaceOut& placeOut, std::vector<double>& onset) {
   constexpr double LIMB_LEAST = 0.2, LIMB_FULL = 1.0 / 3, LOBE_MOST = 0.6;
   std::vector<double> lobes;
   if (!(tubeSet.limbLobe > 0 && tubeSet.oldWoodFull > 0)) return lobes;
@@ -835,6 +835,7 @@ std::vector<double> TubeLobes(const TubeSet& tubeSet, const std::vector<size_t>&
     if ((static_cast<int>(tubes[parent * TUBE_STRIDE + 7]) & TUBE_PROFILED) != 0) limbs[parent].push_back(tube);
   }
   lobes.assign(points.size() / TUBE_POINT_STRIDE * 4, 0);
+  onset.assign(points.size() / TUBE_POINT_STRIDE, 0);
   auto unit = [](const Vec3& a) {
     const double length = vector3::Len(a);
     return length > 1e-12 ? vector3::Scale(a, 1 / length) : Vec3{0, 0, 0};
@@ -868,6 +869,7 @@ std::vector<double> TubeLobes(const TubeSet& tubeSet, const std::vector<size_t>&
       if (!(share > 0)) continue;
       const size_t slot = rank++ % 2;
       const Vec3 out = vector3::Sub(placeOut(limbFirst, limbFirst + 1), placeOut(limbFirst, limbFirst));
+      const double born = points[limbFirst * TUBE_POINT_STRIDE + 6];
       const double below = tubeSet.limbLobeLength * 2 * radius[junction], above = radius[junction];
       for (size_t q = 0; q < count; q++) {
         const double drop = along[junction] - along[q], x = drop >= 0 ? drop / below : -drop / above;
@@ -877,6 +879,7 @@ std::vector<double> TubeLobes(const TubeSet& tubeSet, const std::vector<size_t>&
         const double swell = tubeSet.limbLobe * limbRadius * share * (1 - x) * (1 - x) / js::Max(1e-9, radius[q]);
         lobes[(first + q) * 4 + slot * 2] += swell * vector3::Dot(toward, across[q]);
         lobes[(first + q) * 4 + slot * 2 + 1] += swell * vector3::Dot(toward, side[q]);
+        onset[first + q] = js::Max(onset[first + q], born);
       }
     }
     for (size_t q = 0; q < count; q++)
@@ -932,7 +935,8 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
   };
   Vec3 positionMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, positionMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   double timeMax = age, radiusMax = 0, growthRadiusMax = 0, turnMax = 0, frequencyMax = 0;
-  const std::vector<double> lobes = TubeLobes(tubeSet, pointsOut, placeOut);
+  std::vector<double> lobeOnset;
+  const std::vector<double> lobes = TubeLobes(tubeSet, pointsOut, placeOut, lobeOnset);
   for (const double lobe : lobes) packed.lobeMax = js::Max(packed.lobeMax, js::Abs(lobe));
   for (size_t tube = 0; tube < tubeCount; tube++) {
     const auto first = static_cast<size_t>(tubes[tube * TUBE_STRIDE]);
@@ -972,6 +976,7 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
     Put<uint16_t>(packed.tubeBytes, tubeByteOffset + 4, static_cast<uint16_t>(stands ? count : 0));
     Put<uint32_t>(packed.tubeBytes, tubeByteOffset + 6, tubes[tubeOffset + 2] < 0 ? 0xffffffffu : packed.tubeIndexOf[static_cast<size_t>(tubes[tubeOffset + 2])]);
     Put<uint16_t>(packed.tubeBytes, tubeByteOffset + 10, static_cast<uint16_t>(tubes[tubeOffset + 3]));
+    if (i < tubeSet.tubeCorners.size()) packed.tubeBytes[tubeByteOffset + 12] = static_cast<uint8_t>(tubeSet.tubeCorners[i]);
     packed.tubeBytes[tubeByteOffset + 14] = static_cast<uint8_t>(tubes[tubeOffset + 5]);
     packed.tubeBytes[tubeByteOffset + 15] = static_cast<uint8_t>((static_cast<int>(tubes[tubeOffset + 6]) & 3) | ((static_cast<int>(tubes[tubeOffset + 7]) & 3) << 2) | (static_cast<int>(tubes[tubeOffset + 7]) & (TUBE_ROOT | TUBE_PROFILED)));
     Put<uint16_t>(packed.growthTubeBytes, growthByteOffset, static_cast<uint16_t>(count));
@@ -1005,6 +1010,7 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
       for (size_t k = 1; k < TUBE_KEYS; k++) packed.growthPointBytes[growthPointOffset + 3 + k] = static_cast<uint8_t>(Unorm(points[pointOffset + 6 + k], startTime, js::Max(0, end - startTime), 255));
       for (size_t k = 0; k < TUBE_KEYS; k++)
         packed.growthPointBytes[growthPointOffset + 9 + k] = static_cast<uint8_t>(decodedRadius > 0 ? js::Round(js::Sqrt(js::Min(1, js::Max(0, points[pointOffset + TP_R + k] / decodedRadius))) * 255) : 0);
+      if (packed.lobeMax > 0 && age > 0) packed.growthPointBytes[growthPointOffset + 15] = static_cast<uint8_t>(js::Min(255, js::Ceil(js::Max(0, lobeOnset[j]) / age * 255)));
     }
   }
   if (tubeSet.hasCropOffsets) {
@@ -1139,7 +1145,7 @@ VerdantTubeSet WriteTubes(BlockWriter& block, const PackedTubes& packed, const T
   out.tintColors = block.list(tintColors);
   out.tintColors.count /= 3;
   if (tint.dieDown) out.dieDown = block.add(*tint.dieDown);
-  out.crossSection = {tint.ribCount, tint.ribDepth, tint.padWidth, tint.padThickness, tint.padRadius, tint.buttressCount, tint.buttressReach, tint.cornerCount, tint.cornerRounding, tint.fluteCount, tint.fluteDepth, tint.fluteTwist, tint.lumpDepth, tint.lumpLength, packed.lobeMax, {tint.oldWoodOnset, tint.oldWoodFull}};
+  out.crossSection = {tint.ribCount, tint.ribDepth, tint.padWidth, tint.padThickness, tint.padRadius, tint.buttressCount, tint.buttressReach, tint.cornerRounding, {tint.cornerRoundRadius[0], tint.cornerRoundRadius[1]}, tint.fluteCount, tint.fluteDepth, tint.fluteTwist, tint.lumpDepth, tint.lumpLength, packed.lobeMax, {tint.oldWoodOnset, tint.oldWoodFull}};
   return out;
 }
 

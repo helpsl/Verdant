@@ -273,6 +273,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
                                      : settings.spawnStart;
     }
     if (IsNull(settings.budBreakProb)) settings.budBreakProb = settings.crossSectionMode == CrossSection::Ribbed ? 0.24 : (0.36 + (1 - settings.apical) * 0.28);
+    if (IsNull(settings.orderStemCorners)) settings.orderStemCorners = config.stemCorners;
     if (IsNull(settings.lengthRatio)) settings.lengthRatio = Mix(0.45, 0.72, 1 - settings.apical);
     if (IsNull(settings.forkAngle)) settings.forkAngle = Clamp(settings.insertionAngle * 0.62, 18, 52);
     if (settings.bearsLeaves < 0) settings.bearsLeaves = k >= ((settings.acrotony < 0.35 || settings.stemChlorophyll > 0.5) ? 0 : js::Max(0, effectiveMaxOrder - 2)) ? 1 : 0;

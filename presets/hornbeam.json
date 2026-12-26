@@ -6,7 +6,8 @@
   "ecology.warmestMonthMinC: its site: temperate woodland understorey, heavy soil",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
-  "wood.fluteCount: the sinewy, muscle-like bole, its 5 .. 9 rounded ridges and grooves running up the trunk and twisting a little (field guides: Mitchell, Johnson; spiral grain and onset at about 10 cm across, estimates from photographs)"
+  "wood.fluteCount: the sinewy, muscle-like bole, its 5 .. 9 rounded ridges and grooves running up the trunk and twisting a little (field guides: Mitchell, Johnson; spiral grain and onset at about 10 cm across, estimates from photographs)",
+  "wood.barkPattern: smooth steel-grey bark marked by faint, sinuous, darker vertical striations a few centimetres apart (the 'snakeskin' over the fluted bole), barely fissured even when old: drawn as very shallow interlaced furrows of a darker grey (Johnson & More, Collins Tree Guide; Vaucher, Tree Bark; widths and tones estimated from their photographs)"
  ],
  "params": {
   "growth.leafLitterYears": 1.5,
@@ -92,6 +93,14 @@
   "orders[0].shadeTolerance01": 0.8,
   "orders[1].phyllotaxis": "Distichous",
   "wood.barkAlbedo": [0.212, 0.212, 0.195],
+  "wood.barkPattern": "Furrowed",
+  "wood.barkPatternScaleM": 0.04,
+  "wood.barkRelief01": 0.1,
+  "wood.barkFurrowToRidgeRatio": 0.25,
+  "wood.barkRidgeInterlace01": 0.3,
+  "wood.barkRidgeBreak01": 0.05,
+  "wood.barkIrregularity01": 0.6,
+  "wood.barkSecondaryAlbedo": [0.13, 0.13, 0.12],
   "orders[0].leaf.marginSerration01": 0.25,
   "orders[0].leaf.marginToothCount": 14,
   "orders[0].leaf.springAlbedo": [0.107, 0.2, 0.04],
