@@ -35,6 +35,11 @@ constexpr int NEEDLE_BLADE_STEP = 8; // from this step on a needle is a flat bla
 // a kept needle widened by its level's step no wider than this share of its length (half
 // width): past it a short broad needle (heather's) would be a slab, so the level keeps more
 constexpr double NEEDLE_LOD_MAX_HALF_WIDTH = 0.35;
+// A needle is a strap as wide as it is for most of its length: seen from every side it shows a
+// quarter of its surface (Cauchy), half its width × its length. A spike tapering from its
+// four-sided base (half widths 1 and 0.7) shows 0.61 of that, a flat blade (two-sided) 0.5:
+// each widened by as much, so the needles cover what they would at every level
+constexpr double NEEDLE_SPIKE_COVER = 1 / 0.610, NEEDLE_BLADE_COVER = 2;
 // a fascicle's needle off its bundle's axis: a pine's pair 20 degrees apart
 constexpr double FASCICLE_SPREAD_RAD = 0.17;
 // an armature cone's base radius per unit length, and its sides per LOD
@@ -916,7 +921,7 @@ void Grower::axisFoliage() {
   auto needleSpikes = [](const std::vector<Needle>& needles, double needleLength, double halfWidth, const Color& baseColor, const Color& tipColor, int every) {
     MeshBuffer lodMesh;
     const int keepEvery = static_cast<int>(js::Max(1, js::Min(every, js::Floor(NEEDLE_LOD_MAX_HALF_WIDTH * needleLength / halfWidth))));
-    const double spikeWidth = halfWidth * keepEvery;
+    const double spikeWidth = halfWidth * keepEvery * (every >= NEEDLE_BLADE_STEP ? NEEDLE_BLADE_COVER : NEEDLE_SPIKE_COVER);
     for (size_t q = 0; q < needles.size(); q += static_cast<size_t>(keepEvery)) {
       const Needle& needle = needles[q];
       if (every >= NEEDLE_BLADE_STEP) {
