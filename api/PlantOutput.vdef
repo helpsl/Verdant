@@ -320,6 +320,12 @@ record InstanceSet {
   //
   // (s: sizeAtSet, 0 when absent.)
   //
+  // A fruit that splits open (fruit.valveCount) is two sets of two templates, closed and
+  // open, one instance each per fruit at the same placement and index: the closed one's t2
+  // and t3 are both its ripe time, the open one's t0 .. t2 are that time and its t3 the
+  // fall, so one is drawn at a time. The open one's massKg is the closed one's, and only it
+  // falls (litter).
+  //
   // Rounding keeps each instance's order (t0 rounds down, t1 up, t2 down, t3 up). The
   // instance's index is stable: a game can hide one fruit and spawn it as its own object
   // (its template's mesh and collider at the instance's placement, size and ripeness).

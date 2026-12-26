@@ -6,7 +6,7 @@
   "orders[0].leaf.leafDensity: 10 .. 20 rosette leaves at bolting",
   "inflorescence.scapeHeightRatio: flowering stems 20 .. 35 cm (scape and raceme together)",
   "flower.petalLengthM: petals 2 .. 3.5 mm, white",
-  "fruit.radiusM: siliques 1 .. 1.5 cm long, under 1 mm across; drawn at the model's smallest radius, so plumper",
+  "fruit.radiusM: siliques 8 .. 18 mm long, 0.5 .. 0.8 mm across (Flora of North America): radius 0.4 mm, 12 mm long (elongation 15)",
   "growth.bloomTimeYears: a spring annual: rosette to flower in about six weeks"
  ],
  "params": {
@@ -65,8 +65,8 @@
   "flower.petalAlbedo": [0.8, 0.8, 0.78],
   "flower.centerAlbedo": [0.7, 0.6, 0.1],
   "fruit.setFraction01": 1,
-  "fruit.radiusM": 0.002,
-  "fruit.elongation": 4,
+  "fruit.radiusM": 0.0004,
+  "fruit.elongation": 15,
   "fruit.gravitropism": 0,
   "fruit.immatureAlbedo": [0.09, 0.2, 0.05],
   "fruit.matureAlbedo": [0.45, 0.38, 0.15],

@@ -8,7 +8,7 @@
   "flower.capitulumRadiusM: heads 2.5 .. 5 cm across, all ligulate florets (100 .. 200), drawn as four series of rays over a small disc",
   "flower.rayAlbedo: golden yellow",
   "growth.bloomTimeYears: in flower mainly April and May, some all summer",
-  "fruit: the seed clock (a sphere of pappus) is not drawn: a capitulum bears no fruit in the model"
+  "flower.capitulumFruitCount: each head ripens 150 .. 200 achenes into a seed clock 3 .. 5 cm across, the receptacle domed; fruit.radiusM: achenes 3 .. 4 mm, about 1 mm wide, olive-brown; fruit.beakLengthM: a beak 8 .. 12 mm; fruit.pappusLengthM: a pappus of white hairs 5 .. 7 mm, spreading as a parasol (Stace; Flora of North America, Taraxacum officinale)"
  ],
  "params": {
   "ecology.warmestMonthMinC": 8,
@@ -69,6 +69,16 @@
   "flower.petalApexRoundness01": 0.7,
   "flower.discAlbedo": [0.75, 0.45, 0.01],
   "flower.rayAlbedo": [0.85, 0.55, 0.01],
+  "flower.capitulumFruitCount": 170,
+  "flower.capitulumFruitSpreadDeg": 165,
+  "fruit.radiusM": 0.0005,
+  "fruit.elongation": 3.5,
+  "fruit.gravitropism": 0,
+  "fruit.calyxPersists": false,
+  "fruit.beakLengthM": 0.009,
+  "fruit.pappusLengthM": 0.006,
+  "fruit.pappusSpreadDeg": 80,
+  "fruit.pappusAlbedo": [0.8, 0.8, 0.78],
   "view.distanceM": 0.75,
   "view.targetHeightM": 0.08
  }

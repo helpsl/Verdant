@@ -812,6 +812,7 @@ public:
     bool swells = false;   // its instances swell from the year each appears to maturity (tubers)
     double ripeNod = 0;    // radians its instances tilt by at full ripeness (InstanceSet.ripeNod)
     double sizeAtSet = 0;  // its instances' size as they set (InstanceSet.sizeAtSet)
+    bool dehisces = false; // its instances split open when ripe (the open fruit another set's): none falls closed
     double colliderRadius = 0, colliderHeight = 0, massKg = 0;
     double length = UNDEFINED_NUMBER, tipZ = UNDEFINED_NUMBER;
     std::vector<float> cropOffsets;

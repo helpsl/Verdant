@@ -14,7 +14,8 @@
   "orders[0].leaf.petioleLengthRatio: big leaves hang from their stalks",
   "orders[0].juvenileNodeCount: the proximal leaves opposite, those above alternate (Flora of North America, Helianthus annuus): the lowest 2 .. 5 pairs",
   "orders[0].leaf.foliageStart01: by full bloom the lowest two or three leaves have withered",
-  "inflorescence.peduncleLengthM: a bare neck curving over to the nodding head"
+  "inflorescence.peduncleLengthM: a bare neck curving over to the nodding head",
+  "flower.capitulumFruitCount: the disc's florets each set an achene, about 1500 over the head, standing in it, their tops showing as it ripens; fruit.radiusM: achenes 8 .. 15 mm long, 4 .. 8 mm wide, flattened, black or striped grey (oilseed kinds black; Flora of North America, Helianthus annuus); fruit.densityKgPerM3: about 0.06 g an achene"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -94,6 +95,16 @@
   "flower.involucreBractLengthRatio": 0.3,
   "flower.openFloretAlbedo": [0.45, 0.24, 0.02],
   "flower.openFloretShare01": 0.25,
+  "flower.capitulumFruitCount": 1500,
+  "flower.capitulumFruitSpreadDeg": 8,
+  "flower.capitulumFruitSink01": 0.7,
+  "fruit.radiusM": 0.0025,
+  "fruit.elongation": 2.4,
+  "fruit.flatness01": 0.4,
+  "fruit.gravitropism": 0,
+  "fruit.calyxPersists": false,
+  "fruit.densityKgPerM3": 650,
+  "fruit.matureAlbedo": [0.05, 0.05, 0.05],
   "view.distanceM": 3.6,
   "view.targetHeightM": 1.3
  }
