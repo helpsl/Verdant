@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.barkFurrowTwistDeg, barkRidgeBreak01, barkFurrowToRidgeRatio, barkIrregularity01: an old olive's twisted trunk, its fissures spiralling at 15 to 40 degrees, broken and very uneven (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: Mediterranean hills, long dry summers, limy soil",
   "orders[0].leaf.abaxialAlbedo: narrow grey-green leaves, silver beneath, on a gnarled fluted bole",
@@ -69,6 +70,10 @@
   "wood.barkPattern": "Furrowed",
   "wood.barkPatternScaleM": 0.025,
   "wood.barkRelief01": 0.6,
+  "wood.barkFurrowTwistDeg": 25,
+  "wood.barkRidgeBreak01": 0.7,
+  "wood.barkFurrowToRidgeRatio": 0.8,
+  "wood.barkIrregularity01": 0.85,
   "wood.burlsPerM": 1,
   "orders[0].leaf.sizeM": 0.06,
   "orders[0].leaf.laminaAspect": 0.2,

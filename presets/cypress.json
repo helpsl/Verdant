@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.barkFurrowTwistDeg, barkRidgeInterlace01, barkFurrowToRidgeRatio: Italian cypress's stringy, braided strips, slightly spiralled (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "maxAxes: above the 146450 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: Mediterranean hills, dry stony limy soil",
@@ -50,6 +51,9 @@
   "wood.barkPattern": "Fibrous",
   "wood.barkPatternScaleM": 0.02,
   "wood.barkRelief01": 0.6,
+  "wood.barkFurrowTwistDeg": 12,
+  "wood.barkRidgeInterlace01": 0.6,
+  "wood.barkFurrowToRidgeRatio": 0.6,
   "orders[0].lengthM": 18,
   "orders[0].radiusScaleM": 0.26,
   "orders[0].acrotony01": 0.3,

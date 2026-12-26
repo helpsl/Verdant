@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.barkRidgeInterlace01, barkRidgeBreak01, barkFurrowToRidgeRatio, barkIrregularity01: common ash's regular net of unbroken interlacing ridges round diamond-shaped furrows narrower than the ridges (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "maxAxes: above the 58946 axes it grows, so the crown is never cut short",
@@ -100,6 +101,10 @@
   "wood.barkPattern": "Furrowed",
   "wood.barkPatternScaleM": 0.035,
   "wood.barkRelief01": 0.6,
+  "wood.barkRidgeInterlace01": 0.85,
+  "wood.barkRidgeBreak01": 0.1,
+  "wood.barkFurrowToRidgeRatio": 0.4,
+  "wood.barkIrregularity01": 0.6,
   "orders[0].leaf.complexity": "Pinnate",
   "orders[0].leaf.pinnaPairCount": 5,
   "orders[0].leaf.terminalLeaflet": true,

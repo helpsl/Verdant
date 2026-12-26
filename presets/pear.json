@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.barkPlateAspectRatio, barkRidgeFlat01, barkFurrowToRidgeRatio, barkIrregularity01: pear's bark cracked into small, nearly square, flat plates between narrow fissures (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "fruit.groundYears: about how long a fallen fruit lies under the tree (windfall pears rot within weeks to two months; an estimate)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
@@ -65,6 +66,10 @@
   "wood.barkPattern": "Plated",
   "wood.barkPatternScaleM": 0.03,
   "wood.barkRelief01": 0.5,
+  "wood.barkPlateAspectRatio": 1.2,
+  "wood.barkRidgeFlat01": 0.7,
+  "wood.barkFurrowToRidgeRatio": 0.2,
+  "wood.barkIrregularity01": 0.4,
   "orders[0].leaf.sizeM": 0.07,
   "orders[0].leaf.laminaAspect": 0.68,
   "orders[0].leaf.laminaPeakPos01": 0.42,

@@ -369,6 +369,20 @@ shader drops what was not picked.
   once elsewhere. The page does so (`barkAt` in `BarkGlsl`). The ridge and the collar's
   folds are heights the fragment turns into a bent normal from its screen derivatives
   (`bumped`), so they need no rings of their own.
+- **Bark shape** (`extras.bark.shape`, API 39): the pattern's general controls, so oak, ash
+  and chestnut are not one Furrowed bark: the furrows' twist, ridges interlacing in a net
+  round lens-shaped furrows (ash) or broken into blocks (oak), the furrows' width against the
+  ridges', flat-topped ridges and plates, the plates' aspect and the depth of the cracks
+  between them, lenticels' length and spacing, the share of bark peeling and how far its
+  edges curl, and how irregular the pattern's scale is. The maps (`BarkTexture`) are baked
+  per plant from the pattern and these values (cpp/src/BarkTexture.cpp, `BarkMaps(BarkShape)`,
+  the last six shapes kept), at 128 texels a pattern size: a 512 × 1024 tile, 2 MB a map
+  and 4 MB a bark (8 MB with an old bark of another pattern). At 1.5 m from a trunk a
+  screen shows about 500 to 1000 pixels a metre, and the coarsest common pattern (0.08 m)
+  has 1600 texels a metre, so the density is not raised. A twist is rounded to a whole
+  number of lattice cells over the tile so it still repeats (steps of about 6° on the
+  coarsest patterns). The viewer draws the maps, so it draws the same variety; an engine
+  with its own bark shader reads `shape`.
 
 ## Not yet in tubes
 

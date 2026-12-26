@@ -720,10 +720,44 @@ record BarkExtras {
   young?: YoungBark
   // The pattern's maps, when it is not Smooth.
   texture?: BarkTexture
+  // The pattern's shape, the old bark's too (its maps are made from it): for an engine's own
+  // bark shader, as the maps are drawn.
+  shape: BarkShape
 }
 
-// A bark pattern's maps (PlantMaterials.images, repeating): one tile tileM[0] round a stem
-// (4 pattern sizes) and tileM[1] along it (8). On a tube: u the
+// wood.barkFurrowTwistDeg .. barkIrregularity01, each as the parameter is (clamped to its
+// range); a pattern reads those its parameter's doc names.
+record BarkShape {
+  // wood.barkFurrowTwistDeg: the furrows' lean toward +u as they rise (the maps round it to
+  // a whole number of cells over the tile).
+  twistDeg: f64
+  // wood.barkRidgeInterlace01.
+  ridgeInterlace01: f64
+  // wood.barkRidgeBreak01.
+  ridgeBreak01: f64
+  // wood.barkFurrowToRidgeRatio.
+  furrowToRidgeRatio: f64
+  // wood.barkRidgeFlat01.
+  ridgeFlat01: f64
+  // wood.barkPlateAspectRatio (0: the pattern's own).
+  plateAspectRatio: f64
+  // wood.barkCrackDepth01.
+  crackDepth01: f64
+  // wood.barkLenticelLengthRatio (× scaleM).
+  lenticelLengthRatio: f64
+  // wood.barkLenticelSpacingRatio (× scaleM; 0: the pattern's own).
+  lenticelSpacingRatio: f64
+  // wood.barkPeelCurl01.
+  peelCurl01: f64
+  // wood.barkPeelShare01 (0: the pattern's own).
+  peelShare01: f64
+  // wood.barkIrregularity01.
+  irregularity01: f64
+}
+
+// A bark pattern's maps (PlantMaterials.images, repeating), made for the plant from its
+// pattern and BarkShape: one tile tileM[0] round a stem (4 pattern sizes) and tileM[1] along
+// it (8). On a tube: u the
 // turns round it times n, the whole number of tiles nearest its girth over tileM[0] (at least
 // 1; where the girth moves from one n to the next, the two read and blended, so no seam
 // shows); v the length along it from its base over tileM[1]. Drawn on bark and dead bark (a
