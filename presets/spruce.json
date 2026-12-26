@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.knotSizeRatio: Norway spruce prunes itself poorly, its dead whorled branches persisting as stubs before they fall and are grown over (forestry: whorls of knots in spruce timber; the size an estimate)",
   "Norway spruce (Picea abies): a dense, narrowly conical evergreen, its whorled limbs level or drooping with upturned tips, clothed to the ground when open-grown; short, stiff, four-angled dark green needles all round the shoots; red male cones in spring; long cylindrical cones hanging from the top of the crown, green or purplish, ripening brown in autumn",
   "wood.deadBranchYearsPerCm: a poor self-pruner: dead branches stay on the stem for decades, the lower trunk set with grey snags (forestry accounts; years per cm an estimate)",
   "wood.barkPlateAspectRatio, barkCrackDepth01, barkIrregularity01: Norway spruce's thin, roundish scales, shallowly lifting (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
@@ -97,6 +98,7 @@
   "orders[0].lateralLengthTaper": 1,
   "orders[0].branchingStart01": 0.04,
   "wood.disusedPipesPerYear": 0.05,
+  "wood.knotSizeRatio": 0.8,
   "wood.barkAlbedo": [0.144, 0.102, 0.08],
   "wood.barkPattern": "Scaly",
   "wood.barkPatternScaleM": 0.025,

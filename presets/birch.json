@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.branchScarSizeRatio: silver birch's white bark is marked with black, wide eye-shaped branch scars under dark chevrons, lost in the black fissured base (field guides; the scars' proportions estimated from photographs, their black as its lenticels')",
   "wood.barkPeelShare01, barkPeelCurl01: silver birch's white bark peeling in a few thin curling strips (less than paper birch's); wood.barkLenticelLengthRatio, barkLenticelSpacingRatio: its dark horizontal lenticels 0.5 to 2 cm long, rows 1 to 4 cm apart; wood.barkRidgeBreak01, barkFurrowToRidgeRatio, barkIrregularity01: its black base broken into rugged blocks between wide fissures (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
@@ -59,6 +60,11 @@
   "material.leafTransmittanceRatio": 0.675,
   "growth.leafOutTimeYears": 0.09,
   "wood.disusedPipesPerYear": 0.01,
+  "wood.branchScarSizeRatio": 1.2,
+  "wood.branchScarWidthRatio": 2.5,
+  "wood.branchScarChevronRatio": 1.5,
+  "wood.branchScarChevronDroopDeg": 35,
+  "wood.branchScarAlbedo": [0.025, 0.022, 0.02],
   "growth.juvenileFoliage01": 0.4,
   "seed": 52811,
   "growth.yearsToMaturity": 40,

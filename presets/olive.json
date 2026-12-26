@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.knotSizeRatio: an old olive's bole is knobbly with the knots of limbs lost to pruning and age (field guides; the size an estimate)",
   "wood.barkFurrowTwistDeg, barkRidgeBreak01, barkFurrowToRidgeRatio, barkIrregularity01: an old olive's twisted trunk, its fissures spiralling at 15 to 40 degrees, broken and very uneven (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: Mediterranean hills, long dry summers, limy soil",
@@ -44,6 +45,7 @@
   "growth.leafOutTimeYears": 0.1,
   "growth.leafAutumnTimeYears": 0.6,
   "wood.disusedPipesPerYear": 0.1,
+  "wood.knotSizeRatio": 0.8,
   "wood.fluteCount": 7,
   "wood.fluteDepthRatio": 0.2,
   "wood.fluteTwistDeg": 30,

@@ -511,7 +511,8 @@ record InstanceSet {
   // since the plant began. count × 2 unorm16: appear = code / 65534 × lifeMax; gone the
   // same, or 65535 for "still there at the plant's age". lifeMax is the plant's age (the
   // tubes' `age`). A set holds every leaf, needle shoot and juvenile leaf the plant ever
-  // carried up to its age, those gone by then too: at growth time t (0 .. lifeMax) a
+  // carried up to its age, those gone by then too (and every knot, burl and branch scar,
+  // each a run of instances as its stem thickens): at growth time t (0 .. lifeMax) a
   // viewer draws instance i only while appear ≤ t < gone, so at t = lifeMax it draws the
   // plant as generated. Leaves grow with the plant: at time t scale every leaf and needle
   // set's instances by (0.38 + 0.62 x) / (0.38 + 0.62 a), x = max(0.08, t / years), a the
@@ -1265,7 +1266,13 @@ record PlantOutput {
   windRig?: WindRig
   // Instanced leaves, needles, twig clusters, node sheaths, spines, flowers and fruit, one
   // set per template (and per variant: leaf.variantCount, flower.variantCount,
-  // fruit.variantCount).
+  // fruit.variantCount); and marks on the bark in the wood material: knots, the bulges they
+  // leave once grown over and burls (a lump about +Z, its rim at the bark), and branch scars
+  // (an eye and its chevron drawn on a stem of radius 1 about +X, its middle on +Z, raised a
+  // little off it: placed at the stem's axis and scaled by the stem's radius, +X up the stem;
+  // one template for each share of the radius the scar takes). A mark that changes as its
+  // stem thickens is several instances, one after another in `life`, each seated on the stem
+  // as it is then.
   instanceSets: InstanceSet[]
   // Parametric organs (API 12): mesh foliage as its inputs over the growth time.
   organSets: OrganSet[]

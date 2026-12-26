@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.burlsPerM: black poplar's bole is typically covered in large burrs (bosses of epicormic shoots), as on the Lombardy poplar's parent (field guides; their number an estimate)",
   "wood.barkRidgeBreak01, barkFurrowToRidgeRatio, barkIrregularity01, barkRidgeInterlace01: black poplar's long ridges, cross-cracked, joining here and there in X shapes, between deep furrows as wide (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
@@ -51,6 +52,8 @@
   "maxAxes": 83000,
   "wood.woodAreaPerLeafArea": 0.0001,
   "wood.disusedPipesPerYear": 0.03,
+  "wood.burlsPerM": 0.5,
+  "wood.burlSizeRatio": 0.4,
   "wood.barkAlbedo": [0.156, 0.136, 0.112],
   "wood.branchBarkRidge01": 0.6,
   "wood.branchCollarWrinkles01": 0.4,
