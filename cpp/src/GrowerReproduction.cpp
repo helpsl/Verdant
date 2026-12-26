@@ -1070,12 +1070,21 @@ struct ReproductionPass {
         lobeOrigin = vector3::AddScaled(sock.position, organDirection, tubeLength);
       }
       const double freeLength = petalLength * (1.0 - fusion * 0.55);
+      // the perianth's outer and inner whorls apart: their angles off the axis, the inner one's
+      // size, shape and colour
+      const bool whorlAngled = !IsNull(config.outerWhorlAngleDeg) || !IsNull(config.innerWhorlAngleDeg);
+      const bool hasInnerColor = !config.innerWhorlColor.null && config.innerWhorlColor.n > 0;
+      const Vec3 innerRgb = hasInnerColor ? HexRgb(config.innerWhorlColor.view()) : petalRgb;
+      const Vec3 innerBaseColor = hasPetalTip ? innerRgb : vector3::Scale(innerRgb, 0.82);
+      const Vec3 innerTipColor = hasPetalTip ? petalTipColor : vector3::Lerp(innerRgb, {1, 1, 1}, 0.22);
+      const double outerApex = Clamp(js::OrElse(config.petalApexShape, 0), 0, 1);
+      const double innerApex = IsNull(config.innerWhorlApexShape) ? outerApex : Clamp(config.innerWhorlApexShape, 0, 1);
       for (double whorl = 0; whorl < whorls; whorl++) {
         const double whorlFraction = whorls > 1 ? whorl / (whorls - 1) : 0;
         const double cupX = Clamp(js::OrElse(config.corollaCup, 0), 0, 1.5), cupClamped = js::Min(1, cupX);
         const double pitchUp = js::Min(0.985, Mix(Mix(0.45, 0.86, whorlFraction), Mix(0.72, 0.95, whorlFraction), cupX));
         const double pitchOut = js::Sqrt(js::Max(0.05, 1 - pitchUp * pitchUp));
-        const double whorlLength = freeLength * Mix(1.0, 0.68, whorlFraction);
+        const double whorlLength = freeLength * Mix(1.0, Clamp(config.innerWhorlLength, 0.1, 2), whorlFraction);
         const double azimuthOffset = JsMod(whorl, 2) * (js::PI / petalCount);
         for (double k = 0; k < petalCount; k++) {
           const OrganVariant* petalVariant = organVariant && organVariant->petal > 0 ? organVariant : nullptr;
@@ -1087,6 +1096,22 @@ struct ReproductionPass {
           double cup = Mix(0.16, 0.42, cupClamped) * Mix(1, 0.35, (cupX - cupClamped) / 0.5);
           Vec3 baseColor = petalBaseColor, tipColor = petalTipColor;
           double outward = pitchOut, upward = pitchUp;
+          if (whorlAngled) {
+            auto pitchAngle = [&](double fraction) {
+              const double up = js::Min(0.985, Mix(Mix(0.45, 0.86, fraction), Mix(0.72, 0.95, fraction), cupX));
+              return js::Atan2(js::Sqrt(js::Max(0.05, 1 - up * up)), up);
+            };
+            const double outerAngle = IsNull(config.outerWhorlAngleDeg) ? pitchAngle(0) : DegreesToRadians(Clamp(config.outerWhorlAngleDeg, 0, 170));
+            const double innerAngle = IsNull(config.innerWhorlAngleDeg) ? pitchAngle(1) : DegreesToRadians(Clamp(config.innerWhorlAngleDeg, 0, 170));
+            const double angle = Mix(outerAngle, innerAngle, whorlFraction);
+            outward = js::Sin(angle);
+            upward = js::Cos(angle);
+          }
+          if (config.innerWhorlWidth != 1) lobeHalfWidth *= Mix(1, Clamp(config.innerWhorlWidth, 0.2, 3), whorlFraction);
+          if (hasInnerColor && whorlFraction > 0) {
+            baseColor = vector3::Lerp(petalBaseColor, innerBaseColor, whorlFraction);
+            tipColor = vector3::Lerp(petalTipColor, innerTipColor, whorlFraction);
+          }
           if (isZygo && whorl == 0) {
             if (k == 0) {
               lobeLength *= labellumScale;
@@ -1128,7 +1153,7 @@ struct ReproductionPass {
             continue;
           }
           emitPetal(lobeStart, lobeDirection, vector3::Norm(vector3::Cross(organDirection, radial)), lobeLength, lobeHalfWidth, baseColor, tipColor, sock.wind, sock.order, sock.occlusion, cup,
-                    Clamp(js::OrElse(config.petalApexShape, 0), 0, 1), Clamp(js::OrElse(config.petalCurl, 0), 0, 1));
+                    innerApex != outerApex ? Mix(outerApex, innerApex, whorlFraction) : outerApex, Clamp(js::OrElse(config.petalCurl, 0), 0, 1));
         }
       }
       const double tubeWidth = Clamp(config.corollaTubeWidth, 0.2, 2);

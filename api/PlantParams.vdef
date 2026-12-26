@@ -310,10 +310,35 @@ struct Leaf {
   laminaPeakPos01: f64 = 0.45 @range(0.15, 0.85) @core(laminaPeak)
   // Lamina Apex: 0 acute .. 1 blunt.
   laminaApexRoundness01: f64 = 0 @range(0, 1) @core(laminaApexShape)
+  // Apex Notch: a blade's (or leaflet's) tip notched this share of its length deep, its two
+  // sides left as broad lobes (not a pinnate frond's). 0: none; emarginate 0.03 .. 0.08
+  // (white clover, box); obcordate 0.15 .. 0.3 (wood sorrel's heart-shaped leaflets; Stace).
+  laminaApexNotch01: f64 = 0 @range(0, 0.4)
   // Lamina Base: 0 tapered .. 1 rounded.
   laminaBaseRoundness01: f64 = 0 @range(0, 1) @core(laminaBaseShape)
+  // Oblique Base: one half of the blade (the same side on every leaf) sets off from the midrib this
+  // share of the blade's length further up than the other, the base lopsided (not a pinnate
+  // frond's). 0: symmetric; elm, lime 0.04 .. 0.1; begonia 0.15 .. 0.3 (Stace; RHS).
+  laminaBaseOblique01: f64 = 0 @range(0, 0.6)
+  // Basal Lobes: a simple open blade's two lobes either side of the petiole's top, in the
+  // blade's plane, each reaching this share of the blade's length past it (0: none). Short and
+  // broad, the base cordate (0.15 .. 0.3: violet, lime, black bindweed); long, sagittate
+  // (0.5 .. 1: arrowhead, Sagittaria sagittifolia, its basal lobes about as long as the end
+  // lobe; arum); spread out, hastate (0.2 .. 0.5: sheep's sorrel, field bindweed; Stace).
+  basalLobeLengthRatio: f64 = 0 @range(0, 1.2)
+  // Basal Lobe Angle: each basal lobe's angle off straight back along the petiole: 0 .. 35
+  // sagittate and cordate (the lobes pointing back), 70 .. 110 hastate (pointing out).
+  basalLobeAngleDeg: f64 = 25 @range(0, 120)
+  // Basal Lobe Width: a basal lobe's width over its length, × the blade's own (arrowhead's
+  // lobes narrower than its end lobe: about 0.6).
+  basalLobeWidthRatio: f64 = 1 @range(0.1, 2)
   // Lamina Thickness (Succulence).
   laminaThicknessM: f64 = 0 @range(0, 0.08) @core(laminaThickness)
+  // Lamina Keel: a thick lamina's (laminaThicknessM over 0.002) underside from a lens (0, its
+  // depth 1 - x² across) to a keel (1, 1 - |x|): the section three-angled, a flat upper face
+  // over two that meet below (not a pinnate frond's). Ice plant, Carpobrotus edulis: sharply
+  // three-angled, 1; many Aizoaceae and stonecrops' leaves 0.5 .. 1.
+  laminaKeel01: f64 = 0 @range(0, 1)
   // Lamina Closure: sheet .. tube.
   laminaClosure01: f64 = 0 @range(0, 1) @core(laminaClosure)
   // Lamina Camber (U-Cup).
@@ -324,6 +349,11 @@ struct Leaf {
   bladeArch: f64 = 0.22 @range(-2.2, 1.8) @wholePlant
   // Lamina Fold (Conduplicate).
   bladeVFoldDeg: f64 = 14 @range(0, 65) @core(bladeVFold)
+  // Lamina Roll: a simple blade's faces turned about its midrib by this angle, while it arches
+  // and curves in its own plane as before. 0: its upper face toward the axis (dorsiventral);
+  // 90: edge-on, its width in the plane it arches in: equitant leaves, folded and lying in the
+  // fan's plane (iris, gladiolus, crocosmia, a two-ranked fan's leaves facing along it).
+  laminaRollDeg: f64 = 0 @range(0, 90)
   // Petiole Ratio. Of leaf length. A peltate leaf's petiole is 1.4 × this of
   // the leaf's size and at least 0.3 of it; a floating pad's runs to the water's surface, and
   // an emergent one's (in water, buoyancy 0.2 or less) holds its pad 0.05 .. 0.55 of the leaf's
@@ -365,7 +395,11 @@ struct Leaf {
   // How a simple blade's lobes are arranged. Pinnate: along the one midrib. Palmate: 2N + 1
   // lobes for marginLobeCount N, radiating from the petiole's top, each with its own midrib,
   // the outermost palmateHalfSpreadDeg from the middle one; marginLobeDepth01 is then the
-  // sinus's depth of a lobe's length.
+  // sinus's depth of a lobe's length. A peltate blade (petioleInsertion01 over 0.32) lobed
+  // Palmate has its 2N + 1 lobes evenly round the pad's rim from its sinus, which faces the
+  // petiole's foot, marginLobeDepth01 of the pad's radius deep, lobeTaper01 shortening those
+  // toward the sinus, laminaApexRoundness01 their tips, and padVeinCount over 0 a vein to each
+  // lobe's tip (a castor oil plant's: 7 .. 11 lobes cut halfway or more).
   lobing: Lobing = Pinnate
   // Palmate lobing: how much shorter the outermost lobes are than the middle one.
   lobeTaper01: f64 = 0.35 @range(0, 0.9) @core(lobeTaper)
@@ -1201,6 +1235,28 @@ struct Flower {
   petalJitter01: f64 = 0 @range(0, 1) @core(petalJitter)
   // Corolla Whorls (Double).
   corollaWhorlCount: f64 = 1 @range(1, 4) @core(corollaWhorls)
+  // Outer Whorl Angle: the outer perianth whorl's tepals (sepals) held this far off the flower's
+  // axis: 0 upright, 90 spread flat, past 90 hanging (an iris's falls about 120 .. 140, a
+  // turk's-cap lily's recurved 150). null = from corollaCup. Two whorls or more: each whorl
+  // its own angle, those between the outer and the inner one's in turn.
+  outerWhorlAngleDeg: f64? = null @range(0, 170)
+  // Inner Whorl Angle: the innermost whorl's, likewise (an iris's standards upright, about 10 ..
+  // 25; a lily's and an Alstroemeria's about as the outer). null = from corollaCup.
+  innerWhorlAngleDeg: f64? = null @range(0, 170)
+  // Inner Whorl Length: the innermost whorl's tepals' length × the outer's, the whorls between
+  // in turn (an iris's standards about 0.9 of its falls, a tulip's inner tepals as long).
+  innerWhorlLengthRatio: f64 = 0.68 @range(0.1, 2) @core(innerWhorlLength)
+  // Inner Whorl Width: the innermost whorl's tepals' width × the outer's (Alstroemeria's inner
+  // three narrower, about 0.6; a lily's inner broader, about 1.3).
+  innerWhorlWidthRatio: f64 = 1 @range(0.2, 3) @core(innerWhorlWidth)
+  // Inner Whorl Apex (Pointed↔Rounded): the innermost whorl's tips; null = petalApexRoundness01.
+  innerWhorlApexRoundness01: f64? = null @range(0, 1) @core(innerWhorlApexShape)
+  // Albedo of the innermost whorl's tepals, the whorls between running to it; null = the
+  // petal albedo (bicoloured irises' standards apart from their falls, Alstroemeria's streaked
+  // inner tepals).
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  innerWhorlAlbedo: Albedo? = null @range(0.01, 0.85) @core(innerWhorlColor)
   // Corolla Fusion: free petals .. tube.
   corollaFusion01: f64 = 0 @range(0, 1) @core(corollaFusion)
   // Corolla Cupping: 0 an open corolla, 1 a cup; above 1 the petals stand closed (a tulip's

@@ -215,6 +215,19 @@ export type Preset = VerdantPreset;
 // where it is.
 // leaf.marginLobeSweepDeg: a simple blade's lobes leaning toward its apex or its base
 // (runcinate); such a blade is a recorded organ set, not a BladeOrganSet.
+// leaf.basalLobeLengthRatio, basalLobeAngleDeg and basalLobeWidthRatio: a blade's two basal
+// lobes (cordate, sagittate, hastate), each a blade of its own beside the petiole's top; such
+// a blade is a recorded organ set.
+// leaf.lobing Palmate on a peltate blade: a pad lobed round its rim, veins to the lobes' tips.
+// A peltate leaf on a stem (leaf.petioleInsertion01 > 0.32 off the ground) is drawn; it was left out.
+// leaf.laminaRollDeg: a blade turned edge-on about its midrib (equitant); such a blade is a
+// recorded organ set.
+// flower.outerWhorlAngleDeg, innerWhorlAngleDeg, innerWhorlLengthRatio, innerWhorlWidthRatio,
+// innerWhorlApexRoundness01 and innerWhorlAlbedo: a perianth's outer and inner whorls apart
+// (an iris's falls and standards).
+// leaf.laminaApexNotch01: a notched (emarginate, obcordate) blade tip. leaf.laminaBaseOblique01:
+// a lopsided blade base. leaf.laminaKeel01: a thick lamina's underside keeled, its section
+// three-angled. Such blades are recorded organ sets.
 const API_VERSION: i32 = 39
 
 // A pass of the build as it starts: its name, and the fraction of the build done.
