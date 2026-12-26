@@ -14,7 +14,8 @@
   "growth.leafOutTimeYears: birch early",
   "limbs short and ascending: a narrow crown",
   "twigs hang",
-  "wood.barkPattern: white papery sheets with dark lines and patches"
+  "wood.barkPattern: white papery sheets with dark lines and patches",
+  "wood.branchBarkRidge01, branchCollarWrinkles01: a birch's crotches carry the dark raised ridge that runs down either side of each branch, its black chevron on the white bark (Shigo 1985, Can. J. Bot. 63:1391); collars little folded; the heights estimates from photographs"
  ],
  "params": {
   "growth.leafLitterYears": 1.5,
@@ -75,6 +76,8 @@
   "orders[0].radiusScaleM": 0.2,
   "orders[0].insertionAngleDeg": 50,
   "wood.barkAlbedo": [0.723, 0.687, 0.624],
+  "wood.branchBarkRidge01": 0.9,
+  "wood.branchCollarWrinkles01": 0.3,
   "wood.barkPattern": "PeelingPapery",
   "wood.barkPatternScaleM": 0.05,
   "wood.barkRelief01": 0.5,

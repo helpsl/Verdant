@@ -8,7 +8,8 @@
   "orders[0].apicalDominance01: taller and narrower than an apple, the limbs steep; fruit widest toward the eye",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "wood.barkPattern: cracked into small square plates",
-  "fruit.blush01: a 'Williams' pear: a faint red blush on about 0.1 .. 0.2 of a sunny fruit; dense brown lenticels 1.5 .. 2.5 mm apart (fruit.lenticelSpacingM); some russet from the stalk end (fruit.russet01, 'Conference' would be 0.3 .. 0.6)"
+  "fruit.blush01: a 'Williams' pear: a faint red blush on about 0.1 .. 0.2 of a sunny fruit; dense brown lenticels 1.5 .. 2.5 mm apart (fruit.lenticelSpacingM); some russet from the stalk end (fruit.russet01, 'Conference' would be 0.3 .. 0.6)",
+  "wood.branchBarkRidge01, branchCollarWrinkles01: pear's crotch ridges and collar folds, lost in its blocky bark on old wood (Shigo 1985, Can. J. Bot. 63:1391); the heights estimates from photographs"
  ],
  "params": {
   "fruit.groundYears": 0.2,
@@ -64,6 +65,8 @@
   "orders[0].radiusScaleM": 0.16,
   "orders[0].insertionAngleDeg": 30,
   "wood.barkAlbedo": [0.102, 0.08, 0.065],
+  "wood.branchBarkRidge01": 0.4,
+  "wood.branchCollarWrinkles01": 0.4,
   "wood.barkPattern": "Plated",
   "wood.barkPatternScaleM": 0.03,
   "wood.barkRelief01": 0.5,

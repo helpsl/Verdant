@@ -8,7 +8,8 @@
   "ecology.warmestMonthMinC: its site: riversides and floodplains",
   "Lombardy poplar (Populus nigra 'Italica'): fastigiate, every limb held steeply up against the trunk in a column five times taller than wide",
   "triangular leaves on long flattened petioles",
-  "wood.barkPattern: deeply furrowed with age"
+  "wood.barkPattern: deeply furrowed with age",
+  "wood.branchBarkRidge01, branchCollarWrinkles01: poplars' crotch ridges dark and raised, clear on the young smooth bark (Shigo 1985, Can. J. Bot. 63:1391); the heights estimates from photographs"
  ],
  "params": {
   "growth.leafLitterYears": 1.5,
@@ -51,6 +52,8 @@
   "wood.woodAreaPerLeafArea": 0.0001,
   "wood.disusedPipesPerYear": 0.03,
   "wood.barkAlbedo": [0.156, 0.136, 0.112],
+  "wood.branchBarkRidge01": 0.6,
+  "wood.branchCollarWrinkles01": 0.4,
   "wood.barkPattern": "Furrowed",
   "wood.barkPatternScaleM": 0.05,
   "wood.barkRelief01": 0.7,

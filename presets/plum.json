@@ -9,7 +9,8 @@
   "wood.barkPattern: dark, with pale lenticels",
   "growth.ripeTimeYears: European plums ripen from late August into September",
   "orders[0].branchingStart01: a clear trunk of about a metre under a rounded crown",
-  "material.reproductiveBloom01: a European plum's skin under a thick bluish-white wax bloom (most of its gloss hidden: reproductiveCuticleGloss01); no skin pattern"
+  "material.reproductiveBloom01: a European plum's skin under a thick bluish-white wax bloom (most of its gloss hidden: reproductiveCuticleGloss01); no skin pattern",
+  "wood.branchBarkRidge01, branchCollarWrinkles01: Prunus collars ringed in folds, as cherry's, the ridges raised (Shigo 1985, Can. J. Bot. 63:1391); the heights estimates from photographs"
  ],
  "params": {
   "fruit.groundYears": 0.1,
@@ -65,6 +66,8 @@
   "orders[0].radiusScaleM": 0.13,
   "orders[0].insertionAngleDeg": 68,
   "wood.barkAlbedo": [0.068, 0.048, 0.04],
+  "wood.branchBarkRidge01": 0.5,
+  "wood.branchCollarWrinkles01": 0.6,
   "wood.barkPattern": "Lenticellate",
   "wood.barkPatternScaleM": 0.03,
   "wood.barkRelief01": 0.3,

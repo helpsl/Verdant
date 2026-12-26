@@ -8,7 +8,8 @@
   "orders[0].phyllotaxis: opposite buds, stout upturned twigs and an open crown of feathered leaves",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
-  "wood.barkPattern: a net of ridges and furrows"
+  "wood.barkPattern: a net of ridges and furrows",
+  "wood.branchBarkRidge01, branchCollarWrinkles01: ash's crotch ridges and collars show on its smooth young bark, fade into its diamond fissures (Shigo 1985, Can. J. Bot. 63:1391); the heights estimates from photographs"
  ],
  "params": {
   "growth.leafLitterYears": 1,
@@ -98,6 +99,8 @@
   "orders[0].shadeTolerance01": 0.35,
   "orders[3].tropism.gravitropism": -0.6,
   "wood.barkAlbedo": [0.266, 0.254, 0.216],
+  "wood.branchBarkRidge01": 0.5,
+  "wood.branchCollarWrinkles01": 0.4,
   "wood.barkPattern": "Furrowed",
   "wood.barkPatternScaleM": 0.035,
   "wood.barkRelief01": 0.6,
