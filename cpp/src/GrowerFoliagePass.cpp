@@ -53,6 +53,8 @@ constexpr uint32_t NEEDLE_TUFT_SEED = 0x74756674;
 constexpr double NEEDLE_TUFT_CROWN = 0.03;
 constexpr int SCALE_SHOOT_LOD_SIDES[] = {6, 4, 3};
 constexpr double SCALE_SHOOT_THINNING = 0.75, SCALE_SHOOT_RELIEF = 0.12, SCALES_PER_ROW = 4, SCALE_SHOOT_RINGS_MAX = 16;
+// a scale-leaved branchlet: its girth (× its shoot's), its tip's (× its base's), its rings at most
+constexpr double SCALE_BRANCHLET_GIRTH = 0.8, SCALE_BRANCHLET_TIP = 0.55, SCALE_BRANCHLET_RINGS_MAX = 8;
 // a catkin's levels; how far its scales stand in and out of its outline; its lean from the
 // shoot's axis at the tip and in an axil (rad); how long it takes to lengthen before it is
 // out, and to drop once shed (years)
@@ -714,6 +716,10 @@ void Grower::axisFoliage() {
       // the scales overlap
       const double halfWide = 0.5 * settings.scaleShootWidth * sizeScale / segmentLength, halfThin = halfWide * (1 - SCALE_SHOOT_THINNING * Clamp(settings.sprayFlatness, 0, 1));
       const double scaleRows = js::Max(2, js::Round(settings.needlesPerM * segmentLength / SCALES_PER_ROW));
+      // the branchlets off it (scaleBranchletDensity): their count, length and rows of scales
+      const double branchletCount = js::Max(0, js::Round(settings.scaleBranchletDensity * segmentLength)), branchletLength = settings.scaleBranchletLength * sizeScale / segmentLength;
+      const double branchletRows = js::Max(1, js::Round(settings.needlesPerM * settings.scaleBranchletLength * sizeScale / SCALES_PER_ROW));
+      const double branchletAngle = DegreesToRadians(settings.scaleBranchletAngle), flatness = Clamp(settings.sprayFlatness, 0, 1);
       LeafSet leafSet;
       for (size_t lod = 0; lod < std::size(NEEDLE_LOD_STEPS); lod++) {
         const int sides = SCALE_SHOOT_LOD_SIDES[std::min(lod, std::size(SCALE_SHOOT_LOD_SIDES) - 1)];
@@ -737,10 +743,54 @@ void Grower::axisFoliage() {
             mesh.tri(corner, corner + 1, corner + stride);
             mesh.tri(corner + 1, corner + stride + 1, corner + stride);
           }
+        // branchlets alternately either side: in the spray's plane (x) as far as it is flat, else
+        // turned round by the golden angle; a cord tapering to its tip, a flat strip from the third
+        // level on (so a distant spray keeps its cover)
+        for (double branchlet = 0; branchlet < branchletCount; branchlet++) {
+          const double turn = branchlet * 2.39996, facing = JsMod(branchlet, 2) < 1 ? 1 : -1;
+          const Vec3 round = {js::Cos(turn), js::Sin(turn), 0};
+          const Vec3 out = vector3::Norm(vector3::Lerp(round, {facing, 0, 0}, flatness));
+          const Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale({0, 0, 1}, js::Cos(branchletAngle)), vector3::Scale(out, js::Sin(branchletAngle))));
+          const Vec3 thinAxis = vector3::Norm(vector3::Cross(direction, out)), wideAxis = vector3::Cross(thinAxis, direction);
+          const Vec3 base = {0, 0, (branchlet + 0.5) / branchletCount};
+          const double baseWide = halfWide * SCALE_BRANCHLET_GIRTH, baseThin = halfThin * SCALE_BRANCHLET_GIRTH;
+          const auto first = static_cast<uint32_t>(mesh.count);
+          if (lod >= 2) {
+            const Vec3 tip = vector3::AddScaled(base, direction, branchletLength), normal = thinAxis;
+            const Color color = color3::Scale(baseLeafColor, 0.94);
+            mesh.addVertex(vector3::AddScaled(base, wideAxis, -baseWide), normal, 0, 0, color, {0, 0, 0}, 0, 1);
+            mesh.addVertex(vector3::AddScaled(base, wideAxis, baseWide), normal, 1, 0, color, {0, 0, 0}, 0, 1);
+            mesh.addVertex(vector3::AddScaled(tip, wideAxis, -baseWide * SCALE_BRANCHLET_TIP), normal, 0, 1, color, {0, 0, 0}, 0, 1);
+            mesh.addVertex(vector3::AddScaled(tip, wideAxis, baseWide * SCALE_BRANCHLET_TIP), normal, 1, 1, color, {0, 0, 0}, 0, 1);
+            mesh.tri(first, first + 1, first + 2);
+            mesh.tri(first + 1, first + 3, first + 2);
+            continue;
+          }
+          const int branchletRings = lod == 0 ? static_cast<int>(js::Min(SCALE_BRANCHLET_RINGS_MAX, js::Max(2, 2 * branchletRows))) : 1;
+          for (int ring = 0; ring <= branchletRings; ring++) {
+            const double along = static_cast<double>(ring) / branchletRings;
+            const bool relief = lod == 0 && branchletRings > 2;
+            const double swell = (relief ? (ring % 2 ? 1 + SCALE_SHOOT_RELIEF : 1 - SCALE_SHOOT_RELIEF) : 1) * Mix(1, SCALE_BRANCHLET_TIP, along);
+            const Color color = color3::Scale(baseLeafColor, relief ? (ring % 2 ? 1.08 : 0.8) : 0.94);
+            const Vec3 centre = vector3::AddScaled(base, direction, along * branchletLength);
+            for (int side = 0; side <= sides; side++) {
+              const double angle = static_cast<double>(side) / sides * 2 * js::PI;
+              const Vec3 point = vector3::Add(centre, vector3::Add(vector3::Scale(wideAxis, js::Cos(angle) * baseWide * swell), vector3::Scale(thinAxis, js::Sin(angle) * baseThin * swell)));
+              const Vec3 normal = vector3::Norm(vector3::Add(vector3::Scale(wideAxis, js::Cos(angle) * baseThin), vector3::Scale(thinAxis, js::Sin(angle) * baseWide)));
+              mesh.addVertex(point, normal, static_cast<double>(side) / sides, along, color, {0, 0, 0}, 0, 1);
+            }
+          }
+          for (uint32_t ring = 0; ring < static_cast<uint32_t>(branchletRings); ring++)
+            for (uint32_t side = 0; side < static_cast<uint32_t>(sides); side++) {
+              const uint32_t corner = first + ring * stride + side;
+              mesh.tri(corner, corner + 1, corner + stride);
+              mesh.tri(corner + 1, corner + stride + 1, corner + stride);
+            }
+        }
         leafSet.lods.push_back(std::move(mesh));
       }
       leafSet.needleWidth = settings.scaleShootWidth * sizeScale;
-      leafSet.needlesPerInstance = static_cast<int>(scaleRows * SCALES_PER_ROW);
+      leafSet.needlesPerInstance = static_cast<int>(scaleRows * SCALES_PER_ROW + branchletCount * branchletRows * SCALES_PER_ROW);
       const int id = static_cast<int>(leafSets.size());
       leafSets.push_back(std::move(leafSet));
       key[{radiusBin, sizeScale}] = id;

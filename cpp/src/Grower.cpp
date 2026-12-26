@@ -357,6 +357,8 @@ std::vector<double> Grower::nodeLeafAreas(const Branch& branch, double yearTime,
       if (nodeLeafState < 2) continue;
       const double segmentLength = vector3::Len(vector3::Sub(branch.nodes[i]->position, branch.nodes[i - 1]->position));
       areas[i] += settings.needlesPerM * segmentLength * leafSize * leafSize * js::Max(0.02, settings.laminaAspect);
+      // (and the scale-leaved branchlets off it, as so much more shoot)
+      if (settings.scaleShootWidth > 0 && settings.scaleBranchletDensity > 0) areas[i] *= 1 + settings.scaleBranchletDensity * settings.scaleBranchletLength;
     } else if (branch.nodes[i]->isJuvenile) {
       const Params& juvenile = nodeSettings(settingsOrder(branch), *branch.nodes[i]);
       const double juvenileSize = juvenile.leafSize * multiplier;

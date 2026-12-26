@@ -5,6 +5,7 @@
   "ecology.warmestMonthMinC: its site: Mediterranean hills, dry stony limy soil",
   "orders[0].insertionAngleDeg: every limb held against the trunk: a dark spire",
   "orders[0].needles.scaleShootWidthM: scale leaves pressed to the shoot, drawn as scaly cords",
+  "orders[0].needles.scaleBranchletsPerM: the sprays end in crowded, irregularly set ultimate branchlets 1 mm thick and 5 .. 15 mm long, a few mm apart (Farjon, Cupressus sempervirens)",
   "wood.barkPattern: stringy, in long strips"
  ],
  "params": {
@@ -13,6 +14,9 @@
   "material.leafShadePigment01": 0.4,
   "orders[0].needles.scaleShootWidthM": 0.004,
   "orders[0].needles.sprayFlatness01": 0.25,
+  "orders[0].needles.scaleBranchletsPerM": 200,
+  "orders[0].needles.scaleBranchletLengthM": 0.01,
+  "orders[0].needles.scaleBranchletAngleDeg": 40,
   "ecology.warmestMonthMinC": 21,
   "ecology.warmestMonthMaxC": 36,
   "ecology.coldestMonthMinC": -10,

@@ -549,6 +549,19 @@ struct Needles {
   // Scale-leaf Spray Flatness (0 a round cord, turned any way .. 1 a flat one, lying level: a
   // thuja's).
   sprayFlatness01: f64 = 0 @range(0, 1) @core(sprayFlatness)
+  // Scale-leaf Branchlets: the ultimate branchlets off a scale-leaved shoot (scaleShootWidthM),
+  // per metre of it, alternately either side (in the spray's plane as far as sprayFlatness01
+  // goes, else turned round the shoot), each a scaly cord as the shoot's, drawn with the shoot's
+  // instances: the fine ramification that clothes a cypress's or a thuja's sprays, too many to
+  // grow as axes. 0 none. Measured: Thuja and Chamaecyparis branchlets 2 .. 6 mm apart a side
+  // (about 200 .. 600 per m); Cupressus, Juniperus scale sprays 100 .. 300; heather's crowded
+  // leafy short shoots 200 .. 400; tamarisk's 100 .. 200.
+  scaleBranchletsPerM: f64 = 0 @range(0, 600) @core(scaleBranchletDensity)
+  // Scale-leaf Branchlet Length (m). Measured: Thuja 5 .. 20 mm; Cupressus 5 .. 15 mm; heather's
+  // short shoots 5 .. 25 mm; tamarisk's 10 .. 30 mm.
+  scaleBranchletLengthM: f64 = 0.01 @range(0.002, 0.08) @core(scaleBranchletLength)
+  // Scale-leaf Branchlet Angle to the shoot (degrees). Measured: 30 .. 60.
+  scaleBranchletAngleDeg: f64 = 45 @range(10, 90) @core(scaleBranchletAngle)
   // Needles on Short Shoots: with shortShoots.share01, a spur (brachyblast) bears a tuft of
   // shortShoots.leafCount needles from its tip, splayed up to shortShoots.leafSpreadDeg, on the
   // nodes past their first foliageSeasons too (false: needles only singly along the shoots).
