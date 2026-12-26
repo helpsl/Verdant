@@ -402,13 +402,21 @@ TubeSet Grower::collectTubes() {
     if (appear(*nodes[0]) > ageYears + 1e-9) continue;
     const double deathTime = !IsUndef(branch.death0) ? branch.death0 : branch.death;
     double death = std::isfinite(deathTime) ? shownAt(deathTime, branch.hasShownTime ? branch.shownTime(deathTime) : deathTime) : js::POSITIVE_INFINITY;
-    if (branch.parentBranch) death = js::Min(death, tubeRecords[tubeIndex[branch.parentBranch] * TUBE_STRIDE + 4]);
+    const double parentFalls = branch.parentBranch ? tubeRecords[tubeIndex[branch.parentBranch] * TUBE_STRIDE + 4] : js::POSITIVE_INFINITY;
+    death = js::Min(death, parentFalls);
+    const double woodDeath = death; // its wood grows no more from here; it falls at `death`
     const auto first = static_cast<double>(pointRecords.size()) / TUBE_POINT_STRIDE;
     std::optional<double> inheritedOcclusion;
     if (static_cast<unsigned int>(live.contains(&branch)) == 0u)
       inheritedOcclusion = branch.parentBranch ? pointRecords[nodePoints[branch.parentBranch][static_cast<size_t>(branch.parentIndex)] * TUBE_POINT_STRIDE + 6 + 2 * TUBE_KEYS] : 1;
-    const double xEnd = js::Max(appear(*nodes[0]), js::Min(ageYears, death));
+    const double xEnd = js::Max(appear(*nodes[0]), js::Min(ageYears, woodDeath));
     makeCap(branch, appear(*nodes[0]), xEnd);
+    if (branch.diedShaded && config.deadBranchYears > 0 && std::isfinite(woodDeath)) {
+      const double baseDiameterCm = radiusAt(branch, 0, xEnd, woodRule(branch, *nodes[0])) * 200;
+      branch.deadStandYears = static_cast<float>(config.deadBranchYears * baseDiameterCm);
+      death = js::Min(woodDeath + branch.deadStandYears, parentFalls);
+    }
+    const bool standsDead = woodDeath <= ageYears && death > ageYears;
     size_t liveNodeCount = 0;
     if (!inheritedOcclusion)
       while (liveNodeCount < branch.nodes.size() && branch.nodes[liveNodeCount] == nodes[liveNodeCount]) liveNodeCount++;
@@ -445,7 +453,7 @@ TubeSet Grower::collectTubes() {
       appearTime = js::Max(appearTime, appear(*node));
       double keys[2 * TUBE_KEYS];
       const WoodRule rule = woodRule(branch, *node);
-      const double tint = tintOf(branch, *node), occlusion = inheritedOcclusion.value_or(nodes[std::min(i, liveNodeCount > 0 ? liveNodeCount - 1 : 0)]->occlusion);
+      const double tint = standsDead ? 0 : tintOf(branch, *node), occlusion = inheritedOcclusion.value_or(nodes[std::min(i, liveNodeCount > 0 ? liveNodeCount - 1 : 0)]->occlusion);
       tubeNodeFormed[&branch].push_back(static_cast<float>(appearTime));
       if (thinsStraightRuns) {
         const RunNode runNode{i, appearTime, radiusAt(branch, static_cast<int>(i), xEnd, rule)};

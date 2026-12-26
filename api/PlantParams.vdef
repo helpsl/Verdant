@@ -821,6 +821,15 @@ struct Wood {
   // Knots: where a branch was shed, a rounded stub of its wood left on the stem, grown over
   // (occluded) as the stem thickens on; × the shed branch's base radius, 0 = none.
   knotSizeRatio: f64 = 0 @range(0, 1.5) @core(knotSize)
+  // Dead Branch Retention: years a shoot the shade has killed (its leaves shaded out) stands on
+  // the plant as bare dead wood (tubes in the dead bark's colour, wood.deadBarkAlbedo), per
+  // centimetre of its base's diameter when it died, before it falls: twigs drop within a
+  // year or two, limbs stand longest. A dead axis falls with the one it stands on, and leaves
+  // its knot when it falls. 0 = falls when it dies. Forestry accounts: poor self-pruners
+  // (spruces, firs) keep dead branches for decades, so a few years per cm; good ones (beech,
+  // hornbeam) drop them within a few years, under 1; dead branches stand longer the thicker
+  // they are and the slower they rot (Mäkinen and Colin 1999, Scots pine).
+  deadBranchYearsPerCm: f64 = 0 @range(0, 10) @core(deadBranchYears)
   // Burls: rounded, lumpy outgrowths of the wood on the trunk and main limbs, per metre of them.
   burlsPerM: f64 = 0 @range(0, 4) @core(burlDensity)
   // Burl size, × the stem's radius where it grows.

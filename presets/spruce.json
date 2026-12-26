@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.deadBranchYearsPerCm: a poor self-pruner: dead branches stay on the stem for decades, the lower trunk set with grey snags (forestry accounts; years per cm an estimate)",
   "fruit.groundYears: about how long a fallen fruit lies under the tree (its cones lie a few years before they rot; an estimate)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
@@ -20,6 +21,7 @@
   "wood.barkPattern: thin round scales"
  ],
  "params": {
+  "wood.deadBranchYearsPerCm": 3,
   "fruit.groundYears": 2,
   "growth.leafLitterYears": 4,
   "material.leafPigmentSpread01": 1,
