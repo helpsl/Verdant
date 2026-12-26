@@ -306,6 +306,8 @@ export type Preset = VerdantPreset;
 // with its glTF material (FruitSkin.material, PetalPattern.material: MaterialName fruitSkin,
 // petals; PbrMetallicRoughness.baseColorTexture, metallicRoughnessTexture,
 // Clearcoat.clearcoatTexture).
+// MASK, Material.alphaCutoff); the mask's RGB the leaves' normal map, and a twig cluster's
+// cards in up to four groups by when their leaves fall.
 const API_VERSION: i32 = 39
 
 // A pass of the build as it starts: its name, and the fraction of the build done.

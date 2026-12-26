@@ -46,10 +46,12 @@ From near to far, each step built only from the output:
    shoot is better left as its coarsest level: its last level is two triangles.
    With `HostOptions.leafCards`, the core makes such cards itself: a leaf's, a compound
    leaf's and a twig cluster's foliage's coarse levels (from the first whose `lodRows` is
-   at most 2) become quads, one on a leaf's plane or three crossed for a cluster, and the
+   at most 2) become quads, one on a leaf's plane or three crossed for a cluster (three for
+   each of up to four groups of its leaves by when they fall, so autumn thins it), and the
    part's `cards` (`LeafCards`) holds a mask of the full level's outline seen square on to
-   each. Draw them with `PlantMaterials.leafCards` (alphaMode MASK, alphaCutoff 0.5), the
-   mask's A as the base colour's alpha. The levels nearer than those stay meshes.
+   each, with the leaves' normals in its RGB. Draw them with `PlantMaterials.leafCards`
+   (alphaMode MASK, alphaCutoff 0.5), the mask's A as the base colour's alpha and its RGB
+   as the normal map. The levels nearer than those stay meshes.
 3. **A whole-plant impostor.** Render the plant from a hemisphere or octahedron of views,
    framed by `PlantOutput.bounds` (its centre and half diagonal give the sphere, plus a
    margin for the wind). Store albedo, normal, depth and a transmission mask per view,
