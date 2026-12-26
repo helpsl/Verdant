@@ -1,6 +1,7 @@
 {
  "notes": [
   "wood.deadBranchYearsPerCm: shaded-out branches die back and stand a few years as dead wood in the crown (an estimate)",
+  "wood.barkCrackSpacingRatio: the blocks about as wide as a ridge and one and a half to three times as long, about twice (a ridge is 0.87 of barkPatternScaleM across; estimated from Wikimedia Commons photographs of Quercus robur bark)",
   "wood.barkRidgeBreak01, barkFurrowToRidgeRatio, barkRidgeFlat01, barkIrregularity01, barkRidgeInterlace01: pedunculate oak's broad, rough-topped ridges, often parting and rejoining, broken across into oblong blocks of mixed sizes standing at uneven heights, between dark furrows about half as wide (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; shares estimated from their photographs and from Wikimedia Commons photographs of Quercus robur bark)",
   "fruit.groundYears: about how long a fallen fruit lies under the tree (acorns are taken by jays and squirrels or sprout by spring; an estimate)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
@@ -88,6 +89,7 @@
   "wood.barkPatternScaleM": 0.04,
   "wood.barkRelief01": 0.7,
   "wood.barkRidgeBreak01": 1,
+  "wood.barkCrackSpacingRatio": 1.75,
   "wood.barkRidgeInterlace01": 0.3,
   "wood.barkFurrowToRidgeRatio": 0.5,
   "wood.barkRidgeFlat01": 0.3,

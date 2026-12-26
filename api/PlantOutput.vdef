@@ -897,6 +897,10 @@ record BarkExtras {
   // With wood.youngBarkToRadiusM: the colour of stems thinner than toRadiusM (a tube's radius
   // there), in place of the point's bark colour; the two meet over a band about that radius.
   young?: YoungBark
+  // With wood.barkOuterAlbedo: the outer bark's colour where the pattern is drawn (in place
+  // of the point's bark colour, by the pattern's share: full on stems wider than 0.8 scaleM,
+  // none under 0.2 scaleM), not on the old bark.
+  outer?: OuterBark
   // The pattern's maps, when it is not Smooth.
   texture?: BarkTexture
   // The pattern's shape, the old bark's too (its maps are made from it): for an engine's own
@@ -932,6 +936,8 @@ record BarkShape {
   peelShare01: f64
   // wood.barkIrregularity01.
   irregularity01: f64
+  // wood.barkCrackSpacingRatio (× scaleM; 0: the pattern's own).
+  crackSpacingRatio: f64
 }
 
 // A bark pattern's maps (PlantMaterials.images, repeating), made for the plant from its
@@ -951,6 +957,11 @@ record BarkTexture {
   // height (1 the outer bark, 0 a furrow's floor), for parallax.
   detail: u32
   tileM: f64[2]
+}
+
+record OuterBark {
+  // wood.barkOuterAlbedo.
+  color: f64[3]
 }
 
 record YoungBark {

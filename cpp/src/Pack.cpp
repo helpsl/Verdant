@@ -1675,6 +1675,12 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
     shape.peelCurl01 = Clamp(bark->barkPeelCurl, 0, 1);
     shape.peelShare01 = Clamp(bark->barkPeelShare, 0, 1);
     shape.irregularity01 = Clamp(bark->barkIrregularity, 0, 1);
+    shape.crackSpacingRatio = Clamp(bark->barkCrackSpacing, 0, 8);
+    if (!bark->barkOuterColor.null && bark->barkOuterColor.n > 0) {
+      VerdantOuterBark outer{};
+      Fill(outer.color, HexRgb(bark->barkOuterColor.view()));
+      written.outer = block.add(outer);
+    }
     if (aged) {
       VerdantOldBark old{};
       old.pattern = static_cast<uint8_t>(bark->oldBarkPattern);

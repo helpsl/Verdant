@@ -142,7 +142,18 @@ PatternSample FurrowedAt(double x, double z, const BarkTerms& terms) {
   const BarkShape& shape = terms.shape;
   const double lean = terms.lean, jitter = terms.jitter(), breaks = shape.ridgeBreak / 0.5;
   const Tile::Cell c = Tile::Cells(x, z, 1.15, 0.1, 1, 0.35 * terms.calm * Tile::Noise(x, z, 0.8, 0.45, 2, 0, lean), lean, jitter);
-  const Tile::Cell k = Tile::Cells(x, z, 2.4, 0.75 * (0.5 + shape.ridgeBreak), 3, c.id * 9, lean, jitter);
+  // cross-cracks at a set spacing along the ridges, each ridge's (or each stretch of a net's)
+  // own rows, wavering; else the pattern's own net of cracks
+  auto spacedCracks = [&](double offset, int64_t key) {
+    const double rows = js::Max(1, js::Round(BARK_TILE_ALONG / shape.crackSpacing));
+    const double u = z * rows / BARK_TILE_ALONG + offset + (0.15 + 0.2 * terms.wild) * (Tile::Noise(x, z, 2.4, 1.2, 36, 0, lean) - 0.5);
+    Tile::Cell out{};
+    // (inside in the default net's cells, 2.4 to a pattern size, as the crack's width reads it)
+    out.inside = (0.5 - js::Abs(Fract(u) - 0.5)) * BARK_TILE_ALONG / rows * 2.4;
+    out.id = Unit(Wrap(js::Floor(u), static_cast<int64_t>(rows)), key, 37);
+    return out;
+  };
+  const Tile::Cell k = shape.crackSpacing > 0 ? spacedCracks(c.id * 13, static_cast<int64_t>(js::Floor(c.id * 997))) : Tile::Cells(x, z, 2.4, 0.75 * (0.5 + shape.ridgeBreak), 3, c.id * 9, lean, jitter);
   const double strand = Tile::Noise(x, z, 10, 0.45, 4, 0, lean);
   // (fine fissures along the ridges' tops)
   const double fissureLine = 1 - SmoothStep(0, 0.16, js::Abs(Tile::Noise(x, z, 6, 0.3, 5, 2, lean) - 0.5) * 2);
@@ -170,7 +181,9 @@ PatternSample FurrowedAt(double x, double z, const BarkTerms& terms) {
     const Tile::Lens lens = Tile::Lenses(x, z, 1.15, (1 + 2.2 * shape.interlace) / BARK_TILE_ALONG, 31, 0.35 * terms.calm * Tile::Noise(x, z, 0.8, 0.45, 32, 0, lean), lean, jitter, halfWidth, halfLength);
     // (the ridges' tops lie between the lenses: their heights and cracks vary smoothly there, not by cell)
     const double rise = Tile::Noise(x, z, 1.2, 0.5, 33, 0, lean);
-    const Tile::Cell netCracks = Tile::Cells(x, z, 2.4, 0.75 * (0.5 + shape.ridgeBreak), 3, 0, lean, jitter);
+    Tile::Cell netCracks = shape.crackSpacing > 0 ? k : Tile::Cells(x, z, 2.4, 0.75 * (0.5 + shape.ridgeBreak), 3, 0, lean, jitter);
+    // (spaced cracks: a ridge-wide stretch of the net's ridges, between splits along them, with rows of its own)
+    if (shape.crackSpacing > 0) netCracks.inside = js::Min(netCracks.inside, 2.4 / 1.15 * c.inside);
     out = ridged(1 - SmoothStep(-0.02, 0.7 * halfWidth, lens.inside), rise, netCracks);
   }
   return out;
@@ -407,7 +420,7 @@ constexpr size_t BARK_MAPS_KEPT = 6;
 bool BarkShape::operator<(const BarkShape& other) const {
   auto fields = [](const BarkShape& bark) {
     return std::tie(bark.pattern, bark.twistDeg, bark.interlace, bark.ridgeBreak, bark.furrowToRidge, bark.ridgeFlat, bark.plateAspect, bark.crackDepth, bark.lenticelLength,
-                    bark.lenticelSpacing, bark.peelCurl, bark.peelShare, bark.irregularity);
+                    bark.lenticelSpacing, bark.peelCurl, bark.peelShare, bark.irregularity, bark.crackSpacing);
   };
   return fields(*this) < fields(other);
 }
@@ -423,7 +436,10 @@ BarkShape BarkShapeOf(const Params& params, BarkPattern pattern) {
     out.furrowToRidge = Clamp(params.barkFurrowWidth, 0.05, 3);
   }
   if (furrowed || fibrous) out.interlace = Clamp(params.barkInterlace, 0, 1);
-  if (furrowed) out.ridgeBreak = Clamp(params.barkRidgeBreak, 0, 1);
+  if (furrowed) {
+    out.ridgeBreak = Clamp(params.barkRidgeBreak, 0, 1);
+    out.crackSpacing = params.barkCrackSpacing > 0 ? Clamp(params.barkCrackSpacing, 0.2, 8) : 0;
+  }
   if (furrowed || plated) out.ridgeFlat = Clamp(params.barkRidgeFlat, 0, 1);
   if (plated || scaly || pattern == BarkPattern::ExfoliatingPatches) out.plateAspect = params.barkPlateAspect > 0 ? Clamp(params.barkPlateAspect, 0.2, 6) : 0;
   if (plated || scaly) out.crackDepth = Clamp(params.barkCrackDepth, 0, 1);

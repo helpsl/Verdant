@@ -313,6 +313,9 @@ export type Preset = VerdantPreset;
 // Clearcoat.clearcoatTexture).
 // MASK, Material.alphaCutoff); the mask's RGB the leaves' normal map, and a twig cluster's
 // cards in up to four groups by when their leaves fall.
+// wood.barkOuterAlbedo (BarkExtras.outer, OuterBark): the outer bark's own colour where the
+// pattern is drawn, thinner stems keeping barkAlbedo. wood.barkCrackSpacingRatio
+// (BarkShape.crackSpacingRatio): a Furrowed ridge's cross-cracks at a set spacing.
 const API_VERSION: i32 = 39
 
 // A pass of the build as it starts: its name, and the fraction of the build done.

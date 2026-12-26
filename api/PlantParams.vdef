@@ -996,6 +996,13 @@ struct Wood {
   // shed patches, lenticels, scars.
   // Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.
   barkSecondaryAlbedo: Albedo = [0.027, 0.02, 0.02] @range(0.02, 0.75) @core(barkSecondaryColor)
+  // Albedo: the outer bark where the pattern shows: the ridges' and plates' tops, the old bark
+  // not yet shed between a plane's patches or hanging in a eucalypt's ribbons. On stems wide
+  // enough for the pattern (from a fifth of barkPatternScaleM to four fifths), thinner ones
+  // keeping barkAlbedo: a eucalypt's pale limbs under the grey-brown strips on its trunk. null =
+  // barkAlbedo.
+  // Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.
+  barkOuterAlbedo: Albedo? = null @range(0.02, 0.75) @core(barkOuterColor)
   // The bark pattern's shape (the bark and old bark alike; each pattern reads the controls it
   // has). Furrow Twist: the lean of the furrows, plates and fibres from the stem's axis, toward
   // the bark maps' +u (round the stem) as they rise; rounded so the bark's tile repeats, to
@@ -1011,6 +1018,12 @@ struct Wood {
   // Ridge Breaks: cracks across the ridges, 0 unbroken ridges (ash), 1 ridges broken into short
   // blocks (oak, black cherry's old bark). Furrowed.
   barkRidgeBreak01: f64 = 0.5 @range(0, 1) @core(barkRidgeBreak)
+  // Crack Spacing: the cross-cracks' spacing along a ridge, × barkPatternScaleM (a ridge is about
+  // 0.87 of it across), each ridge with rows of its own, so a block spans its ridge; 0 the
+  // pattern's own net of cracks (blocks about half a ridge wide, as long as Ridge Breaks makes
+  // them). Furrowed. Measured (estimated from photographs): a pedunculate oak's blocks about
+  // twice as long as its ridges are wide, 1.75.
+  barkCrackSpacingRatio: f64 = 0 @range(0, 8) @core(barkCrackSpacing)
   // Furrow Width: a furrow's (or a fissure's between plates) width over a ridge's (or a plate's).
   // Furrowed, Plated, Scaly, Fibrous. Measured: about 0.2 on black pine's and pear's plates,
   // 0.3 .. 0.5 on ash, about 1 on oak and poplar, 1.5 .. 2 on cork oak's deep furrows.

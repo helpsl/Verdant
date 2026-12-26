@@ -14,6 +14,7 @@ struct BarkShape {
   BarkPattern pattern = BarkPattern::Smooth;
   double twistDeg = 0, interlace = 0, ridgeBreak = 0.5, furrowToRidge = 0.3, ridgeFlat = 0, plateAspect = 0, crackDepth = 1;
   double lenticelLength = 1, lenticelSpacing = 0, peelCurl = 0, peelShare = 0, irregularity = 0.5;
+  double crackSpacing = 0;
   bool operator<(const BarkShape& other) const;
   bool operator==(const BarkShape& other) const;
 };
