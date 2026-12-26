@@ -83,7 +83,7 @@
   "orders[4].lengthRatio": 0.45,
   "orders[5].internodeLengthM": 0.025,
   "orders[5].lengthRatio": 0.4,
-  "view.distanceM": 80,
+  "view.distanceM": 110,
   "view.targetHeightM": 22,
   "orders[0].leaf.abscission01": 0,
   "orders[0].branchingStart01": 0.45,
