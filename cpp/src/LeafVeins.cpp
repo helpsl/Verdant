@@ -20,6 +20,8 @@ constexpr double MIDRIB_WIDTH = 0.01, SECONDARY_WIDTH = 0.0045, PARALLEL_WIDTH =
 constexpr double MIDRIB_SHADE = 1, SECONDARY_SHADE = 0.75, NET_SHADE = 0.45;
 // where a blade's secondaries leave the midrib: from this far along the lamina for this much of it
 constexpr double SECONDARY_START = 0.04, SECONDARY_SPAN = 0.86;
+// a sorus: its rise over its radius (a low dome), and the light it holds back
+constexpr double SORUS_RISE = 0.45, SORUS_SHADE = 0.85;
 
 // a vein's cross-section at d (its distance over its half-width): 1 on its line, 0 past its edge
 double Bump(double d) {
@@ -32,10 +34,19 @@ double Jitter(uint32_t hash) { return hash / 4294967296.0 - 0.5; }
 struct VeinSample {
   double relief = 0; // the groove's depth (× the lamina's length)
   double shade = 0;  // the share of the light held back, of leafVeinShade01
+  double sorus = 0;  // a sorus's rise (× the lamina's length)
+  double sorusShade = 0;
   void add(double distance, double halfWidth, double shadeWeight, double weight = 1) {
     const double bump = Bump(distance / halfWidth) * weight;
     relief = js::Max(relief, GROOVE_DEPTH * halfWidth * bump);
     shade = js::Max(shade, shadeWeight * js::Min(1, bump * 1.6));
+  }
+  // a sorus `distance` from its centre line or point, `radius` wide: a dome
+  void addSorus(double distance, double radius) {
+    if (distance >= radius) return;
+    const double dome = js::Sqrt(1 - (distance / radius) * (distance / radius));
+    sorus = js::Max(sorus, SORUS_RISE * radius * dome);
+    sorusShade = js::Max(sorusShade, SORUS_SHADE * js::Min(1, dome * 3));
   }
 };
 
@@ -67,10 +78,10 @@ LeafVeinTexture LeafVeins(const Params& config) {
   LeafVeinTexture out;
   if (config.leafVenation == LeafVenation::None) return out;
   // (the last made, by what it depends on: a plant built again keeps its leaves' veins)
-  static std::array<double, 8> lastKey{};
+  static std::array<double, 12> lastKey{};
   static LeafVeinTexture last;
-  const std::array<double, 8> key{static_cast<double>(config.leafVenation), config.laminaAspect, config.laminaPeak, config.leafVeinPairs, config.leafVeinAngleDeg,
-                                  config.leafVeinRelief, config.leafVeinShade, config.leafVeinNet};
+  const std::array<double, 12> key{static_cast<double>(config.leafVenation), config.laminaAspect, config.laminaPeak, config.leafVeinPairs, config.leafVeinAngleDeg, config.leafVeinRelief,
+                                   config.leafVeinShade, config.leafVeinNet, static_cast<double>(config.leafSori), config.leafSoriSize, config.leafSoriFrom, config.leafSoriTo};
   if (last.width > 0 && key == lastKey) return last;
   const bool pinnate = config.leafVenation == LeafVenation::Pinnate;
   const double aspect = Clamp(config.laminaAspect, 0.01, 1.6), halfAspect = aspect / 2;
@@ -79,6 +90,9 @@ LeafVeinTexture LeafVeins(const Params& config) {
   const double cotangent = 1 / js::Tan(DegreesToRadians(Clamp(config.leafVeinAngleDeg, 10, 89)));
   const double relief = Clamp(config.leafVeinRelief, 0, 1), shadeShare = Clamp(config.leafVeinShade, 0, 1), net = Clamp(config.leafVeinNet, 0, 1);
   const double spacing = SECONDARY_SPAN / pairs;
+  // sori on the secondaries (leafSori): a dot's centre or a line's ends, across (0 midrib .. 1 margin)
+  const bool hasSori = pinnate && config.leafSori != LeafSori::None;
+  const double sorusRadius = Clamp(config.leafSoriSize, 0.001, 0.1), soriFrom = Clamp(config.leafSoriFrom, 0, 1), soriTo = js::Max(soriFrom, Clamp(config.leafSoriTo, 0, 1));
   // (a net cell a third of the secondaries' spacing, of the parallel veins' a cross-veinlet's)
   const double netCell = js::Max(0.006, pinnate ? spacing / 3 : 0.012);
   const uint32_t seed = Hash32(pairs, config.leafVeinAngleDeg, config.leafVenation == LeafVenation::Pinnate ? 1 : 2);
@@ -101,6 +115,12 @@ LeafVeinTexture LeafVeins(const Params& config) {
         const double distance = js::Abs(v - secondaryStart(side, k) - rise) / js::Sqrt(1 + slope * slope);
         // (fading out short of the margin, where it loops into the next)
         result.add(distance, SECONDARY_WIDTH * (1 - 0.5 * across / margin), SECONDARY_SHADE, 1 - SmoothStep(0.8, 0.98, across / margin));
+        if (!hasSori) continue;
+        // a dot: about its point on the secondary; a line: along it, its ends rounded
+        const double dotAcross = soriFrom * margin, endAcross = config.leafSori == LeafSori::Dots ? dotAcross : soriTo * margin;
+        const double nearAcross = Clamp(across, dotAcross, endAcross);
+        const double nearRise = nearAcross * cotangent * (1 + 0.6 * (nearAcross / halfAspect) * (nearAcross / halfAspect));
+        result.addSorus(js::Hypot(across - nearAcross, v - secondaryStart(side, k) - nearRise), sorusRadius);
       }
     } else {
       // pairs veins a side at even places across, meeting at the tip as the blade narrows
@@ -130,6 +150,11 @@ LeafVeinTexture LeafVeins(const Params& config) {
       const VeinSample at = sample((column + 0.5) / VEIN_WIDTH * 2 - 1, (row + 0.5) / VEIN_HEIGHT);
       depth[row * VEIN_WIDTH + column] = at.relief * relief;
       shade[row * VEIN_WIDTH + column] = at.shade * shadeShare;
+      // (a sorus stands out of the lamina, over the veins under it)
+      if (at.sorus > 0) {
+        depth[row * VEIN_WIDTH + column] = -at.sorus;
+        shade[row * VEIN_WIDTH + column] = js::Max(shade[row * VEIN_WIDTH + column], at.sorusShade);
+      }
     }
   out.width = VEIN_WIDTH;
   out.height = VEIN_HEIGHT;

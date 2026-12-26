@@ -55,6 +55,10 @@ enum LeafComplexity { Simple Pinnate Palmate Needle SpineCluster }
 
 enum LeafVenation { None Pinnate Parallel }
 
+// A fern's sori on its leaves' veins: none; round dots, one on each secondary vein; lines along
+// the secondaries.
+enum LeafSori { None Dots Lines }
+
 enum Lobing { Pinnate Palmate }
 
 enum MeristemLayout { BranchingAxes BasalRosette ApicalRosette CaespitoseTussock }
@@ -1487,6 +1491,23 @@ struct Material {
   // Leaf Vein Net: how strongly the fine net of veins between the secondaries (the areoles
   // they close) shows, 0 none.
   leafVeinNet01: f64 = 0.5 @range(0, 1) @core(leafVeinNet)
+  // Leaf Sori: a fern's spore clusters on the underside, drawn into the veins' texture (with
+  // leafVenation Pinnate) on each secondary vein: raised in its relief and holding back the
+  // light through the lamina, so they show as dark spots against the sun. None; Dots: one
+  // round sorus a secondary (most ferns: Dryopteris, Polypodium, Polystichum); Lines: a sorus
+  // along each secondary (Asplenium, hart's-tongue's herringbone).
+  leafSori: LeafSori = None @core(leafSori)
+  // Leaf Sorus Size: a dot's radius or a line's half-width (× the lamina's length). Measured:
+  // Dryopteris sori about 1 mm across on a 1 .. 2 cm pinnule (0.03); hart's-tongue's lines
+  // 0.5 .. 1.5 mm wide on a 20 .. 40 cm frond (about 0.002).
+  leafSoriSizeRatio: f64 = 0.03 @range(0.001, 0.1) @core(leafSoriSize)
+  // Leaf Sori From: where across the blade (0 the midrib .. 1 the margin) a dot sits, or a line
+  // starts, on its secondary. Measured: Dryopteris near the midrib, about 0.3; Polypodium
+  // midway, 0.5; hart's-tongue's lines from about 0.1.
+  leafSoriFrom01: f64 = 0.3 @range(0, 1) @core(leafSoriFrom)
+  // Leaf Sori To: where across the blade a line ends (Lines). Measured: hart's-tongue about
+  // 0.6 .. 0.8.
+  leafSoriTo01: f64 = 0.7 @range(0, 1) @core(leafSoriTo)
   // Fruit Bloom. The waxy bloom on fruit (grapes, plums, blueberries): a bluish-white sheen
   // (KHR_materials_sheen).
   reproductiveBloom01: f64 = 0 @range(0, 1) @core(reproBloom)
