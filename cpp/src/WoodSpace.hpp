@@ -10,8 +10,8 @@
 #include <vector>
 
 #include "Base.hpp"
-#include "Pool.hpp"
 #include "JsMath.hpp"
+#include "Pool.hpp"
 
 namespace verdant {
 
