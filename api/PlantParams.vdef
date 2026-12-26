@@ -176,8 +176,10 @@ struct OrderParams {
   // Divergence Angle: the turn between successive leaves or buds of a spiral, and the spread of a
   // bud's leaves. Whorls turn by whorlTwistDeg, decussate pairs by pairTwistDeg.
   divergenceAngleDeg: f64 = 137.5 @range(30, 180) @core(divAngle)
-  // Whorl Count (Whorled).
-  whorlCount: f64 = 4 @range(2, 8)
+  // Whorl Count (Whorled): buds (each a leaf cluster and a shoot) a node. Measured: Galium 4 .. 9
+  // leaves; Hippuris 6 .. 12; field horsetail 10 .. 20 branches, great horsetail to 40;
+  // Casuarina 6 .. 20 scale leaves.
+  whorlCount: f64 = 4 @range(2, 40)
   // Whorl Twist (Whorled): the turn between successive whorls. null = 180 / whorlCount, so each
   // member stands over a gap of the whorl below.
   whorlTwistDeg: f64? = null @range(0, 180) @core(whorlTwist)
