@@ -437,23 +437,48 @@ record TubeSet {
   positionMin: f64[3]
   positionRange: f64[3]
   radiusMax: f64
-  // A tube whose base lies within its parent's radius of the parent's point (a branch, or a
-  // lateral root from its stem's base) swells where it leaves the parent's bark, its collar
-  // and the fillet joining the two: its radius × (1 + junctionSwell × (1 - c²) × (1 - x)²),
-  // x = clamp((d - R) / (1.5 r), 0, 1), d the distance from the parent's axis at that
-  // point (past the parent's tip, from the tip), R the parent's radius there (a ribbed
-  // parent's: × (1 - ribDepth), its ribs' valleys), r the tube's
-  // base radius (all at the time drawn) and c the cosine between the tube's first segment
-  // and the parent's axis (a branch leaving along its parent has its collar in the
-  // parent's wood), but no wider than 0.9 R where the tube is narrower than that (a fork
-  // does not bulge). Within the parent (d < R) it is no wider than R × (0.7 + 0.2 d / R):
-  // under the bark, at its width where it comes out through it. A root (its record's bit 4) swells by rootJunctionSwell
-  // instead: a fillet, no collar.
-  // Its surface there is shaded as turning into the bark: a vertex's normal is mixed toward the
-  // direction from the parent's axis by 0.85 × (1 - smoothstep(R, R + 1.2 r, its own distance
-  // from that axis)), so the two meet without a crease.
+  // A joint. A tube whose base lies within 0.75 of its parent's radius of the parent's point (a
+  // branch, or a lateral root from its stem's base) is seated there: P that point, a the parent's
+  // axis at it (its tangent), R the parent's radius there (a ribbed parent's: × (1 - ribDepth), its
+  // ribs' valleys), r the tube's base radius and t its first segment's direction (all at the time
+  // drawn). Within its first 12 points, its surface grows out of the parent's:
+  // - Where. For a vertex of the tube at rim point v = o + ρ ω of a ring (o on its axis, ρ the
+  //   radius there before the swell, ω the unit direction out from the axis): q = v - P, its
+  //   distance from the parent's axis D = |q - a (q·a)| (past the parent's tip, q·a at most 0),
+  //   N that direction (unit) and x = clamp((D - R) / (1.5 r), 0, 1), from 0 at the bark to 1
+  //   at the collar's end. d is the same of o, the ring's centre. The swell takes these at v;
+  //   the normal, the bark and the ridge take them at the vertex as drawn (swollen).
+  // - The collar and the fillet: ρ × (1 + junctionSwell × f × (1 - x)²), f = clamp(1 - ω·N, 0,
+  //   1.5): 1 where the tube leaves the bark square, more on its side facing its parent (the
+  //   crotch), none where its surface runs on along the parent's (the outer flanks of an even
+  //   fork), so the two stems of a fork meet in one wider union with the crotch filled, not
+  //   in a V. A root (its record's bit 4) swells by rootJunctionSwell instead: a fillet, no
+  //   collar. Within the parent (d < R), ρ is at most max(R × (0.7 + 0.2 d / R), min(r, 0.97
+  //   R)): the swell kept under the bark, a fork's stem kept its width.
+  // - Its normal is mixed toward N by 0.85 × (1 - smoothstep(R, R + 1.2 r, D)), so the two
+  //   surfaces meet without a crease.
+  // - Its bark is the parent's, mixed into its own by w = 1 - smoothstep(0, 1, x): its colour
+  //   (tint and die-down) and AO toward those of the parent's point P, and the bark's pattern
+  //   (Material.extras.bark) sampled where the parent's would be for v, blended with its own
+  //   by w: round the parent from its frame normal n at P, the cross-section place
+  //   (q·n', q·(a × n')) with n' = n made square to a, and along it P's arc length on the parent
+  //   plus q·a; with the parent's pattern strength there (by that place's distance from the
+  //   parent's axis and P's tint). So the pattern runs on across the seam: a thin branch
+  //   leaving a textured trunk is textured where it leaves it.
+  // - The branch bark ridge and the collar's wrinkles (barkRidge, collarWrinkles) are heights
+  //   along the normal, for the shading (a bump on the normal, and darker). With u =
+  //   normalize(a - t (a·t)), the direction square to the tube toward its parent's tip (the
+  //   crotch; none when t lies along a), and side = smoothstep(0.1, 0.9, ω·u):
+  //   ridge h = barkRidge × r / 8 × side × sin(π min(1, x / 0.3)), its albedo × (1 - 0.45 ×
+  //   barkRidge × side × sin(π min(1, x / 0.3))); wrinkles h = collarWrinkles × r / 40 ×
+  //   (1 - x) × min(1, x / 0.1) × cos(12 π x) (six folds over the collar), the albedo in the
+  //   folds × (1 - 0.3 × collarWrinkles × (1 - x) × (0.5 - 0.5 cos(12 π x))).
   junctionSwell: f64
   rootJunctionSwell: f64
+  // The branch bark ridge's height and shade, 0 none (wood.branchBarkRidge01).
+  barkRidge: f64
+  // The depth of the folds ringing a branch's collar, 0 none (wood.branchCollarWrinkles01).
+  collarWrinkles: f64
   // A profiled tube's cross-section (its record's bit 5; other tubes are round). At angle
   // θ round the tube from its frame normal, radius r:
   // - ribs (ribCount > 0): r × (1 + ribDepth × cos(ribCount θ)); its colour × (0.86 + 0.14

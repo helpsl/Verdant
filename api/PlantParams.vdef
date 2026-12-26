@@ -813,6 +813,18 @@ struct Wood {
   // Nodal Ring Bulge (Culm): a ring at each node, the stem swollen there by this × radius
   // between shoulders 0.12 of an internode either side.
   nodalRingBulgeRatio: f64 = 0 @range(0, 0.5) @core(nodalRingBulge)
+  // Branch Bark Ridge: the raised, darker crease of bark in the crotch, where a branch's bark and
+  // its parent's are pushed together as both thicken (Shigo 1985, Can. J. Bot. 63:1391): it runs
+  // round the branch's upper side where it leaves the bark and down its flanks. Its height, 1 an
+  // eighth of the branch's base radius, and how much darker. 0 = none. Seen: a sharp ridge on oaks
+  // and maples (Shigo's photographs), a dark chevron about each branch of a beech, faint on fruit
+  // trees and on smooth young bark.
+  branchBarkRidge01: f64 = 0 @range(0, 1) @core(branchBarkRidge)
+  // Collar Wrinkles: the bark of a branch's collar folded in rings round the branch, as the
+  // trunk's tissue grows over the branch's base each year; their depth, 1 a fortieth of the
+  // branch's base radius. 0 = none. Seen: deep folds at a beech's forks and branch bases (its thin
+  // bark wrinkles as the wood swells under it), marked on old oaks, slight on scaly bark.
+  branchCollarWrinkles01: f64 = 0 @range(0, 1) @core(collarWrinkles)
   // Junction Weld: shading blend at junctions.
   junctionWeld: f64 = 1 @range(0, 3) @core(junctionBlend)
   // Branch Collar Swelling: a side branch thickened where it leaves its parent, out to 1.5 of its

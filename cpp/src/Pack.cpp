@@ -729,7 +729,7 @@ struct PackedTubes {
   uint32_t tubeCount = 0, pointCount = 0;
   std::vector<uint8_t> tubeBytes, pointBytes;
   Vec3 positionMin{}, range{};
-  double age = 0, years = 0, radiusMax = 0, junctionSwell = 0, rootJunctionSwell = 0;
+  double age = 0, years = 0, radiusMax = 0, junctionSwell = 0, rootJunctionSwell = 0, barkRidge = 0, collarWrinkles = 0;
   // the wind rig (WindRig): a record a tube and a point
   std::vector<uint8_t> windTubeBytes, windPointBytes;
   double frequencyMax = 0, turnMax = 0;
@@ -955,6 +955,8 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
   packed.pointIndexOf = std::move(pointIndexOf);
   packed.junctionSwell = tubeSet.junctionSwell;
   packed.rootJunctionSwell = tubeSet.rootJunctionSwell;
+  packed.barkRidge = tubeSet.barkRidge;
+  packed.collarWrinkles = tubeSet.collarWrinkles;
   return packed;
 }
 // Of a set with lives, only the instances still there at the plant's age (gone 65535), in order
@@ -1047,6 +1049,8 @@ VerdantTubeSet WriteTubes(BlockWriter& block, const PackedTubes& packed, const T
   out.radiusMax = packed.radiusMax;
   out.junctionSwell = packed.junctionSwell;
   out.rootJunctionSwell = packed.rootJunctionSwell;
+  out.barkRidge = packed.barkRidge;
+  out.collarWrinkles = packed.collarWrinkles;
   std::vector<double> tintColors;
   for (const Vec3& color : tint.tintColors) tintColors.insert(tintColors.end(), color.begin(), color.end());
   out.tintColors = block.list(tintColors);

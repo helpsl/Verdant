@@ -94,6 +94,7 @@ struct TubeSet {
   std::vector<float> occlusionKeys;
   double years = 0, age = 0;
   double junctionSwell = 0, rootJunctionSwell = 0; // a branch's radius gain where it leaves its parent's bark (the collar and its fillet), a root's (the fillet)
+  double barkRidge = 0, collarWrinkles = 0;        // the branch bark ridge in a joint's crotch, the folds ringing its collar
   std::array<Vec3, 4> tintColors{};
   std::optional<std::array<double, 2>> dieDown; // the span of the year a herbaceous plant's green stems turn dead over
   // a profiled tube's cross-section (its record's bit 5): ribs, a flattened pad, a trunk's buttresses

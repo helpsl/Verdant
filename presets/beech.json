@@ -7,7 +7,9 @@
   "orders[1].phyllotaxis: leaves and twigs in two flat ranks, the boughs in layers",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
-  "orders[1].budBreakProb01: open-grown, a dense dome leafy through its interior, low limbs"
+  "orders[1].budBreakProb01: open-grown, a dense dome leafy through its interior, low limbs",
+  "wood.branchBarkRidge01: a beech's ridge marks each branch with a dark chevron in its smooth grey bark (the 'Chinese moustache'); an estimate from photographs",
+  "wood.branchCollarWrinkles01: a beech's thin bark folds deeply at its forks and branch bases as the wood swells under it; an estimate from photographs"
  ],
  "params": {
   "fruit.groundYears": 0.4,
@@ -95,6 +97,8 @@
   "orders[1].phyllotaxis": "Distichous",
   "orders[1].distichousPlane": "Horizontal",
   "wood.barkAlbedo": [0.323, 0.323, 0.296],
+  "wood.branchBarkRidge01": 0.8,
+  "wood.branchCollarWrinkles01": 0.8,
   "orders[0].leaf.springAlbedo": [0.106, 0.2, 0.04],
   "orders[0].leaf.summerAlbedo": [0.083, 0.184, 0.037],
   "orders[0].leaf.autumnAlbedo": [0.479, 0.171, 0.023]

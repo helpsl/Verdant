@@ -14,7 +14,9 @@
   "Real leaf size (0.11 m) and count (~150k): six orders with internodes shortening to 2.5 cm on the twigs, and 60% of the buds growing spurs of seven leaves; leaves clumped on their shoots (clumpingIndex) so inner spurs keep their light. Lobed, obovate leaves with a blunt tip on a very short petiole.",
   "Open-grown habit: heavy limbs spreading wide and crooked, a crown wider than tall",
   "enough bud break to fill the crown between the limbs (it was see-through)",
-  "wood.barkPattern: deeply furrowed"
+  "wood.barkPattern: deeply furrowed",
+  "wood.branchBarkRidge01: oaks' branch bark ridges stand sharp and raised in the crotch (Shigo 1985, Can. J. Bot. 63:1391, his figures); the height an estimate from photographs",
+  "wood.branchCollarWrinkles01: old oaks' collars ringed with folds of furrowed bark; an estimate from photographs"
  ],
  "params": {
   "fruit.groundYears": 0.4,
@@ -70,6 +72,8 @@
   "growth.leafOutTimeYears": 0.16,
   "wood.disusedPipesPerYear": 0.04,
   "wood.barkAlbedo": [0.156, 0.133, 0.102],
+  "wood.branchBarkRidge01": 0.7,
+  "wood.branchCollarWrinkles01": 0.6,
   "wood.barkPattern": "Furrowed",
   "wood.barkPatternScaleM": 0.04,
   "wood.barkRelief01": 0.7,
