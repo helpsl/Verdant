@@ -84,7 +84,9 @@ radius.
    A tube's corners are its own (an order's `stemCornerCount`) and take the place of ribs
    or a pad; they round off between `cornerRoundRadius`' two radii, as a stem lignifies. In
    growth playback a point's lobes show from the time its limbs began (the growth record's
-   byte 15), growing in to the age.
+   byte 15), growing in to the age, and a shed limb's while it lived, until the trunk grew
+   over it (`TubeGrowth.shedLobes`). A flute's floor sees less sky: its AO is dimmed by the
+   groove's own depth and width (a trench's view factor), not its colour.
 6. **The crop.** Add `loadOffset × cropWeight(season)` to every point (`PlantOutput.cropLoad`;
    the same weight as the instances and meshes).
 7. **Wind.** See "Wind" below: the tubes bend as bones, and the instances ride their
@@ -131,6 +133,9 @@ the age.
 - **Points**, 16 bytes each, point for point with the set's: when the point formed, the
   largest radius key, five key times and six key radii, and when its lobes under limbs begin.
 - **`aoKeys`**, optional: pointCount × 4 unorm8, the point's AO at four earlier ages.
+- **`shedLobes`**, optional: 12-byte records, a point's each, of the lobes under limbs shed by
+  the age (none of them in the set itself): the point, its two lobes, and when they began,
+  were shed and were grown over.
 - `age`, `timeMax` and a `radiusMax` of its own (a shed branch's keys may pass the set's).
 
 The set of time `t`:
@@ -147,7 +152,8 @@ The set of time `t`:
    first and after the last. `end = min(age, death)` turns the key bytes back into times.
 5. **AO at `t`**: from `aoKeys` (see Shading).
 6. **Lobes at `t`**: none before the point's limbs began (`lobesFrom`), then growing in
-   linearly to the age.
+   linearly to the age; plus a `shedLobes` record's, rising from when they began to when
+   shed and falling to none when grown over; the sum clamped to ±lobeMax.
 
 Everything else (frame, tint, wind, the crop's move) is the set's. At `t >= age` the set
 of `t` is the set.
