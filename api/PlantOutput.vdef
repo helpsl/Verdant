@@ -277,7 +277,10 @@ record LeafCards {
   // The outline: A the share of each texel the part's full level (lods[0]) covers, seen
   // square on to the card (4 × 4 samples a texel); RGB white. 128 texels along each card's
   // longer side, with an empty border of 2; card k's tile in rows below card k + 1's, its uv
-  // the tile's corners. Clamped to its edges.
+  // the tile's corners. Clamped to its edges. Its mip levels' alpha wants scaling so the share
+  // of texels at or above alphaCutoff stays the full level's: a plain box filter's mean falls
+  // under the cutoff where leaves are sparse (a compound leaf, a cluster), and the cards fade
+  // away at a distance.
   mask: Image
 }
 
