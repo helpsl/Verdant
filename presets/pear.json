@@ -7,7 +7,8 @@
   "ecology.warmestMonthMinC: its site: temperate orchards, deep soil",
   "orders[0].apicalDominance01: taller and narrower than an apple, the limbs steep; fruit widest toward the eye",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "wood.barkPattern: cracked into small square plates"
+  "wood.barkPattern: cracked into small square plates",
+  "fruit.blush01: a 'Williams' pear: a faint red blush on about 0.1 .. 0.2 of a sunny fruit; dense brown lenticels 1.5 .. 2.5 mm apart (fruit.lenticelSpacingM); some russet from the stalk end (fruit.russet01, 'Conference' would be 0.3 .. 0.6)"
  ],
  "params": {
   "fruit.groundYears": 0.2,
@@ -117,6 +118,12 @@
   "orders[0].leaf.autumnAlbedo": [0.479, 0.08, 0.023],
   "flower.petalAlbedo": [0.85, 0.835, 0.774],
   "fruit.peakPos01": 0.68,
-  "fruit.distalTaper01": 0.05
+  "fruit.distalTaper01": 0.05,
+  "fruit.blush01": 0.15,
+  "fruit.blushAlbedo": [0.42, 0.06, 0.04],
+  "fruit.lenticelSpacingM": 0.002,
+  "fruit.lenticelRadiusRatio": 0.14,
+  "fruit.lenticelAlbedo": [0.3, 0.2, 0.08],
+  "fruit.russet01": 0.12
  }
 }

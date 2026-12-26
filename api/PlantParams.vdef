@@ -1517,6 +1517,43 @@ struct Flower {
   // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
   // reflects its own colour up to that and absorbs the rest down to about 0.02.
   rayAlbedo: Albedo = [0.85, 0.389, 0.013] @range(0.01, 0.85) @core(rayColor)
+  // Petal pattern (the flower's petals, lip and rays, in their uv: u across, v from base to
+  // tip; PlantMaterials.petals). All off by default.
+  // Petal Veins: coloured veins (nectar guides) fanning from the base, across a petal; 0 =
+  // none. Guides: a geranium's or a pansy's 5 .. 9, a rose's faint 10 .. 15, a lotus's 15 .. 25,
+  // a Phalaenopsis petal's 9 .. 13.
+  petalVeinCount: f64 = 0 @range(0, 30) @core(petalVeins)
+  // How far along the petal the veins run, a share of its length (a pansy's guides about
+  // 0.35, a lotus's veins 0.9).
+  petalVeinReach01: f64 = 0.6 @range(0.05, 1) @core(petalVeinReach)
+  // Albedo: the veins.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  petalVeinAlbedo: Albedo = [0.3, 0.05, 0.2] @range(0.01, 0.85) @core(petalVeinColor)
+  // Petal Eye: the throat colour toward a petal's base, as far as this share of its length
+  // along its middle (the blotch rounded off toward its margins); 0 = none. A tulip's basal
+  // blotch about 0.15 .. 0.25, a dahlia's or a rose's yellow base 0.15 .. 0.3, a lotus's
+  // pale base 0.4 .. 0.6.
+  petalEyeReach01: f64 = 0 @range(0, 0.9) @core(petalEyeReach)
+  // Albedo: the eye.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  petalEyeAlbedo: Albedo = [0.85, 0.6, 0.03] @range(0.01, 0.85) @core(petalEyeColor)
+  // Petal Spots: dots over a petal's lower part (a foxglove's throat holds about 20 .. 40, a
+  // tiger lily's tepal 30 .. 60, a Phalaenopsis lip's 10 .. 30); 0 = none.
+  petalSpotCount: f64 = 0 @range(0, 80) @core(petalSpots)
+  // How far along the petal the spots reach, a share of its length (a lily's about 0.6, a
+  // foxglove's throat 0.45).
+  petalSpotReach01: f64 = 0.5 @range(0.05, 1) @core(petalSpotReach)
+  // Albedo: the spots.
+  // Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+  // reflects its own colour up to that and absorbs the rest down to about 0.02.
+  petalSpotAlbedo: Albedo = [0.12, 0.02, 0.04] @range(0.01, 0.85) @core(petalSpotColor)
+  // Petal Edge Translucency: how much more light a petal's thin margin and tip pass than its
+  // middle (material.reproductiveTransmittance; up to 2.5 times it at 1). Thick waxy tepals
+  // (a tulip's, an orchid's) about 0.2 .. 0.4, thin petals (a rose's, a poppy's, a lotus's)
+  // 0.5 .. 0.8; 0 = even.
+  petalEdgeTranslucency01: f64 = 0 @range(0, 1) @core(petalEdgeTranslucency)
 }
 
 // The fruit.
@@ -1648,6 +1685,57 @@ struct Fruit {
   // Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red
   // light, a lemon about 0.7 of red and green).
   matureAlbedo: Albedo = [0.716, 0.019, 0.019] @range(0.01, 0.8) @core(fruitMatureColor)
+  // Fruit skin pattern (on the fruit's skin, in its uv: u round it, v from stalk to tip;
+  // PlantMaterials.fruitSkin). All off by default.
+  // Blush: a second colour on the fruit's sunny side, coming as it ripens: the share of a
+  // fully lit fruit's skin it covers (a fruit in shade blushes less). 'Red Delicious' apple
+  // about 0.95, 'Gala' 0.6 .. 0.9, 'Pink Lady' 0.4 .. 0.6, 'Golden Delicious' 0 .. 0.15; peach
+  // 'Redhaven' 0.6 .. 0.8; mango 'Tommy Atkins' 0.5 .. 0.8, 'Kent' 0.1 .. 0.3; 'Williams' pear
+  // 0.1 .. 0.2; 0 = none.
+  blush01: f64 = 0 @range(0, 1) @core(fruitBlush)
+  // Albedo: the blush.
+  // Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red
+  // light, a lemon about 0.7 of red and green).
+  blushAlbedo: Albedo = [0.3, 0.02, 0.025] @range(0.01, 0.8) @core(fruitBlushColor)
+  // Blush Streaks: how much the blush is broken into streaks along the stripes (stripeCount):
+  // 0 a smooth wash (a peach), 1 streaks alone ('Gala' and 'Fuji' apples about 0.5 .. 0.7).
+  blushStreaks01: f64 = 0 @range(0, 1) @core(fruitBlushStreaks)
+  // Stripes: bands or streaks running from stalk to tip, round the fruit, with ragged edges
+  // (a watermelon's about 14 .. 20, a 'Delicata' squash's 10, an apple's blush streaks 30 ..
+  // 50); 0 = none.
+  stripeCount: f64 = 0 @range(0, 60) @core(fruitStripeCount)
+  // How much darker the stripes are than the skin's own colour (a 'Crimson Sweet'
+  // watermelon's dark bands about 0.6; 0 for stripes only the blush follows).
+  stripeContrast01: f64 = 0 @range(0, 1) @core(fruitStripeContrast)
+  // Lenticels (or speckles): the mean distance between the pale dots of a fruit's skin (m);
+  // 0 = none. Apple about 0.0025 .. 0.004, pear 0.0015 .. 0.0025, mango 0.002 .. 0.003; a
+  // speckled bean pod's flecks 0.004 .. 0.006.
+  lenticelSpacingM: f64 = 0 @range(0, 0.02) @core(fruitLenticelSpacing)
+  // A lenticel's radius over that spacing (an apple's or pear's dots about 0.1 .. 0.15, a
+  // mango's 0.08; speckle 0.25 .. 0.4).
+  lenticelRadiusRatio: f64 = 0.12 @range(0.03, 0.45) @core(fruitLenticelRadius)
+  // Albedo: the lenticels (corky tan to whitish).
+  // Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red
+  // light, a lemon about 0.7 of red and green).
+  lenticelAlbedo: Albedo = [0.5, 0.42, 0.24] @range(0.01, 0.8) @core(fruitLenticelColor)
+  // Oil Glands: the mean distance between the oil glands pitting a citrus peel (m); 0 =
+  // none. Measured: orange about 0.0011 .. 0.0016 (40 .. 90 a cm²), lemon 0.001 .. 0.0015.
+  oilGlandSpacingM: f64 = 0 @range(0, 0.005) @core(fruitOilGlandSpacing)
+  // Russet: the share of the skin covered by rough brown cork, in patches from the stalk
+  // end out ('Bosc' pear 0.9 .. 1, 'Conference' 0.3 .. 0.6, 'Egremont Russet' apple 0.9,
+  // 'Cox' 0.1 .. 0.2); matte. 0 = none.
+  russet01: f64 = 0 @range(0, 1) @core(fruitRusset)
+  // Albedo: the russet.
+  // Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red
+  // light, a lemon about 0.7 of red and green).
+  russetAlbedo: Albedo = [0.24, 0.13, 0.05] @range(0.01, 0.8) @core(fruitRussetColor)
+  // Netting: the mean size of the cells of the raised corky net over a muskmelon's skin (m);
+  // 0 = none. Cantaloupe about 0.005 .. 0.01, its ridges about a sixth of that wide.
+  nettingSpacingM: f64 = 0 @range(0, 0.03) @core(fruitNettingSpacing)
+  // Albedo: the netting (pale grey to tan cork).
+  // Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red
+  // light, a lemon about 0.7 of red and green).
+  nettingAlbedo: Albedo = [0.42, 0.37, 0.25] @range(0.01, 0.8) @core(fruitNettingColor)
 }
 
 // Surface values per mesh part, output as glTF 2.0 materials (PlantOutput.materials):

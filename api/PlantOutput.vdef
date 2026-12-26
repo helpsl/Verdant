@@ -33,8 +33,79 @@ record PlantMaterials @root {
   reproductive: Material
   support: Material
   // The images the materials' textures index (TextureInfo.index): the leaves' vein texture
-  // when material.leafVenation is not None; else empty.
+  // when material.leafVenation is not None, the bark's maps, the fruit skin's and the petals';
+  // else empty.
   images: Image[]
+  // The reproductive material on a fruit's skin, when fruit.blush01, stripeCount,
+  // lenticelSpacingM, oilGlandSpacingM, russet01 or nettingSpacingM is set: drawn where a
+  // reproductive part's u is FRUIT_SKIN_U .. +1 (MeshStream.uv).
+  fruitSkin?: FruitSkin
+  // The reproductive material on petals, when flower.petalVeinCount, petalEyeReach01,
+  // petalSpotCount or petalEdgeTranslucency01 is set: drawn where a reproductive part's u is
+  // PETAL_U .. +1 (a petal, a lip, a ray) or COROLLA_TUBE_U .. +1 (a fused corolla's tube).
+  petals?: PetalPattern
+}
+
+// A fruit's skin pattern over its uv (u round it, its first value FRUIT_SKIN_U; v from the
+// stalk end, 0, to the tip, 1), for the engine's shader (glTF's material has one surface
+// for petals, stalks and fruit alike; the maps are glTF images all the same). A viewer
+// draws the skin's albedo, with s the stripes', r the russet's, l the lenticels', n the
+// netting's shares (pattern's R, G, B, A; 0 without a pattern):
+//   skin = colour × (1 - stripeContrast01 × s), the instance's colour as its ripeness has it
+//   blushed = mix(skin, blushColor, b), b = the blush's share (below)
+//   albedo = mix(mix(mix(blushed, russetColor, r), lenticelColor, l), nettingColor, n)
+// The blush: on a fully lit, ripe fruit it covers blush01 of the skin, the side facing
+// blushToward (where dot(normal, blushToward) > 1 - 2 × blush01, its edge soft over about
+// ±0.3), the reference viewer's blushToward also turned out from the plant's axis (the crown's
+// outer side) as far as the fruit stands off it; times the fruit's ripeness (InstanceSet.timeline)
+// and its light (its instance's ambient occlusion: none at 0.25, full from 0.9), and with
+// blushStreaks01, times mix(1, s, blushStreaks01). Russet and netting are matte cork: the
+// clear coat (Material.extensions.KHR_materials_clearcoat) goes and the roughness rises to
+// 0.85 where they lie.
+record FruitSkin {
+  // fruit.blush01.
+  blush01: f64
+  // fruit.blushAlbedo.
+  blushColor: f64[3]
+  // fruit.blushStreaks01.
+  blushStreaks01: f64
+  // The side the blush is on: toward the light (environment.lightAzimuthDeg and
+  // lightElevationDeg), a unit vector in the plant's frame.
+  blushToward: f64[3]
+  // fruit.stripeContrast01.
+  stripeContrast01: f64
+  // fruit.russetAlbedo, lenticelAlbedo, nettingAlbedo.
+  russetColor: f64[3]
+  lenticelColor: f64[3]
+  nettingColor: f64[3]
+  // The pattern (PlantMaterials.images, repeating; FruitSkin's shares), when stripes, russet,
+  // lenticels, oil glands or netting are set: rows from the stalk end.
+  pattern?: u32
+  // Its relief (oil glands' pits, the netting's ridges) as glTF's normal map (RGB 0.5 + 0.5 ×
+  // the normal: R round the fruit, toward +u; G along -v; B out of the skin; A 1), when oil
+  // glands or netting are set.
+  normal?: u32
+}
+
+// The petals' pattern over a petal's uv (u across it, its first value PETAL_U, the middle
+// PETAL_U + 0.5; v from its base, 0, to its tip, 1; a corolla tube's u, from COROLLA_TUBE_U,
+// is round it: the pattern is read at fract(u × lobeCount)), for the engine's shader. A
+// viewer draws, with e the eye's, v the veins', p the spots' shares (texture's B, R, G):
+//   albedo = mix(mix(mix(colour, eyeColor, e), veinColor, v), spotColor, p)
+// and the light through the petal (DiffuseTransmission) times 1 + 1.5 × edgeTranslucency01 ×
+// m, m the margin's share (texture's A).
+record PetalPattern {
+  // flower.petalVeinAlbedo, petalEyeAlbedo, petalSpotAlbedo.
+  veinColor: f64[3]
+  eyeColor: f64[3]
+  spotColor: f64[3]
+  // flower.petalEdgeTranslucency01.
+  edgeTranslucency01: f64
+  // A fused corolla's lobes round its tube (flower.petalCount).
+  lobeCount: f64
+  // The pattern (PlantMaterials.images, clamped): R the veins' share, G the spots', B the
+  // eye's, A the margin's (0 a petal's middle, 1 its edge and tip).
+  texture: u32
 }
 
 // A texture's image: width × height texels of 4 bytes (R, G, B, A), row by row from v = 0
@@ -85,7 +156,10 @@ record MeshStream @root {
   // xyz, unit length.
   normal: f32[]
   // uv per vertex: u around (0..1), v along. A blade: u across it (0 .. 1, 0.5 the midrib), v
-  // along its lamina (0 its base, 1 its tip; its petiole 0).
+  // along its lamina (0 its base, 1 its tip; its petiole 0). A reproductive part's u is
+  // offset by the surface it lies on, when the plant's has a pattern (PlantMaterials.fruitSkin,
+  // petals): a fruit's skin from FRUIT_SKIN_U, a petal (u across it) from PETAL_U, a corolla
+  // tube from COROLLA_TUBE_U (VerdantConstants); under FRUIT_SKIN_U none of them.
   uv: f32[]
   // Albedo per vertex (PlantParams' Albedo: the share of light reflected per linear sRGB
   // primary, 0..1), as the parameters give it.
