@@ -142,7 +142,10 @@ record OcclusionTextureInfo {
 // image in place of normalTexture's on back faces: RG the normal as normalTexture's (B out of
 // the face is sqrt(1 - R'² - G'²), R' and G' as -1 .. 1), B the sori's cover (0 .. 1), its
 // albedo mixed toward soriColor by it; A as normalTexture's. A sorus stands out of the
-// underside; the upper face's image has none.
+// underside; the upper face's image has none. glTF has no back-face material: a glTF file
+// gives the back faces a primitive of their own, wound the other way, in a single-sided
+// material whose normalTexture (RG negated, B out of the face) and baseColorTexture (toward
+// soriColor by B) are made from this image.
 record LeafUnderside {
   texture: NormalTextureInfo
   soriColor: f64[3]
