@@ -1148,6 +1148,7 @@ VerdantBladeShape WriteBladeShape(const OrganSet& organSet) {
   out.sag = LaminaSag(leafSettings);
   out.apexShape = leafSettings.laminaApexShape;
   out.baseShape = leafSettings.laminaBaseShape;
+  out.falcate = leafSettings.laminaFalcate;
   out.lobes = leafSettings.lobing == Lobing::Palmate ? 0 : js::Max(0, js::Round(js::OrElse(leafSettings.marginLobes, 0)));
   out.lobeDepth = leafSettings.marginLobeDepth;
   out.serration = leafSettings.marginSerration;

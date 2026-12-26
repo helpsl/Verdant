@@ -808,6 +808,9 @@ record BladeShape {
   // 0 a pointed apex / base, 1 blunt.
   apexShape: f64
   baseShape: f64
+  // A falcate (sickle) blade, leaf.laminaFalcateRatio: each blade row moved along its side by
+  // falcate × length × lu² (the petiole's rows not), its normals as a straight blade's.
+  falcate: f64
   // Lobes a side and how deep their sinuses cut (0..0.95).
   lobes: f64
   lobeDepth: f64

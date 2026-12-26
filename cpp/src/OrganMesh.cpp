@@ -680,7 +680,9 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
     const Color rowColor = petioleRow ? color3::Scale(PetioleColor(leafSettings, baseColor, 1), colorTint) : color3::Lerp(baseColor, tipColor, u);
     if (hasPetioleTube && u <= petioleRatio + segmentFraction) petioleCentres.push_back({position, side, upward, u});
     std::vector<RowPoint> rowPoints;
-    if (ridgeRadius > 0) midlinePoints.push_back(vector3::AddScaled(position, upward, -0.35 * ridgeRadius));
+    // a falcate blade's midrib swept to one side, the more toward its tip
+    const double falcateShift = isTubular ? 0 : leafSettings.laminaFalcate * length * bladeU * bladeU;
+    if (ridgeRadius > 0) midlinePoints.push_back(vector3::AddScaled(vector3::AddScaled(position, side, falcateShift), upward, -0.35 * ridgeRadius));
     // (a furled leaf is rolled several turns: its tube is narrower than one turn's)
     const double furlScale = 1 / (1 + 2.2 * furl);
     if (isTubular) tubeRows.push_back({position, direction, side, upward, js::Max(0.003, halfWidth / phiMax * furlScale), u});
@@ -708,7 +710,7 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
           slopeAcross = bullate * BULLA_HEIGHT * along * along * js::PI * bullaeAcross * js::Sin(2 * js::PI * bullaeAcross * absoluteX) * (x < 0 ? -1 : 1) / js::Cos(vFoldUse);
           slopeAlong = bullate * BULLA_HEIGHT * halfWidth * across * across * js::PI * bullaeAlong * js::Sin(2 * js::PI * bullaeAlong * bladeU) / (length * js::Max(0.05, 1 - petioleRatio));
         }
-        point = vector3::Add(vector3::AddScaled(position, side, x * halfWidth * js::Cos(vFoldUse)), vector3::Scale(upward, foldLift + cupLift + ruffleLift + bullaLift));
+        point = vector3::Add(vector3::AddScaled(position, side, x * halfWidth * js::Cos(vFoldUse) + falcateShift), vector3::Scale(upward, foldLift + cupLift + ruffleLift + bullaLift));
         rawNormal = vector3::Norm(vector3::Sub(vector3::Add(upward, vector3::Scale(side, -x * (js::Sin(vFoldUse) + camberAmount * 0.5) - slopeAcross)), vector3::Scale(direction, slopeAlong)));
       }
       if (leafContext.heightOf(point) < leafContext.leafFloor) point = leafContext.liftTo(point, leafContext.leafFloor);

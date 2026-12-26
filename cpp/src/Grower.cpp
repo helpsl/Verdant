@@ -282,6 +282,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
     juvenile.phyllo = settings.juvenilePhyllotaxis;
     if (autoCluster) juvenile.leafCluster = autoLeafCluster(juvenile.phyllo);
     juvenile.leafSize *= js::Max(0, settings.juvenileSizeRatio);
+    juvenile.laminaFalcate = 0;
     if (!IsNull(settings.juvenileLaminaAspect)) juvenile.laminaAspect = settings.juvenileLaminaAspect;
     if (!IsNull(settings.juvenilePetioleLengthRatio)) juvenile.petioleRatio = settings.juvenilePetioleLengthRatio;
     if (!IsNull(settings.juvenileLaminaBaseRoundness01)) juvenile.laminaBaseShape = settings.juvenileLaminaBaseRoundness01;

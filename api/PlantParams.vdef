@@ -342,6 +342,11 @@ struct Leaf {
   laminaApexRoundness01: f64 = 0 @range(0, 1) @core(laminaApexShape)
   // Lamina Base: 0 tapered .. 1 rounded.
   laminaBaseRoundness01: f64 = 0 @range(0, 1) @core(laminaBaseShape)
+  // Falcate (sickle-shaped) lamina: its midrib swept to one side in the blade's plane, by
+  // this × the leaf's length at the tip (as the square of the way along the blade). 0
+  // straight. A juvenile node's leaves are straight. Measured: adult Eucalyptus globulus and
+  // E. camaldulensis leaves 0.1 .. 0.25; Acacia phyllodes (A. melanoxylon) about 0.1.
+  laminaFalcateRatio: f64 = 0 @range(0, 0.4) @core(laminaFalcate)
   // Lamina Thickness (Succulence).
   laminaThicknessM: f64 = 0 @range(0, 0.08) @core(laminaThickness)
   // Lamina Closure: sheet .. tube.
