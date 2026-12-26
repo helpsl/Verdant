@@ -830,6 +830,27 @@ struct Wood {
   // hornbeam) drop them within a few years, under 1; dead branches stand longer the thicker
   // they are and the slower they rot (Mäkinen and Colin 1999, Scots pine).
   deadBranchYearsPerCm: f64 = 0 @range(0, 10) @core(deadBranchYears)
+  // Winter Buds: a bud in each leaf's axil on the leafy shoots, and one at each growing tip,
+  // there from the node's forming till a shoot breaks from it or the node's leaves are gone
+  // for good; its length at a tip (m), an axil's 0.75 of it. 0 = none. Winter twig keys
+  // (Johnson and More, Collins Tree Guide 2006; Stace 2019): beech 15-25 mm, slender;
+  // horse chestnut to 25 mm; ash, oak, lime, cherry 4-8 mm; apple, hazel about 4 mm.
+  budLengthM: f64 = 0 @range(0, 0.04) @core(budLength)
+  // Bud Width, × its length: slender and pointed 0.2 (beech), ovoid 0.5-0.6 (oak, lime),
+  // squat 0.9 (ash).
+  budWidthRatio: f64 = 0.5 @range(0.1, 1.2) @core(budWidth)
+  // Bud Angle to the Stem: 0 pressed flat to it (willow, apple), 60 spreading (beech).
+  budAngleDeg: f64 = 35 @range(0, 80)
+  // Albedo: the bud scales. Measured: brown scales about 0.05-0.25 (red over green and blue),
+  // black (ash) about 0.02, green (sycamore) about 0.1-0.2.
+  budAlbedo: Albedo = [0.2, 0.09, 0.04] @range(0.01, 0.6) @core(budColor)
+  // Leaf Scars: where a leaf has fallen, a low shield on the shoot under its bud, there four
+  // years after its node's leaves are gone; its width × the stem's diameter. 0 = none.
+  // Winter twig keys: small crescents 0.3-0.5 (beech, birch, cherry), half-round 0.5-0.6
+  // (oak, lime), large shields 0.8-1 (ash, horse chestnut, walnut).
+  leafScarRatio: f64 = 0 @range(0, 1) @core(leafScar)
+  // Albedo: a leaf scar's corky face. Measured: pale tan to grey-brown, about 0.15-0.4.
+  leafScarAlbedo: Albedo = [0.3, 0.21, 0.12] @range(0.05, 0.7) @core(leafScarColor)
   // Burls: rounded, lumpy outgrowths of the wood on the trunk and main limbs, per metre of them.
   burlsPerM: f64 = 0 @range(0, 4) @core(burlDensity)
   // Burl size, × the stem's radius where it grows.

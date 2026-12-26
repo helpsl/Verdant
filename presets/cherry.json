@@ -1,5 +1,10 @@
 {
  "notes": [
+  "wood.budLengthM: winter buds 5-8 mm long (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budWidthRatio: buds ovoid, pointed, clustered at the tip (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budAngleDeg: the buds' angle to the twig (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budAlbedo: bud scales glossy red-brown (linear albedo an estimate)",
+  "wood.leafScarRatio: leaf scars half-round (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
   "flower.filamentAlbedo: white filaments",
   "flower.antherAlbedo: yellow pollen",
   "flower.stamenLengthRatio: see flower.stamenCount",
@@ -13,6 +18,11 @@
   "growth.ripeTimeYears: sweet cherries ripen 60-75 days after bloom, in June and July"
  ],
  "params": {
+  "wood.budLengthM": 0.006,
+  "wood.budWidthRatio": 0.45,
+  "wood.budAngleDeg": 35,
+  "wood.budAlbedo": [0.25, 0.08, 0.04],
+  "wood.leafScarRatio": 0.45,
   "flower.filamentAlbedo": [0.7, 0.7, 0.65],
   "flower.antherAlbedo": [0.7, 0.45, 0.03],
   "flower.stamenLengthRatio": 0.8,

@@ -1,5 +1,10 @@
 {
  "notes": [
+  "wood.budLengthM: winter buds 3-5 mm long (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budWidthRatio: buds ovoid, downy, pressed to the twig (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budAngleDeg: the buds' angle to the twig (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budAlbedo: bud scales grey-brown (linear albedo an estimate)",
+  "wood.leafScarRatio: leaf scars narrow crescents (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
   "wood.lichenCover01: old orchard trees carry grey-green lichens (Evernia, Parmelia) on limbs and twigs (field accounts; the cover an estimate)",
   "flower.filamentAlbedo: white filaments",
   "flower.antherAlbedo: yellow pollen",
@@ -21,6 +26,11 @@
   "orders[0].branchingStart01: a clear trunk of about a metre under an open-centred crown, no leader"
  ],
  "params": {
+  "wood.budLengthM": 0.004,
+  "wood.budWidthRatio": 0.5,
+  "wood.budAngleDeg": 20,
+  "wood.budAlbedo": [0.2, 0.12, 0.08],
+  "wood.leafScarRatio": 0.5,
   "wood.lichenCover01": 0.3,
   "flower.filamentAlbedo": [0.7, 0.7, 0.65],
   "flower.antherAlbedo": [0.7, 0.45, 0.03],

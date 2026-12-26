@@ -1,5 +1,10 @@
 {
  "notes": [
+  "wood.budLengthM: winter buds 15-25 mm long (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budWidthRatio: buds long, slender and sharp-pointed (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budAngleDeg: the buds' angle to the twig (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budAlbedo: bud scales light red-brown (linear albedo an estimate)",
+  "wood.leafScarRatio: leaf scars small crescents (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
   "wood.mossCover01: moss mostly on the trunk's foot and the tops of low limbs in shade (an estimate)",
   "wood.lichenCover01: smooth beech bark carries crustose lichens (Graphis, Lecanora, Pertusaria) in pale grey-green patches (field accounts; the cover an estimate)",
   "wood.deadBranchYearsPerCm: a good self-pruner: shaded twigs and branches drop within a few years of dying (an estimate)",
@@ -13,6 +18,11 @@
   "orders[1].budBreakProb01: open-grown, a dense dome leafy through its interior, low limbs"
  ],
  "params": {
+  "wood.budLengthM": 0.02,
+  "wood.budWidthRatio": 0.2,
+  "wood.budAngleDeg": 50,
+  "wood.budAlbedo": [0.25, 0.11, 0.045],
+  "wood.leafScarRatio": 0.35,
   "wood.mossCover01": 0.12,
   "wood.lichenCover01": 0.35,
   "wood.deadBranchYearsPerCm": 0.5,

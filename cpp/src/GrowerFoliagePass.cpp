@@ -63,6 +63,10 @@ constexpr double KNOT_MAX_SHARE = 0.45;                         // a knot at mos
 constexpr double KNOT_HEIGHT = 0.4, BURL_HEIGHT = 0.95;         // a lump's rise over the bark, × its half width
 constexpr double KNOT_ALONG_STEM = 1.5, BURL_ALONG_STEM = 1.15; // lumps spread along the grain
 constexpr double LUMP_MAX_WIDTH = 0.6;                          // a lump's half width at most this share of the stem's radius
+// winter buds and leaf scars: sides per LOD; an axil's bud × a tip's; a scar's rise × its
+// half height, its width × its height; years a scar stays legible past its node's leaves
+constexpr int BUD_LOD_SIDES[3] = {6, 4, 3}, SCAR_LOD_SIDES[3] = {10, 6, 4};
+constexpr double AXIL_BUD_SHARE = 0.75, SCAR_RISE = 0.12, SCAR_STRETCH = 1.4, LEAF_SCAR_YEARS = 4;
 
 struct LumpRing {
   double height, radius;
@@ -1119,6 +1123,103 @@ void Grower::axisFoliage() {
     }
     instanceSpan.reset();
   };
+  // winter buds in the leaf axils and at the tips, leaf scars under them: unit templates
+  // (a bud of length 1 along +z, a scar of half height 1 rising along +z)
+  int budTemplate = -1, scarTemplate = -1;
+  auto budSet = [&]() -> LeafSet& {
+    if (budTemplate < 0) {
+      const Color scale = HexRgb(config.budColor.view()), margin = color3::Scale(scale, 0.7);
+      const double halfWidth = Clamp(config.budWidth, 0.1, 1.2) / 2;
+      LeafSet leafSet;
+      leafSet.isWood = true;
+      // spindle to ovoid, sunk at its foot into the stem; its scales' margins darker rings
+      const std::vector<std::array<double, 2>> rings{{-0.1, 0.75}, {0.05, 0.92}, {0.2, 1}, {0.38, 0.95}, {0.56, 0.8}, {0.72, 0.58}, {0.85, 0.36}, {0.95, 0.14}, {1, 0}};
+      for (size_t lod = 0; lod < std::size(BUD_LOD_SIDES); lod++) {
+        std::vector<LumpRing> profile;
+        for (size_t r = 0; r < rings.size(); r++)
+          if (lod == 0 || r % 2 == 0 || r + 1 == rings.size()) profile.push_back({rings[r][0], js::Max(1e-4, rings[r][1] * halfWidth), lod == 0 && r % 2 == 1 ? margin : scale});
+        leafSet.lods.push_back(LumpMesh(profile, BUD_LOD_SIDES[lod], 0.03, 1));
+      }
+      leafSet.needleWidth = 2 * halfWidth * config.budLength;
+      budTemplate = static_cast<int>(leafSets.size());
+      leafSets.push_back(std::move(leafSet));
+    }
+    return leafSets[static_cast<size_t>(budTemplate)];
+  };
+  auto scarSet = [&]() -> LeafSet& {
+    if (scarTemplate < 0) {
+      const Color barkColor = HexRgb(config.youngBarkColor.view()), face = HexRgb(config.leafScarColor.view());
+      LeafSet leafSet;
+      leafSet.isWood = true;
+      for (size_t lod = 0; lod < std::size(SCAR_LOD_SIDES); lod++) {
+        // a raised rim round a flat face, the bundle traces in it a little darker
+        std::vector<LumpRing> profile{{-0.6, 1, barkColor}, {SCAR_RISE, 1, face}};
+        if (lod == 0) profile.push_back({SCAR_RISE, 0.75, face});
+        profile.push_back({SCAR_RISE * 0.7, 0.55, color3::Scale(face, 0.8)});
+        profile.push_back({SCAR_RISE * 0.7, 1e-4, color3::Scale(face, 0.9)});
+        leafSet.lods.push_back(LumpMesh(profile, SCAR_LOD_SIDES[lod], 0.04, SCAR_STRETCH));
+      }
+      leafSet.needleWidth = 2 * SCAR_STRETCH;
+      scarTemplate = static_cast<int>(leafSets.size());
+      leafSets.push_back(std::move(leafSet));
+    }
+    return leafSets[static_cast<size_t>(scarTemplate)];
+  };
+  auto pushBud = [&](const Vec3& position, const Vec3& direction, const Vec3& radial, double length, const Node& node, double order) {
+    const Vec3 frameX = vector3::Norm(vector3::Perp(radial, direction)), frameY = vector3::Cross(direction, frameX);
+    keepLeafRow(budSet(), {position[0], position[1], position[2], frameX[0] * length, frameX[1] * length, frameX[2] * length, frameY[0] * length, frameY[1] * length, frameY[2] * length, direction[0] * length, direction[1] * length, direction[2] * length, 0, 0, 0, 0, 1, order, Clamp(node.occlusion, 0.22, 1.0), node.wind[0], node.wind[1], node.wind[2]}, ALWAYS, instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY});
+  };
+  // a bud's or scar's span over `interval`, cut to its axis; false when it is not shown
+  auto budLife = [&](const Branch& branch, Span interval) {
+    interval = intersectIntervals(interval, axisInterval(branch));
+    const bool now = interval[0] <= ageYears && ageYears < interval[1];
+    if (!playbackOn) {
+      instanceSpan.reset();
+      return now;
+    }
+    instanceSpan = playbackLife(interval, now);
+    return instanceSpan.has_value();
+  };
+  auto emitBudsAndScars = [&](const Branch& branch, const Params& settings, const std::vector<Node*>& nodes, size_t startIndex) {
+    if (branch.isAerial || nodes.size() < 2 || (config.budLength <= 0 && config.leafScar <= 0)) return;
+    const double order = branch.order + 0.5, lean = DegreesToRadians(config.budAngleDeg);
+    const bool deciduous = settings.abscission > 0;
+    for (size_t i = startIndex; i < nodes.size(); i++) {
+      const Node& node = *nodes[i];
+      if (!node.isNode || node.inWood || node.buds.empty()) continue;
+      const Span leaves = leafingInterval(branch, node, false);
+      if (!(leaves[0] < leaves[1])) continue;
+      double broken = js::POSITIVE_INFINITY;
+      auto found = branch.kidsAt.find(static_cast<int>(i));
+      if (found != branch.kidsAt.end())
+        for (const Branch* kid : found->second) broken = js::Min(broken, axisInterval(*kid)[0]);
+      for (size_t k = 0; k < node.buds.size(); k++) {
+        const Vec3 radial = vector3::RotAxis(node.normal, node.direction, node.buds[k]);
+        if (config.leafScar > 0 && budLife(branch, {deciduous ? leaves[0] : leaves[1], leaves[1] + LEAF_SCAR_YEARS})) {
+          tagInstances('R', {branch.seed, double(i), double(k)});
+          const double radius = instanceSpan ? playbackRadius(branch, node, *instanceSpan) : node.radius, height = Clamp(config.leafScar, 0, 1) * radius / SCAR_STRETCH;
+          const double sag = radius - js::Sqrt(js::Max(0, radius * radius - js::Pow(height * SCAR_STRETCH, 2)));
+          const Vec3 across = vector3::Norm(vector3::Cross(node.direction, radial)), up = vector3::Cross(radial, across);
+          const Vec3 position = vector3::AddScaled(vector3::AddScaled(node.position, radial, radius - sag), up, -height);
+          keepLeafRow(scarSet(), {position[0], position[1], position[2], across[0] * height, across[1] * height, across[2] * height, up[0] * height, up[1] * height, up[2] * height, radial[0] * height, radial[1] * height, radial[2] * height, 0, 0, 0, 0, 1, order, Clamp(node.occlusion, 0.22, 1.0), node.wind[0], node.wind[1], node.wind[2]}, ALWAYS, instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY});
+        }
+        if (config.budLength > 0 && budLife(branch, {formedInterval(node)[0], js::Min(leaves[1], broken)})) {
+          tagInstances('U', {branch.seed, double(i), double(k)});
+          const double radius = instanceSpan ? playbackRadius(branch, node, *instanceSpan) : node.radius, length = config.budLength * AXIL_BUD_SHARE * (0.85 + 0.3 * (Hash32(branch.seed, i, k, 0x627564) / 4294967296.0));
+          const Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale(node.direction, js::Cos(lean)), vector3::Scale(radial, js::Sin(lean))));
+          pushBud(vector3::AddScaled(vector3::AddScaled(node.position, radial, radius * 0.8), node.direction, length * Clamp(config.budWidth, 0.1, 1.2) * 0.2), direction, radial, length, node, order);
+        }
+      }
+    }
+    // the bud the tip grows on from (at the age: a tip that has stopped, or is to grow on)
+    const Node& tip = *nodes.back();
+    if (config.budLength > 0 && budLife(branch, {formedInterval(tip)[0], js::POSITIVE_INFINITY})) {
+      tagInstances('U', {branch.seed, double(nodes.size())});
+      const double radius = instanceSpan ? playbackRadius(branch, tip, *instanceSpan) : tip.radius;
+      pushBud(vector3::AddScaled(tip.position, tip.direction, -radius * 0.5), tip.direction, tip.normal, config.budLength * (0.85 + 0.3 * (Hash32(branch.seed, 0x746970) / 4294967296.0)), tip, order);
+    }
+    instanceSpan.reset();
+  };
   // a leaf on an axis: an instance where its template fits, else a mesh or an organ
   struct AxisNode {
     Branch* branch;
@@ -1308,6 +1409,7 @@ void Grower::axisFoliage() {
     const Vec3 shootBase = vector3::AddScaled(node.position, radial, node.radius * 0.85), shootTip = vector3::AddScaled(shootBase, shootDirection, shootLength);
     const double radius = js::Max(0.0012, js::Min(node.radius * 0.45, shootLength * 0.12));
     if (shownNow) addShootTube(branch, node, {node.position, shootBase, shootTip}, radius, radius * 0.8, node.occlusion);
+    if (config.budLength > 0) pushBud(vector3::AddScaled(shootTip, shootDirection, -radius * 0.4), shootDirection, radial, config.budLength * AXIL_BUD_SHARE, node, branch.order + 0.5);
     const double shootLeafCount = js::Max(1, js::Round(settings.shortShootLeaves));
     const double leafAngle = DegreesToRadians(settings.shortShootLeafAngleDeg);
     const Vec3 referenceNormal = InitialNormal(shootDirection);
@@ -1628,6 +1730,7 @@ void Grower::axisFoliage() {
       return settings.leafSizeApical == 1 ? 1 : Mix(1, js::Max(0.05, settings.leafSizeApical), Clamp(node.axisFraction / js::Max(1e-6, nodes.back()->axisFraction), 0, 1));
     };
     const auto startIndex = static_cast<size_t>(js::Max(1, js::Floor(branch.matureNodeCount * settings.foliageStart)));
+    if (!shed && settings.leafComplexity != LeafComplexity::SpineCluster && !isRibbed && !isCladode) emitBudsAndScars(branch, settings, nodes, startIndex);
     // the bare nodes below keep a share of their leaves: green till the axis has grown as far
     // again past them, then dead, hanging dry down the axis
     if (settings.deadLeavesKept > 0 && !shed && settings.leafComplexity == LeafComplexity::Simple && !isRibbed && !isCladode && nodes.size() > 1) {

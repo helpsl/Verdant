@@ -1,5 +1,10 @@
 {
  "notes": [
+  "wood.budLengthM: winter buds 4-6 mm long (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budWidthRatio: buds ovoid, clustered at the tip (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budAngleDeg: the buds' angle to the twig (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budAlbedo: bud scales light brown (linear albedo an estimate)",
+  "wood.leafScarRatio: leaf scars half-round (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
   "wood.lichenCover01: and foliose and crustose lichens (Parmelia, Lecanora) over the rest of the bark (an estimate)",
   "wood.mossCover01: old oaks carry moss on the upper sides of limbs and the shaded trunk, richest in humid sites (field accounts; the cover an estimate)",
   "wood.deadBranchYearsPerCm: shaded-out branches die back and stand a few years as dead wood in the crown (an estimate)",
@@ -20,6 +25,11 @@
   "wood.barkPattern: deeply furrowed"
  ],
  "params": {
+  "wood.budLengthM": 0.005,
+  "wood.budWidthRatio": 0.6,
+  "wood.budAngleDeg": 40,
+  "wood.budAlbedo": [0.22, 0.12, 0.06],
+  "wood.leafScarRatio": 0.5,
   "wood.lichenCover01": 0.3,
   "wood.mossCover01": 0.3,
   "wood.deadBranchYearsPerCm": 1,
