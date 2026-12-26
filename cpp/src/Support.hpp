@@ -45,7 +45,8 @@ std::optional<Support> BuildSupport(const Params& config);
 
 // The nearest support surface to p: distance (negative inside), outward normal, the
 // closest surface point, and for a wire or beam its axis (climbers run along it). r is
-// the capsule's radius; NaN for a wall or pod.
+// the capsule's radius; NaN for a wall or pod. wiresOnly: the nearest wire or beam (null
+// without one).
 struct Surface {
   double distance{};
   Vec3 normal{};
@@ -53,8 +54,13 @@ struct Surface {
   std::optional<Vec3> axis;
   double radius = js::NOT_A_NUMBER;
   std::optional<Vec3> roundAxis; // a post, beam or wire's (a capsule's) axis, about which a tendril can wind
+  // a wire's or a beam's: how far along it the nearer end is (negative past it), the way to
+  // that end, and whether no level wire or beam runs above it
+  double toEnd = js::POSITIVE_INFINITY;
+  Vec3 endward{};
+  bool topWire = false;
 };
-std::optional<Surface> QuerySurface(const Vec3& p, const std::optional<Support>& support);
+std::optional<Surface> QuerySurface(const Vec3& p, const std::optional<Support>& support, bool wiresOnly = false);
 
 // The support as shapes a viewer draws (scene props, static): posts, beams and wires as
 // capsules, the wall and an epiphyte's substrate plank (substrateTilt) as boxes; colours

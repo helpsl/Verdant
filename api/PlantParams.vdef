@@ -294,6 +294,13 @@ struct Climbing {
   // Tendril Coil Turns: a free tendril's helix; one that grasps a post, beam or wire winds on
   // it, as many turns as its length past the grasp allows, up to this.
   tendrilCoilTurns: f64 = 4 @range(0.5, 12) @core(tendrilCoils)
+  // Trained Along Wires: the share of shoots (each by chance) trained along a trellis's or a
+  // fence's wires, as a grower ties a vine's cordons and canes in: drawn to the nearest wire
+  // rather than the nearest support, so on reaching one it runs along it and, at its end, is
+  // drawn up to the next, not up the post. 0 none: up whatever is nearest. Measured: a
+  // trained grape, kiwifruit or passion fruit about 1 (its leader to the wire, its cordons
+  // and fruiting canes along it); an untrained climber 0.
+  alongWires01: f64 = 0 @range(0, 1) @core(climbAlongWires)
 }
 
 // Leaves borne on this order.

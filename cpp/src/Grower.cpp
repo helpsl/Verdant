@@ -30,6 +30,8 @@ constexpr double PAD_WIDEST_AT = 0.6, PAD_BASE_STRAIGHTNESS = 0.95, PAD_JOINT_SH
 constexpr std::string_view CHLOROTIC_COLOR = "#c9bd5a";
 constexpr double MAX_TURN_FROM_WOOD = 0.6; // radians a step
 constexpr double SPACE_PULL = 5;           // the most space competition bends a tip, as a tropism's weight at weight 1
+constexpr double WIRE_END_TURN = 0.15;     // metres: how far short of a wire's end a shoot trained along it turns
+constexpr double WIRE_TIE_REACH = 0.6;     // metres: how far from its wire a shoot trained along it is drawn in
 constexpr double STEPS_SEEN_AHEAD = 3;     // how far ahead of its tip a growing axis meets wood, in steps
 // a stiff pad finding room: the pieces its length is tried in, the swings about its parent's axis and the twists about its own it tries, and the steps between them (radians)
 constexpr int PAD_PIECES = 10, PAD_SWINGS = 9, PAD_TWISTS = 5;
@@ -614,14 +616,29 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       totalForce = vector3::Add(vector3::Scale(totalForce, 1 - flop), vector3::Scale(flopPerpendicular, flop * js::Min(1, gravityScale) * 5 * stepLength));
     }
     // 7. Thigmotropism & obstacle avoidance
-    const std::optional<Surface> surface = QuerySurface(position, support);
+    // (a shoot trained along the wires, climbing.alongWires01, is drawn to the nearest wire, not the posts)
+    const bool alongWires = settings.climbAlongWires > 0 && Hash32(branch->seed, 0x77697265) / 4294967296.0 < settings.climbAlongWires;
+    auto querySupport = [&](const Vec3& at) {
+      std::optional<Surface> wire = alongWires ? QuerySurface(at, support, true) : std::nullopt;
+      return wire ? wire : QuerySurface(at, support);
+    };
+    const std::optional<Surface> surface = querySupport(position);
     const double nutationRadius = settings.circumnutationRadius * nutationGain;
     // (a tendril climber is drawn in from as far as its tendrils reach, and held off by them)
     const bool byTendrils = settings.climbingMode == ClimbingMode::Tendril;
     const double tendrilReach = byTendrils ? settings.leafSize * settings.tendrilLength * 0.7 : 0;
     const double contactGap = byTendrils ? js::Max(settings.climbContactGap, tendrilReach / 3) : settings.climbContactGap;
-    const double reach = js::Max(tendrilReach, nutationRadius > 0 ? js::Max(baseRadius + contactGap, nutationRadius * Clamp((arcLength - freeFrom) / (3 * nutationRadius), 0.15, 1)) : 1.8);
-    if (surface) {
+    const double ownReach = js::Max(tendrilReach, nutationRadius > 0 ? js::Max(baseRadius + contactGap, nutationRadius * Clamp((arcLength - freeFrom) / (3 * nutationRadius), 0.15, 1)) : 1.8);
+    // (a trained shoot is tied in to its wire from further)
+    const double reach = alongWires ? js::Max(ownReach, WIRE_TIE_REACH) : ownReach;
+    // (trained along the wires: at a wire's end turned up to the next, at the top wire's down
+    // and back along it, not on past the end or up the post)
+    const bool wireEnd = alongWires && surface && surface->distance < reach && surface->toEnd < WIRE_END_TURN && vector3::Dot(direction, surface->endward) > 0;
+    if (wireEnd) {
+      const Vec3 preferredDirection = gravityScale > 0.05 ? Vec3{0, 1, 0} : lightDirection;
+      const Vec3 turn = surface->topWire ? vector3::Norm(vector3::AddScaled(vector3::Scale(surface->endward, -1), preferredDirection, -0.6)) : vector3::Norm(vector3::AddScaled(preferredDirection, surface->endward, -0.7));
+      totalForce = vector3::Add(totalForce, vector3::Scale(vector3::Perp(turn, direction), settings.thigmoWeight * 3.4 * stepLength));
+    } else if (surface) {
       if (settings.climbingMode != ClimbingMode::None && settings.thigmoWeight > 0.01 && surface->distance < reach) {
         if (surface->distance > baseRadius + contactGap) {
           const Vec3 toSurface = vector3::Norm(vector3::Sub(surface->closest, position));
@@ -634,6 +651,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
             tangentUp = vector3::Scale(*surface->axis, js::Abs(axisAlignment) > 0.5 ? js::Sign(axisAlignment) : js::OrElse(js::Sign(vector3::Dot(direction, *surface->axis)), 1));
           } else
             tangentUp = vector3::Norm(vector3::Perp(preferredDirection, surface->normal));
+          // (trained along the wires: at a wire's end up to the next, at the top wire's back along it)
           const Vec3 tangentSide = vector3::Norm(vector3::Cross(surface->normal, tangentUp));
           Vec3 climbDirection;
           if (settings.climbingMode == ClimbingMode::Twining)
@@ -715,7 +733,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       }
     }
     if (effectiveProstration > 0.2 && gravityScale > 0.05 && heightOf(position) < js::Max(0.03, baseRadius * 1.25) * 1.6 + 0.02) supported = true;
-    const std::optional<Surface> surfaceNow = surface ? QuerySurface(position, support) : std::nullopt;
+    const std::optional<Surface> surfaceNow = surface ? querySupport(position) : std::nullopt;
     // (a tendril climber within its tendrils' reach is held where it stands: they grasp the support)
     if (byTendrils && surfaceNow && surfaceNow->distance < tendrilReach) {
       supported = true;
