@@ -1464,6 +1464,11 @@ struct Material {
   // angles (KHR_materials_sheen). Glabrous 0; tomato about 0.45, sunflower (hispid) 0.6, lamb's ear
   // 0.9.
   leafPubescence01: f64 = 0 @range(0, 1) @core(leafPubescence)
+  // Leaf Hair Length (m): hairs a viewer draws where a leaf is close (PlantOutput
+  // Material.hairs), leafPubescence01 their cover; the sheen alone from further. 0: the
+  // sheen alone. Measured: sage and tomato hairs about 0.3-1 mm, sunflower and borage
+  // bristles 1-2 mm, mullein's branched hairs 1-2 mm, lamb's ear 2-4 mm (Flora of China; Stace).
+  leafHairLengthM: f64 = 0 @range(0, 0.006) @core(leafHairLength)
   // Leaf Glaucousness. A bloom of epicuticular wax crystals: a fine bluish-white sheen
   // (KHR_materials_sheen). Cabbage about 0.75, echeveria 0.6, tulip 0.45.
   leafGlaucousness01: f64 = 0 @range(0, 1) @core(leafGlaucousness)
@@ -1511,6 +1516,15 @@ struct Material {
   // Fruit Bloom. The waxy bloom on fruit (grapes, plums, blueberries): a bluish-white sheen
   // (KHR_materials_sheen).
   reproductiveBloom01: f64 = 0 @range(0, 1) @core(reproBloom)
+  // Fruit & Flower Pubescence. How densely hairs cover fruit and petals: a soft sheen in the
+  // hairs' colour at grazing angles (KHR_materials_sheen). Kiwi fruit about 0.9, peach 0.5.
+  reproductivePubescence01: f64 = 0 @range(0, 1) @core(reproPubescence)
+  // Fruit & Flower Hair Length (m): hairs a viewer draws where close (Material.hairs). 0: the
+  // sheen alone. Measured: peach fuzz about 0.2-0.5 mm, kiwi fruit hairs about 1 mm.
+  reproductiveHairLengthM: f64 = 0 @range(0, 0.006) @core(reproHairLength)
+  // Albedo: fruit and flower hairs. null: silvery, as a leaf's. Measured: kiwi's brown hairs
+  // about 0.1-0.25 (red over green and blue).
+  reproductiveHairAlbedo: Albedo? = null @range(0.02, 0.8) @core(reproHairColor)
   // Fruit & Petal Cuticle Gloss. A glossy skin (apples, peppers, tomatoes): a clear coat
   // (KHR_materials_clearcoat).
   reproductiveCuticleGloss01: f64 = 0 @range(0, 1) @core(reproCuticleGloss)

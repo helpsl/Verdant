@@ -622,6 +622,19 @@ record Material {
   // The wood's, with bark maps: their occlusion (BarkExtras.texture.detail's R), in the tile's
   // uv, strength relief01.
   occlusionTexture?: OcclusionTextureInfo
+  // Leaves and reproductive parts with hairs long enough to draw (material.leafHairLengthM,
+  // reproductiveHairLengthM): for a viewer to draw where they are close, as strands standing
+  // from the surface (the sheen in `extensions` is how they look from further).
+  hairs?: Hairs
+}
+
+record Hairs {
+  // How long they stand from the surface (m).
+  lengthM: f64
+  // The share of the surface they cover (leafPubescence01, reproductivePubescence01).
+  cover01: f64
+  // Linear albedo.
+  color: f64[3]
 }
 
 enum MaterialName { wood leaves reproductive support }

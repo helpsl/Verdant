@@ -1329,8 +1329,9 @@ VerdantBarkTexture BarkTextureOf(uint32_t normal, uint32_t detail, double scale)
 
 // bark: the wood's, its pattern written as extras.bark, its maps barkImages; veins: the vein
 // texture (images[0]) its normal map and its transmission's
+Vec3 SilveryHairs() { return LinRgb(0.86, 0.88, 0.82); }
 VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double roughness, bool doubleSided, double transmission, const Vec3& transmissionColor, double hairs = 0,
-                         double bloom = 0, double gloss = 0, const Params* bark = nullptr, bool veins = false, const BarkImages& barkImages = {}) {
+                         double bloom = 0, double gloss = 0, const Params* bark = nullptr, bool veins = false, const BarkImages& barkImages = {}, const Vec3* hairTint = nullptr) {
   const double transmissionFactor = Clamp(js::OrElse(transmission, 0), 0, 1), hairFactor = Clamp(js::OrElse(hairs, 0), 0, 1), bloomFactor = Clamp(js::OrElse(bloom, 0), 0, 1),
                glossFactor = Clamp(js::OrElse(gloss, 0), 0, 1);
   const bool aged = bark != nullptr && bark->oldBarkFromRadius > 0;
@@ -1407,7 +1408,7 @@ VerdantMaterial Material(BlockWriter& block, VerdantMaterialName name, double ro
     extensions.KHR_materials_diffuse_transmission = block.add(diffuse);
   }
   if (hairFactor > 0 || bloomFactor > 0) {
-    const Vec3 hairColor = LinRgb(0.86, 0.88, 0.82), bloomColor = LinRgb(0.72, 0.80, 0.88);
+    const Vec3 hairColor = hairTint ? *hairTint : SilveryHairs(), bloomColor = LinRgb(0.72, 0.80, 0.88);
     VerdantSheen sheen{};
     for (size_t k = 0; k < 3; k++) sheen.sheenColorFactor[k] = Clamp(hairColor[k] * hairFactor + bloomColor[k] * bloomFactor * (1 - 0.5 * hairFactor), 0, 1);
     sheen.sheenRoughnessFactor = (hairFactor * 0.55 + bloomFactor * 0.35) / (hairFactor + bloomFactor);
@@ -1544,7 +1545,20 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     image.repeat = static_cast<uint8_t>(repeats[k]);
     block.putAt(out.images.offset, k, image);
   }
-  out.reproductive = Material(block, VerdantMaterialNameReproductive, config.reproRoughness, true, reproductive.factor, reproductive.color, 0, config.reproBloom, config.reproCuticleGloss);
+  const bool tinted = !config.reproHairColor.null && config.reproHairColor.n > 0;
+  const Vec3 reproHairs = tinted ? HexRgb(config.reproHairColor.view()) : SilveryHairs();
+  out.reproductive = Material(block, VerdantMaterialNameReproductive, config.reproRoughness, true, reproductive.factor, reproductive.color, config.reproPubescence, config.reproBloom,
+                              config.reproCuticleGloss, nullptr, false, {}, &reproHairs);
+  auto hairs = [&](VerdantMaterial& material, double length, double cover, const Vec3& color) {
+    if (!(length > 0) || !(cover > 0)) return;
+    VerdantHairs written{};
+    written.lengthM = length;
+    written.cover01 = Clamp(cover, 0, 1);
+    Fill(written.color, color);
+    material.hairs = block.add(written);
+  };
+  hairs(out.leaves, config.leafHairLength, config.leafPubescence, SilveryHairs());
+  hairs(out.reproductive, config.reproHairLength, config.reproPubescence, reproHairs);
   out.support = Material(block, VerdantMaterialNameSupport, 0.7, false, 0, {0, 0, 0});
   return out;
 }

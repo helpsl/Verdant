@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafHairLengthM: leaf hairs: rough bristly hairs about 1 mm long (Flora of China) (length an estimate from it)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "flower.openFloretAlbedo: a ring of open florets at the disc's edge, their yellow anthers and pollen paler than the dark achenes; its albedo chosen for looks (a pollen yellow, darkened for the florets between)",
   "flower.involucreBractCount: the head's back carries 30 .. 40 leafy phyllaries in about three overlapping series, ovate with a drawn-out tip",
@@ -15,6 +16,7 @@
   "inflorescence.peduncleLengthM: a bare neck curving over to the nodding head"
  ],
  "params": {
+  "material.leafHairLengthM": 0.001,
   "material.leafPigmentSpread01": 1,
   "material.leafAlbedoSpread01": 0.1,
   "material.leafShadePigment01": 0.4,

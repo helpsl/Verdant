@@ -1,5 +1,7 @@
 {
  "notes": [
+  "material.reproductivePubescence01: the fruit downy (Flora of China, Prunus persica)",
+  "material.reproductiveHairLengthM: peach fuzz: short hairs about 0.2-0.5 mm (an estimate)",
   "flower.antherAlbedo: purplish-red anthers",
   "flower.stamenLengthRatio: see flower.stamenCount",
   "flower.stamenCount: 20..30 stamens with purplish-red anthers, shorter than the petals (Flora of China, Amygdalus persica)",
@@ -11,6 +13,8 @@
   "wood.barkPattern: smooth with pale lenticels"
  ],
  "params": {
+  "material.reproductivePubescence01": 0.5,
+  "material.reproductiveHairLengthM": 0.0003,
   "flower.antherAlbedo": [0.2, 0.02, 0.05],
   "flower.stamenLengthRatio": 0.6,
   "flower.stamenCount": 25,
