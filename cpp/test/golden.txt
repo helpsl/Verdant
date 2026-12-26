@@ -33,7 +33,7 @@ blackcurrant plant=e84354da97c91f9b forms=ca91d3aa51be0ddc materials=b885beeea93
 blackpepper plant=272982b19429e46d forms=4b490c3ec8bd49b8 materials=2d17e9575b87bd4e site=4153c26e40fb93e8
 bluebell plant=70b9e58c190d4f64 forms=e05135b19cae6e55 materials=f868209547cf03c4 site=4153c26e40fb93e8
 blueberry plant=3b5f7a761eab4374 forms=49540c3ea4b237db materials=c181cb660bc4d219 site=4153c26e40fb93e8
-bluegum plant=1bdc9353e5389022 forms=a6334a095b3cf821 materials=0e800efcaab0ba42 site=4153c26e40fb93e8
+bluegum plant=b633a13a73a371cb forms=a6334a095b3cf821 materials=b2198c90010a2eda site=4153c26e40fb93e8
 bonsai plant=85c2a584d1dfb4ec forms=cbf29ce484222325 materials=ee5e14148d4f6115 site=4153c26e40fb93e8
 borage plant=d69ceb42c860be20 forms=8c8bcaee9ca6003d materials=a200d178fa294d16 site=4153c26e40fb93e8
 broccoli plant=09b763c0a8979f38 forms=9d1183baba65474d materials=f7036bec58d4ec6a site=4153c26e40fb93e8
