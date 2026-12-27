@@ -186,6 +186,13 @@ void Grower::foliarOrgans() {
   leafSource = DrawSource::live(leafRandom);
   playbackOn = !clusterRecord;
   axisOrgans = playbackOn;
+  // a dead plant's leaves (and what is drawn after them: stalks) as they have dried
+  if (drying.leaf > 0) {
+    dryLeaves(config);
+    for (std::vector<Params>* configs : {&orderConfigs, &juvenileConfigs, &submergedConfigs})
+      for (Params& settings : *configs) dryLeaves(settings);
+    leafSettings = nullptr;
+  }
   useLeafSettings(&orderSettings(0));
   if (meristem == MeristemLayout::BasalRosette || meristem == MeristemLayout::CaespitoseTussock)
     basalRosette();
@@ -350,6 +357,7 @@ void Grower::basalRosette() {
         return vector3::AddScaled(vector3::AddScaled(centre, radial, crownOffset), upAxis, 0.01 + (1 - fraction) * heading * leafSize * 0.12);
       };
       const Vec3 basePoint = baseAt(age);
+      if (driedLeafFell(basePoint)) continue;
       double pitch = NAN, archUse = NAN, sizeFactor = NAN, tint = 1.0;
       if (heading > 0.05) {
         const bool isWrapper = fraction > 0.78;
@@ -807,6 +815,10 @@ void Grower::apicalRosette() {
       // staggered down the stem, the outer leaves lowest
       const double drop = Clamp(config.crownLeafStagger, 0, 0.6) * fraction;
       const Vec3 leafBase = vector3::AddScaled(vector3::AddScaled(tip.position, radial, tip.radius * 0.5), tip.direction, -drop * leafSize);
+      if (driedLeafFell(leafBase)) {
+        baseLeafColor = keepColor;
+        continue;
+      }
       const double leafArch = furled ? 0 : config.bladeArch * Mix(0.65, 1.2, fraction) * (isDead ? 0.3 * (1 - collapse) : 1);
       leafFurl = furled ? 1 : 0;
       leafWilt = collapse;
@@ -1617,6 +1629,7 @@ void Grower::axisFoliage() {
   };
   bool deadLeafOrgan = false; // (an organ of the dead leaves kept: no autumn of its own)
   auto axisLeafOrgan = [&](const Vec3& basePoint, const Vec3& outDirection, const Vec3& side, double leafSize, const Vec3& wind, double order) {
+    if (driedLeafFell(basePoint)) return; // (broken off its dead plant: no litter of organs)
     const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
     const bool now = shownNow;
     std::vector<double> log;
@@ -1723,10 +1736,10 @@ void Grower::axisFoliage() {
       const auto idCount = static_cast<double>(ids.size());
       const auto variant = static_cast<size_t>(js::Min(idCount - 1, js::Floor((phase / (js::PI * 2)) * idCount)));
       addLeafInstance(leafSets[static_cast<size_t>(ids[variant])], basePoint, outDirection, side, leafSize, wind, order);
-      if (shownNow) leafCount++;
+      if (shownNow && !driedLeafFell(basePoint)) leafCount++;
     } else if (settings.leafComplexity == LeafComplexity::Simple) {
       axisLeafOrgan(basePoint, outDirection, side, leafSize, wind, order);
-    } else if (shownNow) {
+    } else if (shownNow && !driedLeafFell(basePoint)) {
       emitFoliarOrgan(basePoint, outDirection, side, leafSize, wind, order);
     }
   };

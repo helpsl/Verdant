@@ -550,6 +550,31 @@ public:
   }
   // the parameters a plant of this vigor grows by: smaller, wilting, its greens turned
   void stuntBySite(Params& settings) const;
+  // A plant dead for environment.deadForYears: how dry each tissue is (0 fresh .. 1 air-dry),
+  // and the share of its leaves and fruit that have broken off since it died. All 0 alive.
+  struct Drying {
+    double years = 0;
+    double leaf = 0, stem = 0, fruit = 0;
+    double leavesFallen = 0, fruitFallen = 0;
+    bool isDead() const { return years > 0; }
+  };
+  static Drying dryingOf(const Params& params);
+  Drying drying;
+  static constexpr double LEAF_DRYING_YEARS = 0.02, STEM_DRYING_YEARS = 0.06, FRUIT_DRYING_YEARS = 0.15; // the times to 1 - 1/e dry
+  static constexpr double DRIED_LEAVES_HELD = 0.35, DRIED_LEAF_HOLD_YEARS = 0.5;                         // the dried leaves that stay for good, and how fast the rest break off
+  static constexpr double DRIED_FRUIT_HELD = 0.15, DRIED_FRUIT_HOLD_YEARS = 0.3;                         // fruit: most falls or rots within the year (our judgement)
+  static constexpr double DRIED_STEM_THINNING = 0.35;                                                    // of a green stem's radius, air-dry (our estimate: herbaceous stems are 80 .. 90% water)
+  // the leaf parameters a dried leaf is drawn by: brown, narrower, folded, curled
+  void dryLeaves(Params& settings) const;
+  // a leaf at this base that has broken off its dead plant, and how long ago (years); none alive
+  bool driedLeafFell(const Vec3& base, double* fellYearsAgo = nullptr) const;
+  // a green stem's share of its colour that is chlorophyll's (0 bark .. 1 green)
+  static double stemGreenShare(const Params& settings, const Branch& branch, double axisFraction) {
+    return settings.stemChlorophyll * Clamp(0.35 + axisFraction * 0.65 + branch.order * 0.25, 0, 1);
+  }
+  // how far a stem with this green share has dried: 0 alive or woody
+  double driedStem(double greenShare) const { return drying.stem * Clamp(greenShare / DRIED_STEM_GREEN_FULL, 0, 1); }
+  static constexpr double DRIED_STEM_GREEN_FULL = 0.25; // a stem this green or more is herbaceous through: dries whole
   // an axis is dead past the fraction its medium kills it from (Branch::deadFrom), and at a last order's crown dieback
   bool diedBack(const Params& settings, const Branch& branch, double axisFraction) const {
     return axisFraction >= branch.deadFrom || (settings.dieback > 0.02 && branch.order >= effectiveMaxOrder - 1 && axisFraction > (1 - settings.dieback * 0.85));

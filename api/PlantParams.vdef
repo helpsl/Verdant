@@ -862,6 +862,25 @@ struct Environment {
   // Soil pH (acid below 7, lime-rich above). Outside the plant's range it yellows and is dwarfed.
   // Roots in soil only.
   soilPH: f64? = null @range(3, 9)
+  // Dead For (years): a plant grown, as if alive, to its age and season, then dead this long,
+  // drying where it stands (an abandoned garden, a drought, autumn's crop remains, a neglected
+  // house plant); 0 alive. The season is when it died: what was on it then stays, as the season
+  // shows it. Its leaves turn rosette.deadLeafAlbedo, shrink across (by a fifth: Blonder et al.
+  // 2012 measured dried leaves 22% smaller in area, at most 82%), fold along their midribs, curl
+  // and crinkle, and a compound leaf's leaflets fold down, whatever the gravity (drying drives
+  // it; only their droop is weight). With time a share breaks off (DRIED_LEAVES_HELD: about a
+  // third stay, our judgement), lying as litter for growth.leafLitterYears where the plant drops
+  // litter, and left out at 0 g, where nothing lands. Green stems take wood.deadBarkAlbedo and
+  // thin by a third (herbaceous stems are mostly water); wood keeps its bark. Fruit shrinks to
+  // its dry mass (fruit.waterContent01) and darkens, and most falls in the first year (left out);
+  // petals wither and fall. Not a dead seedling: environment.rootMedium None and the site's
+  // limits still make those (PlantOutput.site.dead), which this does not change.
+  deadForYears: f64 = 0 @range(0, 100) @core(deadYears)
+  // Dryness, 0 fresh .. 1 air-dry, of every tissue of a dead plant (deadForYears above 0).
+  // null: from the time dead and the tissue: leaves in about a week (field-cured hay is dry in 3
+  // .. 5 days), green stems in about three weeks, fleshy fruit in about two months (each
+  // 1 - exp(-years / its time)).
+  dryness01: f64? = null @range(0, 1) @core(dryness)
   support: Support
 }
 
@@ -2025,6 +2044,11 @@ struct Fruit {
   // acorns, beech mast, chestnuts, walnuts about 0.4 (taken or sprouting by spring); pine and
   // spruce cones 2 .. 5. Fir and cedar cones shatter on the tree: 0.
   groundYears: f64 = 0 @range(0, 10) @core(fruitGroundYears)
+  // Fruit Water Content: water as a share of a ripe fruit's fresh mass. A dead plant's fruit
+  // (environment.deadForYears) dries to the rest, shrinking with it (its size as the cube root of
+  // the mass it keeps, a third of its length at least). USDA FoodData Central: tomato 0.945,
+  // grape 0.81, apple 0.86, orange 0.87; a ripe pod, capsule or nut 0.05 .. 0.15.
+  waterContent01: f64 = 0.85 @range(0, 0.98) @core(fruitWaterContent)
   // Beak: a slender stalk from the fruit's tip to its pappus (m, on a full-size fruit; 0 none).
   // Measured: a dandelion's achene 3 .. 4 mm with a beak 8 .. 12 mm, a salsify's 10 .. 30 mm
   // (Stace).

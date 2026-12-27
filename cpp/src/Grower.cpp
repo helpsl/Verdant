@@ -55,6 +55,12 @@ constexpr double KRUMMHOLZ_LENGTH = 0.6, KRUMMHOLZ_FLAGGING = 0.5;
 // in full drought: smaller and fewer leaves, roots reaching further and steeper down
 constexpr double DROUGHT_LEAF = 0.7, DROUGHT_LEAVES_KEPT = 0.6, DROUGHT_ROOT_REACH = 1.4, DROUGHT_ROOT_DIP = 1.6;
 constexpr double SHALLOW_ROOT_DIP = 0.2; // on soil of no depth, or sodden: a root plate
+// an air-dry leaf (environment.deadForYears): its blade narrower by its lost area (Blonder et al.
+// 2012: 22% on average, taken across the blade), folded up along its midrib, curled from its
+// upper face and crinkled; a compound leaf's leaflets folded down off the rachis; and, by its
+// weight, drooping from its petiole (our judgement of dried crop leaves, but the area)
+constexpr double DRIED_LEAF_NARROWING = 0.22, DRIED_LEAF_FOLD_DEG = 70, DRIED_LEAF_CURL = 1.2, DRIED_LEAF_CRINKLE = 0.35;
+constexpr double DRIED_LEAFLET_FOLD_DEG = 75, DRIED_LEAF_DROOP_DEG = 50;
 
 // '#rrggbb' turned toward another by share, in sRGB; any other form stays as it is
 Str HexToward(const Str& color, std::string_view target, double share) {
@@ -173,6 +179,44 @@ void Grower::stuntBySite(Params& settings) const {
   }
 }
 
+Grower::Drying Grower::dryingOf(const Params& params) {
+  Drying dried;
+  if (!(params.deadYears > 0)) return dried;
+  dried.years = params.deadYears;
+  auto dryAfter = [&](double dryingYears) { return IsNull(params.dryness) ? 1 - js::Exp(-dried.years / dryingYears) : Clamp(params.dryness, 0, 1); };
+  dried.leaf = dryAfter(LEAF_DRYING_YEARS);
+  dried.stem = dryAfter(STEM_DRYING_YEARS);
+  dried.fruit = dryAfter(FRUIT_DRYING_YEARS);
+  dried.leavesFallen = (1 - DRIED_LEAVES_HELD) * (1 - js::Exp(-dried.years / DRIED_LEAF_HOLD_YEARS));
+  dried.fruitFallen = (1 - DRIED_FRUIT_HELD) * (1 - js::Exp(-dried.years / DRIED_FRUIT_HOLD_YEARS));
+  return dried;
+}
+
+void Grower::dryLeaves(Params& settings) const {
+  const double dry = drying.leaf;
+  if (!(dry > 0)) return;
+  for (Str* green : {&settings.leafSpringColor, &settings.leafSummerColor, &settings.leafAutumnColor, &settings.variegationColor, &settings.abaxialColor, &settings.sheathColor, &settings.midribColor,
+                     &settings.petioleColor, &settings.stipeColor, &settings.juvenileLeafColor, &settings.submergedAlbedo, &settings.stalkColor})
+    *green = HexToward(*green, settings.senescentColor.view(), dry);
+  settings.laminaAspect *= 1 - DRIED_LEAF_NARROWING * dry;
+  settings.juvenileLaminaAspect *= 1 - DRIED_LEAF_NARROWING * dry;
+  settings.bladeVFold = Mix(settings.bladeVFold, js::Max(settings.bladeVFold, DRIED_LEAF_FOLD_DEG), dry);
+  settings.bladeArch += DRIED_LEAF_CURL * dry;
+  settings.marginRuffle = Mix(settings.marginRuffle, js::Max(settings.marginRuffle, DRIED_LEAF_CRINKLE), dry);
+  settings.pinnaDroopDeg = Mix(settings.pinnaDroopDeg, js::Max(settings.pinnaDroopDeg, DRIED_LEAFLET_FOLD_DEG), dry);
+  settings.leafDroopDeg = Mix(settings.leafDroopDeg, js::Max(settings.leafDroopDeg, DRIED_LEAF_DROOP_DEG), dry);
+}
+
+bool Grower::driedLeafFell(const Vec3& base, double* fellYearsAgo) const {
+  if (!(drying.leavesFallen > 0)) return false;
+  // the share of the leaves gone by a time after death rises as leavesFallen does: a leaf's draw
+  // under it is the share gone when it fell
+  const double draw = Hash32(js::Round(base[0] * 1e5), js::Round(base[1] * 1e5), js::Round(base[2] * 1e5), 0x647279) / 4294967296.0;
+  if (!(draw < drying.leavesFallen)) return false;
+  if (fellYearsAgo) *fellYearsAgo = drying.years + DRIED_LEAF_HOLD_YEARS * js::Log(1 - draw / (1 - DRIED_LEAVES_HELD));
+  return true;
+}
+
 Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, const ClusterContext* inputClusterContext)
     : plantParams(inputParams),
       config(inputParams.cfg),
@@ -186,6 +230,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
       foliage(1, 12) {
   site = siteResponse(config);
   stuntBySite(config);
+  drying = dryingOf(config);
   // gravity in Earth gravities, so its effects vanish at 0 g
   gravityScale = Clamp(config.gravity / 9.81, 0, 2);
   const double senseHalfGravity = js::Max(0, js::OrElse(config.gravSenseHalfG, 0));

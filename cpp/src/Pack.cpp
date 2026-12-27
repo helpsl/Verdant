@@ -2250,7 +2250,8 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   // the fallen leaves on the ground at the age (growth.leafLitterYears): those the plant
   // recorded, from where they grew, and each twig cluster's at each fall. Only counted here:
   // each litter set's rows are made when it is quantised, once the leaves before it are freed
-  const double litterYears = js::Max(0, config.leafLitterYears), litterAge = grower.tubes.age;
+  // (a dead plant's litter rots on after it died: its ground is drying.years past its age)
+  const double litterYears = js::Max(0, config.leafLitterYears), litterAge = grower.tubes.age + grower.drying.years;
   std::map<int, size_t> litterCount;                     // template -> its fallen leaves
   std::vector<float> litterGone;                         // each recorded leaf on the ground: LITTER_GONE_STRIDE
   std::vector<int> litterGoneId;                         // and its template
@@ -2299,14 +2300,14 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
           // each autumn, at its time in the year
           for (double year = js::Floor(litterAge - litterYears - fallsAt) + 1; year + fallsAt <= litterAge; year++) {
             const double fell = year + fallsAt;
-            if (fell >= appear && fell < gone && litterAge < fell + litterYears) onFall(from, length, row[17], light, fell, year);
+            if (fell >= appear && fell < gone && fell <= grower.tubes.age && litterAge < fell + litterYears) onFall(from, length, row[17], light, fell, year);
           }
         } else {
           // an evergreen's: each once in its foliageSeasons, at a time of its own
           const double falls = litterYears / js::Max(0.5, config.foliageSeasons);
           for (int k = 0; k < int(js::Ceil(falls)); k++) {
             const double share = Hash32(from[0], from[1], from[2], k, 31) / 4294967296.0, fell = litterAge - litterYears * Hash32(from[0], from[1], from[2], k, 37) / 4294967296.0;
-            if (share < falls - k && fell >= appear && fell < gone) onFall(from, length, row[17], light, fell, k);
+            if (share < falls - k && fell >= appear && fell < gone && fell <= grower.tubes.age) onFall(from, length, row[17], light, fell, k);
           }
         }
       }
