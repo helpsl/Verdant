@@ -57,10 +57,10 @@ std::optional<Support> BuildSupport(const Params& config) {
   return support;
 }
 
-std::optional<Surface> QuerySurface(const Vec3& point, const std::optional<Support>& support) {
+std::optional<Surface> QuerySurface(const Vec3& point, const std::optional<Support>& support, bool wiresOnly) {
   if (!support) return std::nullopt;
   const Support& structure = *support;
-  if (structure.wall) {
+  if (structure.wall && !wiresOnly) {
     // the wall as drawn: a face h tall and w wide, 0.12 thick; past its top or ends the
     // nearest point is on its edge (shoots don't cling to the air above it)
     const double wallX = structure.wall->x, clampedY = Clamp(point[1], 0, structure.wall->height), clampedZ = Clamp(point[2], -structure.wall->width / 2, structure.wall->width / 2);
@@ -69,7 +69,7 @@ std::optional<Surface> QuerySurface(const Vec3& point, const std::optional<Suppo
     const double distance = vector3::Len(offset);
     return Surface{distance, distance > 1e-6 ? vector3::Scale(offset, 1 / distance) : Vec3{0, 1, 0}, closest};
   }
-  if (structure.pod) {
+  if (structure.pod && !wiresOnly) {
     const double centerY = structure.pod->centerHeight, podRadius = structure.pod->radius;
     const Vec3 offset = {point[0], point[1] - centerY, point[2]};
     const double distance = js::OrElse(vector3::Len(offset), 1e-5);
@@ -77,15 +77,26 @@ std::optional<Surface> QuerySurface(const Vec3& point, const std::optional<Suppo
     return Surface{podRadius - distance, normal, {offset[0] / distance * podRadius, centerY + offset[1] / distance * podRadius, offset[2] / distance * podRadius}};
   }
   std::optional<Surface> best;
+  // (the highest level wire)
+  double topWireY = -js::POSITIVE_INFINITY;
+  for (const auto& cap : structure.caps)
+    if (cap.kind != Support::Kind::Post && js::Abs(cap.axis[1]) < 0.5) topWireY = js::Max(topWireY, cap.start[1]);
   for (const auto& cap : structure.caps) {
-    const double alongAxis = Clamp(vector3::Dot(vector3::Sub(point, cap.start), cap.axis), 0, cap.length);
+    if (wiresOnly && cap.kind == Support::Kind::Post) continue;
+    const double along = vector3::Dot(vector3::Sub(point, cap.start), cap.axis), alongAxis = Clamp(along, 0, cap.length);
     const Vec3 nearest = vector3::AddScaled(cap.start, cap.axis, alongAxis), offset = vector3::Sub(point, nearest);
     const double axisDistance = vector3::Len(offset), distance = axisDistance - cap.radius;
     if (best && distance >= best->distance) continue;
     const Vec3 normal = axisDistance > 1e-6 ? vector3::Scale(offset, 1 / axisDistance) : Vec3{1, 0, 0};
     Surface surface{distance, normal, vector3::AddScaled(nearest, normal, cap.radius)};
     if (cap.kind != Support::Kind::Post) surface.axis = cap.axis;
+    surface.roundAxis = cap.axis;
     surface.radius = cap.radius;
+    if (cap.kind != Support::Kind::Post) {
+      surface.toEnd = js::Min(along, cap.length - along);
+      surface.endward = along < cap.length / 2 ? vector3::Scale(cap.axis, -1) : cap.axis;
+      surface.topWire = js::Abs(cap.axis[1]) < 0.5 && cap.start[1] >= topWireY - 1e-6;
+    }
     best = surface;
   }
   return best;

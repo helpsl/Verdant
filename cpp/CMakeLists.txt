@@ -65,7 +65,7 @@ set(VERDANT_SOURCES
   src/PlantParams.cpp src/ParamsJson.cpp src/Support.cpp src/OrganMesh.cpp src/OrganSet.cpp
   src/Grower.cpp src/GrowerShed.cpp src/GrowerWood.cpp src/GrowerTubes.cpp src/GrowerWoodMesh.cpp
   src/GrowerFoliage.cpp src/GrowerFoliagePass.cpp src/GrowerReproduction.cpp src/GrowerCrop.cpp src/GrowerClusters.cpp
-  src/Pack.cpp src/ClusterPool.cpp src/Form.cpp src/Core.cpp src/Fdlibm.cpp
+  src/Pack.cpp src/LeafVeins.cpp src/LeafCards.cpp src/ReproductiveSurface.cpp src/BarkTexture.cpp src/ClusterPool.cpp src/Form.cpp src/Core.cpp src/Fdlibm.cpp
   ${v8_ieee754_SOURCE_DIR}/ieee754.cc)
 
 # The functions Verdant.h declares (api/Verdant.vdef's, and those every interface has):
@@ -73,7 +73,7 @@ set(VERDANT_SOURCES
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_root}/api/Verdant.vdef)
 function(verdant_header_functions out)
   file(STRINGS ${_root}/api/Verdant.vdef declarations REGEX "^function [A-Za-z]+")
-  set(names VerdantAlloc VerdantFree VerdantError VerdantOutputFree VerdantSetEvents)
+  set(names VerdantAlloc VerdantFree VerdantError VerdantOutputFree VerdantOutputPart VerdantSetEvents)
   foreach(declaration IN LISTS declarations)
     string(REGEX MATCH "^function ([A-Za-z]+)" _ "${declaration}")
     list(APPEND names Verdant${CMAKE_MATCH_1})

@@ -10,12 +10,17 @@
  * twig-cluster pool baked, it also checks that a library given the pool back grows the same
  * plant without baking again.
  *
+ * Each preset's materials are also asked for without their images (HostOptions
+ * bakeSurfaceImages false): there must be none, and the surfaces' descriptions (the bark's,
+ * the leaves' venation and underside, the fruit skin's and the petals') must be the same.
+ *
  * --golden FILE compares each line with the one recorded in FILE (test/golden.txt) and
  * fails on a difference: every platform's build, the WebAssembly one included, must give
  * the recorded hashes. --record FILE writes the lines there instead, keeping the lines of
  * presets not named: for a deliberate change to the plants.
  *
  * Written in C: it also checks Verdant.h is plain C. */
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,10 +36,82 @@ static uint64_t fnv(uint64_t h, const void* p, size_t n) {
   for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 0x100000001b3ull;
   return h;
 }
-/* A block's bytes. */
+/* The last call's output block's bytes, part by part (block is its first). */
 static uint64_t blockHash(uint64_t h, const VerdantBlock* block) {
   if (!block) return fnv(h, "none", 4);
-  return fnv(h, block, block->byteCount);
+  uint32_t bytes = 0;
+  for (uint32_t index = 0;; index++) {
+    const uint8_t* part = VerdantOutputPart(index, &bytes);
+    if (!part) return h;
+    h = fnv(h, part, bytes);
+  }
+}
+/* The last call's output block in one span: its parts joined, when there are more than one. */
+static uint8_t* joinedBlock;
+static const VerdantBlock* whole(const VerdantBlock* block) {
+  uint32_t bytes = 0;
+  if (!block || (VerdantOutputPart(0, &bytes), bytes >= block->byteCount)) return block;
+  free(joinedBlock);
+  joinedBlock = (uint8_t*)malloc(block->byteCount);
+  for (uint32_t index = 0, at = 0; at < block->byteCount; index++) {
+    const uint8_t* part = VerdantOutputPart(index, &bytes);
+    memcpy(joinedBlock + at, part, bytes);
+    at += bytes;
+  }
+  return (const VerdantBlock*)joinedBlock;
+}
+
+/* A record's bytes with the offsets in it (at the given places, 0-terminated) taken as 0. */
+static uint64_t recordHash(uint64_t h, const void* record, size_t size, const size_t* offsets) {
+  if (!record) return fnv(h, "none", 4);
+  uint8_t copy[1024];
+  if (size > sizeof copy) return fnv(h, "large", 5);
+  memcpy(copy, record, size);
+  for (; *offsets; offsets++) memset(copy + *offsets - 1, 0, 4);
+  return fnv(h, copy, size);
+}
+#define AT(type, field) (offsetof(type, field) + 1)
+/* The surfaces' descriptions in a materials block, without their images' indices. */
+static uint64_t descriptionsHash(const VerdantBlock* block) {
+  const VerdantPlantMaterials* materials = VerdantPlantMaterialsOf(block);
+  uint64_t h = FNV_OFFSET;
+  const VerdantMaterialExtras* extras = VerdantMaterialGetExtras(block, &materials->wood);
+  if (extras) {
+    const VerdantBarkExtras* bark = &extras->bark;
+    static const size_t barkOffsets[] = {AT(VerdantBarkExtras, old), AT(VerdantBarkExtras, young), AT(VerdantBarkExtras, outer), AT(VerdantBarkExtras, texture),
+                                         AT(VerdantBarkExtras, moss), AT(VerdantBarkExtras, lichen), 0};
+    static const size_t oldOffsets[] = {AT(VerdantOldBark, texture), 0}, none[] = {0};
+    h = recordHash(h, bark, sizeof *bark, barkOffsets);
+    h = recordHash(h, VerdantBarkExtrasGetOld(block, bark), sizeof(VerdantOldBark), oldOffsets);
+    h = recordHash(h, VerdantBarkExtrasGetYoung(block, bark), sizeof(VerdantYoungBark), none);
+    h = recordHash(h, VerdantBarkExtrasGetOuter(block, bark), sizeof(VerdantOuterBark), none);
+    h = recordHash(h, VerdantBarkExtrasGetMoss(block, bark), sizeof(VerdantBarkEpiphyte), none);
+    h = recordHash(h, VerdantBarkExtrasGetLichen(block, bark), sizeof(VerdantBarkEpiphyte), none);
+  }
+  static const size_t none[] = {0}, undersideOffsets[] = {AT(VerdantLeafUnderside, texture), 0};
+  h = recordHash(h, VerdantMaterialGetVenation(block, &materials->leaves), sizeof(VerdantLeafVenation), none);
+  h = recordHash(h, VerdantMaterialGetUnderside(block, &materials->leaves), sizeof(VerdantLeafUnderside), undersideOffsets);
+  const VerdantFruitSkin* skin = VerdantPlantMaterialsGetFruitSkin(block, materials);
+  if (skin) {
+    VerdantFruitSkin copy = *skin;
+    uint32_t count = 0;
+    const double* arcs = VerdantFruitSkinGetArcM(block, skin, &count);
+    h = fnv(h, arcs, count * sizeof(double));
+    const double* girths = VerdantFruitSkinGetGirthM(block, skin, &count);
+    h = fnv(h, girths, count * sizeof(double));
+    memset(&copy.material, 0, sizeof copy.material);
+    copy.pattern = copy.normal = 0;
+    copy.arcM.offset = copy.girthM.offset = 0;
+    h = fnv(h, &copy, sizeof copy);
+  }
+  const VerdantPetalPattern* petals = VerdantPlantMaterialsGetPetals(block, materials);
+  if (petals) {
+    VerdantPetalPattern copy = *petals;
+    memset(&copy.material, 0, sizeof copy.material);
+    copy.texture = 0;
+    h = fnv(h, &copy, sizeof copy);
+  }
+  return h;
 }
 
 /* What the library reported while it grew a plant. */
@@ -141,7 +218,7 @@ static int formsHash(const VerdantBlock* block, uint64_t* hash) {
       for (int k = 0; k < 8; k++) {
         const float* rows = VerdantFormAxisPlace(form, AGES[k], &count);
         h = fnv(h, &count, 4);
-        h = fnv(h, rows, (size_t)count * VERDANT_ORGAN_STRIDE * sizeof(float));
+        h = fnv(h, rows, (size_t)count * sizeof(float));
       }
     }
     const VerdantBlock* crown = VerdantFormCrown(form);
@@ -153,7 +230,7 @@ static int formsHash(const VerdantBlock* block, uint64_t* hash) {
         for (int k = 0; k < 8; k++) {
           rows = VerdantFormCrownPlace(form, group, AGES[k], &count);
           h = fnv(h, &count, 4);
-          h = fnv(h, rows, (size_t)count * VERDANT_CROWN_PLACE_STRIDE * sizeof(float));
+          h = fnv(h, rows, (size_t)count * sizeof(float));
         }
       }
     }
@@ -196,7 +273,7 @@ static int presetLine(const char* path, const char* name, char* line) {
   }
   const uint64_t plant = ok ? blockHash(FNV_OFFSET, grown) : 0;
   uint64_t forms = 0;
-  if (ok && !formsHash(grown, &forms)) {
+  if (ok && !formsHash(whole(grown), &forms)) {
     fprintf(stderr, "%s: a recorded set's form was not read back\n", name);
     ok = 0;
   }
@@ -215,11 +292,40 @@ static int presetLine(const char* path, const char* name, char* line) {
     }
   }
   free(heard.pool);
+  free(joinedBlock);
+  joinedBlock = NULL;
   uint64_t materials = 0, site = 0;
   if (ok) {
     const VerdantBlock* block = VerdantMaterials(params, count);
     ok = block != NULL;
     materials = blockHash(FNV_OFFSET, block);
+    const uint64_t described = block ? descriptionsHash(whole(block)) : 0;
+    /* (the same parameters with "bakeSurfaceImages": false after them) */
+    static const char BARE[] = ", \"bakeSurfaceImages\": false}";
+    char* bare = (char*)malloc(count + sizeof BARE);
+    memcpy(bare, params, count);
+    size_t end = count;
+    while (end > 0 && bare[end - 1] != '}') end--;
+    memcpy(bare + (end ? end - 1 : 0), BARE, sizeof BARE);
+    const VerdantBlock* bareBlock = VerdantMaterials(bare, (uint32_t)strlen(bare));
+    free(bare);
+    if (ok && bareBlock) {
+      const VerdantBlock* joined = whole(bareBlock);
+      uint32_t imageCount = 0;
+      VerdantPlantMaterialsGetImages(joined, VerdantPlantMaterialsOf(joined), &imageCount);
+      if (imageCount) {
+        fprintf(stderr, "%s: %u images without bakeSurfaceImages\n", name, imageCount);
+        ok = 0;
+      } else if (descriptionsHash(joined) != described) {
+        fprintf(stderr, "%s: its surfaces' descriptions differ without bakeSurfaceImages\n", name);
+        ok = 0;
+      }
+    } else if (ok) {
+      fprintf(stderr, "%s: no materials without bakeSurfaceImages\n", name);
+      ok = 0;
+    }
+    free(joinedBlock);
+    joinedBlock = NULL;
     block = VerdantSite(params, count);
     ok = ok && block != NULL;
     site = blockHash(FNV_OFFSET, block);

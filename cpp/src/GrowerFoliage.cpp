@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -12,6 +13,7 @@
 #include "Base.hpp"
 #include "Grower.hpp"
 #include "JsMath.hpp"
+#include "LeafTone.hpp"
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
 #include "ParamEnums.hpp"
@@ -20,7 +22,6 @@
 namespace verdant {
 
 namespace {
-constexpr double FAN_WEB_SHADE = 0.92, FAN_CREASE_SHADE = 0.8;
 constexpr double LEAF_FALL_SPAN = 0.12, LEAF_OUT_STAGGER = 0.03, LEAF_OUT_SPAN = 0.07;
 inline double JsMod(double a, double b) { return std::fmod(a, b); }
 } // namespace
@@ -277,47 +278,7 @@ void Grower::emitFoliarOrganBody(const Vec3& basePoint, const Vec3& outDirection
     return;
   }
   if (leafSettings->leafComplexity == LeafComplexity::Palmate) {
-    const double lobes = Clamp(js::Round(leafSettings->pinnaePairs), 3, 60);
-    const double petioleLength = size * leafSettings->petioleRatio;
-    const Vec3 fanBase = vector3::AddScaled(basePoint, outDirection, petioleLength);
-    if (petioleLength > 0.005) {
-      const double petioleRadius = js::Max(0.002, size * 0.01);
-      LeafTube(*leaves, basePoint, fanBase, petioleRadius, petioleRadius * 0.8, color3::Scale(baseLeafColor, 0.8), wind, order, Clamp(lightAt(basePoint), 0.22, 1.0), PETIOLE_LOD_SEGMENTS[bladeLod],
-               PETIOLE_LOD_SIDES[bladeLod]);
-    }
-    const Vec3 fanAxis = vector3::Norm(vector3::Cross(sideHint, outDirection));
-    auto lobeDirectionAt = [&](double k) {
-      return vector3::Norm(vector3::RotAxis(outDirection, fanAxis, (lobes > 1 ? (k / (lobes - 1)) * 2 - 1 : 0) * DegreesToRadians(leafSettings->palmateSpreadDeg)));
-    };
-    auto lobeLengthAt = [&](double k) { return size * (1 - leafSettings->petioleRatio) * (1 - 0.32 * js::Abs(lobes > 1 ? (k / (lobes - 1)) * 2 - 1 : 0)); };
-    // a fan leaf: each segment joined to the next out to the fused share of its length, the
-    // blade between them folded down to a crease
-    const double fusion = Clamp(leafSettings->palmateFusion, 0, 1);
-    if (fusion > 0 && lobes > 1) {
-      MeshBuffer& mesh = *leaves;
-      const double fold = js::Tan(DegreesToRadians(Clamp(leafSettings->plicationDeg, 0, 60)));
-      const double occlusion = Clamp(lightAt(fanBase), 0.22, 1.0);
-      const Color webColor = color3::Scale(baseLeafColor, FAN_WEB_SHADE);
-      for (double k = 0; k + 1 < lobes; k++) {
-        const Vec3 rib = vector3::AddScaled(fanBase, lobeDirectionAt(k), lobeLengthAt(k) * fusion), nextRib = vector3::AddScaled(fanBase, lobeDirectionAt(k + 1), lobeLengthAt(k + 1) * fusion);
-        const Vec3 crease = vector3::AddScaled(vector3::Lerp(rib, nextRib, 0.5), fanAxis, -0.5 * vector3::Len(vector3::Sub(nextRib, rib)) * fold);
-        const uint32_t baseVertex = mesh.count;
-        mesh.addVertex(fanBase, fanAxis, 0.5, 0, webColor, wind, order, occlusion);
-        mesh.addVertex(rib, fanAxis, 0, fusion, webColor, wind, order, occlusion);
-        mesh.addVertex(crease, fanAxis, 0.5, fusion, color3::Scale(webColor, FAN_CREASE_SHADE), wind, order, occlusion);
-        mesh.addVertex(nextRib, fanAxis, 1, fusion, webColor, wind, order, occlusion);
-        mesh.tri(baseVertex, baseVertex + 1, baseVertex + 2);
-        mesh.tri(baseVertex, baseVertex + 2, baseVertex + 3);
-      }
-    }
-    for (double k = 0; k < lobes; k++) {
-      const double lobeOffset = lobes > 1 ? (k / (lobes - 1)) * 2 - 1 : 0;
-      const Vec3 lobeDirection = vector3::Norm(vector3::RotAxis(outDirection, fanAxis, lobeOffset * DegreesToRadians(leafSettings->palmateSpreadDeg)));
-      const Vec3 lobeSide = vector3::Norm(vector3::Cross(fanAxis, lobeDirection));
-      const double lobeLength = size * (1 - leafSettings->petioleRatio) * (1 - 0.32 * js::Abs(lobeOffset));
-      BladeMesh(bladeX(), fanBase, lobeDirection, lobeSide, lobeLength, lobeLength * leafSettings->laminaAspect * 0.42, arch * 0.6, leafSettings->laminaCamber, leafSettings->marginRuffle, 0,
-                wind, order, colorTint);
-    }
+    PalmateLeafMesh(bladeX(), basePoint, outDirection, sideHint, size, wind, order, arch, colorTint);
     return;
   }
   BladeMesh(bladeX(), basePoint, outDirection, sideHint, size, size * leafSettings->laminaAspect * 0.5, arch, leafSettings->laminaCamber, leafSettings->marginRuffle,
@@ -385,7 +346,8 @@ MeshBuffer OneBladeLevel(const MeshBuffer& full, const MeshBuffer& coarse) {
   corner(thirds[1], -halfWidth, startZ + length * 0.5, 0, 0.5);
   corner(thirds[1], halfWidth, startZ + length * 0.5, 1, 0.5);
   corner(thirds[2], 0, endZ, 0.5, 1);
-  kite.indices = {0, 2, 1, 1, 2, 3};
+  kite.tri(0, 2, 1);
+  kite.tri(1, 2, 3);
   return kite;
 }
 double VariantDraw(int variant, uint32_t salt, int i) {
@@ -435,15 +397,15 @@ std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<dou
       leaves = &lodMesh;
       emitFoliarOrgan(templateOrigin, {0, 0, 1}, {1, 0, 0}, 1, {0, 0, 0}, 0);
       for (size_t i = 0; i < lodMesh.positions.size(); i += 3) {
-        lodMesh.positions[i] -= templateOrigin[0];
-        lodMesh.positions[i + 1] -= templateOrigin[1];
-        lodMesh.positions[i + 2] -= templateOrigin[2];
+        lodMesh.positions[i] = static_cast<float>(lodMesh.positions[i] - templateOrigin[0]);
+        lodMesh.positions[i + 1] = static_cast<float>(lodMesh.positions[i + 1] - templateOrigin[1]);
+        lodMesh.positions[i + 2] = static_cast<float>(lodMesh.positions[i + 2] - templateOrigin[2]);
       }
-      for (double& value : lodMesh.occlusion) value = 1;
+      for (float& value : lodMesh.occlusion) value = 1;
       if (lod > 0) {
         const double k = MeshArea(lods[0]) / js::Max(1e-12, MeshArea(lodMesh));
         if (k > 0.5 && k < 3)
-          for (size_t i = 0; i < lodMesh.positions.size(); i += 3) lodMesh.positions[i] *= k;
+          for (size_t i = 0; i < lodMesh.positions.size(); i += 3) lodMesh.positions[i] = static_cast<float>(lodMesh.positions[i] * k);
       }
       leaves = keepBuffer;
       // (a level no coarser than the full blade, as one keeping its holes: left out)
@@ -492,15 +454,65 @@ void Grower::addLeafInstance(LeafSet& set, const Vec3& basePoint, const Vec3& ou
     bendY = vector3::Dot(bendDirection, normalAxis);
   }
   const double occlusion = Clamp(instanceLight(basePoint), 0.22, 1.0);
-  set.instances.insert(set.instances.end(), {basePoint[0], basePoint[1], basePoint[2], widthAxis[0] * length, widthAxis[1] * length, widthAxis[2] * length, normalAxis[0] * length, normalAxis[1] * length,
-                                             normalAxis[2] * length, lengthAxis[0] * length, lengthAxis[1] * length, lengthAxis[2] * length, bendX, bendY, curl, leafSettings->normalBias, 1, order, occlusion,
-                                             wind[0], wind[1], wind[2]});
-  set.timeline.insert(set.timeline.end(), instanceTimeline.begin(), instanceTimeline.end());
-  const Span life = instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY};
-  set.life.insert(set.life.end(), life.begin(), life.end());
-  set.car.push_back(carNow);
-  set.windCar.push_back(windCarNow);
-  set.instanceCount++;
+  keepLeafRow(set,
+              {basePoint[0], basePoint[1], basePoint[2], widthAxis[0] * length, widthAxis[1] * length, widthAxis[2] * length, normalAxis[0] * length, normalAxis[1] * length,
+               normalAxis[2] * length, lengthAxis[0] * length, lengthAxis[1] * length, lengthAxis[2] * length, bendX, bendY, curl, leafSettings->normalBias, LeafTone(config).brightness(basePoint, lengthAxis), order, occlusion,
+               wind[0], wind[1], wind[2]},
+              instanceTimeline, instanceSpan ? *instanceSpan : Span{0, js::POSITIVE_INFINITY});
+}
+
+Grower::LeafSet::Gone& Grower::goneOf(LeafSet& set) {
+  if (set.gone) return *set.gone;
+  if (!goneBox) {
+    // every node, and room beyond for what leaves from them
+    std::array<float, 3> low{0, 0, 0}, high{0, 0, 0};
+    nodePool.forEach([&](const Node& node) {
+      for (size_t k = 0; k < 3; k++) {
+        low[k] = static_cast<float>(js::Min(low[k], node.position[k]));
+        high[k] = static_cast<float>(js::Max(high[k], node.position[k]));
+      }
+    });
+    double extent = 0;
+    for (size_t k = 0; k < 3; k++) extent = js::Max(extent, high[k] - low[k]);
+    const double margin = 0.5 + 0.25 * extent;
+    goneBox.emplace();
+    for (size_t k = 0; k < 3; k++) {
+      (*goneBox)[0][k] = static_cast<float>(low[k] - margin);
+      (*goneBox)[1][k] = static_cast<float>(high[k] - low[k] + 2 * margin);
+    }
+  }
+  set.gone = LeafSet::Gone{};
+  set.gone->rows.boxMin = (*goneBox)[0];
+  set.gone->rows.boxSpan = (*goneBox)[1];
+  set.gone->rows.age = ageYears;
+  return *set.gone;
+}
+
+void Grower::keepLeafRow(LeafSet& set, std::initializer_list<double> values, const Timeline& timeline, const Span& life) {
+  std::array<float, LEAF_INST_STRIDE> row{};
+  std::transform(values.begin(), values.end(), row.begin(), [](double value) { return static_cast<float>(value); });
+  const std::array<float, 2> lifetime{static_cast<float>(life[0]), static_cast<float>(life[1])};
+  if (clusterRecord || !(lifetime[1] <= ageYears)) {
+    Extend(set.instances, row);
+    Extend(set.timeline, timeline);
+    Extend(set.life, lifetime);
+    set.car.push_back(carNow);
+    set.windCar.push_back(windCarNow);
+    set.instanceCount++;
+    return;
+  }
+  LeafSet::Gone& gone = goneOf(set);
+  const LeafTone tone(config);
+  const std::array<float, 4> times{static_cast<float>(timeline[0]), static_cast<float>(timeline[1]), static_cast<float>(timeline[2]), static_cast<float>(timeline[3])};
+  gone.rows.add(row.data(), times.data(), lifetime, &tone);
+  Room(gone.windCar, 1);
+  gone.windCar.push_back(windCarNow);
+  gone.instanceCount++;
+  // (one on the ground at the age: litter)
+  const double litterYears = js::Max(0, config.leafLitterYears);
+  const float fell = lifetime[1];
+  if (!set.isWood && litterYears > 0 && upAxis[1] > 0.3 && ageYears < fell + litterYears)
+    Extend(gone.litter, std::array<float, LeafSet::LITTER_STRIDE>{row[0], row[1], row[2], row[9], row[10], row[11], row[17], row[18], fell});
 }
 
 std::vector<NodeFrame> Grower::frames(const std::vector<Node*>& nodes) {

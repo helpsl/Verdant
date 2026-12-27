@@ -16,7 +16,9 @@
 
 namespace verdant {
 
-// Open: no closure, tears or holes. Flat: an open simple blade on a flat stalk.
+// Open: no closure, tears or holes. Flat: an open simple blade on a flat stalk, its outline
+// one BladeShape draws (no swept or basal lobes, not rolled,
+// notched, oblique, keeled or capillary).
 inline bool BladeIsOpen(const Params& leafSettings) {
   return !(js::OrElse(leafSettings.laminaClosure, 0) > 0.12) && !(js::Round(js::OrElse(leafSettings.laminaTears, 0)) > 0) &&
          !(js::Round(js::OrElse(leafSettings.laminaHoles, 0)) > 0);
@@ -31,7 +33,9 @@ inline int PalmateLobeCount(const Params& leafSettings) {
 inline bool BladeIsFlat(const Params& leafSettings) {
   return leafSettings.leafComplexity == LeafComplexity::Simple && !(leafSettings.petioleInsertion > 0.32) && BladeIsOpen(leafSettings) &&
          PalmateLobeCount(leafSettings) == 0 &&
-         !(leafSettings.petioleThickness > 0 && leafSettings.petioleRatio > 0.01) && !(leafSettings.midribRadius > 0);
+         !(leafSettings.petioleThickness > 0 && leafSettings.petioleRatio > 0.01) && !(leafSettings.midribRadius > 0) && leafSettings.marginLobeSweepDeg == 0 &&
+         !(leafSettings.basalLobeLengthRatio > 0) && leafSettings.laminaRollDeg == 0 &&
+         !(leafSettings.laminaApexNotch01 > 0) && !(leafSettings.laminaBaseOblique01 > 0) && !(leafSettings.laminaKeel01 > 0) && !(leafSettings.capillaryForks >= 0.5);
 }
 
 // The ruffle's waves along a blade when leaf.marginRuffleWaves is null: 22 rad, 3.5 waves.
@@ -48,6 +52,12 @@ inline double LaminaSag(const Params& leafSettings) {
 
 // Levels of detail for a blade: rows at each level (0: the full blade).
 inline constexpr int BLADE_LOD_ROWS[6] = {0, 16, 8, 4, 2, 1};
+// a blister's height at leaf.bladeBullate01 1, × the blade's half-width
+inline constexpr double BULLA_HEIGHT = 0.12;
+// a frond's outline sin(π u^e): e from leaf.pinnaPeak01 (u^e = 0.5 at the peak)
+inline double PinnaExponent(const Params& leafSettings) {
+  return IsNull(leafSettings.pinnaPeak) ? 0.65 : js::Log(0.5) / js::Log(Clamp(leafSettings.pinnaPeak, 0.15, 0.8));
+}
 // a palmate leaf's petiole at each of its blades' levels
 inline constexpr int PETIOLE_LOD_SEGMENTS[6] = {5, 4, 3, 2, 1, 1}, PETIOLE_LOD_SIDES[6] = {5, 4, 4, 3, 3, 3};
 inline constexpr int BLADE_LOD_LEVELS = 6;
@@ -170,7 +180,7 @@ void LeafTube(MeshBuffer& leaves, const Vec3& start, const Vec3& end, double sta
 // slice and coloured as their mean, closed to a point at each end. The octahedron: the
 // hull's two ends and the four ends of its widest ring's axes, grown about its middle to
 // the hull's surface area. Each is empty where it has no fewer triangles than the level
-// before. length: the fruit's along Z.
+// before. length: the fruit's along Z. A patterned skin's u offset (FRUIT_SKIN_U) is kept on both.
 inline constexpr int FRUIT_HULL_RINGS = 4, FRUIT_HULL_SIDES = 6;
 struct FruitLevels {
   MeshBuffer hull, octahedron;
@@ -184,7 +194,11 @@ void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& st
 void SleeveMesh(MeshBuffer& leaves, const Vec3& position, const Vec3& direction, const Vec3& normal, double startRadius, double endRadius, double length,
                 double az, double arc, const Color& color, const Vec3& wind, double order, double occlusion, double shadeStart = 0.9,
                 double shadeEnd = 1.08);
+// leaf.petioleAlbedo, or the leaf's own colour × darken
+Color PetioleColor(const Params& leafSettings, const Color& leafColor, double darken);
 void SheathMesh(MeshBuffer& leaves, const std::vector<NodeFrame>& stemNodes, double sheathLength, double girthScale, double az, const Color& color);
+void PalmateLeafMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double size, const Vec3& wind, double order,
+                     double arch, double colorTint);
 void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& startDirection, const Vec3& sideHint, double length, double maxHalfWidth,
                double archAmount, double camberAmount, double ruffleAmount, double petioleRatio, const Vec3& wind, double order,
                double colorTint = 1.0);

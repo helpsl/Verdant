@@ -25,14 +25,19 @@
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
 #include "OrganSet.hpp"
+#include "Pack.hpp"
 #include "Params.hpp"
 #include "PlantParams.hpp"
+#include "Pool.hpp"
 #include "Support.hpp"
 #include "WoodSpace.hpp"
 
 namespace verdant {
 
 inline constexpr double UNDEFINED_NUMBER = js::NOT_A_NUMBER;
+// a leaf set's instance row: base, width, normal and length axes, bend (3), normal bias,
+// brightness, order, light, wind (3)
+inline constexpr int LEAF_INST_STRIDE = 22;
 inline bool IsUndef(double value) { return std::isnan(value); }
 
 struct Branch;
@@ -89,10 +94,17 @@ struct TubeSet {
   std::vector<float> occlusionKeys;
   double years = 0, age = 0;
   double junctionSwell = 0, rootJunctionSwell = 0; // a branch's radius gain where it leaves its parent's bark (the collar and its fillet), a root's (the fillet)
+  double barkRidge = 0, collarWrinkles = 0;        // the branch bark ridge in a joint's crotch, the folds ringing its collar
   std::array<Vec3, 4> tintColors{};
   std::optional<std::array<double, 2>> dieDown; // the span of the year a herbaceous plant's green stems turn dead over
   // a profiled tube's cross-section (its record's bit 5): ribs, a flattened pad, a trunk's buttresses
   double ribCount = 0, ribDepth = 0, padWidth = 1, padThickness = 1, padRadius = 0, buttressCount = 0, buttressReach = 0;
+  // and old wood's: flutes (fluteTwist radians round a metre along), lumps (their phase a radian a
+  // lumpLength), the lobes under limbs (× a limb's radius, fading over limbLobeLength of the stem's
+  // diameter), grown in over the stem radii oldWoodOnset .. oldWoodFull (0: none)
+  std::vector<float> tubeCorners;                           // a polygonal stem's corners, a tube (empty: none)
+  double cornerRounding = 0, cornerRoundRadius[2] = {0, 0}; // the corners' radius × r; the stem radii they round off over
+  double fluteCount = 0, fluteDepth = 0, fluteTwist = 0, lumpDepth = 0, lumpLength = 0, limbLobe = 0, limbLobeLength = 0, oldWoodOnset = 0, oldWoodFull = 0;
   bool hasCropOffsets = false; // each point's further move under the full crop (3 a point)
   std::vector<float> cropOffsets;
 };
@@ -115,37 +127,81 @@ inline constexpr int TUBE_KEY_SAMPLES = 16;
 // TUBE_KEYS keys through the samples (times ascending); out: the times, then the radii
 void FitKeys(const std::vector<double>& times, const std::vector<double>& radii, double* out);
 
-struct Node {
-  Vec3 position{}, direction{}, normal{};
-  double radius = 0, axisFraction = 0;
-  Vec3 wind{};
-  double occlusion = 1;
-  double stemArea = UNDEFINED_NUMBER;
-  bool isNode = false;
-  bool hasBuds = false; // only at a node: buds holds its bud azimuths
-  bool inWood = false;  // inside the mature wood of a much thicker axis
-  std::vector<double> buds;
+// where a support's surface meets a node: held still by it, the surface's normal and radius
+struct NodeSupport {
   bool supported = false;
-  std::optional<Vec3> supportNormal;
-  double supportRadius = js::POSITIVE_INFINITY;
-  // set from PASS 1A on: formed at t (t0 in the history, th in playback, ts as shown), path
-  // distance d, crown time, spurs shed (spurOff), the mature radius
-  double formedAt = UNDEFINED_NUMBER, spurOff = UNDEFINED_NUMBER, pathDistance = UNDEFINED_NUMBER, shownFormedAt = UNDEFINED_NUMBER, playbackFormedAt = UNDEFINED_NUMBER, historyFormedAt = UNDEFINED_NUMBER, crownTime = UNDEFINED_NUMBER, matureRadius = UNDEFINED_NUMBER;
-  // an aerial root's: when it reached here, its radius before thickening, and the node it
-  // hangs from (windSource), whose sway it follows by windShare; its first node shares sharedWindNode's wind
+  std::optional<Vec3> normal;
+  double radius = js::POSITIVE_INFINITY;
+};
+// a root's node: when it reached here, its radius before thickening, and (an aerial root's) the
+// node it hangs from (windSource), whose sway it follows by windShare; its first node shares sharedWindNode's wind
+struct RootNode {
   double arrivalTime = UNDEFINED_NUMBER, unthickenedRadius = UNDEFINED_NUMBER, windShare = UNDEFINED_NUMBER;
   const Node* windSource = nullptr;
   const Node* sharedWindNode = nullptr;
-  double sway = UNDEFINED_NUMBER; // PASS 2B
-  // PASS 2B: the axis's own turn here from its base under the reference wind (radians), and
-  // 0 where a support holds the node still (WindRig)
-  double windTurn = 0, windFree = 1;
+};
+// a node's bud azimuths (radians), held in Grower's bud arena
+class BudAzimuths {
+public:
+  BudAzimuths() = default;
+  BudAzimuths(const double* first, uint32_t count) : first(first), count(count) {}
+  size_t size() const { return count; }
+  bool empty() const { return count == 0; }
+  double operator[](size_t i) const { return first[i]; }
+  const double* begin() const { return first; }
+  const double* end() const { return first + count; }
+  void clear() { count = 0; }
+
+private:
+  const double* first = nullptr;
+  uint32_t count = 0;
+};
+// A vector kept in single precision (a node's: millions are held at once), read and written as a Vec3
+struct Float3 {
+  std::array<float, 3> values{};
+  Float3() = default;
+  Float3(const Vec3& vector) : values{static_cast<float>(vector[0]), static_cast<float>(vector[1]), static_cast<float>(vector[2])} {} // NOLINT(google-explicit-constructor): stands for a Vec3
+  operator Vec3() const { return {values[0], values[1], values[2]}; }                                                                 // NOLINT(google-explicit-constructor): stands for a Vec3
+  Float3& operator=(const Vec3& vector) { return *this = Float3(vector); }
+  float& operator[](size_t i) { return values[i]; }
+  double operator[](size_t i) const { return values[i]; }
+  const float* begin() const { return values.data(); }
+  const float* end() const { return values.data() + 3; }
+};
+
+// (single precision: a 30 m tree's nodes to a few micrometres, its dates to minutes; 132
+// bytes, with no pointer in it: a tall tree holds 15 million)
+struct Node {
+  Float3 position, direction, normal;
+  float radius = 0, axisFraction = 0;
+  Float3 wind;
+  float occlusion = 1;
+  float stemArea = UNDEFINED_NUMBER;
+  int32_t extra = -1; // in Grower::nodeExtras: its support's and root's places (Grower::supportOf, rootOf); -1 neither
   // the crop's bend (PASS 6): this node's move as a rigid motion under the set past crops
   // left and under the full crop, and the summed turn
-  bool hasCropMotion = false;
-  Rigid fullCropMotion, setCropMotion;
-  Vec3 cropTurn{};
+  int32_t cropMotion = -1; // in Grower::cropMotions; -1 none
+  // set where instances are attached (Grower::attachIndex): the node's tube point, and the first
+  // axis that holds the node (in Grower::nodeAxes, Grower::axisOf)
+  static constexpr uint32_t NO_POINT = UINT32_MAX, NO_AXIS = UINT32_MAX;
+  uint32_t tubePoint = NO_POINT;
+  uint32_t axisAt = NO_AXIS;
+  uint32_t budsAt = 0; // its bud azimuths: budCount of them in Grower's bud arena (Grower::budsOf)
+  // set from PASS 1A on: formed at t (t0 in the history, th in playback, ts as shown), path
+  // distance d, crown time, spurs shed (spurOff), the mature radius
+  float formedAt = UNDEFINED_NUMBER, spurOff = UNDEFINED_NUMBER, pathDistance = UNDEFINED_NUMBER, shownFormedAt = UNDEFINED_NUMBER, playbackFormedAt = UNDEFINED_NUMBER, historyFormedAt = UNDEFINED_NUMBER, crownTime = UNDEFINED_NUMBER, matureRadius = UNDEFINED_NUMBER;
+  float sway = UNDEFINED_NUMBER; // PASS 2B
+  // PASS 2B: the axis's own turn here from its base under the reference wind (radians), and
+  // 0 where a support holds the node still (WindRig)
+  float windTurn = 0, windFree = 1;
+  bool isNode : 1 = false;
+  bool hasBuds : 1 = false;    // only at a node: buds holds its bud azimuths
+  bool inWood : 1 = false;     // inside the mature wood of a much thicker axis
+  bool isJuvenile : 1 = false; // among its axis's first juvenileNodeCount nodes
+  uint8_t budCount = 0;
+  bool hasCropMotion() const { return cropMotion >= 0; }
 };
+static_assert(sizeof(Node) <= 132);
 
 struct Child {
   Branch* branch;
@@ -156,44 +212,66 @@ struct Sucker {
   double emergence, sizeFraction;
 };
 
+// (fields grouped by size: a beech holds 320,000)
 struct Branch {
-  int order = 0, settingsOrder = 0;
-  std::vector<Node*> nodes;
-  std::vector<Child> children;
-  Branch* parentBranch = nullptr;
-  int parentIndex = -1;
+  double clonalEmergence = 0; // a clonal stand's stem (and its laterals): its emergence, × the time to maturity
   double baseRadius = 0, seed = 0, length = 0, birth = 0, bareFrom = js::POSITIVE_INFINITY, death = js::POSITIVE_INFINITY;
   double windFrequency = 0; // PASS 2B: its first bending mode with what it carries (Hz; 0 none)
-  bool early = false;
   double stepLength = 0, internode = 0;
-  int matureNodeCount = 0;
-  bool hasLeafAreas = false;
-  std::vector<double> leafAreas;
-  std::optional<Sucker> sucker;
   double renewFrom = UNDEFINED_NUMBER;
-  bool isAerial = false, inCluster = false;
   double deadFrom = js::POSITIVE_INFINITY; // the axis fraction its rooting medium kills it from (0: the whole axis)
   double rottedTo = 0;                     // the axis fraction its foot has rotted to in a wet medium
   // from PASS 1A on: shown dates (shownTime), leaf areas at a time and carried, the pipe
   // model's, playback's
-  bool hasShownTime = false;
   double shownBirth = 0, ownBirth = 0, shownRate = 0, shownMapEnd = 0;
   double shownTime(double yearTime) const { return yearTime >= shownMapEnd || !std::isfinite(yearTime) ? yearTime : js::Min(yearTime, shownBirth + js::Max(0, yearTime - ownBirth) * shownRate); }
   double renewFrom0 = UNDEFINED_NUMBER, death0 = UNDEFINED_NUMBER, deathX = UNDEFINED_NUMBER;
-  int8_t canLeaf = -1;
-  bool lostShoots = false;
-  bool hasLeafAreasAt = false;
-  std::vector<double> leafAreasAt;
   double carried = UNDEFINED_NUMBER, carriedAtStep = UNDEFINED_NUMBER, basePipeSum = UNDEFINED_NUMBER, matureTipRadius = UNDEFINED_NUMBER;
-  std::vector<double> carriedMax;
+  double bareGridAge = 0;
+  // a root's
+  double rootStart = 0, thicknessScale = 1, anchoredAt = js::POSITIVE_INFINITY;
+  std::optional<Sucker> sucker;
+
+  std::vector<Node*> nodes;
+  std::vector<Child> children;
+  Branch* parentBranch = nullptr;
+  std::vector<double> leafAreasAt, carriedMax;
   std::map<int, std::vector<Branch*>> kidsAt;
   std::vector<int32_t> crownIndices;
-  bool hasBareGrid = false;
-  double bareGridAge = 0;
   std::vector<double> bareGrid;
-  bool hasNodesAll = false, hasMatureNodes = false;
   std::vector<Node*> nodesAll, matureNodes;
-  std::vector<int> matureChildNodes; // each child's nodeIndex
+  std::vector<int> matureChildNodes;  // each child's nodeIndex
+  const Branch* rootStem = nullptr;   // a lateral root's stem
+  const Branch* collarStem = nullptr; // the stem whose collar a lateral root or its fork thickens with
+  // twig clusters
+  Branch* clusterRoot = nullptr;
+  std::unique_ptr<ClusterDesc> cluster; // a cluster root's
+  // the reference tree's: this axis's ranges in its wood mesh and in its leaves'
+  struct Record {
+    std::vector<RecordRange> wood, foliage;
+  };
+  std::unique_ptr<Record> record;
+  const std::vector<RecordRange>& recordRanges(bool wood) const {
+    static const std::vector<RecordRange> NONE;
+    return record ? (wood ? record->wood : record->foliage) : NONE;
+  }
+
+  int order = 0, settingsOrder = 0;
+  int parentIndex = -1;
+  int matureNodeCount = 0;
+  int rootPlanIndex = -1; // its origin's index in rootPlan, or -1
+  int woodSides = 0;      // of its sweep in the reference tree's wood mesh (rings of woodSides + 1 vertices)
+  int tubeIndex = -1;
+  float deadStandYears = 0; // how long its dead wood stands before it falls (wood.deadBranchYearsPerCm; from the tubes on)
+  int8_t canLeaf = -1;
+  bool early = false;
+  bool isAerial = false, inCluster = false;
+  bool hasShownTime = false;
+  bool lostShoots = false;
+  bool diedShaded = false; // its leaves shaded out, it died standing: its wood may stand on dead
+  bool hasLeafAreasAt = false;
+  bool hasBareGrid = false;
+  bool hasNodesAll = false, hasMatureNodes = false;
   // an aerial root's
   bool isEpiphyte = false;
   bool isStolon = false; // a tuber's stolon, under the soil
@@ -202,16 +280,6 @@ struct Branch {
                                   Pale,
                                   Dry };
   BareRoot bareRoot = BareRoot::No;
-  double rootStart = 0, thicknessScale = 1, anchoredAt = js::POSITIVE_INFINITY;
-  int rootPlanIndex = -1;             // its origin's index in rootPlan, or -1
-  const Branch* rootStem = nullptr;   // a lateral root's stem
-  const Branch* collarStem = nullptr; // the stem whose collar a lateral root or its fork thickens with
-  // twig clusters
-  Branch* clusterRoot = nullptr;
-  std::optional<ClusterDesc> cluster;
-  std::vector<RecordRange> woodRanges, foliageRanges;
-  int woodSides = 0; // of its sweep in the reference tree's wood mesh (rings of woodSides + 1 vertices)
-  int tubeIndex = -1;
 };
 
 // An aerial root's origin (PASS 1A, grown in PASS 1B)
@@ -264,11 +332,27 @@ public:
   void woodMesh();        // PASS 3
   void foliarOrgans();    // PASS 4
   void flowersAndFruit(); // PASS 5
-  void cropBend();        // PASS 6: the crop's weight
-  void finish();          // the taproot, the collider, the instances gone by the age, the crop's year
+  // each node's move under the set past crops and under the full crop, and the summed turn
+  // (PASS 6; Node::cropMotion, shared by the nodes along an axis that move alike)
+  struct CropMotion {
+    Rigid full, set;
+    Vec3 turn{};
+  };
+  std::vector<CropMotion> cropMotions;
+  const CropMotion& cropOf(const Node& node) const { return cropMotions[size_t(node.cropMotion)]; }
+  void cropBend(); // PASS 6: the crop's weight
+  void finish();   // the taproot, the collider, the instances gone by the age, the crop's year
+  // as packing starts: the nodes and axes go (and what refers to them), leaving the tubes,
+  // organs, templates, instance streams and the plant's totals
+  void releaseAxes();
+  // the room the instance streams grew into, given back (not the tubes': their copy, the
+  // largest stream, would be made above all else, raising the wasm heap more than it saves)
+  void trimStreams();
   // each instance's tube point (InstanceSet.attachPoint), its own sway left beyond it
-  AttachIndex attachIndex() const;
-  void attachInstances(const AttachIndex& index, std::vector<double>& instances, int instanceCount, const std::vector<int32_t>& carriers, std::vector<double>& attach) const;
+  AttachIndex attachIndex(); // (and each node's tubePoint and axis)
+  double attachPointOf(const AttachIndex& index, const Vec3& position, int32_t carrierIndex) const;
+  void attachInstances(const AttachIndex& index, std::vector<float>& instances, int instanceCount, const std::vector<int32_t>& carriers, std::vector<double>& attach) const;
+  void attachStalks(const AttachIndex& index);
   void grow(); // every pass, in order
   // twig clusters placed (a pool's plant): each cluster an instance of its nearest template,
   // in its frame, scaled by sc
@@ -285,7 +369,8 @@ public:
   std::map<const Branch*, ClusterInst> clusterInstances;
   struct ClusterSet {
     int templateIndex = 0; // index into the pool
-    std::vector<double> instances, life, cropOffsets, attach;
+    std::vector<float> instances, life, cropOffsets;
+    std::vector<double> attach;
     std::vector<int32_t> car, windCar;
     bool hasCropOffsets = false;
     int instanceCount = 0;
@@ -298,6 +383,8 @@ public:
     std::vector<double> scale, radius, tilt, lean, siteMove;
   } clusterDiagnostics;
   void taproot();
+  double taprootMaxRadius() const;
+  double taprootShoulder() const;
   void tubers();
   double tuberLength(int rank, double arrival) const;
   double tuberElongation() const { return Clamp(config.tuberElongation, 0.6, 4); }
@@ -327,16 +414,56 @@ public:
     if (hooks && hooks->onPass) hooks->onPass(name, fraction);
   }
 
-  std::vector<std::unique_ptr<Node>> nodePool;
-  std::vector<std::unique_ptr<Branch>> branchPool;
-  Node* newNode() {
-    nodePool.push_back(std::make_unique<Node>());
-    return nodePool.back().get();
+  // what only some nodes have, apart so every node is smaller
+  std::vector<NodeSupport> nodeSupports;
+  std::vector<RootNode> nodeRoots;
+  // (each node that has either: its support's place in nodeSupports, its root's in nodeRoots; -1 none)
+  std::vector<std::array<int32_t, 2>> nodeExtras;
+  std::array<int32_t, 2>& extraOf(Node& node) {
+    if (node.extra < 0) {
+      node.extra = int32_t(nodeExtras.size());
+      nodeExtras.push_back({-1, -1});
+    }
+    return nodeExtras[size_t(node.extra)];
   }
-  Branch* newBranch() {
-    branchPool.push_back(std::make_unique<Branch>());
-    return branchPool.back().get();
+  const NodeSupport& supportOf(const Node& node) const {
+    static const NodeSupport NONE;
+    const int32_t at = node.extra < 0 ? -1 : nodeExtras[size_t(node.extra)][0];
+    return at < 0 ? NONE : nodeSupports[size_t(at)];
   }
+  const RootNode& rootOf(const Node& node) const {
+    static const RootNode NONE;
+    const int32_t at = node.extra < 0 ? -1 : nodeExtras[size_t(node.extra)][1];
+    return at < 0 ? NONE : nodeRoots[size_t(at)];
+  }
+  RootNode& rootOf(Node& node) {
+    std::array<int32_t, 2>& extra = extraOf(node);
+    if (extra[1] < 0) {
+      extra[1] = int32_t(nodeRoots.size());
+      nodeRoots.emplace_back();
+    }
+    return nodeRoots[size_t(extra[1])];
+  }
+  // the first axis that holds a node (set where instances are attached); nullptr none
+  std::vector<const Branch*> nodeAxes;
+  const Branch* axisOf(const Node& node) const { return node.axisAt == Node::NO_AXIS ? nullptr : nodeAxes[node.axisAt]; }
+  // the axes, their nodes and the nodes' bud azimuths, in chunks of about 10 MB, freed
+  // together once the plant is packed (releaseAxes)
+  Pool<double> budPool{1 << 20};
+  Pool<Node> nodePool{1 << 16};
+  Pool<Branch> branchPool{1 << 14};
+  void keepBuds(Node& node, const std::vector<double>& azimuths) {
+    node.budsAt = 0;
+    node.budCount = 0;
+    if (azimuths.empty()) return;
+    const size_t at = budPool.takeRunAt(azimuths.size());
+    std::copy(azimuths.begin(), azimuths.end(), budPool.at(at));
+    node.budsAt = uint32_t(at);
+    node.budCount = uint8_t(azimuths.size());
+  }
+  BudAzimuths budsOf(const Node& node) const { return node.budCount == 0 ? BudAzimuths{} : BudAzimuths{budPool.at(node.budsAt), node.budCount}; }
+  Node* newNode() { return nodePool.make(); }
+  Branch* newBranch() { return branchPool.make(); }
 
   PRNG random, leafRandom, reproductionRandom;
   MeshBuffer wood, leavesOwn, reproductionOwn;
@@ -454,9 +581,12 @@ public:
 
   std::vector<Branch*> branches;
   std::map<double, Sucker> suckerOf;
+  std::map<double, double> clonalEmergenceOf;
   double shortestInternode = js::POSITIVE_INFINITY;
   int maxBranches;
   std::vector<Params> orderConfigs;
+  std::vector<Params> juvenileConfigs;  // orderConfigs' with the juvenile nodes' phyllotaxis and leaf (heteroblasty)
+  std::vector<Params> submergedConfigs; // orderConfigs' with the submerged leaf form (heterophylly)
 
   // PASS 1's queues
   std::vector<QueuedAxis> growQueue, earlyQueue;
@@ -513,9 +643,13 @@ public:
   // the cluster cut, the recorders, the tubes
   bool hasClusterRoots = false;
   std::vector<Branch*> clusterRoots;
+  // the reference tree's: the clusters its templates are baked from (in clusterRoots), and their
+  // roots sorted, the only clusters whose wood it meshes
+  std::vector<size_t> templateClusters;
+  std::vector<const Branch*> templateRoots;
   bool recording = false;
   struct Recorder {
-    bool wood; // records into woodRanges, else foliageRanges
+    bool wood = false; // records into the axis's wood ranges, else its foliage ranges
     Branch* currentBranch = nullptr;
     RecordMark startMark;
   };
@@ -547,19 +681,25 @@ public:
     double needleWidth = UNDEFINED_NUMBER; // a needle shoot's
     bool isWood = false;                   // spines, knots: drawn as wood
     int needlesPerInstance = 0;            // a needle shoot's needles
-    std::vector<double> instances, timeline, life;
+    std::vector<float> instances, timeline, life;
     std::vector<int32_t> car, windCar;
     int instanceCount = 0;
-    std::vector<double> cropOffsets;
+    std::vector<float> cropOffsets;
     bool hasCropOffsets = false;
     std::vector<double> attach; // each instance's tube point in tubes.points (-1 none)
-    // the instances gone by the age (playback): the same streams, apart
+    // the instances gone by the age (playback), apart: as GoneRows, with the other
+    // streams (attach as int32), and those on the ground at the age (litter: LITTER_STRIDE)
     struct Gone {
-      std::vector<double> instances, timeline, life, cropOffsets, attach;
+      GoneRows rows;
+      std::vector<float> cropOffsets, litter;
+      std::vector<int32_t> attach, windCar; // (windCar until attached)
       bool hasCropOffsets = false;
       int instanceCount = 0;
     };
+    // a gone leaf on the ground: its base, length axis, order, light, and when it fell
+    static constexpr size_t LITTER_STRIDE = 9;
     std::optional<Gone> gone;
+    int madeCount() const { return instanceCount + (gone ? gone->instanceCount : 0); }
   };
   using Span = std::array<double, 2>;
   static constexpr double LEAF_FLOOR = 0.004;      // leaves rest this far above the substrate plane
@@ -660,32 +800,47 @@ public:
   void emitFoliarOrganBody(const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double size, const Vec3& wind,
                            double order, std::optional<double> archOverride, double colorTint);
   std::vector<int> leafTemplates(const Params* settings, std::optional<double> coil = std::nullopt);
+  // a leaf set's instance row (LEAF_INST_STRIDE values) as it is made: one gone by the age,
+  // playback's history, kept compact at once (LeafSet::Gone; not in the cluster reference
+  // tree, whose cut finds rows by their place)
+  void keepLeafRow(LeafSet& set, std::initializer_list<double> values, const Timeline& timeline, const Span& life);
+  // set's gone rows, made on first use over a box holding every node
+  LeafSet::Gone& goneOf(LeafSet& set);
+  std::optional<std::array<std::array<float, 3>, 2>> goneBox; // (its least corner, its span)
   void addLeafInstance(LeafSet& set, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double length,
                        const Vec3& wind, double order);
   static std::vector<NodeFrame> frames(const std::vector<Node*>& nodes);
   void basalRosette();
   void apicalRosette();
+  void emitCatkins(const Branch& onBranch, const std::vector<Node*>& onNodes, bool onShed);
+  int catkinTemplate = -1;
   void axisFoliage();
 
   // PASS 5: flowers and fruit
   // an instance set of a flower or fruit part's template (name: which part, var: its variant)
   struct ReproductionSet {
     int name = 0, variant = 0;
-    int kind = 0; // 0 flower, 1 fruit
+    int kind = 0;              // 0 flower, 1 fruit
+    bool leafMaterial = false; // a culm leaf: drawn in the leaves material
     MeshBuffer templateMesh;
     // the levels after templateMesh, coarser each (a fruit's hull and octahedron: CoarseFruit;
     // a flower's corolla cone); an empty one: none there. lodSize: the length a viewer
     // picks a level by
     std::vector<MeshBuffer> coarseLevels;
     double lodSize = 0;
-    std::vector<double> instances, timeline, life, anchor, attach;
+    std::vector<float> instances, timeline, life, anchor;
+    std::vector<double> attach;
     std::vector<int32_t> car, windCar;
     int instanceCount = 0;
     bool hasCollider = false;
-    bool swells = false; // its instances swell from the year each appears to maturity (tubers)
+    bool onGround = false; // its instances rest on the ground still on their stalks (not to fall)
+    bool swells = false;   // its instances swell from the year each appears to maturity (tubers)
+    double ripeNod = 0;    // radians its instances tilt by at full ripeness (InstanceSet.ripeNod)
+    double sizeAtSet = 0;  // its instances' size as they set (InstanceSet.sizeAtSet)
+    bool dehisces = false; // its instances split open when ripe (the open fruit another set's): none falls closed
     double colliderRadius = 0, colliderHeight = 0, massKg = 0;
     double length = UNDEFINED_NUMBER, tipZ = UNDEFINED_NUMBER;
-    std::vector<double> cropOffsets;
+    std::vector<float> cropOffsets;
     bool hasCropOffsets = false;
   };
   std::vector<ReproductionSet> reproductionSets;
@@ -736,9 +891,32 @@ public:
   double lightIn(const FoliageLight& foliageLight, const Vec3& p) const;
   double lightAt(const Vec3& point) const { return lightIn(foliage, point); }
   const Params& orderSettings(double order) const { return orderConfigs[static_cast<size_t>(Clamp(js::Floor(order), 0, static_cast<double>(orderConfigs.size()) - 1))]; }
+  const Params& nodeSettings(double order, const Node& node) const {
+    // a node in the lower submergedLeafShare01 of the water's depth bears the submerged form
+    const auto index = static_cast<size_t>(Clamp(js::Floor(order), 0, static_cast<double>(juvenileConfigs.size()) - 1));
+    if (waterY > 0.02 && orderConfigs[index].submergedLeafShare01 > 0 && node.position[1] < waterY * orderConfigs[index].submergedLeafShare01) return submergedConfigs[index];
+    return node.isJuvenile ? juvenileConfigs[index] : orderSettings(order);
+  }
   static int settingsOrder(const Branch& branch) { return branch.settingsOrder; }
   // yearTime: NaN while growing
   std::vector<double> nodeLeafAreas(const Branch& br, double yearTime = js::NOT_A_NUMBER, double multiplier = 1, bool young = false) const;
+  // A short shoot's base, direction and tip, from its own hash, so a flowering spur's cluster
+  // (inflorescence.spurFlowerShare01) and the spur drawn agree.
+  struct SpurShape {
+    Vec3 base{}, direction{}, tip{};
+    double length = 0;
+  };
+  static SpurShape spurShape(const Params& settings, const Node& node, double budAzimuth, uint32_t spurHash) {
+    PRNG random(Hash32(spurHash, 0x73686170));
+    const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budAzimuth);
+    const double shootAngle = DegreesToRadians(settings.shortShootAngleDeg) + random.nextSigned() * 0.15;
+    SpurShape shape;
+    shape.direction = vector3::Norm(vector3::Add(vector3::Scale(radial, js::Sin(shootAngle)), vector3::Scale(node.direction, js::Cos(shootAngle))));
+    shape.length = settings.leafSize * settings.shortShootLengthFrac * random.range(0.7, 1.3);
+    shape.base = vector3::AddScaled(node.position, radial, node.radius * 0.85);
+    shape.tip = vector3::AddScaled(shape.base, shape.direction, shape.length);
+    return shape;
+  }
 
   size_t pendingAxes() const { return growingEarly ? 0 : branches.size() + growQueue.size() - growNext; }
   void queueEarly(Branch* parent, int nodeIndex, const AxisArgs& args);
@@ -750,6 +928,7 @@ public:
   // the pipe model
   void pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf);
   double pipeTipRadius(const Branch& branch) const;
+  double pachycaulRadius(const Branch& branch) const;
   double rootFlare(double axisFraction) const;
   double trunkSwelling(double axisFraction) const;
   bool isSwellingTrunk(const Branch& branch) const;
@@ -763,7 +942,8 @@ public:
   void earlyBare();
   void setCrownTimes();
   bool canLeaf(Branch& br);
-  void deposit(FoliageLight& field, double yearTime, double multiplier);
+  // keepAreas: each axis keeps the leaf areas laid in (leafAreasAt); else they are let go
+  void deposit(FoliageLight& field, double yearTime, double multiplier, bool keepAreas = true);
   double leafAreaMax(const Branch& br, double yearTime) const;
   FoliageLight foliageAt(double yearTime);
   // PASS 2's: a node's radius at age x
@@ -811,12 +991,19 @@ struct ClusterTemplate {
     LocalSite site, lastYear;
   };
   std::vector<SitePair> sites;
+  // its leaves, for the litter they leave (growth.leafLitterYears): FALLEN_STRIDE floats each,
+  // its place in the cluster's frame (x, y, z), its length (cluster units), when in the year it
+  // falls (season units; -1: an evergreen's, not by season) and its light
+  static constexpr size_t FALLEN_STRIDE = 6;
+  std::vector<float> fallen;
 };
 std::array<double, 8> DescribeCluster(const ClusterDesc& c);
 // a leaf template's vertex (position, normal) bent along its length (th: the curl)
 std::array<double, 6> BendLeafVertex(double positionX, double positionY, double positionZ, double normalX, double normalY, double normalZ, double bendX, double bendY, double curl);
 // The pool: count of the reference tree's clusters spread over their descriptions
-std::vector<ClusterTemplate> BakeClusterPool(const Grower& referenceTree, int count);
+// the clusterTemplates of roots most unlike each other, the most typical first (their indices)
+std::vector<size_t> PickClusterTemplates(const std::vector<Branch*>& roots, int count);
+std::vector<ClusterTemplate> BakeClusterPool(const Grower& referenceTree);
 // A plant: a tree cut into twig clusters first grows its reference tree (CLUSTER_REF_SEED,
 // its age rounded to clusterAgeStep, season 0) and bakes the pool from it, or takes a kept
 // one; then the plant itself, its clusters drawn from the pool. g->grow() grows it.
@@ -849,9 +1036,13 @@ void WriteClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint
 [[nodiscard]] bool ReadClusterPool(std::span<const uint8_t> bytes, std::vector<ClusterTemplate>& out);
 
 // One leaf instance (instances from o) of template t into out; frame (optional) maps the
-// placed positions and normals into a cluster's frame; its timeline is timelines from to
-void ExpandLeafInstance(MeshBuffer& out, const MeshBuffer& leafTemplate, const std::vector<double>& instances, size_t o, const ClusterDesc* frame,
-                        const std::vector<double>* timelines, size_t timelineOffset);
+// placed positions and normals into a cluster's frame; its timeline is timelines from to;
+// tone (optional) gives the leaf its own pigment, at pigmentShare of the spread;
+// trueNormals: its normals not leant toward up by its row's bias
+struct LeafTone;
+void ExpandLeafInstance(MeshBuffer& out, const MeshBuffer& leafTemplate, const std::vector<float>& instances, size_t o, const ClusterDesc* frame,
+                        const std::vector<float>* timelines, size_t timelineOffset, const LeafTone* tone = nullptr, double pigmentShare = 1,
+                        bool trueNormals = false);
 
 // the leaves' colour keys over the year (PlantOutput.seasonKeys): spring to summer, summer to autumn
 std::array<double, 4> LeafSeasonKeys(const Params& config);

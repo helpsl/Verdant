@@ -92,6 +92,7 @@ struct Organ {
   std::vector<double> draws;
   struct Crown {
     double azimuth, pitch;
+    double drop = 0; // below the tip, × the leaf's length
   };
   std::optional<Crown> crown;
   std::optional<OrganSheath> sheath;
@@ -109,6 +110,7 @@ struct Organ {
   std::vector<std::array<int, 6>> layout;
   std::optional<StalkShape> stalk;
   int32_t car = -1;            // its carrier (Grower::carOf); -1: none
+  double attachPoint = -1;     // the tube point it moves with in the wind (a stalk's or tendril's; Grower::attachStalks); -1: none
   std::optional<OrganKey> key; // an axis leaf's
 };
 

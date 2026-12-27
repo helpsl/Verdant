@@ -4,6 +4,7 @@
 #include "LightField.hpp"
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
+#include "ParamEnums.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -100,7 +101,8 @@ CrownPlace PlaceInCrown(const OrganSet& organSet, const Organ& organ, double age
   const TipFrame tip = CrownTip(anchor, js::Min(ageFraction, anchor.upTo));
   const Vec3 radial = vector3::RotAxis(tip.normal, tip.direction, crown.azimuth), side = vector3::Norm(vector3::Cross(tip.direction, radial));
   const Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale(tip.direction, js::Cos(crown.pitch)), vector3::Scale(radial, js::Sin(crown.pitch))));
-  return {vector3::AddScaled(tip.position, radial, anchor.tipRadius * 0.5), direction, side, tip.wind};
+  const Vec3 onTip = vector3::AddScaled(tip.position, radial, anchor.tipRadius * 0.5);
+  return {crown.drop > 0 ? vector3::AddScaled(onTip, tip.direction, -crown.drop * (organ.length[0] + organ.length[1] * ageFraction)) : onTip, direction, side, tip.wind};
 }
 
 double OrganLight(const OrganSet& organSet, const Organ& organ, double ageFraction) {
@@ -204,7 +206,10 @@ void EvalOrgan(const OrganSet& organSet, const Organ& organ, double ageFraction,
   DrawSource draws = organ.hasDraws ? DrawSource::replay(organ.draws) : phase;
   leafContext.leafRandom = &draws;
   const uint32_t first = mesh.count;
-  BladeMesh(leafContext, base, organDirection, organSide, length, length * organ.aspect * 0.5, organ.arch, organ.camber, organ.ruffle, organ.petioleRatio, organWind, organ.order, organ.tint);
+  if (organSet.blade.leafComplexity == LeafComplexity::Palmate)
+    PalmateLeafMesh(leafContext, base, organDirection, organSide, length, organWind, organ.order, organ.arch, organ.tint);
+  else
+    BladeMesh(leafContext, base, organDirection, organSide, length, length * organ.aspect * 0.5, organ.arch, organ.camber, organ.ruffle, organ.petioleRatio, organWind, organ.order, organ.tint);
   mesh.newTimeline = savedTimeline;
   mesh.newOrigin = savedOrigin;
   if (organ.hasBend) BendMesh(mesh, first, organ.bend, scene.upAxis);
@@ -219,7 +224,9 @@ void EvalTendril(const OrganSet& organSet, const Organ& organ, double ageFractio
                                                 : organ.occlusion;
   const uint32_t firstVertex = mesh.count;
   const TendrilScene tendrilScene{&organSet.scene.support, organSet.scene.gravityScale, organSet.scene.gravityDirection, organSet.scene.upAxis};
+  if (organ.attachPoint >= 0) mesh.newAttach = static_cast<uint32_t>(organ.attachPoint);
   TendrilMesh(mesh, tendrilScene, vector3::AddScaled(organ.position, organ.radial, radius * 0.9), organ.radial, organ.direction, organ.length[0] + organ.length[1] * ageFraction, organ.coils, radius, organ.color, organ.wind, organ.order, occlusion);
+  mesh.newAttach.reset();
   if (organ.hasBend) BendMesh(mesh, firstVertex, organ.bend, organSet.scene.upAxis);
 }
 
@@ -235,7 +242,9 @@ void EvalStalk(const OrganSet& organSet, const Organ& organ, MeshBuffer& mesh) {
   mesh.anchor = shape.anchor;
   mesh.newTimeline = organ.timeline;
   mesh.newOrigin = shape.origin;
+  if (organ.attachPoint >= 0) mesh.newAttach = static_cast<uint32_t>(organ.attachPoint);
   StalkMesh(mesh, shape.start, shape.end, shape.startRadius, shape.endRadius, organ.color, organ.wind, organ.order, organ.occlusion, 0, shape.control, shape.segments);
+  mesh.newAttach.reset();
   mesh.anchor.reset();
   mesh.newTimeline.reset();
   mesh.newOrigin.reset();
@@ -307,7 +316,7 @@ void OrganSetBounds(const OrganSet& organSet, double ageFraction, Vec3& boundsMi
   }
   MeshBuffer mesh;
   EvalOrganSetBody(organSet, ageFraction, mesh, organSet.kind == OrganKind::Frond ? BLADE_LOD_LEVELS - 1 : 2);
-  const std::vector<double>& positions = mesh.positions;
+  const std::vector<float>& positions = mesh.positions;
   Vec3 minCorner{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, maxCorner{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   for (size_t i = 0; i < positions.size(); i += 3)
     for (int k = 0; k < 3; k++) {

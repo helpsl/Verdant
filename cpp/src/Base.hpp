@@ -3,6 +3,8 @@
 #pragma once
 
 #include <array>
+#include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <string_view>
@@ -71,6 +73,14 @@ inline double DegreesToRadians(double degrees) { return degrees * js::PI / 180; 
 
 using Vec3 = std::array<double, 3>;
 using Mat3 = std::array<double, 9>; // row-major
+
+// whether two arrays hold the same bits (0 and -0 differ, a NaN matches itself)
+template <size_t N>
+bool SameBits(const std::array<double, N>& a, const std::array<double, N>& b) {
+  for (size_t i = 0; i < N; i++)
+    if (std::bit_cast<uint64_t>(a[i]) != std::bit_cast<uint64_t>(b[i])) return false;
+  return true;
+}
 
 namespace vector3 {
 inline Vec3 Add(const Vec3& a, const Vec3& b) { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }

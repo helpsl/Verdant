@@ -12,8 +12,10 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace verdant {
@@ -21,6 +23,10 @@ namespace verdant {
 namespace {
 // a row-planted stem's stray off the row's line, as a share of the basal ring's offset
 constexpr double ROW_STRAY = 0.25;
+// a submerged ribbon's ends rounded off (laminaApexShape and laminaBaseShape): about as wide all along
+constexpr double SUBMERGED_RIBBON_ENDS = 0.85;
+// a dissected submerged leaf's axis a thread too (leaf.rachisRadiusRatio at most this)
+constexpr double SUBMERGED_RACHIS_RADIUS = 0.003;
 // an oval pad (cladode): where it is widest, how straight its sides run from the joint
 // (1 a wedge, 0.5 round), its width at the joint and at the tip as shares of its widest,
 // and how far out toward its rim a pad on it is seated
@@ -30,6 +36,8 @@ constexpr double PAD_WIDEST_AT = 0.6, PAD_BASE_STRAIGHTNESS = 0.95, PAD_JOINT_SH
 constexpr std::string_view CHLOROTIC_COLOR = "#c9bd5a";
 constexpr double MAX_TURN_FROM_WOOD = 0.6; // radians a step
 constexpr double SPACE_PULL = 5;           // the most space competition bends a tip, as a tropism's weight at weight 1
+constexpr double WIRE_END_TURN = 0.15;     // metres: how far short of a wire's end a shoot trained along it turns
+constexpr double WIRE_TIE_REACH = 0.6;     // metres: how far from its wire a shoot trained along it is drawn in
 constexpr double STEPS_SEEN_AHEAD = 3;     // how far ahead of its tip a growing axis meets wood, in steps
 // a stiff pad finding room: the pieces its length is tried in, the swings about its parent's axis and the twists about its own it tries, and the steps between them (radians)
 constexpr int PAD_PIECES = 10, PAD_SWINGS = 9, PAD_TWISTS = 5;
@@ -155,7 +163,8 @@ void Grower::stuntBySite(Params& settings) const {
   settings.tuberLength *= site.leafScale;
   settings.leafDensity *= site.leafCountScale;
   settings.windFlagging = js::Min(1, settings.windFlagging + site.flaggingGain);
-  for (Str* green : {&settings.leafSpringColor, &settings.leafSummerColor, &settings.leafAutumnColor, &settings.variegationColor, &settings.abaxialColor, &settings.sheathColor, &settings.midribColor, &settings.stemGreenColor})
+  for (Str* green : {&settings.leafSpringColor, &settings.leafSummerColor, &settings.leafAutumnColor, &settings.variegationColor, &settings.abaxialColor, &settings.sheathColor, &settings.midribColor, &settings.stemGreenColor, &settings.juvenileLeafColor,
+                     &settings.submergedAlbedo})
     *green = HexToward(HexToward(*green, CHLOROTIC_COLOR, CHLOROSIS_REACH * site.chlorosis), settings.senescentColor.view(), site.browning);
   if (site.diebackShare > 0) {
     // a rosette dies from its oldest leaves in; a leaf on a dying shoot wilts
@@ -238,7 +247,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
   bladeLod = meshBladeLod;
   isGroundRosette = meristem == MeristemLayout::BasalRosette || meristem == MeristemLayout::CaespitoseTussock;
   fieldExtent = isGroundRosette ? js::Max(0.4, config.leafSize * 1.7 + config.crownRadius + (config.stolonCount > 0 ? config.stolonLength * 1.3 : 0))
-                                : js::Max({0.6, config.trunkHeight * 1.7, config.leafSize * 2.0});
+                                : js::Max({0.6, config.trunkHeight * 1.7, config.leafSize * 2.0}) + (config.clonalSpread > 0.01 ? config.clonalSpread : 0);
   lightField = LightField3D(fieldExtent, 24);
   foliageResolution = static_cast<int>(Clamp(js::Round((2 * fieldExtent) / js::Max(1e-3, config.leafSize * 0.8)), 12, 64));
   foliage = FoliageLight(fieldExtent, foliageResolution);
@@ -253,10 +262,13 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
     settings.leafyWhenYoung = settings.bearsLeaves != 0;
     if (IsNull(settings.segsPerM)) settings.segsPerM = k == 0 ? 5.5 : 4.5;
     if (IsNull(settings.nutationWavelength)) settings.nutationWavelength = 0.6;
-    if (IsNull(settings.leafCluster)) {
-      const double buds = settings.phyllo == Phyllotaxis::Whorled ? js::Max(2, js::Round(settings.whorlCount)) : (settings.phyllo == Phyllotaxis::Decussate ? 2 : 1);
-      settings.leafCluster = js::Max(1, js::Round((settings.crossSectionMode == CrossSection::Ribbed ? 3 : 2) * settings.leafDensity / buds));
-    }
+    // leaves per bud: so many a node whatever the phyllotaxis
+    auto autoLeafCluster = [&](Phyllotaxis phyllotaxis) {
+      const double buds = phyllotaxis == Phyllotaxis::Whorled ? js::Max(2, js::Round(settings.whorlCount)) : (phyllotaxis == Phyllotaxis::Decussate ? 2 : 1);
+      return js::Max(1, js::Round((settings.crossSectionMode == CrossSection::Ribbed ? 3 : 2) * settings.leafDensity / buds));
+    };
+    const bool autoCluster = IsNull(settings.leafCluster);
+    if (autoCluster) settings.leafCluster = autoLeafCluster(settings.phyllo);
     if (IsNull(settings.flexCompliance)) settings.flexCompliance = 0.25 + k * 0.55;
     if (IsNull(settings.nutationDegPerM)) settings.nutationDegPerM = (0.14 + k * 0.06) * (1 - settings.apical * 0.45) * 180 / js::PI;
     if (IsNull(settings.bendLimit)) settings.bendLimit = 0.22 + k * 0.06;
@@ -270,11 +282,48 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
                                      : settings.spawnStart;
     }
     if (IsNull(settings.budBreakProb)) settings.budBreakProb = settings.crossSectionMode == CrossSection::Ribbed ? 0.24 : (0.36 + (1 - settings.apical) * 0.28);
+    if (IsNull(settings.orderStemCorners)) settings.orderStemCorners = config.stemCorners;
     if (IsNull(settings.lengthRatio)) settings.lengthRatio = Mix(0.45, 0.72, 1 - settings.apical);
     if (IsNull(settings.forkAngle)) settings.forkAngle = Clamp(settings.insertionAngle * 0.62, 18, 52);
     if (settings.bearsLeaves < 0) settings.bearsLeaves = k >= ((settings.acrotony < 0.35 || settings.stemChlorophyll > 0.5) ? 0 : js::Max(0, effectiveMaxOrder - 2)) ? 1 : 0;
     if (IsNull(settings.foliageStart)) settings.foliageStart = k == 0 && settings.crossSectionMode != CrossSection::Ribbed ? 0.25 : 0;
     orderConfigs.push_back(settings);
+    Params juvenile = settings;
+    juvenile.phyllo = settings.juvenilePhyllotaxis;
+    if (autoCluster) juvenile.leafCluster = autoLeafCluster(juvenile.phyllo);
+    juvenile.leafSize *= js::Max(0, settings.juvenileSizeRatio);
+    juvenile.laminaFalcate = 0;
+    if (!IsNull(settings.juvenileLaminaAspect)) juvenile.laminaAspect = settings.juvenileLaminaAspect;
+    if (!IsNull(settings.juvenilePetioleLengthRatio)) juvenile.petioleRatio = settings.juvenilePetioleLengthRatio;
+    if (!IsNull(settings.juvenileLaminaBaseRoundness01)) juvenile.laminaBaseShape = settings.juvenileLaminaBaseRoundness01;
+    if (!settings.juvenileLeafColor.null && settings.juvenileLeafColor.n > 0) juvenile.leafSpringColor = juvenile.leafSummerColor = settings.juvenileLeafColor;
+    juvenileConfigs.push_back(juvenile);
+    // the submerged form (heterophylly): an undivided ribbon about as wide all along, or cut
+    // or forked into thread-like segments, without petiole, lobes, teeth or fold, lifted by the water
+    Params submerged = settings;
+    if (settings.submergedLeafShare01 > 0) {
+      const double forks = js::Round(Clamp(settings.submergedForkCount, 0, 6));
+      const double segmentPairs = forks > 0 ? 0 : js::Round(Clamp(settings.submergedSegmentPairs, 0, 30));
+      submerged.leafSize *= js::Max(0, settings.submergedSizeRatio);
+      submerged.leafComplexity = segmentPairs > 0 ? LeafComplexity::Pinnate : LeafComplexity::Simple;
+      if (segmentPairs > 0) submerged.pinnaePairs = segmentPairs;
+      submerged.capillaryForks = forks;
+      submerged.laminaAspect = Clamp(settings.submergedLaminaAspect, 0.005, 1);
+      submerged.buoyancy = Clamp(settings.submergedBuoyancy, 0, 1);
+      submerged.petioleRatio = submerged.petioleInsertion = submerged.petioleThickness = 0;
+      submerged.lobing = Lobing::Pinnate;
+      submerged.marginLobes = submerged.marginSerration = submerged.marginRuffle = submerged.basalLobeLengthRatio = 0;
+      submerged.laminaRollDeg = submerged.laminaApexNotch01 = submerged.laminaBaseOblique01 = submerged.laminaFalcate = 0;
+      submerged.laminaBendDeg = submerged.bladeVFold = submerged.laminaCamber = submerged.laminaThickness = submerged.laminaClosure = 0;
+      submerged.midribRadius = submerged.laminaHoles = submerged.laminaTears = submerged.bladeBullate = 0;
+      if (segmentPairs == 0) {
+        submerged.laminaApexShape = submerged.laminaBaseShape = SUBMERGED_RIBBON_ENDS;
+        submerged.laminaPeak = 0.5;
+      } else
+        submerged.rachisRadiusFrac = js::Min(settings.rachisRadiusFrac, SUBMERGED_RACHIS_RADIUS);
+      if (!settings.submergedAlbedo.null && settings.submergedAlbedo.n > 0) submerged.leafSpringColor = submerged.leafSummerColor = settings.submergedAlbedo;
+    }
+    submergedConfigs.push_back(submerged);
   }
 
   effectiveHeight = config.trunkHeight * gravimorphLength;
@@ -338,12 +387,23 @@ std::vector<double> Grower::nodeLeafAreas(const Branch& branch, double yearTime,
     const int nodeLeafState = IsNull(yearTime) ? 2 : leafState(branch, *branch.nodes[i], yearTime);
     if (nodeLeafState == 0 || (nodeLeafState == 1 && !(shortShootFraction > 0))) continue;
     if (settings.leafComplexity == LeafComplexity::Needle) {
+      // (and a spur's tuft, needles.onShortShoots, at a node of any age)
+      const double needleArea = leafSize * leafSize * js::Max(0.02, settings.laminaAspect);
+      if (settings.needlesOnShortShoots && branch.nodes[i]->isNode)
+        areas[i] = shortShootFraction * js::Max(1, js::Round(settings.shortShootLeaves)) * needleArea * (branch.nodes[i]->hasBuds ? static_cast<double>(budsOf(*branch.nodes[i]).size()) : 1);
       if (nodeLeafState < 2) continue;
       const double segmentLength = vector3::Len(vector3::Sub(branch.nodes[i]->position, branch.nodes[i - 1]->position));
-      areas[i] = settings.needlesPerM * segmentLength * leafSize * leafSize * js::Max(0.02, settings.laminaAspect);
+      areas[i] += settings.needlesPerM * segmentLength * leafSize * leafSize * js::Max(0.02, settings.laminaAspect);
+    } else if (branch.nodes[i]->isJuvenile) {
+      const Params& juvenile = nodeSettings(settingsOrder(branch), *branch.nodes[i]);
+      const double juvenileSize = juvenile.leafSize * multiplier;
+      const double juvenileOne = juvenileSize * juvenileSize * (juvenile.leafComplexity == LeafComplexity::Simple ? 0.3 * js::Max(0.01, juvenile.laminaAspect) * 2 : 0.35);
+      const double juvenilePerBud = juvenile.leafCluster * (1 - shortShootFraction) + shortShootFraction * js::Max(1, js::Round(juvenile.shortShootLeaves));
+      areas[i] = juvenileOne * (nodeLeafState == 2 ? juvenilePerBud : shortShootFraction * js::Max(1, js::Round(juvenile.shortShootLeaves))) *
+                 (branch.nodes[i]->hasBuds ? static_cast<double>(budsOf(*branch.nodes[i]).size()) : 1);
     } else if (branch.nodes[i]->isNode) {
       areas[i] = one * (nodeLeafState == 2 ? perBud : shortShootFraction * js::Max(1, js::Round(settings.shortShootLeaves))) *
-                 (branch.nodes[i]->hasBuds ? static_cast<double>(branch.nodes[i]->buds.size()) : 1);
+                 (branch.nodes[i]->hasBuds ? static_cast<double>(budsOf(*branch.nodes[i]).size()) : 1);
     }
   }
   return areas;
@@ -362,6 +422,9 @@ void Grower::queueAxis(Branch* parent, int nodeIndex, const AxisArgs& args) {
 }
 void Grower::growEarly() {
   growingEarly = true;
+  // the young plant's shoots shade each other, not under the mature crown
+  FoliageLight matureFoliage = std::move(foliage);
+  foliage = FoliageLight(fieldExtent, foliageResolution);
   for (size_t q = 0; q < earlyQueue.size(); q++) { // NOLINT(modernize-loop-convert): growing one queues more
     const QueuedAxis queued = earlyQueue[q];       // a copy, for the same reason
     Branch* child = growBranch(queued.args);
@@ -371,6 +434,7 @@ void Grower::growEarly() {
     }
   }
   growingEarly = false;
+  foliage = std::move(matureFoliage);
 }
 void Grower::growQueued() {
   while (growNext < growQueue.size()) {
@@ -476,8 +540,10 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
 
   // Phyllotaxis: the bud azimuths at node j, about the node's normal
   const double firstBudAzimuth = axisRandom.range(0, js::PI * 2), divergenceAngle = DegreesToRadians(settings.divAngle);
+  const double juvenileNodeCount = js::Max(0, js::Round(settings.juvenileNodeCount));
   auto budsAt = [&](int j) -> std::vector<double> {
-    if (settings.phyllo == Phyllotaxis::Distichous) {
+    const Phyllotaxis phyllotaxis = j < juvenileNodeCount ? settings.juvenilePhyllotaxis : settings.phyllo;
+    if (phyllotaxis == Phyllotaxis::Distichous) {
       double rankAzimuth = firstBudAzimuth;
       if (settings.distichousPlane == DistichousPlane::Horizontal) {
         const Vec3 horizontal = vector3::Cross(upAxis, direction);
@@ -485,13 +551,13 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       }
       return {rankAzimuth + j * js::PI + axisRandom.nextSigned() * DegreesToRadians(settings.rankJitter)};
     }
-    if (settings.phyllo == Phyllotaxis::Decussate) {
+    if (phyllotaxis == Phyllotaxis::Decussate) {
       // a pair turns as one, by a draw of its own: the axis's stream is as without it
       const double pairJitter = (Hash32(seed, j, 0x726b6a) / 4294967296.0 * 2 - 1) * DegreesToRadians(settings.rankJitter);
       const double pairAzimuth = firstBudAzimuth + j * DegreesToRadians(settings.pairTwist) + pairJitter;
       return {pairAzimuth, pairAzimuth + js::PI};
     }
-    if (settings.phyllo == Phyllotaxis::Whorled) {
+    if (phyllotaxis == Phyllotaxis::Whorled) {
       // whorlTwist null: successive whorls alternate, each member over a gap of the whorl below
       const double whorlCount = js::Max(2, js::Round(settings.whorlCount));
       const double whorlTwist = IsNull(settings.whorlTwist) ? js::PI / whorlCount : DegreesToRadians(settings.whorlTwist);
@@ -515,7 +581,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     node->position = position;
     node->direction = direction;
     node->normal = normal;
-    node->radius = baseRadius;
+    node->radius = static_cast<float>(baseRadius);
     node->axisFraction = 0;
     node->wind = {baseWind, order * 0.18, phase};
     node->occlusion = 1.0;
@@ -561,6 +627,11 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       const Vec3 currentForce = vector3::Scale(vector3::Perp(windDirection, direction), settings.fluidCurrent * 1.45 * stepLength);
       totalForce = vector3::Add(totalForce, vector3::Add(buoyancyForce, currentForce));
     }
+    // 5b'. A buoyant axis can't stand in air: at the surface it lies along it, held up by its floats
+    if (waterY > 0.02 && settings.buoyancy > 0.2 && position[1] > waterY - 0.3) {
+      const Vec3 desired = vector3::Norm({direction[0], Clamp((waterY - position[1]) * 1.8, -1.2, 0.8), direction[2]});
+      totalForce = vector3::Add(totalForce, vector3::Scale(vector3::Perp(desired, direction), settings.buoyancy * 3.8 * stepLength));
+    }
     // 5c. Prevailing wind flagging
     if (windFlagging > 0.01) totalForce = vector3::Add(totalForce, vector3::Scale(vector3::Perp(windDirection, direction), windFlagging * settings.windFlagWeight * stepLength));
     // 6. Prostrate ground conformance
@@ -579,12 +650,31 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       totalForce = vector3::Add(vector3::Scale(totalForce, 1 - flop), vector3::Scale(flopPerpendicular, flop * js::Min(1, gravityScale) * 5 * stepLength));
     }
     // 7. Thigmotropism & obstacle avoidance
-    const std::optional<Surface> surface = QuerySurface(position, support);
+    // (a shoot trained along the wires, climbing.alongWires01, is drawn to the nearest wire, not the posts)
+    const bool alongWires = settings.climbAlongWires > 0 && Hash32(branch->seed, 0x77697265) / 4294967296.0 < settings.climbAlongWires;
+    auto querySupport = [&](const Vec3& at) {
+      const std::optional<Surface> wire = alongWires ? QuerySurface(at, support, true) : std::nullopt;
+      return wire ? wire : QuerySurface(at, support);
+    };
+    const std::optional<Surface> surface = querySupport(position);
     const double nutationRadius = settings.circumnutationRadius * nutationGain;
-    const double reach = nutationRadius > 0 ? js::Max(baseRadius + settings.climbContactGap, nutationRadius * Clamp((arcLength - freeFrom) / (3 * nutationRadius), 0.15, 1)) : 1.8;
-    if (surface) {
+    // (a tendril climber is drawn in from as far as its tendrils reach, and held off by them)
+    const bool byTendrils = settings.climbingMode == ClimbingMode::Tendril;
+    const double tendrilReach = byTendrils ? settings.leafSize * settings.tendrilLength * 0.7 : 0;
+    const double contactGap = byTendrils ? js::Max(settings.climbContactGap, tendrilReach / 3) : settings.climbContactGap;
+    const double ownReach = js::Max(tendrilReach, nutationRadius > 0 ? js::Max(baseRadius + contactGap, nutationRadius * Clamp((arcLength - freeFrom) / (3 * nutationRadius), 0.15, 1)) : 1.8);
+    // (a trained shoot is tied in to its wire from further)
+    const double reach = alongWires ? js::Max(ownReach, WIRE_TIE_REACH) : ownReach;
+    // (trained along the wires: at a wire's end turned up to the next, at the top wire's down
+    // and back along it, not on past the end or up the post)
+    const bool wireEnd = alongWires && surface && surface->distance < reach && surface->toEnd < WIRE_END_TURN && vector3::Dot(direction, surface->endward) > 0;
+    if (wireEnd) {
+      const Vec3 preferredDirection = gravityScale > 0.05 ? Vec3{0, 1, 0} : lightDirection;
+      const Vec3 turn = surface->topWire ? vector3::Norm(vector3::AddScaled(vector3::Scale(surface->endward, -1), preferredDirection, -0.6)) : vector3::Norm(vector3::AddScaled(preferredDirection, surface->endward, -0.7));
+      totalForce = vector3::Add(totalForce, vector3::Scale(vector3::Perp(turn, direction), settings.thigmoWeight * 3.4 * stepLength));
+    } else if (surface) {
       if (settings.climbingMode != ClimbingMode::None && settings.thigmoWeight > 0.01 && surface->distance < reach) {
-        if (surface->distance > baseRadius + settings.climbContactGap) {
+        if (surface->distance > baseRadius + contactGap) {
           const Vec3 toSurface = vector3::Norm(vector3::Sub(surface->closest, position));
           totalForce = vector3::Add(totalForce, vector3::Scale(vector3::Perp(toSurface, direction), settings.thigmoWeight * 2.2 * stepLength));
         } else {
@@ -595,11 +685,17 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
             tangentUp = vector3::Scale(*surface->axis, js::Abs(axisAlignment) > 0.5 ? js::Sign(axisAlignment) : js::OrElse(js::Sign(vector3::Dot(direction, *surface->axis)), 1));
           } else
             tangentUp = vector3::Norm(vector3::Perp(preferredDirection, surface->normal));
+          // (trained along the wires: at a wire's end up to the next, at the top wire's back along it)
           const Vec3 tangentSide = vector3::Norm(vector3::Cross(surface->normal, tangentUp));
           Vec3 climbDirection;
           if (settings.climbingMode == ClimbingMode::Twining)
             climbDirection = vector3::Norm(vector3::Add(vector3::Scale(tangentUp, 0.58), vector3::Scale(tangentSide, 0.82)));
-          else if (settings.climbingMode == ClimbingMode::Tied)
+          else if (byTendrils) {
+            // up the support on its own line, not round it
+            const Vec3 own = vector3::Perp(direction, surface->normal);
+            const double ownLength = vector3::Len(own);
+            climbDirection = vector3::Norm(vector3::Add(tangentUp, ownLength > 1e-3 ? vector3::Scale(own, 0.4 / ownLength) : Vec3{0, 0, 0}));
+          } else if (settings.climbingMode == ClimbingMode::Tied)
             climbDirection = surface->axis && js::Abs(vector3::Dot(preferredDirection, *surface->axis)) < 0.5 && vector3::Dot(direction, preferredDirection) > 0.7 ? direction : tangentUp;
           else {
             const Vec3 own = vector3::Perp(direction, surface->normal);
@@ -642,6 +738,16 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
 
     const Vec3 stepStart = position;
     position = vector3::AddScaled(position, direction, stepLength);
+    // (a buoyant axis's floats hold it at the surface, not above: it runs on along it)
+    if (waterY > 0.02 && settings.buoyancy > 0.2 && position[1] > waterY) {
+      position[1] = waterY;
+      const Vec3 flat = {direction[0], 0, direction[2]};
+      if (vector3::Len(flat) > 1e-3) {
+        const Vec3 nextDirection = vector3::Norm(flat);
+        normal = Transport(direction, normal, nextDirection);
+        direction = nextDirection;
+      }
+    }
 
     // Ground clamp so weeping/prostrate limbs stay above floor
     const double floorY = effectiveProstration > 0.05 ? js::Max(0.025, baseRadius * 1.1) : 0.08;
@@ -661,7 +767,12 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       }
     }
     if (effectiveProstration > 0.2 && gravityScale > 0.05 && heightOf(position) < js::Max(0.03, baseRadius * 1.25) * 1.6 + 0.02) supported = true;
-    const std::optional<Surface> surfaceNow = surface ? QuerySurface(position, support) : std::nullopt;
+    const std::optional<Surface> surfaceNow = surface ? querySupport(position) : std::nullopt;
+    // (a tendril climber within its tendrils' reach is held where it stands: they grasp the support)
+    if (byTendrils && surfaceNow && surfaceNow->distance < tendrilReach) {
+      supported = true;
+      freeFrom = arcLength;
+    }
     if (surfaceNow && surfaceNow->distance < baseRadius + js::Min(0.02, settings.climbContactGap)) {
       position = vector3::AddScaled(surfaceNow->closest, surfaceNow->normal, baseRadius + js::Min(0.025, settings.climbContactGap));
       supported = true;
@@ -679,7 +790,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     if (!growingEarly) lightField.add(position, (0.25 + (order > 0 ? 0.18 : 0.1)) * js::Min(1, stepLength / 0.22));
     if (!growingEarly) woodSpace->add(stepStart, position, stepSection, branch);
     const double stemArea = 2 * baseRadius * (1 - 0.55 * axisFraction) * stepLength;
-    if (!growingEarly) foliage.add(position, stemArea);
+    foliage.add(position, stemArea);
     const double swayAmount = Clamp(baseWind + axisFraction * (0.24 + order * 0.22), 0, 1);
     const bool isNode = (i + 1) % static_cast<int>(stepsPerNode) == 0;
     {
@@ -687,19 +798,21 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       node->position = position;
       node->direction = direction;
       node->normal = normal;
-      node->radius = baseRadius * (1 - 0.55 * axisFraction);
-      node->axisFraction = axisFraction;
+      node->radius = static_cast<float>(baseRadius * (1 - 0.55 * axisFraction));
+      node->axisFraction = static_cast<float>(axisFraction);
       node->wind = {swayAmount, Clamp(order * 0.25 + axisFraction * 0.35, 0, 1), phase + phaseLag * axisFraction};
       node->occlusion = 1;
-      node->stemArea = stemArea;
+      node->stemArea = static_cast<float>(stemArea);
       node->isNode = isNode;
       if (isNode) {
         node->hasBuds = true;
-        node->buds = budsAt(nodeNumber++);
+        node->isJuvenile = nodeNumber < juvenileNodeCount;
+        keepBuds(*node, budsAt(nodeNumber++));
       }
-      node->supported = supported;
-      node->supportNormal = supportNormal;
-      node->supportRadius = supportRadius;
+      if (supported || supportNormal) {
+        extraOf(*node)[0] = int32_t(nodeSupports.size());
+        nodeSupports.push_back({supported, supportNormal, supportRadius});
+      }
       branch->nodes.push_back(node);
     }
 
@@ -728,7 +841,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
 
     // Node deflection
     if (isNode && settings.nodeDeflectionDeg > 0) {
-      const std::vector<double>& buds = branch->nodes.back()->buds;
+      const BudAzimuths buds = budsOf(*branch->nodes.back());
       double budSumX = 0, budSumY = 0;
       for (const double budAzimuth : buds) {
         budSumX += js::Cos(budAzimuth);
@@ -746,32 +859,39 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   }
 
   // this axis's mature leaves now shade what grows after it
-  branch->leafAreas = nodeLeafAreas(*branch);
-  branch->hasLeafAreas = true;
+  const std::vector<double> leafAreas = nodeLeafAreas(*branch);
   const double clumping = Clamp(settings.clumpingIndex, 0.05, 1);
   for (size_t k = 0; k < branch->nodes.size(); k++)
-    if (branch->leafAreas[k] > 0) foliage.add(branch->nodes[k]->position, branch->leafAreas[k] * clumping);
+    if (leafAreas[k] > 0) foliage.add(branch->nodes[k]->position, leafAreas[k] * clumping);
 
   // buds on nodes inside the parent's wood break at the first node past its bark
   const double buriedReach = parentBranch ? parentBranch->nodes[static_cast<size_t>(parentIndex)]->radius * BURIED_BUD_RADII : 0;
   size_t firstClear = 1;
   while (firstClear + 1 < branch->nodes.size() && vector3::Len(vector3::Sub(branch->nodes[firstClear]->position, branch->nodes[0]->position)) < buriedReach) firstClear++;
+  // a procumbent plant's shoots break along the ground, as its stems leave the crown: the
+  // rise of a bud's direction lost in proportion to the habit
+  auto procumbent = [&](const Vec3& budDirection) {
+    const double rise = vector3::Dot(budDirection, upAxis);
+    if (!(effectiveProstration > 0.02 && rise > 0)) return budDirection;
+    const Vec3 flattened = vector3::AddScaled(budDirection, upAxis, -rise * effectiveProstration);
+    return vector3::Len(flattened) > 1e-3 ? vector3::Norm(flattened) : budDirection;
+  };
   if (order < effectiveMaxOrder - 1 && pendingAxes() < static_cast<size_t>(maxBranches)) {
     int shootsAt = -1;
     for (size_t k = 1; k < branch->nodes.size(); k++) {
       const Node& node = *branch->nodes[std::max(k, firstClear)];
       const int nodeIndex = static_cast<int>(std::max(k, firstClear));
       if (!branch->nodes[k]->isNode || node.axisFraction < settings.spawnStart) continue;
-      if (!growingEarly && order > 0 && settings.shadeTol < 1 && lightAt(node.position) < (1 - settings.shadeTol) * 0.32) continue;
+      if (order > 0 && settings.shadeTol < 1 && lightAt(node.position) < (1 - settings.shadeTol) * 0.32) continue;
       if (axisRandom.next() > settings.budBreakProb) continue;
       if (nodeIndex == shootsAt) continue; // (a node's buds break once)
       shootsAt = nodeIndex;
-      for (size_t budIndex = 0; budIndex < node.buds.size(); budIndex++) {
+      for (size_t budIndex = 0; budIndex < budsOf(node).size(); budIndex++) {
         if (pendingAxes() >= static_cast<size_t>(maxBranches)) break;
-        const double budAzimuth = settings.crossSectionMode == CrossSection::CladodeFlat ? (js::Cos(node.buds[budIndex]) >= 0 ? 0 : js::PI) : node.buds[budIndex];
+        const double budAzimuth = settings.crossSectionMode == CrossSection::CladodeFlat ? (js::Cos(budsOf(node)[budIndex]) >= 0 ? 0 : js::PI) : budsOf(node)[budIndex];
         const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budAzimuth + axisRandom.nextSigned() * DegreesToRadians(settings.azimuthJitter));
         const double insertionAngle = lowGravityInsertion(DegreesToRadians(childSettings.insertionAngle + axisRandom.nextSigned() * childSettings.insertionJitter));
-        const Vec3 childDirection = vector3::Norm(vector3::Add(vector3::Scale(node.direction, js::Cos(insertionAngle)), vector3::Scale(radial, js::Sin(insertionAngle))));
+        const Vec3 childDirection = procumbent(vector3::Norm(vector3::Add(vector3::Scale(node.direction, js::Cos(insertionAngle)), vector3::Scale(radial, js::Sin(insertionAngle)))));
         if (windFlagging > 0.05 && vector3::Dot(childDirection, windDirection) < -0.15 && axisRandom.next() < windFlagging * 0.85) continue;
         const double lengthWeight = Mix(js::Max(0.03, 1.05 - node.axisFraction * settings.lateralLengthTaper), 0.45 + js::Sin(node.axisFraction * js::PI) * 0.65, settings.acrotony);
         const double childLength = length * childSettings.lengthRatio * lengthWeight * axisRandom.range(childSettings.lateralLengthMin, childSettings.lateralLengthMax);
@@ -801,13 +921,15 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       shootsAt = nodeIndex;
       auto hashFraction = [&](double budSlot, double salt) { return Hash32(seed, nodeIndex * 64 + budSlot, salt) / 4294967296.0; };
       if (hashFraction(0, 0x657262) > settings.budBreakProb) continue;
-      for (size_t budIndex = 0; budIndex < node.buds.size(); budIndex++) {
+      // the parent was this share of its length when the crown's base rose past the shoot and shed it
+      const double youngShare = js::Min(1, node.axisFraction / settings.spawnStart);
+      for (size_t budIndex = 0; budIndex < budsOf(node).size(); budIndex++) {
         const auto budSlot = static_cast<double>(budIndex);
-        const Vec3 radial = vector3::RotAxis(node.normal, node.direction, node.buds[budIndex] + (hashFraction(budSlot, 0x65617a) * 2 - 1) * DegreesToRadians(settings.azimuthJitter));
+        const Vec3 radial = vector3::RotAxis(node.normal, node.direction, budsOf(node)[budIndex] + (hashFraction(budSlot, 0x65617a) * 2 - 1) * DegreesToRadians(settings.azimuthJitter));
         const double insertionAngle = lowGravityInsertion(DegreesToRadians(childSettings.insertionAngle + (hashFraction(budSlot, 0x65696e) * 2 - 1) * childSettings.insertionJitter));
-        const Vec3 childDirection = vector3::Norm(vector3::Add(vector3::Scale(node.direction, js::Cos(insertionAngle)), vector3::Scale(radial, js::Sin(insertionAngle))));
+        const Vec3 childDirection = procumbent(vector3::Norm(vector3::Add(vector3::Scale(node.direction, js::Cos(insertionAngle)), vector3::Scale(radial, js::Sin(insertionAngle)))));
         const double lengthWeight = Mix(js::Max(0.03, 1.05 - node.axisFraction * settings.lateralLengthTaper), 0.45 + js::Sin(node.axisFraction * js::PI) * 0.65, settings.acrotony);
-        const double childLength = js::Min(length * childSettings.lengthRatio * lengthWeight * Mix(childSettings.lateralLengthMin, childSettings.lateralLengthMax, hashFraction(budSlot, 0x656c6e)),
+        const double childLength = js::Min(length * youngShare * childSettings.lengthRatio * lengthWeight * Mix(childSettings.lateralLengthMin, childSettings.lateralLengthMax, hashFraction(budSlot, 0x656c6e)),
                                            js::Max(0.3, 1.2 * heightOf(node.position)));
         queueEarly(branch, nodeIndex, {order + 1, node.position, childDirection, childDirection, childLength, node.radius * 0.65, branch, nodeIndex, node.wind[0], static_cast<double>(Hash32(seed, nodeIndex, budSlot, 0x656172)), std::nullopt, std::nullopt});
       }
@@ -821,20 +943,28 @@ void Grower::skeleton() {
   if (meristem == MeristemLayout::BranchingAxes || meristem == MeristemLayout::ApicalRosette) {
     const double stems = meristem == MeristemLayout::ApicalRosette ? 1 : js::Max(1, js::Round(config.stemCount));
     const double spreadAngle = DegreesToRadians(config.basalSpread);
+    const bool clonal = meristem == MeristemLayout::BranchingAxes && stems > 1 && config.clonalSpread > 0.01;
+    PRNG clonalRandom(js::OrElse(Hash32(config.seed, 0x636c6e), 1));
+    auto forwardGrowth = [](double fraction) { return js::Pow((1 - js::Exp(-GROWTH_CURVE_RATE * fraction)) / (1 - js::Exp(-GROWTH_CURVE_RATE)), GROWTH_CURVE_POWER); };
     for (int s = 0; s < stems; s++) {
       const double azimuth = (s / stems) * js::PI * 2 + random.nextSigned() * 0.22;
       const double stemOffset = stems > 1 ? config.crownRadius * js::Sqrt(random.range(0.15, 1.0)) : 0;
       const Vec3 substrateRadial = vector3::Add(vector3::Scale(sideAxisX, js::Cos(azimuth)), vector3::Scale(sideAxisZ, js::Sin(azimuth)));
       // a planted row: evenly along it, a little off its line
       const Vec3 rowPlace = vector3::Add(vector3::Scale(sideAxisX, ((s + 0.5) / stems - 0.5) * config.stemRowLength), vector3::Scale(substrateRadial, stemOffset * ROW_STRAY));
-      const Vec3 stemBase = vector3::AddScaled(config.stemRowLength > 0 ? rowPlace : vector3::Scale(substrateRadial, stemOffset), upAxis, effectiveProstration > 0.1 ? trunkRadius * 1.15 : 0);
+      // a clonal stand: the first stem at its centre, the rest over the patch, younger outward
+      const double clonalDistance = clonal && s > 0 ? config.clonalSpread * js::Sqrt(clonalRandom.range(0.02, 1.0)) : 0;
+      const double emergence = clonal ? Clamp(config.clonalEdgeEmergence, 0, 0.9) * clonalDistance / config.clonalSpread : 0;
+      const double sizeFraction = clonal ? forwardGrowth(1 - emergence) : 1;
+      const Vec3 stemBase = vector3::AddScaled(config.stemRowLength > 0 ? rowPlace : vector3::Scale(substrateRadial, clonal ? clonalDistance : stemOffset), upAxis, effectiveProstration > 0.1 ? trunkRadius * 1.15 : 0);
       const double tilt = Mix(stems > 1 ? spreadAngle * random.range(0.45, 1.05) : spreadAngle, js::PI * 0.48, effectiveProstration);
       const Vec3 stemDirection = vector3::Norm(vector3::Add(vector3::Scale(upAxis, js::Cos(tilt)), vector3::Scale(substrateRadial, js::Sin(tilt))));
-      const double stemLength = effectiveHeight * (stems > 1 ? random.range(0.75, 1.15) : 1.0);
-      queueAxis(nullptr, -1, {0, stemBase, stemDirection, stemDirection, stemLength, trunkRadius, nullptr, -1, 0, static_cast<double>(Hash32(config.seed, 0x73746d, s)), std::nullopt, std::nullopt});
+      const double stemLength = effectiveHeight * (stems > 1 ? random.range(0.75, 1.15) : 1.0) * sizeFraction;
+      const double stemSeed = Hash32(config.seed, 0x73746d, s);
+      if (emergence > 0) clonalEmergenceOf[stemSeed] = emergence;
+      queueAxis(nullptr, -1, {0, stemBase, stemDirection, stemDirection, stemLength, trunkRadius * js::Pow(sizeFraction, 0.75), nullptr, -1, 0, stemSeed, std::nullopt, std::nullopt});
     }
     if (meristem == MeristemLayout::ApicalRosette) {
-      auto forwardGrowth = [](double fraction) { return js::Pow((1 - js::Exp(-GROWTH_CURVE_RATE * fraction)) / (1 - js::Exp(-GROWTH_CURVE_RATE)), GROWTH_CURVE_POWER); };
       const double suckerCount = Clamp(js::Round(js::OrElse(config.suckerCount, 0)), 0, 6);
       PRNG suckerRandom(js::OrElse(Hash32(config.seed, 0x73636b), 1));
       const double startAzimuth = suckerRandom.range(0, js::PI * 2);
@@ -855,6 +985,8 @@ void Grower::skeleton() {
       if (!branch->parentBranch) {
         auto suckerEntry = suckerOf.find(branch->seed);
         if (suckerEntry != suckerOf.end()) branch->sucker = suckerEntry->second;
+        auto clonalEntry = clonalEmergenceOf.find(branch->seed);
+        if (clonalEntry != clonalEmergenceOf.end()) branch->clonalEmergence = clonalEntry->second;
       }
     growEarly();
   }

@@ -180,6 +180,7 @@ void SerializeOrgan(IO& io, OrganType& organ) {
     io.opt(shape.origin);
   });
   io.raw(organ.car);
+  io.raw(organ.attachPoint);
   io.optBy(organ.key, [&](auto& k) { SerializeOrganKey(io, k); });
 }
 

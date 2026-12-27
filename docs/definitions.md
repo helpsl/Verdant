@@ -121,7 +121,9 @@ record PlantResult @root { plant: PlantOutput; templates: Template[] }
 ```
 
 **The block.** It starts with `VerdantBlock { byteCount; root }`; every offset counts from
-the block's start, so it can be copied or sent whole, and 0 is no offset (absent). Each
+the block's start, so it can be copied or sent whole, and 0 is no offset (absent). The library
+holds a block in parts of `PART_BYTES` (`VerdantOutputPart`; a small block is one part): a host
+joins them in its own memory, as the generated module does. Each
 field's C type, size and offset are fixed by the definition (explicit padding, checked by
 `VERDANT_LAYOUT` asserts), the same on every platform and in WebAssembly.
 - Scalars `u8` `u16` `u32` `u64` `i8` `i16` `i32` `f32` `f64` `bool` (a u8), in place.
@@ -175,5 +177,6 @@ function FormLoad(form: bytes) -> u32 @local
   `cancelled`.
 
 Every interface also has `VerdantAlloc` and `VerdantFree` (memory a host writes inputs
-into), `VerdantError` and `VerdantOutputFree`. The exports are these and the definition's
+into), `VerdantError`, `VerdantOutputFree` and `VerdantOutputPart` (an output block's parts:
+one of more than `PART_BYTES` comes in parts, joined in the host's memory). The exports are these and the definition's
 functions (CMake reads the `function` lines).

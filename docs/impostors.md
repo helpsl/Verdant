@@ -1,9 +1,10 @@
 # Cards and impostors (API 16)
 
-Verdant doesn't make billboards, cards or impostors. Those belong to the engine: they
-depend on its renderer, its atlas budget and its view distances. The output gives the
-engine what it needs to build them and to cache them. The reference page draws every
-plant as geometry (levels of detail, culling) and makes none of them.
+Verdant doesn't make billboards or impostors. Those belong to the engine: they depend on
+its renderer, its atlas budget and its view distances. The output gives the engine what it
+needs to build them and to cache them. The reference page draws every plant as geometry
+(levels of detail, culling) and makes none of them. The one exception is a template's
+coarse levels as alpha-tested cards, on request (`HostOptions.leafCards`, below).
 
 ## What the output gives
 
@@ -43,6 +44,14 @@ From near to far, each step built only from the output:
    into an atlas. Size the cards from `Template.bounds`. Draw them with the cluster's
    instance transforms, which already sit along the branches. A single leaf or needle
    shoot is better left as its coarsest level: its last level is two triangles.
+   With `HostOptions.leafCards`, the core makes such cards itself: a leaf's, a compound
+   leaf's and a twig cluster's foliage's coarse levels (from the first whose `lodRows` is
+   at most 2) become quads, one on a leaf's plane or three crossed for a cluster (three for
+   each of up to four groups of its leaves by when they fall, so autumn thins it), and the
+   part's `cards` (`LeafCards`) holds a mask of the full level's outline seen square on to
+   each, with the leaves' normals in its RGB. Draw them with `PlantMaterials.leafCards`
+   (alphaMode MASK, alphaCutoff 0.5), the mask's A as the base colour's alpha and its RGB
+   as the normal map. The levels nearer than those stay meshes.
 3. **A whole-plant impostor.** Render the plant from a hemisphere or octahedron of views,
    framed by `PlantOutput.bounds` (its centre and half diagonal give the sphere, plus a
    margin for the wind). Store albedo, normal, depth and a transmission mask per view,

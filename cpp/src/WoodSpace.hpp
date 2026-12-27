@@ -4,11 +4,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
 #include "Base.hpp"
 #include "JsMath.hpp"
+#include "Pool.hpp"
 
 namespace verdant {
 
@@ -27,7 +29,16 @@ public:
 
   void add(const Vec3& start, const Vec3& end, double radius, const void* axis) {
     const auto index = static_cast<uint32_t>(segments.size());
-    segments.push_back({start, end, radius, axis});
+    if (axes.empty() || axes.back() != axis) axes.pushBack(axis);
+    // (a step's start is most often the step before's end: kept once)
+    int32_t startAt = -1;
+    if (!segments.empty() && segments.back().axis == axes.size() - 1 && SameBits(segments.back().end, start))
+      startAt = static_cast<int32_t>(index - 1);
+    else {
+      startAt = -2 - static_cast<int32_t>(starts.size());
+      starts.pushBack(start);
+    }
+    segments.pushBack({end, radius, static_cast<uint32_t>(axes.size() - 1), startAt});
     Grid& grid = radius >= thickFrom ? coarse : fine;
     const double cell = radius >= thickFrom ? coarseCell : fineCell, reach = radius * CLEARANCE;
     forCells(start, end, reach, cell, [&](uint64_t key) { grid.put(key, index); });
@@ -42,10 +53,10 @@ public:
       forCells(start, end, radius * CLEARANCE, cell, [&](uint64_t key) {
         for (int32_t entry = grid.first(key); entry >= 0; entry = grid.entries[static_cast<size_t>(entry)].next) {
           const Segment& other = segments[grid.entries[static_cast<size_t>(entry)].segment];
-          if (other.axis == axis) continue;
+          if (axes[other.axis] == axis) continue;
           const double room = (radius + other.radius) * CLEARANCE;
           if (grownLength < 2 * room) continue;
-          const Vec3 gap = gapBetween(start, end, other.start, other.end);
+          const Vec3 gap = gapBetween(start, end, startOf(other), other.end);
           const double distance = vector3::Len(gap);
           if (distance >= room || distance < 1e-9) continue;
           if (!deepest || room - distance > deepest->shortfall) deepest = Contact{vector3::Scale(gap, 1 / distance), room - distance};
@@ -86,11 +97,16 @@ public:
 
 private:
   static constexpr double COARSE_CELLS = 6, MAX_STRANDS = 9;
+  // (40 bytes, not 64: a tall tree's steps run to millions)
   struct Segment {
-    Vec3 start, end;
+    Vec3 end;
     double radius;
-    const void* axis;
+    uint32_t axis;   // in axes
+    int32_t startAt; // the segment whose end is this one's start, or -2 - its place in starts
   };
+  const Vec3& startOf(const Segment& segment) const {
+    return segment.startAt >= 0 ? segments[static_cast<size_t>(segment.startAt)].end : starts[static_cast<size_t>(-2 - segment.startAt)];
+  }
   // cells to their segments: an open-addressed table of each cell's newest entry, the entries chained
   struct Grid {
     struct Entry {
@@ -102,7 +118,7 @@ private:
       int32_t head = -1;
     };
     std::vector<Slot> slots = std::vector<Slot>(INITIAL_SLOTS);
-    std::vector<Entry> entries;
+    BlockList<Entry> entries;
     size_t used = 0;
 
     size_t slotOf(uint64_t key) const {
@@ -120,7 +136,7 @@ private:
       }
       Slot& slot = slots[slotOf(key)];
       if (slot.head < 0) used++;
-      entries.push_back({segment, slot.head});
+      entries.pushBack({segment, slot.head});
       slot = {key, static_cast<int32_t>(entries.size() - 1)};
     }
   };
@@ -157,7 +173,9 @@ private:
   }
 
   double fineCell, coarseCell, thickFrom;
-  std::vector<Segment> segments;
+  BlockList<Segment> segments;
+  BlockList<Vec3> starts;
+  BlockList<const void*> axes; // each run of segments' axis, in the order added
   Grid fine, coarse;
 };
 

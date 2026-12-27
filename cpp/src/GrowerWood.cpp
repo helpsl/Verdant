@@ -111,12 +111,12 @@ void Grower::roots() {
       node->position = position;
       node->direction = direction;
       node->normal = normal;
-      node->radius = origin.radius;
+      node->radius = static_cast<float>(origin.radius);
       node->axisFraction = 0;
       node->wind = origin.wind;
-      node->sharedWindNode = origin.windNode;
-      node->occlusion = origin.occlusion;
-      node->arrivalTime = origin.startTime;
+      rootOf(*node).sharedWindNode = origin.windNode;
+      node->occlusion = static_cast<float>(origin.occlusion);
+      rootOf(*node).arrivalTime = origin.startTime;
       rootNodes.push_back(node);
     }
     for (int segment = 1; segment <= segmentCount; segment++) {
@@ -155,20 +155,21 @@ void Grower::roots() {
       node->position = position;
       node->direction = direction;
       node->normal = normal;
-      node->radius = origin.radius * (anchored ? 1.15 : Mix(1.0, 0.55, fraction));
-      node->axisFraction = fraction;
+      node->radius = static_cast<float>(origin.radius * (anchored ? 1.15 : Mix(1.0, 0.55, fraction)));
+      node->axisFraction = static_cast<float>(fraction);
       node->wind = {origin.wind[0] * windShare, origin.wind[1], origin.wind[2]};
-      node->windSource = origin.isEpiphyte ? nullptr : origin.windNode;
-      node->windShare = windShare;
-      node->occlusion = origin.occlusion;
-      node->arrivalTime = part < 1 ? ageYears : origin.startTime + rootGrowTime * segment / segmentCount;
+      RootNode& rootNode = rootOf(*node);
+      rootNode.windSource = origin.isEpiphyte ? nullptr : origin.windNode;
+      rootNode.windShare = windShare;
+      node->occlusion = static_cast<float>(origin.occlusion);
+      rootNode.arrivalTime = part < 1 ? ageYears : origin.startTime + rootGrowTime * segment / segmentCount;
       rootNodes.push_back(node);
       if (anchored) break;
     }
-    for (Node* rootNode : rootNodes) rootNode->unthickenedRadius = origin.radius * (rootNode->axisFraction > 0 ? Mix(1.0, 0.55, rootNode->axisFraction) : 1);
+    for (Node* rootNode : rootNodes) rootOf(*rootNode).unthickenedRadius = origin.radius * (rootNode->axisFraction > 0 ? Mix(1.0, 0.55, rootNode->axisFraction) : 1);
     if (anchored)
       for (size_t nodeIndex = 0; nodeIndex < rootNodes.size(); nodeIndex++)
-        rootNodes[nodeIndex]->radius = origin.radius * Mix(0.85, 1.45, static_cast<double>(nodeIndex) / js::Max(1, static_cast<double>(rootNodes.size()) - 1));
+        rootNodes[nodeIndex]->radius = static_cast<float>(origin.radius * Mix(0.85, 1.45, static_cast<double>(nodeIndex) / js::Max(1, static_cast<double>(rootNodes.size()) - 1)));
     Branch* aerialRoot = newBranch();
     aerialRoot->order = 1;
     aerialRoot->settingsOrder = 1;
@@ -178,7 +179,7 @@ void Grower::roots() {
     aerialRoot->rootStart = origin.startTime;
     aerialRoot->rootPlanIndex = origin.rootPlanIndex;
     aerialRoot->thicknessScale = Mix(0.4, 1, origin.thick);
-    aerialRoot->anchoredAt = anchored ? aerialRoot->nodes.back()->arrivalTime : js::POSITIVE_INFINITY;
+    aerialRoot->anchoredAt = anchored ? rootOf(*aerialRoot->nodes.back()).arrivalTime : js::POSITIVE_INFINITY;
     aerialRoots.push_back(aerialRoot);
   }
 }
@@ -280,7 +281,7 @@ void Grower::lateralRoots() {
   const size_t stemCount = rosette ? 1 : stems.size();
   const double perStem = js::Max(2, js::Round(count / js::Sqrt(static_cast<double>(stemCount))));
   for (size_t stem = 0; stem < stemCount; stem++) {
-    const Vec3 collar = rosette ? Vec3{0, 0, 0} : stems[stem]->nodes[0]->position;
+    const Vec3 collar = rosette ? Vec3{0, 0, 0} : Vec3(stems[stem]->nodes[0]->position);
     const double collarRadius = rosette ? Clamp(effectiveLeafSize * 0.02, 0.003, 0.05) : woodRadius(*stems[stem], *stems[stem]->nodes[0], ageYears);
     for (double k = 0; k < perStem; k++) {
       const double azimuth = (k / perStem) * js::PI * 2 + rootRandom.nextSigned() * 0.35;
@@ -315,17 +316,17 @@ void Grower::lateralRoots() {
       node->position = tip.position;
       node->direction = tip.direction;
       node->normal = tip.normal;
-      node->radius = radius;
-      node->unthickenedRadius = node->radius;
-      node->axisFraction = fraction;
+      node->radius = static_cast<float>(radius);
+      rootOf(*node).unthickenedRadius = node->radius;
+      node->axisFraction = static_cast<float>(fraction);
       node->wind = {0, 0, 0};
       node->occlusion = 0.6;
-      node->arrivalTime = Mix(start.arrival, ageYears, fraction);
+      rootOf(*node).arrivalTime = Mix(start.arrival, ageYears, fraction);
       rootNodes.push_back(node);
       if (start.rank < 2 && (segment == LATERAL_ROOT_SEGMENTS / 3 || segment == 2 * LATERAL_ROOT_SEGMENTS / 3)) {
         const double side = rootRandom.next() < 0.5 ? -1 : 1, turn = side * rootRandom.range(0.5, 0.9);
         // (a hanging root forks about its own normal: a turn about the plumb line would leave it where it is)
-        starts.push_back({tip.position, vector3::Norm(vector3::RotAxis(tip.direction, bare ? tip.normal : soilAxis, turn)), node->radius * 0.6, start.length * (1 - fraction) * 0.75, node->arrivalTime, start.rank + 1, nullptr, start.collarStem});
+        starts.push_back({tip.position, vector3::Norm(vector3::RotAxis(tip.direction, bare ? tip.normal : soilAxis, turn)), node->radius * 0.6, start.length * (1 - fraction) * 0.75, rootOf(*node).arrivalTime, start.rank + 1, nullptr, start.collarStem});
       }
     }
     Branch* root = newBranch();
@@ -396,12 +397,12 @@ void Grower::stolons() {
       node->position = tip.position;
       node->direction = tip.direction;
       node->normal = tip.normal;
-      node->radius = STOLON_RADIUS * thickness;
-      node->unthickenedRadius = node->radius;
-      node->axisFraction = fraction;
+      node->radius = static_cast<float>(STOLON_RADIUS * thickness);
+      rootOf(*node).unthickenedRadius = node->radius;
+      node->axisFraction = static_cast<float>(fraction);
       node->wind = {0, 0, 0};
       node->occlusion = 0.6;
-      node->arrivalTime = Mix(emergence, js::Min(ageYears, arrival), fraction);
+      rootOf(*node).arrivalTime = Mix(emergence, js::Min(ageYears, arrival), fraction);
       stolonNodes.push_back(node);
     }
     if (stolonNodes.empty()) continue;
@@ -443,7 +444,10 @@ Grower::WoodRule Grower::woodRule(const Branch& branch, const Node& node) const 
   const double end = js::Min(yearsToMaturity, !IsUndef(branch.death0) ? branch.death0 : branch.death);
   const double formedTime = !IsUndef(node.historyFormedAt) ? node.historyFormedAt : node.formedAt;
   const double startLeafArea = leafAreaMax(branch, formedTime), endLeafArea = leafAreaMax(branch, end);
-  return {&branch, end, formedTime, startLeafArea, endLeafArea, js::Min({branch.matureTipRadius, node.matureRadius, meristem == MeristemLayout::ApicalRosette ? js::POSITIVE_INFINITY : freshShootRadius}), node.matureRadius,
+  // a pachycaul shoot is stout from its first year
+  const double startRadius = js::Max(js::Min({branch.matureTipRadius, node.matureRadius, meristem == MeristemLayout::ApicalRosette ? js::POSITIVE_INFINITY : freshShootRadius}),
+                                     js::Min(node.matureRadius, pachycaulRadius(branch)));
+  return {&branch, end, formedTime, startLeafArea, endLeafArea, startRadius, node.matureRadius,
           end - formedTime > 1e-9 && endLeafArea - startLeafArea > 1e-12, branch.order == 0 && config.caudexSwelling > 0.01};
 }
 double Grower::woodRuleRadius(const WoodRule& rule, double atAge) const {
@@ -459,13 +463,13 @@ void Grower::woodAtAge() {
   pass("wood at the age", 0.6);
   for (Branch* branch : branches)
     for (Node* node : branch->nodes) {
-      node->radius = woodRadius(*branch, *node, ageYears);
-      node->occlusion = Clamp(lightAt(node->position), 0.15, 1.0);
+      node->radius = static_cast<float>(woodRadius(*branch, *node, ageYears));
+      node->occlusion = static_cast<float>(Clamp(lightAt(node->position), 0.15, 1.0));
     }
   for (Branch* branch : branches) {
     if (branch->order == 0 || !branch->parentBranch) continue;
     const double cap = branch->parentBranch->nodes[branch->parentIndex]->radius * orderSettings(settingsOrder(*branch)).junctionCap;
-    for (Node* node : branch->nodes) node->radius = js::Min(node->radius, cap);
+    for (Node* node : branch->nodes) node->radius = static_cast<float>(js::Min(node->radius, cap));
   }
 }
 
@@ -555,19 +559,19 @@ void Grower::windSway() {
     std::vector<double> nodeAngles(branch->nodes.size(), 0.0);
     for (size_t i = 0; i < branch->nodes.size(); i++) {
       Node& node = *branch->nodes[i];
-      if (node.supported) {
+      if (supportOf(node).supported) {
         displacement = 0;
         angle = 0;
         baseAngle = 0;
         ownMove = 0;
         node.windFree = 0;
       }
-      node.windTurn = angle - baseAngle;
+      node.windTurn = static_cast<float>(angle - baseAngle);
       work += mechanic.nodeLoads[i] * ownMove;
       inertia += mechanic.nodeMasses[i] * ownMove * ownMove;
-      node.sway = displacement;
+      node.sway = static_cast<float>(displacement);
       nodeAngles[i] = angle;
-      node.wind[0] = Clamp(displacement / 0.22, 0, 6);
+      node.wind[0] = static_cast<float>(Clamp(displacement / 0.22, 0, 6));
       if (i + 1 < branch->nodes.size()) {
         const double segmentLength = vector3::Len(vector3::Sub(branch->nodes[i + 1]->position, node.position)), radius = js::Max(1e-4, node.radius);
         const double cosine = js::Cos(angle);
@@ -581,8 +585,9 @@ void Grower::windSway() {
   }
   for (Branch* aerialRoot : aerialRoots)
     for (Node* rootNode : aerialRoot->nodes) {
-      if (rootNode->sharedWindNode) rootNode->wind = rootNode->sharedWindNode->wind;
-      if (rootNode->windSource) rootNode->wind[0] = rootNode->windSource->wind[0] * rootNode->windShare;
+      const RootNode& root = rootOf(*static_cast<const Node*>(rootNode));
+      if (root.sharedWindNode) rootNode->wind = root.sharedWindNode->wind;
+      if (root.windSource) rootNode->wind[0] = static_cast<float>(root.windSource->wind[0] * root.windShare);
     }
 }
 

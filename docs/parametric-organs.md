@@ -20,7 +20,8 @@ exercise each case.
   lettuce, grass, tulip, cabbage's outer leaves; thick: aloe, echeveria, orchid.
 - **Fronds of a basal rosette** (`leafComplexity` pinnate, pinnae open laminae): kind
   `frond`. A rachis walk carries the pinnae (bipinnate too), each pinna a blade; the stipe
-  and rachis are tubes. Pinnae shorter than 6 mm at an age are not drawn, so they grow
+  and rachis are tubes, and a bipinnate frond's rachillae (`rachillaRadiusFrac`) straight
+  tubes after them, one a pinna, from its base along it. Pinnae shorter than 6 mm at an age are not drawn, so they grow
   in. The frond's random draws are recorded and replayed. Tested on fern.
 - **Head-forming leaves of a basal rosette** (`rosette.headLeaves01` > 0): kind
   `linear` (each vertex linear in the age fraction). Tested on cabbage.
@@ -234,8 +235,8 @@ evaluates: `VerdantWasm`'s `form(bytes).evaluate(x)` (`VerdantFormEvaluate`).
   the shader is per frame and free.
   `BLADE_GLSL` holds the blade walk as a function. `VS_FROND` uses it after walking the
   rachis to the pinna's segment; a tube vertex walks the rachis with the tube's frames
-  carried by parallel transport. A frond set's layout (each blade grid, then the
-  tubes) is a small texture; each frond's inputs and draws are a texture row.
+  carried by parallel transport; a rachilla vertex walks it to its pinna's segment, as a
+  blade's does. A frond set's layout (each blade grid, then the tubes) is a small texture; each frond's inputs and draws are a texture row.
   Linear sets (head leaves) are drawn by `VS_MAIN` with a per-vertex rate.
   Recorded sets are evaluated by the core on the page's thread into a leaf mesh, and
   again when the organs' time moves: each frame if a set takes under 25 ms (pitcher 15,

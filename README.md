@@ -49,9 +49,15 @@ repository there before a release holds it.
 const char json[] = "{\"environment\": {\"gravityMps2\": 3.72}, \"orders\": [{\"leaf\": {\"sizeM\": 0.2}}]}";   /* only what differs from the defaults */
 const VerdantBlock* block = VerdantGenerate(json, sizeof json - 1, 1, NULL, 0);   /* playback; no templates held */
 if (block) {
+  /* block->byteCount bytes, valid until the next call, in parts of VERDANT_PART_BYTES: joined first if more than one */
+  uint8_t* whole = malloc(block->byteCount);
+  uint32_t at = 0, bytes;
+  for (uint32_t index = 0; at < block->byteCount; index++, at += bytes) memcpy(whole + at, VerdantOutputPart(index, &bytes), bytes);
+  block = (const VerdantBlock*)whole;
   uint32_t count;
-  const VerdantPlantResult* result = VerdantPlantResultOf(block);   /* block->byteCount bytes, valid until the next call */
+  const VerdantPlantResult* result = VerdantPlantResultOf(block);
   const VerdantInstanceSet* sets = VerdantPlantOutputGetInstanceSets(block, &result->plant, &count);
+  free(whole);   /* (the output stays the library's until VerdantOutputFree or the next call) */
 } else {
   uint32_t length;
   const char* why = VerdantError(&length);
