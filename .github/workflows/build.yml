@@ -76,6 +76,11 @@ jobs:
             tests: -R "^(wheat|tulip|strawberry|lettuce|fern|grass|tomato|bean|cactus|ivy)$"
             configure: -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64-linux-gnu.cmake "-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-aarch64;-L;/usr/aarch64-linux-gnu"
             apt: g++-aarch64-linux-gnu qemu-user
+          # Built with clang (and libstdc++) as well as GCC, so the code stays standard C++ that both accept;
+          # not a release platform, so nothing is uploaded.
+          - name: Linux x64, clang
+            os: ubuntu-latest
+            configure: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -87,6 +92,7 @@ jobs:
       - name: Presets against their recorded hashes
         run: ctest --test-dir cpp/build/native -C Release -j 4 --output-on-failure ${{ matrix.tests }}
       - uses: actions/upload-artifact@v4
+        if: matrix.platform
         with:
           name: verdant-${{ matrix.platform }}
           path: dist

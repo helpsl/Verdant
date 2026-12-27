@@ -11,6 +11,9 @@
 
 namespace verdant::gen {
 
+// (a named pair: std::pair would need JsonValue complete, which libc++ and newer libstdc++ enforce)
+struct JsonMember;
+
 struct JsonValue {
   enum class Type : uint8_t { Null,
                               Boolean,
@@ -23,7 +26,12 @@ struct JsonValue {
   double number = 0;
   std::string text;
   std::vector<JsonValue> items;
-  std::vector<std::pair<std::string, JsonValue>> members; // in the order written
+  std::vector<JsonMember> members; // in the order written
+};
+
+struct JsonMember {
+  std::string first;
+  JsonValue second;
 };
 
 JsonValue ParseJson(const std::string& text);
