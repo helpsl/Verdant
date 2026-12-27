@@ -4,6 +4,7 @@
 #include "LightField.hpp"
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
+#include "ParamEnums.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <optional>

@@ -32,6 +32,7 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -581,7 +582,7 @@ struct Chunk {
                                                                             : -1; }
   double normalUpOf(size_t j) const { return gone ? gone->normalUp(j) : compact ? (*compact)[j].normalUp
                                                                                 : (*instances)[j * STRIDE + 15]; }
-  bool isKept() const { return compact || gone; } // (rows that never bend)
+  bool isKept() const { return compact != nullptr || gone != nullptr; } // (rows that never bend)
 };
 struct Row {
   const Chunk* of;
@@ -1902,10 +1903,10 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     repeats.push_back(false);
   }
   const bool aged = config.oldBarkFromRadius > 0;
-  static const BarkTexture none;
+  static const BarkTexture NO_MAPS;
   const BarkShape barkShape = BarkShapeOf(config, config.barkPattern), oldShape = BarkShapeOf(config, config.oldBarkPattern, true);
-  const BarkTexture& barkMaps = bake ? BarkMaps(barkShape) : none;
-  const BarkTexture& oldMaps = bake && aged && !(oldShape == barkShape) ? BarkMaps(oldShape) : none;
+  const BarkTexture& barkMaps = bake ? BarkMaps(barkShape) : NO_MAPS;
+  const BarkTexture& oldMaps = bake && aged && !(oldShape == barkShape) ? BarkMaps(oldShape) : NO_MAPS;
   BarkImages barkImages;
   auto addMaps = [&](const BarkTexture& maps, uint32_t& normal, uint32_t& detail) {
     if (maps.width == 0) return;
@@ -2002,8 +2003,8 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
   FruitSkinImages skinImages;
   PetalImage petalImage;
   if (FruitSkinPatterned(config)) {
-    static const FruitSkinTexture noMaps;
-    const FruitSkinTexture& maps = bake ? FruitSkinMaps(config) : noMaps;
+    static const FruitSkinTexture NO_MAPS;
+    const FruitSkinTexture& maps = bake ? FruitSkinMaps(config) : NO_MAPS;
     VerdantFruitSkin skin{};
     skin.blush01 = Clamp(config.fruitBlush, 0, 1);
     Fill(skin.blushColor, HexRgb(config.fruitBlushColor.view()));
@@ -2528,7 +2529,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   std::vector<Chunk> keptForLitter; // the cluster sets' rows, until the litter is made from them
   for (SetAccumulator& accumulated : sets) {
     std::vector<LitterPiece> litterPieces;
-    if (litterCount.count(accumulated.templateIndex)) {
+    if (litterCount.contains(accumulated.templateIndex)) {
       makeLitter(accumulated.templateIndex, litterPieces);
       for (LitterPiece& piece : litterPieces) accumulated.chunks.push_back({nullptr, int(piece.rows.size()), nullptr, nullptr, &piece.life, nullptr, nullptr, &piece.rows});
       litterLeft--;

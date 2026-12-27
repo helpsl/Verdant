@@ -2,8 +2,12 @@
 
 #include "Base.hpp"
 #include "JsMath.hpp"
+#include "ParamEnums.hpp"
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
 
 namespace verdant {
 namespace {
@@ -107,7 +111,7 @@ struct VeinField {
         forkCount(dichotomous ? static_cast<int>(js::Ceil(js::Log(pairs) / js::Log(2) - 1e-9)) : 0) {}
   double forkAt(int level) const { return level > forkCount ? 1.0 : DICHOTOMY_START + DICHOTOMY_SPAN * level / (forkCount + 1); }
   // a vein's place across (-1 .. 1) at a level: 2^(level+1) of them, evenly
-  static double VeinPlace(int level, double index) { return -1 + (2 * index + 1) / js::Pow(2, level + 1); }
+  static double veinPlace(int level, double index) { return -1 + (2 * index + 1) / js::Pow(2, level + 1); }
   // a secondary's along-place where it leaves the midrib, on side s (0 left, 1 right)
   double secondaryStart(int side, int k) const { return SECONDARY_START + (k + 0.5 + SECONDARY_STAGGER * side + SECONDARY_JITTER * Jitter(Hash32(side, k, seed))) * spacing; }
   // the groove's depth and the light held back at (x, v): x across (-1 .. 1), v along
@@ -124,8 +128,8 @@ struct VeinField {
       const double turn = SmoothStep(0, 1, Clamp((v - from) / js::Max(1e-6, 0.5 * (to - from)), 0, 1));
       const double count = js::Pow(2, level + 1);
       for (double index = 0; index < count; index++) {
-        const double parent = level == 0 ? 0 : VeinPlace(level - 1, js::Floor(index / 2));
-        const double place = Mix(parent, VeinPlace(level, index), turn);
+        const double parent = level == 0 ? 0 : veinPlace(level - 1, js::Floor(index / 2));
+        const double place = Mix(parent, veinPlace(level, index), turn);
         result.add(js::Abs(x - place) * margin, PARALLEL_WIDTH, SECONDARY_SHADE);
       }
     } else if (pinnate) {

@@ -172,9 +172,9 @@ struct Float3 {
 // (single precision: a 30 m tree's nodes to a few micrometres, its dates to minutes; 132
 // bytes, with no pointer in it: a tall tree holds 15 million)
 struct Node {
-  Float3 position{}, direction{}, normal{};
+  Float3 position, direction, normal;
   float radius = 0, axisFraction = 0;
-  Float3 wind{};
+  Float3 wind;
   float occlusion = 1;
   float stemArea = UNDEFINED_NUMBER;
   int32_t extra = -1; // in Grower::nodeExtras: its support's and root's places (Grower::supportOf, rootOf); -1 neither
@@ -252,8 +252,8 @@ struct Branch {
   };
   std::unique_ptr<Record> record;
   const std::vector<RecordRange>& recordRanges(bool wood) const {
-    static const std::vector<RecordRange> none;
-    return record ? (wood ? record->wood : record->foliage) : none;
+    static const std::vector<RecordRange> NONE;
+    return record ? (wood ? record->wood : record->foliage) : NONE;
   }
 
   int order = 0, settingsOrder = 0;
@@ -427,14 +427,14 @@ public:
     return nodeExtras[size_t(node.extra)];
   }
   const NodeSupport& supportOf(const Node& node) const {
-    static const NodeSupport none;
+    static const NodeSupport NONE;
     const int32_t at = node.extra < 0 ? -1 : nodeExtras[size_t(node.extra)][0];
-    return at < 0 ? none : nodeSupports[size_t(at)];
+    return at < 0 ? NONE : nodeSupports[size_t(at)];
   }
   const RootNode& rootOf(const Node& node) const {
-    static const RootNode none;
+    static const RootNode NONE;
     const int32_t at = node.extra < 0 ? -1 : nodeExtras[size_t(node.extra)][1];
-    return at < 0 ? none : nodeRoots[size_t(at)];
+    return at < 0 ? NONE : nodeRoots[size_t(at)];
   }
   RootNode& rootOf(Node& node) {
     std::array<int32_t, 2>& extra = extraOf(node);
@@ -649,7 +649,7 @@ public:
   std::vector<const Branch*> templateRoots;
   bool recording = false;
   struct Recorder {
-    bool wood; // records into the axis's wood ranges, else its foliage ranges
+    bool wood = false; // records into the axis's wood ranges, else its foliage ranges
     Branch* currentBranch = nullptr;
     RecordMark startMark;
   };
@@ -893,7 +893,7 @@ public:
   const Params& orderSettings(double order) const { return orderConfigs[static_cast<size_t>(Clamp(js::Floor(order), 0, static_cast<double>(orderConfigs.size()) - 1))]; }
   const Params& nodeSettings(double order, const Node& node) const {
     // a node in the lower submergedLeafShare01 of the water's depth bears the submerged form
-    const size_t index = static_cast<size_t>(Clamp(js::Floor(order), 0, static_cast<double>(juvenileConfigs.size()) - 1));
+    const auto index = static_cast<size_t>(Clamp(js::Floor(order), 0, static_cast<double>(juvenileConfigs.size()) - 1));
     if (waterY > 0.02 && orderConfigs[index].submergedLeafShare01 > 0 && node.position[1] < waterY * orderConfigs[index].submergedLeafShare01) return submergedConfigs[index];
     return node.isJuvenile ? juvenileConfigs[index] : orderSettings(order);
   }

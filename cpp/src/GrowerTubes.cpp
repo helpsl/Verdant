@@ -3,7 +3,9 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <initializer_list>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <utility>
@@ -13,7 +15,9 @@
 #include "Grower.hpp"
 #include "JsMath.hpp"
 #include "LightField.hpp"
+#include "Mesh.hpp"
 #include "ParamEnums.hpp"
+#include "Pool.hpp"
 
 namespace verdant {
 
@@ -108,7 +112,7 @@ FoliageLight Grower::fieldShown(double atAge) {
     Room(keptFormedDates, branch->nodes.size());
     for (Node* node : branch->nodes) {
       keptFormedDates.push_back(node->formedAt);
-      if (!IsUndef(node->shownFormedAt)) node->formedAt = blend(!IsUndef(node->historyFormedAt) ? node->historyFormedAt : node->formedAt, node->shownFormedAt);
+      if (!IsUndef(node->shownFormedAt)) node->formedAt = static_cast<float>(blend(!IsUndef(node->historyFormedAt) ? node->historyFormedAt : node->formedAt, node->shownFormedAt));
     }
     branch->birth = branch->nodes[0]->formedAt;
   }
@@ -376,7 +380,7 @@ TubeSet Grower::collectTubes() {
   };
   auto pointAt = [&](Node* node, const Vec3& position, const double* keys, double radiusScale, double tint, double occlusion) {
     tubePointNode.push_back(node);
-    pointPlaces.push_back(position);
+    pointPlaces.pushBack(position);
     record({position[0], position[1], position[2], node->normal[0], node->normal[1], node->normal[2]});
     Room(pointRecords, 2 * TUBE_KEYS + 5);
     for (int k = 0; k < TUBE_KEYS; k++) pointRecords.push_back(static_cast<float>(keys[k]));
@@ -385,7 +389,7 @@ TubeSet Grower::collectTubes() {
       tubeGrownOld = tubeGrownOld || radius >= config.oldWoodOnsetRadius;
       pointRecords.push_back(static_cast<float>(radius));
     }
-    pointOuterRadius.push_back(keys[2 * TUBE_KEYS - 1] * radiusScale);
+    pointOuterRadius.pushBack(keys[2 * TUBE_KEYS - 1] * radiusScale);
     record({occlusion, tint, node->windTurn, node->windFree, 0});
   };
   auto point = [&](Node* node, const double* keys, double tint, double occlusion) { pointAt(node, node->position, keys, 1, tint, occlusion); };

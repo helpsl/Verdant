@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -396,15 +397,15 @@ std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<dou
       leaves = &lodMesh;
       emitFoliarOrgan(templateOrigin, {0, 0, 1}, {1, 0, 0}, 1, {0, 0, 0}, 0);
       for (size_t i = 0; i < lodMesh.positions.size(); i += 3) {
-        lodMesh.positions[i] -= templateOrigin[0];
-        lodMesh.positions[i + 1] -= templateOrigin[1];
-        lodMesh.positions[i + 2] -= templateOrigin[2];
+        lodMesh.positions[i] = static_cast<float>(lodMesh.positions[i] - templateOrigin[0]);
+        lodMesh.positions[i + 1] = static_cast<float>(lodMesh.positions[i + 1] - templateOrigin[1]);
+        lodMesh.positions[i + 2] = static_cast<float>(lodMesh.positions[i + 2] - templateOrigin[2]);
       }
       for (float& value : lodMesh.occlusion) value = 1;
       if (lod > 0) {
         const double k = MeshArea(lods[0]) / js::Max(1e-12, MeshArea(lodMesh));
         if (k > 0.5 && k < 3)
-          for (size_t i = 0; i < lodMesh.positions.size(); i += 3) lodMesh.positions[i] *= k;
+          for (size_t i = 0; i < lodMesh.positions.size(); i += 3) lodMesh.positions[i] = static_cast<float>(lodMesh.positions[i] * k);
       }
       leaves = keepBuffer;
       // (a level no coarser than the full blade, as one keeping its holes: left out)
@@ -467,8 +468,8 @@ Grower::LeafSet::Gone& Grower::goneOf(LeafSet& set) {
     std::array<float, 3> low{0, 0, 0}, high{0, 0, 0};
     nodePool.forEach([&](const Node& node) {
       for (size_t k = 0; k < 3; k++) {
-        low[k] = js::Min(low[k], node.position[k]);
-        high[k] = js::Max(high[k], node.position[k]);
+        low[k] = static_cast<float>(js::Min(low[k], node.position[k]));
+        high[k] = static_cast<float>(js::Max(high[k], node.position[k]));
       }
     });
     double extent = 0;

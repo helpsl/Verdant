@@ -88,7 +88,7 @@ void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf) {
           meristem != MeristemLayout::ApicalRosette) {
         radius *= orderSettings(settingsOrder(branch)).tipTaper;
       }
-      branch.nodes[i]->radius = radius;
+      branch.nodes[i]->radius = static_cast<float>(radius);
     }
   }
   if (config.radiusSmoothing > 0) {
@@ -110,7 +110,7 @@ void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf) {
           weightSum += weight;
           radiusSum += weight * rawRadii[j];
         }
-        branch->nodes[i]->radius = radiusSum / weightSum;
+        branch->nodes[i]->radius = static_cast<float>(radiusSum / weightSum);
       }
     }
   }
@@ -118,7 +118,7 @@ void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf) {
   for (Branch* branch : branches) {
     if (branch->order == 0 || !branch->parentBranch) continue;
     const double cap = branch->parentBranch->nodes[branch->parentIndex]->radius * orderSettings(settingsOrder(*branch)).junctionCap;
-    for (Node* node : branch->nodes) node->radius = js::Min(node->radius, cap);
+    for (Node* node : branch->nodes) node->radius = static_cast<float>(js::Min(node->radius, cap));
   }
 }
 
@@ -168,7 +168,7 @@ void Grower::preparePlayback() {
     const double gridAge = ageYears * step / PB_GRID, keep = 1 - gridAge / yearsToMaturity;
     auto blend = [keep](double date, double shownDate) { return std::isfinite(date) ? date - (date - shownDate) * keep : date; };
     for (Branch* branch : branches) {
-      for (Node* node : branch->nodes) node->formedAt = !IsUndef(node->shownFormedAt) ? blend(node->playbackFormedAt, node->shownFormedAt) : node->playbackFormedAt;
+      for (Node* node : branch->nodes) node->formedAt = static_cast<float>(!IsUndef(node->shownFormedAt) ? blend(node->playbackFormedAt, node->shownFormedAt) : node->playbackFormedAt);
       branch->birth = branch->nodes[0]->formedAt;
       if (branch->early && branch->hasShownTime && !IsUndef(branch->renewFrom0)) branch->renewFrom = blend(branch->renewFrom0, branch->shownTime(branch->renewFrom0));
     }
@@ -177,7 +177,7 @@ void Grower::preparePlayback() {
   }
   for (size_t k = 0; k < branches.size(); k++) {
     Branch* branch = branches[k];
-    for (size_t i = 0; i < branch->nodes.size(); i++) branch->nodes[i]->formedAt = keptFormedDates[k][i];
+    for (size_t i = 0; i < branch->nodes.size(); i++) branch->nodes[i]->formedAt = static_cast<float>(keptFormedDates[k][i]);
     branch->birth = keptBranchDates[k][0];
     branch->renewFrom = keptBranchDates[k][1];
     branch->bareFrom = keptBranchDates[k][2];
@@ -198,7 +198,7 @@ void Grower::shownDates(Branch& branch) const {
   branch.ownBirth = ownBirth;
   branch.shownRate = k;
   branch.shownMapEnd = yearsToMaturity - foliageYears;
-  for (Node* node : nodes) node->shownFormedAt = branch.shownTime(node->formedAt);
+  for (Node* node : nodes) node->shownFormedAt = static_cast<float>(branch.shownTime(node->formedAt));
 }
 
 void Grower::earlyBare() {
@@ -246,12 +246,12 @@ void Grower::setCrownTimes() {
     double nextBirth = js::POSITIVE_INFINITY;
     for (size_t i = nodes.size(); i-- > 0;) {
       if (childBirth[i] < js::POSITIVE_INFINITY) nextBirth = childBirth[i];
-      nodes[i]->crownTime = nextBirth;
+      nodes[i]->crownTime = static_cast<float>(nextBirth);
     }
     double previousBirth = js::POSITIVE_INFINITY;
     for (size_t i = 0; i < nodes.size(); i++) {
       if (childBirth[i] < js::POSITIVE_INFINITY) previousBirth = childBirth[i];
-      if (nodes[i]->crownTime == js::POSITIVE_INFINITY) nodes[i]->crownTime = previousBirth;
+      if (nodes[i]->crownTime == js::POSITIVE_INFINITY) nodes[i]->crownTime = static_cast<float>(previousBirth);
     }
   }
 }
@@ -457,7 +457,7 @@ void Grower::engulf() {
         (woodRadius(*branch, *node, middle) < buriedRadius ? clearAt : buriedAt) = middle;
       }
       buriedAt = js::Max(buriedAt, node->formedAt + foliageYears);
-      if (IsUndef(node->spurOff) || node->spurOff > buriedAt) node->spurOff = buriedAt;
+      if (IsUndef(node->spurOff) || node->spurOff > buriedAt) node->spurOff = static_cast<float>(buriedAt);
     }
   }
 }
@@ -497,20 +497,20 @@ void Grower::shed() {
     double distance = startDistance;
     for (size_t i = 0; i < nodes.size(); i++) {
       if (i > 0) distance += vector3::Len(vector3::Sub(nodes[i]->position, nodes[i - 1]->position));
-      nodes[i]->formedAt = distance + tipDistance[i] > 1e-9 ? yearsToMaturity * inverseGrowth(distance / (distance + tipDistance[i])) : 0;
-      nodes[i]->pathDistance = distance;
+      nodes[i]->formedAt = static_cast<float>(distance + tipDistance[i] > 1e-9 ? yearsToMaturity * inverseGrowth(distance / (distance + tipDistance[i])) : 0);
+      nodes[i]->pathDistance = static_cast<float>(distance);
     }
     // a clonal stem's subtree: the plant's timeline, after the stem's emergence
     if (branch.clonalEmergence > 0)
-      for (Node* node : nodes) node->formedAt = branch.clonalEmergence * yearsToMaturity + (1 - branch.clonalEmergence) * node->formedAt;
+      for (Node* node : nodes) node->formedAt = static_cast<float>(branch.clonalEmergence * yearsToMaturity + (1 - branch.clonalEmergence) * node->formedAt);
     if (branch.sucker) {
       const double trunkPathLength = js::Max(1e-9, tipDistances[branches[0]][0]), emergeTime = branch.sucker->emergence * yearsToMaturity;
-      for (Node* node : nodes) node->formedAt = js::Min(yearsToMaturity, emergeTime + yearsToMaturity * inverseGrowth(Clamp(node->pathDistance / trunkPathLength, 0, 1)));
+      for (Node* node : nodes) node->formedAt = static_cast<float>(js::Min(yearsToMaturity, emergeTime + yearsToMaturity * inverseGrowth(Clamp(node->pathDistance / trunkPathLength, 0, 1))));
     }
     if (branch.order > 0 && ownKidsEmpty(branch) && nodes.size() > 1 && branch.parentIndex < static_cast<int>(branch.parentBranch->nodes.size()) - 1) {
       const double startTime = branch.parentBranch ? branch.parentBranch->nodes[branch.parentIndex]->formedAt : nodes[0]->formedAt;
       const double growthSpan = js::Min(1, yearsToMaturity - startTime), axisLength = js::Max(1e-9, nodes.back()->pathDistance - nodes[0]->pathDistance);
-      for (size_t i = 0; i < nodes.size(); i++) nodes[i]->formedAt = startTime + growthSpan * inverseGrowth(Clamp((nodes[i]->pathDistance - nodes[0]->pathDistance) / axisLength, 0, 1));
+      for (size_t i = 0; i < nodes.size(); i++) nodes[i]->formedAt = static_cast<float>(startTime + growthSpan * inverseGrowth(Clamp((nodes[i]->pathDistance - nodes[0]->pathDistance) / axisLength, 0, 1)));
     }
     shownDates(branch);
     branch.birth = nodes[0]->formedAt;
@@ -540,8 +540,8 @@ void Grower::shed() {
       double distance = 0;
       for (size_t i = 0; i < nodes.size(); i++) {
         if (i > 0) distance += vector3::Len(vector3::Sub(nodes[i]->position, nodes[i - 1]->position));
-        nodes[i]->formedAt = js::Max(startTime, yearsToMaturity * inverseGrowth(Clamp(startProgress + distance / js::Max(1e-9, longestPath), 0, 1)));
-        nodes[i]->pathDistance = branch->parentBranch->nodes[branch->parentIndex]->pathDistance + distance;
+        nodes[i]->formedAt = static_cast<float>(js::Max(startTime, yearsToMaturity * inverseGrowth(Clamp(startProgress + distance / js::Max(1e-9, longestPath), 0, 1))));
+        nodes[i]->pathDistance = static_cast<float>(branch->parentBranch->nodes[branch->parentIndex]->pathDistance + distance);
       }
       branch->birth = nodes[0]->formedAt;
       branch->renewFrom = branch->renewFrom0 = nodes.back()->formedAt - foliageYears;
@@ -609,7 +609,7 @@ void Grower::shed() {
       for (size_t i = 0; i < branch->nodes.size(); i++) {
         Node& node = *branch->nodes[i];
         if (!(branch->leafAreasAt[i] > 0) || leafState(*branch, node, checkTime) != 1 || lightAt(node.position) >= shadeThreshold) continue;
-        node.spurOff = js::Max(node.formedAt + foliageYears, Mix(lastCheckTime, checkTime, Hash32(branch->seed, i, j, 0x7370) / 4294967296.0));
+        node.spurOff = static_cast<float>(js::Max(node.formedAt + foliageYears, Mix(lastCheckTime, checkTime, Hash32(branch->seed, i, j, 0x7370) / 4294967296.0)));
         foliage.add(node.position, -branch->leafAreasAt[i] * clumpingOf(*branch));
         branch->leafAreasAt[i] = 0;
       }
@@ -751,7 +751,7 @@ void Grower::shed() {
       branch->death0 = branch->death;
       for (Node* node : branch->nodes) {
         node->historyFormedAt = node->formedAt;
-        if (!IsUndef(node->shownFormedAt)) node->formedAt = blend(node->formedAt, node->shownFormedAt);
+        if (!IsUndef(node->shownFormedAt)) node->formedAt = static_cast<float>(blend(node->formedAt, node->shownFormedAt));
       }
       branch->birth = branch->nodes[0]->formedAt;
     }
@@ -791,7 +791,7 @@ void Grower::shed() {
         node->isNode = false;
         node->hasBuds = false;
         node->budCount = 0;
-        node->formedAt = ageYears;
+        node->formedAt = static_cast<float>(ageYears);
         nodes.push_back(node);
       }
     }

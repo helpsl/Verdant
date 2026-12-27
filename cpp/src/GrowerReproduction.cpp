@@ -292,7 +292,7 @@ struct ReproductionPass {
                                        bend[2], bend[3], 1, sock.order, sock.occlusion, instanceWind[0], instanceWind[1], instanceWind[2]});
     Extend(reproductionSet.timeline, shiftedTimeline);
     Append(reproductionSet.life, {appearTime, js::POSITIVE_INFINITY});
-    reproductionSet.anchor.push_back(anchorTime);
+    reproductionSet.anchor.push_back(static_cast<float>(anchorTime));
     reproductionSet.car.push_back(grower.carNow);
     reproductionSet.windCar.push_back(grower.windCarNow);
     if (kind == 1 && name != FruitRest && reproductionSet.hasCollider && grower.carNow >= 0) {
@@ -368,7 +368,7 @@ struct ReproductionPass {
         for (uint32_t vertex = 0; vertex < templateMesh.count; vertex++) tipZ = js::Max(tipZ, templateMesh.positions[vertex * 3 + 2]);
         for (uint32_t vertex = 0; vertex < templateMesh.count; vertex++) {
           templateMesh.positions[vertex * 3 + 1] = -templateMesh.positions[vertex * 3 + 1];
-          templateMesh.positions[vertex * 3 + 2] = tipZ - templateMesh.positions[vertex * 3 + 2];
+          templateMesh.positions[vertex * 3 + 2] = static_cast<float>(tipZ - templateMesh.positions[vertex * 3 + 2]);
           templateMesh.normals[vertex * 3 + 1] = -templateMesh.normals[vertex * 3 + 1];
           templateMesh.normals[vertex * 3 + 2] = -templateMesh.normals[vertex * 3 + 2];
         }
@@ -394,9 +394,9 @@ struct ReproductionPass {
         const Vec3 contact = {settleTop[0], settleTop[1] - restLength, settleTop[2]};
         for (uint32_t vertex = firstVertex; vertex < mesh.count; vertex++) {
           const Vec3 origin = vector3::Lerp(sock.position, contact, mesh.uv[vertex * 2 + 1]);
-          mesh.origins[vertex * 3] = origin[0];
-          mesh.origins[vertex * 3 + 1] = origin[1];
-          mesh.origins[vertex * 3 + 2] = origin[2];
+          mesh.origins[vertex * 3] = static_cast<float>(origin[0]);
+          mesh.origins[vertex * 3 + 1] = static_cast<float>(origin[1]);
+          mesh.origins[vertex * 3 + 2] = static_cast<float>(origin[2]);
         }
       }
       instanceInto(*rest, FruitRest, 1, {settleTop[0], settleTop[1] - restLength, settleTop[2]}, vector3::Scale(restFrame[0], scale), vector3::Scale(restFrame[1], -scale),
@@ -925,8 +925,8 @@ struct ReproductionPass {
         const Vec3 turned = vector3::Add(hinge, vector3::RotAxis(vector3::Sub(position, hinge), hingeAxis, options.valveOpen));
         const Vec3 turnedNormal = vector3::RotAxis(vertexNormal, hingeAxis, options.valveOpen);
         for (int k = 0; k < 3; k++) {
-          mesh.positions[vertex * 3 + k] = turned[k];
-          mesh.normals[vertex * 3 + k] = turnedNormal[k];
+          mesh.positions[vertex * 3 + k] = static_cast<float>(turned[k]);
+          mesh.normals[vertex * 3 + k] = static_cast<float>(turnedNormal[k]);
         }
       }
       // the seeds it bares: a pod's in a row along its axis, a capsule's round its axis, a
@@ -1540,7 +1540,7 @@ struct ReproductionPass {
           if (bractCount > 0)
             for (size_t v = firstVertex; v < mesh.positions.size() / 3; v++) {
               const double behind = Clamp(-mesh.positions[v * 3 + 2] / (discDepth * INVOLUCRE_BACK_BLEND), 0, 1);
-              for (int c = 0; c < 3; c++) mesh.colors[v * 3 + c] = Mix(mesh.colors[v * 3 + c], calyxRgb[c], behind);
+              for (int c = 0; c < 3; c++) mesh.colors[v * 3 + c] = static_cast<float>(Mix(mesh.colors[v * 3 + c], calyxRgb[c], behind));
             }
           const double bractLength = Clamp(config.involucreBractLength, 0.05, 1.5);
           for (double k = 0; k < bractCount; k++) {

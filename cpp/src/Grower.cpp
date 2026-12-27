@@ -12,8 +12,10 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace verdant {
@@ -321,7 +323,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
         submerged.rachisRadiusFrac = js::Min(settings.rachisRadiusFrac, SUBMERGED_RACHIS_RADIUS);
       if (!settings.submergedAlbedo.null && settings.submergedAlbedo.n > 0) submerged.leafSpringColor = submerged.leafSummerColor = settings.submergedAlbedo;
     }
-    submergedConfigs.push_back(std::move(submerged));
+    submergedConfigs.push_back(submerged);
   }
 
   effectiveHeight = config.trunkHeight * gravimorphLength;
@@ -579,7 +581,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     node->position = position;
     node->direction = direction;
     node->normal = normal;
-    node->radius = baseRadius;
+    node->radius = static_cast<float>(baseRadius);
     node->axisFraction = 0;
     node->wind = {baseWind, order * 0.18, phase};
     node->occlusion = 1.0;
@@ -651,7 +653,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     // (a shoot trained along the wires, climbing.alongWires01, is drawn to the nearest wire, not the posts)
     const bool alongWires = settings.climbAlongWires > 0 && Hash32(branch->seed, 0x77697265) / 4294967296.0 < settings.climbAlongWires;
     auto querySupport = [&](const Vec3& at) {
-      std::optional<Surface> wire = alongWires ? QuerySurface(at, support, true) : std::nullopt;
+      const std::optional<Surface> wire = alongWires ? QuerySurface(at, support, true) : std::nullopt;
       return wire ? wire : QuerySurface(at, support);
     };
     const std::optional<Surface> surface = querySupport(position);
@@ -796,11 +798,11 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       node->position = position;
       node->direction = direction;
       node->normal = normal;
-      node->radius = baseRadius * (1 - 0.55 * axisFraction);
-      node->axisFraction = axisFraction;
+      node->radius = static_cast<float>(baseRadius * (1 - 0.55 * axisFraction));
+      node->axisFraction = static_cast<float>(axisFraction);
       node->wind = {swayAmount, Clamp(order * 0.25 + axisFraction * 0.35, 0, 1), phase + phaseLag * axisFraction};
       node->occlusion = 1;
-      node->stemArea = stemArea;
+      node->stemArea = static_cast<float>(stemArea);
       node->isNode = isNode;
       if (isNode) {
         node->hasBuds = true;

@@ -23,7 +23,7 @@ public:
   Pool& operator=(Pool&&) = delete;
 
   // one object, value-initialised; none moves once made
-  T* make() { return new (take(1)) T(); }
+  T* make() { return std::construct_at(static_cast<T*>(take(1))); }
   // room for count objects side by side, left uninitialised (T trivial)
   T* takeRun(size_t count) {
     static_assert(std::is_trivially_copyable_v<T>);
@@ -42,8 +42,8 @@ public:
   T* at(size_t place) const { return reinterpret_cast<T*>(chunks[place / perChunk].bytes.get()) + place % perChunk; }
   // each object made with make(), oldest first
   template <class F>
-  void forEach(F&& visit) {
-    for (Chunk& chunk : chunks)
+  void forEach(const F& visit) {
+    for (const Chunk& chunk : chunks)
       for (size_t i = 0; i < chunk.used; i++) visit(*(reinterpret_cast<T*>(chunk.bytes.get()) + i));
   }
   void clear() {
@@ -54,7 +54,7 @@ public:
 private:
   struct Chunk {
     std::unique_ptr<std::byte[]> bytes;
-    size_t capacity, used;
+    size_t capacity = 0, used = 0;
   };
   void* take(size_t count) {
     if (chunks.empty() || chunks.back().used + count > chunks.back().capacity) {
@@ -75,7 +75,7 @@ private:
 template <class T>
 class BlockList {
 public:
-  void push_back(const T& value) {
+  void pushBack(const T& value) {
     if ((count >> SHIFT) == blocks.size()) blocks.emplace_back(new T[size_t{1} << SHIFT]);
     blocks[count >> SHIFT][count & MASK] = value;
     count++;

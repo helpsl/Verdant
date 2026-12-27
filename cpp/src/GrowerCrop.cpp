@@ -7,7 +7,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <map>
 #include <memory>
 #include <optional>
@@ -124,6 +123,10 @@ void Grower::cropBend() {
     return CROP_SET_MAX * (1 - js::Exp(-loadedYears / CROP_SET_YEARS));
   };
   const Rigid identity;
+  auto sameMotion = [](const CropMotion& a, const CropMotion& b) {
+    return SameBits(a.full.rotation, b.full.rotation) && SameBits(a.full.translation, b.full.translation) && SameBits(a.set.rotation, b.set.rotation) &&
+           SameBits(a.set.translation, b.set.translation) && SameBits(a.turn, b.turn);
+  };
   double maxTurn = 0;
   for (Branch* branch : branches) {
     const Params& settings = orderSettings(settingsOrder(*branch));
@@ -147,7 +150,7 @@ void Grower::cropBend() {
         permanentMotion = identity;
       }
       const CropMotion motion{fullMotion, permanentMotion, summedTurn};
-      if (shared < 0 || std::memcmp(&cropMotions[size_t(shared)], &motion, sizeof motion) != 0) {
+      if (shared < 0 || !sameMotion(cropMotions[size_t(shared)], motion)) {
         shared = int32_t(cropMotions.size());
         cropMotions.push_back(motion);
       }
@@ -336,8 +339,8 @@ void Grower::cropBend() {
       const auto bend = bendOf(car[size_t(j)], position, floor);
       if (bend)
         for (size_t axis = 0; axis < 3; axis++) {
-          instances[instanceStart + axis] = bend->setPosition[axis];
-          cropOffsets[size_t(j) * 3 + axis] = bend->cropOffset[axis];
+          instances[instanceStart + axis] = static_cast<float>(bend->setPosition[axis]);
+          cropOffsets[size_t(j) * 3 + axis] = static_cast<float>(bend->cropOffset[axis]);
         }
     }
   };
@@ -510,7 +513,7 @@ void Grower::attachInstances(const AttachIndex& index, std::vector<float>& insta
     const Vec3 position{instances[rowStart], instances[rowStart + 1], instances[rowStart + 2]};
     attach[instanceIndex] = attachPointOf(index, position, instanceIndex < carriers.size() ? carriers[instanceIndex] : -1);
     if (attach[instanceIndex] >= 0 && size_t(attach[instanceIndex]) < tubePointNode.size())
-      instances[rowStart + 19] = js::Max(0, instances[rowStart + 19] - tubePointNode[size_t(attach[instanceIndex])]->wind[0]);
+      instances[rowStart + 19] = static_cast<float>(js::Max(0, instances[rowStart + 19] - tubePointNode[size_t(attach[instanceIndex])]->wind[0]));
   }
 }
 

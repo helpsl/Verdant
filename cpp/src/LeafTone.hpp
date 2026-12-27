@@ -22,19 +22,19 @@ struct LeafTone {
   // an instance row's (its base, its length axis and its light, instanceLight 0.22 .. 1): -1 .. 1
   double pigment(const float* row) const {
     if (spread <= 0) return 0;
-    const double chance = Chance(row, 23) * 2 - 1, shaded = 1 - 2 * Clamp((row[18] - 0.22) / 0.78, 0, 1);
+    const double chance = rowChance(row, 23) * 2 - 1, shaded = 1 - 2 * Clamp((row[18] - 0.22) / 0.78, 0, 1);
     return Clamp(Mix(chance, shaded, shade), -1, 1);
   }
   // the albedo's scale of a leaf at base along axis
   double brightness(const Vec3& base, const Vec3& axis) const {
     if (albedoSpread <= 0) return 1;
     const float row[12] = {float(base[0]), float(base[1]), float(base[2]), 0, 0, 0, 0, 0, 0, float(axis[0]), float(axis[1]), float(axis[2])};
-    return 1 + albedoSpread * (Chance(row, 29) - 0.5);
+    return 1 + albedoSpread * (rowChance(row, 29) - 0.5);
   }
 
 private:
   // 0 .. 1 from a row's base and length axis (leaves paired at one node differ by their axes)
-  static double Chance(const float* row, uint32_t salt) { return Hash32(row[0], row[1], row[2], row[9], row[10], row[11], salt) / 4294967296.0; }
+  static double rowChance(const float* row, uint32_t salt) { return Hash32(row[0], row[1], row[2], row[9], row[10], row[11], salt) / 4294967296.0; }
 };
 
 // a twig cluster's leaves' and its own share of the spread each (together the whole of it)

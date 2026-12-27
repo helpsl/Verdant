@@ -6,6 +6,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
 
 namespace verdant {
 namespace {
@@ -400,7 +403,8 @@ FruitSkinImages FruitSkinGltf(const Params& config, const FruitSkinTexture& maps
                  netShare = texel ? texel[3] / 255.0 : 0;
     double blushShare = 0;
     if (blush > 0) {
-      const double around = (at % out.width + 0.5) / out.width * 2 * js::PI, polar = (at / out.width + 0.5) / out.height * js::PI;
+      const size_t column = at % out.width, row = at / out.width;
+      const double around = (static_cast<double>(column) + 0.5) / out.width * 2 * js::PI, polar = (static_cast<double>(row) + 0.5) / out.height * js::PI;
       const double toward = js::Sin(polar) * js::Cos(around) * js::Cos(elevation) + js::Cos(polar) * js::Sin(elevation);
       blushShare = SmoothStep(edge - 0.3, edge + 0.3, toward) * Mix(1, stripe, streaks);
     }
@@ -429,8 +433,8 @@ FruitSkinLayout FruitSkinLayoutOf(const Params& config) {
   out.netSpacing = Clamp(config.fruitNettingSpacing, 0, 0.03);
   const SkinGrid grid{FruitShape(config)};
   out.meridian = grid.length();
-  constexpr int every = SkinGrid::SAMPLES / FruitSkinLayout::OUTLINE_STEPS;
-  for (int k = 0; k <= SkinGrid::SAMPLES; k += every) {
+  constexpr int SAMPLES_PER_STEP = SkinGrid::SAMPLES / FruitSkinLayout::OUTLINE_STEPS;
+  for (int k = 0; k <= SkinGrid::SAMPLES; k += SAMPLES_PER_STEP) {
     out.arcs.push_back(grid.arcs[static_cast<size_t>(k)]);
     out.girths.push_back(2 * js::PI * grid.radii[static_cast<size_t>(k)]);
   }

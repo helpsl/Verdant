@@ -4,7 +4,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -30,16 +29,16 @@ public:
 
   void add(const Vec3& start, const Vec3& end, double radius, const void* axis) {
     const auto index = static_cast<uint32_t>(segments.size());
-    if (axes.empty() || axes.back() != axis) axes.push_back(axis);
+    if (axes.empty() || axes.back() != axis) axes.pushBack(axis);
     // (a step's start is most often the step before's end: kept once)
     int32_t startAt = -1;
-    if (!segments.empty() && segments.back().axis == axes.size() - 1 && std::memcmp(segments.back().end.data(), start.data(), sizeof start) == 0)
+    if (!segments.empty() && segments.back().axis == axes.size() - 1 && SameBits(segments.back().end, start))
       startAt = static_cast<int32_t>(index - 1);
     else {
       startAt = -2 - static_cast<int32_t>(starts.size());
-      starts.push_back(start);
+      starts.pushBack(start);
     }
-    segments.push_back({end, radius, static_cast<uint32_t>(axes.size() - 1), startAt});
+    segments.pushBack({end, radius, static_cast<uint32_t>(axes.size() - 1), startAt});
     Grid& grid = radius >= thickFrom ? coarse : fine;
     const double cell = radius >= thickFrom ? coarseCell : fineCell, reach = radius * CLEARANCE;
     forCells(start, end, reach, cell, [&](uint64_t key) { grid.put(key, index); });
@@ -137,7 +136,7 @@ private:
       }
       Slot& slot = slots[slotOf(key)];
       if (slot.head < 0) used++;
-      entries.push_back({segment, slot.head});
+      entries.pushBack({segment, slot.head});
       slot = {key, static_cast<int32_t>(entries.size() - 1)};
     }
   };

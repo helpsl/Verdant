@@ -1000,7 +1000,7 @@ void Grower::axisFoliage() {
           const Vec3 thinAxis = vector3::Norm(vector3::Cross(direction, out)), wideAxis = vector3::Cross(thinAxis, direction);
           const Vec3 base = {0, 0, (branchlet + 0.5) / branchletCount};
           const double baseWide = halfWide * SCALE_BRANCHLET_GIRTH, baseThin = halfThin * SCALE_BRANCHLET_GIRTH;
-          const auto first = static_cast<uint32_t>(mesh.count);
+          const uint32_t first = mesh.count;
           if (lod >= 2) {
             const Vec3 tip = vector3::AddScaled(base, direction, branchletLength), normal = thinAxis;
             const Color color = color3::Scale(baseLeafColor, 0.94);
@@ -2147,7 +2147,7 @@ void Grower::axisFoliage() {
       Color deadColor = Color::sized(3);
       for (int k = 0; k < 3; k++) deadColor[k] = dry[k];
       const Color liveColor = baseLeafColor;
-      for (size_t i = 1; i < js::Min(startIndex, nodes.size()); i++) {
+      for (size_t i = 1; i < std::min(startIndex, nodes.size()); i++) {
         Node& node = *nodes[i];
         if (!node.isNode || node.inWood || budsOf(node).empty()) continue;
         PRNG deadRandom(Nz(Hash32(branch.seed, static_cast<double>(i), 0x64656c)));
@@ -2159,7 +2159,7 @@ void Grower::axisFoliage() {
         const Vec3 hanging = vector3::Norm(vector3::AddScaled(vector3::Scale(radial, deadRandom.range(0.35, 0.8)), gravityDirection, 1));
         const Vec3 live = pitchedLeaf(settings, droopedLeaf(settings, vector3::Norm(vector3::Add(vector3::Scale(radial, 0.78), vector3::Scale(node.direction, 0.55)))), [&] { return deadRandom.nextSigned(); });
         const bool past = i + startIndex < nodes.size();
-        const double from = playbackOn ? formedInterval(*nodes[js::Min(nodes.size() - 1, i + startIndex)])[0] : 0;
+        const double from = playbackOn ? formedInterval(*nodes[std::min(nodes.size() - 1, i + startIndex)])[0] : 0;
         tagInstances('D', {branch.seed, static_cast<double>(i)});
         auto emit = [&](bool dead, std::optional<Span> span, bool now) {
           leafSource.random->setState(Nz(Hash32(branch.seed, static_cast<double>(i), dead ? 0x646c76 : 0x6c6976)));
@@ -2300,7 +2300,7 @@ void Grower::axisFoliage() {
           for (size_t bud = 0; bud < budCount; bud++) spur[bud] = spurRandom.next() < settings.shortShootFraction;
         instanceSpan = leafSpan;
         shownNow = leafNow;
-        if (!shownNow && leafSpan) node.radius = playbackRadius(branch, node, *leafSpan);
+        if (!shownNow && leafSpan) node.radius = static_cast<float>(playbackRadius(branch, node, *leafSpan));
         const auto budTotal = static_cast<double>(budCount);
         for (double k = 0; k < budTotal * clusterSize; k++) {
           const auto bud = static_cast<size_t>(js::Floor(k / clusterSize));
@@ -2358,11 +2358,11 @@ void Grower::axisFoliage() {
         tagInstances('L', {branch.seed, double(nodeIndex)}, true);
         instanceSpan = spurSpan;
         shownNow = spurNow;
-        node.radius = !shownNow && spurSpan ? playbackRadius(branch, node, *spurSpan) : radiusNow;
+        node.radius = static_cast<float>(!shownNow && spurSpan ? playbackRadius(branch, node, *spurSpan) : radiusNow);
         if (showSpurs)
           for (size_t bud = 0; bud < budCount; bud++)
             if (spur[bud]) emitShortShoot(branch, leafParams, node, budsOf(node)[bud], nodeLeafSize * apicalScale(node), Hash32(branch.seed, nodeIndex, bud, 0x73706a));
-        node.radius = radiusNow;
+        node.radius = static_cast<float>(radiusNow);
         instanceSpan.reset();
         shownNow = true;
         if ((leafNow || (axisOrgans && leafSpan)) && settings.tendrilProb > 0 && budCount > 0 && tendrilRandom.next() < settings.tendrilProb)

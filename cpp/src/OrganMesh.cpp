@@ -330,7 +330,7 @@ FruitLevels CoarseFruit(const MeshBuffer& fruit) {
   if (octahedronArea > 0) {
     const double growth = sqrt(SurfaceArea(hull) / octahedronArea);
     for (uint32_t vertex = 0; vertex < octahedron.count; vertex++)
-      for (size_t k = 0; k < 3; k++) octahedron.positions[vertex * 3 + k] = middle[k] + (octahedron.positions[vertex * 3 + k] - middle[k]) * growth;
+      for (size_t k = 0; k < 3; k++) octahedron.positions[vertex * 3 + k] = static_cast<float>(middle[k] + (octahedron.positions[vertex * 3 + k] - middle[k]) * growth);
   }
   // each kept where it has fewer triangles than the level before
   size_t finerIndexCount = fruit.indices.size();
@@ -435,7 +435,8 @@ void PeltateMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& st
   // Palmately lobed (leaf.lobing Palmate): lobes round the rim from the sinus, an even number
   // of vertices each with one on its tip; the veins then run to the tips
   const int padLobes = PalmateLobeCount(leafSettings);
-  int lobeSteps = padLobes > 0 ? 2 * static_cast<int>(js::Max(PAD_LOBE_SEGMENTS / 2, js::Ceil(segmentCount / (2.0 * padLobes)))) : 0;
+  const int lobeHalfSegments = PAD_LOBE_SEGMENTS / 2;
+  int lobeSteps = padLobes > 0 ? 2 * static_cast<int>(js::Max(lobeHalfSegments, js::Ceil(segmentCount / (2.0 * padLobes)))) : 0;
   if (padLobes > 0) segmentCount = lobeSteps * padLobes;
   // marginSerration01 on a pad: about marginToothCount teeth along each lobe's rim (an odd
   // number, one on the lobe's tip), or round an unlobed pad's rim (a whole number between
@@ -1097,9 +1098,9 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
         if (back <= 0) continue;
         const size_t k = (static_cast<size_t>(baseVertex) + row * columnCount + column) * 3;
         const Vec3& rowDirection = tubeRows[row].direction;
-        leaves.positions[k] -= rowDirection[0] * back;
-        leaves.positions[k + 1] -= rowDirection[1] * back;
-        leaves.positions[k + 2] -= rowDirection[2] * back;
+        leaves.positions[k] = static_cast<float>(leaves.positions[k] - rowDirection[0] * back);
+        leaves.positions[k + 1] = static_cast<float>(leaves.positions[k + 1] - rowDirection[1] * back);
+        leaves.positions[k + 2] = static_cast<float>(leaves.positions[k + 2] - rowDirection[2] * back);
       }
   }
 
@@ -1368,7 +1369,7 @@ void TendrilMesh(MeshBuffer& mesh, const TendrilScene& scene, Vec3 start, const 
   const double coils = js::Max(0.5, coilCount), tipRadius = baseRadius * 0.4;
   const double windRadius = grasp && surface->roundAxis ? surface->radius + tipRadius : js::NOT_A_NUMBER;
   const double windTurns = std::isfinite(windRadius) ? js::Min(coils, js::Max(0, tendrilLength - reach) / (2 * js::PI * windRadius)) : 0;
-  if (windTurns >= 0.5) {
+  if (windTurns >= 0.5 && surface && surface->roundAxis) { // (the last two implied by a finite windRadius)
     const Vec3 windAxis = *surface->roundAxis, outward = vector3::Norm(vector3::Perp(surface->normal, windAxis)), around = vector3::Cross(windAxis, outward);
     const Vec3 onAxis = vector3::AddScaled(end, outward, -surface->radius);
     const double pitch = baseRadius * 3; // each turn beside the last
@@ -1510,14 +1511,14 @@ void BendMesh(MeshBuffer& mesh, uint32_t firstVertex, const std::vector<double>&
     // lo is pushed vertex by vertex: this vertex's three are next
     if (mesh.cropOffsets.size() < static_cast<size_t>(3) * i + 3) mesh.cropOffsets.resize(static_cast<size_t>(3) * i + 3, 0);
     for (int axis = 0; axis < 3; axis++) {
-      mesh.positions[3 * i + axis] = currentPosition[axis];
-      mesh.cropOffsets[3 * i + axis] = fullCropPosition[axis] - currentPosition[axis];
+      mesh.positions[3 * i + axis] = static_cast<float>(currentPosition[axis]);
+      mesh.cropOffsets[3 * i + axis] = static_cast<float>(fullCropPosition[axis] - currentPosition[axis]);
     }
     if (mesh.hasOrigins) {
       const Vec3 organPosition = {mesh.origins[3 * i], mesh.origins[3 * i + 1], mesh.origins[3 * i + 2]};
       if (const std::optional<SegmentPoint> organSegment = nearestSegment(organPosition)) {
         const Vec3 movedOrganPosition = held(organPosition, moved(organPosition, *organSegment, 3));
-        for (int axis = 0; axis < 3; axis++) mesh.origins[3 * i + axis] = movedOrganPosition[axis];
+        for (int axis = 0; axis < 3; axis++) mesh.origins[3 * i + axis] = static_cast<float>(movedOrganPosition[axis]);
       }
     }
   }

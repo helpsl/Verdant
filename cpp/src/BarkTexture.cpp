@@ -2,10 +2,13 @@
 
 #include "Base.hpp"
 #include "JsMath.hpp"
+#include "ParamEnums.hpp"
 
-#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <map>
 #include <tuple>
+#include <vector>
 
 namespace verdant {
 namespace {
@@ -69,15 +72,15 @@ struct Tile {
     int64_t across, along;
     double x, z;
   };
-  static Lattice At(double x, double z, double fx, double fz, double warp, double lean = 0) {
+  static Lattice latticeAt(double x, double z, double fx, double fz, double warp, double lean = 0) {
     const auto across = static_cast<int64_t>(js::Max(1, js::Round(fx * BARK_TILE_ACROSS))), along = static_cast<int64_t>(js::Max(1, js::Round(fz * BARK_TILE_ALONG)));
     const double shift = js::Round(lean * static_cast<double>(across) * BARK_TILE_ALONG / BARK_TILE_ACROSS);
     return {across, along, x * static_cast<double>(across) / BARK_TILE_ACROSS + warp + z * shift / BARK_TILE_ALONG, z * static_cast<double>(along) / BARK_TILE_ALONG + warp};
   }
   // value noise, 0 .. 1
-  double noise(double x, double z, double fx, double fz, uint32_t salt, double warp = 0, double lean = 0) const { return Noise(x, z, fx, fz, salt + offset, warp, lean); }
-  static double Noise(double x, double z, double fx, double fz, uint32_t salt, double warp = 0, double lean = 0) {
-    const Lattice at = At(x, z, fx, fz, warp, lean);
+  double noise(double x, double z, double fx, double fz, uint32_t salt, double warp = 0, double lean = 0) const { return noiseAt(x, z, fx, fz, salt + offset, warp, lean); }
+  static double noiseAt(double x, double z, double fx, double fz, uint32_t salt, double warp = 0, double lean = 0) {
+    const Lattice at = latticeAt(x, z, fx, fz, warp, lean);
     const double ix = js::Floor(at.x), iz = js::Floor(at.z);
     double tx = at.x - ix, tz = at.z - iz;
     tx = tx * tx * (3 - 2 * tx);
@@ -85,10 +88,10 @@ struct Tile {
     const int64_t x0 = Wrap(ix, at.across), x1 = Wrap(ix + 1, at.across), z0 = Wrap(iz, at.along), z1 = Wrap(iz + 1, at.along);
     return Mix(Mix(Unit(x0, z0, salt), Unit(x1, z0, salt), tx), Mix(Unit(x0, z1, salt), Unit(x1, z1, salt), tx), tz);
   }
-  double fbm(double x, double z, double fx, double fz, uint32_t salt) const { return Fbm(x, z, fx, fz, salt + offset); }
+  double fbm(double x, double z, double fx, double fz, uint32_t salt) const { return fbmAt(x, z, fx, fz, salt + offset); }
   double unit(int64_t i, int64_t j, uint32_t salt) const { return Unit(i, j, salt + offset); }
-  static double Fbm(double x, double z, double fx, double fz, uint32_t salt) {
-    return 0.5 * Noise(x, z, fx, fz, salt) + 0.3 * Noise(x, z, fx * 2.07, fz * 2.07, salt + 1) + 0.2 * Noise(x, z, fx * 4.3, fz * 4.3, salt + 2);
+  static double fbmAt(double x, double z, double fx, double fz, uint32_t salt) {
+    return 0.5 * noiseAt(x, z, fx, fz, salt) + 0.3 * noiseAt(x, z, fx * 2.07, fz * 2.07, salt + 1) + 0.2 * noiseAt(x, z, fx * 4.3, fz * 4.3, salt + 2);
   }
   // cells: the distance to the nearest cell's point, how far inside its border, its hash,
   // and from here to that point (lattice cells); jitter: how far a cell's point strays from
@@ -98,10 +101,10 @@ struct Tile {
     double nearest, inside, id, toX, toZ;
   };
   Cell cells(double x, double z, double fx, double fz, uint32_t salt, double warp = 0, double lean = 0, double jitter = 0.6, int ring = 0) const {
-    return Cells(x, z, fx, fz, salt + offset, warp, lean, jitter, ring);
+    return cellsAt(x, z, fx, fz, salt + offset, warp, lean, jitter, ring);
   }
-  static Cell Cells(double x, double z, double fx, double fz, uint32_t salt, double warp = 0, double lean = 0, double jitter = 0.6, int ring = 0) {
-    const Lattice at = At(x, z, fx, fz, warp, lean);
+  static Cell cellsAt(double x, double z, double fx, double fz, uint32_t salt, double warp = 0, double lean = 0, double jitter = 0.6, int ring = 0) {
+    const Lattice at = latticeAt(x, z, fx, fz, warp, lean);
     // (the four cells round the nearest corner: their points keep off their cells' edges, so the nearest two are among them)
     const double ix = js::Floor(at.x - 0.5), iz = js::Floor(at.z - 0.5), fxl = at.x - ix, fzl = at.z - iz;
     double first = 9, second = 9;
@@ -131,10 +134,10 @@ struct Tile {
     double inside, id;
   };
   Lens lenses(double x, double z, double fx, double fz, uint32_t salt, double warp, double lean, double jitter, double halfWidth, double halfLength) const {
-    return Lenses(x, z, fx, fz, salt + offset, warp, lean, jitter, halfWidth, halfLength);
+    return lensesAt(x, z, fx, fz, salt + offset, warp, lean, jitter, halfWidth, halfLength);
   }
-  static Lens Lenses(double x, double z, double fx, double fz, uint32_t salt, double warp, double lean, double jitter, double halfWidth, double halfLength) {
-    const Lattice at = At(x, z, fx, fz, warp, lean);
+  static Lens lensesAt(double x, double z, double fx, double fz, uint32_t salt, double warp, double lean, double jitter, double halfWidth, double halfLength) {
+    const Lattice at = latticeAt(x, z, fx, fz, warp, lean);
     const double ix = js::Floor(at.x), iz = js::Floor(at.z), fxl = at.x - ix, fzl = at.z - iz;
     Lens out{-9, 0};
     for (int j = -2; j <= 2; j++)
@@ -169,17 +172,17 @@ struct BarkTerms {
   // the noise, its salts moved by the seed
   Tile tile;
   explicit BarkTerms(const BarkShape& bark)
-      : shape(bark), lean(js::Tan(DegreesToRadians(bark.twistDeg))), widen(js::Pow(FurrowShare(bark.furrowToRidge) / FurrowShare(BarkShape{}.furrowToRidge), 1.25)),
+      : shape(bark), lean(js::Tan(DegreesToRadians(bark.twistDeg))), widen(js::Pow(furrowShare(bark.furrowToRidge) / furrowShare(BarkShape{}.furrowToRidge), 1.25)),
         calm(js::Min(1, bark.irregularity / 0.5)), wild(js::Max(0, bark.irregularity - 0.5) * 2), tile{bark.seed > 0 ? Mix32(bark.seed) : 0} {}
   double jitter() const { return 0.6 * calm; }
-  static double FurrowShare(double furrowToRidge) { return furrowToRidge / (1 + furrowToRidge); }
+  static double furrowShare(double furrowToRidge) { return furrowToRidge / (1 + furrowToRidge); }
 };
 
 // a Furrowed lens's half-length (lattice cells along) and half-width (cells across)
 double LensHalfLength(const BarkShape& shape) { return Mix(0.8, 0.42, SmoothStep(0, 0.5, shape.interlace)); }
 double LensHalfWidth(const BarkShape& shape) {
   // (a lens's area is 8/3 its half-sizes' product; the 2.4: a lens's furrow colour is narrower than the lens, measured on the tile)
-  return js::Min(0.45, 2.4 * BarkTerms::FurrowShare(shape.furrowToRidge) / (8.0 / 3 * js::Min(0.5, LensHalfLength(shape))));
+  return js::Min(0.45, 2.4 * BarkTerms::furrowShare(shape.furrowToRidge) / (8.0 / 3 * js::Min(0.5, LensHalfLength(shape))));
 }
 
 PatternSample FurrowedAt(double x, double z, const BarkTerms& terms) {

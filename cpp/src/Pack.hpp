@@ -43,8 +43,8 @@ struct GoneRows {
   std::array<float, 3> boxMin{}, boxSpan{};
   double age = 0; // the plant's (the life codes')
   size_t size() const { return rows.size(); }
-  // row (an instance row) living over life, at the end; its pigment by tone (none: 0)
-  void add(const float* row, const float* timeline, const std::array<float, 2>& life, const LeafTone* tone);
+  // row (an instance row) living over lifespan, at the end; its pigment by tone (none: 0)
+  void add(const float* row, const float* times, const std::array<float, 2>& lifespan, const LeafTone* tone);
   std::array<float, 3> position(size_t j) const;
   float color(size_t j) const;
   float normalUp(size_t j) const;

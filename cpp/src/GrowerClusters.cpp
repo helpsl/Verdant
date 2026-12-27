@@ -239,7 +239,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
       for (size_t j = run.first; j < run.end; j++) {
         if (leafIndex++ % step != 0) continue;
         std::copy_n(run.leafSet->instances.begin() + static_cast<std::ptrdiff_t>(j * LEAF_INST_STRIDE), LEAF_INST_STRIDE, grown.begin());
-        for (size_t axis = 3; axis < 12; axis++) grown[axis] *= growth;
+        for (size_t axis = 3; axis < 12; axis++) grown[axis] = static_cast<float>(grown[axis] * growth);
         ExpandLeafInstance(mesh, *lodMesh, grown, 0, &cluster, &run.leafSet->timeline, j * 4, &tone, CLUSTER_PIGMENT_SHARE, referenceTree.config.trueNormals);
       }
     }
@@ -367,6 +367,7 @@ std::vector<size_t> PickClusterTemplates(const std::vector<Branch*>& roots, int 
 }
 std::vector<ClusterTemplate> BakeClusterPool(const Grower& referenceTree) {
   std::vector<ClusterTemplate> pool;
+  pool.reserve(referenceTree.templateClusters.size());
   for (const size_t i : referenceTree.templateClusters) pool.push_back(BakeCluster(referenceTree, referenceTree.clusterRoots[i]));
   return pool;
 }
