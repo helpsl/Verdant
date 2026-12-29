@@ -65,7 +65,7 @@ set(VERDANT_SOURCES
   src/PlantParams.cpp src/ParamsJson.cpp src/Support.cpp src/OrganMesh.cpp src/OrganSet.cpp
   src/Grower.cpp src/GrowerShed.cpp src/GrowerWood.cpp src/GrowerTubes.cpp src/GrowerWoodMesh.cpp
   src/GrowerFoliage.cpp src/GrowerFoliagePass.cpp src/GrowerReproduction.cpp src/GrowerCrop.cpp src/GrowerClusters.cpp
-  src/Pack.cpp src/LeafVeins.cpp src/LeafCards.cpp src/ReproductiveSurface.cpp src/BarkTexture.cpp src/ClusterPool.cpp src/Form.cpp src/Core.cpp src/Fdlibm.cpp
+  src/Pack.cpp src/LitterMap.cpp src/LeafVeins.cpp src/LeafCards.cpp src/ReproductiveSurface.cpp src/BarkTexture.cpp src/ClusterPool.cpp src/Form.cpp src/Core.cpp src/Fdlibm.cpp
   ${v8_ieee754_SOURCE_DIR}/ieee754.cc)
 
 # The functions Verdant.h declares (api/Verdant.vdef's, and those every interface has):
@@ -244,4 +244,10 @@ if(VERDANT_CHECK)
   list(TRANSFORM _rooting PREPEND ${_root}/presets/)
   list(TRANSFORM _rooting APPEND .json)
   add_test(NAME growing-medium COMMAND verdant-check --medium Block ${_rooting})
+  # And one that the litter map agrees with the litter instances, of plants with twig clusters
+  # and without, fallen fruit, needles, and none at 0 g.
+  set(_litter apple hazel maple spruce walnut)
+  list(TRANSFORM _litter PREPEND ${_root}/presets/)
+  list(TRANSFORM _litter APPEND .json)
+  add_test(NAME litter-map COMMAND verdant-check --litter-map ${_litter})
 endif()

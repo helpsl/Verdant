@@ -12,6 +12,7 @@
 #include "LeafTone.hpp"
 #include "LeafVeins.hpp"
 #include "LightField.hpp"
+#include "LitterMap.hpp"
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
 #include "OrganSet.hpp"
@@ -2362,6 +2363,38 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   std::map<int, std::vector<int>> clusterSourceLitter;                  // cluster template -> each fallenSource's litter template (-1: none yet)
   std::set<int> clusterLitterIds;                                       // the litter templates cluster leaves fall to
   constexpr size_t LITTER_GONE_STRIDE = Grower::LeafSet::LITTER_STRIDE; // a gone row's position, length axis, order, light; when it fell
+  // the litter map (HostOptions.litterMapTexelM): each litter template's footprint, how far
+  // from the plant's foot litter reaches and when the first fell, then each layer's texels
+  const double litterTexelM = js::Max(0, config.litterMapTexelM);
+  std::map<int, LitterFootprint> litterFootprints;
+  auto litterFootprint = [&](int id) -> const LitterFootprint& {
+    const auto known = litterFootprints.find(id);
+    if (known != litterFootprints.end()) return known->second;
+    // (a leaf lies face up, its Y up; a fruit on its side, its X up, a solid seen from above)
+    const PackTemplate& packTemplate = packTemplates[size_t(id)];
+    const bool fruit = packTemplate.kind == VerdantTemplateKindFruit;
+    Stream joined;
+    for (const Part& part : packTemplate.parts) {
+      if (part.lods.empty() || !part.lods[0]) continue;
+      const Stream& level = *part.lods[0];
+      const auto base = uint32_t(joined.position.size() / 3);
+      joined.position.insert(joined.position.end(), level.position.begin(), level.position.end());
+      joined.normal.insert(joined.normal.end(), level.normal.begin(), level.normal.end());
+      const std::vector<float>& ripe = fruit && level.hasColor2 ? level.color2 : level.color;
+      joined.color.insert(joined.color.end(), ripe.begin(), ripe.end());
+      joined.occlusion.insert(joined.occlusion.end(), level.occlusion.begin(), level.occlusion.end());
+      for (const uint32_t vertex : level.index) joined.index.push_back(base + vertex);
+    }
+    return litterFootprints[id] = LitterFootprintOf(joined.position, joined.normal, joined.color, joined.occlusion, joined.index, fruit ? 0 : 1, fruit);
+  };
+  double litterReach = 0, leafFirstFell = js::POSITIVE_INFINITY;
+  auto reachLitter = [&](const Vec3& from, double length, double drift, int id) {
+    const double height = grower.heightOf(from);
+    const double across = vector3::Len(vector3::AddScaled(from, grower.upAxis, -height));
+    litterReach = js::Max(litterReach, across + js::Max(0, height) * drift + length * litterFootprint(id).reach);
+  };
+  std::optional<LitterMapFrame> litterFrame;
+  std::optional<LitterLayerMap> leafLitterMap, fruitLitterMap;
   // a leaf that fell from `from` lies flat, up to 0.3 of its fall from under it
   // the litter, kept compact (its rows never bend) in pieces that fit room already freed
   struct LitterPiece {
@@ -2370,7 +2403,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   };
   constexpr size_t LITTER_PIECE_ROWS = size_t(1) << 18;
   const LeafTone litterTone(config);
-  auto fall = [&](std::vector<LitterPiece>& pieces, const Vec3& from, double length, double order, double light, double fell, double salt) {
+  auto fall = [&](std::vector<LitterPiece>& pieces, int id, const Vec3& from, double length, double order, double light, double fell, double salt) {
     auto chance = [&](uint32_t k) { return Hash32(from[0], from[1], from[2], length, salt, k) / 4294967296.0; };
     const double drift = js::Max(0, grower.heightOf(from)) * 0.3 * js::Sqrt(chance(1)), driftTurn = chance(2) * 2 * js::PI, lieTurn = chance(3) * 2 * js::PI;
     const Vec3 place = grower.liftTo(vector3::Add(from, vector3::Add(vector3::Scale(grower.sideAxisX, js::Cos(driftTurn) * drift), vector3::Scale(grower.sideAxisZ, js::Sin(driftTurn) * drift))), Grower::LEAF_FLOOR);
@@ -2389,6 +2422,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     }
     pieces.back().rows.push_back(CompactInstanceRow(row.data(), &litterTone));
     Append(pieces.back().life, {fell, js::POSITIVE_INFINITY}); // (on the ground still at the age)
+    if (leafLitterMap) leafLitterMap->add(row.data(), litterFootprint(id), row[16], row[18], fell, fell - js::Floor(fell));
   };
   // each twig cluster leaf's falls on the ground at the age: onFall(from, length, order, light,
   // fell, salt, source), source its leaf set's index in the template's fallenSources
@@ -2419,7 +2453,8 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
       }
     }
   };
-  if (litterYears > 0 && grower.upAxis[1] > 0.3) {
+  // (none at 0 g, where nothing lands)
+  if (litterYears > 0 && grower.upAxis[1] > 0.3 && !grower.isWeightless) {
     std::map<int, int> litterTemplateOf; // leaf set -> template
     auto litterTemplate = [&](int leafIndex) {
       const auto known = litterTemplateOf.find(leafIndex);
@@ -2474,6 +2509,10 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
         litterGone.insert(litterGone.end(), litter.begin() + long(j), litter.begin() + long(j + LITTER_GONE_STRIDE));
         litterGoneId.push_back(id);
         litterCount[id]++;
+        if (litterTexelM > 0) {
+          reachLitter({litter[j], litter[j + 1], litter[j + 2]}, js::Hypot(litter[j + 3], litter[j + 4], litter[j + 5]), 0.3, id);
+          leafFirstFell = js::Min(leafFirstFell, litter[j + 8]);
+        }
       }
     }
     if (clusterLeaves >= 0 && grower.clusterContext && grower.clusterContext->pool)
@@ -2486,12 +2525,16 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
           sourceLeafSet.push_back(own == leafSetOfKey.end() ? clusterLeaves : own->second);
         }
         std::vector<int>& ids = clusterSourceLitter.try_emplace(clusterSet.templateIndex, sourceLeafSet.size(), -1).first->second;
-        clusterFalls(clusterSet, [&](const Vec3&, double, double, double, double, double, size_t source) {
+        clusterFalls(clusterSet, [&](const Vec3& from, double length, double, double, double fell, double, size_t source) {
           if (ids[source] < 0) {
             ids[source] = litterTemplate(sourceLeafSet[source]);
             clusterLitterIds.insert(ids[source]);
           }
           litterCount[ids[source]]++;
+          if (litterTexelM > 0) {
+            reachLitter(from, length, 0.3, ids[source]);
+            leafFirstFell = js::Min(leafFirstFell, fell);
+          }
         });
         litterClusters.push_back(&clusterSet);
       }
@@ -2509,13 +2552,13 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     for (size_t g = 0; g < litterGoneId.size(); g++) {
       if (litterGoneId[g] != id) continue;
       const float* entry = &litterGone[g * LITTER_GONE_STRIDE];
-      fall(pieces, {entry[0], entry[1], entry[2]}, js::Hypot(entry[3], entry[4], entry[5]), entry[6], entry[7], entry[8], entry[3]);
+      fall(pieces, id, {entry[0], entry[1], entry[2]}, js::Hypot(entry[3], entry[4], entry[5]), entry[6], entry[7], entry[8], entry[3]);
     }
     if (clusterLitterIds.contains(id))
       for (const Grower::ClusterSet* clusterSet : litterClusters) {
         const std::vector<int>& ids = clusterSourceLitter[clusterSet->templateIndex];
         clusterFalls(*clusterSet, [&](const Vec3& from, double length, double order, double light, double fell, double salt, size_t source) {
-          if (ids[source] == id) fall(pieces, from, length, order, light, fell, salt);
+          if (ids[source] == id) fall(pieces, id, from, length, order, light, fell, salt);
         });
       }
   };
@@ -2524,6 +2567,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   // (a year or more: there all year, each year's fall that lies yet)
   struct FallenFruit {
     std::vector<float> instances, timeline, life;
+    int id = -1;
   };
   std::deque<FallenFruit> fallenFruits;
   const double groundYears = js::Max(0, config.fruitGroundYears);
@@ -2572,6 +2616,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
       if (season + groundYears > 1 + 1e-6) lie(row, firstYear + fallsAt, 0, {season - 1, season - 1, season - 1, season + groundYears - 1});
     }
     if (fallen.life.empty()) return;
+    fallen.id = id;
     const int count = int(fallen.life.size() / 2);
     addTo(id, true, false, {&fallen.instances, count, &fallen.timeline, nullptr, &fallen.life, nullptr, nullptr});
     sets[setOf[id]].litter = true;
@@ -2631,6 +2676,40 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     if (reproductionSet.kind == 1 && !reproductionSet.onGround && !reproductionSet.dehisces) fallenFruit(reproductionSet, packTemplates[size_t(id)], id);
   }
   const double tubeAge = grower.tubes.age;
+  // the litter map's square and layers; the fruit on it now, the leaves as each set is made
+  if (litterTexelM > 0) {
+    double fruitFirstFell = js::POSITIVE_INFINITY;
+    for (const FallenFruit& fallen : fallenFruits) {
+      if (fallen.id < 0) continue;
+      const LitterFootprint& footprint = litterFootprint(fallen.id);
+      for (size_t j = 0; j < fallen.life.size() / 2; j++) {
+        const float* row = &fallen.instances[j * STRIDE];
+        const Vec3 place{row[0], row[1], row[2]};
+        litterReach = js::Max(litterReach, vector3::Len(vector3::AddScaled(place, grower.upAxis, -grower.heightOf(place))) + js::Hypot(row[9], row[10], row[11]) * footprint.reach);
+        fruitFirstFell = js::Min(fruitFirstFell, fallen.life[j * 2]);
+      }
+    }
+    const bool leafLitter = !litterCount.empty(), fruitLitter = std::isfinite(fruitFirstFell);
+    if (leafLitter || fruitLitter) {
+      litterFrame = LitterMapFrame::of(vector3::Scale(grower.upAxis, Grower::LEAF_FLOOR), grower.sideAxisX, grower.sideAxisZ, grower.upAxis, litterReach, litterTexelM);
+      if (leafLitter) leafLitterMap.emplace(*litterFrame, tubeAge, js::Min(leafFirstFell, tubeAge));
+      if (fruitLitter) {
+        fruitLitterMap.emplace(*litterFrame, tubeAge, js::Min(fruitFirstFell, tubeAge));
+        for (const FallenFruit& fallen : fallenFruits) {
+          if (fallen.id < 0) continue;
+          for (size_t j = 0; j < fallen.life.size() / 2; j++) {
+            // (a cycle across the year's end once: its copy a year off left out)
+            const float* times = &fallen.timeline[j * 4];
+            const bool seasonal = TimeKind(times[0]) == -1;
+            if (seasonal && times[0] < 0) continue;
+            const double fell = fallen.life[j * 2], season = seasonal ? times[0] : fell - js::Floor(fell);
+            const float* row = &fallen.instances[j * STRIDE];
+            fruitLitterMap->add(row, litterFootprint(fallen.id), row[16], row[18], fell, season);
+          }
+        }
+      }
+    }
+  }
   // the seasons in which the plant drawn changes: of the instances there at its age
   SeasonSpans seasonSpans;
   for (const SetAccumulator& accumulated : sets) {
@@ -2914,6 +2993,30 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     plant.cropMassKg = block.add(grower.cropMassKg);
   }
   if (medium) plant.medium = block.add(*medium);
+  if (litterFrame) {
+    VerdantLitterMap litterMap{};
+    Fill(litterMap.center, litterFrame->center);
+    Fill(litterMap.axisU, litterFrame->axisU);
+    Fill(litterMap.axisV, litterFrame->axisV);
+    Fill(litterMap.up, litterFrame->up);
+    litterMap.texelM = litterFrame->texelM;
+    litterMap.size = litterFrame->size;
+    auto layerOf = [&](LitterLayerMap& layer, double seasonYears) {
+      layer.finish();
+      VerdantLitterLayer written{};
+      written.keyYears = block.list(layer.keyYears);
+      written.firstYears = layer.firstYears;
+      written.coverage = block.list(layer.coverage);
+      written.color = block.list(layer.color);
+      written.albedoMax = layer.albedoMax;
+      written.fallSeason = block.list(layer.fallSeason);
+      written.seasonYears = seasonYears;
+      return block.add(written);
+    };
+    if (leafLitterMap) litterMap.leaves = layerOf(*leafLitterMap, 0);
+    if (fruitLitterMap) litterMap.fruit = layerOf(*fruitLitterMap, groundYears < 1 ? groundYears : 0);
+    plant.litterMap = block.add(litterMap);
+  }
   plant.stats.triangles = static_cast<uint32_t>(grower.stats.tris);
   plant.stats.branches = static_cast<uint32_t>(grower.stats.branches);
   plant.stats.leaves = static_cast<uint32_t>(grower.stats.leaves);
