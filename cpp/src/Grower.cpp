@@ -2,6 +2,7 @@
 #include "Grower.hpp"
 #include "Base.hpp"
 #include "JsMath.hpp"
+#include "LightField.hpp"
 #include "OrganMesh.hpp"
 #include "ParamEnums.hpp"
 #include "Params.hpp"
@@ -250,8 +251,8 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
   gravimorphStiffness = gravimorphStrength > 0 ? js::Pow(gravimorphScale, 0.2 * gravimorphStrength) : 1;
   gravimorphSag = 1 / (gravimorphRadius * gravimorphRadius * gravimorphStiffness);
   support = BuildSupport(config);
-  const double lightAzimuth = DegreesToRadians(config.lightAz), lightElevation = DegreesToRadians(config.lightEl);
-  lightDirection = vector3::Norm({js::Cos(lightElevation) * js::Cos(lightAzimuth), js::Sin(lightElevation), js::Cos(lightElevation) * js::Sin(lightAzimuth)});
+  lightDirection = DistantLightDirection(config);
+  lamps = LampsOf(config);
   windDirection = vector3::Norm({1.0, 0.0, 0.25});
   skyFraction = Clamp(js::OrElse(config.skyLightFraction, 0), 0, 1);
   skyDirections.push_back({0, 1, 0});
@@ -411,7 +412,7 @@ int Grower::leafState(const Branch& branch, const Node& node, double yearTime) c
 }
 
 double Grower::lightIn(const FoliageLight& foliageLight, const Vec3& point) const {
-  const double sun = js::Exp(-lightExtinction * foliageLight.depth(point, lightDirection));
+  const double sun = lamps.empty() ? js::Exp(-lightExtinction * foliageLight.depth(point, lightDirection)) : LampLightThrough(foliageLight, point, lamps, lightExtinction);
   if (skyFraction <= 0) return sun;
   double sky = 0;
   for (const Vec3& skyDirection : skyDirections) sky += js::Exp(-lightExtinction * foliageLight.depth(point, skyDirection));
@@ -651,7 +652,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     const Vec3 gravityForce = vector3::Scale(gravityPerpendicular, sensedGravity * settings.gravTrop * 0.85 * stepLength * onsetFraction * onsetFraction * (3 - 2 * onsetFraction));
     const Vec3 sagForce = vector3::Scale(vector3::Perp(gravityDirection, direction), gravityScale * gravimorphSag * settings.sag * flex * (0.25 + axisFraction * 0.95) * stepLength);
     // 2. Phototropism: without gravity the main axis follows the light harder, the laterals no more than on Earth
-    const Vec3 lightForce = vector3::Scale(vector3::Perp(lightDirection, direction), settings.photo * (order == 0 ? photoZeroBoost : 1.0) * 0.85 * stepLength);
+    const Vec3 lightForce = vector3::Scale(vector3::Perp(lightToward(position), direction), settings.photo * (order == 0 ? photoZeroBoost : 1.0) * 0.85 * stepLength);
     // 3. Autotropism
     const Vec3 autotropismForce = vector3::Scale(vector3::Perp(axisArgs.referenceDirection, direction), settings.autotropism * 1.15 * stepLength);
     // 4. 3D space competition
@@ -714,7 +715,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     // and back along it, not on past the end or up the post)
     const bool wireEnd = alongWires && surface && surface->distance < reach && surface->toEnd < WIRE_END_TURN && vector3::Dot(direction, surface->endward) > 0;
     if (wireEnd) {
-      const Vec3 preferredDirection = gravityScale > 0.05 ? Vec3{0, 1, 0} : lightDirection;
+      const Vec3 preferredDirection = gravityScale > 0.05 ? Vec3{0, 1, 0} : lightToward(position);
       const Vec3 turn = surface->topWire ? vector3::Norm(vector3::AddScaled(vector3::Scale(surface->endward, -1), preferredDirection, -0.6)) : vector3::Norm(vector3::AddScaled(preferredDirection, surface->endward, -0.7));
       totalForce = vector3::Add(totalForce, vector3::Scale(vector3::Perp(turn, direction), settings.thigmoWeight * 3.4 * stepLength));
     } else if (surface) {
@@ -723,7 +724,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
           const Vec3 toSurface = vector3::Norm(vector3::Sub(surface->closest, position));
           totalForce = vector3::Add(totalForce, vector3::Scale(vector3::Perp(toSurface, direction), settings.thigmoWeight * 2.2 * stepLength));
         } else {
-          const Vec3 preferredDirection = gravityScale > 0.05 ? Vec3{0, 1, 0} : lightDirection;
+          const Vec3 preferredDirection = gravityScale > 0.05 ? Vec3{0, 1, 0} : lightToward(position);
           Vec3 tangentUp;
           if (surface->axis) {
             const double axisAlignment = vector3::Dot(preferredDirection, *surface->axis);
@@ -983,6 +984,13 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   return branch;
 }
 
+// A main stem's first direction: at low gravity it sets out from the seed toward the light,
+// by order 0's tropism.setOutTowardLight01, all of it at 0 g (none from 0.3 g up).
+Vec3 Grower::setOutToward(const Vec3& base, const Vec3& direction) const {
+  const double share = unmaskedPhototropism * Clamp(orderSettings(0).setOutTowardLight, 0, 1);
+  return share > 0 ? vector3::TurnedToward(direction, lightToward(base), share) : direction;
+}
+
 void Grower::skeleton() {
   pass("skeleton", 0);
   if (meristem == MeristemLayout::BranchingAxes || meristem == MeristemLayout::ApicalRosette) {
@@ -1003,7 +1011,7 @@ void Grower::skeleton() {
       const double sizeFraction = clonal ? forwardGrowth(1 - emergence) : 1;
       const Vec3 stemBase = vector3::AddScaled(config.stemRowLength > 0 ? rowPlace : vector3::Scale(substrateRadial, clonal ? clonalDistance : stemOffset), upAxis, effectiveProstration > 0.1 ? trunkRadius * 1.15 : 0);
       const double tilt = Mix(stems > 1 ? spreadAngle * random.range(0.45, 1.05) : spreadAngle, js::PI * 0.48, effectiveProstration);
-      const Vec3 stemDirection = vector3::Norm(vector3::Add(vector3::Scale(upAxis, js::Cos(tilt)), vector3::Scale(substrateRadial, js::Sin(tilt))));
+      const Vec3 stemDirection = setOutToward(stemBase, vector3::Norm(vector3::Add(vector3::Scale(upAxis, js::Cos(tilt)), vector3::Scale(substrateRadial, js::Sin(tilt)))));
       const double stemLength = effectiveHeight * (stems > 1 ? random.range(0.75, 1.15) : 1.0) * sizeFraction;
       const double stemSeed = Hash32(config.seed, 0x73746d, s);
       if (emergence > 0) clonalEmergenceOf[stemSeed] = emergence;
@@ -1019,10 +1027,11 @@ void Grower::skeleton() {
         const double sizeFraction = forwardGrowth(1 - emergence), radius = trunkRadius * js::Pow(sizeFraction, 0.75), azimuth = startAzimuth + k * 2.39996 + suckerRandom.nextSigned() * 0.3;
         const Vec3 substrateRadial = vector3::Add(vector3::Scale(sideAxisX, js::Cos(azimuth)), vector3::Scale(sideAxisZ, js::Sin(azimuth)));
         const double lean = DegreesToRadians(Clamp(config.suckerLeanDeg, 0, 45));
-        const Vec3 stemDirection = vector3::Norm(vector3::Add(vector3::Scale(upAxis, js::Cos(lean)), vector3::Scale(substrateRadial, js::Sin(lean))));
+        const Vec3 suckerBase = vector3::Scale(substrateRadial, trunkRadius * (1 + js::Max(0, config.suckerSpacing)) + radius);
+        const Vec3 stemDirection = setOutToward(suckerBase, vector3::Norm(vector3::Add(vector3::Scale(upAxis, js::Cos(lean)), vector3::Scale(substrateRadial, js::Sin(lean)))));
         const double seed = Hash32(config.seed, 0x73636b, k + 1);
         suckerOf[seed] = {emergence, sizeFraction};
-        queueAxis(nullptr, -1, {0, vector3::Scale(substrateRadial, trunkRadius * (1 + js::Max(0, config.suckerSpacing)) + radius), stemDirection, stemDirection, effectiveHeight * sizeFraction, radius, nullptr, -1, 0, seed, std::nullopt, std::nullopt});
+        queueAxis(nullptr, -1, {0, suckerBase, stemDirection, stemDirection, effectiveHeight * sizeFraction, radius, nullptr, -1, 0, seed, std::nullopt, std::nullopt});
       }
     }
     growQueued();

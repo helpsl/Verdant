@@ -66,7 +66,8 @@ enum class FieldBase : uint8_t {
   Colour,   // rgb
   Enum,
   Struct,
-  OrderList // the @orders field: OrderParams[]
+  OrderList, // the @orders field: OrderParams[]
+  Array      // T[N]: N numbers (f64) or up to N of a struct, outside the orders
 };
 
 struct Field {
@@ -84,6 +85,10 @@ struct Field {
   std::optional<std::array<std::string, 4>> chroma;
   std::string coreName; // the core's member (@core), else the name
   bool wholePlant = false;
+  // an Array's: its length, and whether it holds numbers (else elementType, a struct)
+  int arrayLength = 0;
+  bool numberArray = false;
+  std::string elementType;
 };
 
 struct Struct {
@@ -209,6 +214,8 @@ struct Param {
   const Field* field;
   std::string path; // dotted; inside orders[k] for Order and WholePlant
   Scope scope;
+  std::string coreName; // the core's member: the field's, an array's with its element's number
+  int element = -1;     // in a numeric array (Field::numberArray), which number
 };
 
 struct Definition {
@@ -249,6 +256,8 @@ Definition ReadDefinition(const std::string& text, const std::string& sourceName
 std::string SnakeName(const std::string& pascal);
 // 'BranchingHabit' -> 'BRANCHING_HABIT'
 std::string UpperSnakeName(const std::string& pascal);
+// A list of numbers as written: [1, -2.5, 3]; empty when it is not one.
+std::vector<double> ArrayNumbers(const std::string& text);
 // A colour as written: [r, g, b], each 0..1 (linear). Throws on anything else.
 std::array<double, 3> ColourTriple(const std::string& text);
 // A linear colour as the core keeps it: sRGB "#rrggbb", each channel rounded to a byte.

@@ -323,23 +323,36 @@ void Grower::basalRosette() {
   OrganSet* headSet = nullptr;
   const double initialCoil = leafSettings->leafComplexity == LeafComplexity::Pinnate ? 2.4 : 0.4;
   std::map<std::vector<int>, OrganSet*> organSetsBy;
+  const double lightTurn = Clamp(config.rosetteLightTurn, 0, 1);
   // a rosette round centre, born at bornAge (a fraction of the time to maturity), its leaves sizeScale the plant's
   double rosetteSerial = 0;
   auto rosette = [&](const Vec3& centre, double leafCount, double bornAge, double sizeScale) {
+    // its frame: the substrate's, turned toward the light by rosette.lightTurn01, its leaves with it
+    Vec3 axis = upAxis, axisX = sideAxisX, axisZ = sideAxisZ;
+    if (lightTurn > 0) {
+      const Vec3 turned = vector3::TurnedToward(upAxis, lightToward(centre), lightTurn), pivot = vector3::Cross(upAxis, turned);
+      if (vector3::Len(pivot) > 1e-9) {
+        const Vec3 unitPivot = vector3::Norm(pivot);
+        const double angle = js::Atan2(vector3::Len(pivot), vector3::Dot(upAxis, turned));
+        axis = turned;
+        axisX = vector3::Norm(vector3::RotAxis(sideAxisX, unitPivot, angle));
+        axisZ = vector3::Norm(vector3::RotAxis(sideAxisZ, unitPivot, angle));
+      }
+    }
     const double headShare = bornAge > 0 ? 0 : headLeafFraction, firstDraw = rosetteSerial++ * 4096;
     auto ownAge = [&](double atAge) { return (atAge - bornAge) / (1 - bornAge); };
     for (double k = 0; k < leafCount; k++) {
       const double fraction = k / js::Max(1, leafCount - 1);
       const double azimuth = spread.startAzimuth + k * divergenceAngle + leafSource.nextSigned() * 0.12;
-      const Vec3 radial = vector3::Add(vector3::Scale(sideAxisX, js::Cos(azimuth)), vector3::Scale(sideAxisZ, js::Sin(azimuth)));
+      const Vec3 radial = vector3::Add(vector3::Scale(axisX, js::Cos(azimuth)), vector3::Scale(axisZ, js::Sin(azimuth)));
       if (fraction < headShare) {
         const double headFraction = fraction / headShare;
-        const Vec3 headBase = vector3::AddScaled(vector3::AddScaled(centre, radial, config.crownRadius * 0.2), upAxis, 0.01);
+        const Vec3 headBase = vector3::AddScaled(vector3::AddScaled(centre, radial, config.crownRadius * 0.2), axis, 0.01);
         const Color headColor = color3::Lerp(baseLeafColor, blanchColor, Clamp(config.headBlanch, 0, 1) * (1 - 0.6 * headFraction));
         const Vec3 headWind = {0, 0, rosetteWindPhase + 0 * leafSource.next()};
         const double headOcclusion = Clamp(lightAt(headBase), 0.3, 1) * Mix(0.75, 1, headFraction);
         auto head = [&](double headRadius) {
-          emitHeadLeaf(headBase, radial, headFraction, headRadius, js::Max(0.3, config.headElongation), DegreesToRadians(config.headWrapDeg), config.headPeel, headColor, headWind, headOcclusion);
+          emitHeadLeaf(headBase, axis, radial, headFraction, headRadius, js::Max(0.3, config.headElongation), DegreesToRadians(config.headWrapDeg), config.headPeel, headColor, headWind, headOcclusion);
         };
         if (headMode == Sets) {
           if (js::Abs(headLeafRadiusAt(age) - headLeafRadius) > 1e-12) Trap(); // head leaf size not linear in age
@@ -372,7 +385,7 @@ void Grower::basalRosette() {
           head(headLeafRadius);
         continue;
       }
-      const Vec3 side = vector3::Norm(vector3::Cross(upAxis, radial));
+      const Vec3 side = vector3::Norm(vector3::Cross(axis, radial));
       const bool submergedLeaf = submergedShare > 0 && fraction > 1 - submergedShare && centre[1] < waterY;
       const bool floatingLeaf = !submergedLeaf && floatingShare > 0 && fraction > 1 - submergedShare - floatingShare && centre[1] < waterY;
       if (submergedLeaf) useLeafSettings(&submergedSettings);
@@ -384,7 +397,7 @@ void Grower::basalRosette() {
       auto baseAt = [&](double atAge) {
         const double leafSize = config.leafSize * Mix(0.38, 1.0, ownAge(atAge)) * sizeScale, headRadius = leafSize * 0.27;
         const double crownOffset = config.crownRadius * js::Sqrt(fraction) * (heading > 0.3 ? 0.35 : 1.0) + (headShare > 0 ? headRadius * 0.55 : 0);
-        return vector3::AddScaled(vector3::AddScaled(centre, radial, crownOffset), upAxis, 0.01 + (1 - fraction) * heading * leafSize * 0.12);
+        return vector3::AddScaled(vector3::AddScaled(centre, radial, crownOffset), axis, 0.01 + (1 - fraction) * heading * leafSize * 0.12);
       };
       const Vec3 basePoint = baseAt(age);
       if (driedLeafFell(basePoint)) continue;
@@ -436,7 +449,7 @@ void Grower::basalRosette() {
         pitch = js::Min(1.5, pitch * (weightShare >= 1 ? 1.18 : Mix(1, 1.18, weightShare)));
         archUse *= weightShare >= 1 ? 1.6 : Mix(1, 1.6, weightShare);
       }
-      const Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale(radial, js::Sin(pitch)), vector3::Scale(upAxis, js::Cos(pitch))));
+      const Vec3 direction = vector3::Norm(vector3::Add(vector3::Scale(radial, js::Sin(pitch)), vector3::Scale(axis, js::Cos(pitch))));
       const Color keepColor = baseLeafColor;
       if (isDead) baseLeafColor = color3::Lerp(baseLeafColor, HexRgb(config.senescentColor.view()), 0.85);
       leafAgeNow = leafAge;
@@ -763,6 +776,7 @@ void Grower::apicalRosette() {
     keys->cellsPerSide = foliage.cellsPerSide;
     keys->extinction = lightExtinction;
     keys->sunDirection = lightDirection;
+    keys->lamps = lamps;
     keys->sky = skyDirections;
     keys->skyFraction = skyFraction;
     keys->end = age;
@@ -1649,6 +1663,7 @@ void Grower::axisFoliage() {
     keys->cellsPerSide = foliage.cellsPerSide;
     keys->extinction = lightExtinction;
     keys->sunDirection = lightDirection;
+    keys->lamps = lamps;
     keys->sky = skyDirections;
     keys->skyFraction = skyFraction;
     keys->end = age;

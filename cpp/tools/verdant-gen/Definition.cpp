@@ -318,8 +318,17 @@ private:
       expect(':');
       field.typeName = identifier();
       if (take('[')) {
-        expect(']');
-        field.typeName += "[]";
+        if (take(']')) {
+          field.typeName += "[]";
+        } else {
+          const std::string length = value();
+          if (!IsNumber(length) || length.find_first_of(".e-") != std::string::npos || std::strtoll(length.c_str(), nullptr, 10) < 1) fail("a fixed array's length is a whole number");
+          expect(']');
+          field.arrayLength = static_cast<int>(std::strtoll(length.c_str(), nullptr, 10));
+          field.elementType = field.typeName;
+          field.typeName += "[" + length + "]";
+          field.base = FieldBase::Array;
+        }
       }
       field.nullable = take('?');
       if (take('=')) field.initial = value();
@@ -716,6 +725,23 @@ private:
           if (!type.ends_with("[]") || !definition.findStruct(type.substr(0, type.size() - 2))) failAt(field.line, "@orders is on a field of type Struct[]");
           continue;
         }
+        if (field.base == FieldBase::Array) {
+          field.numberArray = field.elementType == "f64";
+          if (!field.numberArray && !definition.findStruct(field.elementType)) failAt(field.line, "a fixed array holds f64 or a struct");
+          if (field.range && !field.numberArray) failAt(field.line, "@range is for numbers and colours (each channel)");
+          if (field.chroma) failAt(field.line, "@chroma is for colours");
+          if (!field.numberArray) {
+            if (field.initial || field.nullable) failAt(field.line, "an array of structs has no default and is not nullable: each element is the struct's defaults");
+            continue;
+          }
+          if (!field.initial) failAt(field.line, field.name + " needs a default (null, or [n, ...])");
+          if (*field.initial == "null") {
+            if (!field.nullable) failAt(field.line, field.name + " is not nullable (T?)");
+          } else if (ArrayNumbers(*field.initial).size() != static_cast<size_t>(field.arrayLength)) {
+            failAt(field.line, field.name + "'s default is not " + std::to_string(field.arrayLength) + " numbers");
+          }
+          continue;
+        }
         for (const Alias& alias : definition.aliases) {
           if (alias.name == type) type = alias.builtin;
         }
@@ -780,16 +806,26 @@ private:
         }
         case FieldBase::Struct:
         case FieldBase::OrderList:
+        case FieldBase::Array:
           break;
         }
         if (field.range && field.base != FieldBase::Number && field.base != FieldBase::Colour) failAt(field.line, "@range is for numbers and colours (each channel)");
         if (field.chroma && field.base != FieldBase::Colour) failAt(field.line, "@chroma is for colours");
       }
     }
+    if (const Struct* orders = definition.orderStruct()) {
+      const std::function<void(const Struct&)> noArrays = [&](const Struct& declared) {
+        for (const Field& field : declared.fields) {
+          if (field.base == FieldBase::Array) failAt(field.line, "a fixed array is for plant-wide values, not inside the orders");
+          if (field.base == FieldBase::Struct) noArrays(*definition.findStruct(field.typeName));
+        }
+      };
+      noArrays(*orders);
+    }
     if (const Struct* root = definition.paramsRoot()) {
       std::set<std::string> coreNames;
       for (const Param& param : definition.params()) {
-        if (!coreNames.insert(param.field->coreName).second) failAt(param.field->line, "two parameters the core calls " + param.field->coreName);
+        if (!coreNames.insert(param.coreName).second) failAt(param.field->line, "two parameters the core calls " + param.coreName);
       }
       (void)root;
     }
@@ -894,23 +930,38 @@ const Struct* Definition::orderStruct() const {
 
 std::vector<Param> Definition::params() const {
   std::vector<Param> list;
-  const std::function<void(const Struct&, const std::string&, bool)> walk = [&](const Struct& declared, const std::string& prefix, bool inOrders) {
+  // (an array's elements' members are named for it: lamps[1].positionM[2], @core lamp, is lamp1Position2)
+  const auto memberName = [](const std::string& corePrefix, const std::string& name) {
+    if (corePrefix.empty()) return name;
+    std::string out = corePrefix + name;
+    out[corePrefix.size()] = static_cast<char>(std::toupper(static_cast<unsigned char>(out[corePrefix.size()])));
+    return out;
+  };
+  const std::function<void(const Struct&, const std::string&, const std::string&, bool)> walk = [&](const Struct& declared, const std::string& prefix, const std::string& corePrefix, bool inOrders) {
     for (const Field& field : declared.fields) {
+      const Scope scope = !inOrders ? Scope::Plant : field.wholePlant ? Scope::WholePlant
+                                                                      : Scope::Order;
       if (field.base == FieldBase::OrderList) {
-        walk(*findStruct(field.typeName.substr(0, field.typeName.size() - 2)), "", true);
+        walk(*findStruct(field.typeName.substr(0, field.typeName.size() - 2)), "", "", true);
       } else if (field.base == FieldBase::Struct) {
-        walk(*findStruct(field.typeName), prefix + field.name + ".", inOrders);
+        walk(*findStruct(field.typeName), prefix + field.name + ".", corePrefix, inOrders);
+      } else if (field.base == FieldBase::Array) {
+        for (int i = 0; i < field.arrayLength; i++) {
+          const std::string element = prefix + field.name + "[" + std::to_string(i) + "]", core = memberName(corePrefix, field.coreName) + std::to_string(i);
+          if (field.numberArray)
+            list.push_back({&field, element, scope, core, i});
+          else
+            walk(*findStruct(field.elementType), element + ".", core, inOrders);
+        }
       } else {
-        const Scope scope = !inOrders ? Scope::Plant : field.wholePlant ? Scope::WholePlant
-                                                                        : Scope::Order;
-        list.push_back({&field, prefix + field.name, scope});
+        list.push_back({&field, prefix + field.name, scope, memberName(corePrefix, field.coreName)});
       }
     }
   };
-  if (const Struct* root = paramsRoot()) walk(*root, "", false);
+  if (const Struct* root = paramsRoot()) walk(*root, "", "", false);
   for (const Struct& declared : structs) {
     if (!declared.has("options")) continue;
-    for (const Field& field : declared.fields) list.push_back({&field, field.name, Scope::Option});
+    for (const Field& field : declared.fields) list.push_back({&field, field.name, Scope::Option, field.coreName});
   }
   return list;
 }
@@ -936,6 +987,22 @@ std::string SnakeName(const std::string& pascal) {
 std::string UpperSnakeName(const std::string& pascal) {
   std::string out;
   for (const char c : SnakeName(pascal)) out += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  return out;
+}
+
+std::vector<double> ArrayNumbers(const std::string& text) {
+  std::vector<double> out;
+  if (text.size() < 2 || text.front() != '[' || text.back() != ']') return out;
+  size_t at = 1;
+  while (at < text.size() - 1) {
+    const size_t end = std::min(text.find(',', at), text.size() - 1);
+    const std::string item = text.substr(at, end - at);
+    char* stop = nullptr;
+    const double number = std::strtod(item.c_str(), &stop);
+    if (stop == item.c_str() || std::string(stop).find_first_not_of(' ') != std::string::npos) return {};
+    out.push_back(number);
+    at = end + 1;
+  }
   return out;
 }
 

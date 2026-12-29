@@ -1731,7 +1731,7 @@ struct ReproductionPass {
       for (int s = 1; s <= steps; s++) {
         const double u = static_cast<double>(s) / steps;
         const Vec3 steer = vector3::Add(vector3::Scale(vector3::Perp(grower.gravityDirection, rachisDirection), grower.sensedGravity * config.peduncleGrav * (0.65 + u * 1.45) * 0.85),
-                                        vector3::Scale(vector3::Perp(grower.lightDirection, rachisDirection), (1 - js::Abs(config.peduncleGrav) * Clamp(grower.sensedGravity, 0, 1)) * 0.25));
+                                        vector3::Scale(vector3::Perp(grower.lightToward(rachisPosition), rachisDirection), (1 - js::Abs(config.peduncleGrav) * Clamp(grower.sensedGravity, 0, 1)) * 0.25));
         const double steerSize = vector3::Len(steer);
         if (steerSize > 1e-5 && !onScape) {
           const double angle = js::Min(0.45, steerSize);
@@ -2569,7 +2569,7 @@ void Grower::taproot() {
   options.curvature = 0.12;
   options.noCalyx = true;
   // down with gravity; as it fades, along the planting axis and away from the light
-  const Vec3 unguidedDirection = vector3::Lerp(vector3::Scale(upAxis, -1), vector3::Scale(lightDirection, -1), 0.5);
+  const Vec3 unguidedDirection = vector3::Lerp(vector3::Scale(upAxis, -1), vector3::Scale(lightToward({0, 0, 0}), -1), 0.5);
   const Vec3 rootDirection = gravityScale >= 1 ? gravityDirection : vector3::Norm(vector3::Lerp(unguidedDirection, gravityDirection, gravityCue));
   reproductionPass.emitPericarp(vector3::AddScaled({0, 0.01, 0}, rootDirection, -taprootShoulder()), rootDirection, options, reproductionPass.matureColor, {0, 0, 0}, 0, 0.75);
 }

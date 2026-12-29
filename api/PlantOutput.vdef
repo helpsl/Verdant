@@ -105,7 +105,8 @@ record FruitSkin {
   // fruit.blushStreaks01.
   blushStreaks01: f64
   // The side the blush is on: toward the light (environment.lightAzimuthDeg and
-  // lightElevationDeg), a unit vector in the plant's frame.
+  // lightElevationDeg; with environment.lamps, toward them from the plant's base), a unit
+  // vector in the plant's frame.
   blushToward: f64[3]
   // fruit.stripeContrast01.
   stripeContrast01: f64
@@ -1664,7 +1665,8 @@ record PlantOutput {
   // going, fruit growing, ripening and falling, and with the fruit the crop's weight) and
   // the leaves' colour ramps (seasonKeys) where some leaf's colour keys differ.
   seasonChanges: f64[2][]
-  // The light direction the plant grew toward (unit, plant frame).
+  // The light direction the plant grew toward (unit, plant frame): the distant light's, or
+  // with environment.lamps, toward them from the plant's base.
   lightDir: f64[3]
   collider: Collider
   // The weight of the crop over the year: 64 steps (season k / 64), each the share of
