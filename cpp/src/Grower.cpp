@@ -2,6 +2,7 @@
 #include "Grower.hpp"
 #include "Base.hpp"
 #include "JsMath.hpp"
+#include "LightField.hpp"
 #include "OrganMesh.hpp"
 #include "ParamEnums.hpp"
 #include "Params.hpp"

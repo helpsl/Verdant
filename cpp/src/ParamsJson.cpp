@@ -8,6 +8,7 @@
 // ({"leaf": {"sizeM": 0.2}}), dotted paths ({"orders[1].leaf.sizeM": 0.2}, as presets/*.json
 // write them) or any mix. Numbers are read here, not by the C library: its strtod follows
 // the host's locale, and every platform must read the same double.
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -373,7 +374,7 @@ private:
       int index = 0;
       while (i < fieldPath.size() && IsDigit(fieldPath[i])) index = index * 10 + (fieldPath[i++] - '0');
       if (i == list.size() + 1 || i >= fieldPath.size() || fieldPath[i] != ']') continue;
-      shape.length = js::Max(shape.length, index + 1);
+      shape.length = std::max(shape.length, index + 1);
       shape.numbers = i + 1 == fieldPath.size();
     }
     return shape;
