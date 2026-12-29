@@ -81,6 +81,10 @@ function(verdant_header_functions out)
   set(${out} ${names} PARENT_SCOPE)
 endfunction()
 
+# The package's version: the release's (its tag), compiled in for PlantCacheKey.version.
+set(VERDANT_VERSION 0.0.0-local CACHE STRING "The package's version")
+set_property(SOURCE src/Core.cpp APPEND PROPERTY COMPILE_DEFINITIONS "VERDANT_VERSION_TEXT=\"${VERDANT_VERSION}\"")
+
 # What the core's sources are compiled with, in every target that holds them.
 function(verdant_core_settings target)
   add_dependencies(${target} verdant-generated)
@@ -215,7 +219,6 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
 else()
   # The release's package: the module, the types that document its input and output, the
   # C interface it exports and the example plants (cmake --build --preset wasm --target package-files).
-  set(VERDANT_VERSION 0.0.0-local CACHE STRING "The package's version")
   add_custom_target(package-files
     COMMAND ${CMAKE_COMMAND} -DROOT=${_root} -DGENERATED=${VERDANT_GENERATED_DIR} -DMODULE=$<TARGET_FILE:verdant>
             -DV8_LICENSE=${v8_license_SOURCE_DIR}/LICENSE -DVERSION=${VERDANT_VERSION} -DOUT=${VERDANT_WASM_OUT}/package
@@ -224,13 +227,16 @@ else()
     COMMENT "Assembling the package in ${VERDANT_WASM_OUT}/package" VERBATIM)
 endif()
 
-# One test a preset: it grows to the hashes test/golden.txt records. And one that every
-# preset follows the parameters' definition (what their JSON Schema checks).
+# Two tests a preset: it grows to the hashes test/golden.txt records (its key without growing
+# the same), and grown with its growing medium (a Block, whose top is the Surface's) its roots
+# end in it. And one that every preset
+# follows the parameters' definition (what their JSON Schema checks).
 if(VERDANT_CHECK)
   enable_testing()
   add_test(NAME presets-follow-definition COMMAND ${VERDANT_GEN} ${_root}/api/PlantParams.vdef --name api/PlantParams.vdef --check ${_presets})
   foreach(_preset IN LISTS _presets)
     get_filename_component(_name ${_preset} NAME_WE)
     add_test(NAME ${_name} COMMAND verdant-check --golden ${CMAKE_CURRENT_SOURCE_DIR}/test/golden.txt ${_preset})
+    add_test(NAME ${_name}-medium COMMAND verdant-check --medium Block ${_preset})
   endforeach()
 endif()

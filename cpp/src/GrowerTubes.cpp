@@ -372,7 +372,9 @@ TubeSet Grower::collectTubes() {
     if (branch.isAerial) return branch.isEpiphyte || branch.isStolon || branch.bareRoot == Branch::BareRoot::Pale ? 1 : (branch.bareRoot == Branch::BareRoot::Dry ? 0 : 1.0 / 3);
     const Params& settings = orderSettings(settingsOrder(branch));
     if (settings.dieback > 0.02 && branch.deadFrom > 1 && diedBack(settings, branch, node.axisFraction)) return 0;
-    const double live = (1 + settings.stemChlorophyll * Clamp(0.35 + node.axisFraction * 0.65 + branch.order * 0.25, 0, 1)) / 3;
+    const double green = stemGreenShare(settings, branch, node.axisFraction);
+    // a dead plant's green stem dries to the dead bark's colour
+    const double live = Mix((1 + green) / 3, 0, driedStem(green));
     if (!(site.diebackShare > 0)) return live;
     // the tint runs dead bark, bark, green: a rotted foot is bark's, a dying tip turns through it to dead
     const MediumDamage damage = mediumDamage(branch, node.axisFraction);
@@ -507,6 +509,7 @@ TubeSet Grower::collectTubes() {
       double radiusScale = 1;
       if ((isRibbed || isCladode) && branch.order > 0 && i == 0) radiusScale = 1 - config.jointConstriction;
       if (isCladode) radiusScale *= cladodeScale(node->axisFraction / js::Max(1e-6, nodes.back()->axisFraction));
+      if (drying.stem > 0 && !branch.isAerial) radiusScale *= 1 - DRIED_STEM_THINNING * driedStem(stemGreenShare(orderSettings(settingsOrder(branch)), branch, node->axisFraction));
       if (hasWaist && i > 0) {
         // the waist forms as the tip passes it, halfway in time from the node below to this one
         const double waistFormed = (previousAppearTime + appearTime) / 2;

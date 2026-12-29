@@ -97,7 +97,7 @@ void Grower::roots() {
       const double x = rootRandom.nextSigned() * 0.35, z = rootRandom.nextSigned() * 0.35;
       // down with gravity; away from the light as it fades
       direction = gravityScale >= 1 ? vector3::Norm(vector3::Add(vector3::Scale(gravityDirection, 0.9), {x, -0.35, z}))
-                                    : vector3::Norm(vector3::AddScaled(vector3::Add(vector3::Scale(gravityDirection, 0.9 * gravityCue), {x, 0, z}), vector3::Lerp(vector3::Scale(lightDirection, -1), {0, -1, 0}, gravityCue), 0.35));
+                                    : vector3::Norm(vector3::AddScaled(vector3::Add(vector3::Scale(gravityDirection, 0.9 * gravityCue), {x, 0, z}), vector3::Lerp(vector3::Scale(lightToward(position), -1), {0, -1, 0}, gravityCue), 0.35));
     }
     Vec3 normal = InitialNormal(direction);
     const double clampedGravity = Clamp(gravityScale, 0, 1), originHeight = soilHeightOf(origin.position);
@@ -128,7 +128,7 @@ void Grower::roots() {
       const double normalWander = rootRandom.nextSigned() * wanderStrength * segmentLength;
       const double binormalWander = rootRandom.nextSigned() * wanderStrength * segmentLength;
       const Vec3 wanderForce = vector3::Add(vector3::Scale(normal, normalWander), vector3::Scale(binormal, binormalWander));
-      const Vec3 awayForce = vector3::Scale(vector3::Perp(vector3::Scale(lightDirection, -1), direction), unmaskedPhototropism * 0.6 * segmentLength);
+      const Vec3 awayForce = vector3::Scale(vector3::Perp(vector3::Scale(lightToward(position), -1), direction), unmaskedPhototropism * 0.6 * segmentLength);
       const Vec3 totalForce = vector3::Add(vector3::Add(gravityForce, wanderForce), awayForce);
       const double forceMagnitude = vector3::Len(totalForce);
       if (forceMagnitude > 1e-5) {
@@ -437,6 +437,17 @@ void Grower::stolons() {
     aerialRoots.push_back(stolon);
     if (grown >= 1) tuberSites.push_back({tip.position, tuberDirection, arrival, rank});
   }
+}
+
+Grower::RootReach Grower::rootReach() const {
+  RootReach reach;
+  for (const Branch* root : aerialRoots)
+    for (const Node* node : root->nodes) {
+      const double height = soilHeightOf(node->position);
+      reach.spread = js::Max(reach.spread, vector3::Len(vector3::AddScaled(node->position, soilAxis, -height)) + node->radius);
+      reach.depth = js::Max(reach.depth, node->radius - height);
+    }
+  return reach;
 }
 
 // PASS 2: wood at the age

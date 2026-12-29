@@ -72,10 +72,8 @@ export type VerdantPreset = VerdantParamsPatch & { view?: VerdantView };
 
 **Fields.** `name: type = default`, then attributes.
 - Types: `f64`; `bool`; `tristate` (`Auto`, `No`, `Yes`); `rgb` or its alias (a default
-  written `[r, g, b]`, linear, never sRGB text); an enum; a struct (no default); `T[]` with `@orders`;
-  `T[]` of a struct of numbers (a list: no default, empty unless a patch gives it, and then
-  given whole), whose fields are `f64`, `f64[N]` or `f64[N][M]`, each required (`@range` on
-  them bounds every number).
+  written `[r, g, b]`, linear, never sRGB text); an enum; a struct (no default); `T[]` with
+  `@orders`; a fixed array `T[N]` or a list `T[]` (below).
 - `T?`: null is a value (auto). `name?:` the field may be absent and has no default.
 - `@range(min, max)`: a number's documented range, or each channel's for a colour; the
   schema, the preset check and the core enforce it.
@@ -91,9 +89,18 @@ export type VerdantPreset = VerdantParamsPatch & { view?: VerdantView };
   generated with it.
 - `@orders` (on its field): `orders[0]` is the element struct in full, `orders[k]` a patch
   of it for order k and above (`Order` scope; `@wholePlant` fields `WholePlant`).
-- A list (`T[]` without `@orders`): read for the whole plant, packed after the orders as its
-  length and each element's numbers; the core holds it in `PlantParams.lists` (`ParamLists`,
-  with its element struct, in `ParamEnums.hpp`).
+- Arrays, both plant-wide (neither inside the orders):
+  - `T[N]`, a fixed array: `f64[N]` a vector of N numbers (written whole, `[x, y, z]`, or
+    null if `T[N]?`; default `null` or `[...]`), `Struct[N]` up to N of a struct (no
+    default: `[]`, every element the struct's defaults). Each number is a packed field of
+    its own, `path[k]` (`environment.lamps[1].positionM[2]`), the core's member the
+    field's with its element's number (`@core(lamp)`, `@core(position)`: `lamp1Position2`).
+  - `T[]` without `@orders`, a list of any length: `T` a struct of numbers, its fields
+    `f64`, `f64[N]` or `f64[N][M]` (the one place `[N][M]` is allowed), each required, with
+    no default (`@range` on one bounds each of its numbers). The list has no default (empty
+    unless a patch gives it, and then given whole). It is packed after the orders as its
+    length and each element's numbers; the core holds it in `PlantParams.lists`
+    (`ParamLists`, with its element struct, in `ParamEnums.hpp`).
 - `@options`: a host's options, read beside the parameters (`Option` scope), packed after
   them.
 - `@page`: a page's own values, saved with presets and skipped by the core (`View`, under

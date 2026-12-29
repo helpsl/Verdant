@@ -9,6 +9,7 @@
 // write them) or any mix. A list (PARAM_LISTS: support.capsules) is given whole, each element
 // an object holding every one of its members. Numbers are read here, not by the C library: its strtod follows
 // the host's locale, and every platform must read the same double.
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -360,6 +361,79 @@ private:
     }
   }
 
+  // A fixed array's (PlantParams.vdef's T[N]) at a path: its length (0: none there), and
+  // whether it holds numbers (each a field, path[k]) or structs (path[k].member).
+  struct ArrayShape {
+    int length = 0;
+    bool numbers = false;
+  };
+  static ArrayShape arrayShape(std::string_view array) {
+    ArrayShape shape;
+    for (const ParamField& field : PARAM_FIELDS) {
+      const std::string_view fieldPath = field.path;
+      if (field.scope != ParamScope::Plant || !fieldPath.starts_with(array) || fieldPath.size() <= array.size() + 2 || fieldPath[array.size()] != '[') continue;
+      size_t i = array.size() + 1;
+      int index = 0;
+      while (i < fieldPath.size() && IsDigit(fieldPath[i])) index = index * 10 + (fieldPath[i++] - '0');
+      if (i == array.size() + 1 || i >= fieldPath.size() || fieldPath[i] != ']') continue;
+      shape.length = std::max(shape.length, index + 1);
+      shape.numbers = i + 1 == fieldPath.size();
+    }
+    return shape;
+  }
+
+  // a fixed array: every number of a vector ([x, y, z]); up to its length of structs, each an
+  // object or null (its defaults)
+  bool readArray(int depth, ArrayShape shape) {
+    at++;
+    skipSpace();
+    int k = 0;
+    if (peek() == ']') {
+      at++;
+    } else {
+      for (;; k++) {
+        skipSpace();
+        if (k >= shape.length) return failHere(shape.numbers ? "too many numbers" : "too many elements");
+        if (!shape.numbers && take("null")) {
+          skipSpace();
+        } else {
+          if (!shape.numbers && peek() != '{') return failHere("each element is an object or null");
+          const size_t parentLength = path.size();
+          path.push_back('[');
+          if (k >= 10) path.push_back(static_cast<char>('0' + k / 10));
+          path.push_back(static_cast<char>('0' + k % 10));
+          path.push_back(']');
+          if (!readValue(depth + 1)) return false;
+          path.resize(parentLength);
+          skipSpace();
+        }
+        if (peek() == ',') {
+          at++;
+          continue;
+        }
+        if (peek() != ']') return failHere("',' or ']' expected");
+        at++;
+        k++;
+        break;
+      }
+    }
+    return !shape.numbers || k == shape.length || failHere(k == 0 ? "not [x, y, z] (null for none)" : "too few numbers");
+  }
+
+  // null for a nullable vector (PlantParams.vdef's f64[N]?): each of its numbers null
+  bool setArrayNull(std::string_view array) {
+    bool any = false;
+    for (int i = 0; i < PARAMS_FIELD_COUNT; i++) {
+      const std::string_view fieldPath = PARAM_FIELDS[i].path;
+      if (PARAM_FIELDS[i].scope != ParamScope::Plant || !fieldPath.starts_with(array) || fieldPath.size() <= array.size() || fieldPath[array.size()] != '[' ||
+          fieldPath.find('.', array.size()) != std::string_view::npos)
+        continue;
+      if (PARAM_FIELDS[i].kind != ParamKind::NullableNumber || !SetParam(out.cfg, i, NULL_NUMBER, nullptr)) return failHere("not nullable");
+      any = true;
+    }
+    return any || failHere("unknown parameter");
+  }
+
   // orders: [ {order 0's}, {order 1's and above}, null, ... ]
   bool readOrders(int depth) {
     at++;
@@ -484,6 +558,7 @@ private:
       if (pathView() == "orders") return readOrders(depth);
       for (int list = 0; list < PARAM_LIST_COUNT; list++)
         if (pathView() == PARAM_LISTS[list].path) return readList(list);
+      if (const ArrayShape shape = arrayShape(pathView()); shape.length > 0) return readArray(depth, shape);
       at++;
       leaf.type = JsonLeaf::Type::Triple;
       for (size_t i = 0; i < 3; i++) {
@@ -604,6 +679,11 @@ private:
     for (int i = 0; i < PARAMS_FIELD_COUNT && found < 0; i++) {
       const bool inOrders = PARAM_FIELDS[i].scope == ParamScope::Order || PARAM_FIELDS[i].scope == ParamScope::WholePlant;
       if (inOrders == (order >= 0) && name == PARAM_FIELDS[i].path) found = i;
+    }
+    if (found < 0 && order < 0 && leaf.type == JsonLeaf::Type::Null) {
+      const ArrayShape shape = arrayShape(name);
+      if (shape.numbers) return setArrayNull(name);
+      if (shape.length > 0) return failHere("an array, not null");
     }
     if (found < 0) {
       for (const RemovedField& removed : REMOVED_FIELDS) {

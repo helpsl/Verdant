@@ -102,7 +102,7 @@ private:
         std::string name = parseString();
         skipSpace();
         if (!take(":")) fail("':' expected");
-        value.members.emplace_back(name, parseValue(depth + 1));
+        value.members.push_back(JsonMember{name, parseValue(depth + 1)});
         skipSpace();
         if (take(",")) continue;
         if (take("}")) return value;

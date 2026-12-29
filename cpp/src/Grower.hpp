@@ -324,6 +324,12 @@ public:
   void roots();    // PASS 1B
   void lateralRoots();
   void stolons();
+  // how far the roots reach from the plant's axis along the soil and below it (m), each node's
+  // radius added: what a medium sized by them holds (PlantOutput.medium)
+  struct RootReach {
+    double spread = 0, depth = 0;
+  };
+  [[nodiscard]] RootReach rootReach() const;
   void woodAtAge();        // PASS 2
   void windSway();         // PASS 2B
   void clustersAndTubes(); // the cluster cut, the tubes
@@ -550,6 +556,31 @@ public:
   }
   // the parameters a plant of this vigor grows by: smaller, wilting, its greens turned
   void stuntBySite(Params& settings) const;
+  // A plant dead for environment.deadForYears: how dry each tissue is (0 fresh .. 1 air-dry),
+  // and the share of its leaves and fruit that have broken off since it died. All 0 alive.
+  struct Drying {
+    double years = 0;
+    double leaf = 0, stem = 0, fruit = 0;
+    double leavesFallen = 0, fruitFallen = 0;
+    bool isDead() const { return years > 0; }
+  };
+  static Drying dryingOf(const Params& params);
+  Drying drying;
+  static constexpr double LEAF_DRYING_YEARS = 0.02, STEM_DRYING_YEARS = 0.06, FRUIT_DRYING_YEARS = 0.15; // the times to 1 - 1/e dry
+  static constexpr double DRIED_LEAVES_HELD = 0.35, DRIED_LEAF_HOLD_YEARS = 0.5;                         // the dried leaves that stay for good, and how fast the rest break off
+  static constexpr double DRIED_FRUIT_HELD = 0.15, DRIED_FRUIT_HOLD_YEARS = 0.3;                         // fruit: most falls or rots within the year (our judgement)
+  static constexpr double DRIED_STEM_THINNING = 0.35;                                                    // of a green stem's radius, air-dry (our estimate: herbaceous stems are 80 .. 90% water)
+  // the leaf parameters a dried leaf is drawn by: brown, narrower, folded, curled
+  void dryLeaves(Params& settings) const;
+  // a leaf at this base that has broken off its dead plant, and how long ago (years); none alive
+  bool driedLeafFell(const Vec3& base, double* fellYearsAgo = nullptr) const;
+  // a green stem's share of its colour that is chlorophyll's (0 bark .. 1 green)
+  static double stemGreenShare(const Params& settings, const Branch& branch, double axisFraction) {
+    return settings.stemChlorophyll * Clamp(0.35 + axisFraction * 0.65 + branch.order * 0.25, 0, 1);
+  }
+  // how far a stem with this green share has dried: 0 alive or woody
+  double driedStem(double greenShare) const { return drying.stem * Clamp(greenShare / DRIED_STEM_GREEN_FULL, 0, 1); }
+  static constexpr double DRIED_STEM_GREEN_FULL = 0.25; // a stem this green or more is herbaceous through: dries whole
   // an axis is dead past the fraction its medium kills it from (Branch::deadFrom), and at a last order's crown dieback
   bool diedBack(const Params& settings, const Branch& branch, double axisFraction) const {
     return axisFraction >= branch.deadFrom || (settings.dieback > 0.02 && branch.order >= effectiveMaxOrder - 1 && axisFraction > (1 - settings.dieback * 0.85));
@@ -558,7 +589,10 @@ public:
   static bool keepsDeadLeaves(const Branch& branch, double nodeKey) { return Hash32(branch.seed, nodeKey, 0x646c66) / 4294967296.0 < DEAD_LEAVES_KEPT; }
   std::optional<Support> support;
   std::optional<double> minShootRadius;
-  Vec3 lightDirection{}, windDirection{};
+  Vec3 lightDirection{}, windDirection{}; // lightDirection: the distant light's
+  std::vector<Lamp> lamps;                // environment.lamps: with any, the light instead of the distant one
+  // where the light at a point comes from (unit)
+  Vec3 lightToward(const Vec3& point) const { return LightToward(point, lightDirection, lamps); }
   double skyFraction;
   std::vector<Vec3> skyDirections;
   double waterY, substrateTilt;
@@ -793,7 +827,7 @@ public:
   std::optional<Span> playbackLife(const Span& interval, bool now) const;
   double playbackRadius(const Branch& branch, const Node& node, const Span& life) const { return woodRadius(branch, node, (life[0] + js::Min(life[1], ageYears)) / 2); }
   // the organ meshes
-  void emitHeadLeaf(const Vec3& base, const Vec3& radial, double headFraction, double headRadius, double elongation, double fullWrapAngle, double peel,
+  void emitHeadLeaf(const Vec3& base, const Vec3& axis, const Vec3& radial, double headFraction, double headRadius, double elongation, double fullWrapAngle, double peel,
                     const Color& color, const Vec3& wind, double occlusion) const;
   void emitFoliarOrgan(const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double size, const Vec3& wind, double order,
                        std::optional<double> archOverride = std::nullopt, double colorTint = 1.0);
@@ -889,6 +923,7 @@ public:
   Vec3 alongSubstrate(const Vec3& direction, double lift) const { return vector3::Norm(vector3::AddScaled(direction, upAxis, lift - vector3::Dot(direction, upAxis))); }
   int leafState(const Branch& br, const Node& node, double yearTime) const;
   double lightIn(const FoliageLight& foliageLight, const Vec3& p) const;
+  Vec3 setOutToward(const Vec3& base, const Vec3& direction) const;
   double lightAt(const Vec3& point) const { return lightIn(foliage, point); }
   const Params& orderSettings(double order) const { return orderConfigs[static_cast<size_t>(Clamp(js::Floor(order), 0, static_cast<double>(orderConfigs.size()) - 1))]; }
   const Params& nodeSettings(double order, const Node& node) const {

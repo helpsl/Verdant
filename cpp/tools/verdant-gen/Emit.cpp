@@ -92,6 +92,13 @@ std::string ChannelText(double channel) {
   return JsNumber(buffer);
 }
 
+// [1,2.5,3] as JSON writes it
+std::string NumberList(const std::vector<double>& numbers) {
+  std::string out;
+  for (const double number : numbers) out += std::string(out.empty() ? "" : ",") + ChannelText(number);
+  return "[" + out + "]";
+}
+
 std::string ElementName(const Field& field) { return field.typeName.substr(0, field.typeName.size() - 2); }
 
 // OrderParams -> OrderPatch: the @orders element's patch type
@@ -282,13 +289,17 @@ std::string EmitParamList(const Definition& definition) {
       type = field.typeName;
       initial = field.typeName + "::" + value;
       break;
+    case FieldBase::Array:
+      kind = field.nullable ? "NullableNumber" : "Number";
+      type = "double";
+      initial = value == "null" ? "NULL_NUMBER" : CppDouble(ChannelText(ArrayNumbers(value).at(static_cast<size_t>(param.element))));
+      break;
     case FieldBase::Struct:
     case FieldBase::OrderList:
     case FieldBase::List:
-    case FieldBase::Numbers:
       continue;
     }
-    out += "VERDANT_PARAM(" + field.coreName + ", " + kind + ", " + type + ", " + initial + ", \"" + param.path + "\", " + SCOPES[static_cast<int>(param.scope)] + ")\n";
+    out += "VERDANT_PARAM(" + param.coreName + ", " + kind + ", " + type + ", " + initial + ", \"" + param.path + "\", " + SCOPES[static_cast<int>(param.scope)] + ")\n";
   }
   return out;
 }
@@ -327,15 +338,16 @@ std::string EmitTs(const Definition& definition) {
     }
     case FieldBase::List:
       return prefix + ElementName(field) + "[]";
-    case FieldBase::Numbers: {
+    case FieldBase::Array:
+      if (!field.numberArray) return prefix + field.elementType + "[]";
+      // f64[N]: a tuple of N numbers; f64[N][M] (in a list's element): N tuples of M
       type = "number";
       for (auto length = field.dims.rbegin(); length != field.dims.rend(); ++length) {
         std::string tuple = "[";
         for (int i = 0; i < *length; i++) tuple += (i ? ", " : "") + type;
         type = tuple + "]";
       }
-      return type;
-    }
+      break;
     }
     return field.nullable ? type + " | null" : type;
   };
@@ -343,9 +355,9 @@ std::string EmitTs(const Definition& definition) {
     Doc doc = field.doc;
     std::string suffix;
     if (field.wholePlant) suffix += " Read for the whole plant: set on orders[0] only.";
-    if (field.range) suffix += " Range " + field.range->first + " .. " + field.range->second + (field.base == FieldBase::Colour ? " each channel." : field.base == FieldBase::Numbers ? " each."
-                                                                                                                                                                                      : ".");
+    if (field.base == FieldBase::Array && !field.numberArray) suffix += " At most " + std::to_string(field.arrayLength) + "; each element's members not given take their defaults. Default [].";
     if (field.base == FieldBase::List) suffix += " Default [] (none); a patch gives the list whole.";
+    if (field.range) suffix += " Range " + field.range->first + " .. " + field.range->second + (field.base == FieldBase::Colour || field.base == FieldBase::Array ? " each." : ".");
     suffix += ChromaText(field);
     if (field.initial) {
       const std::string& value = *field.initial;
@@ -580,18 +592,23 @@ private:
       members.emplace_back("items", Ref(ElementName(field)));
       members.emplace_back("default", "[]");
       break;
-    case FieldBase::Numbers: {
-      std::string item = "{ \"type\": \"number\"" + (field.range ? ", \"minimum\": " + JsNumber(field.range->first) + ", \"maximum\": " + JsNumber(field.range->second) : std::string()) + " }";
-      for (size_t d = field.dims.size(); d-- > 1;) {
-        const std::string count = std::to_string(field.dims[d]);
-        item = "{ \"type\": \"array\", \"items\": " + item + ", \"minItems\": " + count + ", \"maxItems\": " + count + " }";
+    case FieldBase::Array:
+      if (field.numberArray) {
+        // its numbers, each in the range; f64[N][M] (in a list's element): N arrays of M
+        std::string item = field.range ? "{ \"type\": \"number\", \"minimum\": " + JsNumber(field.range->first) + ", \"maximum\": " + JsNumber(field.range->second) + " }" : "{ \"type\": \"number\" }";
+        for (size_t d = field.dims.size(); d-- > 1;) {
+          const std::string count = std::to_string(field.dims[d]);
+          item = "{ \"type\": \"array\", \"items\": " + item + ", \"minItems\": " + count + ", \"maxItems\": " + count + " }";
+        }
+        type = "array";
+        members.emplace_back("items", item);
+        members.emplace_back("minItems", std::to_string(field.arrayLength));
+      } else {
+        members.emplace_back("type", "\"array\"");
+        members.emplace_back("items", "{ \"anyOf\": [" + Ref(structRefName(field.elementType, patch, false)) + ", { \"type\": \"null\" }] }");
       }
-      members.emplace_back("type", "\"array\"");
-      members.emplace_back("items", item);
-      members.emplace_back("minItems", std::to_string(field.dims[0]));
-      members.emplace_back("maxItems", std::to_string(field.dims[0]));
+      members.emplace_back("maxItems", std::to_string(field.arrayLength));
       break;
-    }
     }
     if (!type.empty()) {
       members.emplace_back("type", field.nullable ? "[\"" + type + "\", \"null\"]" : "\"" + type + "\"");
@@ -601,9 +618,10 @@ private:
       else
         members.emplace_back("$ref", JsonString("#/$defs/" + refName));
     }
-    if (field.range && field.base == FieldBase::Colour) {
+    if (field.base == FieldBase::Array) {
+    } else if (field.range && field.base == FieldBase::Colour) {
       members.emplace_back("items", "{ \"minimum\": " + JsNumber(field.range->first) + ", \"maximum\": " + JsNumber(field.range->second) + " }");
-    } else if (field.range && field.base != FieldBase::Numbers) {
+    } else if (field.range) {
       members.emplace_back("minimum", JsNumber(field.range->first));
       members.emplace_back("maximum", JsNumber(field.range->second));
     }
@@ -611,9 +629,11 @@ private:
       const std::string& value = *field.initial;
       std::string shown = value;
       if (value != "null" && field.base == FieldBase::Number) shown = JsNumber(value);
+      if (value != "null" && field.base == FieldBase::Array) shown = NumberList(ArrayNumbers(value));
       if (value != "null" && (field.base == FieldBase::Enum || field.base == FieldBase::TriState)) shown = JsonString(value);
       members.emplace_back("default", shown);
     }
+    if (field.base == FieldBase::Array && !field.numberArray) members.emplace_back("default", "[]");
     std::string description = Joined(field.doc);
     if (field.wholePlant) description += " Read for the whole plant: set on orders[0] only.";
     description += ChromaText(field);
@@ -678,6 +698,7 @@ private:
           properties.emplace_back(path, fieldSchema(field, true, false, 4));
         }
         if (field.base == FieldBase::Struct) walk(*definition.findStruct(field.typeName), path + ".", inOrders, lateral);
+        if (field.base == FieldBase::Array) elements(field, "^" + RegexEscaped(path), patterns);
       }
     };
     walk(root, "", false, false);
@@ -693,6 +714,25 @@ private:
                     {"patternProperties", SchemaText::Object(patterns, 3)},
                     {"additionalProperties", "false"}};
     return SchemaText::Object(members, 2);
+  }
+
+  // an array's elements, element k at pattern\[k\], and every dotted path below them
+  void elements(const Field& field, const std::string& pattern, Members& patterns) const {
+    const std::string element = pattern + "\\[[0-" + std::to_string(field.arrayLength - 1) + "]\\]";
+    if (field.numberArray) {
+      patterns.emplace_back(element + "$", field.range ? "{ \"type\": \"number\", \"minimum\": " + JsNumber(field.range->first) + ", \"maximum\": " + JsNumber(field.range->second) + " }" : "{ \"type\": \"number\" }");
+      return;
+    }
+    patterns.emplace_back(element + "$", "{ \"anyOf\": [" + Ref(structRefName(field.elementType, true, false)) + ", { \"type\": \"null\" }] }");
+    const std::function<void(const Struct&, const std::string&)> walk = [&](const Struct& declared, const std::string& prefix) {
+      for (const Field& member : declared.fields) {
+        const std::string path = prefix + "\\." + RegexEscaped(member.name);
+        patterns.emplace_back(path + "$", fieldSchema(member, true, false, 4));
+        if (member.base == FieldBase::Struct) walk(*definition.findStruct(member.typeName), path);
+        if (member.base == FieldBase::Array) elements(member, path, patterns);
+      }
+    };
+    walk(*definition.findStruct(field.elementType), element);
   }
 
   // A group inside orders that holds a whole-plant value gets its own patterns for order 0
@@ -718,7 +758,7 @@ std::string DefaultsJson(const Definition& definition) {
         value = object(*inner);
       } else if (field.base == FieldBase::OrderList) {
         value = "[" + object(*definition.findStruct(ElementName(field))) + "]";
-      } else if (field.base == FieldBase::List) {
+      } else if (field.base == FieldBase::List || (field.base == FieldBase::Array && !field.numberArray)) {
         value = "[]";
       } else if (!field.initial) {
         continue;
@@ -726,6 +766,8 @@ std::string DefaultsJson(const Definition& definition) {
         value = "null";
       } else if (field.base == FieldBase::Number) {
         value = JsNumber(*field.initial);
+      } else if (field.base == FieldBase::Array) {
+        value = NumberList(ArrayNumbers(*field.initial));
       } else if (field.base == FieldBase::Colour) {
         const std::array<double, 3> triple = ColourTriple(*field.initial);
         value = "[" + ChannelText(triple[0]) + "," + ChannelText(triple[1]) + "," + ChannelText(triple[2]) + "]";
@@ -836,6 +878,7 @@ private:
         return list(field, order, key, value);
       }
       if (field.base == FieldBase::Struct) return within(*definition.findStruct(field.typeName), order, key, rest, value);
+      if (field.base == FieldBase::Array) return array(field, order, key, rest, value);
       if (!rest.empty()) return fail(key, name + " is a value, not a group");
       return leaf(field, order, key, value);
     }
@@ -857,6 +900,42 @@ private:
     const int k = std::atoi(rest.substr(1, close - 1).c_str());
     if (rest.size() == close + 1 && value.type == JsonValue::Type::Null) return;
     within(element, k, key, rest.substr(close + 1), value);
+  }
+
+  // one number of a fixed array, in its range
+  void number(const Field& field, const std::string& key, const JsonValue& value) {
+    if (value.type != JsonValue::Type::Number) return fail(key, "not a number");
+    if (field.range && (value.number < std::strtod(field.range->first.c_str(), nullptr) || value.number > std::strtod(field.range->second.c_str(), nullptr))) {
+      fail(key, "outside its range " + field.range->first + " .. " + field.range->second);
+    }
+  }
+
+  // a fixed array: whole ([...], or null if nullable), or one element (name[k])
+  void array(const Field& field, int order, const std::string& key, const std::string& rest, const JsonValue& value) {
+    using Type = JsonValue::Type;
+    const auto element = [&](const std::string& elementKey, const JsonValue& item) {
+      if (!field.numberArray) {
+        if (item.type != Type::Null) within(*definition.findStruct(field.elementType), order, elementKey, "", item);
+        return;
+      }
+      number(field, elementKey, item);
+    };
+    if (rest.empty()) {
+      if (value.type == Type::Null && field.nullable) return;
+      if (value.type != Type::Array) return fail(key, "not an array");
+      if (field.numberArray ? value.items.size() != static_cast<size_t>(field.arrayLength) : value.items.size() > static_cast<size_t>(field.arrayLength)) {
+        return fail(key, (field.numberArray ? "not " : "more than ") + std::to_string(field.arrayLength) + (field.numberArray ? " numbers" : " elements"));
+      }
+      for (size_t k = 0; k < value.items.size(); k++) element(key + "[" + std::to_string(k) + "]", value.items[k]);
+      return;
+    }
+    const size_t close = rest.find(']');
+    if (!rest.starts_with("[") || close == std::string::npos || close == 1 || rest.find_first_not_of("0123456789", 1) != close) return fail(key, "[k] expected");
+    const int k = std::atoi(rest.substr(1, close - 1).c_str());
+    if (k >= field.arrayLength) return fail(key, "beyond its " + std::to_string(field.arrayLength) + " elements");
+    if (rest.size() == close + 1) return element(key, value);
+    if (field.numberArray) return fail(key, "a number, not a group");
+    within(*definition.findStruct(field.elementType), order, key, rest.substr(close + 1), value);
   }
 
   // a list's elements, each an object holding every one of its element's numbers
@@ -886,20 +965,16 @@ private:
           fail(at, "no " + member.name);
           continue;
         }
-        numbers(member, member.dims, 0, at + "." + member.name, *given);
+        numbers(member, 0, at + "." + member.name, *given);
       }
     }
   }
 
-  void numbers(const Field& field, const std::vector<int>& dims, size_t depth, const std::string& key, const JsonValue& value) {
+  void numbers(const Field& field, size_t depth, const std::string& key, const JsonValue& value) {
     using Type = JsonValue::Type;
-    if (depth == dims.size()) {
-      if (value.type != Type::Number) return fail(key, "not a number");
-      if (field.range && (value.number < std::strtod(field.range->first.c_str(), nullptr) || value.number > std::strtod(field.range->second.c_str(), nullptr))) fail(key, "outside its range " + field.range->first + " .. " + field.range->second);
-      return;
-    }
-    if (value.type != Type::Array || value.items.size() != static_cast<size_t>(dims[depth])) return fail(key, "not " + std::to_string(dims[depth]) + " numbers [ ... ]");
-    for (const JsonValue& item : value.items) numbers(field, dims, depth + 1, key, item);
+    if (depth == field.dims.size()) return number(field, key, value);
+    if (value.type != Type::Array || value.items.size() != static_cast<size_t>(field.dims[depth])) return fail(key, "not " + std::to_string(field.dims[depth]) + " numbers [ ... ]");
+    for (const JsonValue& item : value.items) numbers(field, depth + 1, key, item);
   }
 
   void leaf(const Field& field, int order, const std::string& key, const JsonValue& value) {
@@ -944,8 +1019,8 @@ private:
     }
     case FieldBase::Struct:
     case FieldBase::OrderList:
+    case FieldBase::Array:
     case FieldBase::List:
-    case FieldBase::Numbers:
       return;
     }
   }

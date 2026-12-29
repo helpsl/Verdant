@@ -67,16 +67,16 @@ enum class FieldBase : uint8_t {
   Enum,
   Struct,
   OrderList, // the @orders field: OrderParams[]
-  List,      // Struct[] (not @orders): a list of the struct's values, each value whole
-  Numbers    // f64[N] or f64[N][M]: inside a list's element only
+  Array,     // T[N]: N numbers (f64) or up to N of a struct, outside the orders; in a
+             // list's element f64[N] or f64[N][M]
+  List       // Struct[] (not @orders): a list of the struct's values, each value whole
 };
 
 struct Field {
   Doc doc;
   int line = 0;
   std::string name;
-  std::string typeName;  // as written: f64, rgb, BranchingHabit, Environment, Shape[]; f64 for f64[N]
-  std::vector<int> dims; // f64[N][M]: {N, M}
+  std::string typeName; // as written: f64, rgb, BranchingHabit, Environment, Shape[], f64[3]
   FieldBase base = FieldBase::Number;
   bool nullable = false;              // T?: null is a value (auto)
   bool optional = false;              // name?: may be absent (a page's view)
@@ -87,6 +87,12 @@ struct Field {
   std::optional<std::array<std::string, 4>> chroma;
   std::string coreName; // the core's member (@core), else the name
   bool wholePlant = false;
+  // an Array's: its lengths (f64[N][M]: {N, M}; dims[0] is arrayLength), and whether it
+  // holds numbers (else elementType, a struct)
+  std::vector<int> dims;
+  int arrayLength = 0;
+  bool numberArray = false;
+  std::string elementType;
 };
 
 struct Struct {
@@ -222,6 +228,8 @@ struct Param {
   const Field* field;
   std::string path; // dotted; inside orders[k] for Order and WholePlant
   Scope scope;
+  std::string coreName; // the core's member: the field's, an array's with its element's number
+  int element = -1;     // in a numeric array (Field::numberArray), which number
 };
 
 struct Definition {
@@ -264,6 +272,8 @@ Definition ReadDefinition(const std::string& text, const std::string& sourceName
 std::string SnakeName(const std::string& pascal);
 // 'BranchingHabit' -> 'BRANCHING_HABIT'
 std::string UpperSnakeName(const std::string& pascal);
+// A list of numbers as written: [1, -2.5, 3]; empty when it is not one.
+std::vector<double> ArrayNumbers(const std::string& text);
 // A colour as written: [r, g, b], each 0..1 (linear). Throws on anything else.
 std::array<double, 3> ColourTriple(const std::string& text);
 // A linear colour as the core keeps it: sRGB "#rrggbb", each channel rounded to a byte.

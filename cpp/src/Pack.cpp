@@ -11,6 +11,7 @@
 #include "LeafCards.hpp"
 #include "LeafTone.hpp"
 #include "LeafVeins.hpp"
+#include "LightField.hpp"
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
 #include "OrganSet.hpp"
@@ -2009,8 +2010,7 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     skin.blush01 = Clamp(config.fruitBlush, 0, 1);
     Fill(skin.blushColor, HexRgb(config.fruitBlushColor.view()));
     skin.blushStreaks01 = Clamp(config.fruitBlushStreaks, 0, 1);
-    const double lightAzimuth = DegreesToRadians(config.lightAz), lightElevation = DegreesToRadians(config.lightEl);
-    Fill(skin.blushToward, vector3::Norm({js::Cos(lightElevation) * js::Cos(lightAzimuth), js::Sin(lightElevation), js::Cos(lightElevation) * js::Sin(lightAzimuth)}));
+    Fill(skin.blushToward, LightToward({0, 0, 0}, DistantLightDirection(config), LampsOf(config)));
     skin.stripeContrast01 = Clamp(config.fruitStripeContrast, 0, 1);
     Fill(skin.russetColor, HexRgb(config.fruitRussetColor.view()));
     Fill(skin.lenticelColor, HexRgb(config.fruitLenticelColor.view()));
@@ -2150,9 +2150,111 @@ VerdantSiteVigor WriteSite(BlockWriter& block, const Params& config) {
   return out;
 }
 
+namespace {
+
+// A substrate's measures, dry (GrowingMedium): its albedo (linear sRGB, converted from the
+// Munsell colour of the dry material: soil survey charts for the soils, growers' media
+// as sold), the share of it lost saturated (Lobell & Asner 2002: wet soils keep about half
+// their visible reflectance; stone wool and perlite, white glass and rock, less), and its
+// grains' size across (m)
+struct SubstrateMeasures {
+  Vec3 dryAlbedo;
+  double wetDarkening, grainSize;
+};
+constexpr std::array<SubstrateMeasures, 8> SUBSTRATES{{
+    {{0.21, 0.15, 0.095}, 0.5, 0.003},   // loam, 10YR 5/3: crumbs
+    {{0.26, 0.15, 0.085}, 0.5, 0.006},   // clay, 5YR 5/4: clods
+    {{0.5, 0.4, 0.27}, 0.45, 0.0004},    // quartz sand, 10YR 7/3: medium grains
+    {{0.09, 0.062, 0.04}, 0.5, 0.004},   // peat compost, 10YR 3/2
+    {{0.2, 0.095, 0.042}, 0.5, 0.002},   // coir, 7.5YR 4/4
+    {{0.64, 0.55, 0.31}, 0.25, 0.00001}, // stone wool, a felt of fibres about 10 µm across
+    {{0.115, 0.05, 0.028}, 0.45, 0.012}, // composted pine bark, 5YR 3/3: chips
+    {{0.82, 0.82, 0.77}, 0.2, 0.004},    // perlite: expanded grains
+}};
+constexpr double MEDIUM_MARGIN = 1.1;       // the medium past the farthest and deepest root
+constexpr double PLUG_COLLAR_RADII = 3;     // out of soil, a plug's radius round a stem's base
+constexpr double MIN_MEDIUM_RADIUS = 0.012; // a seedling plug's (m)
+constexpr double PLUG_DEPTH_RATIO = 1.5;    // out of soil, a block's depth to its radius
+constexpr double MEDIUM_MOISTURE_IN_SOIL = 0.5, MEDIUM_MOISTURE_IN_MIST = 0.8;
+
+// PlantOutput.medium: its top on the soil line under the plant's origin, sized by the roots
+// (rootReach: the grower's whole roots, and the tubes as packed) or a plug's round the stems
+VerdantGrowingMedium GrowingMedium(const Params& config, const Grower& grower, const Grower::RootReach& rootReach, const PackedTubes& packedTubes) {
+  const Vec3 normal = grower.soilAxis;
+  double spread = rootReach.spread, depth = rootReach.depth, plugSpread = 0;
+  for (uint32_t i = 0; i < packedTubes.tubeCount; i++) {
+    const size_t record = size_t(i) * TUBE_BYTES;
+    const auto first = Get<uint32_t>(packedTubes.tubeBytes, record);
+    const auto parent = Get<uint32_t>(packedTubes.tubeBytes, record + 6);
+    const bool isRoot = (packedTubes.tubeBytes[record + 15] & 16) != 0;
+    const bool fromStem = parent == 0xffffffffu || (packedTubes.tubeBytes[size_t(parent) * TUBE_BYTES + 15] & 16) == 0;
+    const uint32_t pointCount = isRoot ? Get<uint16_t>(packedTubes.tubeBytes, record + 4) : 1;
+    if (!isRoot && parent != 0xffffffffu) continue;
+    for (uint32_t j = first; j < first + pointCount && j < packedTubes.pointCount; j++) {
+      const size_t point = size_t(j) * TUBE_POINT_BYTES;
+      Vec3 position;
+      for (size_t k = 0; k < 3; k++) position[k] = packedTubes.positionMin[k] + Get<uint16_t>(packedTubes.pointBytes, point + k * 2) / 65535.0 * packedTubes.range[k];
+      const double radius = Get<uint16_t>(packedTubes.pointBytes, point + 8) / 65535.0 * packedTubes.radiusMax;
+      const double height = vector3::Dot(position, normal), along = vector3::Len(vector3::AddScaled(position, normal, -height));
+      spread = js::Max(spread, along + radius);
+      if (isRoot) depth = js::Max(depth, radius - height);
+      // (a stem's base, or a root's from it)
+      if (j == first && (!isRoot || fromStem)) plugSpread = js::Max(plugSpread, along + PLUG_COLLAR_RADII * radius);
+    }
+  }
+  const bool inSoil = grower.site.inSoil();
+  VerdantGrowingMedium medium{};
+  // the core's MediumShape but its first value (None) is the output's, in order
+  medium.shape = static_cast<uint8_t>(static_cast<int>(config.mediumShape) - 1);
+  medium.substrate = static_cast<uint8_t>(config.mediumSubstrate);
+  Fill(medium.normal, normal);
+  medium.radiusM = !IsNull(config.mediumRadius) ? config.mediumRadius : js::Max(MIN_MEDIUM_RADIUS, inSoil ? spread * MEDIUM_MARGIN : plugSpread);
+  if (config.mediumShape == MediumShape::Block) medium.depthM = !IsNull(config.mediumDepth) ? config.mediumDepth : (inSoil ? js::Max(MIN_MEDIUM_RADIUS, depth * MEDIUM_MARGIN) : medium.radiusM * PLUG_DEPTH_RATIO);
+  const SubstrateMeasures& measures = SUBSTRATES[static_cast<size_t>(config.mediumSubstrate)];
+  const Vec3 dry = config.mediumAlbedo.null ? measures.dryAlbedo : HexRgb(config.mediumAlbedo.view());
+  double moisture = config.mediumMoisture;
+  if (IsNull(moisture)) {
+    switch (grower.site.medium) {
+    case RootMedium::Soil:
+      moisture = IsNull(config.soilMoisture) ? MEDIUM_MOISTURE_IN_SOIL : config.soilMoisture;
+      break;
+    case RootMedium::WaterCulture:
+      moisture = 1;
+      break;
+    case RootMedium::Mist:
+      moisture = MEDIUM_MOISTURE_IN_MIST;
+      break;
+    case RootMedium::None:
+      moisture = 0;
+      break;
+    }
+  }
+  medium.moisture01 = moisture;
+  medium.wetDarkening01 = measures.wetDarkening;
+  Fill(medium.dryColor, dry);
+  Fill(medium.color, vector3::Scale(dry, 1 - measures.wetDarkening * moisture));
+  medium.grainSizeM = measures.grainSize;
+  medium.roughness01 = 0.95 - 0.3 * moisture;
+  return medium;
+}
+
+// The medium's box: its top's disc, and a block's bottom
+void MediumBounds(const VerdantGrowingMedium& medium, Vec3& boundsMin, Vec3& boundsMax) {
+  for (size_t k = 0; k < 3; k++) {
+    const double halfExtent = medium.radiusM * js::Sqrt(js::Max(0, 1 - medium.normal[k] * medium.normal[k]));
+    const double top = medium.center[k], bottom = medium.center[k] - medium.normal[k] * medium.depthM;
+    boundsMin[k] = js::Min({boundsMin[k], top - halfExtent, bottom - halfExtent});
+    boundsMax[k] = js::Max({boundsMax[k], top + halfExtent, bottom + halfExtent});
+  }
+}
+
+} // namespace
+
 VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptions& options) {
-  grower.releaseAxes();
   const Params& config = grower.config;
+  const bool hasMedium = config.mediumShape != MediumShape::None;
+  const Grower::RootReach rootReach = hasMedium ? grower.rootReach() : Grower::RootReach{};
+  grower.releaseAxes();
   // the organs' box first
   Vec3 organMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, organMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   for (const auto& organSet : grower.bladeOrgans) OrganSetBounds(*organSet, organSet->age, organMin, organMax);
@@ -2250,7 +2352,8 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   // the fallen leaves on the ground at the age (growth.leafLitterYears): those the plant
   // recorded, from where they grew, and each twig cluster's at each fall. Only counted here:
   // each litter set's rows are made when it is quantised, once the leaves before it are freed
-  const double litterYears = js::Max(0, config.leafLitterYears), litterAge = grower.tubes.age;
+  // (a dead plant's litter rots on after it died: its ground is drying.years past its age)
+  const double litterYears = js::Max(0, config.leafLitterYears), litterAge = grower.tubes.age + grower.drying.years;
   std::map<int, size_t> litterCount;                     // template -> its fallen leaves
   std::vector<float> litterGone;                         // each recorded leaf on the ground: LITTER_GONE_STRIDE
   std::vector<int> litterGoneId;                         // and its template
@@ -2299,14 +2402,14 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
           // each autumn, at its time in the year
           for (double year = js::Floor(litterAge - litterYears - fallsAt) + 1; year + fallsAt <= litterAge; year++) {
             const double fell = year + fallsAt;
-            if (fell >= appear && fell < gone && litterAge < fell + litterYears) onFall(from, length, row[17], light, fell, year);
+            if (fell >= appear && fell < gone && fell <= grower.tubes.age && litterAge < fell + litterYears) onFall(from, length, row[17], light, fell, year);
           }
         } else {
           // an evergreen's: each once in its foliageSeasons, at a time of its own
           const double falls = litterYears / js::Max(0.5, config.foliageSeasons);
           for (int k = 0; k < int(js::Ceil(falls)); k++) {
             const double share = Hash32(from[0], from[1], from[2], k, 31) / 4294967296.0, fell = litterAge - litterYears * Hash32(from[0], from[1], from[2], k, 37) / 4294967296.0;
-            if (share < falls - k && fell >= appear && fell < gone) onFall(from, length, row[17], light, fell, k);
+            if (share < falls - k && fell >= appear && fell < gone && fell <= grower.tubes.age) onFall(from, length, row[17], light, fell, k);
           }
         }
       }
@@ -2612,6 +2715,8 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
       boundsMin[k] = js::Min(boundsMin[k], box.center[k] - halfExtent);
       boundsMax[k] = js::Max(boundsMax[k], box.center[k] + halfExtent);
     }
+  const std::optional<VerdantGrowingMedium> medium = hasMedium ? std::optional(GrowingMedium(config, grower, rootReach, packedTubes)) : std::nullopt;
+  if (medium) MediumBounds(*medium, boundsMin, boundsMax);
   if (packedTubes.pointCount) {
     for (uint32_t j = 0; j < packedTubes.pointCount; j++) {
       const size_t pointByteOffset = size_t(j) * TUBE_POINT_BYTES;
@@ -2770,7 +2875,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     quantisedSets[i] = {};
   }
   plant.organSets = PackOrgans(block, grower, packedTubes.pointIndexOf);
-  Fill(plant.lightDir, grower.lightDirection);
+  Fill(plant.lightDir, grower.lightToward({0, 0, 0}));
   plant.season = config.season;
   Fill(plant.seasonKeys, grower.seasonKeys);
   std::vector<double> changes;
@@ -2786,6 +2891,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     plant.cropLoad = block.list(grower.cropLoad);
     plant.cropMassKg = block.add(grower.cropMassKg);
   }
+  if (medium) plant.medium = block.add(*medium);
   plant.stats.triangles = static_cast<uint32_t>(grower.stats.tris);
   plant.stats.branches = static_cast<uint32_t>(grower.stats.branches);
   plant.stats.leaves = static_cast<uint32_t>(grower.stats.leaves);
