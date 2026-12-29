@@ -1028,10 +1028,14 @@ struct ClusterTemplate {
   std::vector<SitePair> sites;
   // its leaves, for the litter they leave (growth.leafLitterYears): FALLEN_STRIDE floats each,
   // its place in the cluster's frame (x, y, z), its length (cluster units), when in the year it
-  // falls (season units; -1: an evergreen's, not by season) and its light
-  static constexpr size_t FALLEN_STRIDE = 6;
+  // falls (season units; -1: an evergreen's, not by season), its light and its leaf set (an
+  // index in fallenSources, each a LeafSetKey: the plant's own sets are found by it)
+  static constexpr size_t FALLEN_STRIDE = 7;
   std::vector<float> fallen;
+  std::vector<uint64_t> fallenSources;
 };
+// a leaf set's template, as a key: equal for the same leaf in two growers of the same settings
+uint64_t LeafSetKey(const Grower::LeafSet& leafSet);
 std::array<double, 8> DescribeCluster(const ClusterDesc& c);
 // a leaf template's vertex (position, normal) bent along its length (th: the curl)
 std::array<double, 6> BendLeafVertex(double positionX, double positionY, double positionZ, double normalX, double normalY, double normalZ, double bendX, double bendY, double curl);

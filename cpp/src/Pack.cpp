@@ -2355,11 +2355,12 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   // each litter set's rows are made when it is quantised, once the leaves before it are freed
   // (a dead plant's litter rots on after it died: its ground is drying.years past its age)
   const double litterYears = js::Max(0, config.leafLitterYears), litterAge = grower.tubes.age + grower.drying.years;
-  std::map<int, size_t> litterCount;                     // template -> its fallen leaves
-  std::vector<float> litterGone;                         // each recorded leaf on the ground: LITTER_GONE_STRIDE
-  std::vector<int> litterGoneId;                         // and its template
-  std::vector<const Grower::ClusterSet*> litterClusters; // the cluster sets that shed leaves
-  int clusterLitterId = -1;
+  std::map<int, size_t> litterCount;                                    // template -> its fallen leaves
+  std::vector<float> litterGone;                                        // each recorded leaf on the ground: LITTER_GONE_STRIDE
+  std::vector<int> litterGoneId;                                        // and its template
+  std::vector<const Grower::ClusterSet*> litterClusters;                // the cluster sets that shed leaves
+  std::map<int, std::vector<int>> clusterSourceLitter;                  // cluster template -> each fallenSource's litter template (-1: none yet)
+  std::set<int> clusterLitterIds;                                       // the litter templates cluster leaves fall to
   constexpr size_t LITTER_GONE_STRIDE = Grower::LeafSet::LITTER_STRIDE; // a gone row's position, length axis, order, light; when it fell
   // a leaf that fell from `from` lies flat, up to 0.3 of its fall from under it
   // the litter, kept compact (its rows never bend) in pieces that fit room already freed
@@ -2389,7 +2390,8 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     pieces.back().rows.push_back(CompactInstanceRow(row.data(), &litterTone));
     Append(pieces.back().life, {fell, js::POSITIVE_INFINITY}); // (on the ground still at the age)
   };
-  // each twig cluster leaf's falls on the ground at the age: onFall(from, length, order, light, fell, salt)
+  // each twig cluster leaf's falls on the ground at the age: onFall(from, length, order, light,
+  // fell, salt, source), source its leaf set's index in the template's fallenSources
   auto clusterFalls = [&](const Grower::ClusterSet& clusterSet, auto&& onFall) {
     const std::vector<float>& fallen = (*grower.clusterContext->pool)[size_t(clusterSet.templateIndex)].fallen;
     for (size_t i = 0; i < size_t(clusterSet.instanceCount); i++) {
@@ -2399,18 +2401,19 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
         const Vec3 from{row[0] + row[3] * fallen[f] + row[6] * fallen[f + 1] + row[9] * fallen[f + 2], row[1] + row[4] * fallen[f] + row[7] * fallen[f + 1] + row[10] * fallen[f + 2],
                         row[2] + row[5] * fallen[f] + row[8] * fallen[f + 1] + row[11] * fallen[f + 2]};
         const double length = fallen[f + 3] * size, fallsAt = fallen[f + 4], light = fallen[f + 5];
+        const auto source = size_t(fallen[f + 6]);
         if (fallsAt >= 0) {
           // each autumn, at its time in the year
           for (double year = js::Floor(litterAge - litterYears - fallsAt) + 1; year + fallsAt <= litterAge; year++) {
             const double fell = year + fallsAt;
-            if (fell >= appear && fell < gone && fell <= grower.tubes.age && litterAge < fell + litterYears) onFall(from, length, row[17], light, fell, year);
+            if (fell >= appear && fell < gone && fell <= grower.tubes.age && litterAge < fell + litterYears) onFall(from, length, row[17], light, fell, year, source);
           }
         } else {
           // an evergreen's: each once in its foliageSeasons, at a time of its own
           const double falls = litterYears / js::Max(0.5, config.foliageSeasons);
           for (int k = 0; k < int(js::Ceil(falls)); k++) {
             const double share = Hash32(from[0], from[1], from[2], k, 31) / 4294967296.0, fell = litterAge - litterYears * Hash32(from[0], from[1], from[2], k, 37) / 4294967296.0;
-            if (share < falls - k && fell >= appear && fell < gone && fell <= grower.tubes.age) onFall(from, length, row[17], light, fell, k);
+            if (share < falls - k && fell >= appear && fell < gone && fell <= grower.tubes.age) onFall(from, length, row[17], light, fell, k, source);
           }
         }
       }
@@ -2447,8 +2450,11 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
       packTemplate.needleWidth = leafSet.needleWidth;
       return litterTemplateOf[leafIndex] = templateIndexOf(std::move(packTemplate));
     };
-    int clusterLeaves = -1; // the template a twig cluster's fallen leaves take: the plant's commonest leaf
+    // a twig cluster's fallen leaf takes the plant's own leaf set of its leaf (by LeafSetKey),
+    // else the plant's commonest leaf
+    int clusterLeaves = -1;
     double clusterLeavesCount = -1;
+    std::map<uint64_t, int> leafSetOfKey;
     for (size_t leafIndex = 0; leafIndex < grower.leafSets.size(); leafIndex++) {
       const Grower::LeafSet& leafSet = grower.leafSets[leafIndex];
       if (leafSet.isWood || leafSet.lods.empty() || leafSet.lods[0].indices.empty()) continue;
@@ -2457,6 +2463,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
         clusterLeavesCount = count;
         clusterLeaves = int(leafIndex);
       }
+      leafSetOfKey.emplace(LeafSetKey(leafSet), int(leafIndex));
     }
     for (const int leafIndex : leafList) {
       const Grower::LeafSet& leafSet = grower.leafSets[size_t(leafIndex)];
@@ -2471,11 +2478,21 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     }
     if (clusterLeaves >= 0 && grower.clusterContext && grower.clusterContext->pool)
       for (const Grower::ClusterSet& clusterSet : grower.clusterSets) {
-        if ((*grower.clusterContext->pool)[size_t(clusterSet.templateIndex)].fallen.empty()) continue;
-        clusterLitterId = litterTemplate(clusterLeaves);
-        size_t falls = 0;
-        clusterFalls(clusterSet, [&](const Vec3&, double, double, double, double, double) { falls++; });
-        if (falls) litterCount[clusterLitterId] += falls;
+        const ClusterTemplate& clusterTemplate = (*grower.clusterContext->pool)[size_t(clusterSet.templateIndex)];
+        if (clusterTemplate.fallen.empty()) continue;
+        std::vector<int> sourceLeafSet; // each fallenSource's
+        for (const uint64_t key : clusterTemplate.fallenSources) {
+          const auto own = leafSetOfKey.find(key);
+          sourceLeafSet.push_back(own == leafSetOfKey.end() ? clusterLeaves : own->second);
+        }
+        std::vector<int>& ids = clusterSourceLitter.try_emplace(clusterSet.templateIndex, sourceLeafSet.size(), -1).first->second;
+        clusterFalls(clusterSet, [&](const Vec3&, double, double, double, double, double, size_t source) {
+          if (ids[source] < 0) {
+            ids[source] = litterTemplate(sourceLeafSet[source]);
+            clusterLitterIds.insert(ids[source]);
+          }
+          litterCount[ids[source]]++;
+        });
         litterClusters.push_back(&clusterSet);
       }
     for (const auto& [id, count] : litterCount) {
@@ -2494,9 +2511,13 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
       const float* entry = &litterGone[g * LITTER_GONE_STRIDE];
       fall(pieces, {entry[0], entry[1], entry[2]}, js::Hypot(entry[3], entry[4], entry[5]), entry[6], entry[7], entry[8], entry[3]);
     }
-    if (id == clusterLitterId)
-      for (const Grower::ClusterSet* clusterSet : litterClusters)
-        clusterFalls(*clusterSet, [&](const Vec3& from, double length, double order, double light, double fell, double salt) { fall(pieces, from, length, order, light, fell, salt); });
+    if (clusterLitterIds.contains(id))
+      for (const Grower::ClusterSet* clusterSet : litterClusters) {
+        const std::vector<int>& ids = clusterSourceLitter[clusterSet->templateIndex];
+        clusterFalls(*clusterSet, [&](const Vec3& from, double length, double order, double light, double fell, double salt, size_t source) {
+          if (ids[source] == id) fall(pieces, from, length, order, light, fell, salt);
+        });
+      }
   };
   // the fruit on the ground at the age (fruit.groundYears): each fruit's falls, every year from
   // the first after it appears, lying on its side where it landed; ripe from the fall till gone

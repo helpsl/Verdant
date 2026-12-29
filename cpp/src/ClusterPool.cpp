@@ -41,7 +41,7 @@ std::deque<Kept>& KeptPools() {
 
 // Bytes of another layout are refused.
 constexpr uint32_t POOL_MAGIC = 0x6c6f6f70; // 'pool'
-constexpr uint32_t POOL_FORMAT = 3;
+constexpr uint32_t POOL_FORMAT = 4;
 
 void SerializeSite(ByteWriter& writer, const ClusterTemplate::LocalSite& site) {
   writer.raw(site.position);
@@ -115,7 +115,7 @@ void ClearClusterPools() { KeptPools().clear(); }
 void WriteClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint8_t>& out) {
   size_t expected = out.size() + 12;
   for (const ClusterTemplate& clusterTemplate : pool) {
-    expected += ByteWriter::meshBytes(clusterTemplate.wood) + 256 + clusterTemplate.sites.size() * 512 + clusterTemplate.fallen.size() * 4;
+    expected += ByteWriter::meshBytes(clusterTemplate.wood) + 256 + clusterTemplate.sites.size() * 512 + clusterTemplate.fallen.size() * 4 + clusterTemplate.fallenSources.size() * 8;
     for (const MeshBuffer& level : clusterTemplate.woodLevels) expected += ByteWriter::meshBytes(level);
     for (const MeshBuffer& level : clusterTemplate.levels) expected += ByteWriter::meshBytes(level);
   }
@@ -143,6 +143,7 @@ void WriteClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint
       SerializeSite(writer, sitePair.lastYear);
     }
     writer.vector(clusterTemplate.fallen);
+    writer.vector(clusterTemplate.fallenSources);
   }
 }
 
@@ -177,6 +178,7 @@ bool ReadClusterPool(std::span<const uint8_t> bytes, std::vector<ClusterTemplate
       SerializeSite(reader, sitePair.lastYear);
     }
     reader.vector(clusterTemplate.fallen);
+    reader.vector(clusterTemplate.fallenSources);
     if (!reader.valid) return false;
   }
   return reader.valid && reader.cursor == reader.end;
