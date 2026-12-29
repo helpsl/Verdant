@@ -467,7 +467,9 @@ std::string EmitTs(const Definition& definition) {
       out += "}\n";
       if (&declared == root) {
         const Struct* orders = definition.orderStruct();
-        out += "\ntype DeepPartial<T> = { [K in keyof T]?: T[K] extends readonly unknown[] ? T[K] : T[K] extends object | null ? DeepPartial<T[K]> : T[K] };\n";
+        out += "\n// An array of structs may be given in part: a fixed array (T[N]) starts each element from its\n"
+               "// default; an open list (T[]) still needs every member, which the reader checks.\n";
+        out += "type DeepPartial<T> = { [K in keyof T]?: T[K] extends readonly (infer E)[] ? (E extends object ? DeepPartial<E>[] : T[K]) : T[K] extends object | null ? DeepPartial<T[K]> : T[K] };\n";
         if (orders) {
           out += "\n/** The values of one order that differ from the order below. */\nexport type " + prefix + OrderPatchName(orders->name) + " = DeepPartial<" + prefix + orders->name + ">;\n";
         }
