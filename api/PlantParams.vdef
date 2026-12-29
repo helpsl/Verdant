@@ -264,6 +264,11 @@ struct Tropism {
   gravitropismOnset: f64 = 0 @range(0, 2) @core(gravTropOnset)
   // Phototropism. Order 0's is 1.65 times as strong at 0 g, fading to this value at 0.3 g.
   phototropism: f64 = 0.45 @range(-0.5, 1.5) @core(photo)
+  // Setting Out Toward the Light: below 0.3 g, how far a main stem's first direction (and a
+  // sucker's) turns from the vertical toward the light, as a seedling's does when no gravity
+  // holds it upright: 1 along the light at 0 g, fading to none at 0.3 g. 0 = upright as on Earth.
+  // Order 0's only.
+  setOutTowardLight01: f64 = 0 @range(0, 1) @core(setOutTowardLight)
   // Autotropism.
   autotropism01: f64 = 0.3 @range(0, 1) @core(autotropism)
   // Self-Weight Sag at 1 g: an axis's bend under its own weight (× flexuralCompliance). The
@@ -786,9 +791,10 @@ struct Armature {
 struct Environment {
   // Gravity (m/s²). 0 orbit, 1.62 the Moon, 3.72 Mars. Weight (sag, droop, the crop's bend, what
   // hangs or falls) is linear in it; what the plant senses of it saturates (gravitySenseHalfG).
-  // Below 1 g the main axis follows the light harder (up to 0.3 g), laterals stand out toward a
-  // right angle, nutation weakens, and roots run shallow, wander and turn from the light:
-  // docs/gravity.md.
+  // Below 1 g the main axis follows the light harder (up to 0.3 g, and below it can set out from
+  // the seed toward the light: tropism.setOutTowardLight01), laterals stand out
+  // toward a right angle, nutation weakens, and roots run shallow, wander and turn from the
+  // light: docs/gravity.md.
   gravityMps2: f64 = 9.81 @range(0, 15) @core(gravity)
   // Gravity Sensing: Half Response At (g; 0 = linear in g). The sensed share of gravity is s(1 + h)
   // / (s + h), s in Earth gravities and h this value: 0 at 0 g, 1 at 1 g, with 0.1 about 0.69 on
@@ -806,6 +812,13 @@ struct Environment {
   lightAzimuthDeg: f64 = 45 @range(0, 360) @core(lightAz)
   // Light Elevation. Above the horizontal.
   lightElevationDeg: f64 = 62 @range(-20, 90) @core(lightEl)
+  // Lamps: lights near the plant, each a point (a grow light over a shelf, a bulb, a window's
+  // patch of sky beside a sill). With any lamp given they are the light instead of the distant
+  // one (lightAzimuthDeg, lightElevationDeg): at every point it is the sum of theirs, each falling
+  // off with the square of its distance and coming from its own direction. The shoots turn to it
+  // (phototropism), the leaves are lit and shaded by it, shaded shoots are shed by it, and at low
+  // gravity a seedling sets out toward it.
+  lamps: Lamp[4] @core(lamp)
   // Season. The time of year shown: 0 start of spring .. 1 end of winter
   // (leaves' colour and fall, flowers and fruit by the growth dates); only what's drawn,
   // not what's built.
@@ -863,6 +876,16 @@ struct Environment {
   // Roots in soil only.
   soilPH: f64? = null @range(3, 9)
   support: Support
+}
+
+// A lamp near the plant (environment.lamps).
+struct Lamp {
+  // Where it is, [x, y, z] (m, the plant's frame: the base at the origin, +Y up). null: no lamp.
+  positionM: f64[3]? = null @core(position)
+  // Its light at 1 m, as a share of what the plant needs to grow as in full sun (the distant
+  // light's): 1 lights a leaf 1 m from it as the sun would, 4 one 2 m from it. A point nearer
+  // than 5 cm is lit as at 5 cm.
+  strength: f64 = 1 @range(0, 100)
 }
 
 // A support the plant grows on (a scene prop, meshes.support).
@@ -1535,6 +1558,11 @@ struct Rosette {
   headPeel: f64 = 0.3 @range(0, 1.5)
   // Head Blanching (Pale Inner Leaves).
   headBlanch01: f64 = 0.6 @range(0, 1) @core(headBlanch)
+  // Turn To The Light: how far a basal rosette (and a tussock, and a stolon's daughter
+  // rosette) turns its axis, and its leaves with it, toward the light, 0 (upright, the default)
+  // .. 1 (its axis along the light's direction at its centre): a rosette on a windowsill or
+  // under a lamp to one side, or one grown in orbit.
+  lightTurn01: f64 = 0 @range(0, 1) @core(rosetteLightTurn)
   // Leaf Sheath (pseudostem), × leaf size.
   leafSheathRatio: f64 = 0 @range(0, 1.5) @core(leafSheathLength)
   // Crown Leaf Stagger: an apical rosette's leaves leave the stem one above another, the

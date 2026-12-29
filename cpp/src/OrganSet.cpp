@@ -48,7 +48,7 @@ const FoliageLight& CrownField(const OrganSet& organSet, double ageFraction) {
 }
 
 double LightThrough(const LightKeys& lightKeys, const FoliageLight& foliageLight, const Vec3& point) {
-  const double sun = js::Exp(-lightKeys.extinction * foliageLight.depth(point, lightKeys.sunDirection));
+  const double sun = lightKeys.lamps.empty() ? js::Exp(-lightKeys.extinction * foliageLight.depth(point, lightKeys.sunDirection)) : LampLightThrough(foliageLight, point, lightKeys.lamps, lightKeys.extinction);
   if (lightKeys.skyFraction <= 0) return sun;
   double sky = 0;
   for (const Vec3& skyDirection : lightKeys.sky) sky += js::Exp(-lightKeys.extinction * foliageLight.depth(point, skyDirection));

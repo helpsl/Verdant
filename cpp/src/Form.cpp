@@ -16,7 +16,7 @@ namespace verdant {
 namespace {
 
 constexpr uint32_t FORM_MAGIC = 0x6d726f66; // 'form'
-constexpr uint32_t FORM_FORMAT = 4;
+constexpr uint32_t FORM_FORMAT = 5;
 
 // Structs with padding are written field by field: a raw copy would carry the padding's
 // bytes, which differ build to build, and the form's bytes must depend on the plant alone.
@@ -213,6 +213,7 @@ void SerializeLightHead(IO& io, L& lightKeys) {
   io.raw(lightKeys.extinction);
   io.raw(lightKeys.sunDirection);
   io.vec(lightKeys.sky);
+  io.vec(lightKeys.lamps);
   io.raw(lightKeys.skyFraction);
   io.raw(lightKeys.end);
   io.raw(lightKeys.last);

@@ -26,6 +26,7 @@ struct LightKeys {
   int cellsPerSide = 1;
   double extinction = 0;      // extinction
   Vec3 sunDirection{0, 1, 0}; // to the sun
+  std::vector<Lamp> lamps;    // with any, the light instead of the sun's
   std::vector<Vec3> sky;      // the sky's directions
   double skyFraction = 0, end = 1;
   std::vector<std::vector<float>> snaps;

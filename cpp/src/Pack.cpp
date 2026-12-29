@@ -11,6 +11,7 @@
 #include "LeafCards.hpp"
 #include "LeafTone.hpp"
 #include "LeafVeins.hpp"
+#include "LightField.hpp"
 #include "Mesh.hpp"
 #include "OrganMesh.hpp"
 #include "OrganSet.hpp"
@@ -2009,8 +2010,7 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     skin.blush01 = Clamp(config.fruitBlush, 0, 1);
     Fill(skin.blushColor, HexRgb(config.fruitBlushColor.view()));
     skin.blushStreaks01 = Clamp(config.fruitBlushStreaks, 0, 1);
-    const double lightAzimuth = DegreesToRadians(config.lightAz), lightElevation = DegreesToRadians(config.lightEl);
-    Fill(skin.blushToward, vector3::Norm({js::Cos(lightElevation) * js::Cos(lightAzimuth), js::Sin(lightElevation), js::Cos(lightElevation) * js::Sin(lightAzimuth)}));
+    Fill(skin.blushToward, LightToward({0, 0, 0}, DistantLightDirection(config), LampsOf(config)));
     skin.stripeContrast01 = Clamp(config.fruitStripeContrast, 0, 1);
     Fill(skin.russetColor, HexRgb(config.fruitRussetColor.view()));
     Fill(skin.lenticelColor, HexRgb(config.fruitLenticelColor.view()));
@@ -2770,7 +2770,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     quantisedSets[i] = {};
   }
   plant.organSets = PackOrgans(block, grower, packedTubes.pointIndexOf);
-  Fill(plant.lightDir, grower.lightDirection);
+  Fill(plant.lightDir, grower.lightToward({0, 0, 0}));
   plant.season = config.season;
   Fill(plant.seasonKeys, grower.seasonKeys);
   std::vector<double> changes;

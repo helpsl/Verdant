@@ -558,7 +558,10 @@ public:
   static bool keepsDeadLeaves(const Branch& branch, double nodeKey) { return Hash32(branch.seed, nodeKey, 0x646c66) / 4294967296.0 < DEAD_LEAVES_KEPT; }
   std::optional<Support> support;
   std::optional<double> minShootRadius;
-  Vec3 lightDirection{}, windDirection{};
+  Vec3 lightDirection{}, windDirection{}; // lightDirection: the distant light's
+  std::vector<Lamp> lamps;                // environment.lamps: with any, the light instead of the distant one
+  // where the light at a point comes from (unit)
+  Vec3 lightToward(const Vec3& point) const { return LightToward(point, lightDirection, lamps); }
   double skyFraction;
   std::vector<Vec3> skyDirections;
   double waterY, substrateTilt;
@@ -793,7 +796,7 @@ public:
   std::optional<Span> playbackLife(const Span& interval, bool now) const;
   double playbackRadius(const Branch& branch, const Node& node, const Span& life) const { return woodRadius(branch, node, (life[0] + js::Min(life[1], ageYears)) / 2); }
   // the organ meshes
-  void emitHeadLeaf(const Vec3& base, const Vec3& radial, double headFraction, double headRadius, double elongation, double fullWrapAngle, double peel,
+  void emitHeadLeaf(const Vec3& base, const Vec3& axis, const Vec3& radial, double headFraction, double headRadius, double elongation, double fullWrapAngle, double peel,
                     const Color& color, const Vec3& wind, double occlusion) const;
   void emitFoliarOrgan(const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double size, const Vec3& wind, double order,
                        std::optional<double> archOverride = std::nullopt, double colorTint = 1.0);
@@ -889,6 +892,7 @@ public:
   Vec3 alongSubstrate(const Vec3& direction, double lift) const { return vector3::Norm(vector3::AddScaled(direction, upAxis, lift - vector3::Dot(direction, upAxis))); }
   int leafState(const Branch& br, const Node& node, double yearTime) const;
   double lightIn(const FoliageLight& foliageLight, const Vec3& p) const;
+  Vec3 setOutToward(const Vec3& base, const Vec3& direction) const;
   double lightAt(const Vec3& point) const { return lightIn(foliage, point); }
   const Params& orderSettings(double order) const { return orderConfigs[static_cast<size_t>(Clamp(js::Floor(order), 0, static_cast<double>(orderConfigs.size()) - 1))]; }
   const Params& nodeSettings(double order, const Node& node) const {
