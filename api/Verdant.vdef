@@ -392,7 +392,9 @@ export type Preset = VerdantPreset;
 // wood.barkSeed: each plant its own bark (0, the default: the pattern's own layout).
 // wood.oldBarkFurrowTwistDeg .. oldBarkIrregularity01: the old bark's own shape (null, the
 // default: the bark's).
-const API_VERSION: i32 = 39
+// 40: rosette.startAngleDeg and individuality01: a rosette's first leaf's azimuth, and how far
+// the seed moves its leaf count, size and pitch plant to plant (0, the default: as before).
+const API_VERSION: i32 = 40
 
 // A pass of the build as it starts: its name, and the fraction of the build done.
 event Progress(pass: string, fraction: f64)

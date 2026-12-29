@@ -1486,6 +1486,21 @@ struct Rosette {
   innerLeafAngleDeg: f64? = null @core(rosetteInnerDeg)
   // Pitch (degrees from vertical) of a rosette's outer leaves. null = auto.
   outerLeafAngleDeg: f64? = null @core(rosetteOuterDeg)
+  // Rosette Start Angle: the azimuth (degrees about the plant's axis, from its x axis toward
+  // its z axis; an apical rosette's from its stem tip's normal) of a rosette's first leaf, the
+  // rest following it on the divergence angle; for basal and apical rosettes and tussocks.
+  // null = from the seed while individuality01 is above 0, else 0 (every seed's first leaf the
+  // same way).
+  startAngleDeg: f64? = null @range(0, 360) @core(rosetteStartDeg)
+  // Rosette Individuality: how far the seed moves a rosette's (basal or apical, or a tussock's)
+  // leaf count (up to ±30 % at 1, its stolons' daughters in proportion), leaf size (±20 %) and
+  // pitch (±0.12 of it), plant to plant, and each leaf's pitch (±7 degrees) and size (±10 %)
+  // round them; above 0 the first leaf's azimuth comes from the seed too (startAngleDeg null).
+  // 0 = every seed's rosette the same but for small jitter. Suggested: about 0.5 for a uniform
+  // cultivar (a lettuce's or a spinach's leaf count varies about ±10 % plant to plant in one bed,
+  // coefficient of variation 5 .. 12 %), 0.8 .. 1 for a wild rosette (a dandelion's, a
+  // plantain's).
+  individuality01: f64 = 0 @range(0, 1) @core(rosetteIndividuality)
   // Droop (degrees) of an apical rosette's outer leaves (20..170). null = auto.
   crownDroopDeg: f64? = null
   // Furled leaves: an apical rosette's youngest simple leaves still rolled up into a spike
