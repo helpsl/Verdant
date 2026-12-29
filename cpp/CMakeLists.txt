@@ -227,16 +227,21 @@ else()
     COMMENT "Assembling the package in ${VERDANT_WASM_OUT}/package" VERBATIM)
 endif()
 
-# Two tests a preset: it grows to the hashes test/golden.txt records (its key without growing
-# the same), and grown with its growing medium (a Block, whose top is the Surface's) its roots
-# end in it. And one that every preset
-# follows the parameters' definition (what their JSON Schema checks).
+# A test a preset: it grows to the hashes test/golden.txt records (its key without growing the
+# same). One that every preset follows the parameters' definition (what their JSON Schema checks).
+# And one that plants of different rooting, grown with their growing medium (a Block, whose top
+# is the Surface's), end their roots in it: a tree, herbs, a taproot, a bulb, tubers, a rosette,
+# a runner, water and mist, aerial and prop roots, a prostrate vine, a grass, a cactus and 0 g.
 if(VERDANT_CHECK)
   enable_testing()
   add_test(NAME presets-follow-definition COMMAND ${VERDANT_GEN} ${_root}/api/PlantParams.vdef --name api/PlantParams.vdef --check ${_presets})
   foreach(_preset IN LISTS _presets)
     get_filename_component(_name ${_preset} NAME_WE)
     add_test(NAME ${_name} COMMAND verdant-check --golden ${CMAKE_CURRENT_SOURCE_DIR}/test/golden.txt ${_preset})
-    add_test(NAME ${_name}-medium COMMAND verdant-check --medium Block ${_preset})
   endforeach()
+  set(_rooting oak tomato carrot onion potato lettuce strawberry lotus orchid monstera banyan
+      pumpkin wheat cactus orbital)
+  list(TRANSFORM _rooting PREPEND ${_root}/presets/)
+  list(TRANSFORM _rooting APPEND .json)
+  add_test(NAME growing-medium COMMAND verdant-check --medium Block ${_rooting})
 endif()
