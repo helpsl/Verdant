@@ -22,6 +22,7 @@
 #include "OrganMesh.hpp"
 #include "OrganSet.hpp"
 #include "ParamEnums.hpp"
+#include "Support.hpp"
 
 namespace verdant {
 
@@ -282,6 +283,18 @@ void Grower::cropBend() {
     mesh->cropOffsets = std::move(offsets);
     mesh->hasCropOffsets = true;
   }
+  // a tube point bent: no further from a support than its reach, and out of a Given one
+  // (FLOAT_SLACK_M: a point held at the reach, as the tubes' floats keep it)
+  constexpr double FLOAT_SLACK_M = 1e-5;
+  auto bySupport = [&](const Vec3& rest, Vec3 bent, double radius) {
+    if (!support) return bent;
+    if (std::isfinite(support->reach)) {
+      const std::optional<Surface> nearest = QuerySurface(bent, support), restNearest = QuerySurface(rest, support);
+      if (nearest && restNearest && nearest->distance > support->reach && restNearest->distance <= support->reach + FLOAT_SLACK_M) bent = vector3::AddScaled(nearest->closest, nearest->normal, support->reach);
+    }
+    if (support->keepsOut() && !KeepOut(bent, support, radius)) bent = rest;
+    return bent;
+  };
   // the tubes: a point moves as its node
   {
     std::vector<float>& points = tubes.points;
@@ -296,7 +309,7 @@ void Grower::cropBend() {
       if (!node || !node->hasCropMotion()) continue;
       const size_t pointStart = j * TUBE_POINT_STRIDE;
       const Vec3 position{points[pointStart], points[pointStart + 1], points[pointStart + 2]}, normal{points[pointStart + 3], points[pointStart + 4], points[pointStart + 5]};
-      const Vec3 setPosition = held(position, apply(cropOf(*node).set, position), 0), fullPosition = held(position, apply(cropOf(*node).full, position), 0);
+      const Vec3 setPosition = bySupport(position, held(position, apply(cropOf(*node).set, position), 0), node->radius), fullPosition = bySupport(position, held(position, apply(cropOf(*node).full, position), 0), node->radius);
       const Mat3& rotation = cropOf(*node).set.rotation;
       const Vec3 rotatedNormal = vector3::Norm({rotation[0] * normal[0] + rotation[1] * normal[1] + rotation[2] * normal[2], rotation[3] * normal[0] + rotation[4] * normal[1] + rotation[5] * normal[2], rotation[6] * normal[0] + rotation[7] * normal[1] + rotation[8] * normal[2]});
       for (size_t axis = 0; axis < 3; axis++) {

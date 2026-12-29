@@ -86,7 +86,9 @@ enum LightKind { None Distant Point }
 // circling the plant, an orbit).
 enum LightPath { Fixed Sun Keyframes }
 
-enum SupportKind { None Stake Trellis Mesh Pergola Pillar Wall Pod }
+// What the plant grows on: none; one of the built-in props, drawn with it (meshes.support);
+// or Given, the caller's own shapes (support.capsules and support.boxes), not drawn.
+enum SupportKind { None Stake Trellis Mesh Pergola Pillar Wall Pod Given }
 
 // The growing medium's own surface in the output (PlantOutput.medium): none; its surface at the
 // soil line, a disc; or a block of it under that line, a cylinder (a plug, a root ball, a pot's fill).
@@ -984,9 +986,10 @@ struct LightKeyframe {
   positionM: f64[3]? = null @core(position)
 }
 
-// A support the plant grows on (a scene prop, meshes.support).
+// A support the plant grows on (a scene prop, meshes.support), or the caller's own shapes.
 struct Support {
-  // Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod.
+  // Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod, Given (the
+  // caller's capsules and boxes).
   kind: SupportKind = None @core(supportMode)
   // Support Height.
   heightM: f64 = 2 @range(0.3, 5) @core(supportHeight)
@@ -1003,6 +1006,38 @@ struct Support {
   // Albedo of the support (post, wires, wall).
   // Weathered wood about 0.1 .. 0.3, galvanised wire and painted posts up to 0.85.
   albedo: Albedo = [0.254, 0.171, 0.093] @range(0.02, 0.85) @core(supportColor)
+  // With kind Given: posts, pipes, rails, wires and beams, each the points within its radius
+  // of a segment (PlantOutput's SupportCapsule without its colour). Climbers climb them and
+  // every axis keeps out of them, turned aside or stopped at their surface. Not drawn: the
+  // caller has them.
+  capsules: GivenCapsule[] @core(givenCapsules)
+  // With kind Given: walls, fences, shelves and planks, each a box (PlantOutput's SupportBox
+  // without its colour), held and kept out of as the capsules are. Not drawn.
+  boxes: GivenBox[] @core(givenBoxes)
+  // Reach Past a Support (m): how far an axis that has come within this of a support may
+  // grow from it; there it turns back to it, or hangs where gravity pulls, and goes no
+  // further. Held from its first point within reach (a stem rooted further off grows to the
+  // support freely). null: 0.3 for Given, no limit for the built-in kinds.
+  reachM: f64? = null @range(0.02, 5) @core(supportReach)
+}
+
+// A capsule of support.capsules, in the plant's frame (m, +Y up, the plant's base at the origin).
+struct GivenCapsule {
+  // The segment's start (m).
+  start: f64[3]
+  // The segment's end (m); the start again for a ball.
+  end: f64[3]
+  // Its radius (m): a 40 mm pipe's 0.02.
+  radius: f64 @range(0.001, 5)
+}
+
+// A box of support.boxes, in the plant's frame (m): the points center ± a share of each half axis.
+struct GivenBox {
+  // Its centre (m).
+  center: f64[3]
+  // Its three half axes (m), each a direction and half the box's length along it, at right
+  // angles to each other.
+  halfAxes: f64[3][3]
 }
 
 // Time: years to maturity, seasons of foliage.
@@ -1011,6 +1046,16 @@ struct Growth {
   yearsToMaturity: f64 = 1 @range(1, 200)
   // Leaf Longevity (Years on the Shoot). Years of growth that keep leaves.
   foliageSeasons: f64 = 3 @range(0.5, 40)
+  // Twig Extension (Years): how many years a fine lateral twig (an axis with no laterals of its
+  // own, off its parent below the parent's tip) goes on lengthening from its terminal bud, its
+  // length laid down over them, a year's increment at a time: so long after the crown's growth
+  // front has slowed, its tip still makes new leafy shoot and its last foliageSeasons of growth
+  // keep their leaves. A twig in too deep a shade for its order's shadeTolerance01 still loses
+  // its leaves and dies at the shade checks, so only lit twigs live on. 1 = grown in its first
+  // year (as the plant's other twigs). A conifer's lateral branchlet extends from its terminal
+  // bud each year it is lit, a spray holding several years' increments (Kozlowski and Pallardy,
+  // Physiology of Woody Plants); a short shoot or spur likewise for years.
+  twigExtensionYears: f64 = 1 @range(1, 20)
   // Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies
   // on the ground under the plant before it has rotted away, drawn there as instances in
   // rosette.deadLeafAlbedo (InstanceSet.litter); 0 none. Measured, to about a third left:

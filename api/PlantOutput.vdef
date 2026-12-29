@@ -1639,7 +1639,8 @@ record PlantOutput {
   key: hash64
   // Stakes, trellis wires, walls and an epiphyte's plank the plant grew on (scene props,
   // not the plant; static), as shapes in the plant frame with linear RGB colours and the
-  // `support` material.
+  // `support` material. Not a Given support's shapes (environment.support.capsules and
+  // boxes), which the caller has.
   supports: Supports
   // The plant's age (years since it began): what the output shows, and the latest
   // time growth playback reaches.
