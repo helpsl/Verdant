@@ -324,6 +324,12 @@ public:
   void roots();    // PASS 1B
   void lateralRoots();
   void stolons();
+  // how far the roots reach from the plant's axis along the soil and below it (m), each node's
+  // radius added: what a medium sized by them holds (PlantOutput.medium)
+  struct RootReach {
+    double spread = 0, depth = 0;
+  };
+  [[nodiscard]] RootReach rootReach() const;
   void woodAtAge();        // PASS 2
   void windSway();         // PASS 2B
   void clustersAndTubes(); // the cluster cut, the tubes

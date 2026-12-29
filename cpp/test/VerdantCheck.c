@@ -1,4 +1,4 @@
-/* verdant-check [--golden FILE | --record FILE] PRESET.json ...
+/* verdant-check [--golden FILE | --record FILE | --medium SHAPE] PRESET.json ...
  *
  * Grows each preset (presets/<name>.json: its "params" member, the JSON VerdantGenerate
  * takes) and prints a line of hashes of what the library gave:
@@ -10,9 +10,19 @@
  * twig-cluster pool baked, it also checks that a library given the pool back grows the same
  * plant without baking again.
  *
+ * Each preset's key without growing (VerdantPlantKey) must be the grown plant's
+ * (PlantOutput.key), with this build's versions; another seed or playback must change it, and
+ * another season must not.
+ *
  * Each preset's materials are also asked for without their images (HostOptions
  * bakeSurfaceImages false): there must be none, and the surfaces' descriptions (the bark's,
  * the leaves' venation and underside, the fruit skin's and the petals') must be the same.
+ *
+ * --medium SHAPE checks instead that each preset grown with its growing medium
+ * (environment.medium.shape SHAPE: Surface or Block) has the roots end in it: where each root
+ * comes down to the soil line it touches or enters the medium's top, and in soil every root's
+ * points under the soil line lie within the medium (PlantOutput.medium). It says how many roots
+ * come down to the soil line at all.
  *
  * --golden FILE compares each line with the one recorded in FILE (test/golden.txt) and
  * fails on a difference: every platform's build, the WebAssembly one included, must give
@@ -20,6 +30,7 @@
  * presets not named: for a deliberate change to the plants.
  *
  * Written in C: it also checks Verdant.h is plain C. */
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -112,6 +123,63 @@ static uint64_t descriptionsHash(const VerdantBlock* block) {
     h = fnv(h, &copy, sizeof copy);
   }
   return h;
+}
+
+/* params with more members after its own (its text up to its last '}', then more), malloc'd */
+static char* withMembers(const char* params, size_t length, const char* more) {
+  char* joined = (char*)malloc(length + strlen(more) + 4);
+  memcpy(joined, params, length);
+  size_t end = length;
+  while (end > 0 && joined[end - 1] != '}') end--;
+  sprintf(joined + (end ? end - 1 : 0), ", %s}", more);
+  return joined;
+}
+static uint64_t keyOf(const char* params) {
+  const VerdantBlock* block = VerdantPlantKey(params, (uint32_t)strlen(params), 1);
+  return block ? VerdantPlantCacheKeyOf(block)->key : 0;
+}
+/* PlantKey's key for the parameters is the grown plant's, with this build's versions; a seed
+ * or playback changes it, a season does not. Returns 0, with why on stderr, if not. */
+static int keyCheck(const char* params, size_t length, uint64_t grownKey, const char* name) {
+  const VerdantBlock* block = VerdantPlantKey(params, (uint32_t)length, 1);
+  if (!block) {
+    fprintf(stderr, "%s: no key\n", name);
+    return 0;
+  }
+  const VerdantPlantCacheKey* key = VerdantPlantCacheKeyOf(block);
+  uint32_t versionLength = 0;
+  const char* version = VerdantPlantCacheKeyGetVersion(block, key, &versionLength);
+  if (key->key != grownKey) {
+    fprintf(stderr, "%s: PlantKey %016llx, the grown plant's %016llx\n", name, (unsigned long long)key->key, (unsigned long long)grownKey);
+    return 0;
+  }
+  if (key->apiVersion != VERDANT_API_VERSION || !version || versionLength == 0) {
+    fprintf(stderr, "%s: PlantKey's versions are not this build's\n", name);
+    return 0;
+  }
+  const VerdantBlock* still = VerdantPlantKey(params, (uint32_t)length, 0);
+  if (!still || VerdantPlantCacheKeyOf(still)->key == grownKey) {
+    fprintf(stderr, "%s: playback does not change the key\n", name);
+    return 0;
+  }
+  char* seeded = withMembers(params, length, "\"seed\": 1.25");
+  char* reseeded = withMembers(params, length, "\"seed\": 2.5");
+  char* autumn = withMembers(params, length, "\"environment.season01\": 0.71");
+  char* spring = withMembers(params, length, "\"environment.season01\": 0.07");
+  const uint64_t seededKey = keyOf(seeded), reseededKey = keyOf(reseeded), autumnKey = keyOf(autumn), springKey = keyOf(spring);
+  free(seeded);
+  free(reseeded);
+  free(autumn);
+  free(spring);
+  if (!seededKey || seededKey == reseededKey) {
+    fprintf(stderr, "%s: another seed does not change the key\n", name);
+    return 0;
+  }
+  if (!autumnKey || autumnKey != springKey) {
+    fprintf(stderr, "%s: another season changes the key\n", name);
+    return 0;
+  }
+  return 1;
 }
 
 /* What the library reported while it grew a plant. */
@@ -272,6 +340,7 @@ static int presetLine(const char* path, const char* name, char* line) {
     fprintf(stderr, "%s: %.*s\n", name, (int)length, why);
   }
   const uint64_t plant = ok ? blockHash(FNV_OFFSET, grown) : 0;
+  const uint64_t grownKey = ok ? VerdantPlantResultOf(whole(grown))->plant.key : 0;
   uint64_t forms = 0;
   if (ok && !formsHash(whole(grown), &forms)) {
     fprintf(stderr, "%s: a recorded set's form was not read back\n", name);
@@ -294,6 +363,7 @@ static int presetLine(const char* path, const char* name, char* line) {
   free(heard.pool);
   free(joinedBlock);
   joinedBlock = NULL;
+  ok = ok && keyCheck(params, count, grownKey, name);
   uint64_t materials = 0, site = 0;
   if (ok) {
     const VerdantBlock* block = VerdantMaterials(params, count);
@@ -339,6 +409,101 @@ static int presetLine(const char* path, const char* name, char* line) {
   return ok;
 }
 
+/* The preset grown with its medium as `shape` ends its roots in it (--medium). Returns 0, with
+ * why on stderr, if not. */
+static int mediumShapeCheck(const char* params, size_t length, int inSoil, const char* shape, const char* name) {
+  char member[64];
+  snprintf(member, sizeof member, "\"environment.medium.shape\": \"%s\"", shape);
+  char* withMedium = withMembers(params, length, member);
+  const VerdantBlock* grown = whole(VerdantGenerate(withMedium, (uint32_t)strlen(withMedium), 1, NULL, 0));
+  free(withMedium);
+  if (!grown) {
+    fprintf(stderr, "%s: did not grow with a %s medium\n", name, shape);
+    return 0;
+  }
+  const VerdantPlantOutput* plant = &VerdantPlantResultOf(grown)->plant;
+  const VerdantGrowingMedium* medium = VerdantPlantOutputGetMedium(grown, plant);
+  const int block = strcmp(shape, "Block") == 0;
+  if (!medium || medium->shape != (block ? VerdantMediumShapeBlock : VerdantMediumShapeSurface) || !(medium->radiusM > 0) || (block ? !(medium->depthM > 0) : medium->depthM != 0)) {
+    fprintf(stderr, "%s: no %s medium in the output\n", name, shape);
+    return 0;
+  }
+  const VerdantTubeSet* tubes = &plant->tubes;
+  uint32_t tubeBytes = 0, pointBytes = 0;
+  const uint8_t* tubeRecords = VerdantTubeSetGetTubes(grown, tubes, &tubeBytes);
+  const uint8_t* points = VerdantTubeSetGetPoints(grown, tubes, &pointBytes);
+  /* (a point's place is quantised to 1/65535 of the tubes' box, its radius of radiusMax) */
+  double tolerance = 1e-4 + tubes->radiusMax / 65535;
+  for (int k = 0; k < 3; k++) tolerance += tubes->positionRange[k] / 65535;
+  const double* n = medium->normal;
+  int roots = 0, entering = 0, failures = 0;
+  for (uint32_t i = 0; i < tubes->tubeCount; i++) {
+    const uint8_t* record = tubeRecords + (size_t)i * 16;
+    if (!(record[15] & 16)) continue;
+    roots++;
+    uint32_t first = 0;
+    uint16_t drawn = 0;
+    memcpy(&first, record, 4);
+    memcpy(&drawn, record + 4, 2);
+    int entered = 0;
+    for (uint32_t j = first; j < first + drawn && j < tubes->pointCount; j++) {
+      const uint8_t* point = points + (size_t)j * 16;
+      double offset[3], height = 0, along = 0;
+      for (int k = 0; k < 3; k++) {
+        uint16_t code = 0;
+        memcpy(&code, point + k * 2, 2);
+        offset[k] = tubes->positionMin[k] + code / 65535.0 * tubes->positionRange[k] - medium->center[k];
+        height += offset[k] * n[k];
+      }
+      for (int k = 0; k < 3; k++) along += (offset[k] - n[k] * height) * (offset[k] - n[k] * height);
+      along = sqrt(along);
+      uint16_t radiusCode = 0;
+      memcpy(&radiusCode, point + 8, 2);
+      const double radius = radiusCode / 65535.0 * tubes->radiusMax;
+      if (height > radius + tolerance) continue;
+      const int inside = along <= medium->radiusM + radius + tolerance && (!block || height >= -(medium->depthM + radius + tolerance));
+      /* where a root comes down to the soil line it touches or enters the medium; in soil none
+       * runs on outside it */
+      if (!entered) {
+        entered = 1;
+        entering++;
+        if (!inside) failures++;
+      } else if (inSoil && !inside) {
+        failures++;
+      }
+    }
+  }
+  if (failures) {
+    fprintf(stderr, "%s: %d root points outside its %s medium (radius %.4f m, depth %.4f m); %d of %d roots reach the soil line\n", name, failures, shape, medium->radiusM, medium->depthM, entering, roots);
+    return 0;
+  }
+  printf("ok   %s %s medium: %d roots (%d reach the soil line), radius %.4f m, depth %.4f m\n", name, shape, roots, entering, medium->radiusM, medium->depthM);
+  return 1;
+}
+static int mediumCheck(const char* path, const char* name, const char* shape) {
+  size_t size = 0, paramsLength = 0, mediumLength = 0;
+  char* json = readFile(path, &size);
+  const char* paramsJson = json ? memberValue(json, size, "params", &paramsLength) : NULL;
+  if (!paramsJson) {
+    fprintf(stderr, "%s: can't read its params\n", name);
+    free(json);
+    return 0;
+  }
+  const char* rootMedium = memberValue(paramsJson, paramsLength, "environment.rootMedium", &mediumLength);
+  const int inSoil = !rootMedium || (mediumLength == 6 && memcmp(rootMedium, "\"Soil\"", 6) == 0);
+  Heard heard = {0, NULL, 0, 0};
+  VerdantSetEvents(onProgress, onClusterPool, &heard);
+  VerdantClearPools();
+  const int ok = mediumShapeCheck(paramsJson, paramsLength, inSoil, shape, name);
+  free(heard.pool);
+  free(joinedBlock);
+  joinedBlock = NULL;
+  VerdantOutputFree();
+  VerdantClearPools();
+  free(json);
+  return ok;
+}
+
 /* The recorded lines, one a preset, sorted by name. */
 typedef struct Golden {
   char (*lines)[LINE_LENGTH];
@@ -379,9 +544,10 @@ int main(int argc, char** argv) {
   int first = 1;
   if (argc > 2 && strcmp(argv[1], "--golden") == 0) goldenPath = argv[2];
   if (argc > 2 && strcmp(argv[1], "--record") == 0) recordPath = argv[2];
-  if (goldenPath || recordPath) first = 3;
+  const char* mediumShape = argc > 2 && strcmp(argv[1], "--medium") == 0 ? argv[2] : NULL;
+  if (goldenPath || recordPath || mediumShape) first = 3;
   if (first >= argc) {
-    fprintf(stderr, "verdant-check [--golden FILE | --record FILE] PRESET.json ...\n");
+    fprintf(stderr, "verdant-check [--golden FILE | --record FILE | --medium SHAPE] PRESET.json ...\n");
     return 2;
   }
   Golden golden = {NULL, 0};
@@ -400,6 +566,10 @@ int main(int argc, char** argv) {
       if (*c == '/' || *c == '\\') base = c + 1;
     const char* dot = strrchr(base, '.');
     snprintf(name, sizeof name, "%.*s", (int)(dot ? dot - base : (long)strlen(base)), base);
+    if (mediumShape) {
+      failures += !mediumCheck(argv[i], name, mediumShape);
+      continue;
+    }
     if (!presetLine(argv[i], name, line)) {
       failures++;
       continue;

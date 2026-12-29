@@ -27,6 +27,12 @@ namespace verdant {
 // Part of the plant's key (a host's plant key): raise it whenever the plant a
 // build makes changes.
 inline constexpr int BUILD_VERSION = 18;
+// the package's version (CMake's VERDANT_VERSION)
+#ifdef VERDANT_VERSION_TEXT
+inline constexpr std::string_view PACKAGE_VERSION = VERDANT_VERSION_TEXT;
+#else
+inline constexpr std::string_view PACKAGE_VERSION = "0.0.0-local";
+#endif
 } // namespace verdant
 
 extern "C" void* VerdantAlloc(uint32_t bytes) { return std::malloc(bytes ? bytes : 1); } // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): the host frees it with VerdantFree
@@ -55,16 +61,17 @@ uint64_t Fnv(uint64_t hash, const void* data, size_t size) {
   for (size_t i = 0; i < size; i++) hash = (hash ^ bytes[i]) * 0x100000001b3ull;
   return hash;
 }
-// PlantOutput.key: the build, what playback leaves in, and every parameter but the season
-// (which changes only what is drawn)
+// PlantOutput.key: the build and the interface, what playback leaves in, and every parameter
+// but the season (which changes only what is drawn)
 uint64_t PlantKey(const verdant::PlantParams& plantParams, bool playback) {
   verdant::PlantParams keyed = plantParams;
   keyed.cfg.season = 0;
   std::vector<double> packed;
   verdant::PackParams(keyed, packed);
-  const int build = verdant::BUILD_VERSION;
+  const int build = verdant::BUILD_VERSION, api = VERDANT_API_VERSION;
   const uint8_t played = playback ? 1 : 0;
   uint64_t hash = Fnv(0xcbf29ce484222325ull, &build, sizeof build);
+  hash = Fnv(hash, &api, sizeof api);
   hash = Fnv(hash, &played, 1);
   return Fnv(hash, packed.data(), packed.size() * sizeof(double));
 }
@@ -281,6 +288,18 @@ extern "C" const float* VerdantFormCrownPlace(uint32_t handle, uint32_t group, d
   }
   *count = static_cast<uint32_t>(fronds.size() * verdant::CROWN_PLACE_STRIDE); // (floats)
   return slot->rows.data();
+}
+extern "C" const VerdantBlock* VerdantPlantKey(const char* params, uint32_t paramsLength, int playback) {
+  Begin();
+  verdant::PlantParams plantParams;
+  if (!ReadParams(params, paramsLength, plantParams)) return nullptr;
+  verdant::BlockWriter block;
+  VerdantPlantCacheKey cacheKey{};
+  cacheKey.key = PlantKey(plantParams, playback != 0);
+  cacheKey.version = block.string(verdant::PACKAGE_VERSION);
+  cacheKey.apiVersion = VERDANT_API_VERSION;
+  cacheKey.buildVersion = verdant::BUILD_VERSION;
+  return Output(block, cacheKey);
 }
 extern "C" const VerdantBlock* VerdantMaterials(const char* params, uint32_t paramsLength) {
   Begin();
