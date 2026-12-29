@@ -1002,6 +1002,16 @@ struct Growth {
   yearsToMaturity: f64 = 1 @range(1, 200)
   // Leaf Longevity (Years on the Shoot). Years of growth that keep leaves.
   foliageSeasons: f64 = 3 @range(0.5, 40)
+  // Twig Extension (Years): how many years a fine lateral twig (an axis with no laterals of its
+  // own, off its parent below the parent's tip) goes on lengthening from its terminal bud, its
+  // length laid down over them, a year's increment at a time: so long after the crown's growth
+  // front has slowed, its tip still makes new leafy shoot and its last foliageSeasons of growth
+  // keep their leaves. A twig in too deep a shade for its order's shadeTolerance01 still loses
+  // its leaves and dies at the shade checks, so only lit twigs live on. 1 = grown in its first
+  // year (as the plant's other twigs). A conifer's lateral branchlet extends from its terminal
+  // bud each year it is lit, a spray holding several years' increments (Kozlowski and Pallardy,
+  // Physiology of Woody Plants); a short shoot or spur likewise for years.
+  twigExtensionYears: f64 = 1 @range(1, 20)
   // Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies
   // on the ground under the plant before it has rotted away, drawn there as instances in
   // rosette.deadLeafAlbedo (InstanceSet.litter); 0 none. Measured, to about a third left:
