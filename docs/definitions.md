@@ -91,10 +91,15 @@ export type VerdantPreset = VerdantParamsPatch & { view?: VerdantView };
   of it for order k and above (`Order` scope; `@wholePlant` fields `WholePlant`).
 - Arrays, both plant-wide (neither inside the orders):
   - `T[N]`, a fixed array: `f64[N]` a vector of N numbers (written whole, `[x, y, z]`, or
-    null if `T[N]?`; default `null` or `[...]`), `Struct[N]` up to N of a struct (no
-    default: `[]`, every element the struct's defaults). Each number is a packed field of
-    its own, `path[k]` (`environment.lamps[1].positionM[2]`), the core's member the
-    field's with its element's number (`@core(lamp)`, `@core(position)`: `lamp1Position2`).
+    null if `T[N]?`; default `null` or `[...]`), `Struct[N]` up to N of a struct (default
+    `[]`, every element the struct's defaults, or a JSON list of fewer than N objects, each
+    the members of an element that differ from the struct's defaults: numbers, enum members
+    and booleans, `[{"kind": "Distant"}]`). A list given whole replaces the list: each
+    element given starts from its default (the default list's there, else the struct's), and
+    those given null or past the list take the struct's defaults. Each number is a packed
+    field of its own, `path[k]` (`environment.lights[1].positionM[2]`), the core's member
+    the field's with its element's number (`@core(light)`, `@core(position)`:
+    `light1Position2`).
   - `T[]` without `@orders`, a list of any length: `T` a struct of numbers, its fields
     `f64`, `f64[N]` or `f64[N][M]` (the one place `[N][M]` is allowed), each required, with
     no default (`@range` on one bounds each of its numbers). The list has no default (empty

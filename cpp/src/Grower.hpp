@@ -589,10 +589,10 @@ public:
   static bool keepsDeadLeaves(const Branch& branch, double nodeKey) { return Hash32(branch.seed, nodeKey, 0x646c66) / 4294967296.0 < DEAD_LEAVES_KEPT; }
   std::optional<Support> support;
   std::optional<double> minShootRadius;
-  Vec3 lightDirection{}, windDirection{}; // lightDirection: the distant light's
-  std::vector<Lamp> lamps;                // environment.lamps: with any, the light instead of the distant one
+  Vec3 windDirection{};
+  Lighting lighting; // environment.lights, over their paths
   // where the light at a point comes from (unit)
-  Vec3 lightToward(const Vec3& point) const { return LightToward(point, lightDirection, lamps); }
+  Vec3 lightToward(const Vec3& point) const { return LightToward(point, lighting.sun, lighting.samples); }
   double skyFraction;
   std::vector<Vec3> skyDirections;
   double waterY, substrateTilt;

@@ -775,8 +775,8 @@ void Grower::apicalRosette() {
     keys->fieldExtent = foliage.fieldExtent;
     keys->cellsPerSide = foliage.cellsPerSide;
     keys->extinction = lightExtinction;
-    keys->sunDirection = lightDirection;
-    keys->lamps = lamps;
+    keys->sunDirection = lighting.sun;
+    keys->samples = lighting.samples;
     keys->sky = skyDirections;
     keys->skyFraction = skyFraction;
     keys->end = age;
@@ -1662,8 +1662,8 @@ void Grower::axisFoliage() {
     keys->fieldExtent = foliage.fieldExtent;
     keys->cellsPerSide = foliage.cellsPerSide;
     keys->extinction = lightExtinction;
-    keys->sunDirection = lightDirection;
-    keys->lamps = lamps;
+    keys->sunDirection = lighting.sun;
+    keys->samples = lighting.samples;
     keys->sky = skyDirections;
     keys->skyFraction = skyFraction;
     keys->end = age;

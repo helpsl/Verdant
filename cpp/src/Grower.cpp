@@ -254,8 +254,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
   gravimorphStiffness = gravimorphStrength > 0 ? js::Pow(gravimorphScale, 0.2 * gravimorphStrength) : 1;
   gravimorphSag = 1 / (gravimorphRadius * gravimorphRadius * gravimorphStiffness);
   support = BuildSupport(config, plantParams.lists);
-  lightDirection = DistantLightDirection(config);
-  lamps = LampsOf(config);
+  lighting = LightingOf(config);
   windDirection = vector3::Norm({1.0, 0.0, 0.25});
   skyFraction = Clamp(js::OrElse(config.skyLightFraction, 0), 0, 1);
   skyDirections.push_back({0, 1, 0});
@@ -415,7 +414,7 @@ int Grower::leafState(const Branch& branch, const Node& node, double yearTime) c
 }
 
 double Grower::lightIn(const FoliageLight& foliageLight, const Vec3& point) const {
-  const double sun = lamps.empty() ? js::Exp(-lightExtinction * foliageLight.depth(point, lightDirection)) : LampLightThrough(foliageLight, point, lamps, lightExtinction);
+  const double sun = LightThrough(foliageLight, point, lighting.sun, lighting.samples, lightExtinction);
   if (skyFraction <= 0) return sun;
   double sky = 0;
   for (const Vec3& skyDirection : skyDirections) sky += js::Exp(-lightExtinction * foliageLight.depth(point, skyDirection));

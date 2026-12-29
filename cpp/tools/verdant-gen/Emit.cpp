@@ -113,6 +113,58 @@ std::string PageKey(const Struct& declared) {
   return key;
 }
 
+// A struct's defaults as JSON (given: an element's members in its array's default list).
+std::string DefaultObject(const Definition& definition, const Struct& declared, const std::vector<std::pair<std::string, std::string>>* given = nullptr);
+
+// An array of structs' default list as JSON: each element whole.
+std::string DefaultList(const Definition& definition, const Field& field) {
+  std::string out;
+  for (const auto& element : field.listDefault) out += std::string(out.empty() ? "" : ",") + DefaultObject(definition, *definition.findStruct(field.elementType), &element);
+  return "[" + out + "]";
+}
+
+std::string DefaultObject(const Definition& definition, const Struct& declared, const std::vector<std::pair<std::string, std::string>>* given) {
+  const auto object = [&](const Struct& inner) { return DefaultObject(definition, inner); };
+  std::string out;
+  for (const Field& field : declared.fields) {
+    std::optional<std::string> initial = field.initial;
+    if (given) {
+      for (const auto& [name, text] : *given) {
+        if (name == field.name) initial = text;
+      }
+    }
+    std::string value;
+    if (field.base == FieldBase::Struct) {
+      const Struct* inner = definition.findStruct(field.typeName);
+      if (inner->has("page")) continue;
+      value = object(*inner);
+    } else if (field.base == FieldBase::OrderList) {
+      value = "[" + object(*definition.findStruct(ElementName(field))) + "]";
+    } else if (field.base == FieldBase::List) {
+      value = "[]";
+    } else if (field.base == FieldBase::Array && !field.numberArray) {
+      value = DefaultList(definition, field);
+    } else if (!initial) {
+      continue;
+    } else if (*initial == "null") {
+      value = "null";
+    } else if (field.base == FieldBase::Number) {
+      value = JsNumber(*initial);
+    } else if (field.base == FieldBase::Array) {
+      value = NumberList(ArrayNumbers(*initial));
+    } else if (field.base == FieldBase::Colour) {
+      const std::array<double, 3> triple = ColourTriple(*initial);
+      value = "[" + ChannelText(triple[0]) + "," + ChannelText(triple[1]) + "," + ChannelText(triple[2]) + "]";
+    } else if (field.base == FieldBase::Boolean) {
+      value = *initial;
+    } else {
+      value = JsonString(*initial);
+    }
+    out += std::string(out.empty() ? "" : ",") + JsonString(field.name) + ":" + value;
+  }
+  return "{" + out + "}";
+}
+
 // A list element's member as C++ declares it: double, std::array<double, N>, or N of M.
 std::string CppNumbers(const Field& field) {
   if (field.dims.empty()) return "double";
@@ -261,7 +313,7 @@ std::string EmitParamList(const Definition& definition) {
   for (const Param& param : definition.params()) {
     const Field& field = *param.field;
     std::string kind, type, initial;
-    const std::string& value = *field.initial;
+    const std::string& value = param.initial.empty() ? *field.initial : param.initial;
     switch (field.base) {
     case FieldBase::Number:
       kind = field.nullable ? "NullableNumber" : "Number";
@@ -355,7 +407,8 @@ std::string EmitTs(const Definition& definition) {
     Doc doc = field.doc;
     std::string suffix;
     if (field.wholePlant) suffix += " Read for the whole plant: set on orders[0] only.";
-    if (field.base == FieldBase::Array && !field.numberArray) suffix += " At most " + std::to_string(field.arrayLength) + "; each element's members not given take their defaults. Default [].";
+    if (field.base == FieldBase::Array && !field.numberArray)
+      suffix += " At most " + std::to_string(field.arrayLength) + "; each element's members not given take their defaults (the default list's element there, else the struct's), and a list given whole replaces the list: the elements past it take the struct's defaults." + (field.initial ? "" : " Default [].");
     if (field.base == FieldBase::List) suffix += " Default [] (none); a patch gives the list whole.";
     if (field.range) suffix += " Range " + field.range->first + " .. " + field.range->second + (field.base == FieldBase::Colour || field.base == FieldBase::Array ? " each." : ".");
     suffix += ChromaText(field);
@@ -629,11 +682,11 @@ private:
       const std::string& value = *field.initial;
       std::string shown = value;
       if (value != "null" && field.base == FieldBase::Number) shown = JsNumber(value);
-      if (value != "null" && field.base == FieldBase::Array) shown = NumberList(ArrayNumbers(value));
+      if (value != "null" && field.base == FieldBase::Array) shown = field.numberArray ? NumberList(ArrayNumbers(value)) : DefaultList(definition, field);
       if (value != "null" && (field.base == FieldBase::Enum || field.base == FieldBase::TriState)) shown = JsonString(value);
       members.emplace_back("default", shown);
     }
-    if (field.base == FieldBase::Array && !field.numberArray) members.emplace_back("default", "[]");
+    if (field.base == FieldBase::Array && !field.numberArray && !field.initial) members.emplace_back("default", "[]");
     std::string description = Joined(field.doc);
     if (field.wholePlant) description += " Read for the whole plant: set on orders[0] only.";
     description += ChromaText(field);
@@ -748,41 +801,9 @@ private:
 std::string EmitSchema(const Definition& definition) { return SchemaWriter(definition).write(); }
 
 std::string DefaultsJson(const Definition& definition) {
-  const std::function<std::string(const Struct&)> object = [&](const Struct& declared) {
-    std::string out;
-    for (const Field& field : declared.fields) {
-      std::string value;
-      if (field.base == FieldBase::Struct) {
-        const Struct* inner = definition.findStruct(field.typeName);
-        if (inner->has("page")) continue;
-        value = object(*inner);
-      } else if (field.base == FieldBase::OrderList) {
-        value = "[" + object(*definition.findStruct(ElementName(field))) + "]";
-      } else if (field.base == FieldBase::List || (field.base == FieldBase::Array && !field.numberArray)) {
-        value = "[]";
-      } else if (!field.initial) {
-        continue;
-      } else if (*field.initial == "null") {
-        value = "null";
-      } else if (field.base == FieldBase::Number) {
-        value = JsNumber(*field.initial);
-      } else if (field.base == FieldBase::Array) {
-        value = NumberList(ArrayNumbers(*field.initial));
-      } else if (field.base == FieldBase::Colour) {
-        const std::array<double, 3> triple = ColourTriple(*field.initial);
-        value = "[" + ChannelText(triple[0]) + "," + ChannelText(triple[1]) + "," + ChannelText(triple[2]) + "]";
-      } else if (field.base == FieldBase::Boolean) {
-        value = *field.initial;
-      } else {
-        value = JsonString(*field.initial);
-      }
-      out += std::string(out.empty() ? "" : ",") + JsonString(field.name) + ":" + value;
-    }
-    return "{" + out + "}";
-  };
   const Struct* root = definition.paramsRoot();
   if (!root) throw DefinitionError(definition.sourceName + ": no @params struct, so no defaults");
-  return object(*root);
+  return DefaultObject(definition, *root);
 }
 
 std::string EmitDefaults(const Definition& definition) {
