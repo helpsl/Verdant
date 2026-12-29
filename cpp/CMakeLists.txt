@@ -65,7 +65,7 @@ set(VERDANT_SOURCES
   src/PlantParams.cpp src/ParamsJson.cpp src/Support.cpp src/OrganMesh.cpp src/OrganSet.cpp
   src/Grower.cpp src/GrowerShed.cpp src/GrowerWood.cpp src/GrowerTubes.cpp src/GrowerWoodMesh.cpp
   src/GrowerFoliage.cpp src/GrowerFoliagePass.cpp src/GrowerReproduction.cpp src/GrowerCrop.cpp src/GrowerClusters.cpp
-  src/Pack.cpp src/LeafVeins.cpp src/LeafCards.cpp src/ReproductiveSurface.cpp src/BarkTexture.cpp src/ClusterPool.cpp src/Form.cpp src/Core.cpp src/Fdlibm.cpp
+  src/Pack.cpp src/LitterMap.cpp src/LeafVeins.cpp src/LeafCards.cpp src/ReproductiveSurface.cpp src/BarkTexture.cpp src/ClusterPool.cpp src/Form.cpp src/Core.cpp src/Fdlibm.cpp
   ${v8_ieee754_SOURCE_DIR}/ieee754.cc)
 
 # The functions Verdant.h declares (api/Verdant.vdef's, and those every interface has):
@@ -80,6 +80,10 @@ function(verdant_header_functions out)
   endforeach()
   set(${out} ${names} PARENT_SCOPE)
 endfunction()
+
+# The package's version: the release's (its tag), compiled in for PlantCacheKey.version.
+set(VERDANT_VERSION 0.0.0-local CACHE STRING "The package's version")
+set_property(SOURCE src/Core.cpp APPEND PROPERTY COMPILE_DEFINITIONS "VERDANT_VERSION_TEXT=\"${VERDANT_VERSION}\"")
 
 # What the core's sources are compiled with, in every target that holds them.
 function(verdant_core_settings target)
@@ -215,7 +219,6 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
 else()
   # The release's package: the module, the types that document its input and output, the
   # C interface it exports and the example plants (cmake --build --preset wasm --target package-files).
-  set(VERDANT_VERSION 0.0.0-local CACHE STRING "The package's version")
   add_custom_target(package-files
     COMMAND ${CMAKE_COMMAND} -DROOT=${_root} -DGENERATED=${VERDANT_GENERATED_DIR} -DMODULE=$<TARGET_FILE:verdant>
             -DV8_LICENSE=${v8_license_SOURCE_DIR}/LICENSE -DVERSION=${VERDANT_VERSION} -DOUT=${VERDANT_WASM_OUT}/package
@@ -224,8 +227,11 @@ else()
     COMMENT "Assembling the package in ${VERDANT_WASM_OUT}/package" VERBATIM)
 endif()
 
-# One test a preset: it grows to the hashes test/golden.txt records. And one that every
-# preset follows the parameters' definition (what their JSON Schema checks).
+# A test a preset: it grows to the hashes test/golden.txt records (its key without growing the
+# same). One that every preset follows the parameters' definition (what their JSON Schema checks).
+# And one that plants of different rooting, grown with their growing medium (a Block, whose top
+# is the Surface's), end their roots in it: a tree, herbs, a taproot, a bulb, tubers, a rosette,
+# a runner, water and mist, aerial and prop roots, a prostrate vine, a grass, a cactus and 0 g.
 if(VERDANT_CHECK)
   enable_testing()
   add_test(NAME presets-follow-definition COMMAND ${VERDANT_GEN} ${_root}/api/PlantParams.vdef --name api/PlantParams.vdef --check ${_presets})
@@ -233,4 +239,15 @@ if(VERDANT_CHECK)
     get_filename_component(_name ${_preset} NAME_WE)
     add_test(NAME ${_name} COMMAND verdant-check --golden ${CMAKE_CURRENT_SOURCE_DIR}/test/golden.txt ${_preset})
   endforeach()
+  set(_rooting oak tomato carrot onion potato lettuce strawberry lotus orchid monstera banyan
+      pumpkin wheat cactus orbital)
+  list(TRANSFORM _rooting PREPEND ${_root}/presets/)
+  list(TRANSFORM _rooting APPEND .json)
+  add_test(NAME growing-medium COMMAND verdant-check --medium Block ${_rooting})
+  # And one that the litter map agrees with the litter instances, of plants with twig clusters
+  # and without, fallen fruit, needles, and none at 0 g.
+  set(_litter apple hazel maple spruce walnut)
+  list(TRANSFORM _litter PREPEND ${_root}/presets/)
+  list(TRANSFORM _litter APPEND .json)
+  add_test(NAME litter-map COMMAND verdant-check --litter-map ${_litter})
 endif()

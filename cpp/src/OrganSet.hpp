@@ -24,9 +24,10 @@ namespace verdant {
 struct LightKeys {
   double fieldExtent = 1;
   int cellsPerSide = 1;
-  double extinction = 0;      // extinction
-  Vec3 sunDirection{0, 1, 0}; // to the sun
-  std::vector<Vec3> sky;      // the sky's directions
+  double extinction = 0;            // extinction
+  Vec3 sunDirection{0, 1, 0};       // to the sun
+  std::vector<LightSample> samples; // the lights over their paths (Lighting); none: the sun alone
+  std::vector<Vec3> sky;            // the sky's directions
   double skyFraction = 0, end = 1;
   std::vector<std::vector<float>> snaps;
   int last = 0; // the snapshot at the age

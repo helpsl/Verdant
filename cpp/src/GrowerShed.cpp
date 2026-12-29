@@ -509,7 +509,8 @@ void Grower::shed() {
     }
     if (branch.order > 0 && ownKidsEmpty(branch) && nodes.size() > 1 && branch.parentIndex < static_cast<int>(branch.parentBranch->nodes.size()) - 1) {
       const double startTime = branch.parentBranch ? branch.parentBranch->nodes[branch.parentIndex]->formedAt : nodes[0]->formedAt;
-      const double growthSpan = js::Min(1, yearsToMaturity - startTime), axisLength = js::Max(1e-9, nodes.back()->pathDistance - nodes[0]->pathDistance);
+      // (a fine twig: laid down over its years of extension, growth.twigExtensionYears)
+      const double growthSpan = js::Min(js::Max(1, config.twigExtensionYears), yearsToMaturity - startTime), axisLength = js::Max(1e-9, nodes.back()->pathDistance - nodes[0]->pathDistance);
       for (size_t i = 0; i < nodes.size(); i++) nodes[i]->formedAt = static_cast<float>(startTime + growthSpan * inverseGrowth(Clamp((nodes[i]->pathDistance - nodes[0]->pathDistance) / axisLength, 0, 1)));
     }
     shownDates(branch);

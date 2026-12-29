@@ -66,14 +66,17 @@ enum class FieldBase : uint8_t {
   Colour,   // rgb
   Enum,
   Struct,
-  OrderList // the @orders field: OrderParams[]
+  OrderList, // the @orders field: OrderParams[]
+  Array,     // T[N]: N numbers (f64) or up to N of a struct, outside the orders; in a
+             // list's element f64[N] or f64[N][M]
+  List       // Struct[] (not @orders): a list of the struct's values, each value whole
 };
 
 struct Field {
   Doc doc;
   int line = 0;
   std::string name;
-  std::string typeName; // as written: f64, rgb, BranchingHabit, Environment
+  std::string typeName; // as written: f64, rgb, BranchingHabit, Environment, Shape[], f64[3]
   FieldBase base = FieldBase::Number;
   bool nullable = false;              // T?: null is a value (auto)
   bool optional = false;              // name?: may be absent (a page's view)
@@ -84,6 +87,15 @@ struct Field {
   std::optional<std::array<std::string, 4>> chroma;
   std::string coreName; // the core's member (@core), else the name
   bool wholePlant = false;
+  // an Array's: its lengths (f64[N][M]: {N, M}; dims[0] is arrayLength), and whether it
+  // holds numbers (else elementType, a struct)
+  std::vector<int> dims;
+  int arrayLength = 0;
+  bool numberArray = false;
+  std::string elementType;
+  // an Array of structs' default list (= [{member: value, ...}, ...], shorter than the array):
+  // each element's members that differ from the struct's defaults, as a default is written
+  std::vector<std::vector<std::pair<std::string, std::string>>> listDefault;
 };
 
 struct Struct {
@@ -92,6 +104,9 @@ struct Struct {
   std::vector<Attribute> attributes;
   std::vector<Field> fields;
   [[nodiscard]] bool has(const std::string& attribute) const;
+  bool listElement = false; // a List field's element: numbers only, each required
+  // its numbers in order (an f64[N][M] row by row)
+  [[nodiscard]] int numberCount() const;
 };
 
 // A type as a record's field holds it (docs/definitions.md: records).
@@ -203,12 +218,22 @@ enum class Scope : uint8_t { Plant,
                              WholePlant,
                              Option };
 
+// A list of whole values (a List field of the @params struct): packed after the orders.
+struct ParamList {
+  const Field* field;
+  std::string path; // dotted
+  const Struct* element;
+};
+
 // A parameter as the core packs it: a leaf of the @params struct (or of @options), in the
 // packed order.
 struct Param {
   const Field* field;
   std::string path; // dotted; inside orders[k] for Order and WholePlant
   Scope scope;
+  std::string coreName; // the core's member: the field's, an array's with its element's number
+  int element = -1;     // in a numeric array (Field::numberArray), which number
+  std::string initial;  // the default, when not the field's: a member of an element in an array's default list
 };
 
 struct Definition {
@@ -240,6 +265,8 @@ struct Definition {
   [[nodiscard]] const Struct* orderStruct() const; // its @orders field's element
   // the @params struct's leaves, then @options', in the packed order
   [[nodiscard]] std::vector<Param> params() const;
+  // the @params struct's List fields, depth first
+  [[nodiscard]] std::vector<ParamList> paramLists() const;
 };
 
 // Reads a definition; load(path) gives an imported file's text (path as written).
@@ -249,6 +276,8 @@ Definition ReadDefinition(const std::string& text, const std::string& sourceName
 std::string SnakeName(const std::string& pascal);
 // 'BranchingHabit' -> 'BRANCHING_HABIT'
 std::string UpperSnakeName(const std::string& pascal);
+// A list of numbers as written: [1, -2.5, 3]; empty when it is not one.
+std::vector<double> ArrayNumbers(const std::string& text);
 // A colour as written: [r, g, b], each 0..1 (linear). Throws on anything else.
 std::array<double, 3> ColourTriple(const std::string& text);
 // A linear colour as the core keeps it: sRGB "#rrggbb", each channel rounded to a byte.

@@ -111,6 +111,17 @@ inline Vec3 RotAxis(const Vec3& vector, const Vec3& axis, double angle) {
   return {vector[0] * cosine + crossed[0] * sine + axis[0] * axialPart * (1 - cosine), vector[1] * cosine + crossed[1] * sine + axis[1] * axialPart * (1 - cosine),
           vector[2] * cosine + crossed[2] * sine + axis[2] * axialPart * (1 - cosine)};
 }
+// a unit vector turned toward another (unit) by a share of the angle between them; turned
+// either way about a square axis when they are opposite
+inline Vec3 TurnedToward(const Vec3& from, const Vec3& toward, double share) {
+  Vec3 pivot = Cross(from, toward);
+  if (!(Len(pivot) > 1e-9)) {
+    if (Dot(from, toward) > 0) return from;
+    pivot = Cross(from, js::Abs(from[0]) < 0.9 ? Vec3{1, 0, 0} : Vec3{0, 0, 1});
+  }
+  const double angle = js::Atan2(Len(Cross(from, toward)), Dot(from, toward));
+  return Norm(RotAxis(from, Norm(pivot), angle * share));
+}
 } // namespace vector3
 
 inline Vec3 ApplyRotation(const Mat3& rotation, const Vec3& vector) {

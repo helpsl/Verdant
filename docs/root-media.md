@@ -76,10 +76,29 @@ Presets set a tolerance only where it differs from the default.
 | Trees and shrubs: oak, spruce, shrub, palm, banyan, birch, pine, apple, elder, hawthorn hedge, bonsai, maple, araucaria, acacia, grape | 1 | 0.5 | 0.5 | 0 | Woody plants grow out of soil, slowly and small. |
 | The others (willow, poplar, rose, herbs, grasses, ferns, bulbs) | 1 | 0.8 | 0.8 | 0 | The defaults. |
 
+## The medium's surface
+
+`environment.medium.shape` (`'None'` by default) puts the medium in the output
+(`PlantOutput.medium`), a prop like a support that changes nothing of the plant: `'Surface'`, its
+top at the soil line, a disc on the ground's slope; `'Block'`, a cylinder of it down from there
+(a seedling's plug, a root ball, a pot's fill; the pot is not drawn). Its radius and a block's
+depth are `radiusM` and `depthM`, or, when null, the roots': in soil their spread and depth with a
+tenth more, so every root ends in it; out of soil a plug's, three collar radii round the stems'
+bases (at least 12 mm) and 1.5 times as deep, the hanging roots leaving it.
+
+Its surface is described as the plant's are, for a host to texture: the substrate
+(`substrate`: loam, clay, sand, peat compost, coir, stone wool, pine bark, perlite), its dry
+albedo (`albedo`, or the substrate's measured one, from the Munsell colour of the dry
+material), its moisture (`moisture01`, or the site's soil moisture in soil, 0.5 when not given;
+1 in water culture, 0.8 in mist, 0 bare-rooted), the share of its albedo lost wet (about half
+for soils and organic media: Lobell and Asner 2002; less for stone wool and perlite), its grains'
+size and a roughness. The colour drawn is the dry albedo × (1 − that share × the moisture).
+
 ## Not modelled
 
-- The medium itself: no pot, channel, water line or mist is drawn or collided with. The page
-  draws a ring at the collar in place of the soil's grid.
+- The medium as something the roots grow against: no pot, channel, water line or mist shapes
+  them or is collided with. `environment.medium` only draws the medium's surface for the roots
+  to end in (below).
 - Water and nutrients in a medium as quantities: one number per medium stands for them. For
   roots in soil, the site's moisture, depth, fertility and pH act on their own
   (docs/site.md).

@@ -1,5 +1,6 @@
 // Reads a definition file into a Definition, and the names and values the emitters share.
 #include "Definition.hpp"
+#include "Json.hpp"
 
 #include <algorithm>
 #include <array>
@@ -301,6 +302,44 @@ private:
     return alias;
   }
 
+  // An array of structs' default list, [{"member": value, ...}, ...]: fewer elements than the
+  // array (the elements past it are the struct's defaults, as a list given whole leaves them),
+  // each naming numbers, enum members and booleans of the struct.
+  std::vector<std::vector<std::pair<std::string, std::string>>> ListDefault(const Definition& definition, const Field& field, const Struct& element) const {
+    JsonValue list;
+    try {
+      list = ParseJson(*field.initial);
+    } catch (const std::exception& error) {
+      failAt(field.line, field.name + "'s default is not JSON: " + error.what());
+    }
+    if (list.type != JsonValue::Type::Array || list.items.size() >= static_cast<size_t>(field.arrayLength))
+      failAt(field.line, field.name + "'s default is a list of fewer than " + std::to_string(field.arrayLength) + " objects");
+    std::vector<std::vector<std::pair<std::string, std::string>>> out;
+    for (const JsonValue& item : list.items) {
+      if (item.type != JsonValue::Type::Object) failAt(field.line, field.name + "'s default is a list of objects");
+      std::vector<std::pair<std::string, std::string>>& members = out.emplace_back();
+      for (const JsonMember& member : item.members) {
+        const auto declared = std::ranges::find_if(element.fields, [&](const Field& f) { return f.name == member.first; });
+        if (declared == element.fields.end()) failAt(field.line, member.first + " is not a member of " + element.name);
+        std::string text;
+        if (declared->typeName == "f64" && member.second.type == JsonValue::Type::Number) {
+          char buffer[32];
+          std::snprintf(buffer, sizeof buffer, "%.17g", member.second.number);
+          text = buffer;
+        } else if (const Enum* type = definition.findEnum(declared->typeName); type && member.second.type == JsonValue::Type::String) {
+          if (std::ranges::none_of(type->members, [&](const EnumMember& m) { return m.name == member.second.text; })) failAt(field.line, member.second.text + " is not one of " + type->name + "'s values");
+          text = member.second.text;
+        } else if (declared->typeName == "bool" && member.second.type == JsonValue::Type::Boolean) {
+          text = member.second.boolean ? "true" : "false";
+        } else {
+          failAt(field.line, field.name + "'s default sets " + member.first + ": a number, an enum member or a boolean");
+        }
+        members.emplace_back(member.first, text);
+      }
+    }
+    return out;
+  }
+
   Struct readStruct(const Doc& doc) {
     expectWord("struct");
     Struct declared{doc, identifier(), attributes(), {}};
@@ -317,9 +356,21 @@ private:
       field.optional = take('?');
       expect(':');
       field.typeName = identifier();
-      if (take('[')) {
+      // T[] (a list, or the orders), T[N], and in a list's element f64[N][M]
+      while (take('[')) {
+        if (take(']')) {
+          if (!field.dims.empty()) fail("a list of fixed arrays");
+          field.typeName += "[]";
+          break;
+        }
+        const std::string length = value();
+        if (!IsNumber(length) || length.find_first_of(".e-") != std::string::npos || std::strtoll(length.c_str(), nullptr, 10) < 1) fail("a fixed array's length is a whole number");
         expect(']');
-        field.typeName += "[]";
+        if (field.dims.empty()) field.elementType = field.typeName;
+        field.dims.push_back(static_cast<int>(std::strtoll(length.c_str(), nullptr, 10)));
+        field.typeName += "[" + length + "]";
+        field.arrayLength = field.dims.front();
+        field.base = FieldBase::Array;
       }
       field.nullable = take('?');
       if (take('=')) field.initial = value();
@@ -709,11 +760,51 @@ private:
         }
       }
     }
+    const auto findStructToEdit = [&definition](const std::string& name) -> Struct* {
+      for (Struct& declared : definition.structs)
+        if (declared.name == name) return &declared;
+      return nullptr;
+    };
+    for (const Struct& declared : definition.structs)
+      for (const Field& field : declared.fields)
+        if (field.base != FieldBase::OrderList && field.typeName.ends_with("[]")) {
+          Struct* element = findStructToEdit(field.typeName.substr(0, field.typeName.size() - 2));
+          if (!element) failAt(field.line, "a list is of a struct: " + field.typeName);
+          element->listElement = true;
+        }
     for (Struct& declared : definition.structs) {
       for (Field& field : declared.fields) {
         std::string type = field.typeName;
         if (field.base == FieldBase::OrderList) {
           if (!type.ends_with("[]") || !definition.findStruct(type.substr(0, type.size() - 2))) failAt(field.line, "@orders is on a field of type Struct[]");
+          continue;
+        }
+        if (type.ends_with("[]")) {
+          if (field.initial || field.nullable || field.range) failAt(field.line, "a list has no default (it is empty), null or range");
+          field.base = FieldBase::List;
+          continue;
+        }
+        if (field.base == FieldBase::Array) {
+          field.numberArray = field.elementType == "f64";
+          if (declared.listElement) {
+            if (!field.numberArray || field.dims.size() > 2) failAt(field.line, "a list's element's fixed array is f64[N] or f64[N][M]");
+            continue;
+          }
+          if (field.dims.size() > 1) failAt(field.line, "f64[N][M] is for a list's element");
+          if (!field.numberArray && !definition.findStruct(field.elementType)) failAt(field.line, "a fixed array holds f64 or a struct");
+          if (field.range && !field.numberArray) failAt(field.line, "@range is for numbers and colours (each channel)");
+          if (field.chroma) failAt(field.line, "@chroma is for colours");
+          if (!field.numberArray) {
+            if (field.nullable) failAt(field.line, "an array of structs is not nullable");
+            if (field.initial) field.listDefault = ListDefault(definition, field, *definition.findStruct(field.elementType));
+            continue;
+          }
+          if (!field.initial) failAt(field.line, field.name + " needs a default (null, or [n, ...])");
+          if (*field.initial == "null") {
+            if (!field.nullable) failAt(field.line, field.name + " is not nullable (T?)");
+          } else if (ArrayNumbers(*field.initial).size() != static_cast<size_t>(field.arrayLength)) {
+            failAt(field.line, field.name + "'s default is not " + std::to_string(field.arrayLength) + " numbers");
+          }
           continue;
         }
         for (const Alias& alias : definition.aliases) {
@@ -738,7 +829,7 @@ private:
           continue;
         }
         if (!field.initial) {
-          if (!field.optional) failAt(field.line, field.name + " needs a default (or name?: to be optional)");
+          if (!field.optional && !declared.listElement) failAt(field.line, field.name + " needs a default (or name?: to be optional)");
           continue;
         }
         const std::string& initial = *field.initial;
@@ -780,16 +871,34 @@ private:
         }
         case FieldBase::Struct:
         case FieldBase::OrderList:
+        case FieldBase::Array:
+        case FieldBase::List:
           break;
         }
         if (field.range && field.base != FieldBase::Number && field.base != FieldBase::Colour) failAt(field.line, "@range is for numbers and colours (each channel)");
         if (field.chroma && field.base != FieldBase::Colour) failAt(field.line, "@chroma is for colours");
       }
     }
+    for (const Struct& declared : definition.structs) {
+      if (!declared.listElement) continue;
+      for (const Field& field : declared.fields) {
+        if (field.base != FieldBase::Number && !(field.base == FieldBase::Array && field.numberArray)) failAt(field.line, "a list's element holds numbers: f64, f64[N] or f64[N][M]");
+        if (field.nullable || field.optional || field.initial) failAt(field.line, "a list's element's numbers are each required: no default or null");
+      }
+    }
+    if (const Struct* orders = definition.orderStruct()) {
+      const std::function<void(const Struct&)> noArrays = [&](const Struct& declared) {
+        for (const Field& field : declared.fields) {
+          if (field.base == FieldBase::Array || field.base == FieldBase::List) failAt(field.line, "a fixed array or a list is for plant-wide values, not inside the orders");
+          if (field.base == FieldBase::Struct) noArrays(*definition.findStruct(field.typeName));
+        }
+      };
+      noArrays(*orders);
+    }
     if (const Struct* root = definition.paramsRoot()) {
       std::set<std::string> coreNames;
       for (const Param& param : definition.params()) {
-        if (!coreNames.insert(param.field->coreName).second) failAt(param.field->line, "two parameters the core calls " + param.field->coreName);
+        if (!coreNames.insert(param.coreName).second) failAt(param.field->line, "two parameters the core calls " + param.coreName);
       }
       (void)root;
     }
@@ -797,6 +906,16 @@ private:
 };
 
 } // namespace
+
+int Struct::numberCount() const {
+  int count = 0;
+  for (const Field& field : fields) {
+    int values = 1;
+    for (const int length : field.dims) values *= length;
+    count += values;
+  }
+  return count;
+}
 
 bool Struct::has(const std::string& attribute) const {
   for (const Attribute& declared : attributes) {
@@ -894,24 +1013,61 @@ const Struct* Definition::orderStruct() const {
 
 std::vector<Param> Definition::params() const {
   std::vector<Param> list;
-  const std::function<void(const Struct&, const std::string&, bool)> walk = [&](const Struct& declared, const std::string& prefix, bool inOrders) {
+  // (an array's elements' members are named for it: lights[1].positionM[2], @core light, is light1Position2)
+  const auto memberName = [](const std::string& corePrefix, const std::string& name) {
+    if (corePrefix.empty()) return name;
+    std::string out = corePrefix + name;
+    out[corePrefix.size()] = static_cast<char>(std::toupper(static_cast<unsigned char>(out[corePrefix.size()])));
+    return out;
+  };
+  // (given: an element's members in its array's default list)
+  using Given = std::vector<std::pair<std::string, std::string>>;
+  const std::function<void(const Struct&, const std::string&, const std::string&, bool, const Given*)> walk = [&](const Struct& declared, const std::string& prefix, const std::string& corePrefix, bool inOrders, const Given* given) {
     for (const Field& field : declared.fields) {
+      const Scope scope = !inOrders ? Scope::Plant : field.wholePlant ? Scope::WholePlant
+                                                                      : Scope::Order;
       if (field.base == FieldBase::OrderList) {
-        walk(*findStruct(field.typeName.substr(0, field.typeName.size() - 2)), "", true);
+        walk(*findStruct(field.typeName.substr(0, field.typeName.size() - 2)), "", "", true, nullptr);
       } else if (field.base == FieldBase::Struct) {
-        walk(*findStruct(field.typeName), prefix + field.name + ".", inOrders);
+        walk(*findStruct(field.typeName), prefix + field.name + ".", corePrefix, inOrders, nullptr);
+      } else if (field.base == FieldBase::List) {
+        continue;
+      } else if (field.base == FieldBase::Array) {
+        for (int i = 0; i < field.arrayLength; i++) {
+          const std::string element = prefix + field.name + "[" + std::to_string(i) + "]", core = memberName(corePrefix, field.coreName) + std::to_string(i);
+          if (field.numberArray)
+            list.push_back({&field, element, scope, core, i, {}});
+          else
+            walk(*findStruct(field.elementType), element + ".", core, inOrders, static_cast<size_t>(i) < field.listDefault.size() ? &field.listDefault[static_cast<size_t>(i)] : nullptr);
+        }
       } else {
-        const Scope scope = !inOrders ? Scope::Plant : field.wholePlant ? Scope::WholePlant
-                                                                        : Scope::Order;
-        list.push_back({&field, prefix + field.name, scope});
+        std::string initial;
+        if (given) {
+          for (const auto& [name, value] : *given) {
+            if (name == field.name) initial = value;
+          }
+        }
+        list.push_back({&field, prefix + field.name, scope, memberName(corePrefix, field.coreName), -1, initial});
       }
     }
   };
-  if (const Struct* root = paramsRoot()) walk(*root, "", false);
+  if (const Struct* root = paramsRoot()) walk(*root, "", "", false, nullptr);
   for (const Struct& declared : structs) {
     if (!declared.has("options")) continue;
-    for (const Field& field : declared.fields) list.push_back({&field, field.name, Scope::Option});
+    for (const Field& field : declared.fields) list.push_back({&field, field.name, Scope::Option, field.coreName, -1, {}});
   }
+  return list;
+}
+
+std::vector<ParamList> Definition::paramLists() const {
+  std::vector<ParamList> list;
+  const std::function<void(const Struct&, const std::string&)> walk = [&](const Struct& declared, const std::string& prefix) {
+    for (const Field& field : declared.fields) {
+      if (field.base == FieldBase::Struct) walk(*findStruct(field.typeName), prefix + field.name + ".");
+      if (field.base == FieldBase::List) list.push_back({&field, prefix + field.name, findStruct(field.typeName.substr(0, field.typeName.size() - 2))});
+    }
+  };
+  if (const Struct* root = paramsRoot()) walk(*root, "");
   return list;
 }
 
@@ -936,6 +1092,22 @@ std::string SnakeName(const std::string& pascal) {
 std::string UpperSnakeName(const std::string& pascal) {
   std::string out;
   for (const char c : SnakeName(pascal)) out += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  return out;
+}
+
+std::vector<double> ArrayNumbers(const std::string& text) {
+  std::vector<double> out;
+  if (text.size() < 2 || text.front() != '[' || text.back() != ']') return out;
+  size_t at = 1;
+  while (at < text.size() - 1) {
+    const size_t end = std::min(text.find(',', at), text.size() - 1);
+    const std::string item = text.substr(at, end - at);
+    char* stop = nullptr;
+    const double number = std::strtod(item.c_str(), &stop);
+    if (stop == item.c_str() || std::string(stop).find_first_not_of(' ') != std::string::npos) return {};
+    out.push_back(number);
+    at = end + 1;
+  }
   return out;
 }
 

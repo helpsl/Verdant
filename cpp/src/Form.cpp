@@ -4,6 +4,7 @@
 #include "ByteStream.hpp"
 #include "OrganSet.hpp"
 #include "Pack.hpp"
+#include "ParamEnums.hpp"
 #include "Params.hpp"
 #include <cstdint>
 #include <optional>
@@ -16,7 +17,7 @@ namespace verdant {
 namespace {
 
 constexpr uint32_t FORM_MAGIC = 0x6d726f66; // 'form'
-constexpr uint32_t FORM_FORMAT = 4;
+constexpr uint32_t FORM_FORMAT = 5;
 
 // Structs with padding are written field by field: a raw copy would carry the padding's
 // bytes, which differ build to build, and the form's bytes must depend on the plant alone.
@@ -213,6 +214,7 @@ void SerializeLightHead(IO& io, L& lightKeys) {
   io.raw(lightKeys.extinction);
   io.raw(lightKeys.sunDirection);
   io.vec(lightKeys.sky);
+  io.vec(lightKeys.samples);
   io.raw(lightKeys.skyFraction);
   io.raw(lightKeys.end);
   io.raw(lightKeys.last);
@@ -259,6 +261,7 @@ void WriteOrganSet(const OrganSet& organSet, std::vector<uint8_t>& out) {
     for (const Support::Cap& cap : support->caps) SerializeCap(io, cap);
     writer.optional(support->wall);
     writer.optional(support->pod);
+    if (support->mode == SupportKind::Given) writer.vector(support->boxes);
   }
   writer.flag(organSet.anchor.has_value());
   if (organSet.anchor) SerializeAnchor(io, *organSet.anchor);
@@ -286,6 +289,7 @@ bool ReadOrganSet(std::span<const uint8_t> bytes, LoadedForm& form) {
     for (Support::Cap& cap : support.caps) SerializeCap(io, cap);
     reader.optional(support.wall);
     reader.optional(support.pod);
+    if (support.mode == SupportKind::Given) reader.vector(support.boxes);
     organSet.scene.support = std::move(support);
   }
   if (reader.flag()) {

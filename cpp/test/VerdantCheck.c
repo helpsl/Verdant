@@ -1,4 +1,4 @@
-/* verdant-check [--golden FILE | --record FILE] PRESET.json ...
+/* verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map] PRESET.json ...
  *
  * Grows each preset (presets/<name>.json: its "params" member, the JSON VerdantGenerate
  * takes) and prints a line of hashes of what the library gave:
@@ -10,9 +10,25 @@
  * twig-cluster pool baked, it also checks that a library given the pool back grows the same
  * plant without baking again.
  *
+ * Each preset's key without growing (VerdantPlantKey) must be the grown plant's
+ * (PlantOutput.key), with this build's versions; another seed or playback must change it, and
+ * another season must not.
+ *
  * Each preset's materials are also asked for without their images (HostOptions
  * bakeSurfaceImages false): there must be none, and the surfaces' descriptions (the bark's,
  * the leaves' venation and underside, the fruit skin's and the petals') must be the same.
+ *
+ * --medium SHAPE checks instead that each preset grown with its growing medium
+ * (environment.medium.shape SHAPE: Surface or Block) has the roots end in it: where each root
+ * comes down to the soil line it touches or enters the medium's top, and in soil every root's
+ * points under the soil line lie within the medium (PlantOutput.medium). It says how many roots
+ * come down to the soil line at all.
+ *
+ * --litter-map checks instead that each preset grown with HostOptions.litterMapTexelM has a
+ * litter map (PlantOutput.litterMap) where it has litter (InstanceSet.litter), and none at 0 g;
+ * that the option leaves the instances as they are; and that the map agrees with the litter
+ * instances: its covered ground is what their footprints (their templates' areas seen from above
+ * at their scales) cover, overlapping at random, and its colour by coverage their mean colour.
  *
  * --golden FILE compares each line with the one recorded in FILE (test/golden.txt) and
  * fails on a difference: every platform's build, the WebAssembly one included, must give
@@ -20,6 +36,7 @@
  * presets not named: for a deliberate change to the plants.
  *
  * Written in C: it also checks Verdant.h is plain C. */
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -112,6 +129,63 @@ static uint64_t descriptionsHash(const VerdantBlock* block) {
     h = fnv(h, &copy, sizeof copy);
   }
   return h;
+}
+
+/* params with more members after its own (its text up to its last '}', then more), malloc'd */
+static char* withMembers(const char* params, size_t length, const char* more) {
+  char* joined = (char*)malloc(length + strlen(more) + 4);
+  memcpy(joined, params, length);
+  size_t end = length;
+  while (end > 0 && joined[end - 1] != '}') end--;
+  sprintf(joined + (end ? end - 1 : 0), ", %s}", more);
+  return joined;
+}
+static uint64_t keyOf(const char* params) {
+  const VerdantBlock* block = VerdantPlantKey(params, (uint32_t)strlen(params), 1);
+  return block ? VerdantPlantCacheKeyOf(block)->key : 0;
+}
+/* PlantKey's key for the parameters is the grown plant's, with this build's versions; a seed
+ * or playback changes it, a season does not. Returns 0, with why on stderr, if not. */
+static int keyCheck(const char* params, size_t length, uint64_t grownKey, const char* name) {
+  const VerdantBlock* block = VerdantPlantKey(params, (uint32_t)length, 1);
+  if (!block) {
+    fprintf(stderr, "%s: no key\n", name);
+    return 0;
+  }
+  const VerdantPlantCacheKey* key = VerdantPlantCacheKeyOf(block);
+  uint32_t versionLength = 0;
+  const char* version = VerdantPlantCacheKeyGetVersion(block, key, &versionLength);
+  if (key->key != grownKey) {
+    fprintf(stderr, "%s: PlantKey %016llx, the grown plant's %016llx\n", name, (unsigned long long)key->key, (unsigned long long)grownKey);
+    return 0;
+  }
+  if (key->apiVersion != VERDANT_API_VERSION || !version || versionLength == 0) {
+    fprintf(stderr, "%s: PlantKey's versions are not this build's\n", name);
+    return 0;
+  }
+  const VerdantBlock* still = VerdantPlantKey(params, (uint32_t)length, 0);
+  if (!still || VerdantPlantCacheKeyOf(still)->key == grownKey) {
+    fprintf(stderr, "%s: playback does not change the key\n", name);
+    return 0;
+  }
+  char* seeded = withMembers(params, length, "\"seed\": 1.25");
+  char* reseeded = withMembers(params, length, "\"seed\": 2.5");
+  char* autumn = withMembers(params, length, "\"environment.season01\": 0.71");
+  char* spring = withMembers(params, length, "\"environment.season01\": 0.07");
+  const uint64_t seededKey = keyOf(seeded), reseededKey = keyOf(reseeded), autumnKey = keyOf(autumn), springKey = keyOf(spring);
+  free(seeded);
+  free(reseeded);
+  free(autumn);
+  free(spring);
+  if (!seededKey || seededKey == reseededKey) {
+    fprintf(stderr, "%s: another seed does not change the key\n", name);
+    return 0;
+  }
+  if (!autumnKey || autumnKey != springKey) {
+    fprintf(stderr, "%s: another season changes the key\n", name);
+    return 0;
+  }
+  return 1;
 }
 
 /* What the library reported while it grew a plant. */
@@ -272,6 +346,7 @@ static int presetLine(const char* path, const char* name, char* line) {
     fprintf(stderr, "%s: %.*s\n", name, (int)length, why);
   }
   const uint64_t plant = ok ? blockHash(FNV_OFFSET, grown) : 0;
+  const uint64_t grownKey = ok ? VerdantPlantResultOf(whole(grown))->plant.key : 0;
   uint64_t forms = 0;
   if (ok && !formsHash(whole(grown), &forms)) {
     fprintf(stderr, "%s: a recorded set's form was not read back\n", name);
@@ -294,6 +369,7 @@ static int presetLine(const char* path, const char* name, char* line) {
   free(heard.pool);
   free(joinedBlock);
   joinedBlock = NULL;
+  ok = ok && keyCheck(params, count, grownKey, name);
   uint64_t materials = 0, site = 0;
   if (ok) {
     const VerdantBlock* block = VerdantMaterials(params, count);
@@ -339,6 +415,389 @@ static int presetLine(const char* path, const char* name, char* line) {
   return ok;
 }
 
+/* The preset grown with its medium as `shape` ends its roots in it (--medium). Returns 0, with
+ * why on stderr, if not. */
+static int mediumShapeCheck(const char* params, size_t length, int inSoil, const char* shape, const char* name) {
+  char member[64];
+  snprintf(member, sizeof member, "\"environment.medium.shape\": \"%s\"", shape);
+  char* withMedium = withMembers(params, length, member);
+  const VerdantBlock* grown = whole(VerdantGenerate(withMedium, (uint32_t)strlen(withMedium), 1, NULL, 0));
+  free(withMedium);
+  if (!grown) {
+    fprintf(stderr, "%s: did not grow with a %s medium\n", name, shape);
+    return 0;
+  }
+  const VerdantPlantOutput* plant = &VerdantPlantResultOf(grown)->plant;
+  const VerdantGrowingMedium* medium = VerdantPlantOutputGetMedium(grown, plant);
+  const int block = strcmp(shape, "Block") == 0;
+  if (!medium || medium->shape != (block ? VerdantMediumShapeBlock : VerdantMediumShapeSurface) || !(medium->radiusM > 0) || (block ? !(medium->depthM > 0) : medium->depthM != 0)) {
+    fprintf(stderr, "%s: no %s medium in the output\n", name, shape);
+    return 0;
+  }
+  const VerdantTubeSet* tubes = &plant->tubes;
+  uint32_t tubeBytes = 0, pointBytes = 0;
+  const uint8_t* tubeRecords = VerdantTubeSetGetTubes(grown, tubes, &tubeBytes);
+  const uint8_t* points = VerdantTubeSetGetPoints(grown, tubes, &pointBytes);
+  /* (a point's place is quantised to 1/65535 of the tubes' box, its radius of radiusMax) */
+  double tolerance = 1e-4 + tubes->radiusMax / 65535;
+  for (int k = 0; k < 3; k++) tolerance += tubes->positionRange[k] / 65535;
+  const double* n = medium->normal;
+  int roots = 0, entering = 0, failures = 0;
+  for (uint32_t i = 0; i < tubes->tubeCount; i++) {
+    const uint8_t* record = tubeRecords + (size_t)i * 16;
+    if (!(record[15] & 16)) continue;
+    roots++;
+    uint32_t first = 0;
+    uint16_t drawn = 0;
+    memcpy(&first, record, 4);
+    memcpy(&drawn, record + 4, 2);
+    int entered = 0;
+    for (uint32_t j = first; j < first + drawn && j < tubes->pointCount; j++) {
+      const uint8_t* point = points + (size_t)j * 16;
+      double offset[3], height = 0, along = 0;
+      for (int k = 0; k < 3; k++) {
+        uint16_t code = 0;
+        memcpy(&code, point + k * 2, 2);
+        offset[k] = tubes->positionMin[k] + code / 65535.0 * tubes->positionRange[k] - medium->center[k];
+        height += offset[k] * n[k];
+      }
+      for (int k = 0; k < 3; k++) along += (offset[k] - n[k] * height) * (offset[k] - n[k] * height);
+      along = sqrt(along);
+      uint16_t radiusCode = 0;
+      memcpy(&radiusCode, point + 8, 2);
+      const double radius = radiusCode / 65535.0 * tubes->radiusMax;
+      if (height > radius + tolerance) continue;
+      const int inside = along <= medium->radiusM + radius + tolerance && (!block || height >= -(medium->depthM + radius + tolerance));
+      /* where a root comes down to the soil line it touches or enters the medium; in soil none
+       * runs on outside it */
+      if (!entered) {
+        entered = 1;
+        entering++;
+        if (!inside) failures++;
+      } else if (inSoil && !inside) {
+        failures++;
+      }
+    }
+  }
+  if (failures) {
+    fprintf(stderr, "%s: %d root points outside its %s medium (radius %.4f m, depth %.4f m); %d of %d roots reach the soil line\n", name, failures, shape, medium->radiusM, medium->depthM, entering, roots);
+    return 0;
+  }
+  printf("ok   %s %s medium: %d roots (%d reach the soil line), radius %.4f m, depth %.4f m\n", name, shape, roots, entering, medium->radiusM, medium->depthM);
+  return 1;
+}
+static int mediumCheck(const char* path, const char* name, const char* shape) {
+  size_t size = 0, paramsLength = 0, mediumLength = 0;
+  char* json = readFile(path, &size);
+  const char* paramsJson = json ? memberValue(json, size, "params", &paramsLength) : NULL;
+  if (!paramsJson) {
+    fprintf(stderr, "%s: can't read its params\n", name);
+    free(json);
+    return 0;
+  }
+  const char* rootMedium = memberValue(paramsJson, paramsLength, "environment.rootMedium", &mediumLength);
+  const int inSoil = !rootMedium || (mediumLength == 6 && memcmp(rootMedium, "\"Soil\"", 6) == 0);
+  Heard heard = {0, NULL, 0, 0};
+  VerdantSetEvents(onProgress, onClusterPool, &heard);
+  VerdantClearPools();
+  const int ok = mediumShapeCheck(paramsJson, paramsLength, inSoil, shape, name);
+  free(heard.pool);
+  free(joinedBlock);
+  joinedBlock = NULL;
+  VerdantOutputFree();
+  VerdantClearPools();
+  free(json);
+  return ok;
+}
+
+/* The litter map (--litter-map). */
+#define LITTER_TEXEL_M 0.25
+static double halfFloat(uint16_t bits) {
+  const int exponent = (bits >> 10) & 31, mantissa = bits & 1023;
+  const double value = exponent == 0 ? mantissa / 1024.0 * pow(2, -14) : (1 + mantissa / 1024.0) * pow(2, exponent - 15);
+  return bits & 0x8000 ? -value : value;
+}
+/* A template's footprint as it lies (a leaf face up, its Y up; a fruit on its side, its X up, of
+ * which only the side facing up counts): its area seen from above, and its colour by that area
+ * (a fruit's ripe colour, color2); in pieces each triangle's middle and area seen from above
+ * (4 doubles each, malloc'd, *pieceCount of them). Template units. */
+static double templateFootprint(const VerdantBlock* block, const VerdantTemplate* tmpl, double color[3], double** pieces, size_t* pieceCount) {
+  size_t room = 1024;
+  *pieces = (double*)malloc(room * 4 * sizeof(double));
+  *pieceCount = 0;
+  const int fruit = tmpl->kind == VerdantTemplateKindFruit, up = fruit ? 0 : 1;
+  uint32_t partCount = 0;
+  const VerdantTemplatePart* parts = VerdantTemplateGetParts(block, tmpl, &partCount);
+  double area = 0, sum[3] = {0, 0, 0};
+  for (uint32_t p = 0; p < partCount; p++) {
+    uint32_t lodCount = 0;
+    const uint32_t* lods = VerdantTemplatePartGetLods(block, &parts[p], &lodCount);
+    const VerdantTemplateMesh* mesh = lodCount ? (const VerdantTemplateMesh*)VerdantBlockData(block, lods[0]) : NULL;
+    if (!mesh) continue;
+    uint32_t n = 0, width = 0, indexCount = 0;
+    const uint16_t* position = VerdantTemplateMeshGetPosition(block, mesh, &n);
+    const int8_t* normal = VerdantTemplateMeshGetNormal(block, mesh, &n);
+    const uint8_t* colors = fruit && mesh->color2.count ? VerdantTemplateMeshGetColor2(block, mesh, &n) : VerdantTemplateMeshGetColor(block, mesh, &n);
+    const void* index = VerdantTemplateMeshGetIndex(block, mesh, &indexCount, &width);
+    for (uint32_t k = 0; k + 2 < indexCount; k += 3) {
+      double corner[3][3], facing = 0, rgb[3] = {0, 0, 0};
+      for (int c = 0; c < 3; c++) {
+        const uint32_t v = width == 2 ? ((const uint16_t*)index)[k + c] : ((const uint32_t*)index)[k + c];
+        for (int a = 0; a < 3; a++) corner[c][a] = mesh->positionMin[a] + position[v * 3 + a] / 65535.0 * mesh->positionRange[a];
+        double x = normal[v * 2] / 127.0, y = normal[v * 2 + 1] / 127.0;
+        x = x < -1 ? -1 : x;
+        y = y < -1 ? -1 : y;
+        const double z = 1 - fabs(x) - fabs(y);
+        if (z < 0) {
+          x += x > 0 ? z : -z;
+          y += y > 0 ? z : -z;
+        }
+        facing += up == 0 ? x : y;
+        for (int a = 0; a < 3; a++) {
+          const double code = colors[v * 3 + a] / 255.0;
+          rgb[a] += code * code * mesh->colorMax / 3;
+        }
+      }
+      const int across = (up + 1) % 3, along = (up + 2) % 3;
+      const double e1x = corner[1][across] - corner[0][across], e1z = corner[1][along] - corner[0][along];
+      const double e2x = corner[2][across] - corner[0][across], e2z = corner[2][along] - corner[0][along];
+      const double seen = fabs(e1x * e2z - e1z * e2x) / 2;
+      if (fruit && !(facing > 0)) continue;
+      area += seen;
+      for (int a = 0; a < 3; a++) sum[a] += seen * rgb[a];
+      if (*pieceCount == room) *pieces = (double*)realloc(*pieces, (room *= 2) * 4 * sizeof(double));
+      double* piece = *pieces + *pieceCount * 4;
+      for (int a = 0; a < 3; a++) piece[a] = (corner[0][a] + corner[1][a] + corner[2][a]) / 3;
+      piece[3] = seen;
+      ++*pieceCount;
+    }
+  }
+  for (int a = 0; a < 3; a++) color[a] = area > 0 ? sum[a] / area : 0;
+  return area;
+}
+/* A hash of the instance sets' rows and streams (the litter map must leave them as they are). */
+static uint64_t instancesHash(const VerdantBlock* block) {
+  const VerdantPlantOutput* plant = &VerdantPlantResultOf(block)->plant;
+  uint32_t setCount = 0, count = 0;
+  const VerdantInstanceSet* sets = VerdantPlantOutputGetInstanceSets(block, plant, &setCount);
+  uint64_t h = fnv(FNV_OFFSET, &setCount, sizeof setCount);
+  for (uint32_t s = 0; s < setCount; s++) {
+    const uint8_t* rows = VerdantInstanceSetGetInstances(block, &sets[s], &count);
+    h = fnv(h, &sets[s].templateId, 8);
+    h = fnv(h, rows, count);
+    const uint16_t* life = VerdantInstanceSetGetLife(block, &sets[s], &count);
+    if (life) h = fnv(h, life, count * 2);
+    const uint8_t* timeline = VerdantInstanceSetGetTimeline(block, &sets[s], &count);
+    if (timeline) h = fnv(h, timeline, count);
+  }
+  return h;
+}
+/* One layer of the map against its instances (fruit or not). Returns 0, with why, if they differ. */
+static int litterLayerCheck(const VerdantBlock* block, const VerdantLitterMap* map, const VerdantLitterLayer* layer, int fruit, const char* name) {
+  const char* kind = fruit ? "fruit" : "leaves";
+  const VerdantPlantResult* result = VerdantPlantResultOf(block);
+  uint32_t setCount = 0, templateCount = 0, count = 0;
+  const VerdantInstanceSet* sets = VerdantPlantOutputGetInstanceSets(block, &result->plant, &setCount);
+  const VerdantTemplate* templates = VerdantPlantResultGetTemplates(block, result, &templateCount);
+  const size_t texels = (size_t)map->size * map->size;
+  const double texelArea = map->texelM * map->texelM, half = map->size * map->texelM / 2;
+  /* the share of each texel the instances leave bare, each covering its own area of it */
+  double* bare = (double*)malloc(texels * sizeof(double));
+  for (size_t t = 0; t < texels; t++) bare[t] = 1;
+  enum { REACHED_MOST = 256 };
+  size_t reachedTexel[REACHED_MOST];
+  double reachedArea[REACHED_MOST];
+  double instanceArea = 0, instanceColor[3] = {0, 0, 0};
+  uint32_t instanceCount = 0;
+  for (uint32_t s = 0; s < setCount; s++) {
+    if (!sets[s].litter) continue;
+    const VerdantTemplate* tmpl = NULL;
+    for (uint32_t t = 0; t < templateCount; t++)
+      if (templates[t].id == sets[s].templateId) tmpl = &templates[t];
+    if (!tmpl || (tmpl->kind == VerdantTemplateKindFruit) != fruit) continue;
+    double color[3], *pieces = NULL;
+    size_t pieceCount = 0;
+    const double footprint = templateFootprint(block, tmpl, color, &pieces, &pieceCount);
+    const uint8_t* rows = VerdantInstanceSetGetInstances(block, &sets[s], &count);
+    uint32_t timelineBytes = 0;
+    const uint8_t* timeline = VerdantInstanceSetGetTimeline(block, &sets[s], &timelineBytes);
+    const double* timelineMin = VerdantInstanceSetGetTimelineMin(block, &sets[s]);
+    const double* timelineRange = VerdantInstanceSetGetTimelineRange(block, &sets[s]);
+    for (uint32_t i = 0; i < sets[s].count; i++) {
+      const uint8_t* row = rows + (size_t)i * 24;
+      /* (a fruit's cycle across the year's end is also there a year off: once) */
+      if (timeline && timeline[i * 4] != 0 && timeline[i * 4] != 255 && timelineMin[0] + (timeline[i * 4] - 1) / 253.0 * timelineRange[0] < -1e-3) continue;
+      if (!timeline && timelineMin && timelineMin[0] < -1e-3 && timelineMin[0] > -1.5) continue;
+      double place[3], quaternion[4];
+      for (int a = 0; a < 3; a++) {
+        uint16_t code = 0;
+        memcpy(&code, row + a * 2, 2);
+        place[a] = sets[s].positionMin[a] + code / 65535.0 * sets[s].positionRange[a] - map->center[a];
+      }
+      for (int a = 0; a < 4; a++) {
+        int16_t code = 0;
+        memcpy(&code, row + 8 + a * 2, 2);
+        quaternion[a] = code / 32767.0;
+      }
+      uint16_t scaleBits = 0;
+      memcpy(&scaleBits, row + 6, 2);
+      const double scale = halfFloat(scaleBits), area = footprint * scale * scale;
+      const double colorScale = sets[s].colorRange[0] + row[17] / 255.0 * (sets[s].colorRange[1] - sets[s].colorRange[0]);
+      /* each piece where the instance puts it (v + 2w (q × v) + 2 q × (q × v), scaled) */
+      size_t reached = 0;
+      for (size_t p = 0; p < pieceCount; p++) {
+        const double* at = pieces + p * 4;
+        const double* q = quaternion;
+        const double c1[3] = {q[1] * at[2] - q[2] * at[1], q[2] * at[0] - q[0] * at[2], q[0] * at[1] - q[1] * at[0]};
+        const double c2[3] = {q[1] * c1[2] - q[2] * c1[1], q[2] * c1[0] - q[0] * c1[2], q[0] * c1[1] - q[1] * c1[0]};
+        double u = 0, v = 0;
+        for (int a = 0; a < 3; a++) {
+          const double world = place[a] + scale * (at[a] + 2 * q[3] * c1[a] + 2 * c2[a]);
+          u += world * map->axisU[a];
+          v += world * map->axisV[a];
+        }
+        const long column = (long)floor((u + half) / map->texelM), line = (long)floor((v + half) / map->texelM);
+        if (column < 0 || line < 0 || column >= (long)map->size || line >= (long)map->size) {
+          fprintf(stderr, "%s: a litter instance (%s) off its map\n", name, kind);
+          free(bare);
+          free(pieces);
+          return 0;
+        }
+        const size_t texel = (size_t)line * map->size + (size_t)column;
+        size_t entry = 0;
+        while (entry < reached && reachedTexel[entry] != texel) entry++;
+        if (entry == reached) {
+          if (reached == REACHED_MOST)
+            entry = 0; /* (an instance over more texels: its last ones on the first) */
+          else {
+            reachedTexel[reached] = texel;
+            reachedArea[reached++] = 0;
+          }
+        }
+        reachedArea[entry] += at[3] * scale * scale;
+      }
+      for (size_t entry = 0; entry < reached; entry++) bare[reachedTexel[entry]] *= 1 - fmin(1, reachedArea[entry] / texelArea);
+      instanceArea += area;
+      for (int a = 0; a < 3; a++) instanceColor[a] += area * color[a] * colorScale;
+      instanceCount++;
+    }
+    free(pieces);
+  }
+  uint32_t keyCount = 0, coverageCount = 0, colorCount = 0;
+  const double* keys = VerdantLitterLayerGetKeyYears(block, layer, &keyCount);
+  const uint16_t* coverage = VerdantLitterLayerGetCoverage(block, layer, &coverageCount);
+  const uint8_t* colors = VerdantLitterLayerGetColor(block, layer, &colorCount);
+  int ok = keyCount >= 1 && coverageCount == texels * keyCount && colorCount == texels * 4 && instanceCount > 0;
+  for (uint32_t k = 1; ok && k < keyCount; k++) ok = keys[k] > keys[k - 1];
+  double covered = 0, expected = 0, mapColor[3] = {0, 0, 0};
+  for (size_t t = 0; ok && t < texels; t++) {
+    for (uint32_t k = 1; k < keyCount; k++)
+      if (coverage[(k - 1) * texels + t] > coverage[k * texels + t]) ok = 0;
+    const double share = coverage[(keyCount - 1) * texels + t] / 65535.0;
+    covered += share * texelArea;
+    expected += (1 - bare[t]) * texelArea;
+    for (int a = 0; a < 3; a++) {
+      const double code = colors[t * 4 + a] / 255.0;
+      mapColor[a] += share * texelArea * code * code * layer->albedoMax;
+    }
+  }
+  free(bare);
+  if (!ok) {
+    fprintf(stderr, "%s: its %s map's keys or sizes are wrong (%u instances)\n", name, kind, instanceCount);
+    return 0;
+  }
+  double worstColor = 0;
+  for (int a = 0; a < 3; a++) {
+    const double mapMean = mapColor[a] / covered, instanceMean = instanceColor[a] / instanceArea;
+    const double off = fabs(mapMean - instanceMean) / (instanceMean > 1e-3 ? instanceMean : 1e-3);
+    worstColor = off > worstColor ? off : worstColor;
+  }
+  const double areaOff = fabs(covered - expected) / expected;
+  printf("     %s %s: %u instances, %.2f m2 of them, %.2f m2 covered (%.2f expected from them overlapping), colour %.1f%% off theirs\n", name, kind, instanceCount, instanceArea, covered, expected,
+         worstColor * 100);
+  if (areaOff > 0.03 || covered > instanceArea * 1.001 || worstColor > 0.04) {
+    fprintf(stderr, "%s: its %s map covers %.3f m2 where its instances would cover %.3f m2, or its colour is %.1f%% off\n", name, kind, covered, expected, worstColor * 100);
+    return 0;
+  }
+  return 1;
+}
+static int litterMapCheck(const char* path, const char* name) {
+  size_t size = 0, paramsLength = 0, gravityLength = 0;
+  char* json = readFile(path, &size);
+  const char* paramsJson = json ? memberValue(json, size, "params", &paramsLength) : NULL;
+  if (!paramsJson) {
+    fprintf(stderr, "%s: can't read its params\n", name);
+    free(json);
+    return 0;
+  }
+  Heard heard = {0, NULL, 0, 0};
+  VerdantSetEvents(onProgress, onClusterPool, &heard);
+  VerdantClearPools();
+  int ok = 1;
+  /* without the option: no map */
+  const VerdantBlock* plain = whole(VerdantGenerate(paramsJson, (uint32_t)paramsLength, 1, NULL, 0));
+  ok = plain != NULL && VerdantPlantOutputGetLitterMap(plain, &VerdantPlantResultOf(plain)->plant) == NULL;
+  const uint64_t plainInstances = ok ? instancesHash(plain) : 0;
+  int hasLitter = 0, hasFruitLitter = 0;
+  if (ok) {
+    uint32_t setCount = 0, templateCount = 0;
+    const VerdantPlantResult* result = VerdantPlantResultOf(plain);
+    const VerdantInstanceSet* sets = VerdantPlantOutputGetInstanceSets(plain, &result->plant, &setCount);
+    const VerdantTemplate* templates = VerdantPlantResultGetTemplates(plain, result, &templateCount);
+    for (uint32_t s = 0; s < setCount; s++)
+      if (sets[s].litter && sets[s].count) {
+        for (uint32_t t = 0; t < templateCount; t++)
+          if (templates[t].id == sets[s].templateId && templates[t].kind == VerdantTemplateKindFruit) hasFruitLitter = 1;
+        hasLitter = 1;
+      }
+  }
+  char member[64];
+  snprintf(member, sizeof member, "\"litterMapTexelM\": %g", LITTER_TEXEL_M);
+  char* withMap = withMembers(paramsJson, paramsLength, member);
+  const VerdantBlock* mapped = ok ? whole(VerdantGenerate(withMap, (uint32_t)strlen(withMap), 1, NULL, 0)) : NULL;
+  const VerdantLitterMap* map = mapped ? VerdantPlantOutputGetLitterMap(mapped, &VerdantPlantResultOf(mapped)->plant) : NULL;
+  if (!ok || !mapped) {
+    fprintf(stderr, "%s: did not grow, or grew a litter map without the option\n", name);
+    ok = 0;
+  } else if (instancesHash(mapped) != plainInstances) {
+    fprintf(stderr, "%s: the litter map changed the instances\n", name);
+    ok = 0;
+  } else if (!map != !hasLitter) {
+    fprintf(stderr, "%s: a litter map %s, with %s litter\n", name, map ? "present" : "absent", hasLitter ? "" : "no");
+    ok = 0;
+  } else if (map) {
+    const VerdantLitterLayer* leaves = VerdantLitterMapGetLeaves(mapped, map);
+    const VerdantLitterLayer* fruit = VerdantLitterMapGetFruit(mapped, map);
+    printf("     %s map: %u texels a side of %.3f m\n", name, map->size, map->texelM);
+    if (!fruit != !hasFruitLitter || !(map->texelM >= LITTER_TEXEL_M) || map->size == 0 || map->size > 512) {
+      fprintf(stderr, "%s: its litter map's fruit layer or size is wrong\n", name);
+      ok = 0;
+    }
+    if (ok && leaves) ok = litterLayerCheck(mapped, map, leaves, 0, name);
+    if (ok && fruit) ok = litterLayerCheck(mapped, map, fruit, 1, name);
+  }
+  free(withMap);
+  /* at 0 g nothing lands: no map */
+  if (ok && !memberValue(paramsJson, paramsLength, "environment.gravityMps2", &gravityLength)) {
+    snprintf(member, sizeof member, "\"litterMapTexelM\": %g, \"environment.gravityMps2\": 0", LITTER_TEXEL_M);
+    char* weightless = withMembers(paramsJson, paramsLength, member);
+    const VerdantBlock* floating = whole(VerdantGenerate(weightless, (uint32_t)strlen(weightless), 1, NULL, 0));
+    free(weightless);
+    if (!floating || VerdantPlantOutputGetLitterMap(floating, &VerdantPlantResultOf(floating)->plant)) {
+      fprintf(stderr, "%s: a litter map at 0 g\n", name);
+      ok = 0;
+    }
+  }
+  if (ok) printf("ok   %s litter map\n", name);
+  free(heard.pool);
+  free(joinedBlock);
+  joinedBlock = NULL;
+  VerdantOutputFree();
+  VerdantClearPools();
+  free(json);
+  return ok;
+}
+
 /* The recorded lines, one a preset, sorted by name. */
 typedef struct Golden {
   char (*lines)[LINE_LENGTH];
@@ -379,9 +838,12 @@ int main(int argc, char** argv) {
   int first = 1;
   if (argc > 2 && strcmp(argv[1], "--golden") == 0) goldenPath = argv[2];
   if (argc > 2 && strcmp(argv[1], "--record") == 0) recordPath = argv[2];
-  if (goldenPath || recordPath) first = 3;
+  const char* mediumShape = argc > 2 && strcmp(argv[1], "--medium") == 0 ? argv[2] : NULL;
+  const int litterMap = argc > 1 && strcmp(argv[1], "--litter-map") == 0;
+  if (goldenPath || recordPath || mediumShape) first = 3;
+  if (litterMap) first = 2;
   if (first >= argc) {
-    fprintf(stderr, "verdant-check [--golden FILE | --record FILE] PRESET.json ...\n");
+    fprintf(stderr, "verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map] PRESET.json ...\n");
     return 2;
   }
   Golden golden = {NULL, 0};
@@ -400,6 +862,14 @@ int main(int argc, char** argv) {
       if (*c == '/' || *c == '\\') base = c + 1;
     const char* dot = strrchr(base, '.');
     snprintf(name, sizeof name, "%.*s", (int)(dot ? dot - base : (long)strlen(base)), base);
+    if (mediumShape) {
+      failures += !mediumCheck(argv[i], name, mediumShape);
+      continue;
+    }
+    if (litterMap) {
+      failures += !litterMapCheck(argv[i], name);
+      continue;
+    }
     if (!presetLine(argv[i], name, line)) {
       failures++;
       continue;

@@ -76,7 +76,27 @@ enum SubterraneanOrgan { None Taproot StolonTubers }
 // or nothing, with no water supply.
 enum RootMedium { Soil WaterCulture Mist None }
 
-enum SupportKind { None Stake Trellis Mesh Pergola Pillar Wall Pod }
+// What a light is (environment.lights): none; a distant light, its rays parallel (the sun, a
+// bright sky to one side); or a point near the plant (a grow light, a bulb, a window's patch of
+// sky), its light falling off with the square of the distance.
+enum LightKind { None Distant Point }
+
+// Where a light is over time: fixed; the sun's path over the site's day through the growing
+// season (environment.latitudeDeg); or a loop through keyframes (a lamp on a gantry, a light
+// circling the plant, an orbit).
+enum LightPath { Fixed Sun Keyframes }
+
+// What the plant grows on: none; one of the built-in props, drawn with it (meshes.support);
+// or Given, the caller's own shapes (support.capsules and support.boxes), not drawn.
+enum SupportKind { None Stake Trellis Mesh Pergola Pillar Wall Pod Given }
+
+// The growing medium's own surface in the output (PlantOutput.medium): none; its surface at the
+// soil line, a disc; or a block of it under that line, a cylinder (a plug, a root ball, a pot's fill).
+enum MediumShape { None Surface Block }
+
+// What the medium is made of: mineral soils by texture; peat-based potting compost; coconut coir;
+// stone wool (a hydroponic plug or slab); composted pine bark (an orchid's or a mulch); perlite.
+enum Substrate { Loam Clay Sand Peat Coir Rockwool PineBark Perlite }
 
 enum TerminalOrgan { None BractBud VegetativeCrown }
 
@@ -264,6 +284,11 @@ struct Tropism {
   gravitropismOnset: f64 = 0 @range(0, 2) @core(gravTropOnset)
   // Phototropism. Order 0's is 1.65 times as strong at 0 g, fading to this value at 0.3 g.
   phototropism: f64 = 0.45 @range(-0.5, 1.5) @core(photo)
+  // Setting Out Toward the Light: below 0.3 g, how far a main stem's first direction (and a
+  // sucker's) turns from the vertical toward the light, as a seedling's does when no gravity
+  // holds it upright: 1 along the light at 0 g, fading to none at 0.3 g. 0 = upright as on Earth.
+  // Order 0's only.
+  setOutTowardLight01: f64 = 0 @range(0, 1) @core(setOutTowardLight)
   // Autotropism.
   autotropism01: f64 = 0.3 @range(0, 1) @core(autotropism)
   // Self-Weight Sag at 1 g: an axis's bend under its own weight (× flexuralCompliance). The
@@ -786,9 +811,10 @@ struct Armature {
 struct Environment {
   // Gravity (m/s²). 0 orbit, 1.62 the Moon, 3.72 Mars. Weight (sag, droop, the crop's bend, what
   // hangs or falls) is linear in it; what the plant senses of it saturates (gravitySenseHalfG).
-  // Below 1 g the main axis follows the light harder (up to 0.3 g), laterals stand out toward a
-  // right angle, nutation weakens, and roots run shallow, wander and turn from the light:
-  // docs/gravity.md.
+  // Below 1 g the main axis follows the light harder (up to 0.3 g, and below it can set out from
+  // the seed toward the light: tropism.setOutTowardLight01), laterals stand out
+  // toward a right angle, nutation weakens, and roots run shallow, wander and turn from the
+  // light: docs/gravity.md.
   gravityMps2: f64 = 9.81 @range(0, 15) @core(gravity)
   // Gravity Sensing: Half Response At (g; 0 = linear in g). The sensed share of gravity is s(1 + h)
   // / (s + h), s in Earth gravities and h this value: 0 at 0 g, 1 at 1 g, with 0.1 about 0.69 on
@@ -802,10 +828,16 @@ struct Environment {
   gravimorphism: f64 = 0 @range(0, 4)
   // Gravimorphism: Built as in 0 g Below.
   gravimorphismFloorG: f64 = 0.25 @range(0.01, 1) @core(gravimorphFloorG)
-  // Light Azimuth. Plant frame, from +X toward +Z.
-  lightAzimuthDeg: f64 = 45 @range(0, 360) @core(lightAz)
-  // Light Elevation. Above the horizontal.
-  lightElevationDeg: f64 = 62 @range(-20, 90) @core(lightEl)
+  // Lights: up to 4, each a parameter (Light): what it is, how strong, and where over time. The
+  // light at a point is the sum of theirs, each averaged over its path: the shoots turn to the
+  // mean of its directions, weighted by its light there (phototropism), the leaves are lit and
+  // shaded by it, shaded shoots are shed by it, and at low gravity a seedling can set out toward
+  // it. Directions are in the plant's frame: an azimuth from +X (north) toward +Z (east), a
+  // compass bearing, and an elevation above the horizontal. The default is one distant light,
+  // fixed, from azimuth 45 and elevation 62: the sun over an open site.
+  lights: Light[4] = [{"kind": "Distant"}] @core(light)
+  // Latitude (deg) of the site, north positive: where a light on the Sun path stands.
+  latitudeDeg: f64 = 45 @range(-90, 90)
   // Season. The time of year shown: 0 start of spring .. 1 end of winter
   // (leaves' colour and fall, flowers and fruit by the growth dates); only what's drawn,
   // not what's built.
@@ -825,10 +857,12 @@ struct Environment {
   // Epiphyte Substrate Tilt. Epiphyte mount.
   substrateTiltDeg: f64 = 0 @range(0, 90) @core(substrateTilt)
   // Ground Slope (deg). The soil's incline under the plant: lateral roots run
-  // along it and aerial roots anchor on it. The stems stay upright. 0 = level.
+  // along it and aerial roots anchor on it, and it hides the low sun on its uphill side (a light
+  // on the Sun path). The stems stay upright. 0 = level.
   groundSlopeDeg: f64 = 0 @range(0, 60) @core(groundSlope)
   // Ground Aspect (deg). The downhill bearing of the slope, about the up axis
-  // from +x towards +z (as lightAzimuthDeg).
+  // from +x towards +z (as a light's azimuthDeg). A slope hides the sun on the Sun path while it
+  // is below the slope's horizon.
   groundAspectDeg: f64 = 0 @range(0, 360) @core(groundAspect)
   // Root Medium. What the roots grow in. Out of soil the roots hang from the collar (pale,
   // fine and dense in 'WaterCulture'; longer, sparser and wandering in 'Mist'; short dry stubs
@@ -862,12 +896,100 @@ struct Environment {
   // Soil pH (acid below 7, lime-rich above). Outside the plant's range it yellows and is dwarfed.
   // Roots in soil only.
   soilPH: f64? = null @range(3, 9)
+  // Dead For (years): a plant grown, as if alive, to its age and season, then dead this long,
+  // drying where it stands (an abandoned garden, a drought, autumn's crop remains, a neglected
+  // house plant); 0 alive. The season is when it died: what was on it then stays, as the season
+  // shows it. Its leaves turn rosette.deadLeafAlbedo, shrink across (by a fifth: Blonder et al.
+  // 2012 measured dried leaves 22% smaller in area, at most 82%), fold along their midribs, curl
+  // and crinkle, and a compound leaf's leaflets fold down, whatever the gravity (drying drives
+  // it; only their droop is weight). With time a share breaks off (DRIED_LEAVES_HELD: about a
+  // third stay, our judgement), lying as litter for growth.leafLitterYears where the plant drops
+  // litter, and left out at 0 g, where nothing lands. Green stems take wood.deadBarkAlbedo and
+  // thin by a third (herbaceous stems are mostly water); wood keeps its bark. Fruit shrinks to
+  // its dry mass (fruit.waterContent01) and darkens, and most falls in the first year (left out);
+  // petals wither and fall. Not a dead seedling: environment.rootMedium None and the site's
+  // limits still make those (PlantOutput.site.dead), which this does not change.
+  deadForYears: f64 = 0 @range(0, 100) @core(deadYears)
+  // Dryness, 0 fresh .. 1 air-dry, of every tissue of a dead plant (deadForYears above 0).
+  // null: from the time dead and the tissue: leaves in about a week (field-cured hay is dry in 3
+  // .. 5 days), green stems in about three weeks, fleshy fruit in about two months (each
+  // 1 - exp(-years / its time)).
+  dryness01: f64? = null @range(0, 1) @core(dryness)
   support: Support
+  medium: Medium
 }
 
-// A support the plant grows on (a scene prop, meshes.support).
+// The growing medium drawn under the plant (PlantOutput.medium): a scene prop, as a support is,
+// for the roots to end in. It changes nothing of the plant.
+struct Medium {
+  // Medium Surface. None (the default): not output. Surface: the medium's top at the soil line, a
+  // disc. Block: a cylinder of it down from the soil line (a plug, a root ball, a pot's fill).
+  shape: MediumShape = None @core(mediumShape)
+  // Medium Substrate. Its measured colour, wetting, grain and roughness (GrowingMedium).
+  substrate: Substrate = Loam @core(mediumSubstrate)
+  // Medium Radius (m). null: in soil the roots' spread (their farthest point from the plant's
+  // axis, and their radius, with a tenth more); out of soil a plug's, three collar radii
+  // round the stems' bases, at least 12 mm.
+  radiusM: f64? = null @range(0.005, 40) @core(mediumRadius)
+  // Medium Depth (m): a Block's. null: in soil the roots' depth (their deepest point below the
+  // soil line, and their radius, with a tenth more); out of soil 1.5 × the radius.
+  depthM: f64? = null @range(0.005, 10) @core(mediumDepth)
+  // Medium Albedo, dry. null: the substrate's measured dry albedo. Measured, dry: dark peat and
+  // bark about 0.03 .. 0.12, mineral soils 0.08 .. 0.5, stone wool and perlite up to 0.85.
+  albedo: Albedo? = null @range(0.02, 0.85) @core(mediumAlbedo)
+  // Medium Moisture, 0 dry .. 1 saturated: the surface darkens as it wets. null:
+  // environment.soilMoisture01 in soil (0.5 when that is null), 1 in water culture, 0.8 in mist,
+  // 0 bare-rooted.
+  moisture01: f64? = null @range(0, 1) @core(mediumMoisture)
+}
+
+// A light (environment.lights).
+struct Light {
+  // What it is. None: no light (the struct's default: an element past the default list, or past a
+  // list given whole, is none; one given within the default list starts as its light).
+  kind: LightKind = None
+  // Where it is over time. Fixed: azimuthDeg and elevationDeg (Distant) or positionM (Point).
+  // Sun: the sun's path (a distant light whatever kind is not None): at environment.latitudeDeg,
+  // at the hours it is up on days through the growing season (spring to autumn equinox, season01
+  // 0 .. 0.5; on the site's hemisphere), dimmed by the air it crosses (air mass, Kasten and Young
+  // 1989; Meinel's 0.7^(AM^0.678)) as a share of the overhead sun's and hidden below a sloping
+  // ground's horizon (environment.groundSlopeDeg), its light the mean over those hours.
+  // Keyframes: a loop through keyframes in the order of their at01, from the last back to the
+  // first, moving evenly between them (each a direction for Distant, a position for Point), its
+  // light the mean over the loop.
+  path: LightPath = Fixed
+  // Its light: Distant, as a share of what the plant needs to grow as in full sun (1, the
+  // overhead sun's on the Sun path); Point, that at 1 m (inverse square: 4 lights a leaf 2 m from
+  // it as the sun would; a point nearer than 5 cm is lit as at 5 cm). A point's light past what
+  // the plant needs is all it needs.
+  strength: f64 = 1 @range(0, 100)
+  // Azimuth (deg) a Distant light comes from on the Fixed path.
+  azimuthDeg: f64 = 45 @range(0, 360) @core(azimuth)
+  // Elevation (deg) a Distant light comes from on the Fixed path, above the horizontal.
+  elevationDeg: f64 = 62 @range(-20, 90) @core(elevation)
+  // Where a Point light is on the Fixed path, [x, y, z] (m, the plant's frame: the base at the
+  // origin, +Y up). null: nowhere, no light.
+  positionM: f64[3]? = null @core(position)
+  // The Keyframes path's keyframes.
+  keyframes: LightKeyframe[4] @core(key)
+}
+
+// A keyframe of a light's Keyframes path.
+struct LightKeyframe {
+  // When, as a share of the loop. null (the default): no keyframe.
+  at01: f64? = null @range(0, 1) @core(at)
+  // Azimuth (deg) a Distant light comes from here.
+  azimuthDeg: f64 = 45 @range(0, 360) @core(azimuth)
+  // Elevation (deg) a Distant light comes from here.
+  elevationDeg: f64 = 62 @range(-20, 90) @core(elevation)
+  // Where a Point light is here, [x, y, z] (m). null: not a keyframe of a Point light.
+  positionM: f64[3]? = null @core(position)
+}
+
+// A support the plant grows on (a scene prop, meshes.support), or the caller's own shapes.
 struct Support {
-  // Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod.
+  // Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod, Given (the
+  // caller's capsules and boxes).
   kind: SupportKind = None @core(supportMode)
   // Support Height.
   heightM: f64 = 2 @range(0.3, 5) @core(supportHeight)
@@ -884,6 +1006,38 @@ struct Support {
   // Albedo of the support (post, wires, wall).
   // Weathered wood about 0.1 .. 0.3, galvanised wire and painted posts up to 0.85.
   albedo: Albedo = [0.254, 0.171, 0.093] @range(0.02, 0.85) @core(supportColor)
+  // With kind Given: posts, pipes, rails, wires and beams, each the points within its radius
+  // of a segment (PlantOutput's SupportCapsule without its colour). Climbers climb them and
+  // every axis keeps out of them, turned aside or stopped at their surface. Not drawn: the
+  // caller has them.
+  capsules: GivenCapsule[] @core(givenCapsules)
+  // With kind Given: walls, fences, shelves and planks, each a box (PlantOutput's SupportBox
+  // without its colour), held and kept out of as the capsules are. Not drawn.
+  boxes: GivenBox[] @core(givenBoxes)
+  // Reach Past a Support (m): how far an axis that has come within this of a support may
+  // grow from it; there it turns back to it, or hangs where gravity pulls, and goes no
+  // further. Held from its first point within reach (a stem rooted further off grows to the
+  // support freely). null: 0.3 for Given, no limit for the built-in kinds.
+  reachM: f64? = null @range(0.02, 5) @core(supportReach)
+}
+
+// A capsule of support.capsules, in the plant's frame (m, +Y up, the plant's base at the origin).
+struct GivenCapsule {
+  // The segment's start (m).
+  start: f64[3]
+  // The segment's end (m); the start again for a ball.
+  end: f64[3]
+  // Its radius (m): a 40 mm pipe's 0.02.
+  radius: f64 @range(0.001, 5)
+}
+
+// A box of support.boxes, in the plant's frame (m): the points center ± a share of each half axis.
+struct GivenBox {
+  // Its centre (m).
+  center: f64[3]
+  // Its three half axes (m), each a direction and half the box's length along it, at right
+  // angles to each other.
+  halfAxes: f64[3][3]
 }
 
 // Time: years to maturity, seasons of foliage.
@@ -892,10 +1046,21 @@ struct Growth {
   yearsToMaturity: f64 = 1 @range(1, 200)
   // Leaf Longevity (Years on the Shoot). Years of growth that keep leaves.
   foliageSeasons: f64 = 3 @range(0.5, 40)
+  // Twig Extension (Years): how many years a fine lateral twig (an axis with no laterals of its
+  // own, off its parent below the parent's tip) goes on lengthening from its terminal bud, its
+  // length laid down over them, a year's increment at a time: so long after the crown's growth
+  // front has slowed, its tip still makes new leafy shoot and its last foliageSeasons of growth
+  // keep their leaves. A twig in too deep a shade for its order's shadeTolerance01 still loses
+  // its leaves and dies at the shade checks, so only lit twigs live on. 1 = grown in its first
+  // year (as the plant's other twigs). A conifer's lateral branchlet extends from its terminal
+  // bud each year it is lit, a spray holding several years' increments (Kozlowski and Pallardy,
+  // Physiology of Woody Plants); a short shoot or spur likewise for years.
+  twigExtensionYears: f64 = 1 @range(1, 20)
   // Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies
   // on the ground under the plant before it has rotted away, drawn there as instances in
-  // rosette.deadLeafAlbedo (InstanceSet.litter); 0 none. Measured, to about a third left:
-  // ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.
+  // rosette.deadLeafAlbedo (InstanceSet.litter; none at 0 g); 0 none. Measured, to about a
+  // third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles
+  // 3 .. 5.
   leafLitterYears: f64 = 0 @range(0, 10) @core(leafLitterYears)
   // How long, as at most this fraction of yearsToMaturity, a young plant's coarse axes carry
   // stand-in leaves (0..1).
@@ -1486,6 +1651,21 @@ struct Rosette {
   innerLeafAngleDeg: f64? = null @core(rosetteInnerDeg)
   // Pitch (degrees from vertical) of a rosette's outer leaves. null = auto.
   outerLeafAngleDeg: f64? = null @core(rosetteOuterDeg)
+  // Rosette Start Angle: the azimuth (degrees about the plant's axis, from its x axis toward
+  // its z axis; an apical rosette's from its stem tip's normal) of a rosette's first leaf, the
+  // rest following it on the divergence angle; for basal and apical rosettes and tussocks.
+  // null = from the seed while individuality01 is above 0, else 0 (every seed's first leaf the
+  // same way).
+  startAngleDeg: f64? = null @range(0, 360) @core(rosetteStartDeg)
+  // Rosette Individuality: how far the seed moves a rosette's (basal or apical, or a tussock's)
+  // leaf count (up to ±30 % at 1, its stolons' daughters in proportion), leaf size (±20 %) and
+  // pitch (±0.12 of it), plant to plant, and each leaf's pitch (±7 degrees) and size (±10 %)
+  // round them; above 0 the first leaf's azimuth comes from the seed too (startAngleDeg null).
+  // 0 = every seed's rosette the same but for small jitter. Suggested: about 0.5 for a uniform
+  // cultivar (a lettuce's or a spinach's leaf count varies about ±10 % plant to plant in one bed,
+  // coefficient of variation 5 .. 12 %), 0.8 .. 1 for a wild rosette (a dandelion's, a
+  // plantain's).
+  individuality01: f64 = 0 @range(0, 1) @core(rosetteIndividuality)
   // Droop (degrees) of an apical rosette's outer leaves (20..170). null = auto.
   crownDroopDeg: f64? = null
   // Furled leaves: an apical rosette's youngest simple leaves still rolled up into a spike
@@ -1535,6 +1715,11 @@ struct Rosette {
   headPeel: f64 = 0.3 @range(0, 1.5)
   // Head Blanching (Pale Inner Leaves).
   headBlanch01: f64 = 0.6 @range(0, 1) @core(headBlanch)
+  // Turn To The Light: how far a basal rosette (and a tussock, and a stolon's daughter
+  // rosette) turns its axis, and its leaves with it, toward the light, 0 (upright, the default)
+  // .. 1 (its axis along the light's direction at its centre): a rosette on a windowsill or
+  // under a lamp to one side, or one grown in orbit.
+  lightTurn01: f64 = 0 @range(0, 1) @core(rosetteLightTurn)
   // Leaf Sheath (pseudostem), × leaf size.
   leafSheathRatio: f64 = 0 @range(0, 1.5) @core(leafSheathLength)
   // Crown Leaf Stagger: an apical rosette's leaves leave the stem one above another, the
@@ -2025,6 +2210,11 @@ struct Fruit {
   // acorns, beech mast, chestnuts, walnuts about 0.4 (taken or sprouting by spring); pine and
   // spruce cones 2 .. 5. Fir and cedar cones shatter on the tree: 0.
   groundYears: f64 = 0 @range(0, 10) @core(fruitGroundYears)
+  // Fruit Water Content: water as a share of a ripe fruit's fresh mass. A dead plant's fruit
+  // (environment.deadForYears) dries to the rest, shrinking with it (its size as the cube root of
+  // the mass it keeps, a third of its length at least). USDA FoodData Central: tomato 0.945,
+  // grape 0.81, apple 0.86, orange 0.87; a ripe pod, capsule or nut 0.05 .. 0.15.
+  waterContent01: f64 = 0.85 @range(0, 0.98) @core(fruitWaterContent)
   // Beak: a slender stalk from the fruit's tip to its pappus (m, on a full-size fruit; 0 none).
   // Measured: a dandelion's achene 3 .. 4 mm with a beak 8 .. 12 mm, a salsify's 10 .. 30 mm
   // (Stace).
@@ -2282,6 +2472,11 @@ struct HostOptions @options {
   // LeafVenation, LeafUnderside, FruitSkin, PetalPattern) is the same either way and complete
   // for a host to make its own images from. The leaf cards' masks follow leafCards.
   bakeSurfaceImages: bool = true
+  // The litter map's texel (m): > 0 adds PlantOutput.litterMap, the litter (the fallen leaves
+  // and fruit of InstanceSet.litter) as a map on the floor round the plant's foot, for a host
+  // that draws the ground far off as a texture and the instances up close. Larger where the
+  // map would pass 512 texels a side. 0 (the default): no map, the output otherwise the same.
+  litterMapTexelM: f64 = 0 @range(0, 10)
 }
 
 ts {

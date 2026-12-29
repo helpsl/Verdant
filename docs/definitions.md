@@ -7,7 +7,7 @@ it:
 | Definition | Generated (in `cpp/build/generated/`) |
 |---|---|
 | `api/VerdantConstants.vdef` | `include/VerdantConstants.hpp` (the core's), `include/VerdantConstants.h` (C), `api/VerdantConstants.d.ts`, `api/VerdantConstants.json` |
-| `api/PlantParams.vdef` | `src/ParamList.inc` and `src/ParamEnums.hpp` (the core's table of parameters and their enums), `api/PlantParams.d.ts`, `api/PlantParams.schema.json` |
+| `api/PlantParams.vdef` | `src/ParamList.inc` and `src/ParamEnums.hpp` (the core's table of parameters, their enums and their lists), `api/PlantParams.d.ts`, `api/PlantParams.schema.json` |
 | `api/PlantOutput.vdef` | `include/VerdantOutput.h` (the output block's C structs and accessors), `api/PlantOutput.d.ts` and `api/PlantOutput.mjs` (its readers) |
 | `api/Verdant.vdef` | `include/Verdant.h` (the C interface), `api/Verdant.d.ts`, `api/Verdant.mjs` (the module's loader and the worker's client) and `api/VerdantWorker.mjs` (the worker) |
 
@@ -72,7 +72,8 @@ export type VerdantPreset = VerdantParamsPatch & { view?: VerdantView };
 
 **Fields.** `name: type = default`, then attributes.
 - Types: `f64`; `bool`; `tristate` (`Auto`, `No`, `Yes`); `rgb` or its alias (a default
-  written `[r, g, b]`, linear, never sRGB text); an enum; a struct (no default); `T[]` with `@orders`.
+  written `[r, g, b]`, linear, never sRGB text); an enum; a struct (no default); `T[]` with
+  `@orders`; a fixed array `T[N]` or a list `T[]` (below).
 - `T?`: null is a value (auto). `name?:` the field may be absent and has no default.
 - `@range(min, max)`: a number's documented range, or each channel's for a colour; the
   schema, the preset check and the core enforce it.
@@ -88,6 +89,23 @@ export type VerdantPreset = VerdantParamsPatch & { view?: VerdantView };
   generated with it.
 - `@orders` (on its field): `orders[0]` is the element struct in full, `orders[k]` a patch
   of it for order k and above (`Order` scope; `@wholePlant` fields `WholePlant`).
+- Arrays, both plant-wide (neither inside the orders):
+  - `T[N]`, a fixed array: `f64[N]` a vector of N numbers (written whole, `[x, y, z]`, or
+    null if `T[N]?`; default `null` or `[...]`), `Struct[N]` up to N of a struct (default
+    `[]`, every element the struct's defaults, or a JSON list of fewer than N objects, each
+    the members of an element that differ from the struct's defaults: numbers, enum members
+    and booleans, `[{"kind": "Distant"}]`). A list given whole replaces the list: each
+    element given starts from its default (the default list's there, else the struct's), and
+    those given null or past the list take the struct's defaults. Each number is a packed
+    field of its own, `path[k]` (`environment.lights[1].positionM[2]`), the core's member
+    the field's with its element's number (`@core(light)`, `@core(position)`:
+    `light1Position2`).
+  - `T[]` without `@orders`, a list of any length: `T` a struct of numbers, its fields
+    `f64`, `f64[N]` or `f64[N][M]` (the one place `[N][M]` is allowed), each required, with
+    no default (`@range` on one bounds each of its numbers). The list has no default (empty
+    unless a patch gives it, and then given whole). It is packed after the orders as its
+    length and each element's numbers; the core holds it in `PlantParams.lists`
+    (`ParamLists`, with its element struct, in `ParamEnums.hpp`).
 - `@options`: a host's options, read beside the parameters (`Option` scope), packed after
   them.
 - `@page`: a page's own values, saved with presets and skipped by the core (`View`, under

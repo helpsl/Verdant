@@ -4,6 +4,7 @@
 #include "JsMath.hpp"
 #include "ParamEnums.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -64,18 +65,24 @@ double Fract(double x) { return x - js::Floor(x); }
 // BARK_TILE_ALONG), in pattern sizes. Each term's frequency is rounded to a whole number of
 // lattice cells across the tile so the tile repeats; a warp (in lattice cells) moves where it
 // is read, and a lean (x's shift per unit of z, the twist's tangent) shears the lattice by a
-// whole number of cells over the tile.
+// whole number of cells over the tile, a lattice point a whole tile along read as the one that
+// many cells back round, so the sheared lattice repeats along the tile too.
 struct Tile {
   // added to every salt: the bark's seed (0: the pattern's own layout)
   uint32_t offset = 0;
   struct Lattice {
-    int64_t across, along;
+    int64_t across, along, shift;
     double x, z;
+    // the lattice point (ix, iz)'s cell in the tile: round, along
+    std::array<int64_t, 2> cell(double ix, double iz) const {
+      const double tilesAlong = js::Floor(iz / static_cast<double>(along));
+      return {Wrap(ix - tilesAlong * static_cast<double>(shift), across), Wrap(iz, along)};
+    }
   };
   static Lattice latticeAt(double x, double z, double fx, double fz, double warp, double lean = 0) {
     const auto across = static_cast<int64_t>(js::Max(1, js::Round(fx * BARK_TILE_ACROSS))), along = static_cast<int64_t>(js::Max(1, js::Round(fz * BARK_TILE_ALONG)));
     const double shift = js::Round(lean * static_cast<double>(across) * BARK_TILE_ALONG / BARK_TILE_ACROSS);
-    return {across, along, x * static_cast<double>(across) / BARK_TILE_ACROSS + warp + z * shift / BARK_TILE_ALONG, z * static_cast<double>(along) / BARK_TILE_ALONG + warp};
+    return {across, along, static_cast<int64_t>(shift), x * static_cast<double>(across) / BARK_TILE_ACROSS + warp + z * shift / BARK_TILE_ALONG, z * static_cast<double>(along) / BARK_TILE_ALONG + warp};
   }
   // value noise, 0 .. 1
   double noise(double x, double z, double fx, double fz, uint32_t salt, double warp = 0, double lean = 0) const { return noiseAt(x, z, fx, fz, salt + offset, warp, lean); }
@@ -85,8 +92,10 @@ struct Tile {
     double tx = at.x - ix, tz = at.z - iz;
     tx = tx * tx * (3 - 2 * tx);
     tz = tz * tz * (3 - 2 * tz);
-    const int64_t x0 = Wrap(ix, at.across), x1 = Wrap(ix + 1, at.across), z0 = Wrap(iz, at.along), z1 = Wrap(iz + 1, at.along);
-    return Mix(Mix(Unit(x0, z0, salt), Unit(x1, z0, salt), tx), Mix(Unit(x0, z1, salt), Unit(x1, z1, salt), tx), tz);
+    const auto [x00, z0] = at.cell(ix, iz);
+    const auto [x01, z1] = at.cell(ix, iz + 1);
+    const int64_t x10 = at.cell(ix + 1, iz)[0], x11 = at.cell(ix + 1, iz + 1)[0];
+    return Mix(Mix(Unit(x00, z0, salt), Unit(x10, z0, salt), tx), Mix(Unit(x01, z1, salt), Unit(x11, z1, salt), tx), tz);
   }
   double fbm(double x, double z, double fx, double fz, uint32_t salt) const { return fbmAt(x, z, fx, fz, salt + offset); }
   double unit(int64_t i, int64_t j, uint32_t salt) const { return Unit(i, j, salt + offset); }
@@ -111,7 +120,7 @@ struct Tile {
     Cell out{};
     for (int j = -ring; j <= 1 + ring; j++)
       for (int i = -ring; i <= 1 + ring; i++) {
-        const int64_t cx = Wrap(ix + i, at.across), cz = Wrap(iz + j, at.along);
+        const auto [cx, cz] = at.cell(ix + i, iz + j);
         const double ox = Unit(cx, cz, salt), oz = Unit(cx, cz, salt + 101);
         const double rx = i + (0.5 - 0.5 * jitter) + jitter * ox - fxl, rz = j + (0.5 - 0.5 * jitter) + jitter * oz - fzl, d = rx * rx + rz * rz;
         if (d < first) {
@@ -142,7 +151,7 @@ struct Tile {
     Lens out{-9, 0};
     for (int j = -2; j <= 2; j++)
       for (int i = -1; i <= 1; i++) {
-        const int64_t cx = Wrap(ix + i, at.across), cz = Wrap(iz + j, at.along);
+        const auto [cx, cz] = at.cell(ix + i, iz + j);
         const double ox = Unit(cx, cz, salt), oz = Unit(cx, cz, salt + 101);
         const double rx = i + 0.5 + jitter * (ox - 0.5) - fxl, rz = (j + 0.5 + jitter * (oz - 0.5) - fzl) / halfLength;
         const double inside = halfWidth * (1 - rz * rz) - js::Abs(rx);

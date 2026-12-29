@@ -4,10 +4,13 @@
 
 #include <array>
 #include <cstddef>
+#include <span>
+#include <utility>
 #include <vector>
 
 #include "Base.hpp"
 #include "JsMath.hpp"
+#include "Params.hpp"
 
 namespace verdant {
 
@@ -90,12 +93,13 @@ public:
     put(x, y, z + 1, 0.1);
   }
   // leaf area crossed from p toward direction, per m^2 (a leaf area index along the ray),
-  // starting a cell out so a shoot isn't shaded by its own leaves
-  double depth(const Vec3& point, const Vec3& direction) const {
+  // starting a cell out so a shoot isn't shaded by its own leaves; no further than reach (m)
+  double depth(const Vec3& point, const Vec3& direction, double reach = js::POSITIVE_INFINITY) const {
     const int resolution = cellsPerSide;
     const Vec3 gridPosition = fc(point);
+    const double reachCells = reach / cellSize;
     double sum = 0;
-    for (int k = 1; k < 4 * resolution; k++) {
+    for (int k = 1; k < 4 * resolution && k < reachCells; k++) {
       const double cellX = js::Floor(gridPosition[0] + direction[0] * k), cellY = js::Floor(gridPosition[1] + direction[1] * k), cellZ = js::Floor(gridPosition[2] + direction[2] * k);
       if (!(cellX >= 0 && cellX < resolution && cellY >= 0 && cellY < resolution && cellZ >= 0 && cellZ < resolution)) break;
       sum += leafAreaDensity[(static_cast<size_t>(cellZ) * resolution + static_cast<size_t>(cellY)) * resolution + static_cast<size_t>(cellX)];
@@ -107,5 +111,172 @@ public:
   double fieldExtent, cellSize, inverseCellVolume;
   std::vector<float> leafAreaDensity;
 };
+
+// The plant's lights (environment.lights) as the light field reads them: each light's path
+// sampled over its time, a sample a direction (Distant, unit) or a position (Point) and its
+// share of the light, the light's strength times its share of the time (and on the Sun path the
+// air's dimming). The lone default light, one Distant Fixed light of strength 1, is kept as sun
+// with no samples, read as it always was.
+struct LightSample {
+  Vec3 at;       // a direction to the light (point 0, unit) or its position (point 1, m)
+  double weight; // its share of the light: at 1 m for a point
+  double point;  // 1 a point, 0 distant
+};
+struct Lighting {
+  Vec3 sun{0, 1, 0};                // with no samples, the one distant light; with them, where the light is when they cancel
+  double sunElevationDeg = 45;      // with no samples, the one light's elevation as given
+  std::vector<LightSample> samples; // empty: the one light, sun
+};
+inline constexpr int LIGHTS = 4, LIGHT_KEYFRAMES = 4; // environment.lights' length, and a light's keyframes'
+inline constexpr double LAMP_NEAREST_M = 0.05;        // nearer, a point is lit as here: the lamp's own size
+inline constexpr int SUN_DAYS = 6, SUN_HOURS = 24;    // the Sun path's samples: days through the growing season, steps through each
+inline constexpr int KEYFRAME_STEPS = 8;              // the Keyframes path's samples between two keyframes
+inline constexpr double SOLAR_TILT_DEG = 23.44;       // the Earth's axial tilt: the sun's declination at the solstice
+
+// A distant light's direction from its azimuth and elevation (deg), unit.
+inline Vec3 LightDirection(double azimuthDeg, double elevationDeg) {
+  const double azimuth = DegreesToRadians(azimuthDeg), elevation = DegreesToRadians(elevationDeg);
+  return vector3::Norm({js::Cos(elevation) * js::Cos(azimuth), js::Sin(elevation), js::Cos(elevation) * js::Sin(azimuth)});
+}
+
+// The direct sun's light through the air at an elevation (rad), as a share of the overhead sun's:
+// Meinel's 0.7^(AM^0.678) with Kasten and Young's (1989) air mass.
+inline double SunThroughAir(double elevation) {
+  const double degrees = elevation * 180 / js::PI;
+  const double airMass = 1 / (js::Sin(elevation) + 0.50572 * js::Pow(degrees + 6.07995, -1.6364));
+  return js::Pow(0.7, js::Pow(airMass, 0.678)) / 0.7;
+}
+
+// The lights the parameters give.
+inline Lighting LightingOf(const Params& config) {
+  constexpr int LIGHT_ROWS = static_cast<int>(ParamId::light1Kind) - static_cast<int>(ParamId::light0Kind);
+  constexpr int KEY_ROWS = static_cast<int>(ParamId::light0Key1At) - static_cast<int>(ParamId::light0Key0At);
+  static_assert(static_cast<int>(ParamId::light0Strength) == static_cast<int>(ParamId::light0Kind) + 2 && static_cast<int>(ParamId::light0Position0) == static_cast<int>(ParamId::light0Kind) + 5 &&
+                static_cast<int>(ParamId::light0Key0At) == static_cast<int>(ParamId::light0Kind) + 8 && KEY_ROWS == 6 && LIGHT_ROWS == 8 + LIGHT_KEYFRAMES * KEY_ROWS &&
+                static_cast<int>(ParamId::light3Kind) == static_cast<int>(ParamId::light0Kind) + (LIGHTS - 1) * LIGHT_ROWS);
+  const auto value = [&](int row) {
+    const Str* text = nullptr;
+    return GetParam(config, row, &text);
+  };
+  Lighting lighting;
+  int given = 0;
+  double loneStrength = 0;
+  for (int light = 0; light < LIGHTS; light++) {
+    const int base = static_cast<int>(ParamId::light0Kind) + light * LIGHT_ROWS;
+    const auto kind = static_cast<LightKind>(static_cast<int>(value(base)));
+    if (kind == LightKind::None) continue;
+    const auto path = static_cast<LightPath>(static_cast<int>(value(base + 1)));
+    const double strength = js::Max(0, value(base + 2));
+    const bool point = kind == LightKind::Point && path != LightPath::Sun;
+    given++;
+    if (path == LightPath::Fixed && !point) {
+      lighting.sun = LightDirection(value(base + 3), value(base + 4));
+      lighting.sunElevationDeg = value(base + 4);
+      loneStrength = strength;
+      lighting.samples.push_back({lighting.sun, strength, 0});
+    } else if (path == LightPath::Fixed) {
+      const Vec3 position{value(base + 5), value(base + 6), value(base + 7)};
+      if (!IsNull(position[0]) && !IsNull(position[1]) && !IsNull(position[2])) lighting.samples.push_back({position, strength, 1});
+    } else if (path == LightPath::Sun) {
+      // over the growing season (spring to autumn equinox) on the site's hemisphere, the hours the sun is up
+      const double latitude = DegreesToRadians(Clamp(config.latitudeDeg, -90, 90)), hemisphere = config.latitudeDeg < 0 ? -1 : 1;
+      const double slope = DegreesToRadians(Clamp(config.groundSlope, 0, 60)), downhill = DegreesToRadians(config.groundAspect);
+      std::vector<LightSample> day;
+      double up = 0;
+      for (int d = 0; d < SUN_DAYS; d++) {
+        const double season = 0.5 * (d + 0.5) / SUN_DAYS, declination = hemisphere * DegreesToRadians(SOLAR_TILT_DEG) * js::Sin(2 * js::PI * season);
+        for (int h = 0; h < SUN_HOURS; h++) {
+          const double hourAngle = js::PI * (2 * (h + 0.5) / SUN_HOURS - 1);
+          // north +X, up +Y, east +Z
+          const Vec3 toSun{js::Cos(latitude) * js::Sin(declination) - js::Sin(latitude) * js::Cos(declination) * js::Cos(hourAngle),
+                           js::Sin(latitude) * js::Sin(declination) + js::Cos(latitude) * js::Cos(declination) * js::Cos(hourAngle), -js::Cos(declination) * js::Sin(hourAngle)};
+          const double elevation = js::Asin(Clamp(toSun[1], -1, 1));
+          if (elevation <= 0) continue;
+          up++;
+          // the ground's horizon toward the sun: rising uphill, opposite the downhill bearing
+          const double bearing = js::Atan2(toSun[2], toSun[0]), horizon = js::Atan(js::Tan(slope) * js::Max(0, -js::Cos(bearing - downhill)));
+          if (elevation > horizon) day.push_back({vector3::Norm(toSun), SunThroughAir(elevation), 0});
+        }
+      }
+      for (const LightSample& sample : day) lighting.samples.push_back({sample.at, strength * sample.weight / up, 0});
+    } else {
+      // the keyframes in the order of their times, a loop
+      struct Key {
+        double at;
+        Vec3 at3;
+      };
+      std::vector<Key> keys;
+      for (int k = 0; k < LIGHT_KEYFRAMES; k++) {
+        const int row = base + 8 + k * KEY_ROWS;
+        const double at = value(row);
+        if (IsNull(at)) continue;
+        if (point) {
+          const Vec3 position{value(row + 3), value(row + 4), value(row + 5)};
+          if (IsNull(position[0]) || IsNull(position[1]) || IsNull(position[2])) continue;
+          keys.push_back({Clamp(at, 0, 1), position});
+        } else {
+          keys.push_back({Clamp(at, 0, 1), LightDirection(value(row + 1), value(row + 2))});
+        }
+      }
+      for (size_t k = 1; k < keys.size(); k++) { // (in place, keeping the order of equal times)
+        for (size_t m = k; m > 0 && keys[m].at < keys[m - 1].at; m--) std::swap(keys[m], keys[m - 1]);
+      }
+      if (keys.size() == 1) lighting.samples.push_back({keys[0].at3, strength, point ? 1.0 : 0.0});
+      for (size_t k = 0; keys.size() > 1 && k < keys.size(); k++) {
+        const Key &from = keys[k], &to = keys[(k + 1) % keys.size()];
+        const double span = k + 1 < keys.size() ? to.at - from.at : to.at + 1 - from.at;
+        if (!(span > 0)) continue;
+        for (int step = 0; step < KEYFRAME_STEPS; step++) {
+          const double t = (step + 0.5) / KEYFRAME_STEPS;
+          const Vec3 at = point ? vector3::Lerp(from.at3, to.at3, t) : vector3::Norm(vector3::Lerp(from.at3, to.at3, t));
+          lighting.samples.push_back({at, strength * span / KEYFRAME_STEPS, point ? 1.0 : 0.0});
+        }
+      }
+    }
+  }
+  if (given == 1 && loneStrength == 1 && lighting.samples.size() == 1 && lighting.samples[0].point == 0)
+    lighting.samples.clear();
+  else if (lighting.samples.empty())
+    lighting.samples.push_back({{0, 1, 0}, 0, 0}); // (no light)
+  return lighting;
+}
+
+// Where the light at a point comes from, unit: the lights' samples summed, each toward its light
+// by its light there (a point's by the inverse square), and the lone light's (or up) where they
+// cancel.
+inline Vec3 LightToward(const Vec3& point, const Vec3& sun, std::span<const LightSample> samples) {
+  if (samples.empty()) return sun;
+  Vec3 sum{0, 0, 0};
+  for (const LightSample& sample : samples) {
+    if (sample.point == 0) {
+      sum = vector3::AddScaled(sum, sample.at, sample.weight);
+      continue;
+    }
+    const Vec3 toLamp = vector3::Sub(sample.at, point);
+    const double distance = vector3::Len(toLamp);
+    if (!(distance > 1e-9)) continue;
+    sum = vector3::AddScaled(sum, toLamp, sample.weight / (js::Max(distance, LAMP_NEAREST_M) * js::Max(distance, LAMP_NEAREST_M) * distance));
+  }
+  return vector3::Len(sum) > 1e-12 ? vector3::Norm(sum) : sun;
+}
+
+// The direct light at a point through the foliage, 0..1: the lone light's dimmed by the leaves
+// between (Beer-Lambert); or the samples', each dimmed so (a point's no further than it is, and
+// by the inverse square), summed, and past what the plant needs, all it needs.
+inline double LightThrough(const FoliageLight& foliage, const Vec3& point, const Vec3& sun, std::span<const LightSample> samples, double extinction) {
+  if (samples.empty()) return js::Exp(-extinction * foliage.depth(point, sun));
+  double light = 0;
+  for (const LightSample& sample : samples) {
+    if (sample.point == 0) {
+      if (sample.weight > 0) light += sample.weight * js::Exp(-extinction * foliage.depth(point, sample.at));
+      continue;
+    }
+    const Vec3 toLamp = vector3::Sub(sample.at, point);
+    const double distance = vector3::Len(toLamp), near = js::Max(distance, LAMP_NEAREST_M);
+    const double crossed = distance > 1e-9 ? foliage.depth(point, vector3::Scale(toLamp, 1 / distance), distance) : 0;
+    light += sample.weight / (near * near) * js::Exp(-extinction * crossed);
+  }
+  return js::Min(1, light);
+}
 
 } // namespace verdant

@@ -2,6 +2,7 @@
 
 #include "Base.hpp"
 #include "JsMath.hpp"
+#include "LightField.hpp"
 
 #include <algorithm>
 #include <array>
@@ -393,7 +394,10 @@ FruitSkinImages FruitSkinGltf(const Params& config, const FruitSkinTexture& maps
   // the blush as a viewer draws it on a ripe fruit in the open (FruitSkin), toward the light
   // seen from a fruit that hangs from its stalk: up toward the stalk end by the light's
   // elevation, and round it toward u = 0
-  const double elevation = DegreesToRadians(Clamp(js::OrElse(config.lightEl, 45), 0, 90)), edge = 1 - 2 * blush;
+  const Lighting lighting = LightingOf(config);
+  const double elevation = lighting.samples.empty() ? DegreesToRadians(Clamp(js::OrElse(lighting.sunElevationDeg, 45), 0, 90))
+                                                    : Clamp(js::Asin(Clamp(LightToward({0, 0, 0}, lighting.sun, lighting.samples)[1], -1, 1)), 0, js::PI / 2);
+  const double edge = 1 - 2 * blush;
   out.roughnessFactor = js::Max(roughness, MATTE_ROUGHNESS);
   out.albedo.resize(count * 4);
   if (maps.width > 0) out.surface.resize(count * 4);

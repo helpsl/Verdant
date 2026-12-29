@@ -186,13 +186,19 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
       sizeSum += run.leafSet->needleWidth * instanceCount;
     } else {
       bladeCount += instanceCount;
+      size_t source = 0; // (its leaf set's in fallenSources)
+      if (referenceTree.config.leafLitterYears > 0) {
+        const uint64_t key = LeafSetKey(*run.leafSet);
+        while (source < clusterTemplate.fallenSources.size() && clusterTemplate.fallenSources[source] != key) source++;
+        if (source == clusterTemplate.fallenSources.size()) clusterTemplate.fallenSources.push_back(key);
+      }
       for (size_t j = run.first; j < run.end; j++) {
         const size_t offset = j * LEAF_INST_STRIDE;
         if (referenceTree.config.leafLitterYears > 0) {
           const Vec3 place = frame.local({run.leafSet->instances[offset], run.leafSet->instances[offset + 1], run.leafSet->instances[offset + 2]});
           const double goneAt = run.leafSet->timeline.size() > j * 4 + 3 ? run.leafSet->timeline[j * 4 + 3] : NEVER_FALLS;
           Append(clusterTemplate.fallen, {place[0], place[1], place[2], js::Hypot(run.leafSet->instances[offset + 9], run.leafSet->instances[offset + 10], run.leafSet->instances[offset + 11]) * frame.inverseSize,
-                                          goneAt < 0 || goneAt >= NEVER_FALLS ? -1 : goneAt - js::Floor(goneAt), run.leafSet->instances[offset + 18]});
+                                          goneAt < 0 || goneAt >= NEVER_FALLS ? -1 : goneAt - js::Floor(goneAt), run.leafSet->instances[offset + 18], double(source)});
         }
         sizeSum += js::Hypot(run.leafSet->instances[offset + 9], run.leafSet->instances[offset + 10], run.leafSet->instances[offset + 11]) * js::OrElse(run.leafSet->lodSize, 1);
       }
@@ -261,9 +267,15 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
         for (uint32_t vertex = 0; vertex < piece.vertexCount; vertex++) CopyVertex(mesh, clusterTemplate.wood, piece.firstVertex + vertex);
         mesh.copyTriangles(clusterTemplate.wood.indices, piece.firstIndex, piece.indexCount, piece.firstVertex, base);
       }
+      // (buds, leaf scars and spines smaller than a pixel at this level, twice its line's tolerance, left out)
       for (const Run& run : woodRuns) {
         const MeshBuffer* lodMesh = lodMeshOf(run, clusterLevels - 1);
-        for (size_t j = run.first; j < run.end; j++) ExpandLeafInstance(mesh, *lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, nullptr, 0, &tone, CLUSTER_PIGMENT_SHARE, referenceTree.config.trueNormals);
+        for (size_t j = run.first; j < run.end; j++) {
+          const float* basis = &run.leafSet->instances[j * LEAF_INST_STRIDE + 3];
+          const double size = js::Max(js::Hypot(basis[0], basis[1], basis[2]), js::Max(js::Hypot(basis[3], basis[4], basis[5]), js::Hypot(basis[6], basis[7], basis[8])));
+          if (size * frame.inverseSize < 2 * tolerance) continue;
+          ExpandLeafInstance(mesh, *lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, nullptr, 0, &tone, CLUSTER_PIGMENT_SHARE, referenceTree.config.trueNormals);
+        }
       }
     }
     // (no coarser than the level before: that one serves)

@@ -171,11 +171,11 @@ LeafContext& Grower::bladeX() {
 }
 
 // meshed leaves
-void Grower::emitHeadLeaf(const Vec3& base, const Vec3& radial, double headFraction, double headRadius, double elongation, double fullWrapAngle, double peel,
+void Grower::emitHeadLeaf(const Vec3& base, const Vec3& axis, const Vec3& radial, double headFraction, double headRadius, double elongation, double fullWrapAngle, double peel,
                           const Color& leafColor, const Vec3& wind, double occlusion) const {
   MeshBuffer& mesh = *leaves;
   const double scale = Mix(0.42, 1.0, headFraction), scaledRadius = headRadius * scale, scaledHeight = headRadius * elongation * scale;
-  const Vec3 center = vector3::AddScaled(base, upAxis, scaledHeight), side = vector3::Norm(vector3::Cross(upAxis, radial));
+  const Vec3 center = vector3::AddScaled(base, axis, scaledHeight), side = vector3::Norm(vector3::Cross(axis, radial));
   const double startPolarAngle = 0.22, endPolarAngle = js::PI * Mix(1.25, 0.9, headFraction), maxHalfWrap = js::Min(fullWrapAngle, js::PI * 0.98) * 0.5;
   const int rows = 24, columns = 20, stride = columns + 1;
   const uint32_t baseVertex = mesh.count;
@@ -183,20 +183,20 @@ void Grower::emitHeadLeaf(const Vec3& base, const Vec3& radial, double headFract
   const Color rimColor = color3::Scale(color3::Lerp(leafColor, LinRgb(0.30, 0.52, 0.40), 0.45), 0.92);
   for (int i = 0; i <= rows; i++) {
     const double u = static_cast<double>(i) / rows, polarAngle = Mix(startPolarAngle, endPolarAngle, u);
-    const Vec3 meridianDirection = vector3::Add(vector3::Scale(upAxis, -js::Cos(polarAngle)), vector3::Scale(radial, js::Sin(polarAngle)));
+    const Vec3 meridianDirection = vector3::Add(vector3::Scale(axis, -js::Cos(polarAngle)), vector3::Scale(radial, js::Sin(polarAngle)));
     const double halfWrapAngle = i < rows ? maxHalfWrap * js::Pow(js::Sin(js::PI * Mix(0.12, 0.88, u)), 0.35) : 0;
     const double lift = peel * headFraction * headFraction * u * u * u * headRadius * 0.7;
     for (int j = 0; j <= columns; j++) {
       const double v = (static_cast<double>(j) / columns) * 2 - 1, wrapAngle = v * halfWrapAngle;
       const Vec3 surfaceDirection = vector3::Add(vector3::Scale(meridianDirection, js::Cos(wrapAngle)), vector3::Scale(side, js::Sin(wrapAngle)));
-      const double upComponent = vector3::Dot(surfaceDirection, upAxis);
-      const Vec3 horizontal = vector3::Sub(surfaceDirection, vector3::Scale(upAxis, upComponent));
-      const Vec3 surfaceNormal = vector3::Norm(vector3::Add(vector3::Scale(horizontal, 1 / scaledRadius), vector3::Scale(upAxis, upComponent / scaledHeight)));
+      const double upComponent = vector3::Dot(surfaceDirection, axis);
+      const Vec3 horizontal = vector3::Sub(surfaceDirection, vector3::Scale(axis, upComponent));
+      const Vec3 surfaceNormal = vector3::Norm(vector3::Add(vector3::Scale(horizontal, 1 / scaledRadius), vector3::Scale(axis, upComponent / scaledHeight)));
       const double rib = js::Exp(-(v * 6) * (v * 6));
       const double veinPhase = JsMod(u * 5.5 - js::Abs(v) * 1.6, 1);
       const double vein = js::Abs(v) > 0.08 ? js::Exp(-js::Pow(js::Min(veinPhase, 1 - veinPhase) * 9, 2)) * (1 - 0.6 * js::Abs(v)) : 0;
       const double edge = js::Pow(js::Abs(v), 6) * (0.5 + 0.5 * js::Sin(u * 23 + headFraction * 7)) * headRadius * 0.06 * scale;
-      const Vec3 point = vector3::AddScaled(vector3::Add(vector3::AddScaled(center, horizontal, scaledRadius), vector3::Scale(upAxis, upComponent * scaledHeight)), surfaceNormal,
+      const Vec3 point = vector3::AddScaled(vector3::Add(vector3::AddScaled(center, horizontal, scaledRadius), vector3::Scale(axis, upComponent * scaledHeight)), surfaceNormal,
                                             lift * (1 - 0.5 * v * v) + (rib * 0.012 + vein * 0.006) * scaledRadius + edge);
       const Color color = color3::Lerp(color3::Lerp(color3::Lerp(leafColor, rimColor, js::Pow(js::Abs(v), 3)), ribColor, rib), color3::Lerp(leafColor, ribColor, 0.55), vein);
       mesh.addVertex(point, surfaceNormal, static_cast<double>(j) / columns, u, color, {wind[0], Clamp(wind[1] + u * 0.15, 0, 1), wind[2]}, 1, occlusion);
@@ -355,6 +355,23 @@ double VariantDraw(int variant, uint32_t salt, int i) {
 }
 } // namespace
 
+uint64_t LeafSetKey(const Grower::LeafSet& leafSet) {
+  // (FNV-1a over its finest level's shape and colour, and its needles' width)
+  uint64_t hash = 0xcbf29ce484222325ull;
+  auto add = [&](const void* data, size_t byteCount) {
+    const auto* bytes = static_cast<const uint8_t*>(data);
+    for (size_t i = 0; i < byteCount; i++) hash = (hash ^ bytes[i]) * 0x100000001b3ull;
+  };
+  add(&leafSet.needleWidth, sizeof(double));
+  add(&leafSet.isWood, sizeof(bool));
+  if (leafSet.lods.empty()) return hash;
+  const MeshBuffer& finest = leafSet.lods[0];
+  add(finest.positions.data(), finest.positions.size() * sizeof(float));
+  add(finest.colors.data(), finest.colors.size() * sizeof(float));
+  add(finest.indices.data(), finest.indices.size() * sizeof(uint32_t));
+  return hash;
+}
+
 std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<double> coil) {
   auto& templatesByCoil = leafTemplateCache[settings];
   auto found = templatesByCoil.find(coil);
@@ -491,7 +508,15 @@ Grower::LeafSet::Gone& Grower::goneOf(LeafSet& set) {
 void Grower::keepLeafRow(LeafSet& set, std::initializer_list<double> values, const Timeline& timeline, const Span& life) {
   std::array<float, LEAF_INST_STRIDE> row{};
   std::transform(values.begin(), values.end(), row.begin(), [](double value) { return static_cast<float>(value); });
-  const std::array<float, 2> lifetime{static_cast<float>(life[0]), static_cast<float>(life[1])};
+  std::array<float, 2> lifetime{static_cast<float>(life[0]), static_cast<float>(life[1])};
+  // a dead plant's leaf broken off since it died: gone at the age, on the ground while it lasts
+  // there, and left out where nothing lands (0 g) or in a cluster's template
+  double fellYearsAgo = 0;
+  const bool fellDry = !set.isWood && !(lifetime[1] <= ageYears) && driedLeafFell({row[0], row[1], row[2]}, &fellYearsAgo);
+  if (fellDry) {
+    if (clusterRecord) return;
+    lifetime[1] = static_cast<float>(ageYears);
+  }
   if (clusterRecord || !(lifetime[1] <= ageYears)) {
     Extend(set.instances, row);
     Extend(set.timeline, timeline);
@@ -511,7 +536,7 @@ void Grower::keepLeafRow(LeafSet& set, std::initializer_list<double> values, con
   // (one on the ground at the age: litter)
   const double litterYears = js::Max(0, config.leafLitterYears);
   const float fell = lifetime[1];
-  if (!set.isWood && litterYears > 0 && upAxis[1] > 0.3 && ageYears < fell + litterYears)
+  if (fellDry ? !isWeightless && litterYears > 0 && upAxis[1] > 0.3 && fellYearsAgo < litterYears : !set.isWood && litterYears > 0 && upAxis[1] > 0.3 && ageYears + drying.years < fell + litterYears)
     Extend(gone.litter, std::array<float, LeafSet::LITTER_STRIDE>{row[0], row[1], row[2], row[9], row[10], row[11], row[17], row[18], fell});
 }
 
