@@ -428,7 +428,7 @@ private:
   // each past those given takes the struct's defaults, as the array's last element has them (its
   // default list is shorter than the array). Elements from..to-1 to the one or the other.
   void resetElements(std::string_view list, int length, int from, int to, bool structDefaults) {
-    static const Params defaults{};
+    static const Params DEFAULTS{};
     // (element k of the list, and what follows its index)
     const auto elementOf = [&](std::string_view fieldPath, std::string_view& rest) {
       if (!fieldPath.starts_with(list) || fieldPath.size() <= list.size() || fieldPath[list.size()] != '[') return -1;
@@ -449,7 +449,7 @@ private:
         if (PARAM_FIELDS[j].scope == ParamScope::Plant && elementOf(PARAM_FIELDS[j].path, twinRest) == length - 1 && twinRest == rest) source = j;
       }
       const Str* text = nullptr;
-      const double value = GetParam(defaults, source, &text);
+      const double value = GetParam(DEFAULTS, source, &text);
       SetParam(out.cfg, i, value, text);
     }
   }

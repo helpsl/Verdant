@@ -149,11 +149,11 @@ inline double SunThroughAir(double elevation) {
 
 // The lights the parameters give.
 inline Lighting LightingOf(const Params& config) {
-  constexpr int lightRows = static_cast<int>(ParamId::light1Kind) - static_cast<int>(ParamId::light0Kind);
-  constexpr int keyRows = static_cast<int>(ParamId::light0Key1At) - static_cast<int>(ParamId::light0Key0At);
+  constexpr int LIGHT_ROWS = static_cast<int>(ParamId::light1Kind) - static_cast<int>(ParamId::light0Kind);
+  constexpr int KEY_ROWS = static_cast<int>(ParamId::light0Key1At) - static_cast<int>(ParamId::light0Key0At);
   static_assert(static_cast<int>(ParamId::light0Strength) == static_cast<int>(ParamId::light0Kind) + 2 && static_cast<int>(ParamId::light0Position0) == static_cast<int>(ParamId::light0Kind) + 5 &&
-                static_cast<int>(ParamId::light0Key0At) == static_cast<int>(ParamId::light0Kind) + 8 && keyRows == 6 && lightRows == 8 + LIGHT_KEYFRAMES * keyRows &&
-                static_cast<int>(ParamId::light3Kind) == static_cast<int>(ParamId::light0Kind) + (LIGHTS - 1) * lightRows);
+                static_cast<int>(ParamId::light0Key0At) == static_cast<int>(ParamId::light0Kind) + 8 && KEY_ROWS == 6 && LIGHT_ROWS == 8 + LIGHT_KEYFRAMES * KEY_ROWS &&
+                static_cast<int>(ParamId::light3Kind) == static_cast<int>(ParamId::light0Kind) + (LIGHTS - 1) * LIGHT_ROWS);
   const auto value = [&](int row) {
     const Str* text = nullptr;
     return GetParam(config, row, &text);
@@ -162,7 +162,7 @@ inline Lighting LightingOf(const Params& config) {
   int given = 0;
   double loneStrength = 0;
   for (int light = 0; light < LIGHTS; light++) {
-    const int base = static_cast<int>(ParamId::light0Kind) + light * lightRows;
+    const int base = static_cast<int>(ParamId::light0Kind) + light * LIGHT_ROWS;
     const auto kind = static_cast<LightKind>(static_cast<int>(value(base)));
     if (kind == LightKind::None) continue;
     const auto path = static_cast<LightPath>(static_cast<int>(value(base + 1)));
@@ -198,7 +198,7 @@ inline Lighting LightingOf(const Params& config) {
           if (elevation > horizon) day.push_back({vector3::Norm(toSun), SunThroughAir(elevation), 0});
         }
       }
-      for (LightSample& sample : day) lighting.samples.push_back({sample.at, strength * sample.weight / up, 0});
+      for (const LightSample& sample : day) lighting.samples.push_back({sample.at, strength * sample.weight / up, 0});
     } else {
       // the keyframes in the order of their times, a loop
       struct Key {
@@ -207,7 +207,7 @@ inline Lighting LightingOf(const Params& config) {
       };
       std::vector<Key> keys;
       for (int k = 0; k < LIGHT_KEYFRAMES; k++) {
-        const int row = base + 8 + k * keyRows;
+        const int row = base + 8 + k * KEY_ROWS;
         const double at = value(row);
         if (IsNull(at)) continue;
         if (point) {
