@@ -4,6 +4,7 @@
 #include "ByteStream.hpp"
 #include "OrganSet.hpp"
 #include "Pack.hpp"
+#include "ParamEnums.hpp"
 #include "Params.hpp"
 #include <cstdint>
 #include <optional>
@@ -259,6 +260,7 @@ void WriteOrganSet(const OrganSet& organSet, std::vector<uint8_t>& out) {
     for (const Support::Cap& cap : support->caps) SerializeCap(io, cap);
     writer.optional(support->wall);
     writer.optional(support->pod);
+    if (support->mode == SupportKind::Given) writer.vector(support->boxes);
   }
   writer.flag(organSet.anchor.has_value());
   if (organSet.anchor) SerializeAnchor(io, *organSet.anchor);
@@ -286,6 +288,7 @@ bool ReadOrganSet(std::span<const uint8_t> bytes, LoadedForm& form) {
     for (Support::Cap& cap : support.caps) SerializeCap(io, cap);
     reader.optional(support.wall);
     reader.optional(support.pod);
+    if (support.mode == SupportKind::Given) reader.vector(support.boxes);
     organSet.scene.support = std::move(support);
   }
   if (reader.flag()) {

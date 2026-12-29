@@ -6,7 +6,8 @@
 //
 // The JSON names each parameter by its documented name (api/PlantParams.vdef), as nested objects
 // ({"leaf": {"sizeM": 0.2}}), dotted paths ({"orders[1].leaf.sizeM": 0.2}, as presets/*.json
-// write them) or any mix. Numbers are read here, not by the C library: its strtod follows
+// write them) or any mix. A list (PARAM_LISTS: support.capsules) is given whole, each element
+// an object holding every one of its members. Numbers are read here, not by the C library: its strtod follows
 // the host's locale, and every platform must read the same double.
 #include <array>
 #include <bit>
@@ -18,6 +19,7 @@
 
 #include "JsMath.hpp"
 #include "ParamDefaults.hpp"
+#include "ParamEnums.hpp"
 #include "Params.hpp"
 #include "PlantParams.hpp"
 
@@ -391,6 +393,86 @@ private:
     }
   }
 
+  // a list: [ {member: number or [numbers ...], ...}, ... ], replacing the default (empty)
+  bool readList(int list) {
+    const ParamListField& field = PARAM_LISTS[list];
+    ParamListResize(out.lists, list, 0);
+    at++;
+    skipSpace();
+    if (peek() == ']') {
+      at++;
+      return true;
+    }
+    for (size_t element = 0;; element++) {
+      skipSpace();
+      if (peek() != '{') return failHere("each element is an object");
+      ParamListResize(out.lists, list, element + 1);
+      std::vector<bool> given(field.members.size());
+      at++;
+      skipSpace();
+      while (peek() != '}') {
+        if (peek() != '"' || !readString()) return failHere("a member's name expected");
+        const std::string_view name{scratch.data(), scratch.size()};
+        int place = 0;
+        size_t member = 0;
+        while (member < field.members.size() && name != field.members[member].name) place += field.members[member++].count;
+        if (member == field.members.size()) return fail({pathView(), ": not a member of its elements: ", name});
+        given[member] = true;
+        skipSpace();
+        if (peek() != ':') return failHere("':' expected");
+        at++;
+        const ParamListMember& shape = field.members[member];
+        int read = 0;
+        if (!readNumbers(list, element, place, shape, read, 0)) return false;
+        if (read != shape.count) return fail({pathView(), ": ", shape.name, " holds the wrong count of numbers"});
+        skipSpace();
+        if (peek() == ',') {
+          at++;
+          skipSpace();
+        } else if (peek() != '}') {
+          return failHere("',' or '}' expected");
+        }
+      }
+      at++;
+      for (size_t member = 0; member < field.members.size(); member++)
+        if (!given[member]) return fail({pathView(), ": an element without its ", field.members[member].name});
+      skipSpace();
+      if (peek() == ',') {
+        at++;
+        continue;
+      }
+      if (peek() != ']') return failHere("',' or ']' expected");
+      at++;
+      return true;
+    }
+  }
+
+  // a number, or [numbers or [numbers]], into the element's places from place + read
+  bool readNumbers(int list, size_t element, int place, const ParamListMember& shape, int& read, int depth) {
+    skipSpace();
+    if (peek() != '[') {
+      double number = 0;
+      if (!readNumber(number)) return false;
+      if (read >= shape.count) return fail({pathView(), ": ", shape.name, " holds too many numbers"});
+      if (shape.low <= shape.high && !(number >= shape.low && number <= shape.high)) return fail({pathView(), ": ", shape.name, " out of range"});
+      ParamListNumber(out.lists, list, element, place + read++) = number;
+      return true;
+    }
+    if (depth > 2) return failHere("nested too deep");
+    at++;
+    for (;;) {
+      if (!readNumbers(list, element, place, shape, read, depth + 1)) return false;
+      skipSpace();
+      if (peek() == ',') {
+        at++;
+        continue;
+      }
+      if (peek() != ']') return failHere("',' or ']' expected");
+      at++;
+      return true;
+    }
+  }
+
   bool readValue(int depth) {
     if (depth > MAX_DEPTH) return failHere("nested too deep");
     skipSpace();
@@ -400,6 +482,8 @@ private:
       return readObject(depth);
     case '[':
       if (pathView() == "orders") return readOrders(depth);
+      for (int list = 0; list < PARAM_LIST_COUNT; list++)
+        if (pathView() == PARAM_LISTS[list].path) return readList(list);
       at++;
       leaf.type = JsonLeaf::Type::Triple;
       for (size_t i = 0; i < 3; i++) {
@@ -582,6 +666,12 @@ void PackParams(const PlantParams& plantParams, std::vector<double>& packed) {
       packed.push_back(fieldSet.field);
       packed.push_back(packedValue(fieldSet.numberValue, &fieldSet.stringValue, PARAM_FIELDS[fieldSet.field].kind == ParamKind::String));
     }
+  }
+  for (int list = 0; list < PARAM_LIST_COUNT; list++) {
+    const size_t size = ParamListSize(plantParams.lists, list);
+    packed.push_back(static_cast<double>(size));
+    for (size_t element = 0; element < size; element++)
+      for (int place = 0; place < PARAM_LISTS[list].stride; place++) packed.push_back(ParamListNumber(plantParams.lists, list, element, place));
   }
   packed.push_back(static_cast<double>(strings.size()));
   for (const Str* text : strings) {

@@ -66,14 +66,17 @@ enum class FieldBase : uint8_t {
   Colour,   // rgb
   Enum,
   Struct,
-  OrderList // the @orders field: OrderParams[]
+  OrderList, // the @orders field: OrderParams[]
+  List,      // Struct[] (not @orders): a list of the struct's values, each value whole
+  Numbers    // f64[N] or f64[N][M]: inside a list's element only
 };
 
 struct Field {
   Doc doc;
   int line = 0;
   std::string name;
-  std::string typeName; // as written: f64, rgb, BranchingHabit, Environment
+  std::string typeName;  // as written: f64, rgb, BranchingHabit, Environment, Shape[]; f64 for f64[N]
+  std::vector<int> dims; // f64[N][M]: {N, M}
   FieldBase base = FieldBase::Number;
   bool nullable = false;              // T?: null is a value (auto)
   bool optional = false;              // name?: may be absent (a page's view)
@@ -92,6 +95,9 @@ struct Struct {
   std::vector<Attribute> attributes;
   std::vector<Field> fields;
   [[nodiscard]] bool has(const std::string& attribute) const;
+  bool listElement = false; // a List field's element: numbers only, each required
+  // its numbers in order (an f64[N][M] row by row)
+  [[nodiscard]] int numberCount() const;
 };
 
 // A type as a record's field holds it (docs/definitions.md: records).
@@ -203,6 +209,13 @@ enum class Scope : uint8_t { Plant,
                              WholePlant,
                              Option };
 
+// A list of whole values (a List field of the @params struct): packed after the orders.
+struct ParamList {
+  const Field* field;
+  std::string path; // dotted
+  const Struct* element;
+};
+
 // A parameter as the core packs it: a leaf of the @params struct (or of @options), in the
 // packed order.
 struct Param {
@@ -240,6 +253,8 @@ struct Definition {
   [[nodiscard]] const Struct* orderStruct() const; // its @orders field's element
   // the @params struct's leaves, then @options', in the packed order
   [[nodiscard]] std::vector<Param> params() const;
+  // the @params struct's List fields, depth first
+  [[nodiscard]] std::vector<ParamList> paramLists() const;
 };
 
 // Reads a definition; load(path) gives an imported file's text (path as written).

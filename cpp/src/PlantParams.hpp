@@ -26,12 +26,14 @@ struct ParamOverride {
 struct PlantParams {
   Params cfg;
   std::vector<ParamOverride> perOrder;
+  ParamLists lists; // the lists of shapes (ParamEnums.hpp: PARAM_LISTS), for the whole plant
 };
 
 [[nodiscard]] DecodeError DecodeParams(std::span<const double> buf, PlantParams& out);
 // What DecodeParams reads: [PARAMS_FIELD_HASH, field count, each field's value, order count,
-// each order (-1 for none, or a count and that many (field, value) pairs), string count,
-// each string (its length, then its characters)]. A string's value is its number among the
+// each order (-1 for none, or a count and that many (field, value) pairs), each of
+// PARAM_LISTS (its length, then each element's stride numbers), string count, each string
+// (its length, then its characters)]. A string's value is its number among the
 // strings; null is NaN, or -1 for a nullable boolean; an enum is its value's number.
 void PackParams(const PlantParams& plantParams, std::vector<double>& packed);
 // Reads a PlantParams patch (api/PlantParams.d.ts) written as JSON onto the defaults. False,

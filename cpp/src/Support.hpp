@@ -14,7 +14,8 @@
 namespace verdant {
 
 // Posts, wires and beams are capsules (a segment and a radius); the wall is a plane and
-// the pod a sphere.
+// the pod a sphere. A Given support is the caller's capsules (upright ones posts, the rest
+// beams) and boxes, which every axis keeps out of (keepsOut).
 struct Support {
   enum class Kind : uint8_t { Post,
                               Wire,
@@ -34,14 +35,24 @@ struct Support {
   struct Pod {
     double centerHeight, radius;
   };
+  // centre ± a share of each half axis: its unit direction and half length
+  struct Box {
+    Vec3 center{};
+    std::array<Vec3, 3> axes{};
+    Vec3 halfLengths{};
+  };
   SupportKind mode{};
   std::vector<Cap> caps;
   std::optional<Wall> wall;
   std::optional<Pod> pod;
+  std::vector<Box> boxes;
+  // how far (m) an axis held by it may grow from it (support.reachM); infinite: no limit
+  double reach = js::POSITIVE_INFINITY;
+  [[nodiscard]] bool keepsOut() const { return mode == SupportKind::Given; }
 };
 
 // null (no support) when supportMode is none
-std::optional<Support> BuildSupport(const Params& config);
+std::optional<Support> BuildSupport(const Params& config, const ParamLists& lists);
 
 // The nearest support surface to p: distance (negative inside), outward normal, the
 // closest surface point, and for a wire or beam its axis (climbers run along it). r is
@@ -61,6 +72,13 @@ struct Surface {
   bool topWire = false;
 };
 std::optional<Surface> QuerySurface(const Vec3& p, const std::optional<Support>& support, bool wiresOnly = false);
+
+// A Given support as an obstacle, for an axis clearance (its radius) thick. FirstContact: the
+// share of the way from a to b where the axis first comes within clearance of a shape (1:
+// it doesn't), by sphere tracing. KeepOut: p pushed out of every shape to clearance off it;
+// false if it could not be.
+double FirstContact(const Vec3& a, const Vec3& b, const std::optional<Support>& support, double clearance);
+bool KeepOut(Vec3& p, const std::optional<Support>& support, double clearance);
 
 // The support as shapes a viewer draws (scene props, static): posts, beams and wires as
 // capsules, the wall and an epiphyte's substrate plank (substrateTilt) as boxes; colours

@@ -39,6 +39,9 @@ constexpr double SPACE_PULL = 5;           // the most space competition bends a
 constexpr double WIRE_END_TURN = 0.15;     // metres: how far short of a wire's end a shoot trained along it turns
 constexpr double WIRE_TIE_REACH = 0.6;     // metres: how far from its wire a shoot trained along it is drawn in
 constexpr double STEPS_SEEN_AHEAD = 3;     // how far ahead of its tip a growing axis meets wood, in steps
+// support.reachM: a held axis starts turning back from this share of the reach, as hard as a climber
+// turns to its support at full reach; within this share past it a new axis counts as held
+constexpr double REACH_TURN_FROM = 0.6, REACH_TURN = 3.4, REACH_SLACK = 0.02;
 // a stiff pad finding room: the pieces its length is tried in, the swings about its parent's axis and the twists about its own it tries, and the steps between them (radians)
 constexpr int PAD_PIECES = 10, PAD_SWINGS = 9, PAD_TWISTS = 5;
 // (a pad's joint is narrow: the stretch at its base that may touch the wood it grew from is a round stem's, divided by PAD_JOINT_TIGHTNESS)
@@ -204,7 +207,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
   gravimorphRadius = gravimorphStrength > 0 ? js::Pow(gravimorphScale, 0.03 * gravimorphStrength) : 1;
   gravimorphStiffness = gravimorphStrength > 0 ? js::Pow(gravimorphScale, 0.2 * gravimorphStrength) : 1;
   gravimorphSag = 1 / (gravimorphRadius * gravimorphRadius * gravimorphStiffness);
-  support = BuildSupport(config);
+  support = BuildSupport(config, plantParams.lists);
   const double lightAzimuth = DegreesToRadians(config.lightAz), lightElevation = DegreesToRadians(config.lightEl);
   lightDirection = vector3::Norm({js::Cos(lightElevation) * js::Cos(lightAzimuth), js::Sin(lightElevation), js::Cos(lightElevation) * js::Sin(lightAzimuth)});
   windDirection = vector3::Norm({1.0, 0.0, 0.25});
@@ -595,6 +598,14 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   const double expectedRadius = order == 0 ? baseRadius : js::Min(baseRadius, (ordersBorne > 0 ? 1 : 2) * tipRadius * js::Pow(baseRadius / tipRadius, ordersBorne / (ordersBorne + 1)));
   int i = 0;
   double freeFrom = 0;
+  // support.reachM: an axis once within reach of the support (held) grows no further from it
+  const bool reachLimited = support && std::isfinite(support->reach);
+  const double supportReach = reachLimited ? support->reach : js::POSITIVE_INFINITY;
+  auto withinReach = [&](const Vec3& at) {
+    const std::optional<Surface> nearest = QuerySurface(at, support);
+    return nearest && nearest->distance <= supportReach * (1 + REACH_SLACK);
+  };
+  bool held = reachLimited && withinReach(position);
   for (; i < segmentCount; i++) {
     const double axisFraction = (i + 1) / segmentTotal;
     const double arcLength = i * stepLength;
@@ -709,6 +720,17 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
       }
     }
 
+    // 7b. Held by the support and nearing its reach: back to it, or hanging where gravity pulls
+    if (held) {
+      const std::optional<Surface> nearest = QuerySurface(position, support);
+      const double past = nearest ? Clamp((nearest->distance - REACH_TURN_FROM * supportReach) / ((1 - REACH_TURN_FROM) * supportReach), 0, 1) : 0;
+      if (past > 0) {
+        const Vec3 back = vector3::Norm(vector3::Sub(nearest->closest, position));
+        const Vec3 turn = vector3::Norm(vector3::AddScaled(back, gravityDirection, Clamp(gravityScale, 0, 1)));
+        totalForce = vector3::Add(vector3::Scale(totalForce, 1 - past), vector3::Scale(vector3::Perp(turn, direction), past * REACH_TURN * stepLength));
+      }
+    }
+
     const double forceMagnitude = vector3::Len(totalForce);
     if (forceMagnitude > 1e-5) {
       const double maxBend = js::Min(0.42, settings.bendLimit * 2.5 * stepLength);
@@ -785,6 +807,41 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
         normal = Transport(direction, normal, nextDirection);
         direction = nextDirection;
       }
+    }
+    // held: no further from the support than its reach
+    if (held) {
+      const std::optional<Surface> nearest = QuerySurface(position, support);
+      if (nearest && nearest->distance > supportReach) {
+        position = vector3::AddScaled(nearest->closest, nearest->normal, supportReach);
+        const double outward = vector3::Dot(direction, nearest->normal);
+        if (outward > 0) {
+          const Vec3 nextDirection = vector3::Norm(vector3::AddScaled(direction, nearest->normal, -outward));
+          normal = Transport(direction, normal, nextDirection);
+          direction = nextDirection;
+        }
+      }
+    } else if (reachLimited) {
+      held = withinReach(position);
+    }
+    // a Given support is an obstacle: the axis turns aside along its surface, or stops, short of it
+    if (support && support->keepsOut()) {
+      const double clearance = baseRadius * (1 - 0.55 * axisFraction);
+      const double contact = FirstContact(stepStart, position, support, clearance);
+      if (contact < 1) {
+        const Vec3 reached = vector3::Lerp(stepStart, position, contact);
+        const std::optional<Surface> obstacle = QuerySurface(reached, support);
+        const double inward = obstacle ? vector3::Dot(direction, obstacle->normal) : 0;
+        if (inward < 0) {
+          const Vec3 along = vector3::AddScaled(direction, obstacle->normal, -inward);
+          if (vector3::Len(along) > 1e-6) {
+            const Vec3 nextDirection = vector3::Norm(along);
+            normal = Transport(direction, normal, nextDirection);
+            direction = nextDirection;
+          }
+        }
+        position = reached;
+      }
+      if (!KeepOut(position, support, clearance)) position = stepStart;
     }
 
     if (!growingEarly) lightField.add(position, (0.25 + (order > 0 ? 0.18 : 0.1)) * js::Min(1, stepLength / 0.22));

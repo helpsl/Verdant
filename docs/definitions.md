@@ -7,7 +7,7 @@ it:
 | Definition | Generated (in `cpp/build/generated/`) |
 |---|---|
 | `api/VerdantConstants.vdef` | `include/VerdantConstants.hpp` (the core's), `include/VerdantConstants.h` (C), `api/VerdantConstants.d.ts`, `api/VerdantConstants.json` |
-| `api/PlantParams.vdef` | `src/ParamList.inc` and `src/ParamEnums.hpp` (the core's table of parameters and their enums), `api/PlantParams.d.ts`, `api/PlantParams.schema.json` |
+| `api/PlantParams.vdef` | `src/ParamList.inc` and `src/ParamEnums.hpp` (the core's table of parameters, their enums and their lists), `api/PlantParams.d.ts`, `api/PlantParams.schema.json` |
 | `api/PlantOutput.vdef` | `include/VerdantOutput.h` (the output block's C structs and accessors), `api/PlantOutput.d.ts` and `api/PlantOutput.mjs` (its readers) |
 | `api/Verdant.vdef` | `include/Verdant.h` (the C interface), `api/Verdant.d.ts`, `api/Verdant.mjs` (the module's loader and the worker's client) and `api/VerdantWorker.mjs` (the worker) |
 
@@ -72,7 +72,10 @@ export type VerdantPreset = VerdantParamsPatch & { view?: VerdantView };
 
 **Fields.** `name: type = default`, then attributes.
 - Types: `f64`; `bool`; `tristate` (`Auto`, `No`, `Yes`); `rgb` or its alias (a default
-  written `[r, g, b]`, linear, never sRGB text); an enum; a struct (no default); `T[]` with `@orders`.
+  written `[r, g, b]`, linear, never sRGB text); an enum; a struct (no default); `T[]` with `@orders`;
+  `T[]` of a struct of numbers (a list: no default, empty unless a patch gives it, and then
+  given whole), whose fields are `f64`, `f64[N]` or `f64[N][M]`, each required (`@range` on
+  them bounds every number).
 - `T?`: null is a value (auto). `name?:` the field may be absent and has no default.
 - `@range(min, max)`: a number's documented range, or each channel's for a colour; the
   schema, the preset check and the core enforce it.
@@ -88,6 +91,9 @@ export type VerdantPreset = VerdantParamsPatch & { view?: VerdantView };
   generated with it.
 - `@orders` (on its field): `orders[0]` is the element struct in full, `orders[k]` a patch
   of it for order k and above (`Order` scope; `@wholePlant` fields `WholePlant`).
+- A list (`T[]` without `@orders`): read for the whole plant, packed after the orders as its
+  length and each element's numbers; the core holds it in `PlantParams.lists` (`ParamLists`,
+  with its element struct, in `ParamEnums.hpp`).
 - `@options`: a host's options, read beside the parameters (`Option` scope), packed after
   them.
 - `@page`: a page's own values, saved with presets and skipped by the core (`View`, under

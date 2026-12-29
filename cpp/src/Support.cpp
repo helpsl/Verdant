@@ -4,14 +4,24 @@
 #include "ParamEnums.hpp"
 #include "Params.hpp"
 #include <array>
+#include <cstddef>
 #include <optional>
 
 namespace verdant {
 
-std::optional<Support> BuildSupport(const Params& config) {
+namespace {
+// upright enough to be climbed as a post, not run along as a beam
+constexpr double POST_UPRIGHT = 0.7;
+// reach (m) for a Given support when support.reachM is null
+constexpr double GIVEN_REACH = 0.3;
+} // namespace
+
+std::optional<Support> BuildSupport(const Params& config, const ParamLists& lists) {
   const SupportKind mode = config.supportMode;
   if (mode == SupportKind::None) return std::nullopt;
-  Support support{mode, {}, std::nullopt, std::nullopt};
+  Support support{mode, {}, std::nullopt, std::nullopt, {}};
+  support.reach = !IsNull(config.supportReach) ? config.supportReach : mode == SupportKind::Given ? GIVEN_REACH
+                                                                                                  : js::POSITIVE_INFINITY;
   const double height = js::Max(0.2, config.supportHeight), off = config.supportOffset, span = js::Max(0.2, config.supportSpan);
   const double gap = js::Max(0.05, config.supportWireSpacing), post = js::Max(0.004, config.supportRadius), wire = 0.003;
   using CapKind = Support::Kind;
@@ -53,9 +63,53 @@ std::optional<Support> BuildSupport(const Params& config) {
     support.wall = Support::Wall{off, 4.5, 5}; // its face at x = supportOffset
   } else if (mode == SupportKind::Pod) {
     support.pod = Support::Pod{2.2, 2.2};
+  } else if (mode == SupportKind::Given) {
+    for (const GivenCapsule& given : lists.givenCapsules) {
+      const Vec3 start = {given.start[0], given.start[1], given.start[2]}, end = {given.end[0], given.end[1], given.end[2]};
+      const Vec3 segment = vector3::Sub(end, start);
+      const double length = vector3::Len(segment);
+      cap(start, end, given.radius, length > 1e-9 && js::Abs(segment[1]) < POST_UPRIGHT * length ? CapKind::Beam : CapKind::Post);
+    }
+    for (const GivenBox& given : lists.givenBoxes) {
+      Support::Box box{{given.center[0], given.center[1], given.center[2]}, {}, {}};
+      for (size_t k = 0; k < 3; k++) {
+        const Vec3 halfAxis = {given.halfAxes[k][0], given.halfAxes[k][1], given.halfAxes[k][2]};
+        box.halfLengths[k] = vector3::Len(halfAxis);
+        box.axes[k] = box.halfLengths[k] > 1e-12 ? vector3::Scale(halfAxis, 1 / box.halfLengths[k]) : Vec3{0, 0, 0};
+      }
+      support.boxes.push_back(box);
+    }
   }
   return support;
 }
+
+namespace {
+// the box's surface nearest p: its distance (negative inside), outward normal and point
+Surface BoxSurface(const Vec3& point, const Support::Box& box) {
+  const Vec3 offset = vector3::Sub(point, box.center);
+  Vec3 local{}, clamped{};
+  bool inside = true;
+  for (size_t k = 0; k < 3; k++) {
+    local[k] = vector3::Dot(offset, box.axes[k]);
+    clamped[k] = Clamp(local[k], -box.halfLengths[k], box.halfLengths[k]);
+    inside = inside && clamped[k] == local[k];
+  }
+  if (!inside) {
+    Vec3 closest = box.center;
+    for (size_t k = 0; k < 3; k++) closest = vector3::AddScaled(closest, box.axes[k], clamped[k]);
+    const Vec3 away = vector3::Sub(point, closest);
+    const double distance = vector3::Len(away);
+    return Surface{distance, distance > 1e-12 ? vector3::Scale(away, 1 / distance) : box.axes[1], closest};
+  }
+  // inside: out through the nearest face
+  size_t face = 0;
+  for (size_t k = 1; k < 3; k++)
+    if (box.halfLengths[k] - js::Abs(local[k]) < box.halfLengths[face] - js::Abs(local[face])) face = k;
+  const double side = local[face] < 0 ? -1 : 1, depth = box.halfLengths[face] - js::Abs(local[face]);
+  const Vec3 normal = vector3::Scale(box.axes[face], side);
+  return Surface{-depth, normal, vector3::AddScaled(point, normal, depth)};
+}
+} // namespace
 
 std::optional<Surface> QuerySurface(const Vec3& point, const std::optional<Support>& support, bool wiresOnly) {
   if (!support) return std::nullopt;
@@ -99,7 +153,36 @@ std::optional<Surface> QuerySurface(const Vec3& point, const std::optional<Suppo
     }
     best = surface;
   }
+  if (!wiresOnly)
+    for (const Support::Box& box : structure.boxes) {
+      const Surface surface = BoxSurface(point, box);
+      if (!best || surface.distance < best->distance) best = surface;
+    }
   return best;
+}
+
+double FirstContact(const Vec3& a, const Vec3& b, const std::optional<Support>& support, double clearance) {
+  const double length = vector3::Len(vector3::Sub(b, a));
+  if (length < 1e-12) return 1;
+  // (each step no longer than the clearance found there: it cannot pass a shape by)
+  double travelled = 0;
+  for (int step = 0; step < 64 && travelled < length; step++) {
+    const std::optional<Surface> surface = QuerySurface(vector3::Lerp(a, b, travelled / length), support);
+    if (!surface) return 1;
+    const double free = surface->distance - clearance;
+    if (free < 1e-5) return travelled / length;
+    travelled += free;
+  }
+  return travelled >= length ? 1 : travelled / length;
+}
+
+bool KeepOut(Vec3& p, const std::optional<Support>& support, double clearance) {
+  for (int pass = 0; pass < 8; pass++) {
+    const std::optional<Surface> surface = QuerySurface(p, support);
+    if (!surface || surface->distance >= clearance - 1e-9) return true;
+    p = vector3::AddScaled(surface->closest, surface->normal, clearance);
+  }
+  return false;
 }
 
 SupportShapes SupportPrimitives(const std::optional<Support>& support, const Params& config) {
@@ -114,7 +197,8 @@ SupportShapes SupportPrimitives(const std::optional<Support>& support, const Par
                             {vector3::Scale(sideAxisX, plankHalfLength), vector3::Scale(upAxis, (plankTop - plankBottom) / 2), vector3::Scale(sideAxisZ, plankHalfWidth)},
                             wood});
   }
-  if (!support) return shapes;
+  // (a Given support is the caller's, who draws it)
+  if (!support || support->mode == SupportKind::Given) return shapes;
   for (const Support::Cap& cap : support->caps)
     shapes.capsules.push_back({cap.hasDraw ? cap.draw0 : cap.start, cap.hasDraw ? cap.draw1 : cap.end, cap.radius, cap.kind == Support::Kind::Wire ? metal : wood});
   if (support->wall) {

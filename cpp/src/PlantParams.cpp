@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "JsMath.hpp"
+#include "ParamEnums.hpp"
 #include "Params.hpp"
 #include "VerdantConstants.hpp"
 
@@ -48,6 +49,8 @@ bool ReadStrings(std::span<const double> buf, size_t start, std::vector<Str>& ou
   return reader.i == buf.size();
 }
 
+constexpr double MAX_LIST_SIZE = 100000;
+
 bool IsStr(int field) { return PARAM_FIELDS[field].kind == ParamKind::String; }
 
 } // namespace
@@ -67,6 +70,11 @@ DecodeError DecodeParams(std::span<const double> buf, PlantParams& out) {
     if (overrideCount == -1) continue;
     if (!(overrideCount >= 0) || overrideCount > PARAMS_FIELD_COUNT) return DecodeError::Short;
     for (int j = 0; j < static_cast<int>(overrideCount) * 2; j++) lookahead.next();
+  }
+  for (const ParamListField& list : PARAM_LISTS) {
+    const double size = lookahead.next();
+    if (!(size >= 0) || size > MAX_LIST_SIZE) return DecodeError::Short;
+    for (int j = 0; j < static_cast<int>(size) * list.stride; j++) lookahead.next();
   }
   if (!lookahead.valid) return DecodeError::Short;
   std::vector<Str> strs;
@@ -101,6 +109,12 @@ DecodeError DecodeParams(std::span<const double> buf, PlantParams& out) {
       }
     }
     out.perOrder.push_back(std::move(orderOverride));
+  }
+  for (int list = 0; list < PARAM_LIST_COUNT; list++) {
+    const auto size = static_cast<size_t>(reader.next());
+    ParamListResize(out.lists, list, size);
+    for (size_t element = 0; element < size; element++)
+      for (int place = 0; place < PARAM_LISTS[list].stride; place++) ParamListNumber(out.lists, list, element, place) = reader.next();
   }
   return reader.valid ? DecodeError::None : DecodeError::Short;
 }
