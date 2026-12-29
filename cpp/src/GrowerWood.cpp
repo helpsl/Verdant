@@ -439,6 +439,17 @@ void Grower::stolons() {
   }
 }
 
+Grower::RootReach Grower::rootReach() const {
+  RootReach reach;
+  for (const Branch* root : aerialRoots)
+    for (const Node* node : root->nodes) {
+      const double height = soilHeightOf(node->position);
+      reach.spread = js::Max(reach.spread, vector3::Len(vector3::AddScaled(node->position, soilAxis, -height)) + node->radius);
+      reach.depth = js::Max(reach.depth, node->radius - height);
+    }
+  return reach;
+}
+
 // PASS 2: wood at the age
 Grower::WoodRule Grower::woodRule(const Branch& branch, const Node& node) const {
   const double end = js::Min(yearsToMaturity, !IsUndef(branch.death0) ? branch.death0 : branch.death);

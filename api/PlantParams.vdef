@@ -78,6 +78,14 @@ enum RootMedium { Soil WaterCulture Mist None }
 
 enum SupportKind { None Stake Trellis Mesh Pergola Pillar Wall Pod }
 
+// The growing medium's own surface in the output (PlantOutput.medium): none; its surface at the
+// soil line, a disc; or a block of it under that line, a cylinder (a plug, a root ball, a pot's fill).
+enum MediumShape { None Surface Block }
+
+// What the medium is made of: mineral soils by texture; peat-based potting compost; coconut coir;
+// stone wool (a hydroponic plug or slab); composted pine bark (an orchid's or a mulch); perlite.
+enum Substrate { Loam Clay Sand Peat Coir Rockwool PineBark Perlite }
+
 enum TerminalOrgan { None BractBud VegetativeCrown }
 
 // A plant's parameters.
@@ -863,6 +871,31 @@ struct Environment {
   // Roots in soil only.
   soilPH: f64? = null @range(3, 9)
   support: Support
+  medium: Medium
+}
+
+// The growing medium drawn under the plant (PlantOutput.medium): a scene prop, as a support is,
+// for the roots to end in. It changes nothing of the plant.
+struct Medium {
+  // Medium Surface. None (the default): not output. Surface: the medium's top at the soil line, a
+  // disc. Block: a cylinder of it down from the soil line (a plug, a root ball, a pot's fill).
+  shape: MediumShape = None @core(mediumShape)
+  // Medium Substrate. Its measured colour, wetting, grain and roughness (GrowingMedium).
+  substrate: Substrate = Loam @core(mediumSubstrate)
+  // Medium Radius (m). null: in soil the roots' spread (their farthest point from the plant's
+  // axis, and their radius, with a tenth more); out of soil a plug's, three collar radii
+  // round the stems' bases, at least 12 mm.
+  radiusM: f64? = null @range(0.005, 40) @core(mediumRadius)
+  // Medium Depth (m): a Block's. null: in soil the roots' depth (their deepest point below the
+  // soil line, and their radius, with a tenth more); out of soil 1.5 × the radius.
+  depthM: f64? = null @range(0.005, 10) @core(mediumDepth)
+  // Medium Albedo, dry. null: the substrate's measured dry albedo. Measured, dry: dark peat and
+  // bark about 0.03 .. 0.12, mineral soils 0.08 .. 0.5, stone wool and perlite up to 0.85.
+  albedo: Albedo? = null @range(0.02, 0.85) @core(mediumAlbedo)
+  // Medium Moisture, 0 dry .. 1 saturated: the surface darkens as it wets. null:
+  // environment.soilMoisture01 in soil (0.5 when that is null), 1 in water culture, 0.8 in mist,
+  // 0 bare-rooted.
+  moisture01: f64? = null @range(0, 1) @core(mediumMoisture)
 }
 
 // A support the plant grows on (a scene prop, meshes.support).

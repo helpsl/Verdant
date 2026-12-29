@@ -392,7 +392,15 @@ export type Preset = VerdantPreset;
 // wood.barkSeed: each plant its own bark (0, the default: the pattern's own layout).
 // wood.oldBarkFurrowTwistDeg .. oldBarkIrregularity01: the old bark's own shape (null, the
 // default: the bark's).
-const API_VERSION: i32 = 39
+// 40: PlantKey(params, playback) and PlantCacheKey: a plant's key without growing it, with the
+// package's, the interface's and the generator's versions; PlantOutput.key holds the
+// interface's version (every plant's key changes). environment.medium (shape, substrate,
+// radiusM, depthM, albedo, moisture01) and PlantOutput.medium (GrowingMedium, MediumShape,
+// Substrate): the growing medium's surface at the soil line, a disc or a block (a plug, a root
+// ball, a pot's fill) the roots end in, described by its substrate's measured albedo, wetting,
+// grain and roughness; absent by default, the output otherwise as before but for the key and
+// the recorded organ sets' forms, which hold every parameter.
+const API_VERSION: i32 = 40
 
 // A pass of the build as it starts: its name, and the fraction of the build done.
 event Progress(pass: string, fraction: f64)
@@ -407,6 +415,10 @@ event ClusterPool(key: hash64, pool: bytes)
 // of the result (the caller holds them: every plant with the same shape refers to the same
 // id). Each argument changes PlantOutput.key but knownTemplates.
 function Generate(params: json @ts(ParamsPatch), playback: bool = true, knownTemplates: TemplateId[] = []) -> PlantResult @events(Progress, ClusterPool) @latest
+// PlantOutput.key of the plant Generate would grow from these parameters (with their host
+// options) and playback, without growing it, and the build's versions: a host may look in its
+// cache before it asks for the plant.
+function PlantKey(params: json @ts(ParamsPatch), playback: bool = true) -> PlantCacheKey
 // The plant's materials, without growing it.
 function Materials(params: json @ts(ParamsPatch)) -> PlantMaterials
 // The plant's vigor on its site, without growing it: what a world placing plants asks of
