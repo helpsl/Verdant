@@ -261,9 +261,15 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
         for (uint32_t vertex = 0; vertex < piece.vertexCount; vertex++) CopyVertex(mesh, clusterTemplate.wood, piece.firstVertex + vertex);
         mesh.copyTriangles(clusterTemplate.wood.indices, piece.firstIndex, piece.indexCount, piece.firstVertex, base);
       }
+      // (buds, leaf scars and spines smaller than a pixel at this level, twice its line's tolerance, left out)
       for (const Run& run : woodRuns) {
         const MeshBuffer* lodMesh = lodMeshOf(run, clusterLevels - 1);
-        for (size_t j = run.first; j < run.end; j++) ExpandLeafInstance(mesh, *lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, nullptr, 0, &tone, CLUSTER_PIGMENT_SHARE, referenceTree.config.trueNormals);
+        for (size_t j = run.first; j < run.end; j++) {
+          const float* basis = &run.leafSet->instances[j * LEAF_INST_STRIDE + 3];
+          const double size = js::Max(js::Hypot(basis[0], basis[1], basis[2]), js::Max(js::Hypot(basis[3], basis[4], basis[5]), js::Hypot(basis[6], basis[7], basis[8])));
+          if (size * frame.inverseSize < 2 * tolerance) continue;
+          ExpandLeafInstance(mesh, *lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, nullptr, 0, &tone, CLUSTER_PIGMENT_SHARE, referenceTree.config.trueNormals);
+        }
       }
     }
     // (no coarser than the level before: that one serves)
