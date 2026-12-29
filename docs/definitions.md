@@ -74,10 +74,14 @@ export type VerdantPreset = VerdantParamsPatch & { view?: VerdantView };
 - Types: `f64`; `bool`; `tristate` (`Auto`, `No`, `Yes`); `rgb` or its alias (a default
   written `[r, g, b]`, linear, never sRGB text); an enum; a struct (no default); `T[]` with `@orders`;
   `T[N]` outside the orders: `f64[N]` a vector of N numbers (written whole, `[x, y, z]`, or
-  null if `T[N]?`; default `null` or `[...]`), `Struct[N]` up to N of a struct (no default:
-  `[]`, every element the struct's defaults). Each number is a packed field of its own,
-  `path[k]` (`environment.lamps[1].positionM[2]`), the core's member the field's with its
-  element's number (`@core(lamp)`, `@core(position)`: `lamp1Position2`).
+  null if `T[N]?`; default `null` or `[...]`), `Struct[N]` up to N of a struct (default `[]`,
+  every element the struct's defaults, or a JSON list of fewer than N objects, each the members
+  of an element that differ from the struct's defaults: numbers, enum members and booleans,
+  `[{"kind": "Distant"}]`). A list given whole replaces the list: each element given starts
+  from its default (the default list's there, else the struct's), and those given null or past
+  the list take the struct's defaults. Each number is a packed field of its own, `path[k]`
+  (`environment.lights[1].positionM[2]`), the core's member the field's with its element's
+  number (`@core(light)`, `@core(position)`: `light1Position2`).
 - `T?`: null is a value (auto). `name?:` the field may be absent and has no default.
 - `@range(min, max)`: a number's documented range, or each channel's for a colour; the
   schema, the preset check and the core enforce it.

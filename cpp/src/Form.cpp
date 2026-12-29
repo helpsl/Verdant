@@ -213,7 +213,7 @@ void SerializeLightHead(IO& io, L& lightKeys) {
   io.raw(lightKeys.extinction);
   io.raw(lightKeys.sunDirection);
   io.vec(lightKeys.sky);
-  io.vec(lightKeys.lamps);
+  io.vec(lightKeys.samples);
   io.raw(lightKeys.skyFraction);
   io.raw(lightKeys.end);
   io.raw(lightKeys.last);

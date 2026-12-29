@@ -2010,7 +2010,8 @@ VerdantPlantMaterials Materials(BlockWriter& block, const Params& config) {
     skin.blush01 = Clamp(config.fruitBlush, 0, 1);
     Fill(skin.blushColor, HexRgb(config.fruitBlushColor.view()));
     skin.blushStreaks01 = Clamp(config.fruitBlushStreaks, 0, 1);
-    Fill(skin.blushToward, LightToward({0, 0, 0}, DistantLightDirection(config), LampsOf(config)));
+    const Lighting lighting = LightingOf(config);
+    Fill(skin.blushToward, LightToward({0, 0, 0}, lighting.sun, lighting.samples));
     skin.stripeContrast01 = Clamp(config.fruitStripeContrast, 0, 1);
     Fill(skin.russetColor, HexRgb(config.fruitRussetColor.view()));
     Fill(skin.lenticelColor, HexRgb(config.fruitLenticelColor.view()));

@@ -385,6 +385,9 @@ private:
   bool readList(int depth, ListShape shape) {
     at++;
     skipSpace();
+    const std::vector<char> listPath = path;
+    const std::string_view list(listPath.data(), listPath.size());
+    if (!shape.numbers) resetElements(list, shape.length, 0, shape.length, false);
     int k = 0;
     if (peek() == ']') {
       at++;
@@ -393,6 +396,7 @@ private:
         skipSpace();
         if (k >= shape.length) return failHere(shape.numbers ? "too many numbers" : "too many elements");
         if (!shape.numbers && take("null")) {
+          resetElements(list, shape.length, k, k + 1, true);
           skipSpace();
         } else {
           if (!shape.numbers && peek() != '{') return failHere("each element is an object or null");
@@ -415,7 +419,39 @@ private:
         break;
       }
     }
+    if (!shape.numbers) resetElements(list, shape.length, k, shape.length, true);
     return !shape.numbers || k == shape.length || failHere(k == 0 ? "not [x, y, z] (null for none)" : "too few numbers");
+  }
+
+  // A list of structs given whole replaces the list: each element given starts from its default
+  // (the array's default list's element there, else the struct's defaults), each given null and
+  // each past those given takes the struct's defaults, as the array's last element has them (its
+  // default list is shorter than the array). Elements from..to-1 to the one or the other.
+  void resetElements(std::string_view list, int length, int from, int to, bool structDefaults) {
+    static const Params defaults{};
+    // (element k of the list, and what follows its index)
+    const auto elementOf = [&](std::string_view fieldPath, std::string_view& rest) {
+      if (!fieldPath.starts_with(list) || fieldPath.size() <= list.size() || fieldPath[list.size()] != '[') return -1;
+      const size_t close = fieldPath.find(']', list.size());
+      if (close == std::string_view::npos) return -1;
+      int element = 0;
+      for (size_t c = list.size() + 1; c < close; c++) element = element * 10 + (fieldPath[c] - '0');
+      rest = fieldPath.substr(close + 1);
+      return element;
+    };
+    for (int i = 0; i < PARAMS_FIELD_COUNT; i++) {
+      std::string_view rest;
+      const int element = PARAM_FIELDS[i].scope == ParamScope::Plant ? elementOf(PARAM_FIELDS[i].path, rest) : -1;
+      if (element < from || element >= to) continue;
+      int source = i;
+      for (int j = 0; structDefaults && j < PARAMS_FIELD_COUNT; j++) {
+        std::string_view twinRest;
+        if (PARAM_FIELDS[j].scope == ParamScope::Plant && elementOf(PARAM_FIELDS[j].path, twinRest) == length - 1 && twinRest == rest) source = j;
+      }
+      const Str* text = nullptr;
+      const double value = GetParam(defaults, source, &text);
+      SetParam(out.cfg, i, value, text);
+    }
   }
 
   // null for a nullable vector (PlantParams.vdef's f64[N]?): each of its numbers null

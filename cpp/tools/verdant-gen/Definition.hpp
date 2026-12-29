@@ -89,6 +89,9 @@ struct Field {
   int arrayLength = 0;
   bool numberArray = false;
   std::string elementType;
+  // an Array of structs' default list (= [{member: value, ...}, ...], shorter than the array):
+  // each element's members that differ from the struct's defaults, as a default is written
+  std::vector<std::vector<std::pair<std::string, std::string>>> listDefault;
 };
 
 struct Struct {
@@ -216,6 +219,7 @@ struct Param {
   Scope scope;
   std::string coreName; // the core's member: the field's, an array's with its element's number
   int element = -1;     // in a numeric array (Field::numberArray), which number
+  std::string initial;  // the default, when not the field's: a member of an element in an array's default list
 };
 
 struct Definition {
