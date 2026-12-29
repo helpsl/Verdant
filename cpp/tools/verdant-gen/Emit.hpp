@@ -1,7 +1,8 @@
 // The outputs of a definition, each as the text of its file.
 //
 //   EmitC(definition)          C header: numeric enums as typedef enums, constants as #defines
-//   EmitCpp(definition)        C++ header: enum classes (a named enum's names for the JSON reader), constants
+//   EmitCpp(definition)        C++ header: enum classes (a named enum's names for the JSON reader), constants,
+//                              the @params lists' element structs and their table
 //   EmitParamList(definition)  the core's parameter rows, VERDANT_PARAM(...) a line, in packed order
 //   EmitTs(definition)         TypeScript declarations (.d.ts)
 //   EmitJson(definition)       the numeric enums and constants as one JSON object

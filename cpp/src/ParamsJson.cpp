@@ -6,7 +6,8 @@
 //
 // The JSON names each parameter by its documented name (api/PlantParams.vdef), as nested objects
 // ({"leaf": {"sizeM": 0.2}}), dotted paths ({"orders[1].leaf.sizeM": 0.2}, as presets/*.json
-// write them) or any mix. Numbers are read here, not by the C library: its strtod follows
+// write them) or any mix. A list (PARAM_LISTS: support.capsules) is given whole, each element
+// an object holding every one of its members. Numbers are read here, not by the C library: its strtod follows
 // the host's locale, and every platform must read the same double.
 #include <algorithm>
 #include <array>
@@ -19,6 +20,7 @@
 
 #include "JsMath.hpp"
 #include "ParamDefaults.hpp"
+#include "ParamEnums.hpp"
 #include "Params.hpp"
 #include "PlantParams.hpp"
 
@@ -361,19 +363,19 @@ private:
 
   // A fixed array's (PlantParams.vdef's T[N]) at a path: its length (0: none there), and
   // whether it holds numbers (each a field, path[k]) or structs (path[k].member).
-  struct ListShape {
+  struct ArrayShape {
     int length = 0;
     bool numbers = false;
   };
-  static ListShape listShape(std::string_view list) {
-    ListShape shape;
+  static ArrayShape arrayShape(std::string_view array) {
+    ArrayShape shape;
     for (const ParamField& field : PARAM_FIELDS) {
       const std::string_view fieldPath = field.path;
-      if (field.scope != ParamScope::Plant || !fieldPath.starts_with(list) || fieldPath.size() <= list.size() + 2 || fieldPath[list.size()] != '[') continue;
-      size_t i = list.size() + 1;
+      if (field.scope != ParamScope::Plant || !fieldPath.starts_with(array) || fieldPath.size() <= array.size() + 2 || fieldPath[array.size()] != '[') continue;
+      size_t i = array.size() + 1;
       int index = 0;
       while (i < fieldPath.size() && IsDigit(fieldPath[i])) index = index * 10 + (fieldPath[i++] - '0');
-      if (i == list.size() + 1 || i >= fieldPath.size() || fieldPath[i] != ']') continue;
+      if (i == array.size() + 1 || i >= fieldPath.size() || fieldPath[i] != ']') continue;
       shape.length = std::max(shape.length, index + 1);
       shape.numbers = i + 1 == fieldPath.size();
     }
@@ -382,7 +384,7 @@ private:
 
   // a fixed array: every number of a vector ([x, y, z]); up to its length of structs, each an
   // object or null (its defaults)
-  bool readList(int depth, ListShape shape) {
+  bool readArray(int depth, ArrayShape shape) {
     at++;
     skipSpace();
     int k = 0;
@@ -419,12 +421,12 @@ private:
   }
 
   // null for a nullable vector (PlantParams.vdef's f64[N]?): each of its numbers null
-  bool setListNull(std::string_view list) {
+  bool setArrayNull(std::string_view array) {
     bool any = false;
     for (int i = 0; i < PARAMS_FIELD_COUNT; i++) {
       const std::string_view fieldPath = PARAM_FIELDS[i].path;
-      if (PARAM_FIELDS[i].scope != ParamScope::Plant || !fieldPath.starts_with(list) || fieldPath.size() <= list.size() || fieldPath[list.size()] != '[' ||
-          fieldPath.find('.', list.size()) != std::string_view::npos)
+      if (PARAM_FIELDS[i].scope != ParamScope::Plant || !fieldPath.starts_with(array) || fieldPath.size() <= array.size() || fieldPath[array.size()] != '[' ||
+          fieldPath.find('.', array.size()) != std::string_view::npos)
         continue;
       if (PARAM_FIELDS[i].kind != ParamKind::NullableNumber || !SetParam(out.cfg, i, NULL_NUMBER, nullptr)) return failHere("not nullable");
       any = true;
@@ -465,6 +467,86 @@ private:
     }
   }
 
+  // a list: [ {member: number or [numbers ...], ...}, ... ], replacing the default (empty)
+  bool readList(int list) {
+    const ParamListField& field = PARAM_LISTS[list];
+    ParamListResize(out.lists, list, 0);
+    at++;
+    skipSpace();
+    if (peek() == ']') {
+      at++;
+      return true;
+    }
+    for (size_t element = 0;; element++) {
+      skipSpace();
+      if (peek() != '{') return failHere("each element is an object");
+      ParamListResize(out.lists, list, element + 1);
+      std::vector<bool> given(field.members.size());
+      at++;
+      skipSpace();
+      while (peek() != '}') {
+        if (peek() != '"' || !readString()) return failHere("a member's name expected");
+        const std::string_view name{scratch.data(), scratch.size()};
+        int place = 0;
+        size_t member = 0;
+        while (member < field.members.size() && name != field.members[member].name) place += field.members[member++].count;
+        if (member == field.members.size()) return fail({pathView(), ": not a member of its elements: ", name});
+        given[member] = true;
+        skipSpace();
+        if (peek() != ':') return failHere("':' expected");
+        at++;
+        const ParamListMember& shape = field.members[member];
+        int read = 0;
+        if (!readNumbers(list, element, place, shape, read, 0)) return false;
+        if (read != shape.count) return fail({pathView(), ": ", shape.name, " holds the wrong count of numbers"});
+        skipSpace();
+        if (peek() == ',') {
+          at++;
+          skipSpace();
+        } else if (peek() != '}') {
+          return failHere("',' or '}' expected");
+        }
+      }
+      at++;
+      for (size_t member = 0; member < field.members.size(); member++)
+        if (!given[member]) return fail({pathView(), ": an element without its ", field.members[member].name});
+      skipSpace();
+      if (peek() == ',') {
+        at++;
+        continue;
+      }
+      if (peek() != ']') return failHere("',' or ']' expected");
+      at++;
+      return true;
+    }
+  }
+
+  // a number, or [numbers or [numbers]], into the element's places from place + read
+  bool readNumbers(int list, size_t element, int place, const ParamListMember& shape, int& read, int depth) {
+    skipSpace();
+    if (peek() != '[') {
+      double number = 0;
+      if (!readNumber(number)) return false;
+      if (read >= shape.count) return fail({pathView(), ": ", shape.name, " holds too many numbers"});
+      if (shape.low <= shape.high && !(number >= shape.low && number <= shape.high)) return fail({pathView(), ": ", shape.name, " out of range"});
+      ParamListNumber(out.lists, list, element, place + read++) = number;
+      return true;
+    }
+    if (depth > 2) return failHere("nested too deep");
+    at++;
+    for (;;) {
+      if (!readNumbers(list, element, place, shape, read, depth + 1)) return false;
+      skipSpace();
+      if (peek() == ',') {
+        at++;
+        continue;
+      }
+      if (peek() != ']') return failHere("',' or ']' expected");
+      at++;
+      return true;
+    }
+  }
+
   bool readValue(int depth) {
     if (depth > MAX_DEPTH) return failHere("nested too deep");
     skipSpace();
@@ -474,7 +556,9 @@ private:
       return readObject(depth);
     case '[':
       if (pathView() == "orders") return readOrders(depth);
-      if (const ListShape shape = listShape(pathView()); shape.length > 0) return readList(depth, shape);
+      for (int list = 0; list < PARAM_LIST_COUNT; list++)
+        if (pathView() == PARAM_LISTS[list].path) return readList(list);
+      if (const ArrayShape shape = arrayShape(pathView()); shape.length > 0) return readArray(depth, shape);
       at++;
       leaf.type = JsonLeaf::Type::Triple;
       for (size_t i = 0; i < 3; i++) {
@@ -597,8 +681,8 @@ private:
       if (inOrders == (order >= 0) && name == PARAM_FIELDS[i].path) found = i;
     }
     if (found < 0 && order < 0 && leaf.type == JsonLeaf::Type::Null) {
-      const ListShape shape = listShape(name);
-      if (shape.numbers) return setListNull(name);
+      const ArrayShape shape = arrayShape(name);
+      if (shape.numbers) return setArrayNull(name);
       if (shape.length > 0) return failHere("an array, not null");
     }
     if (found < 0) {
@@ -662,6 +746,12 @@ void PackParams(const PlantParams& plantParams, std::vector<double>& packed) {
       packed.push_back(fieldSet.field);
       packed.push_back(packedValue(fieldSet.numberValue, &fieldSet.stringValue, PARAM_FIELDS[fieldSet.field].kind == ParamKind::String));
     }
+  }
+  for (int list = 0; list < PARAM_LIST_COUNT; list++) {
+    const size_t size = ParamListSize(plantParams.lists, list);
+    packed.push_back(static_cast<double>(size));
+    for (size_t element = 0; element < size; element++)
+      for (int place = 0; place < PARAM_LISTS[list].stride; place++) packed.push_back(ParamListNumber(plantParams.lists, list, element, place));
   }
   packed.push_back(static_cast<double>(strings.size()));
   for (const Str* text : strings) {

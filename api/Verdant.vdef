@@ -414,6 +414,13 @@ export type Preset = VerdantPreset;
 // ball, a pot's fill) the roots end in, described by its substrate's measured albedo, wetting,
 // grain and roughness; absent by default, the output otherwise as before but for the key and
 // the recorded organ sets' forms, which hold every parameter.
+// SupportKind.Given: the caller's own supports and obstacles, environment.support.capsules
+// and boxes (GivenCapsule, GivenBox: PlantOutput's SupportCapsule and SupportBox without
+// colour), in the plant's frame, climbed and kept out of, and not drawn (PlantOutput.supports
+// leaves them out). environment.support.reachM: how far an axis held by any support may grow
+// from it (null: 0.3 m for Given, no limit for the built-in kinds). Parameters may also be
+// lists (T[]) of a struct of numbers (docs/definitions.md), given whole, packed after the
+// orders.
 const API_VERSION: i32 = 40
 
 // A pass of the build as it starts: its name, and the fraction of the build done.
