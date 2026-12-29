@@ -111,6 +111,9 @@ constexpr double CYME_FLOWERS_MAX = 63, CYME_FORK_DEG = 38, CYME_FORK_SHORTENING
 double PericarpLength(double radius, double elongation) { return js::Max(js::Min(0.004, 2 * radius), radius * 2 * elongation); }
 double VariantDraw(int variant, uint32_t salt, int i) { return Hash32(0x5eed5eed, salt, variant, i) / 4294967296.0 * 2 - 1; }
 constexpr Timeline NO_BEND = {0, 0, 0, 0};
+// a dead plant's fruit: no smaller than this share of its length (its skin and seeds keep a
+// shape), and its colour this share of its own, air-dry (our judgement of dried fruit)
+constexpr double DRIED_FRUIT_LEAST_SIZE = 0.35, DRIED_FRUIT_TONE = 0.55;
 enum Name { Flower,
             Fruit,
             FruitRest,
@@ -288,15 +291,29 @@ struct ReproductionPass {
                                          : sock.wind;
     const Timeline shiftedTimeline = shifted(timeline);
     if (shiftedTimeline[3] <= 0 || shiftedTimeline[0] >= 1) return;
-    Append(reproductionSet.instances, {position[0], position[1], position[2], axisX[0], axisX[1], axisX[2], axisY[0], axisY[1], axisY[2], axisZ[0], axisZ[1], axisZ[2], bend[0], bend[1],
-                                       bend[2], bend[3], 1, sock.order, sock.occlusion, instanceWind[0], instanceWind[1], instanceWind[2]});
+    // a dead plant's (environment.deadForYears): its petals wither and fall as its leaves dry;
+    // its fruit falls or shrinks to its dry mass, darker
+    double driedScale = 1, driedTone = 1;
+    const Grower::Drying& drying = grower.drying;
+    const bool fruitPart = name == Fruit || name == FruitOpen || name == FruitRest, petals = name == Flower || name == Ray;
+    if (drying.isDead() && (fruitPart || petals)) {
+      const double draw = Hash32(js::Round(position[0] * 1e5), js::Round(position[1] * 1e5), js::Round(position[2] * 1e5), 0x667274) / 4294967296.0;
+      if (draw < (fruitPart ? drying.fruitFallen : drying.leaf)) return;
+      if (fruitPart) {
+        driedScale = js::Max(DRIED_FRUIT_LEAST_SIZE, js::Cbrt(1 - Clamp(config.fruitWaterContent, 0, 0.98) * drying.fruit));
+        driedTone = Mix(1, DRIED_FRUIT_TONE, drying.fruit);
+      }
+    }
+    const Vec3 dryX = vector3::Scale(axisX, driedScale), dryY = vector3::Scale(axisY, driedScale), dryZ = vector3::Scale(axisZ, driedScale);
+    Append(reproductionSet.instances, {position[0], position[1], position[2], dryX[0], dryX[1], dryX[2], dryY[0], dryY[1], dryY[2], dryZ[0], dryZ[1], dryZ[2], bend[0], bend[1],
+                                       bend[2], bend[3], driedTone, sock.order, sock.occlusion, instanceWind[0], instanceWind[1], instanceWind[2]});
     Extend(reproductionSet.timeline, shiftedTimeline);
     Append(reproductionSet.life, {appearTime, js::POSITIVE_INFINITY});
     reproductionSet.anchor.push_back(static_cast<float>(anchorTime));
     reproductionSet.car.push_back(grower.carNow);
     reproductionSet.windCar.push_back(grower.windCarNow);
     if (kind == 1 && name != FruitRest && reproductionSet.hasCollider && grower.carNow >= 0) {
-      const double k = vector3::Len(axisZ);
+      const double k = vector3::Len(dryZ);
       if (reproductionSet.massKg > 0) grower.loads.push_back({position, reproductionSet.massKg * k * k * k, grower.carNow, shiftedTimeline});
     }
     reproductionSet.instanceCount++;

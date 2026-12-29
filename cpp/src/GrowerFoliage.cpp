@@ -491,7 +491,15 @@ Grower::LeafSet::Gone& Grower::goneOf(LeafSet& set) {
 void Grower::keepLeafRow(LeafSet& set, std::initializer_list<double> values, const Timeline& timeline, const Span& life) {
   std::array<float, LEAF_INST_STRIDE> row{};
   std::transform(values.begin(), values.end(), row.begin(), [](double value) { return static_cast<float>(value); });
-  const std::array<float, 2> lifetime{static_cast<float>(life[0]), static_cast<float>(life[1])};
+  std::array<float, 2> lifetime{static_cast<float>(life[0]), static_cast<float>(life[1])};
+  // a dead plant's leaf broken off since it died: gone at the age, on the ground while it lasts
+  // there, and left out where nothing lands (0 g) or in a cluster's template
+  double fellYearsAgo = 0;
+  const bool fellDry = !set.isWood && !(lifetime[1] <= ageYears) && driedLeafFell({row[0], row[1], row[2]}, &fellYearsAgo);
+  if (fellDry) {
+    if (clusterRecord) return;
+    lifetime[1] = static_cast<float>(ageYears);
+  }
   if (clusterRecord || !(lifetime[1] <= ageYears)) {
     Extend(set.instances, row);
     Extend(set.timeline, timeline);
@@ -511,7 +519,7 @@ void Grower::keepLeafRow(LeafSet& set, std::initializer_list<double> values, con
   // (one on the ground at the age: litter)
   const double litterYears = js::Max(0, config.leafLitterYears);
   const float fell = lifetime[1];
-  if (!set.isWood && litterYears > 0 && upAxis[1] > 0.3 && ageYears < fell + litterYears)
+  if (fellDry ? !isWeightless && litterYears > 0 && upAxis[1] > 0.3 && fellYearsAgo < litterYears : !set.isWood && litterYears > 0 && upAxis[1] > 0.3 && ageYears + drying.years < fell + litterYears)
     Extend(gone.litter, std::array<float, LeafSet::LITTER_STRIDE>{row[0], row[1], row[2], row[9], row[10], row[11], row[17], row[18], fell});
 }
 

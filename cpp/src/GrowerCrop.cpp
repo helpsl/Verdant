@@ -643,7 +643,7 @@ void Grower::finish() {
         gone.attach.push_back(int32_t(leafSet.attach[instanceIndex]));
         if (gone.hasCropOffsets) gone.cropOffsets.insert(gone.cropOffsets.end(), leafSet.cropOffsets.begin() + long(instanceIndex * 3), leafSet.cropOffsets.begin() + long(instanceIndex * 3 + 3));
         const float fell = lifespan[1];
-        if (litters && fell <= ageYears && ageYears < fell + litterYears) Extend(gone.litter, std::array<float, LeafSet::LITTER_STRIDE>{row[0], row[1], row[2], row[9], row[10], row[11], row[17], row[18], fell});
+        if (litters && fell <= ageYears && ageYears + drying.years < fell + litterYears) Extend(gone.litter, std::array<float, LeafSet::LITTER_STRIDE>{row[0], row[1], row[2], row[9], row[10], row[11], row[17], row[18], fell});
         continue;
       }
       if (keptCount != instanceIndex) {

@@ -392,7 +392,13 @@ export type Preset = VerdantPreset;
 // wood.barkSeed: each plant its own bark (0, the default: the pattern's own layout).
 // wood.oldBarkFurrowTwistDeg .. oldBarkIrregularity01: the old bark's own shape (null, the
 // default: the bark's).
-const API_VERSION: i32 = 39
+// 40: environment.deadForYears and dryness01: a plant grown to its age and season, then dead
+// and drying where it stands (0, the default: alive). Its leaves brown, shrink across, fold,
+// curl and in time break off (litter where growth.leafLitterYears is set, left out at 0 g); its
+// green stems take wood.deadBarkAlbedo and thin; its petals fall; its fruit falls or shrinks to
+// its dry mass (fruit.waterContent01) and darkens. Every plant's key changes with the new
+// parameters.
+const API_VERSION: i32 = 40
 
 // A pass of the build as it starts: its name, and the fraction of the build done.
 event Progress(pass: string, fraction: f64)
