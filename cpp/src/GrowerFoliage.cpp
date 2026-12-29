@@ -355,6 +355,23 @@ double VariantDraw(int variant, uint32_t salt, int i) {
 }
 } // namespace
 
+uint64_t LeafSetKey(const Grower::LeafSet& leafSet) {
+  // (FNV-1a over its finest level's shape and colour, and its needles' width)
+  uint64_t hash = 0xcbf29ce484222325ull;
+  auto add = [&](const void* data, size_t byteCount) {
+    const auto* bytes = static_cast<const uint8_t*>(data);
+    for (size_t i = 0; i < byteCount; i++) hash = (hash ^ bytes[i]) * 0x100000001b3ull;
+  };
+  add(&leafSet.needleWidth, sizeof(double));
+  add(&leafSet.isWood, sizeof(bool));
+  if (leafSet.lods.empty()) return hash;
+  const MeshBuffer& finest = leafSet.lods[0];
+  add(finest.positions.data(), finest.positions.size() * sizeof(float));
+  add(finest.colors.data(), finest.colors.size() * sizeof(float));
+  add(finest.indices.data(), finest.indices.size() * sizeof(uint32_t));
+  return hash;
+}
+
 std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<double> coil) {
   auto& templatesByCoil = leafTemplateCache[settings];
   auto found = templatesByCoil.find(coil);
