@@ -2518,8 +2518,8 @@ struct View @page {
 
 // A host's options, read beside the parameters: not part of a plant's description.
 struct HostOptions @options {
-  // true: the organs also come as meshes, one a material (PlantOutput.organMesh and
-  // reproductiveOrganMesh), for an exporter or a host that draws no organ sets.
+  // true: the organs also come as one mesh (PlantOutput.organMesh, its triangles by material),
+  // for an exporter or a host that draws no organ sets.
   organsAsMesh: bool = false
   // The blade organs' level of detail (null: the core's own).
   bladeLod: f64? = null

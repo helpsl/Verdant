@@ -39,11 +39,11 @@
  * 0.75 and 1: its tubes, every instance's template placed and its organs (organsAsMesh), to
  * within BOUND_SLACK_M.
  *
- * --organ-mesh checks instead that each preset grown with HostOptions organsAsMesh has both organ
- * meshes (PlantOutput.organMesh and reproductiveOrganMesh) and that they hold every organ set it
- * records grown without the option: each vertex of a recorded or linear set evaluated at the
- * plant's age lies within 5 mm of one of its material's mesh, and with blade or frond sets the
- * leaf mesh has vertices. --fruit-stalks checks that too, and
+ * --organ-mesh checks instead that each preset grown with HostOptions organsAsMesh has its organ
+ * mesh (PlantOutput.organMesh, its triangles by material from organMeshReproductiveFirstIndex) and
+ * that it holds every organ set it records grown without the option: each vertex of a recorded or
+ * linear set evaluated at the plant's age lies within 5 mm of the mesh's part of its material, and
+ * with blade or frond sets the leaves part has vertices. --fruit-stalks checks that too, and
  * that every fruit's origin is within 1 mm of a stalk's end in the reproductive mesh, and each
  * stalk starts on or within 1 mm of a stem's surface or another stalk's (one on a clustered
  * twig within 20 mm of its twig cluster's template, a stand-in for the twig, counted apart).
@@ -849,7 +849,8 @@ static double tubeGap(const double x[3], const double a[3], const double b[3], d
 /* Each stalk in a mesh (a part of it joined by its triangles whose uv's v runs 0 at its base to
  * 1 at its end, as each ring's): its rings' centres (a ring's seam vertex, u 1, left out).
  * Returns how many, the stalks malloc'd in *stalks. */
-static size_t meshStalks(const VerdantBlock* block, const VerdantMeshStream* mesh, int loaded, Stalk** stalks) {
+/* (the stalks among a mesh's vertices from firstVertex on) */
+static size_t meshStalks(const VerdantBlock* block, const VerdantMeshStream* mesh, uint32_t firstVertex, int loaded, Stalk** stalks) {
   uint32_t count = 0, indexCount = 0;
   const float* drawn = VerdantMeshStreamGetPosition(block, mesh, &count);
   const float* loadOffset = loaded ? VerdantMeshStreamGetLoadOffset(block, mesh, &count) : NULL;
@@ -869,7 +870,7 @@ static size_t meshStalks(const VerdantBlock* block, const VerdantMeshStream* mes
   }
   size_t found = 0;
   *stalks = NULL;
-  for (uint32_t root = 0; root < vertexCount; root++) {
+  for (uint32_t root = firstVertex; root < vertexCount; root++) {
     if (rootOf(parent, (int)root) != (int)root) continue;
     Stalk stalk;
     double v[16], sum[16][4];
@@ -936,13 +937,14 @@ typedef struct {
 } VertexGrid;
 static uint32_t gridSlot(long x, long y, long z) { return (uint32_t)((x * 73856093L) ^ (y * 19349663L) ^ (z * 83492791L)) % GRID_SLOTS; }
 static long gridCell(double coordinate) { return (long)floor(coordinate / ORGAN_MATCH_M); }
-static void gridOf(VertexGrid* grid, const VerdantBlock* block, const VerdantMeshStream* mesh) {
+/* (of a mesh's vertices firstVertex to endVertex) */
+static void gridOf(VertexGrid* grid, const VerdantBlock* block, const VerdantMeshStream* mesh, uint32_t firstVertex, uint32_t endVertex) {
   uint32_t count = 0;
   grid->position = VerdantMeshStreamGetPosition(block, mesh, &count);
   grid->head = (int*)malloc(sizeof(int) * GRID_SLOTS);
   grid->next = (int*)malloc(sizeof(int) * (mesh->vertexCount + 1));
   for (int i = 0; i < GRID_SLOTS; i++) grid->head[i] = -1;
-  for (uint32_t i = 0; i < mesh->vertexCount; i++) {
+  for (uint32_t i = firstVertex; i < endVertex; i++) {
     const uint32_t slot = gridSlot(gridCell(grid->position[i * 3]), gridCell(grid->position[i * 3 + 1]), gridCell(grid->position[i * 3 + 2]));
     grid->next[i] = grid->head[slot];
     grid->head[slot] = (int)i;
@@ -1030,7 +1032,7 @@ static double clusterGap(const VerdantBlock* block, const double at[3], int load
   return nearest;
 }
 /* The preset grown with HostOptions organsAsMesh (and trueNormals, roots above ground left out)
- * has both organ meshes; its reproductive one holds every reproductive organ set's organs; every
+ * has its organ mesh; its reproductive part holds every reproductive organ set's organs; every
  * fruit's origin is within STALK_GAP_M of a stalk's end, and each stalk starts on or within
  * STALK_GAP_M of a stem's surface (a tube that is no root's) or another stalk's. */
 static int organMeshCheck(const char* path, const char* name, int fruitStalks, int loaded) {
@@ -1060,18 +1062,34 @@ static int organMeshCheck(const char* path, const char* name, int fruitStalks, i
   if (kept) memcpy(kept, grown, grown->byteCount);
   const VerdantBlock* block = (const VerdantBlock*)kept;
   const VerdantPlantOutput* plant = block ? &VerdantPlantResultOf(block)->plant : NULL;
-  const VerdantMeshStream* leafOrgans = plant ? VerdantPlantOutputGetOrganMesh(block, plant) : NULL;
-  const VerdantMeshStream* reproductiveOrgans = plant ? VerdantPlantOutputGetReproductiveOrganMesh(block, plant) : NULL;
-  int ok = setsBlock && leafOrgans && reproductiveOrgans;
-  if (!ok) fprintf(stderr, "%s: did not grow, or no organ meshes with organsAsMesh\n", name);
+  const VerdantMeshStream* organs = plant ? VerdantPlantOutputGetOrganMesh(block, plant) : NULL;
+  int ok = setsBlock && organs;
+  if (!ok) fprintf(stderr, "%s: did not grow, or no organ mesh with organsAsMesh\n", name);
+  /* its leaves material's vertices, then its reproductive material's: the first vertex of the
+   * triangles from organMeshReproductiveFirstIndex on */
+  uint32_t indexCount = 0, reproductiveFirstVertex = organs ? organs->vertexCount : 0, leafVertexCount = 0;
+  const uint32_t* organIndex = organs ? VerdantMeshStreamGetIndex(block, organs, &indexCount) : NULL;
+  if (ok && plant->organMeshReproductiveFirstIndex > indexCount) {
+    fprintf(stderr, "%s: organMeshReproductiveFirstIndex %u is past the organ mesh's %u indices\n", name, plant->organMeshReproductiveFirstIndex, indexCount);
+    ok = 0;
+  }
+  for (uint32_t i = ok ? plant->organMeshReproductiveFirstIndex : indexCount; i < indexCount; i++)
+    if (organIndex[i] < reproductiveFirstVertex) reproductiveFirstVertex = organIndex[i];
+  for (uint32_t i = 0; ok && i < plant->organMeshReproductiveFirstIndex; i++) {
+    if (organIndex[i] >= reproductiveFirstVertex) {
+      fprintf(stderr, "%s: a leaves triangle of the organ mesh uses a reproductive vertex\n", name);
+      ok = 0;
+    }
+    if (organIndex[i] + 1 > leafVertexCount) leafVertexCount = organIndex[i] + 1;
+  }
   const VerdantPlantOutput* setsPlant = ok ? &VerdantPlantResultOf(setsBlock)->plant : NULL;
   /* every organ set's organs at the plant's age, each vertex near one of its material's mesh */
   uint32_t setCount = 0, count = 0;
   const VerdantOrganSet* sets = ok ? VerdantPlantOutputGetOrganSets(setsBlock, setsPlant, &setCount) : NULL;
   VertexGrid grids[2] = {{NULL, NULL, NULL}, {NULL, NULL, NULL}};
   if (ok) {
-    gridOf(&grids[0], block, leafOrgans);
-    gridOf(&grids[1], block, reproductiveOrgans);
+    gridOf(&grids[0], block, organs, 0, reproductiveFirstVertex);
+    gridOf(&grids[1], block, organs, reproductiveFirstVertex, organs->vertexCount);
   }
   int setsSeen[4] = {0, 0, 0, 0};
   double furthest = 0;
@@ -1084,7 +1102,7 @@ static int organMeshCheck(const char* path, const char* name, int fruitStalks, i
     /* the shaders' sets (BladeOrganSet, FrondOrganSet): the option builds their organs into the
      * leaf mesh as they grow, which can't be empty */
     if ((blades && blades->organCount) || (fronds && fronds->organCount)) {
-      if (!leafOrgans->vertexCount) {
+      if (!leafVertexCount) {
         fprintf(stderr, "%s: organ set %u's blades or fronds are not in the organ mesh\n", name, i);
         ok = 0;
       }
@@ -1121,7 +1139,7 @@ static int organMeshCheck(const char* path, const char* name, int fruitStalks, i
     free(grids[g].head);
   }
   Stalk* stalks = NULL;
-  const size_t stalkCount = ok && fruitStalks ? meshStalks(block, reproductiveOrgans, loaded, &stalks) : 0;
+  const size_t stalkCount = ok && fruitStalks ? meshStalks(block, organs, reproductiveFirstVertex, loaded, &stalks) : 0;
   /* the fruit, each within STALK_GAP_M of a stalk's end */
   uint32_t templateCount = 0, instanceSetCount = 0;
   const VerdantTemplate* templates = ok ? VerdantPlantResultGetTemplates(block, VerdantPlantResultOf(block), &templateCount) : NULL;
@@ -1218,8 +1236,8 @@ static int organMeshCheck(const char* path, const char* name, int fruitStalks, i
     ok = 0;
   }
   if (ok) {
-    printf("ok   %s organ meshes: %u leaf and %u reproductive vertices hold its %d blade, %d linear, %d frond and %d recorded organ sets (each vertex within %.4f m)", name, leafOrgans->vertexCount,
-           reproductiveOrgans->vertexCount, setsSeen[VerdantOrganSetKindBladeOrganSet], setsSeen[VerdantOrganSetKindLinearOrganSet], setsSeen[VerdantOrganSetKindFrondOrganSet],
+    printf("ok   %s organ mesh: %u leaf and %u reproductive vertices hold its %d blade, %d linear, %d frond and %d recorded organ sets (each vertex within %.4f m)", name, reproductiveFirstVertex,
+           organs->vertexCount - reproductiveFirstVertex, setsSeen[VerdantOrganSetKindBladeOrganSet], setsSeen[VerdantOrganSetKindLinearOrganSet], setsSeen[VerdantOrganSetKindFrondOrganSet],
            setsSeen[VerdantOrganSetKindRecordedOrganSet], furthest);
     if (fruitStalks) printf("; %d fruit on %zu stalks (the furthest %.5f m off a stalk's end), each stalk on a stem or stalk (the furthest %.5f m off)", fruitCount, stalkCount, worstFruit, worstStart);
     if (loaded) printf(", the fruit turned under the crop by up to %.3f rad", mostTurn);

@@ -484,10 +484,10 @@ export type Preset = VerdantPreset;
 // left as it is); a cluster is also held there as its limb sags under the crop. A twig cluster's
 // template is baked from its base where the reference tree's crops left it, so a drooping limb's
 // sag is not applied twice. Plants with such leaves or clusters change in their instances.
-// PlantOutput.reproductiveOrganMesh: with organsAsMesh, the reproductive organs (flower and
-// fruit stalks, taproots and other storage organs) as one mesh, beside organMesh, which now also
-// holds the stolons, and the leaves on axes and tendrils as their organ sets bend them under the
-// crop: every organ set is in one of them. A flower or fruit stalk on a site or a node bends
+// With organsAsMesh, PlantOutput.organMesh holds every organ set's organs: the flower and fruit
+// stalks, taproots and other storage organs too (organMeshReproductiveFirstIndex: where its
+// triangles of material reproductive begin), the stolons, and the leaves on axes and tendrils
+// as their organ sets bend them under the crop. A flower or fruit stalk on a site or a node bends
 // under the crop with its flower or fruit (it stood still while they moved): plants with crop
 // motion and such stalks change in their stalk forms.
 // InstanceSet.loadTurn and loadTurnMax: each flower's and fruit's turn under the full crop,

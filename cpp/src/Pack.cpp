@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <initializer_list>
 #include <map>
 #include <optional>
 #include <set>
@@ -101,6 +102,42 @@ Stream ToStream(const MeshBuffer& mesh) {
     stream.hasAttach = true;
   }
   return stream;
+}
+// b's vertices and triangles after a's; an attribute only one side has takes, on the other,
+// what a vertex without it stands for (its colour as each key, ALWAYS, its own position as
+// origin, no move, no tube point)
+void AppendStream(Stream& a, const Stream& b) {
+  const auto fill = [](std::vector<float>& values, bool& has, bool otherHas, uint32_t count, const std::vector<float>& standIn, std::initializer_list<float> constant) {
+    if (has || !otherHas) return;
+    has = true;
+    if (constant.size() == 0)
+      values = standIn;
+    else
+      for (uint32_t i = 0; i < count; i++) values.insert(values.end(), constant);
+  };
+  Stream other = b;
+  fill(a.color2, a.hasColor2, other.hasColor2, a.vertexCount, a.color, {});
+  fill(other.color2, other.hasColor2, a.hasColor2, other.vertexCount, other.color, {});
+  fill(a.color3, a.hasColor3, other.hasColor3, a.vertexCount, a.color, {});
+  fill(other.color3, other.hasColor3, a.hasColor3, other.vertexCount, other.color, {});
+  const auto never = static_cast<float>(YEARS_NEVER);
+  fill(a.timeline, a.hasTimeline, other.hasTimeline, a.vertexCount, {}, {-1, -1, never, never});
+  fill(other.timeline, other.hasTimeline, a.hasTimeline, other.vertexCount, {}, {-1, -1, never, never});
+  fill(a.origin, a.hasOrigin, other.hasOrigin, a.vertexCount, a.position, {});
+  fill(other.origin, other.hasOrigin, a.hasOrigin, other.vertexCount, other.position, {});
+  fill(a.loadOffset, a.hasLoad, other.hasLoad, a.vertexCount, {}, {0, 0, 0});
+  fill(other.loadOffset, other.hasLoad, a.hasLoad, other.vertexCount, {}, {0, 0, 0});
+  if (a.hasAttach != other.hasAttach) {
+    Stream& lacking = a.hasAttach ? other : a;
+    lacking.attach.assign(lacking.vertexCount, NO_ATTACH);
+    lacking.hasAttach = true;
+  }
+  for (const auto& [to, from] : std::initializer_list<std::pair<std::vector<float>*, const std::vector<float>*>>{
+           {&a.position, &other.position}, {&a.normal, &other.normal}, {&a.uv, &other.uv}, {&a.color, &other.color}, {&a.color2, &other.color2}, {&a.color3, &other.color3}, {&a.timeline, &other.timeline}, {&a.origin, &other.origin}, {&a.loadOffset, &other.loadOffset}, {&a.wind, &other.wind}, {&a.order, &other.order}, {&a.occlusion, &other.occlusion}})
+    to->insert(to->end(), from->begin(), from->end());
+  a.attach.insert(a.attach.end(), other.attach.begin(), other.attach.end());
+  for (const uint32_t vertex : other.index) a.index.push_back(vertex + a.vertexCount);
+  a.vertexCount += other.vertexCount;
 }
 // a stream without the vertices no triangle uses (where a row closes to a point, all but
 // one of its vertices)
@@ -2850,8 +2887,10 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   if (grower.tubes.dieDown) seasonSpans.add((*grower.tubes.dieDown)[0], (*grower.tubes.dieDown)[1]);
   const std::vector<std::array<double, 2>> seasonChanges = seasonSpans.merged(grower.seasonKeys);
   const SupportShapes supports = DrawnSupport(grower.support);
-  // (the organs built into a mesh a material: only for organsAsMesh, the page's exporter)
-  Stream organStream, reproductiveOrganStream;
+  // (the organs built into one mesh, the leaves material's triangles first: only for
+  // organsAsMesh, the page's exporter)
+  Stream organStream;
+  uint32_t organReproductiveFirstIndex = 0;
   if (config.organsAsMesh) {
     MeshBuffer leafOrgans = *grower.leaves, reproductiveOrgans = *grower.reproduction;
     for (const auto& organSet : grower.bladeOrgans)
@@ -2859,7 +2898,8 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
       // on axes, which their sets alone bend under the crop)
       if (organSet->kind == OrganKind::Stalk || organSet->kind == OrganKind::Stolon || organSet->axis) EvalOrganSet(*organSet, organSet->age, organSet->kind == OrganKind::Stalk || organSet->reproductive ? reproductiveOrgans : leafOrgans);
     organStream = ToStream(leafOrgans);
-    reproductiveOrganStream = ToStream(reproductiveOrgans);
+    organReproductiveFirstIndex = static_cast<uint32_t>(organStream.index.size());
+    AppendStream(organStream, ToStream(reproductiveOrgans));
   }
   PackedTubes packedTubes = PackTubes(grower.tubes);
   for (QuantisedSet& quantised : quantisedSets)
@@ -2867,10 +2907,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
       if (anchorTube != 0xffffffffu) anchorTube = packedTubes.tubeIndexOf[anchorTube];
   // the plant's box
   Vec3 boundsMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, boundsMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
-  if (config.organsAsMesh) {
-    StreamBounds(organStream, boundsMin, boundsMax);
-    StreamBounds(reproductiveOrganStream, boundsMin, boundsMax);
-  }
+  if (config.organsAsMesh) StreamBounds(organStream, boundsMin, boundsMax);
   for (const SupportShapes::Capsule& capsule : supports.capsules)
     for (size_t k = 0; k < 3; k++) {
       boundsMin[k] = js::Min({boundsMin[k], capsule.start[k] - capsule.radius, capsule.end[k] - capsule.radius});
@@ -2971,11 +3008,10 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   plant.age = packedTubes.age;
   plant.years = packedTubes.years;
   if (config.organsAsMesh) {
-    for (Stream* stream : {&organStream, &reproductiveOrganStream})
-      for (uint32_t& point : stream->attach)
-        if (point != NO_ATTACH) point = point < packedTubes.pointIndexOf.size() ? packedTubes.pointIndexOf[point] : NO_ATTACH;
+    for (uint32_t& point : organStream.attach)
+      if (point != NO_ATTACH) point = point < packedTubes.pointIndexOf.size() ? packedTubes.pointIndexOf[point] : NO_ATTACH;
     plant.organMesh = block.add(WriteStream(block, organStream));
-    plant.reproductiveOrganMesh = block.add(WriteStream(block, reproductiveOrganStream));
+    plant.organMeshReproductiveFirstIndex = organReproductiveFirstIndex;
   }
   std::vector<VerdantSupportCapsule> capsules;
   for (const SupportShapes::Capsule& capsule : supports.capsules) {
