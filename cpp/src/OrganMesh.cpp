@@ -920,12 +920,15 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
     return halfWidth;
   };
   const double falcate = isTubular ? 0 : leafSettings.laminaFalcate * length;
-  // (each margin, and the oblique base's short one, across the blade at u; the arch's turn per length)
+  // (each margin, and the oblique base's short one, across the blade at u, as far out as the
+  // fold and camber set it: halfWidth × (cos fold, sin fold + 0.55 camber); the arch's turn per length)
+  const double marginReach = js::Hypot(js::Cos(vFoldUse), js::Sin(vFoldUse) + camberAmount * 0.55);
   auto marginsAt = [&](double u, OutlinePoints& margins) {
     double bladeU = 0, ignored = 0;
-    const double halfWidth = widthAt(u, bladeU), shift = falcate * bladeU * bladeU, along = u * length;
+    const double halfWidth = widthAt(u, bladeU) * marginReach, shift = falcate * bladeU * bladeU, along = u * length;
     const double shortHalfWidth =
-        baseOblique > 0 && bladeU > 0 ? widthAt(petioleRatio + Clamp((bladeU - baseOblique) / (1 - baseOblique), 0, 1) * js::Max(0.05, 1 - petioleRatio), ignored) : halfWidth;
+        baseOblique > 0 && bladeU > 0 ? widthAt(petioleRatio + Clamp((bladeU - baseOblique) / (1 - baseOblique), 0, 1) * js::Max(0.05, 1 - petioleRatio), ignored) * marginReach
+                                      : halfWidth;
     margins = {{{along, shift + halfWidth}, {along, shift - halfWidth}, {along, shift + shortHalfWidth}, {along, shift - shortHalfWidth}}};
   };
   auto archAt = [&](double u) { return js::Abs(archAmount + vernationCoil * js::Pow(u, 1.5)) / length; };
