@@ -20,7 +20,8 @@
   "wood.youngBarkAlbedo: the leafy shoots green, turning brown as their leaves fall (Jepson eFlora)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "axesThinnedEvenly: the leafy sprays spread through the whole crown, not spent on the lowest limbs: a redwood's foliage fairly continuous through the depth of the live crown to its top (Sillett and Van Pelt 2007, Ecological Monographs 77; Van Pelt et al. 2016, Forest Ecology and Management 375); maxAxes holds only part of the sprays its limbs would bear, each limb keeping the same share"
  ],
  "params": {
   "wood.deadBranchYearsPerCm": 3,
@@ -92,6 +93,7 @@
   "orders[0].shadeTolerance01": 0.8,
   "orders[0].leaf.clumpingIndex01": 0.5,
   "maxAxes": 120000,
+  "axesThinnedEvenly": true,
   "orders[0].lateralLengthTaper": 1,
   "orders[0].branchingStart01": 0.33,
   "wood.disusedPipesPerYear": 0.05,
