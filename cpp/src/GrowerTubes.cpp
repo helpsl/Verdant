@@ -575,7 +575,7 @@ TubeSet Grower::collectTubes() {
     // roots.belowGround false: a root in soil ends at the first point under the surface by
     // more than its radius, and one that starts there is left out
     size_t shownNodes = aerialRoot->nodes.size();
-    if (!config.rootsBelowGround && !aerialRoot->isStolon && !bareRootForm()) {
+    if (!config.rootsBelowGround && !aerialRoot->isStolon && !aerialRoot->isRhizome && !bareRootForm()) {
       size_t buried = 0;
       while (buried < shownNodes && !(soilHeightOf(aerialRoot->nodes[buried]->position) < -aerialRoot->nodes[buried]->radius)) buried++;
       if (buried == 0) continue;
@@ -614,9 +614,12 @@ TubeSet Grower::collectTubes() {
       point(node, keys, tintOf(*aerialRoot, *node), node->occlusion);
     }
     windRecords.insert(windRecords.end(), {0, 0});
+    // (a rhizome a stem with both ends rounded: its base may lie on the ground)
+    const auto startCap = static_cast<double>(aerialRoot->isRhizome ? TUBE_CAP_ROUND : TUBE_CAP_NONE);
+    const auto endCap = static_cast<double>(aerialRoot->isRhizome ? TUBE_CAP_ROUND : TUBE_CAP_ROUND | TUBE_ROOT);
     tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(shownNodes), parentTube, originPoint,
                                            parentTube >= 0 ? tubeRecords[static_cast<size_t>(parentTube) * TUBE_STRIDE + 4] : js::POSITIVE_INFINITY, static_cast<double>(aerialRoot->order),
-                                           TUBE_CAP_NONE, TUBE_CAP_ROUND | TUBE_ROOT});
+                                           startCap, endCap});
   }
   TubeSet out;
   if (hasFoliageAt && ageYears > 0) {

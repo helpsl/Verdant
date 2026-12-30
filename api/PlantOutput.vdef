@@ -1543,6 +1543,9 @@ record FrondShape {
   circinateCoil: f64
   // The rachis's radius (× the frond's length; at least 1.5 mm).
   rachisRadius: f64
+  // The rachis tube's radius at the frond's tip, of its radius where the blade begins
+  // (leaf.rachisTipRatio): it tapers between.
+  rachisTip: f64
   // Bipinnate: each pinna's rachilla's radius at the rachis (× the frond's length; 0 none),
   // tapering to half at its last pinnules.
   rachillaRadius: f64

@@ -276,7 +276,8 @@ struct Branch {
   bool hasNodesAll = false, hasMatureNodes = false;
   // an aerial root's
   bool isEpiphyte = false;
-  bool isStolon = false; // a tuber's stolon, under the soil
+  bool isStolon = false;  // a tuber's stolon, under the soil
+  bool isRhizome = false; // a basal rosette's rhizome (rosette.rhizomeLengthM): a stem the leaves rise from
   // a root out of soil: pale in water or mist, dry with no medium
   enum class BareRoot : uint8_t { No,
                                   Pale,
@@ -324,6 +325,14 @@ public:
   void shed();     // PASS 1A
   void engulf();   // shoots that thickening wood has closed over die; the rest bear no leaves inside it
   void roots();    // PASS 1B
+  // a basal rosette's rhizome (rosette.rhizomeLengthM) at a share of the time to maturity: its
+  // base, axis, length and radius then; absent for none
+  struct Rhizome {
+    Vec3 base{}, axis{};
+    double length = 0, radius = 0;
+  };
+  [[nodiscard]] std::optional<Rhizome> rhizomeAt(double ageFraction) const;
+  void rhizome(); // its tube
   void lateralRoots();
   void stolons();
   // how far the roots reach from the plant's axis along the soil and below it (m), each node's

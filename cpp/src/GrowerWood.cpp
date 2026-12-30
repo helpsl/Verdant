@@ -23,6 +23,9 @@ constexpr double LATERAL_ROOT_LEVELLING = 6, STOLON_LEVELLING = 40; // a stolon'
 // a tuber's stolon: its segments, its radius (m), the share of the time to maturity it runs
 // for before its tip swells, and its wander as a share of a root's
 constexpr int STOLON_SEGMENTS = 10;
+// a rhizome's segments, and its length and girth while young (as a rosette's leaves)
+constexpr int RHIZOME_SEGMENTS = 6;
+constexpr double RHIZOME_YOUNG_SHARE = 0.38;
 constexpr double GREEN_WOOD_KG_PER_M3 = 900; // living wood with its water
 constexpr double FRESH_LEAF_KG_PER_M2 = 0.2; // a leaf's fresh mass per area of blade
 // the wind's dynamic pressure falls as exp(-this x the leaf area crossed upwind): its speed
@@ -48,6 +51,7 @@ void Grower::roots() {
   pass("aerial roots", 0.58);
   auto rootStartTime = [&](double draw, double nodeTime) { return js::Max(nodeTime + 0.05 * yearsToMaturity, yearsToMaturity * (0.35 + 0.35 * draw)); };
   rootGrowTime = js::Max(js::Min(1, yearsToMaturity), 0.1 * yearsToMaturity);
+  rhizome();
   lateralRoots();
   stolons();
   if (!(config.aerialRootDensity > 0.02)) return;
@@ -441,14 +445,60 @@ void Grower::stolons() {
   }
 }
 
+std::optional<Grower::Rhizome> Grower::rhizomeAt(double ageFraction) const {
+  if (!isGroundRosette || !(config.rhizomeLengthM > 0)) return std::nullopt;
+  const double grown = Mix(RHIZOME_YOUNG_SHARE, 1, ageFraction), lean = DegreesToRadians(Clamp(config.rhizomeLeanDeg, 0, 90));
+  const double azimuth = Hash32(config.seed, 0x72687a) / 4294967296.0 * js::PI * 2;
+  const Vec3 radial = vector3::Add(vector3::Scale(sideAxisX, js::Cos(azimuth)), vector3::Scale(sideAxisZ, js::Sin(azimuth)));
+  Rhizome rhizome;
+  rhizome.axis = vector3::Norm(vector3::Add(vector3::Scale(upAxis, js::Cos(lean)), vector3::Scale(radial, js::Sin(lean))));
+  rhizome.length = Clamp(config.rhizomeLengthM, 0, 1) * grown;
+  rhizome.radius = Clamp(config.rhizomeRadiusM, 0.002, 0.2) * grown;
+  // (its base a radius under the soil line when erect; creeping, its axis on the line, half sunk)
+  rhizome.base = vector3::Scale(upAxis, taprootShoulder() - rhizome.radius * js::Cos(lean));
+  return rhizome;
+}
+
+void Grower::rhizome() {
+  const std::optional<Rhizome> grownRhizome = rhizomeAt(age);
+  if (!grownRhizome) return;
+  const double grown = Mix(RHIZOME_YOUNG_SHARE, 1, age);
+  std::vector<Node*> rhizomeNodes;
+  for (int segment = 0; segment <= RHIZOME_SEGMENTS; segment++) {
+    const double fraction = static_cast<double>(segment) / RHIZOME_SEGMENTS;
+    Node* node = newNode();
+    node->position = vector3::AddScaled(grownRhizome->base, grownRhizome->axis, grownRhizome->length * fraction);
+    node->direction = grownRhizome->axis;
+    node->normal = InitialNormal(grownRhizome->axis);
+    node->radius = static_cast<float>(grownRhizome->radius);
+    rootOf(*node).unthickenedRadius = Clamp(config.rhizomeRadiusM, 0.002, 0.2);
+    node->axisFraction = static_cast<float>(fraction);
+    node->wind = {0, 0, 0};
+    node->occlusion = static_cast<float>(Clamp(lightAt(node->position), 0.15, 1));
+    // (its point at this share of its length reached there when the rhizome grew that long)
+    rootOf(*node).arrivalTime = yearsToMaturity * js::Max(0, (fraction * grown - RHIZOME_YOUNG_SHARE) / (1 - RHIZOME_YOUNG_SHARE));
+    rhizomeNodes.push_back(node);
+  }
+  Branch* rhizomeAxis = newBranch();
+  rhizomeAxis->nodes = std::move(rhizomeNodes);
+  rhizomeAxis->isAerial = true;
+  rhizomeAxis->isRhizome = true;
+  rhizomeAxis->rootStart = 0;
+  rhizomeAxis->thicknessScale = 1;
+  rhizomeAxis->anchoredAt = js::POSITIVE_INFINITY;
+  aerialRoots.push_back(rhizomeAxis);
+}
+
 Grower::RootReach Grower::rootReach() const {
   RootReach reach;
-  for (const Branch* root : aerialRoots)
+  for (const Branch* root : aerialRoots) {
+    if (root->isRhizome) continue; // (a stem, not a root)
     for (const Node* node : root->nodes) {
       const double height = soilHeightOf(node->position);
       reach.spread = js::Max(reach.spread, vector3::Len(vector3::AddScaled(node->position, soilAxis, -height)) + node->radius);
       reach.depth = js::Max(reach.depth, node->radius - height);
     }
+  }
   return reach;
 }
 

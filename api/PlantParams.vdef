@@ -623,6 +623,10 @@ struct Leaf {
   circinateCoil: f64 = 0 @range(0, 14)
   // Rachis / Stipe Radius (of the frond).
   rachisRadiusRatio: f64 = 0.008 @range(0.001, 0.02) @core(rachisRadiusFrac)
+  // Rachis Tip: the rachis's radius at the frond's tip, of its radius where the blade begins
+  // (it tapers between); 0 closes it to a point. A fern's rachis thins to the last pinna's
+  // midrib, a fraction of a millimetre.
+  rachisTipRatio: f64 = 0.35 @range(0, 1)
   // Rachilla Radius (of the frond): a twice-pinnate leaf's (compoundOrder 2) secondary stalks,
   // each pinna's own rachis carrying its pinnules out from the main rachis, a tube tapering to
   // half this at its last pinnules. 0: none drawn, the pinnules standing free of the rachis.
@@ -1700,6 +1704,21 @@ struct Rosette {
   stolonEmergence01: f64 = 0.3 @range(0, 0.95) @core(stolonEmergence)
   // Time between successive stolons' emergence, as a fraction of the time to maturity.
   stolonInterval01: f64 = 0.1 @range(0, 0.5) @core(stolonInterval)
+  // Rhizome: the length (m, at maturity) of a basal rosette's short stem, the stock or rhizome
+  // its leaves rise from (a fern's, an iris's, a primrose's), drawn as a tube (PlantOutput.tubes,
+  // in the bark's colour, both ends rounded) from just under the soil line, with the rosette's
+  // leaf bases set into its surface over rhizomeLeafSpan01 of its length back from its tip, the
+  // youngest at the tip. It grows with the plant, 0.38 of its length and girth when young. Not
+  // a stolon's daughter rosette's. 0 (the default): none, the leaves set on the ground round the
+  // plant's base (habit.basalCrownRadiusM) as before.
+  rhizomeLengthM: f64 = 0 @range(0, 1)
+  // The rhizome's radius (m, at maturity), its old leaf bases included.
+  rhizomeRadiusM: f64 = 0.015 @range(0.002, 0.2)
+  // The rhizome's lean from upright (degrees): 0 an erect stock, 90 a rhizome creeping along the
+  // ground, half sunk in it (toward an azimuth from the seed).
+  rhizomeLeanDeg: f64 = 0 @range(0, 90)
+  // The share of the rhizome's length, back from its tip, its leaf bases are spread over.
+  rhizomeLeafSpan01: f64 = 0.3 @range(0, 1)
   // A stolon's radius (m).
   stolonRadiusM: f64 = 0.002 @range(0.0005, 0.01) @core(stolonRadius)
   // A stolon's albedo.

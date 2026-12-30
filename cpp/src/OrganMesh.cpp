@@ -201,7 +201,8 @@ void FrondMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& outD
     PolyTube(leaves, std::vector<Vec3>(rachis.begin(), rachis.begin() + static_cast<std::ptrdiff_t>(js::Min(static_cast<double>(stipeEnd + 1), static_cast<double>(rachis.size())))), rachisRadius * 1.15,
              rachisRadius, color3::Lerp(green, Color(HexRgb(leafSettings.stipeColor.view())), 0.6), wind, order, rachisOcclusion);
   }
-  PolyTube(leaves, std::vector<Vec3>(rachis.begin() + static_cast<std::ptrdiff_t>(stipeEnd), rachis.end()), rachisRadius, rachisRadius * 0.35, green, wind, order, rachisOcclusion);
+  PolyTube(leaves, std::vector<Vec3>(rachis.begin() + static_cast<std::ptrdiff_t>(stipeEnd), rachis.end()), rachisRadius, rachisRadius * Clamp(leafSettings.rachisTipRatio, 0, 1), green, wind, order,
+           rachisOcclusion);
   for (const auto& rachilla : rachillae)
     PolyTube(leaves, {rachilla[0], rachilla[1]}, rachillaRadius, rachillaRadius * RACHILLA_TIP_TAPER, green, wind, order, rachisOcclusion);
 }
