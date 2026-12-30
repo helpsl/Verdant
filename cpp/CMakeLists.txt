@@ -255,4 +255,9 @@ if(VERDANT_CHECK)
   # And that a growing space (environment.bounds) holds a staked tomato, a sprawling vine and
   # a fern's fronds at every age.
   add_test(NAME bounds COMMAND verdant-check --bounds ${_root}/presets/tomato.json ${_root}/presets/sweetpotato.json ${_root}/presets/fern.json)
+  # And that the organ meshes (HostOptions organsAsMesh) hold every organ set a preset records.
+  foreach(_preset IN LISTS _presets)
+    get_filename_component(_name ${_preset} NAME_WE)
+    add_test(NAME organ-mesh-${_name} COMMAND verdant-check --organ-mesh ${_preset})
+  endforeach()
 endif()

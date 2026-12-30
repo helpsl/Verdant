@@ -1700,10 +1700,11 @@ void Grower::axisFoliage() {
     bladeContext.coilRows = (1 - 0.08) * 0.4;
     MeshBuffer* keepBuffer = leaves;
     MeshBuffer throwawayMesh;
-    if (!(now && config.organsAsMesh)) leaves = &throwawayMesh;
+    // (built from its organ set: with organsAsMesh too, PackPlant evaluates the set)
+    leaves = &throwawayMesh;
     const double keepCount = leafCount;
     emitFoliarOrgan(basePoint, outDirection, side, leafSize, wind, order);
-    if (now && !config.organsAsMesh) organTris += static_cast<double>(leaves->indices.size()) / 3;
+    if (now) organTris += static_cast<double>(leaves->indices.size()) / 3;
     leaves = keepBuffer;
     leafSource = real;
     bladeContext.onBlade = {};
@@ -1958,9 +1959,7 @@ void Grower::axisFoliage() {
       if (now) mesh(*leaves);
       return;
     }
-    if (now && config.organsAsMesh)
-      mesh(*leaves);
-    else if (now) {
+    if (now) {
       MeshBuffer scratchMesh;
       mesh(scratchMesh);
       organTris += static_cast<double>(scratchMesh.indices.size()) / 3;

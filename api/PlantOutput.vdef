@@ -1723,8 +1723,21 @@ record PlantOutput {
   // its own margin. What an impostor's views are framed to (docs/impostors.md).
   bounds: Bounds
   stats: PlantStats
-  // With the option organsAsMesh (an exporter's): the organ sets built into one mesh.
+  // With the option organsAsMesh (an exporter's): the plant's organs at its age built into a
+  // mesh a material, for a host that draws them in place of its organ sets (organSets still
+  // holds them all). Every organ set's organs are in one of the two, none left out: organMesh
+  // holds every organ of material leaves (each blade, frond, linear and recorded set's: stolons,
+  // tendrils and the leaves on axes as their sets give them at the plant's age, bent under the
+  // crop as the sets are) and what no organ set takes (a palmate crown's leaves) in the leaves
+  // material; reproductiveOrganMesh
+  // every organ of material reproductive (the flower and fruit stalks, a taproot's or other
+  // storage organ's flesh, and what flowers and fruit build on the plant outside their
+  // templates) in the reproductive material. Their vertices stand as the tubes' and instances'
+  // do (loadOffset the full crop's further move), and a vertex with a timeline grows from its
+  // origin as MeshStream says. Each is present with the option, with no vertices where the
+  // plant has none.
   organMesh?: MeshStream
+  reproductiveOrganMesh?: MeshStream
   // With HostOptions.litterMapTexelM: the litter as a map on the floor (LitterMap). Absent
   // without the option, or with no litter (growth.leafLitterYears and fruit.groundYears 0,
   // at 0 g, or none fallen yet).

@@ -2831,15 +2831,27 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   if (grower.tubes.dieDown) seasonSpans.add((*grower.tubes.dieDown)[0], (*grower.tubes.dieDown)[1]);
   const std::vector<std::array<double, 2>> seasonChanges = seasonSpans.merged(grower.seasonKeys);
   const SupportShapes supports = DrawnSupport(grower.support);
-  // (the organs built into one mesh: only for organsAsMesh, the page's exporter)
-  Stream organStream = ToStream(*grower.leaves);
+  // (the organs built into a mesh a material: only for organsAsMesh, the page's exporter)
+  Stream organStream, reproductiveOrganStream;
+  if (config.organsAsMesh) {
+    MeshBuffer leafOrgans = *grower.leaves, reproductiveOrgans = *grower.reproduction;
+    for (const auto& organSet : grower.bladeOrgans)
+      // (the sets the option builds into no mesh as they grow: stalks, stolons and the organs
+      // on axes, which their sets alone bend under the crop)
+      if (organSet->kind == OrganKind::Stalk || organSet->kind == OrganKind::Stolon || organSet->axis) EvalOrganSet(*organSet, organSet->age, organSet->kind == OrganKind::Stalk || organSet->reproductive ? reproductiveOrgans : leafOrgans);
+    organStream = ToStream(leafOrgans);
+    reproductiveOrganStream = ToStream(reproductiveOrgans);
+  }
   PackedTubes packedTubes = PackTubes(grower.tubes);
   for (QuantisedSet& quantised : quantisedSets)
     for (uint32_t& anchorTube : quantised.anchor)
       if (anchorTube != 0xffffffffu) anchorTube = packedTubes.tubeIndexOf[anchorTube];
   // the plant's box
   Vec3 boundsMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, boundsMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
-  if (config.organsAsMesh) StreamBounds(organStream, boundsMin, boundsMax);
+  if (config.organsAsMesh) {
+    StreamBounds(organStream, boundsMin, boundsMax);
+    StreamBounds(reproductiveOrganStream, boundsMin, boundsMax);
+  }
   for (const SupportShapes::Capsule& capsule : supports.capsules)
     for (size_t k = 0; k < 3; k++) {
       boundsMin[k] = js::Min({boundsMin[k], capsule.start[k] - capsule.radius, capsule.end[k] - capsule.radius});
@@ -2937,9 +2949,11 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   plant.age = packedTubes.age;
   plant.years = packedTubes.years;
   if (config.organsAsMesh) {
-    for (uint32_t& point : organStream.attach)
-      if (point != NO_ATTACH) point = point < packedTubes.pointIndexOf.size() ? packedTubes.pointIndexOf[point] : NO_ATTACH;
+    for (Stream* stream : {&organStream, &reproductiveOrganStream})
+      for (uint32_t& point : stream->attach)
+        if (point != NO_ATTACH) point = point < packedTubes.pointIndexOf.size() ? packedTubes.pointIndexOf[point] : NO_ATTACH;
     plant.organMesh = block.add(WriteStream(block, organStream));
+    plant.reproductiveOrganMesh = block.add(WriteStream(block, reproductiveOrganStream));
   }
   std::vector<VerdantSupportCapsule> capsules;
   for (const SupportShapes::Capsule& capsule : supports.capsules) {

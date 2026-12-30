@@ -453,6 +453,10 @@ export type Preset = VerdantPreset;
 // same shapes, so plants on a pillar (a capsule as drawn, 4.5 m) or a mesh (its upright wires
 // posts) change, and every support, built-in or the caller's, is kept out of (the pod kept
 // inside), so the plants on any support kind change. support.reachM null: 0.3 m with the caller's supports, else no limit.
+// PlantOutput.reproductiveOrganMesh: with organsAsMesh, the reproductive organs (flower and
+// fruit stalks, taproots and other storage organs) as one mesh, beside organMesh, which now also
+// holds the stolons, and the leaves on axes and tendrils as their organ sets bend them under the
+// crop: every organ set is in one of them.
 const API_VERSION: i32 = 43
 
 // A pass of the build as it starts: its name, and the fraction of the build done.
