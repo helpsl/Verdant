@@ -572,8 +572,9 @@ struct Chunk {
   std::vector<CompactRow>* compact = nullptr;
   std::vector<int32_t>* attach32 = nullptr;
   GoneRows* gone = nullptr;
+  std::vector<float>* cropTurns = nullptr; // (flowers and fruit)
   void release() const {
-    for (std::vector<float>* stream : {instances, timeline, cropOffsets, life, anchor})
+    for (std::vector<float>* stream : {instances, timeline, cropOffsets, life, anchor, cropTurns})
       if (stream) *stream = {};
     if (attach) *attach = {};
     if (compact) *compact = {};
@@ -661,6 +662,8 @@ struct QuantisedSet {
   std::vector<uint8_t> bend;
   double loadMax = 0;
   std::vector<int16_t> load;
+  double turnMax = 0;
+  std::vector<int16_t> turn;
 };
 // tone (optional): each instance's pigment, at pigmentShare of the spread
 QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool timed, bool bends, double normalUp, double age, const LeafTone* tone, double pigmentShare) {
@@ -847,6 +850,17 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
       if (rows[i].of->cropOffsets)
         for (size_t k = 0; k < 3; k++) quantised.load[i * 3 + k] = static_cast<int16_t>(Snorm((*rows[i].of->cropOffsets)[rows[i].j * 3 + k] / loadMax, 32767));
     quantised.loadMax = loadMax;
+  }
+  double turnMax = 0;
+  for (const Row& row : rows)
+    if (row.of->cropTurns)
+      for (size_t k = 0; k < 3; k++) turnMax = js::Max(turnMax, js::Abs((*row.of->cropTurns)[row.j * 3 + k]));
+  if (turnMax > 0) {
+    quantised.turn.assign(rowCount * 3, 0);
+    for (size_t i = 0; i < rowCount; i++)
+      if (rows[i].of->cropTurns)
+        for (size_t k = 0; k < 3; k++) quantised.turn[i * 3 + k] = static_cast<int16_t>(Snorm((*rows[i].of->cropTurns)[rows[i].j * 3 + k] / turnMax, 32767));
+    quantised.turnMax = turnMax;
   }
   return quantised;
 }
@@ -1285,6 +1299,7 @@ void KeepStanding(QuantisedSet& set) {
   keep(set.timelineBytes, 4);
   keep(set.bend, 4);
   keep(set.load, 3);
+  keep(set.turn, 3);
   keep(set.attach, 1);
   set.count = static_cast<uint32_t>(rows.size());
 }
@@ -2706,7 +2721,9 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     bool anyAnchor = false;
     for (const double anchor : reproductionSet.anchor)
       if (anchor >= 0) anyAnchor = true;
-    addTo(id, true, true, {&reproductionSet.instances, reproductionSet.instanceCount, ifPresent(reproductionSet.timeline, true), ifPresent(reproductionSet.cropOffsets, reproductionSet.hasCropOffsets), ifPresent(reproductionSet.life, true), anyAnchor ? &reproductionSet.anchor : nullptr, ifPresent(reproductionSet.attach, true)});
+    Chunk chunk{&reproductionSet.instances, reproductionSet.instanceCount, ifPresent(reproductionSet.timeline, true), ifPresent(reproductionSet.cropOffsets, reproductionSet.hasCropOffsets), ifPresent(reproductionSet.life, true), anyAnchor ? &reproductionSet.anchor : nullptr, ifPresent(reproductionSet.attach, true)};
+    chunk.cropTurns = ifPresent(reproductionSet.cropTurns, reproductionSet.hasCropOffsets);
+    addTo(id, true, true, chunk);
     if (reproductionSet.swells) sets[setOf[id]].swells = true;
     sets[setOf[id]].ripeNod = js::Max(sets[setOf[id]].ripeNod, reproductionSet.ripeNod);
     sets[setOf[id]].sizeAtSet = js::Max(sets[setOf[id]].sizeAtSet, reproductionSet.sizeAtSet);
@@ -2833,15 +2850,27 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   if (grower.tubes.dieDown) seasonSpans.add((*grower.tubes.dieDown)[0], (*grower.tubes.dieDown)[1]);
   const std::vector<std::array<double, 2>> seasonChanges = seasonSpans.merged(grower.seasonKeys);
   const SupportShapes supports = DrawnSupport(grower.support);
-  // (the organs built into one mesh: only for organsAsMesh, the page's exporter)
-  Stream organStream = ToStream(*grower.leaves);
+  // (the organs built into a mesh a material: only for organsAsMesh, the page's exporter)
+  Stream organStream, reproductiveOrganStream;
+  if (config.organsAsMesh) {
+    MeshBuffer leafOrgans = *grower.leaves, reproductiveOrgans = *grower.reproduction;
+    for (const auto& organSet : grower.bladeOrgans)
+      // (the sets the option builds into no mesh as they grow: stalks, stolons and the organs
+      // on axes, which their sets alone bend under the crop)
+      if (organSet->kind == OrganKind::Stalk || organSet->kind == OrganKind::Stolon || organSet->axis) EvalOrganSet(*organSet, organSet->age, organSet->kind == OrganKind::Stalk || organSet->reproductive ? reproductiveOrgans : leafOrgans);
+    organStream = ToStream(leafOrgans);
+    reproductiveOrganStream = ToStream(reproductiveOrgans);
+  }
   PackedTubes packedTubes = PackTubes(grower.tubes);
   for (QuantisedSet& quantised : quantisedSets)
     for (uint32_t& anchorTube : quantised.anchor)
       if (anchorTube != 0xffffffffu) anchorTube = packedTubes.tubeIndexOf[anchorTube];
   // the plant's box
   Vec3 boundsMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, boundsMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
-  if (config.organsAsMesh) StreamBounds(organStream, boundsMin, boundsMax);
+  if (config.organsAsMesh) {
+    StreamBounds(organStream, boundsMin, boundsMax);
+    StreamBounds(reproductiveOrganStream, boundsMin, boundsMax);
+  }
   for (const SupportShapes::Capsule& capsule : supports.capsules)
     for (size_t k = 0; k < 3; k++) {
       boundsMin[k] = js::Min({boundsMin[k], capsule.start[k] - capsule.radius, capsule.end[k] - capsule.radius});
@@ -2896,8 +2925,11 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
         const double worldCenter = position + scale * (rotation[k][0] * center[0] + rotation[k][1] * center[1] + rotation[k][2] * center[2]);
         const double worldHalfExtent = scale * (js::Abs(rotation[k][0]) * halfExtent[0] + js::Abs(rotation[k][1]) * halfExtent[1] + js::Abs(rotation[k][2]) * halfExtent[2]);
         const double loadOffset = (set.loadMax != 0.0) ? js::Max(-1, set.load[i * 3 + k] / 32767.0) * set.loadMax : 0;
-        boundsMin[k] = js::Min({boundsMin[k], worldCenter - worldHalfExtent, worldCenter + loadOffset - worldHalfExtent});
-        boundsMax[k] = js::Max({boundsMax[k], worldCenter + worldHalfExtent, worldCenter + loadOffset + worldHalfExtent});
+        // (turned under the crop: each point of the box within its reach times the angle)
+        const double loadTurn = (set.turnMax != 0.0) ? js::Hypot(set.turn[i * 3] / 32767.0, set.turn[i * 3 + 1] / 32767.0, set.turn[i * 3 + 2] / 32767.0) * set.turnMax : 0;
+        const double turnReach = loadTurn * scale * (vector3::Len(center) + vector3::Len(halfExtent)), loadedHalfExtent = worldHalfExtent + turnReach;
+        boundsMin[k] = js::Min({boundsMin[k], worldCenter - worldHalfExtent, worldCenter + loadOffset - loadedHalfExtent});
+        boundsMax[k] = js::Max({boundsMax[k], worldCenter + worldHalfExtent, worldCenter + loadOffset + loadedHalfExtent});
       }
     }
   }
@@ -2939,9 +2971,11 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   plant.age = packedTubes.age;
   plant.years = packedTubes.years;
   if (config.organsAsMesh) {
-    for (uint32_t& point : organStream.attach)
-      if (point != NO_ATTACH) point = point < packedTubes.pointIndexOf.size() ? packedTubes.pointIndexOf[point] : NO_ATTACH;
+    for (Stream* stream : {&organStream, &reproductiveOrganStream})
+      for (uint32_t& point : stream->attach)
+        if (point != NO_ATTACH) point = point < packedTubes.pointIndexOf.size() ? packedTubes.pointIndexOf[point] : NO_ATTACH;
     plant.organMesh = block.add(WriteStream(block, organStream));
+    plant.reproductiveOrganMesh = block.add(WriteStream(block, reproductiveOrganStream));
   }
   std::vector<VerdantSupportCapsule> capsules;
   for (const SupportShapes::Capsule& capsule : supports.capsules) {
@@ -3008,6 +3042,10 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     if (set.loadMax > 0) {
       written.loadOffset = block.list(set.load);
       written.loadOffsetMax = block.add(set.loadMax);
+    }
+    if (set.turnMax > 0) {
+      written.loadTurn = block.list(set.turn);
+      written.loadTurnMax = block.add(set.turnMax);
     }
     block.putAt(plant.instanceSets.offset, i, written);
     quantisedSets[i] = {};

@@ -1,4 +1,4 @@
-/* verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds] PRESET.json ...
+/* verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks] PRESET.json ...
  *
  * Grows each preset (presets/<name>.json: its "params" member, the JSON VerdantGenerate
  * takes) and prints a line of hashes of what the library gave:
@@ -38,6 +38,17 @@
  * 0.59 m wide, 0.44 m high, 1.25 m deep from the ground up) stays inside it at ages 0.25, 0.5,
  * 0.75 and 1: its tubes, every instance's template placed and its organs (organsAsMesh), to
  * within BOUND_SLACK_M.
+ *
+ * --organ-mesh checks instead that each preset grown with HostOptions organsAsMesh has both organ
+ * meshes (PlantOutput.organMesh and reproductiveOrganMesh) and that they hold every organ set it
+ * records grown without the option: each vertex of a recorded or linear set evaluated at the
+ * plant's age lies within 5 mm of one of its material's mesh, and with blade or frond sets the
+ * leaf mesh has vertices. --fruit-stalks checks that too, and
+ * that every fruit's origin is within 1 mm of a stalk's end in the reproductive mesh, and each
+ * stalk starts on or within 1 mm of a stem's surface or another stalk's (one on a clustered
+ * twig within 20 mm of its twig cluster's template, a stand-in for the twig, counted apart).
+ * --loaded-fruit-stalks checks the same under the full crop: every tube point, organ-mesh vertex
+ * and instance moved by its loadOffset (PlantOutput.cropLoad 1).
  *
  * --golden FILE compares each line with the one recorded in FILE (test/golden.txt) and
  * fails on a difference: every platform's build, the WebAssembly one included, must give
@@ -807,6 +818,426 @@ static int litterMapCheck(const char* path, const char* name) {
   return ok;
 }
 
+/* The organ meshes (--organ-mesh). */
+#define STALK_GAP_M 0.001
+#define CLUSTER_NEAR_M 0.02
+typedef struct {
+  double start[3], end[3];
+  /* its rings' centres and radii along it, base first */
+  double ring[16][3], radius[16];
+  int rings;
+} Stalk;
+static int rootOf(int* parent, int i) {
+  while (parent[i] != i) i = parent[i] = parent[parent[i]];
+  return i;
+}
+/* The distance from x to a tube's surface from a to b (radii ra, rb), less than 0 within it. */
+static double tubeGap(const double x[3], const double a[3], const double b[3], double ra, double rb) {
+  double ab[3], ax[3], lengthSquared = 0, t = 0, gapSquared = 0;
+  for (int k = 0; k < 3; k++) {
+    ab[k] = b[k] - a[k];
+    ax[k] = x[k] - a[k];
+    lengthSquared += ab[k] * ab[k];
+    t += ab[k] * ax[k];
+  }
+  t = lengthSquared > 0 ? t / lengthSquared : 0;
+  t = t < 0 ? 0 : t > 1 ? 1
+                        : t;
+  for (int k = 0; k < 3; k++) gapSquared += (ax[k] - t * ab[k]) * (ax[k] - t * ab[k]);
+  return sqrt(gapSquared) - (ra + t * (rb - ra));
+}
+/* Each stalk in a mesh (a part of it joined by its triangles whose uv's v runs 0 at its base to
+ * 1 at its end, as each ring's): its rings' centres (a ring's seam vertex, u 1, left out).
+ * Returns how many, the stalks malloc'd in *stalks. */
+static size_t meshStalks(const VerdantBlock* block, const VerdantMeshStream* mesh, int loaded, Stalk** stalks) {
+  uint32_t count = 0, indexCount = 0;
+  const float* drawn = VerdantMeshStreamGetPosition(block, mesh, &count);
+  const float* loadOffset = loaded ? VerdantMeshStreamGetLoadOffset(block, mesh, &count) : NULL;
+  /* (under the full crop: each vertex moved by its loadOffset) */
+  float* position = (float*)malloc(sizeof(float) * 3 * (mesh->vertexCount ? mesh->vertexCount : 1));
+  for (uint32_t i = 0; i < mesh->vertexCount * 3; i++) position[i] = drawn[i] + (loadOffset ? loadOffset[i] : 0);
+  const float* uv = VerdantMeshStreamGetUv(block, mesh, &count);
+  const uint32_t* index = VerdantMeshStreamGetIndex(block, mesh, &indexCount);
+  const uint32_t vertexCount = mesh->vertexCount;
+  int* parent = (int*)malloc(sizeof(int) * (vertexCount ? vertexCount : 1));
+  int* ringOf = (int*)malloc(sizeof(int) * (vertexCount ? vertexCount : 1));
+  for (uint32_t i = 0; i < vertexCount; i++) parent[i] = (int)i;
+  for (uint32_t i = 0; i + 2 < indexCount; i += 3) {
+    const int a = rootOf(parent, (int)index[i]);
+    parent[rootOf(parent, (int)index[i + 1])] = a;
+    parent[rootOf(parent, (int)index[i + 2])] = a;
+  }
+  size_t found = 0;
+  *stalks = NULL;
+  for (uint32_t root = 0; root < vertexCount; root++) {
+    if (rootOf(parent, (int)root) != (int)root) continue;
+    Stalk stalk;
+    double v[16], sum[16][4];
+    stalk.rings = 0;
+    int fits = 1;
+    for (uint32_t i = root; i < vertexCount && fits; i++) {
+      if (rootOf(parent, (int)i) != (int)root || uv[i * 2] >= 1) continue;
+      int ring = -1;
+      for (int r = 0; r < stalk.rings; r++)
+        if (fabs(v[r] - uv[i * 2 + 1]) < 1e-6) ring = r;
+      if (ring < 0) {
+        if (stalk.rings == 16) fits = 0;
+        if (!fits) break;
+        ring = stalk.rings++;
+        v[ring] = uv[i * 2 + 1];
+        memset(sum[ring], 0, sizeof sum[ring]);
+      }
+      ringOf[i] = ring;
+      for (int k = 0; k < 3; k++) sum[ring][k] += position[i * 3 + k];
+      sum[ring][3]++;
+    }
+    if (!fits || stalk.rings < 2) continue;
+    /* the rings in order along it */
+    int order[16];
+    for (int r = 0; r < stalk.rings; r++) order[r] = r;
+    for (int a = 0; a < stalk.rings; a++)
+      for (int b = a + 1; b < stalk.rings; b++)
+        if (v[order[b]] < v[order[a]]) {
+          const int swap = order[a];
+          order[a] = order[b];
+          order[b] = swap;
+        }
+    if (v[order[0]] != 0 || v[order[stalk.rings - 1]] != 1) continue;
+    for (int r = 0; r < stalk.rings; r++) {
+      for (int k = 0; k < 3; k++) stalk.ring[r][k] = sum[order[r]][k] / sum[order[r]][3];
+      stalk.radius[r] = 0;
+    }
+    for (uint32_t i = root; i < vertexCount; i++) {
+      if (rootOf(parent, (int)i) != (int)root || uv[i * 2] >= 1) continue;
+      for (int r = 0; r < stalk.rings; r++)
+        if (order[r] == ringOf[i]) {
+          double d = 0;
+          for (int k = 0; k < 3; k++) d += (position[i * 3 + k] - stalk.ring[r][k]) * (position[i * 3 + k] - stalk.ring[r][k]);
+          if (sqrt(d) > stalk.radius[r]) stalk.radius[r] = sqrt(d);
+        }
+    }
+    memcpy(stalk.start, stalk.ring[0], sizeof stalk.start);
+    memcpy(stalk.end, stalk.ring[stalk.rings - 1], sizeof stalk.end);
+    *stalks = (Stalk*)realloc(*stalks, sizeof(Stalk) * (found + 1));
+    (*stalks)[found++] = stalk;
+  }
+  free(parent);
+  free(ringOf);
+  free(position);
+  return found;
+}
+/* A mesh's vertices by cells of ORGAN_MATCH_M, to find a vertex near a place. */
+#define ORGAN_MATCH_M 0.005
+#define GRID_SLOTS 65536
+typedef struct {
+  const float* position;
+  int* head; /* GRID_SLOTS: the first vertex in a slot's cells, -1 none */
+  int* next;
+} VertexGrid;
+static uint32_t gridSlot(long x, long y, long z) { return (uint32_t)((x * 73856093L) ^ (y * 19349663L) ^ (z * 83492791L)) % GRID_SLOTS; }
+static long gridCell(double coordinate) { return (long)floor(coordinate / ORGAN_MATCH_M); }
+static void gridOf(VertexGrid* grid, const VerdantBlock* block, const VerdantMeshStream* mesh) {
+  uint32_t count = 0;
+  grid->position = VerdantMeshStreamGetPosition(block, mesh, &count);
+  grid->head = (int*)malloc(sizeof(int) * GRID_SLOTS);
+  grid->next = (int*)malloc(sizeof(int) * (mesh->vertexCount + 1));
+  for (int i = 0; i < GRID_SLOTS; i++) grid->head[i] = -1;
+  for (uint32_t i = 0; i < mesh->vertexCount; i++) {
+    const uint32_t slot = gridSlot(gridCell(grid->position[i * 3]), gridCell(grid->position[i * 3 + 1]), gridCell(grid->position[i * 3 + 2]));
+    grid->next[i] = grid->head[slot];
+    grid->head[slot] = (int)i;
+  }
+}
+/* The furthest any vertex of mesh lies from the grid's nearest (ORGAN_MATCH_M and more: further
+ * than the cells round it reach). */
+static double gridFurthest(const VertexGrid* grid, const VerdantBlock* block, const VerdantMeshStream* mesh) {
+  uint32_t count = 0;
+  const float* position = VerdantMeshStreamGetPosition(block, mesh, &count);
+  double furthest = 0;
+  for (uint32_t i = 0; i < mesh->vertexCount; i++) {
+    double nearest = INFINITY;
+    const long cx = gridCell(position[i * 3]), cy = gridCell(position[i * 3 + 1]), cz = gridCell(position[i * 3 + 2]);
+    for (long dx = -1; dx <= 1; dx++)
+      for (long dy = -1; dy <= 1; dy++)
+        for (long dz = -1; dz <= 1; dz++)
+          for (int j = grid->head[gridSlot(cx + dx, cy + dy, cz + dz)]; j >= 0; j = grid->next[j]) {
+            double d = 0;
+            for (int k = 0; k < 3; k++) d += (position[i * 3 + k] - grid->position[j * 3 + k]) * (position[i * 3 + k] - grid->position[j * 3 + k]);
+            if (d < nearest) nearest = d;
+          }
+    nearest = sqrt(nearest);
+    if (!(nearest <= ORGAN_MATCH_M)) return INFINITY;
+    if (nearest > furthest) furthest = nearest;
+  }
+  return furthest;
+}
+/* The nearest any vertex of a twig cluster's template (its first level placed by its instance)
+ * lies to a place: a stalk on a clustered twig starts on its cluster, a stand-in for the twig
+ * (habit.clusterMaxSizeRatio), not on the twig's own surface. */
+static double clusterGap(const VerdantBlock* block, const double at[3], int loaded) {
+  const VerdantPlantResult* result = VerdantPlantResultOf(block);
+  const VerdantPlantOutput* plant = &result->plant;
+  uint32_t count = 0, templateCount = 0, setCount = 0;
+  const VerdantTemplate* templates = VerdantPlantResultGetTemplates(block, result, &templateCount);
+  const VerdantInstanceSet* sets = VerdantPlantOutputGetInstanceSets(block, plant, &setCount);
+  double nearest = INFINITY;
+  for (uint32_t s = 0; s < setCount; s++) {
+    const VerdantTemplate* tmpl = NULL;
+    for (uint32_t i = 0; i < templateCount; i++)
+      if (templates[i].id == sets[s].templateId) tmpl = &templates[i];
+    if (!tmpl || tmpl->kind != VerdantTemplateKindCluster) continue;
+    uint32_t partCount = 0;
+    const VerdantTemplatePart* parts = VerdantTemplateGetParts(block, tmpl, &partCount);
+    const uint8_t* instances = VerdantInstanceSetGetInstances(block, &sets[s], &count);
+    const int16_t* loadOffset = loaded ? VerdantInstanceSetGetLoadOffset(block, &sets[s], &count) : NULL;
+    const double* loadOffsetMax = loadOffset ? VerdantInstanceSetGetLoadOffsetMax(block, &sets[s]) : NULL;
+    for (uint32_t i = 0; i < sets[s].count; i++) {
+      const uint8_t* row = instances + (size_t)i * 24;
+      double base[3], q[4];
+      uint16_t value = 0;
+      int16_t rotation[4];
+      for (int k = 0; k < 3; k++) {
+        memcpy(&value, row + k * 2, 2);
+        base[k] = sets[s].positionMin[k] + value / 65535.0 * sets[s].positionRange[k] + (loadOffsetMax ? loadOffset[i * 3 + k] / 32767.0 * *loadOffsetMax : 0);
+      }
+      memcpy(&value, row + 6, 2);
+      const double scale = halfFloat(value);
+      memcpy(rotation, row + 8, 8);
+      double length = 0;
+      for (int k = 0; k < 4; k++) length += (q[k] = rotation[k] / 32767.0) * q[k];
+      length = length > 0 ? sqrt(length) : 1;
+      const double x = q[0] / length, y = q[1] / length, z = q[2] / length, w = q[3] / length;
+      const double turn[3][3] = {{1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)},
+                                 {2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)},
+                                 {2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)}};
+      for (uint32_t part = 0; part < partCount; part++) {
+        const uint32_t* levels = (const uint32_t*)VerdantBlockData(block, parts[part].lods.offset);
+        if (!parts[part].lods.count || !levels[0]) continue;
+        const VerdantTemplateMesh* mesh = (const VerdantTemplateMesh*)VerdantBlockData(block, levels[0]);
+        const uint16_t* positions = VerdantTemplateMeshGetPosition(block, mesh, &count);
+        for (uint32_t v = 0; v < mesh->vertexCount; v++) {
+          double local[3], d = 0;
+          for (int k = 0; k < 3; k++) local[k] = mesh->positionMin[k] + positions[v * 3 + k] / 65535.0 * mesh->positionRange[k];
+          for (int k = 0; k < 3; k++) {
+            const double p = base[k] + scale * (turn[k][0] * local[0] + turn[k][1] * local[1] + turn[k][2] * local[2]);
+            d += (p - at[k]) * (p - at[k]);
+          }
+          if (sqrt(d) < nearest) nearest = sqrt(d);
+        }
+      }
+    }
+  }
+  return nearest;
+}
+/* The preset grown with HostOptions organsAsMesh (and trueNormals, roots above ground left out)
+ * has both organ meshes; its reproductive one holds every reproductive organ set's organs; every
+ * fruit's origin is within STALK_GAP_M of a stalk's end, and each stalk starts on or within
+ * STALK_GAP_M of a stem's surface (a tube that is no root's) or another stalk's. */
+static int organMeshCheck(const char* path, const char* name, int fruitStalks, int loaded) {
+  size_t size = 0, paramsLength = 0;
+  char* json = readFile(path, &size);
+  const char* paramsJson = json ? memberValue(json, size, "params", &paramsLength) : NULL;
+  if (!paramsJson) {
+    fprintf(stderr, "%s: can't read its params\n", name);
+    free(json);
+    return 0;
+  }
+  Heard heard = {0, NULL, 0, 0};
+  VerdantSetEvents(onProgress, onClusterPool, &heard);
+  VerdantClearPools();
+  /* the plant as a host drawing its organ sets has it, and with the option */
+  char* params = withMembers(paramsJson, paramsLength, "\"trueNormals\": true, \"roots.belowGround\": false");
+  const VerdantBlock* grown = whole(VerdantGenerate(params, (uint32_t)strlen(params), 0, NULL, 0));
+  free(params);
+  /* (kept: evaluating a form or growing again replaces the output) */
+  uint8_t* keptSets = grown ? (uint8_t*)malloc(grown->byteCount) : NULL;
+  if (keptSets) memcpy(keptSets, grown, grown->byteCount);
+  const VerdantBlock* setsBlock = (const VerdantBlock*)keptSets;
+  params = withMembers(paramsJson, paramsLength, "\"organsAsMesh\": true, \"trueNormals\": true, \"roots.belowGround\": false");
+  grown = whole(VerdantGenerate(params, (uint32_t)strlen(params), 0, NULL, 0));
+  free(params);
+  uint8_t* kept = grown ? (uint8_t*)malloc(grown->byteCount) : NULL;
+  if (kept) memcpy(kept, grown, grown->byteCount);
+  const VerdantBlock* block = (const VerdantBlock*)kept;
+  const VerdantPlantOutput* plant = block ? &VerdantPlantResultOf(block)->plant : NULL;
+  const VerdantMeshStream* leafOrgans = plant ? VerdantPlantOutputGetOrganMesh(block, plant) : NULL;
+  const VerdantMeshStream* reproductiveOrgans = plant ? VerdantPlantOutputGetReproductiveOrganMesh(block, plant) : NULL;
+  int ok = setsBlock && leafOrgans && reproductiveOrgans;
+  if (!ok) fprintf(stderr, "%s: did not grow, or no organ meshes with organsAsMesh\n", name);
+  const VerdantPlantOutput* setsPlant = ok ? &VerdantPlantResultOf(setsBlock)->plant : NULL;
+  /* every organ set's organs at the plant's age, each vertex near one of its material's mesh */
+  uint32_t setCount = 0, count = 0;
+  const VerdantOrganSet* sets = ok ? VerdantPlantOutputGetOrganSets(setsBlock, setsPlant, &setCount) : NULL;
+  VertexGrid grids[2] = {{NULL, NULL, NULL}, {NULL, NULL, NULL}};
+  if (ok) {
+    gridOf(&grids[0], block, leafOrgans);
+    gridOf(&grids[1], block, reproductiveOrgans);
+  }
+  int setsSeen[4] = {0, 0, 0, 0};
+  double furthest = 0;
+  for (uint32_t i = 0; ok && i < setCount; i++) {
+    const VerdantRecordedOrganSet* recorded = VerdantOrganSetAsRecordedOrganSet(setsBlock, &sets[i]);
+    const VerdantLinearOrganSet* linear = VerdantOrganSetAsLinearOrganSet(setsBlock, &sets[i]);
+    const VerdantBladeOrganSet* blades = VerdantOrganSetAsBladeOrganSet(setsBlock, &sets[i]);
+    const VerdantFrondOrganSet* fronds = VerdantOrganSetAsFrondOrganSet(setsBlock, &sets[i]);
+    setsSeen[sets[i].kind < 4 ? sets[i].kind : 0]++;
+    /* the shaders' sets (BladeOrganSet, FrondOrganSet): the option builds their organs into the
+     * leaf mesh as they grow, which can't be empty */
+    if ((blades && blades->organCount) || (fronds && fronds->organCount)) {
+      if (!leafOrgans->vertexCount) {
+        fprintf(stderr, "%s: organ set %u's blades or fronds are not in the organ mesh\n", name, i);
+        ok = 0;
+      }
+      continue;
+    }
+    const VerdantBlock* evaluated = NULL;
+    const VerdantMeshStream* mesh = NULL;
+    uint32_t handle = 0;
+    int material = 0;
+    if (linear) {
+      mesh = &linear->mesh;
+      evaluated = setsBlock;
+      material = linear->material;
+    } else if (recorded) {
+      const uint8_t* form = VerdantRecordedOrganSetGetForm(setsBlock, recorded, &count);
+      handle = VerdantFormLoad(form, count);
+      const double ageFraction = setsPlant->age / recorded->years;
+      evaluated = handle ? whole(VerdantFormEvaluate(handle, ageFraction < 1 ? ageFraction : 1)) : NULL;
+      mesh = evaluated ? VerdantMeshStreamOf(evaluated) : NULL;
+      material = recorded->material;
+    }
+    if (mesh) {
+      const double off = gridFurthest(&grids[material == VerdantOrganMaterialReproductive], evaluated, mesh);
+      if (off > furthest) furthest = off;
+      if (!(off <= ORGAN_MATCH_M)) {
+        fprintf(stderr, "%s: organ set %u (%s) is not in its organ mesh: a vertex %.4f m from it\n", name, i, material == VerdantOrganMaterialReproductive ? "reproductive" : "leaves", off);
+        ok = 0;
+      }
+    }
+    if (handle) VerdantFormFree(handle);
+  }
+  for (int g = 0; g < 2; g++) {
+    free(grids[g].next);
+    free(grids[g].head);
+  }
+  Stalk* stalks = NULL;
+  const size_t stalkCount = ok && fruitStalks ? meshStalks(block, reproductiveOrgans, loaded, &stalks) : 0;
+  /* the fruit, each within STALK_GAP_M of a stalk's end */
+  uint32_t templateCount = 0, instanceSetCount = 0;
+  const VerdantTemplate* templates = ok ? VerdantPlantResultGetTemplates(block, VerdantPlantResultOf(block), &templateCount) : NULL;
+  const VerdantInstanceSet* instanceSets = ok ? VerdantPlantOutputGetInstanceSets(block, plant, &instanceSetCount) : NULL;
+  int fruitCount = 0, loose = 0;
+  double worstFruit = 0, mostTurn = 0;
+  for (uint32_t s = 0; ok && fruitStalks && s < instanceSetCount; s++) {
+    int fruitSet = 0;
+    for (uint32_t t = 0; t < templateCount; t++)
+      if (templates[t].id == instanceSets[s].templateId && templates[t].kind == VerdantTemplateKindFruit) fruitSet = 1;
+    if (!fruitSet || instanceSets[s].litter) continue;
+    const uint8_t* instances = VerdantInstanceSetGetInstances(block, &instanceSets[s], &count);
+    const int16_t* loadOffset = loaded ? VerdantInstanceSetGetLoadOffset(block, &instanceSets[s], &count) : NULL;
+    const double* loadOffsetMax = loadOffset ? VerdantInstanceSetGetLoadOffsetMax(block, &instanceSets[s]) : NULL;
+    const int16_t* loadTurn = loaded ? VerdantInstanceSetGetLoadTurn(block, &instanceSets[s], &count) : NULL;
+    const double* loadTurnMax = loadTurn ? VerdantInstanceSetGetLoadTurnMax(block, &instanceSets[s]) : NULL;
+    for (uint32_t i = 0; i < instanceSets[s].count; i++) {
+      double origin[3], nearest = INFINITY, turn = 0;
+      for (int k = 0; loadTurnMax && k < 3; k++) turn += (loadTurn[i * 3 + k] / 32767.0 * *loadTurnMax) * (loadTurn[i * 3 + k] / 32767.0 * *loadTurnMax);
+      if (sqrt(turn) > mostTurn) mostTurn = sqrt(turn);
+      for (int k = 0; k < 3; k++) {
+        uint16_t code = 0;
+        memcpy(&code, instances + (size_t)i * 24 + k * 2, 2);
+        origin[k] = instanceSets[s].positionMin[k] + code / 65535.0 * instanceSets[s].positionRange[k] + (loadOffsetMax ? loadOffset[i * 3 + k] / 32767.0 * *loadOffsetMax : 0);
+      }
+      for (size_t j = 0; j < stalkCount; j++) {
+        double d = 0;
+        for (int k = 0; k < 3; k++) d += (origin[k] - stalks[j].end[k]) * (origin[k] - stalks[j].end[k]);
+        if (sqrt(d) < nearest) nearest = sqrt(d);
+      }
+      fruitCount++;
+      if (nearest > worstFruit) worstFruit = nearest;
+      /* (an instance's place is quantised to 1/65535 of its set's box) */
+      double tolerance = STALK_GAP_M;
+      for (int k = 0; k < 3; k++) tolerance += instanceSets[s].positionRange[k] / 65535;
+      if (!(nearest <= tolerance)) loose++;
+    }
+  }
+  /* the stalks, each starting on a stem or another stalk */
+  const VerdantTubeSet* tubes = plant ? &plant->tubes : NULL;
+  uint32_t tubeBytes = 0, pointBytes = 0;
+  const uint8_t* tubeRecords = ok ? VerdantTubeSetGetTubes(block, tubes, &tubeBytes) : NULL;
+  const uint8_t* points = ok ? VerdantTubeSetGetPoints(block, tubes, &pointBytes) : NULL;
+  const int16_t* tubeLoadOffset = ok && loaded ? VerdantTubeSetGetLoadOffset(block, tubes, &pointBytes) : NULL;
+  const double* tubeLoadOffsetMax = tubeLoadOffset ? VerdantTubeSetGetLoadOffsetMax(block, tubes) : NULL;
+  double tubeTolerance = tubes ? tubes->radiusMax / 65535 : 0;
+  for (int k = 0; tubes && k < 3; k++) tubeTolerance += tubes->positionRange[k] / 65535;
+  int adrift = 0, onClusters = 0;
+  double worstStart = -INFINITY, worstCluster = 0;
+  for (size_t j = 0; ok && j < stalkCount; j++) {
+    double gap = INFINITY;
+    for (uint32_t i = 0; i < tubes->tubeCount; i++) {
+      const uint8_t* record = tubeRecords + (size_t)i * 16;
+      if (record[15] & 16) continue;
+      uint32_t first = 0;
+      uint16_t drawn = 0;
+      memcpy(&first, record, 4);
+      memcpy(&drawn, record + 4, 2);
+      double previous[3] = {0, 0, 0}, previousRadius = 0;
+      for (uint32_t p = first; p < first + drawn && p < tubes->pointCount; p++) {
+        double at[3];
+        uint16_t code = 0;
+        for (int k = 0; k < 3; k++) {
+          memcpy(&code, points + (size_t)p * 16 + k * 2, 2);
+          at[k] = tubes->positionMin[k] + code / 65535.0 * tubes->positionRange[k] + (tubeLoadOffsetMax ? tubeLoadOffset[(size_t)p * 3 + k] / 32767.0 * *tubeLoadOffsetMax : 0);
+        }
+        memcpy(&code, points + (size_t)p * 16 + 8, 2);
+        const double radius = code / 65535.0 * tubes->radiusMax;
+        const double d = tubeGap(stalks[j].start, p == first ? at : previous, at, p == first ? radius : previousRadius, radius) - tubeTolerance;
+        if (d < gap) gap = d;
+        memcpy(previous, at, sizeof previous);
+        previousRadius = radius;
+      }
+    }
+    for (size_t o = 0; o < stalkCount; o++)
+      for (int r = 0; o != j && r + 1 < stalks[o].rings; r++) {
+        const double d = tubeGap(stalks[j].start, stalks[o].ring[r], stalks[o].ring[r + 1], stalks[o].radius[r], stalks[o].radius[r + 1]);
+        if (d < gap) gap = d;
+      }
+    if (!(gap <= STALK_GAP_M)) {
+      const double off = clusterGap(block, stalks[j].start, loaded);
+      if (off <= CLUSTER_NEAR_M) {
+        onClusters++;
+        if (off > worstCluster) worstCluster = off;
+        continue;
+      }
+      adrift++;
+    }
+    if (gap > worstStart) worstStart = gap;
+  }
+  if (ok && fruitStalks && (loose || adrift || !fruitCount || !stalkCount)) {
+    fprintf(stderr, "%s: of %d fruit %d not on a stalk's end (the furthest %.4f m off one); of %zu stalks %d not on a stem or stalk (the furthest %.4f m off)\n", name, fruitCount, loose, worstFruit, stalkCount,
+            adrift, worstStart);
+    ok = 0;
+  }
+  if (ok) {
+    printf("ok   %s organ meshes: %u leaf and %u reproductive vertices hold its %d blade, %d linear, %d frond and %d recorded organ sets (each vertex within %.4f m)", name, leafOrgans->vertexCount,
+           reproductiveOrgans->vertexCount, setsSeen[VerdantOrganSetKindBladeOrganSet], setsSeen[VerdantOrganSetKindLinearOrganSet], setsSeen[VerdantOrganSetKindFrondOrganSet],
+           setsSeen[VerdantOrganSetKindRecordedOrganSet], furthest);
+    if (fruitStalks) printf("; %d fruit on %zu stalks (the furthest %.5f m off a stalk's end), each stalk on a stem or stalk (the furthest %.5f m off)", fruitCount, stalkCount, worstFruit, worstStart);
+    if (loaded) printf(", the fruit turned under the crop by up to %.3f rad", mostTurn);
+    if (fruitStalks && onClusters) printf(", %d on twig clusters (each within %.4f m of a cluster's vertex)", onClusters, worstCluster);
+    printf("\n");
+  }
+  free(stalks);
+  free(kept);
+  free(keptSets);
+  free(heard.pool);
+  free(joinedBlock);
+  joinedBlock = NULL;
+  VerdantOutputFree();
+  VerdantClearPools();
+  free(json);
+  return ok;
+}
+
 /* Every light (--lights). */
 #define LIGHT_COUNT 8
 #define KEYFRAME_COUNT 8
@@ -1074,10 +1505,12 @@ int main(int argc, char** argv) {
   const int litterMap = argc > 1 && strcmp(argv[1], "--litter-map") == 0;
   const int everyLight = argc > 1 && strcmp(argv[1], "--lights") == 0;
   const int inBounds = argc > 1 && strcmp(argv[1], "--bounds") == 0;
+  const int organMesh = argc > 1 && strcmp(argv[1], "--organ-mesh") == 0, loadedFruitStalks = argc > 1 && strcmp(argv[1], "--loaded-fruit-stalks") == 0;
+  const int fruitStalks = loadedFruitStalks || (argc > 1 && strcmp(argv[1], "--fruit-stalks") == 0);
   if (goldenPath || recordPath || mediumShape) first = 3;
-  if (litterMap || everyLight || inBounds) first = 2;
+  if (litterMap || everyLight || inBounds || organMesh || fruitStalks) first = 2;
   if (first >= argc) {
-    fprintf(stderr, "verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds] PRESET.json ...\n");
+    fprintf(stderr, "verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks] PRESET.json ...\n");
     return 2;
   }
   Golden golden = {NULL, 0};
@@ -1110,6 +1543,10 @@ int main(int argc, char** argv) {
     }
     if (inBounds) {
       failures += !boundsCheck(argv[i], name);
+      continue;
+    }
+    if (organMesh || fruitStalks) {
+      failures += !organMeshCheck(argv[i], name, fruitStalks, loadedFruitStalks);
       continue;
     }
     if (!presetLine(argv[i], name, line)) {

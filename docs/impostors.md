@@ -31,7 +31,8 @@ half[k] = s · (|R[k][0]| h[0] + |R[k][1]| h[1] + |R[k][2]| h[2])
 ```
 
 This is the box the reference page culls by (as a sphere; the viewer: spider-net's src/verdant-viewer/Instances.ts, `SortStep`).
-Add the set's `loadOffset` under the crop at the season.
+Add the set's `loadOffset` under the crop at the season; a flower or fruit set's `loadTurn` also
+turns the box about `p`, moving it by at most that angle times its reach from `p`.
 
 ## A ladder an engine can build
 

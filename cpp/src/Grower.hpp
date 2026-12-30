@@ -908,6 +908,8 @@ public:
     double length = UNDEFINED_NUMBER, tipZ = UNDEFINED_NUMBER;
     double reach = 0; // the farthest a vertex of its template lies from the template's origin (template units)
     std::vector<float> cropOffsets;
+    // each instance's further turn under the full crop (3 an instance: axis times radians)
+    std::vector<float> cropTurns;
     bool hasCropOffsets = false;
   };
   std::vector<ReproductionSet> reproductionSets;

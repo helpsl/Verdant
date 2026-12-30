@@ -49,6 +49,18 @@ Rigid TurnAbout(const Rigid& motion, const Vec3& turn, const Vec3& pivot) {
   return out;
 }
 
+// the further turn (axis times radians) of motion full beyond set
+Vec3 FurtherTurn(const Rigid& set, const Rigid& full) {
+  Mat3 turn{};
+  for (size_t row = 0; row < 3; row++)
+    for (size_t column = 0; column < 3; column++)
+      turn[row * 3 + column] = full.rotation[row * 3] * set.rotation[column * 3] + full.rotation[row * 3 + 1] * set.rotation[column * 3 + 1] + full.rotation[row * 3 + 2] * set.rotation[column * 3 + 2];
+  const Vec3 sineAxis{(turn[7] - turn[5]) / 2, (turn[2] - turn[6]) / 2, (turn[3] - turn[1]) / 2};
+  const double sine = vector3::Len(sineAxis);
+  if (!(sine > 1e-12)) return {0, 0, 0};
+  return vector3::Scale(sineAxis, js::Atan2(sine, (turn[0] + turn[4] + turn[8] - 1) / 2) / sine);
+}
+
 // where a point lies along a branch: its segment's two nodes and the share between
 struct SegmentPoint {
   const Node* startNode = nullptr;
@@ -232,7 +244,7 @@ void Grower::cropBend() {
     return endHeight < floor && startHeight >= floor ? vector3::Add(start, vector3::Scale(vector3::Sub(end, start), (startHeight - floor) / (startHeight - endHeight))) : end;
   };
   struct Bend {
-    Vec3 setPosition, cropOffset;
+    Vec3 setPosition, cropOffset, cropTurn;
   };
   auto bendOf = [&](int32_t carId, const Vec3& point, double floor) -> std::optional<Bend> {
     if (carId < 0) return std::nullopt;
@@ -247,8 +259,8 @@ void Grower::cropBend() {
       if (nodeFound != nodeAt.end()) segment = alongBranch(nodeFound->second.branch, nodeFound->second.i - 1, nodeFound->second.i + 1, point);
     }
     if (!segment || !segment->startNode->hasCropMotion()) return std::nullopt;
-    const Vec3 anchor = car.hasAt ? car.basePoint : point;
-    const double anchorX = anchor[0], anchorY = anchor[1], anchorZ = anchor[2], endWeight = segment->fraction, startWeight = 1 - endWeight;
+    // (a part on a site moves as its site's wood: turned and moved with it, as its stalk)
+    const double anchorX = point[0], anchorY = point[1], anchorZ = point[2], endWeight = segment->fraction, startWeight = 1 - endWeight;
     auto moved = [&](const Rigid& startMotion, const Rigid& endMotion) -> Vec3 {
       const Mat3 &startRotation = startMotion.rotation, &endRotation = endMotion.rotation;
       const Vec3 &startTranslation = startMotion.translation, &endTranslation = endMotion.translation;
@@ -257,7 +269,8 @@ void Grower::cropBend() {
               point[2] + startWeight * (startRotation[6] * anchorX + startRotation[7] * anchorY + startRotation[8] * anchorZ + startTranslation[2]) + endWeight * (endRotation[6] * anchorX + endRotation[7] * anchorY + endRotation[8] * anchorZ + endTranslation[2]) - anchorZ};
     };
     const Vec3 setPosition = held(point, moved(cropOf(*segment->startNode).set, cropOf(*segment->endNode).set), floor), fullPosition = held(point, moved(cropOf(*segment->startNode).full, cropOf(*segment->endNode).full), floor);
-    return Bend{setPosition, {fullPosition[0] - setPosition[0], fullPosition[1] - setPosition[1], fullPosition[2] - setPosition[2]}};
+    const Vec3 startTurn = FurtherTurn(cropOf(*segment->startNode).set, cropOf(*segment->startNode).full), endTurn = FurtherTurn(cropOf(*segment->endNode).set, cropOf(*segment->endNode).full);
+    return Bend{setPosition, {fullPosition[0] - setPosition[0], fullPosition[1] - setPosition[1], fullPosition[2] - setPosition[2]}, vector3::Add(vector3::Scale(startTurn, startWeight), vector3::Scale(endTurn, endWeight))};
   };
   auto vectorAt = [](const auto& values, uint32_t vertex) { return Vec3{values[vertex * 3], values[vertex * 3 + 1], values[vertex * 3 + 2]}; };
 
@@ -324,12 +337,14 @@ void Grower::cropBend() {
       tubes.hasCropOffsets = true;
     }
   }
-  // the instance sets: an instance only moves, so its origin stops where its lowest point
-  // would meet the ground (the corners of its shape's box, through its axes)
-  // (a cluster's, from its template's every vertex: shapePoints)
+  // the instance sets: an instance moves (a flower or fruit also turns, cropTurns, about its
+  // origin), and its origin stops where its lowest point would meet the ground (the corners
+  // of its shape's box, through its axes; a cluster's, from its template's every vertex: shapePoints)
   auto bendSet = [&](const MeshBuffer* templateMesh, int count, std::vector<float>& instances, const std::vector<float>& life,
-                     const std::vector<int32_t>& car, std::vector<float>& cropOffsets, const std::vector<Vec3>* shapePoints = nullptr) {
+                     const std::vector<int32_t>& car, std::vector<float>& cropOffsets, std::vector<float>* cropTurns,
+                     const std::vector<Vec3>* shapePoints = nullptr) {
     cropOffsets.assign(size_t(count) * 3, 0.0F);
+    if (cropTurns) cropTurns->assign(size_t(count) * 3, 0.0F);
     const std::vector<float>* shapePositions = templateMesh ? &templateMesh->positions : nullptr;
     Vec3 boxMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, boxMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
     if (shapePositions)
@@ -362,15 +377,16 @@ void Grower::cropBend() {
         for (size_t axis = 0; axis < 3; axis++) {
           instances[instanceStart + axis] = static_cast<float>(bend->setPosition[axis]);
           cropOffsets[size_t(j) * 3 + axis] = static_cast<float>(bend->cropOffset[axis]);
+          if (cropTurns) (*cropTurns)[size_t(j) * 3 + axis] = static_cast<float>(bend->cropTurn[axis]);
         }
     }
   };
   for (LeafSet& leafSet : leafSets) {
-    bendSet(leafSet.lods.empty() ? nullptr : leafSet.lods.data(), leafSet.instanceCount, leafSet.instances, leafSet.life, leafSet.car, leafSet.cropOffsets);
+    bendSet(leafSet.lods.empty() ? nullptr : leafSet.lods.data(), leafSet.instanceCount, leafSet.instances, leafSet.life, leafSet.car, leafSet.cropOffsets, nullptr);
     leafSet.hasCropOffsets = true;
   }
   for (ReproductionSet& reproductionSet : reproductionSets) {
-    bendSet(&reproductionSet.templateMesh, reproductionSet.instanceCount, reproductionSet.instances, reproductionSet.life, reproductionSet.car, reproductionSet.cropOffsets);
+    bendSet(&reproductionSet.templateMesh, reproductionSet.instanceCount, reproductionSet.instances, reproductionSet.life, reproductionSet.car, reproductionSet.cropOffsets, &reproductionSet.cropTurns);
     reproductionSet.hasCropOffsets = true;
   }
   for (ClusterSet& clusterSet : clusterSets) {
@@ -381,7 +397,7 @@ void Grower::cropBend() {
         if (mesh)
           for (size_t k = 0; k + 2 < mesh->positions.size(); k += 3) shapePoints.push_back({mesh->positions[k], mesh->positions[k + 1], mesh->positions[k + 2]});
     }
-    bendSet(nullptr, clusterSet.instanceCount, clusterSet.instances, clusterSet.life, clusterSet.car, clusterSet.cropOffsets, &shapePoints);
+    bendSet(nullptr, clusterSet.instanceCount, clusterSet.instances, clusterSet.life, clusterSet.car, clusterSet.cropOffsets, nullptr, &shapePoints);
     clusterSet.hasCropOffsets = true;
   }
   // axis organs (leaves, tendrils; not one gone by the age): their base's segment and its
@@ -402,6 +418,24 @@ void Grower::cropBend() {
     for (Organ& organ : organSet.organs) {
       if (organ.car < 0) continue;
       const Carrier& car = cars[size_t(organ.car)];
+      if (organ.stalk && (car.hasAt || !car.branch)) {
+        // on a node or a site: moved as bendOf moves its flower or fruit, by its node's
+        // segments, or with its site's wood as one (two nodes at the site, each its motion)
+        std::vector<double>& stalkBend = organ.bend;
+        stalkBend.clear();
+        if (car.hasAt && car.node->hasCropMotion()) {
+          for (int node = 0; node < 2; node++) nodeBend(car.node, stalkBend);
+        } else if (!car.hasAt) {
+          const auto nodeFound = nodeAt.find(car.node);
+          if (nodeFound != nodeAt.end()) {
+            const std::vector<Node*>& nodes = nodeFound->second.branch->nodes;
+            const int nodeIndex = nodeFound->second.i;
+            for (int j = static_cast<int>(js::Max(0, nodeIndex - 1)); j <= static_cast<int>(js::Min(static_cast<int>(nodes.size()) - 1, nodeIndex + 1)); j++) nodeBend(nodes[size_t(j)], stalkBend);
+          }
+        }
+        organ.hasBend = !stalkBend.empty();
+        continue;
+      }
       if (!car.branch || car.hasAt || (organ.life && (*organ.life)[1] <= ageYears)) continue;
       const Vec3 basePosition = organSet.kind == OrganKind::Tendril ? organ.position : organ.stalk       ? organ.stalk->start
                                                                                    : organ.hasRadiusKeys ? OrganBase(organSet, organ, age)
@@ -824,6 +858,7 @@ void Grower::finish() {
     for (const int i : outReproductionSets) {
       ReproductionSet& reproductionSet = reproductionSets[size_t(i)];
       reproductionSet.cropOffsets.resize(std::max(reproductionSet.cropOffsets.size(), size_t(reproductionSet.instanceCount) * 3), 0.0);
+      reproductionSet.cropTurns.resize(std::max(reproductionSet.cropTurns.size(), size_t(reproductionSet.instanceCount) * 3), 0.0);
       reproductionSet.hasCropOffsets = true;
     }
     double total = 0;
