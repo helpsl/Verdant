@@ -1656,7 +1656,7 @@ struct SurfaceImages {
 // in a stem's radius, full from this; the old bark's band (of its radius) and its raggedness, a
 // noise with features its size over this; the young bark's band; moss's and lichen's grain
 constexpr double PATTERN_FROM_RADIUS = 0.2, PATTERN_FULL_RADIUS = 0.8, OLD_BARK_BAND_FROM = 0.85, OLD_BARK_BAND_TO = 1.15, OLD_BARK_RAGGED = 0.3, OLD_BARK_RAGGED_SIZE = 1 / 0.6;
-constexpr double YOUNG_BARK_BAND_FROM = 0.8, YOUNG_BARK_BAND_TO = 1.25, MOSS_SHOOT_M = 0.0015, LICHEN_AREOLE_M = 0.0012;
+constexpr double MOSS_SHOOT_M = 0.0015, LICHEN_AREOLE_M = 0.0012;
 // moss cushions a few cm across on old wood; lichen crusts smaller, on twigs too: the stem
 // radius each covers fully from, and its patches' size (m)
 constexpr double MOSS_FULL_FROM_RADIUS_M = 0.015, MOSS_PATCH_M = 0.04, LICHEN_FULL_FROM_RADIUS_M = 0.004, LICHEN_PATCH_M = 0.02;

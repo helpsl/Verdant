@@ -440,7 +440,9 @@ export type Preset = VerdantPreset;
 // 42: a tube leaving its parent's last point (a fork's shoots) carries on its parent's bark:
 // its frame normals turned to run on from the parent's there, and its bark's place along it
 // starting at the parent's (TubeSet), so the pattern has no seam across a fork. Plants with such
-// tubes change in their tube points' normals only.
+// tubes change in their tube points' normals only. A twig cluster's wood takes the young bark
+// (Material.extras.bark.young) below its toRadiusM, as hosts draw the tubes as thin: plants
+// with wood.youngBarkToRadiusM and twig clusters change in those templates' colours.
 const API_VERSION: i32 = 42
 
 // A pass of the build as it starts: its name, and the fraction of the build done.

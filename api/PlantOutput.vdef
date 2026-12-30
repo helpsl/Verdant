@@ -1158,6 +1158,7 @@ record BarkExtras {
   old?: OldBark
   // With wood.youngBarkToRadiusM: the colour of stems thinner than toRadiusM (a tube's radius
   // there), in place of the point's bark colour; the two meet over a band about that radius.
+  // A twig cluster's wood (its template's wood part) has it in its colours already.
   young?: YoungBark
   // With wood.barkOuterAlbedo: the outer bark's colour where the pattern is drawn (in place
   // of the point's bark colour, by the pattern's share: full on stems wider than 0.8 scaleM,
