@@ -737,6 +737,8 @@ public:
     bool isWood = false;                   // spines, knots: drawn as wood
     int needlesPerInstance = 0;            // a needle shoot's needles
     double lengthMax = 0;                  // its longest instance (metres a template unit)
+    bool heldOffGround = false;            // its instances kept off the ground (heldOffGround): leaves, needles, catkins
+    double reach = -1;                     // lods[0]'s farthest vertex from its origin, once asked (heldOffGround)
     std::vector<float> instances, timeline, life;
     std::vector<int32_t> car, windCar;
     int instanceCount = 0;
@@ -865,6 +867,7 @@ public:
   // playback's history, kept compact at once (LeafSet::Gone; not in the cluster reference
   // tree, whose cut finds rows by their place)
   void keepLeafRow(LeafSet& set, std::initializer_list<double> values, const Timeline& timeline, const Span& life);
+  void holdRowOffGround(LeafSet& set, std::array<float, LEAF_INST_STRIDE>& row) const;
   // set's gone rows, made on first use over a box holding every node
   LeafSet::Gone& goneOf(LeafSet& set);
   std::optional<std::array<std::array<float, 3>, 2>> goneBox; // (its least corner, its span)
@@ -947,6 +950,17 @@ public:
   Vec3 padRimSeat(const Node& node, const Vec3& radial, double tipRadiusFraction) const;
   std::array<double, 2> padAxes(double r);
   double heightOf(const Vec3& point) const { return vector3::Dot(point, upAxis); }
+  // an organ's place: its base and its template's axes (scaled)
+  struct Placement {
+    Vec3 position;
+    std::array<Vec3, 3> axes;
+  };
+  static constexpr int GROUND_HOLD_STEPS = 16; // an organ reaching under the ground is turned toward plumb in this many steps
+  // placement turned up about its base (its `along`, the template's direction from its base,
+  // toward plumb), in steps, till none of drawn (template points) lies under LEAF_FLOOR; one
+  // whose base is too near the ground to clear so, turned to where it comes nearest and lifted
+  // the rest. One that clears is returned as it is.
+  [[nodiscard]] Placement heldOffGround(const Placement& placement, const Vec3& along, const std::vector<Vec3>& drawn) const;
   Vec3 liftTo(const Vec3& point, double floor) const { return vector3::AddScaled(point, upAxis, floor - heightOf(point)); }
   double soilHeightOf(const Vec3& point) const { return vector3::Dot(point, soilAxis); }
   Vec3 liftToSoil(const Vec3& point, double floor) const { return vector3::AddScaled(point, soilAxis, floor - soilHeightOf(point)); }
@@ -1110,11 +1124,11 @@ void WriteClusterPool(const std::vector<ClusterTemplate>& pool, std::vector<uint
 [[nodiscard]] bool ReadClusterPool(std::span<const uint8_t> bytes, std::vector<ClusterTemplate>& out);
 
 // One leaf instance (instances from o) of template t into out; frame (optional) maps the
-// placed positions and normals into a cluster's frame; its timeline is timelines from to;
+// placed positions and normals into a cluster's frame (its origin at frameBase); its timeline is timelines from to;
 // tone (optional) gives the leaf its own pigment, at pigmentShare of the spread;
 // trueNormals: its normals not leant toward up by its row's bias
 struct LeafTone;
-void ExpandLeafInstance(MeshBuffer& out, const MeshBuffer& leafTemplate, const std::vector<float>& instances, size_t o, const ClusterDesc* frame,
+void ExpandLeafInstance(MeshBuffer& out, const MeshBuffer& leafTemplate, const std::vector<float>& instances, size_t o, const ClusterDesc* frame, const Vec3& frameBase,
                         const std::vector<float>* timelines, size_t timelineOffset, const LeafTone* tone = nullptr, double pigmentShare = 1,
                         bool trueNormals = false);
 

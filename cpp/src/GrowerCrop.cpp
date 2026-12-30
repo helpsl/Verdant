@@ -326,8 +326,9 @@ void Grower::cropBend() {
   }
   // the instance sets: an instance only moves, so its origin stops where its lowest point
   // would meet the ground (the corners of its shape's box, through its axes)
+  // (a cluster's, from its template's every vertex: shapePoints)
   auto bendSet = [&](const MeshBuffer* templateMesh, int count, std::vector<float>& instances, const std::vector<float>& life,
-                     const std::vector<int32_t>& car, std::vector<float>& cropOffsets) {
+                     const std::vector<int32_t>& car, std::vector<float>& cropOffsets, const std::vector<Vec3>* shapePoints = nullptr) {
     cropOffsets.assign(size_t(count) * 3, 0.0F);
     const std::vector<float>* shapePositions = templateMesh ? &templateMesh->positions : nullptr;
     Vec3 boxMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, boxMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
@@ -347,6 +348,13 @@ void Grower::cropBend() {
         const double reach = js::Min(heightX * boxMin[0], heightX * boxMax[0]) + js::Min(heightY * boxMin[1], heightY * boxMax[1]) + js::Min(heightZ * boxMin[2], heightZ * boxMax[2]);
         floor = Clamp(-reach, 0, js::Max(0, heightOf(position)));
       }
+      if (shapePoints && !shapePoints->empty()) {
+        const double heightX = heightOf({instances[instanceStart + 3], instances[instanceStart + 4], instances[instanceStart + 5]}), heightY = heightOf({instances[instanceStart + 6], instances[instanceStart + 7], instances[instanceStart + 8]}),
+                     heightZ = heightOf({instances[instanceStart + 9], instances[instanceStart + 10], instances[instanceStart + 11]});
+        double reach = js::POSITIVE_INFINITY;
+        for (const Vec3& point : *shapePoints) reach = js::Min(reach, point[0] * heightX + point[1] * heightY + point[2] * heightZ);
+        floor = Clamp(LEAF_FLOOR - reach, 0, js::Max(0, heightOf(position))); // (as placed: placeClusters)
+      }
       // one gone by the age isn't bent, nor does it move the carrier search
       if (car.empty() || (!life.empty() && life[size_t(2 * j + 1)] <= ageYears)) continue;
       const auto bend = bendOf(car[size_t(j)], position, floor);
@@ -365,8 +373,15 @@ void Grower::cropBend() {
     bendSet(&reproductionSet.templateMesh, reproductionSet.instanceCount, reproductionSet.instances, reproductionSet.life, reproductionSet.car, reproductionSet.cropOffsets);
     reproductionSet.hasCropOffsets = true;
   }
-  for (ClusterSet& clusterSet : clusterSets) { // a cluster template has no position of its own: no floor
-    bendSet(nullptr, clusterSet.instanceCount, clusterSet.instances, clusterSet.life, clusterSet.car, clusterSet.cropOffsets);
+  for (ClusterSet& clusterSet : clusterSets) {
+    std::vector<Vec3> shapePoints;
+    if (clusterContext && clusterContext->pool && clusterSet.templateIndex >= 0) {
+      const ClusterTemplate& clusterTemplate = (*clusterContext->pool)[size_t(clusterSet.templateIndex)];
+      for (const MeshBuffer* mesh : {&clusterTemplate.wood, clusterTemplate.levels.empty() ? nullptr : clusterTemplate.levels.data()})
+        if (mesh)
+          for (size_t k = 0; k + 2 < mesh->positions.size(); k += 3) shapePoints.push_back({mesh->positions[k], mesh->positions[k + 1], mesh->positions[k + 2]});
+    }
+    bendSet(nullptr, clusterSet.instanceCount, clusterSet.instances, clusterSet.life, clusterSet.car, clusterSet.cropOffsets, &shapePoints);
     clusterSet.hasCropOffsets = true;
   }
   // axis organs (leaves, tendrils; not one gone by the age): their base's segment and its
