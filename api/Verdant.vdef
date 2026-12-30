@@ -443,6 +443,12 @@ export type Preset = VerdantPreset;
 // tubes change in their tube points' normals only. A twig cluster's wood takes the young bark
 // (Material.extras.bark.young) below its toRadiusM, as hosts draw the tubes as thin: plants
 // with wood.youngBarkToRadiusM and twig clusters change in those templates' colours.
+// growth.foliageRenewalYears: the years past foliageSeasons a lateral axis keeps foliage at
+// its nodes, renewed from its buds as its needles fall (0, the default: as before, bare once
+// its needles fall). Every plant's key changes.
+// Roots start at or below the soil and stay under it; flowers, fruit and their stalks are
+// kept above the ground (turned up, or lifted, just enough). Plants whose roots rose or organs
+// sank change in their keys, and in their stalks' forms where those are recorded.
 // 43: supports, obstacles and bounds as primitives with roles. environment.support.primitives
 // and halfSpaces (Primitive: a box swept by a ball, so a box, capsule or ball; HalfSpace)
 // replace support.capsules, support.boxes and SupportKind.Given: the caller's supports, climbed,
