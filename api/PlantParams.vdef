@@ -87,8 +87,9 @@ enum LightKind { None Distant Point }
 enum LightPath { Fixed Sun Keyframes }
 
 // What the plant grows on: none, or one of the built-in props, drawn with it (meshes.support).
-// Each is made of shapes as the caller's are (support.primitives): posts, wires and beams are
-// capsules, a wall a box; the pod a ball the plant grows inside and climbs.
+// Each is made of shapes as the caller's are (support.primitives), climbed, held and kept out
+// of as theirs are: posts, wires and beams are capsules, a wall a box; the pod a ball the plant
+// grows inside, climbs and is kept inside (a bound).
 enum SupportKind { None Stake Trellis Mesh Pergola Pillar Wall Pod }
 
 // The growing medium's own surface in the output (PlantOutput.medium): none; its surface at the

@@ -101,9 +101,9 @@ std::optional<Support> BuildSupport(const Params& config, const ParamLists& list
   const double height = js::Max(0.2, config.supportHeight), off = config.supportOffset, span = js::Max(0.2, config.supportSpan);
   const double gap = js::Max(0.05, config.supportWireSpacing), post = js::Max(0.004, config.supportRadius), wire = 0.003;
   const Vec3 wood = HexRgb(config.supportColor.view()), metal = LinRgb(0.56, 0.57, 0.59);
-  // a built-in prop: climbed, drawn
+  // a built-in prop: climbed, kept out of, drawn (as the caller's supports, but drawn)
   auto box = [&](const Vec3& center, const std::array<Vec3, 3>& axes, const Vec3& halfLengths, double radius, const Vec3& color) {
-    support.shapes.push_back({center, axes, halfLengths, radius, false, true, false, false, true, color});
+    support.shapes.push_back({center, axes, halfLengths, radius, false, true, true, false, true, color});
   };
   auto capsule = [&](const Vec3& start, const Vec3& end, double radius, const Vec3& color) {
     const Vec3 segment = vector3::Sub(end, start);
@@ -134,8 +134,8 @@ std::optional<Support> BuildSupport(const Params& config, const ParamLists& list
     // its face at x = supportOffset, 4.5 m high, 5 m wide, 0.12 m thick
     box({off + 0.06, 2.25, 0}, {Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}}, {0.06, 2.25, 2.5}, 0, LinRgb(0.62, 0.58, 0.52));
   } else if (kind == SupportKind::Pod) {
-    // a ball the plant grows inside and climbs (not drawn)
-    support.shapes.push_back({{0, 2.2, 0}, {}, {}, 2.2, false, true, false, true, false, {}});
+    // a ball the plant grows inside, climbs and is kept inside (not drawn)
+    support.shapes.push_back({{0, 2.2, 0}, {}, {}, 2.2, false, true, true, true, false, {}});
   }
   // an epiphyte's substrate: a plank of bark, its top face the tilted plane the plant grows from (drawn only)
   const double tilt = DegreesToRadians(js::OrElse(config.substrateTilt, 0));
