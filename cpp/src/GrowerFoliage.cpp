@@ -56,7 +56,7 @@ Grower::Span Grower::bareCut(const Branch& branch, Span interval) {
 Grower::Span Grower::leafingInterval(const Branch& branch, const Node& node, bool spur) const {
   const Span dateLine = dateLineOf(node);
   const Span aliveInterval = intersectIntervals(formedInterval(node), axisInterval(branch));
-  Span foliageInterval = below(-(foliageYears + dateLine[0]), 1 - dateLine[1]);
+  Span foliageInterval = below(-(foliageYearsOf(branch) + dateLine[0]), 1 - dateLine[1]);
   if (branch.early && !IsUndef(branch.renewFrom0)) {
     const double renewTime = branch.renewFrom0, shownRenewTime = branch.hasShownTime ? branch.shownTime(renewTime) : renewTime;
     foliageInterval = joinIntervals(foliageInterval, below(shownRenewTime - dateLine[0], (renewTime - shownRenewTime) / yearsToMaturity - dateLine[1]));
