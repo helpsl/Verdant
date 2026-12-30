@@ -544,9 +544,9 @@ Plant::Plant(const PlantParams& params, const GrowHooks* hooks) : plantParams(pa
     referenceContext.record = true;
     std::vector<ClusterTemplate> baked;
     {
-      Grower referenceTree(referenceParams, nullptr, &referenceContext);
-      referenceTree.grow();
-      baked = BakeClusterPool(referenceTree);
+      const auto referenceTree = std::make_unique<Grower>(referenceParams, nullptr, &referenceContext);
+      referenceTree->grow();
+      baked = BakeClusterPool(*referenceTree);
     }
     pool = KeepClusterPool(key, std::move(baked));
     if (hooks && hooks->onClusterPool) hooks->onClusterPool(key, *pool);

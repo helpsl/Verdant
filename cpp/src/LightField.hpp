@@ -2,6 +2,7 @@
 // store rounds the double sum to float, and reads widen back to double.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <span>
@@ -82,6 +83,7 @@ public:
       if (cellX >= 0 && cellX < resolution && cellY >= 0 && cellY < resolution && cellZ >= 0 && cellZ < resolution) {
         float& cell = leafAreaDensity[(static_cast<size_t>(cellZ) * resolution + cellY) * resolution + cellX];
         cell = static_cast<float>(static_cast<double>(cell) + density * weight);
+        include(cellX, cellY, cellZ);
       }
     };
     put(x, y, z, 0.4);
@@ -93,23 +95,63 @@ public:
     put(x, y, z + 1, 0.1);
   }
   // leaf area crossed from p toward direction, per m^2 (a leaf area index along the ray),
-  // starting a cell out so a shoot isn't shaded by its own leaves; no further than reach (m)
+  // starting a cell out so a shoot isn't shaded by its own leaves; no further than reach (m).
+  // The ray's steps outside the box of the cells holding leaves add nothing, so they are skipped:
+  // a step's cell, and the box and the grid, are convex along the ray, so the sum is the same.
   double depth(const Vec3& point, const Vec3& direction, double reach = js::POSITIVE_INFINITY) const {
     const int resolution = cellsPerSide;
     const Vec3 gridPosition = fc(point);
     const double reachCells = reach / cellSize;
-    double sum = 0;
-    for (int k = 1; k < 4 * resolution && k < reachCells; k++) {
+    const auto inGrid = [&](int k) {
       const double cellX = js::Floor(gridPosition[0] + direction[0] * k), cellY = js::Floor(gridPosition[1] + direction[1] * k), cellZ = js::Floor(gridPosition[2] + direction[2] * k);
-      if (!(cellX >= 0 && cellX < resolution && cellY >= 0 && cellY < resolution && cellZ >= 0 && cellZ < resolution)) break;
-      sum += leafAreaDensity[(static_cast<size_t>(cellZ) * resolution + static_cast<size_t>(cellY)) * resolution + static_cast<size_t>(cellX)];
+      return cellX >= 0 && cellX < resolution && cellY >= 0 && cellY < resolution && cellZ >= 0 && cellZ < resolution;
+    };
+    if (!(reachCells > 1) || boxLow[0] > boxHigh[0] || !inGrid(1)) return 0;
+    const int steps = static_cast<int>(js::Min(4 * resolution, js::Ceil(reachCells)));
+    // the steps (a step either side to spare) whose point is in the box
+    double enter = 1, leave = steps - 1;
+    for (int axis = 0; axis < 3; axis++) {
+      const double from = gridPosition[static_cast<size_t>(axis)], toward = direction[static_cast<size_t>(axis)];
+      const double low = boxLow[static_cast<size_t>(axis)], high = boxHigh[static_cast<size_t>(axis)] + 1;
+      if (toward == 0) {
+        if (!(from >= low - 1 && from < high + 1)) return 0;
+        continue;
+      }
+      const double first = (low - from) / toward, last = (high - from) / toward;
+      enter = js::Max(enter, js::Floor(js::Min(first, last)) - 1);
+      leave = js::Min(leave, js::Ceil(js::Max(first, last)) + 1);
+    }
+    // (a point's cell is in the box when the point is: the box's cells start at 0, so the cell is its integer part)
+    const double lowX = boxLow[0], lowY = boxLow[1], lowZ = boxLow[2], highX = boxHigh[0] + 1, highY = boxHigh[1] + 1, highZ = boxHigh[2] + 1;
+    double sum = 0;
+    for (int k = static_cast<int>(js::Min(js::Max(1, enter), steps)); k <= leave && k < steps; k++) {
+      const double x = gridPosition[0] + direction[0] * k, y = gridPosition[1] + direction[1] * k, z = gridPosition[2] + direction[2] * k;
+      if (!(x >= lowX && x < highX && y >= lowY && y < highY && z >= lowZ && z < highZ)) continue;
+      sum += leafAreaDensity[(static_cast<size_t>(z) * resolution + static_cast<size_t>(y)) * resolution + static_cast<size_t>(x)];
     }
     return js::Max(0, sum * cellSize);
+  }
+  // after leafAreaDensity is written directly: the box of the cells holding leaves
+  void fit() {
+    const int resolution = cellsPerSide;
+    boxLow = {resolution, resolution, resolution};
+    boxHigh = {-1, -1, -1};
+    for (int z = 0; z < resolution; z++)
+      for (int y = 0; y < resolution; y++)
+        for (int x = 0; x < resolution; x++)
+          if (leafAreaDensity[(static_cast<size_t>(z) * resolution + y) * resolution + x] != 0) include(x, y, z);
   }
 
   int cellsPerSide;
   double fieldExtent, cellSize, inverseCellVolume;
   std::vector<float> leafAreaDensity;
+  std::array<int, 3> boxLow{cellsPerSide, cellsPerSide, cellsPerSide}, boxHigh{-1, -1, -1}; // the cells that may hold leaves; none yet
+
+private:
+  void include(int x, int y, int z) {
+    boxLow = {std::min(boxLow[0], x), std::min(boxLow[1], y), std::min(boxLow[2], z)};
+    boxHigh = {std::max(boxHigh[0], x), std::max(boxHigh[1], y), std::max(boxHigh[2], z)};
+  }
 };
 
 // The plant's lights (environment.lights) as the light field reads them: each light's path
@@ -127,9 +169,10 @@ struct Lighting {
   double sunElevationDeg = 45;      // with no samples, the one light's elevation as given
   std::vector<LightSample> samples; // empty: the one light, sun
 };
-inline constexpr int LIGHTS = 4, LIGHT_KEYFRAMES = 4; // environment.lights' length, and a light's keyframes'
+inline constexpr int LIGHTS = 8, LIGHT_KEYFRAMES = 8; // environment.lights' length, and a light's keyframes'
 inline constexpr double LAMP_NEAREST_M = 0.05;        // nearer, a point is lit as here: the lamp's own size
 inline constexpr int SUN_DAYS = 6, SUN_HOURS = 24;    // the Sun path's samples: days through the growing season, steps through each
+inline constexpr int SUN_DIRECTIONS = 6;              // the directions the Sun path's samples are folded into, a ray each
 inline constexpr int KEYFRAME_STEPS = 8;              // the Keyframes path's samples between two keyframes
 inline constexpr double SOLAR_TILT_DEG = 23.44;       // the Earth's axial tilt: the sun's declination at the solstice
 
@@ -147,13 +190,41 @@ inline double SunThroughAir(double elevation) {
   return js::Pow(0.7, js::Pow(airMass, 0.678)) / 0.7;
 }
 
+// Distant samples folded into at most count directions: the two whose merge least spreads the
+// light (Ward's: by their weights, the square of the distance between their directions) merged
+// till count are left, each the weighted mean of its samples' directions with their summed
+// weight. The light through the leaves is then read along count rays, not one a sample.
+inline std::vector<LightSample> FoldedSun(std::span<const LightSample> samples, int count) {
+  std::vector<LightSample> folded(samples.begin(), samples.end());
+  while (static_cast<int>(folded.size()) > count) {
+    size_t into = 0, from = 1;
+    double least = js::POSITIVE_INFINITY;
+    for (size_t first = 0; first < folded.size(); first++)
+      for (size_t second = first + 1; second < folded.size(); second++) {
+        const Vec3 apart = vector3::Sub(folded[first].at, folded[second].at);
+        const double spread = folded[first].weight * folded[second].weight / (folded[first].weight + folded[second].weight) * vector3::Dot(apart, apart);
+        if (spread < least) {
+          least = spread;
+          into = first;
+          from = second;
+        }
+      }
+    const double weight = folded[into].weight + folded[from].weight;
+    folded[into].at = vector3::Scale(vector3::AddScaled(vector3::Scale(folded[into].at, folded[into].weight), folded[from].at, folded[from].weight), 1 / weight);
+    folded[into].weight = weight;
+    folded.erase(folded.begin() + static_cast<std::ptrdiff_t>(from));
+  }
+  for (LightSample& sample : folded) sample.at = vector3::Norm(sample.at);
+  return folded;
+}
+
 // The lights the parameters give.
 inline Lighting LightingOf(const Params& config) {
   constexpr int LIGHT_ROWS = static_cast<int>(ParamId::light1Kind) - static_cast<int>(ParamId::light0Kind);
   constexpr int KEY_ROWS = static_cast<int>(ParamId::light0Key1At) - static_cast<int>(ParamId::light0Key0At);
   static_assert(static_cast<int>(ParamId::light0Strength) == static_cast<int>(ParamId::light0Kind) + 2 && static_cast<int>(ParamId::light0Position0) == static_cast<int>(ParamId::light0Kind) + 5 &&
                 static_cast<int>(ParamId::light0Key0At) == static_cast<int>(ParamId::light0Kind) + 8 && KEY_ROWS == 6 && LIGHT_ROWS == 8 + LIGHT_KEYFRAMES * KEY_ROWS &&
-                static_cast<int>(ParamId::light3Kind) == static_cast<int>(ParamId::light0Kind) + (LIGHTS - 1) * LIGHT_ROWS);
+                static_cast<int>(ParamId::light7Kind) == static_cast<int>(ParamId::light0Kind) + (LIGHTS - 1) * LIGHT_ROWS);
   const auto value = [&](int row) {
     const Str* text = nullptr;
     return GetParam(config, row, &text);
@@ -198,7 +269,7 @@ inline Lighting LightingOf(const Params& config) {
           if (elevation > horizon) day.push_back({vector3::Norm(toSun), SunThroughAir(elevation), 0});
         }
       }
-      for (const LightSample& sample : day) lighting.samples.push_back({sample.at, strength * sample.weight / up, 0});
+      for (const LightSample& sample : FoldedSun(day, SUN_DIRECTIONS)) lighting.samples.push_back({sample.at, strength * sample.weight / up, 0});
     } else {
       // the keyframes in the order of their times, a loop
       struct Key {

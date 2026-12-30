@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -381,7 +382,8 @@ std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<dou
   const DrawSource keepLeafSource = leafSource;
   const double keepCount = leafCount;
   const Params* keepLeafSettings = leafSettings;
-  Params baseSettings = *settings;
+  const auto heldBase = std::make_unique<Params>(*settings); // (on the heap: a Params is too large for WebAssembly's stack)
+  Params& baseSettings = *heldBase;
   baseSettings.laminaSag = 0; // (a template hangs straight: its instances curl by the sag)
   baseSettings.normalBias = 0;
   useLeafSettings(&baseSettings, true);
@@ -391,10 +393,11 @@ std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<dou
   const double outlineJitter = Clamp(js::OrElse(settings->leafOutlineJitter, 0), 0, 1);
   for (int variant = 0; variant < variantCount; variant++) {
     const double phase = ((variant + 0.5) / variantCount) * js::PI * 2;
-    Params variantSettings;
+    std::unique_ptr<Params> heldVariant;
     if (outlineJitter > 0) {
       auto draw = [variant](int i) { return VariantDraw(variant, 0x1eaf, i); };
-      variantSettings = *settings;
+      heldVariant = std::make_unique<Params>(*settings);
+      Params& variantSettings = *heldVariant;
       variantSettings.laminaSag = 0;
       variantSettings.normalBias = 0;
       variantSettings.marginLobeDepth = Clamp(js::OrElse(settings->marginLobeDepth, 0) * (1 + outlineJitter * 0.6 * draw(1)), 0, 0.95);

@@ -305,7 +305,8 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
 
   // per-order parameters: AUTO gives a key that neither the preset nor perOrder sets
   for (int k = 0; k <= maxOrders + 1; k++) {
-    Params settings = OrderSettings(inputParams, k);
+    Params& settings = orderConfigs.emplace_back(); // (in place: a Params is too large for WebAssembly's stack)
+    OrderSettings(inputParams, k, settings);
     stuntBySite(settings);
     settings.leafyWhenYoung = settings.bearsLeaves != 0;
     if (IsNull(settings.segsPerM)) settings.segsPerM = k == 0 ? 5.5 : 4.5;
@@ -335,8 +336,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
     if (IsNull(settings.forkAngle)) settings.forkAngle = Clamp(settings.insertionAngle * 0.62, 18, 52);
     if (settings.bearsLeaves < 0) settings.bearsLeaves = k >= ((settings.acrotony < 0.35 || settings.stemChlorophyll > 0.5) ? 0 : js::Max(0, effectiveMaxOrder - 2)) ? 1 : 0;
     if (IsNull(settings.foliageStart)) settings.foliageStart = k == 0 && settings.crossSectionMode != CrossSection::Ribbed ? 0.25 : 0;
-    orderConfigs.push_back(settings);
-    Params juvenile = settings;
+    Params& juvenile = juvenileConfigs.emplace_back(settings);
     juvenile.phyllo = settings.juvenilePhyllotaxis;
     if (autoCluster) juvenile.leafCluster = autoLeafCluster(juvenile.phyllo);
     juvenile.leafSize *= js::Max(0, settings.juvenileSizeRatio);
@@ -345,10 +345,9 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
     if (!IsNull(settings.juvenilePetioleLengthRatio)) juvenile.petioleRatio = settings.juvenilePetioleLengthRatio;
     if (!IsNull(settings.juvenileLaminaBaseRoundness01)) juvenile.laminaBaseShape = settings.juvenileLaminaBaseRoundness01;
     if (!settings.juvenileLeafColor.null && settings.juvenileLeafColor.n > 0) juvenile.leafSpringColor = juvenile.leafSummerColor = settings.juvenileLeafColor;
-    juvenileConfigs.push_back(juvenile);
     // the submerged form (heterophylly): an undivided ribbon about as wide all along, or cut
     // or forked into thread-like segments, without petiole, lobes, teeth or fold, lifted by the water
-    Params submerged = settings;
+    Params& submerged = submergedConfigs.emplace_back(settings);
     if (settings.submergedLeafShare01 > 0) {
       const double forks = js::Round(Clamp(settings.submergedForkCount, 0, 6));
       const double segmentPairs = forks > 0 ? 0 : js::Round(Clamp(settings.submergedSegmentPairs, 0, 30));
@@ -371,7 +370,6 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
         submerged.rachisRadiusFrac = js::Min(settings.rachisRadiusFrac, SUBMERGED_RACHIS_RADIUS);
       if (!settings.submergedAlbedo.null && settings.submergedAlbedo.n > 0) submerged.leafSpringColor = submerged.leafSummerColor = settings.submergedAlbedo;
     }
-    submergedConfigs.push_back(submerged);
   }
 
   effectiveHeight = config.trunkHeight * gravimorphLength;

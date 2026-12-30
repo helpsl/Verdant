@@ -1,4 +1,4 @@
-/* verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map] PRESET.json ...
+/* verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights] PRESET.json ...
  *
  * Grows each preset (presets/<name>.json: its "params" member, the JSON VerdantGenerate
  * takes) and prints a line of hashes of what the library gave:
@@ -29,6 +29,10 @@
  * that the option leaves the instances as they are; and that the map agrees with the litter
  * instances: its covered ground is what their footprints (their templates' areas seen from above
  * at their scales) cover, overlapping at random, and its colour by coverage their mean colour.
+ *
+ * --lights checks instead that each preset grows with every light of environment.lights set,
+ * each through every one of its keyframes, at its gravity and at 0 g, and that the last
+ * light's last keyframe is read (without it the key is another).
  *
  * --golden FILE compares each line with the one recorded in FILE (test/golden.txt) and
  * fails on a difference: every platform's build, the WebAssembly one included, must give
@@ -798,6 +802,90 @@ static int litterMapCheck(const char* path, const char* name) {
   return ok;
 }
 
+/* Every light (--lights). */
+#define LIGHT_COUNT 8
+#define KEYFRAME_COUNT 8
+/* environment.lights with every light on a Keyframes path through every keyframe, Distant and
+ * Point by turns (the last light's last keyframe left out if shortOfOne), malloc'd. */
+static char* allLights(int shortOfOne) {
+  const size_t room = 32768;
+  char* out = (char*)malloc(room);
+  size_t at = (size_t)snprintf(out, room, "\"environment.lights\": [");
+  for (int light = 0; light < LIGHT_COUNT; light++) {
+    at += (size_t)snprintf(out + at, room - at, "%s{\"kind\": \"%s\", \"path\": \"Keyframes\", \"strength\": 0.15, \"keyframes\": [", light ? ", " : "", light % 2 ? "Point" : "Distant");
+    for (int key = 0; key < KEYFRAME_COUNT; key++) {
+      const double turn = 2 * 3.141592653589793 * (key + 0.25 * light) / KEYFRAME_COUNT;
+      char when[32];
+      if (shortOfOne && light == LIGHT_COUNT - 1 && key == KEYFRAME_COUNT - 1)
+        snprintf(when, sizeof when, "null");
+      else
+        snprintf(when, sizeof when, "%g", (key + 0.1 * light) / KEYFRAME_COUNT);
+      at += (size_t)snprintf(out + at, room - at, "%s{\"at01\": %s, \"azimuthDeg\": %g, \"elevationDeg\": %g, \"positionM\": [%.4f, %.4f, %.4f]}", key ? ", " : "", when,
+                             fmod(45.0 * key + 10.0 * light, 360), 20.0 + 5.0 * key, 1.5 * cos(turn), 1.0 + 0.1 * key, 1.5 * sin(turn));
+    }
+    at += (size_t)snprintf(out + at, room - at, "]}");
+  }
+  snprintf(out + at, room - at, "]");
+  return out;
+}
+/* The preset grown with every light, at its gravity and at 0 g: it grows, toward a light from
+ * the base (a unit PlantOutput.lightDir), and its key without the last light's last keyframe
+ * is another: the last of the parameters is read. */
+static int lightsCheck(const char* path, const char* name) {
+  size_t size = 0, paramsLength = 0, gravityLength = 0;
+  char* json = readFile(path, &size);
+  const char* paramsJson = json ? memberValue(json, size, "params", &paramsLength) : NULL;
+  if (!paramsJson) {
+    fprintf(stderr, "%s: can't read its params\n", name);
+    free(json);
+    return 0;
+  }
+  Heard heard = {0, NULL, 0, 0};
+  VerdantSetEvents(onProgress, onClusterPool, &heard);
+  VerdantClearPools();
+  char *lights = allLights(0), *fewer = allLights(1);
+  char* lit = withMembers(paramsJson, paramsLength, lights);
+  char* litShort = withMembers(paramsJson, paramsLength, fewer);
+  const uint64_t key = keyOf(lit), shortKey = keyOf(litShort);
+  int ok = 1;
+  if (!key || !shortKey || key == shortKey) {
+    fprintf(stderr, "%s: every light's key %016llx, without the last keyframe %016llx\n", name, (unsigned long long)key, (unsigned long long)shortKey);
+    ok = 0;
+  }
+  const int weightlessToo = !memberValue(paramsJson, paramsLength, "environment.gravityMps2", &gravityLength);
+  for (int weightless = 0; ok && weightless <= weightlessToo; weightless++) {
+    char* params = weightless ? withMembers(lit, strlen(lit), "\"environment.gravityMps2\": 0") : lit;
+    const VerdantBlock* grown = whole(VerdantGenerate(params, (uint32_t)strlen(params), 1, NULL, 0));
+    if (!grown) {
+      uint32_t length = 0;
+      const char* why = VerdantError(&length);
+      fprintf(stderr, "%s: with every light%s: %.*s\n", name, weightless ? " at 0 g" : "", (int)length, why);
+      ok = 0;
+    } else {
+      const double* toward = VerdantPlantResultOf(grown)->plant.lightDir;
+      const double length = sqrt(toward[0] * toward[0] + toward[1] * toward[1] + toward[2] * toward[2]);
+      printf("     %s every light%s: toward (%.3f %.3f %.3f)\n", name, weightless ? " at 0 g" : "", toward[0], toward[1], toward[2]);
+      if (!(fabs(length - 1) < 1e-3)) {
+        fprintf(stderr, "%s: lightDir not a direction\n", name);
+        ok = 0;
+      }
+    }
+    if (weightless) free(params);
+    free(joinedBlock);
+    joinedBlock = NULL;
+  }
+  if (ok) printf("ok   %s every light\n", name);
+  free(lights);
+  free(fewer);
+  free(lit);
+  free(litShort);
+  free(heard.pool);
+  VerdantOutputFree();
+  VerdantClearPools();
+  free(json);
+  return ok;
+}
+
 /* The recorded lines, one a preset, sorted by name. */
 typedef struct Golden {
   char (*lines)[LINE_LENGTH];
@@ -840,10 +928,11 @@ int main(int argc, char** argv) {
   if (argc > 2 && strcmp(argv[1], "--record") == 0) recordPath = argv[2];
   const char* mediumShape = argc > 2 && strcmp(argv[1], "--medium") == 0 ? argv[2] : NULL;
   const int litterMap = argc > 1 && strcmp(argv[1], "--litter-map") == 0;
+  const int everyLight = argc > 1 && strcmp(argv[1], "--lights") == 0;
   if (goldenPath || recordPath || mediumShape) first = 3;
-  if (litterMap) first = 2;
+  if (litterMap || everyLight) first = 2;
   if (first >= argc) {
-    fprintf(stderr, "verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map] PRESET.json ...\n");
+    fprintf(stderr, "verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights] PRESET.json ...\n");
     return 2;
   }
   Golden golden = {NULL, 0};
@@ -868,6 +957,10 @@ int main(int argc, char** argv) {
     }
     if (litterMap) {
       failures += !litterMapCheck(argv[i], name);
+      continue;
+    }
+    if (everyLight) {
+      failures += !lightsCheck(argv[i], name);
       continue;
     }
     if (!presetLine(argv[i], name, line)) {

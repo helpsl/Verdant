@@ -250,4 +250,6 @@ if(VERDANT_CHECK)
   list(TRANSFORM _litter PREPEND ${_root}/presets/)
   list(TRANSFORM _litter APPEND .json)
   add_test(NAME litter-map COMMAND verdant-check --litter-map ${_litter})
+  # And one that a plant grows with every light set, each through every keyframe, at 1 g and 0 g.
+  add_test(NAME every-light COMMAND verdant-check --lights ${_root}/presets/tomato.json)
 endif()

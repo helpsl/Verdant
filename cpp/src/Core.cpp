@@ -64,10 +64,10 @@ uint64_t Fnv(uint64_t hash, const void* data, size_t size) {
 // PlantOutput.key: the build and the interface, what playback leaves in, and every parameter
 // but the season (which changes only what is drawn)
 uint64_t PlantKey(const verdant::PlantParams& plantParams, bool playback) {
-  verdant::PlantParams keyed = plantParams;
-  keyed.cfg.season = 0;
+  const auto keyed = std::make_unique<verdant::PlantParams>(plantParams); // (the parameters are held on the heap: WebAssembly's stack is small)
+  keyed->cfg.season = 0;
   std::vector<double> packed;
-  verdant::PackParams(keyed, packed);
+  verdant::PackParams(*keyed, packed);
   const int build = verdant::BUILD_VERSION, api = VERDANT_API_VERSION;
   const uint8_t played = playback ? 1 : 0;
   uint64_t hash = Fnv(0xcbf29ce484222325ull, &build, sizeof build);
@@ -78,10 +78,10 @@ uint64_t PlantKey(const verdant::PlantParams& plantParams, bool playback) {
 // The parameters of JSON, or false with why in gError. Packed and decoded again: what a
 // plant is grown from is what the packed form holds.
 bool ReadParams(const char* json, uint32_t length, verdant::PlantParams& plantParams) {
-  verdant::PlantParams read;
-  if (!verdant::ReadParamsJson({json, length}, read, gError)) return false;
+  const auto read = std::make_unique<verdant::PlantParams>();
+  if (!verdant::ReadParamsJson({json, length}, *read, gError)) return false;
   std::vector<double> packed;
-  verdant::PackParams(read, packed);
+  verdant::PackParams(*read, packed);
   if (verdant::DecodeParams(packed, plantParams) != verdant::DecodeError::None) {
     Fail("the parameters did not pack");
     return false;
@@ -108,18 +108,18 @@ extern "C" const char* VerdantError(uint32_t* length) {
 
 extern "C" const VerdantBlock* VerdantGenerate(const char* params, uint32_t paramsLength, int playback, const uint64_t* knownTemplates, uint32_t knownTemplatesCount) {
   Begin();
-  verdant::PlantParams plantParams;
-  if (!ReadParams(params, paramsLength, plantParams)) return nullptr;
+  const auto plantParams = std::make_unique<verdant::PlantParams>();
+  if (!ReadParams(params, paramsLength, *plantParams)) return nullptr;
   auto onPass = [](const char* name, double fraction) { Hooks::pass(name, fraction); };
   auto onPool = [](uint64_t key, const std::vector<verdant::ClusterTemplate>& pool) { Hooks::pool(key, pool); };
   verdant::GrowHooks hooks;
   hooks.onPass = onPass;
   hooks.onClusterPool = onPool;
-  verdant::Plant plant(plantParams, &hooks);
-  plant.grower->grow();
+  const auto plant = std::make_unique<verdant::Plant>(*plantParams, &hooks);
+  plant->grower->grow();
   verdant::BlockWriter block;
-  const verdant::PackOptions options{PlantKey(plantParams, playback != 0), playback != 0, {knownTemplates, knownTemplatesCount}};
-  return Output(block, verdant::PackPlant(block, *plant.grower, options));
+  const verdant::PackOptions options{PlantKey(*plantParams, playback != 0), playback != 0, {knownTemplates, knownTemplatesCount}};
+  return Output(block, verdant::PackPlant(block, *plant->grower, options));
 }
 // A pool already kept stays as it is.
 extern "C" int VerdantAdoptPool(uint64_t key, const uint8_t* pool, uint32_t poolLength) {
@@ -291,11 +291,11 @@ extern "C" const float* VerdantFormCrownPlace(uint32_t handle, uint32_t group, d
 }
 extern "C" const VerdantBlock* VerdantPlantKey(const char* params, uint32_t paramsLength, int playback) {
   Begin();
-  verdant::PlantParams plantParams;
-  if (!ReadParams(params, paramsLength, plantParams)) return nullptr;
+  const auto plantParams = std::make_unique<verdant::PlantParams>();
+  if (!ReadParams(params, paramsLength, *plantParams)) return nullptr;
   verdant::BlockWriter block;
   VerdantPlantCacheKey cacheKey{};
-  cacheKey.key = PlantKey(plantParams, playback != 0);
+  cacheKey.key = PlantKey(*plantParams, playback != 0);
   cacheKey.version = block.string(verdant::PACKAGE_VERSION);
   cacheKey.apiVersion = VERDANT_API_VERSION;
   cacheKey.buildVersion = verdant::BUILD_VERSION;
@@ -303,15 +303,15 @@ extern "C" const VerdantBlock* VerdantPlantKey(const char* params, uint32_t para
 }
 extern "C" const VerdantBlock* VerdantMaterials(const char* params, uint32_t paramsLength) {
   Begin();
-  verdant::PlantParams plantParams;
-  if (!ReadParams(params, paramsLength, plantParams)) return nullptr;
+  const auto plantParams = std::make_unique<verdant::PlantParams>();
+  if (!ReadParams(params, paramsLength, *plantParams)) return nullptr;
   verdant::BlockWriter block;
-  return Output(block, verdant::WriteMaterials(block, plantParams.cfg));
+  return Output(block, verdant::WriteMaterials(block, plantParams->cfg));
 }
 extern "C" const VerdantBlock* VerdantSite(const char* params, uint32_t paramsLength) {
   Begin();
-  verdant::PlantParams plantParams;
-  if (!ReadParams(params, paramsLength, plantParams)) return nullptr;
+  const auto plantParams = std::make_unique<verdant::PlantParams>();
+  if (!ReadParams(params, paramsLength, *plantParams)) return nullptr;
   verdant::BlockWriter block;
-  return Output(block, verdant::WriteSite(block, plantParams.cfg));
+  return Output(block, verdant::WriteSite(block, plantParams->cfg));
 }

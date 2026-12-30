@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <span>
 #include <utility>
 #include <vector>
@@ -85,12 +86,13 @@ DecodeError DecodeParams(std::span<const double> buf, PlantParams& out) {
     return stringIndex >= 0 && i < strs.size() ? &strs[i] : nullptr;
   };
 
-  out = PlantParams{};
+  ResetParams(out);
   for (int i = 0; i < PARAMS_FIELD_COUNT; i++) {
     const double value = reader.next();
     if (!SetParam(out.cfg, i, value, IsStr(i) ? strAt(value) : nullptr)) return DecodeError::Value;
   }
   const int orderCount = static_cast<int>(reader.next());
+  const auto probe = std::make_unique<Params>(); // check a value fits now, not at each order
   for (int k = 0; k < orderCount; k++) {
     ParamOverride orderOverride;
     const double overrideCount = reader.next();
@@ -103,8 +105,7 @@ DecodeError DecodeParams(std::span<const double> buf, PlantParams& out) {
         if (IsStr(set.field)) {
           if (const Str* stringEntry = strAt(value)) set.stringValue = *stringEntry;
         }
-        Params probe; // check the value fits now, not at each order
-        if (!SetParam(probe, set.field, value, IsStr(set.field) ? &set.stringValue : nullptr)) return DecodeError::Value;
+        if (!SetParam(*probe, set.field, value, IsStr(set.field) ? &set.stringValue : nullptr)) return DecodeError::Value;
         orderOverride.sets.push_back(set);
       }
     }
@@ -119,8 +120,13 @@ DecodeError DecodeParams(std::span<const double> buf, PlantParams& out) {
   return reader.valid ? DecodeError::None : DecodeError::Short;
 }
 
-Params OrderSettings(const PlantParams& plantParams, int k) {
-  Params settings = plantParams.cfg;
+void ResetParams(PlantParams& out) {
+  static const PlantParams DEFAULTS{};
+  out = DEFAULTS;
+}
+
+void OrderSettings(const PlantParams& plantParams, int k, Params& settings) {
+  settings = plantParams.cfg;
   static const int GRAVITROPISM_FIELD = ParamIndex("gravTrop");
   bool setGravTrop = false;
   for (int j = 0; j <= k && j < static_cast<int>(plantParams.perOrder.size()); j++) {
@@ -138,7 +144,6 @@ Params OrderSettings(const PlantParams& plantParams, int k) {
   }
   // a negative nutation means auto (null)
   if (!IsNull(settings.nutationDegPerM) && settings.nutationDegPerM < 0) settings.nutationDegPerM = NULL_NUMBER;
-  return settings;
 }
 
 int ParamIndex(const char* name) {

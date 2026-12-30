@@ -307,7 +307,8 @@ void Grower::basalRosette() {
   // the floating form's (leaf.floatingFormShare01: the next inside, plain blades flat on the
   // water, their petioles run up to it; the petiole's share set leaf by leaf, its girth the
   // aerial leaf's)
-  Params floatingSettings = *rosetteSettings;
+  const auto heldFloating = std::make_unique<Params>(*rosetteSettings); // (on the heap: a Params is too large for WebAssembly's stack)
+  Params& floatingSettings = *heldFloating;
   const double floatingShare = waterY > 0.02 ? Clamp(rosetteSettings->floatingFormShare01, 0, 1 - submergedShare) : 0;
   const double floatingBladeShare = js::Max(0.05, 1 - rosetteSettings->petioleRatio) * js::Max(0, rosetteSettings->floatingFormSizeRatio);
   if (floatingShare > 0) {
