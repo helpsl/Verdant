@@ -73,7 +73,7 @@ inline constexpr double TEMPLATE_LOD_ROWS[TEMPLATE_LOD_LEVELS_MAX] = {0, 16, 8, 
 // it, nor past this many rows; its outline sampled this often in each span.
 inline constexpr double OUTLINE_SPAN_MIN = 1.0 / 2048;
 inline constexpr size_t OUTLINE_ROWS_MAX = 768;
-inline constexpr int OUTLINE_SPAN_SAMPLES = 16;
+inline constexpr int OUTLINE_SPAN_SAMPLES = 32;
 // up to four lines of an outline at a row: each point (along the organ, across it)
 using OutlinePoints = std::array<std::array<double, 2>, 4>;
 
