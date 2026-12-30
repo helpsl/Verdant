@@ -117,7 +117,7 @@ void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf) {
   // Junction cap, top-down once every radius is final
   for (Branch* branch : branches) {
     if (branch->order == 0 || !branch->parentBranch) continue;
-    const double cap = branch->parentBranch->nodes[branch->parentIndex]->radius * orderSettings(settingsOrder(*branch)).junctionCap;
+    const double cap = branch->parentBranch->nodes[branch->parentIndex]->radius * junctionCapOf(*branch);
     for (Node* node : branch->nodes) node->radius = static_cast<float>(js::Min(node->radius, cap));
   }
 }

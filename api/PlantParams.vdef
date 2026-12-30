@@ -254,7 +254,8 @@ struct OrderParams {
   nutationWavelengthM: f64? = null @range(0.1, 3) @core(nutationWavelength)
   // Mesh rings per metre of axis. null = auto.
   segmentsPerM: f64? = null @core(segsPerM)
-  // A lateral's base radius at most this fraction of its parent's radius there.
+  // A lateral's base radius at most this fraction of its parent's radius there (not a fork's one
+  // shoot, which carries the axis on as thick).
   junctionCap01: f64 = 0.88 @core(junctionCap)
   // Radius factor at an axis's tip.
   tipTaper01: f64 = 0.35 @core(tipTaper)

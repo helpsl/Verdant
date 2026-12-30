@@ -512,6 +512,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   branch->seed = seed;
   branch->length = length;
   branch->early = growingEarly;
+  branch->carriesAxis = axisArgs.carriesAxis;
   if (site.basalRot > 0 && order == 0 && parentBranch == nullptr) branch->rottedTo = site.basalRot;
   if (site.tipDieback > 0) {
     const bool onDeadWood = parentBranch != nullptr && parentBranch->nodes[static_cast<size_t>(parentIndex)]->axisFraction >= parentBranch->deadFrom;
@@ -775,7 +776,8 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     }
 
     const double forceMagnitude = vector3::Len(totalForce);
-    if (forceMagnitude > 1e-5) {
+    // (an axis carried on past a fork leaves in line with it: it turns from its second step)
+    if (forceMagnitude > 1e-5 && !(i == 0 && branch->carriesAxis)) {
       const double maxBend = js::Min(0.42, settings.bendLimit * 2.5 * stepLength);
       const double bendAngle = maxBend * js::Tanh(forceMagnitude / maxBend);
       const Vec3 nextDirection = vector3::Norm(vector3::Add(vector3::Scale(direction, js::Cos(bendAngle)), vector3::Scale(vector3::Scale(totalForce, 1 / forceMagnitude), js::Sin(bendAngle))));
@@ -932,8 +934,10 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
         std::optional<Vec3> childNormal;
         if (isPad) childNormal = vector3::RotAxis(Transport(direction, normal, childDirection), childDirection, (Hash32(seed, i + 1, 200 + forkIndex) / 4294967296.0 - 0.5) * 0.7);
         const double childLength = length * axisRandom.range(settings.forkLengthMin, settings.forkLengthMax);
-        const AxisArgs args{order + 1, position, childDirection, childDirection, childLength, baseRadius * 0.68, branch, i + 1, swayAmount, static_cast<double>(Hash32(seed, i + 1, 100 + forkIndex)), childNormal,
-                            settings.forkContinuesAxis ? std::optional<int>(configOrder) : std::nullopt};
+        // (a fork's one shoot carries the axis on: it leaves along it, and turns to its own way as it grows)
+        const bool carriesAxis = forks == 1;
+        const AxisArgs args{order + 1, position, carriesAxis ? direction : childDirection, childDirection, childLength, baseRadius * 0.68, branch, i + 1, swayAmount, static_cast<double>(Hash32(seed, i + 1, 100 + forkIndex)), childNormal,
+                            settings.forkContinuesAxis ? std::optional<int>(configOrder) : std::nullopt, carriesAxis};
         queueAxis(branch, i + 1, args);
       }
       break; // the apex is spent

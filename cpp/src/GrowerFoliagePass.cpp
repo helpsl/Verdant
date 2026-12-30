@@ -1648,7 +1648,7 @@ void Grower::axisFoliage() {
     double radius = woodRadius(branch, node, atAge * yearsToMaturity);
     if (branch.order != 0 && branch.parentBranch) {
       const Node& parentNode = *nodesOf(*branch.parentBranch)[static_cast<size_t>(branch.parentIndex)];
-      radius = js::Min(radius, woodRadius(*branch.parentBranch, parentNode, atAge * yearsToMaturity) * orderSettings(settingsOrder(branch)).junctionCap);
+      radius = js::Min(radius, woodRadius(*branch.parentBranch, parentNode, atAge * yearsToMaturity) * junctionCapOf(branch));
     }
     return radius;
   };
