@@ -442,6 +442,25 @@ void Grower::placeClusters() {
         }
     return points;
   };
+  // a template's every vertex (its wood's and leaves'), and their centroid's direction from its base
+  std::vector<std::vector<Vec3>> vertices(pool.size());
+  std::vector<Vec3> centroidDirection(pool.size(), Vec3{0, 0, 1});
+  auto verticesOf = [&](size_t templateIndex) -> const std::vector<Vec3>& {
+    std::vector<Vec3>& points = vertices[templateIndex];
+    if (!points.empty()) return points;
+    const ClusterTemplate& clusterTemplate = pool[templateIndex];
+    Vec3 sum{0, 0, 0};
+    auto take = [&](const MeshBuffer& mesh) {
+      for (size_t k = 0; k + 2 < mesh.positions.size(); k += 3) {
+        points.push_back({mesh.positions[k], mesh.positions[k + 1], mesh.positions[k + 2]});
+        sum = vector3::Add(sum, points.back());
+      }
+    };
+    take(clusterTemplate.wood);
+    if (!clusterTemplate.levels.empty()) take(clusterTemplate.levels[0]);
+    if (vector3::Len(sum) > 1e-9) centroidDirection[templateIndex] = vector3::Norm(sum);
+    return points;
+  };
   for (Branch* branch : clusterRoots) {
     const ClusterDesc& cluster = *branch->cluster;
     const auto description = DescribeCluster(cluster);
@@ -483,6 +502,17 @@ void Grower::placeClusters() {
       instance.upward = vector3::RotAxis(instance.upward, axis, swing);
       instance.heading = vector3::RotAxis(instance.heading, axis, swing);
     }
+    // one still under the ground at any vertex (or whose base is too near it to swing so) is
+    // turned toward plumb and, failing that, lifted
+    if (heightOf(instance.base) > 0 && heightOf(instance.base) - clusterTemplate.bound * scale < LEAF_FLOOR) {
+      const std::vector<Vec3>& drawn = verticesOf(best);
+      const Placement held = heldOffGround({instance.base, {vector3::Scale(instance.right, scale), vector3::Scale(instance.upward, scale), vector3::Scale(instance.heading, scale)}},
+                                           vector3::Norm(instance.direction(centroidDirection[best])), drawn);
+      instance.base = held.position;
+      instance.right = vector3::Norm(held.axes[0]);
+      instance.upward = vector3::Norm(held.axes[1]);
+      instance.heading = vector3::Norm(held.axes[2]);
+    }
     if (setOf[best] < 0) {
       setOf[best] = static_cast<int>(sets.size());
       sets.push_back({});
@@ -491,7 +521,7 @@ void Grower::placeClusters() {
     ClusterSet& clusterSet = sets[size_t(setOf[best])];
     clusterSet.roots.push_back(branch);
     const Vec3 rightScaled = vector3::Scale(instance.right, scale), upScaled = vector3::Scale(instance.upward, scale), headingScaled = vector3::Scale(instance.heading, scale);
-    Append(clusterSet.instances, {cluster.base[0], cluster.base[1], cluster.base[2], rightScaled[0], rightScaled[1], rightScaled[2], upScaled[0], upScaled[1], upScaled[2], headingScaled[0], headingScaled[1], headingScaled[2], 0, 0, 0, 0, 1,
+    Append(clusterSet.instances, {instance.base[0], instance.base[1], instance.base[2], rightScaled[0], rightScaled[1], rightScaled[2], upScaled[0], upScaled[1], upScaled[2], headingScaled[0], headingScaled[1], headingScaled[2], 0, 0, 0, 0, 1,
                                   static_cast<double>(cluster.order), 1, cluster.wind0[0], 0, cluster.wind0[2]});
     clusterSet.instanceCount++;
     clusterSet.car.push_back(branch->parentBranch ? carAt(branch->parentBranch->nodes[size_t(branch->parentIndex)], cluster.base) : -1);

@@ -686,6 +686,7 @@ void Grower::emitCatkins(const Branch& onBranch, const std::vector<Node*>& onNod
         leafSet.lods.push_back(std::move(mesh));
       }
       leafSet.needleWidth = 2 * Clamp(config.staminateRadius, 0.0008, 0.2);
+      leafSet.heldOffGround = true;
       catkinTemplate = static_cast<int>(leafSets.size());
       leafSets.push_back(std::move(leafSet));
     }
@@ -1099,6 +1100,7 @@ void Grower::axisFoliage() {
       }
       leafSet.needleWidth = settings.scaleShootWidth * sizeScale;
       leafSet.needlesPerInstance = static_cast<int>(scaleRows * SCALES_PER_ROW + branchletCount * branchletRows * SCALES_PER_ROW);
+      leafSet.heldOffGround = true;
       const int id = static_cast<int>(leafSets.size());
       leafSets.push_back(std::move(leafSet));
       key[{radiusBin, sizeScale}] = id;
@@ -1134,6 +1136,7 @@ void Grower::axisFoliage() {
     for (const int lodStep : NEEDLE_LOD_STEPS) leafSet.lods.push_back(needleSpikes(needles, needleLength, halfWidth, baseColor, tipColor, lodStep));
     leafSet.needleWidth = 2 * halfWidth * segmentLength;
     leafSet.needlesPerInstance = static_cast<int>(sites * fascicleSize);
+    leafSet.heldOffGround = true;
     const int id = static_cast<int>(leafSets.size());
     leafSets.push_back(std::move(leafSet));
     key[{radiusBin, sizeScale}] = id;
@@ -1842,6 +1845,7 @@ void Grower::axisFoliage() {
     for (const int lodStep : NEEDLE_LOD_STEPS) leafSet.lods.push_back(needleSpikes(needles, 1, halfWidth, baseColor, tipColor, lodStep));
     leafSet.needleWidth = 2 * halfWidth * settings.leafSize;
     leafSet.needlesPerInstance = static_cast<int>(count);
+    leafSet.heldOffGround = true;
     const int id = static_cast<int>(leafSets.size());
     leafSets.push_back(std::move(leafSet));
     needleTuftCache[&settings] = id;

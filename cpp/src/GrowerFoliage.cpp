@@ -444,6 +444,7 @@ std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<dou
     LeafSet leafSet;
     leafSet.lods = std::move(lods);
     leafSet.bladeLods = true;
+    leafSet.heldOffGround = true;
     leafSet.lodSize = lodSize;
     leafSets.push_back(std::move(leafSet));
     if (outlineJitter > 0) useLeafSettings(&baseSettings, true); // cv goes out of scope: back to c0, which derives the same
@@ -508,6 +509,65 @@ Grower::LeafSet::Gone& Grower::goneOf(LeafSet& set) {
   return *set.gone;
 }
 
+Grower::Placement Grower::heldOffGround(const Placement& placement, const Vec3& along, const std::vector<Vec3>& drawn) const {
+  const double floor = LEAF_FLOOR, baseHeight = heightOf(placement.position);
+  auto lowestOf = [&](const std::array<Vec3, 3>& axes) {
+    const double x = vector3::Dot(axes[0], upAxis), y = vector3::Dot(axes[1], upAxis), z = vector3::Dot(axes[2], upAxis);
+    double lowest = js::POSITIVE_INFINITY;
+    for (const Vec3& point : drawn) lowest = js::Min(lowest, point[0] * x + point[1] * y + point[2] * z);
+    return baseHeight + lowest;
+  };
+  const std::array<Vec3, 3>& frame = placement.axes;
+  double lowest = lowestOf(frame);
+  if (lowest >= floor) return placement;
+  const Vec3 tilt = vector3::Cross(along, upAxis);
+  const Vec3 pivot = vector3::Len(tilt) > 1e-9 ? vector3::Norm(tilt) : vector3::Norm(frame[0]);
+  const double turnToUp = js::Acos(Clamp(vector3::Dot(along, upAxis), -1, 1));
+  Placement held = placement;
+  for (int step = 1; step <= GROUND_HOLD_STEPS && lowest < floor; step++) {
+    const double angle = turnToUp * step / GROUND_HOLD_STEPS;
+    const std::array<Vec3, 3> turned = {vector3::RotAxis(frame[0], pivot, angle), vector3::RotAxis(frame[1], pivot, angle), vector3::RotAxis(frame[2], pivot, angle)};
+    const double turnedLowest = lowestOf(turned);
+    if (turnedLowest > lowest) {
+      held.axes = turned;
+      lowest = turnedLowest;
+    }
+  }
+  if (lowest < floor) held.position = vector3::AddScaled(held.position, upAxis, floor - lowest);
+  return held;
+}
+
+// a leaf, needle set or catkin (row: its instance) held off the ground, its template bent as
+// drawn (and as not, for a host that draws it unbent); one whose base is on or under the ground
+// is left as it is
+void Grower::holdRowOffGround(LeafSet& set, std::array<float, LEAF_INST_STRIDE>& row) const {
+  if (set.lods.empty()) return;
+  const MeshBuffer& mesh = set.lods[0];
+  if (set.reach < 0) {
+    set.reach = 0;
+    for (size_t v = 0; v + 2 < mesh.positions.size(); v += 3) set.reach = js::Max(set.reach, vector3::Len({mesh.positions[v], mesh.positions[v + 1], mesh.positions[v + 2]}));
+  }
+  const Placement placement{{row[0], row[1], row[2]}, {Vec3{row[3], row[4], row[5]}, Vec3{row[6], row[7], row[8]}, Vec3{row[9], row[10], row[11]}}};
+  const double baseHeight = heightOf(placement.position);
+  const double scale = js::Max({vector3::Len(placement.axes[0]), vector3::Len(placement.axes[1]), vector3::Len(placement.axes[2])});
+  if (!(baseHeight > 0) || !(scale > 0) || baseHeight - set.reach * scale >= LEAF_FLOOR) return;
+  const double bendX = row[12], bendY = row[13], curl = row[14];
+  std::vector<Vec3> drawn;
+  drawn.reserve(mesh.positions.size() / 3 * 2);
+  for (size_t v = 0; v + 2 < mesh.positions.size(); v += 3) {
+    drawn.push_back({mesh.positions[v], mesh.positions[v + 1], mesh.positions[v + 2]});
+    if (!(curl < 1e-6)) {
+      const auto bent = BendLeafVertex(mesh.positions[v], mesh.positions[v + 1], mesh.positions[v + 2], 0, 0, 1, bendX, bendY, curl);
+      drawn.push_back({bent[0], bent[1], bent[2]});
+    }
+  }
+  const Placement held = heldOffGround(placement, vector3::Norm(placement.axes[2]), drawn);
+  for (size_t k = 0; k < 3; k++) {
+    row[k] = static_cast<float>(held.position[k]);
+    for (size_t axis = 0; axis < 3; axis++) row[3 + axis * 3 + k] = static_cast<float>(held.axes[axis][k]);
+  }
+}
+
 void Grower::keepLeafRow(LeafSet& set, std::initializer_list<double> values, const Timeline& timeline, const Span& life) {
   std::array<float, LEAF_INST_STRIDE> row{};
   std::transform(values.begin(), values.end(), row.begin(), [](double value) { return static_cast<float>(value); });
@@ -520,6 +580,9 @@ void Grower::keepLeafRow(LeafSet& set, std::initializer_list<double> values, con
     if (clusterRecord) return;
     lifetime[1] = static_cast<float>(ageYears);
   }
+  // (a cluster's template is held where the cluster is placed; one on the ground lies as it fell)
+  const std::array<float, LEAF_INST_STRIDE> grownRow = row;
+  if (set.heldOffGround && !clusterRecord) holdRowOffGround(set, row);
   if (clusterRecord || !(lifetime[1] <= ageYears)) {
     Extend(set.instances, row);
     Extend(set.timeline, timeline);
@@ -540,7 +603,7 @@ void Grower::keepLeafRow(LeafSet& set, std::initializer_list<double> values, con
   const double litterYears = js::Max(0, config.leafLitterYears);
   const float fell = lifetime[1];
   if (fellDry ? !isWeightless && litterYears > 0 && upAxis[1] > 0.3 && fellYearsAgo < litterYears : !set.isWood && litterYears > 0 && upAxis[1] > 0.3 && ageYears + drying.years < fell + litterYears)
-    Extend(gone.litter, std::array<float, LeafSet::LITTER_STRIDE>{row[0], row[1], row[2], row[9], row[10], row[11], row[17], row[18], fell});
+    Extend(gone.litter, std::array<float, LeafSet::LITTER_STRIDE>{grownRow[0], grownRow[1], grownRow[2], grownRow[9], grownRow[10], grownRow[11], grownRow[17], grownRow[18], fell});
 }
 
 std::vector<NodeFrame> Grower::frames(const std::vector<Node*>& nodes) {
