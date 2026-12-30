@@ -876,6 +876,7 @@ public:
     bool dehisces = false; // its instances split open when ripe (the open fruit another set's): none falls closed
     double colliderRadius = 0, colliderHeight = 0, massKg = 0;
     double length = UNDEFINED_NUMBER, tipZ = UNDEFINED_NUMBER;
+    double reach = 0; // the farthest a vertex of its template lies from the template's origin (template units)
     std::vector<float> cropOffsets;
     bool hasCropOffsets = false;
   };
@@ -922,6 +923,8 @@ public:
   Vec3 liftTo(const Vec3& point, double floor) const { return vector3::AddScaled(point, upAxis, floor - heightOf(point)); }
   double soilHeightOf(const Vec3& point) const { return vector3::Dot(point, soilAxis); }
   Vec3 liftToSoil(const Vec3& point, double floor) const { return vector3::AddScaled(point, soilAxis, floor - soilHeightOf(point)); }
+  // where a stem's roots leave it: its base, or in soil the soil under it where the base is set above the soil (a prostrate stem's)
+  Vec3 rootCollar(const Vec3& stemBase) const { return site.inSoil() && soilHeightOf(stemBase) > 0 ? liftToSoil(stemBase, 0) : stemBase; }
   Vec3 alongSubstrate(const Vec3& direction, double lift) const { return vector3::Norm(vector3::AddScaled(direction, upAxis, lift - vector3::Dot(direction, upAxis))); }
   int leafState(const Branch& br, const Node& node, double yearTime) const;
   double lightIn(const FoliageLight& foliageLight, const Vec3& p) const;

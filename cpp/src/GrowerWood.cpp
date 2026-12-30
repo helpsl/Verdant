@@ -238,8 +238,10 @@ void Grower::advanceInSoil(SoilAxisTip& tip, double targetHeight, double segment
   // till it is buried, and does not come back out
   const double ceiling = js::Max(-radius, soilHeightOf(position) - segmentLength * LATERAL_ROOT_BURYING_SLOPE);
   position = vector3::AddScaled(position, direction, segmentLength);
-  if (!response.earthGravity && soilHeightOf(position) > ceiling) {
-    position = liftToSoil(position, ceiling);
+  // (and at 1 g in soil none rises out of it: its axis runs on at the soil line at most)
+  const double rise = response.earthGravity ? 0 : ceiling;
+  if (!(response.earthGravity && response.outOfSoil) && soilHeightOf(position) > rise) {
+    position = liftToSoil(position, rise);
     const Vec3 buriedDirection = vector3::Norm(vector3::AddScaled(direction, soilAxis, -js::Max(0, vector3::Dot(direction, soilAxis))));
     normal = Transport(direction, normal, buriedDirection);
     direction = buriedDirection;
@@ -281,7 +283,7 @@ void Grower::lateralRoots() {
   const size_t stemCount = rosette ? 1 : stems.size();
   const double perStem = js::Max(2, js::Round(count / js::Sqrt(static_cast<double>(stemCount))));
   for (size_t stem = 0; stem < stemCount; stem++) {
-    const Vec3 collar = rosette ? Vec3{0, 0, 0} : Vec3(stems[stem]->nodes[0]->position);
+    const Vec3 collar = rosette ? Vec3{0, 0, 0} : rootCollar(stems[stem]->nodes[0]->position);
     const double collarRadius = rosette ? Clamp(effectiveLeafSize * 0.02, 0.003, 0.05) : woodRadius(*stems[stem], *stems[stem]->nodes[0], ageYears);
     for (double k = 0; k < perStem; k++) {
       const double azimuth = (k / perStem) * js::PI * 2 + rootRandom.nextSigned() * 0.35;
@@ -377,7 +379,7 @@ void Grower::stolons() {
         stem = candidate;
       }
     }
-    const Vec3 collar = stem->nodes[0]->position;
+    const Vec3 collar = rootCollar(stem->nodes[0]->position);
     const double collarRadius = woodRadius(*stem, *stem->nodes[0], ageYears);
     const double run = fullRun * stolonRandom.range(0.7, 1.15);
     const double arrival = yearsToMaturity * (initiation + (1 - initiation) * TUBER_ARRIVAL_SPREAD * (rank == 0 ? 0 : stolonRandom.next()));

@@ -52,6 +52,8 @@ constexpr double UMBEL_CLUSTER_MAX = 60, UMBEL_RAY_RADIUS = 0.0012;
 // how far a floating flower's base stands over the water (m)
 constexpr double SCAPE_FLOAT_RISE = 0.01;
 constexpr double RACEME_PEDICEL_RATIO = 0.6; // a raceme's pedicel, in petal lengths
+// an organ that would reach under the ground is turned up toward plumb in this many steps, till it clears
+constexpr int ORGAN_HOLD_STEPS = 16;
 // a raceme's rachis (radius at its base), in petal lengths, and its bounds (m): a heath's
 // 0.7 mm, an aloe's 4.5 mm
 constexpr double RACEME_RACHIS_RATIO = 0.18, RACEME_RACHIS_MIN = 0.0006, RACEME_RACHIS_MAX = 0.007;
@@ -241,6 +243,65 @@ struct ReproductionPass {
     return points;
   }
 
+  // `direction` from `from`, turned up just enough that the axis `reach` along it stays `clearance`
+  // over the ground (the leaves' floor): a stalk that would go into the ground meets it and runs on
+  // along it (one that clears keeps its direction)
+  Vec3 heldOffGround(const Vec3& from, const Vec3& direction, double reach, double clearance) const {
+    const double floor = Grower::LEAF_FLOOR + clearance, rise = vector3::Dot(direction, grower.upAxis);
+    if (!(reach > 0) || grower.heightOf(from) + reach * rise >= floor) return direction;
+    const double heldRise = Clamp((floor - grower.heightOf(from)) / reach, -1, 1);
+    const Vec3 level = vector3::Perp(direction, grower.upAxis);
+    const Vec3 heading = vector3::Len(level) > 1e-9 ? vector3::Norm(level) : grower.sideAxisX;
+    return vector3::Norm(vector3::AddScaled(vector3::Scale(heading, js::Sqrt(1 - heldRise * heldRise)), grower.upAxis, heldRise));
+  }
+  // an organ's place: its base and its template's axes (scaled)
+  struct Placement {
+    Vec3 position;
+    std::array<Vec3, 3> axes;
+  };
+  // an organ turned up about its base, in steps, till no vertex of its template (bent as drawn,
+  // and nodded as when ripe) lies under the ground (the leaves' floor); one whose base is too near
+  // the ground to clear so, turned to where it comes nearest and lifted the rest. One whose base
+  // is on or under the ground (a resting fruit, a tuber, a buried pod) is left as it is.
+  Placement heldOffGround(const Grower::ReproductionSet& reproductionSet, const Placement& placement, const Timeline& bend, double ripeNod) const {
+    const double floor = Grower::LEAF_FLOOR, baseHeight = grower.heightOf(placement.position);
+    const double scale = js::Max({vector3::Len(placement.axes[0]), vector3::Len(placement.axes[1]), vector3::Len(placement.axes[2])});
+    if (reproductionSet.onGround || !(baseHeight > 0) || baseHeight - reproductionSet.reach * scale >= floor) return placement;
+    const std::vector<float>& positions = reproductionSet.templateMesh.positions;
+    std::vector<Vec3> drawn;
+    drawn.reserve(positions.size() / 3);
+    const double nodCosine = js::Cos(ripeNod), nodSine = js::Sin(ripeNod);
+    for (size_t v = 0; v + 2 < positions.size(); v += 3) {
+      const auto bent = BendLeafVertex(positions[v], positions[v + 1], positions[v + 2], 0, 0, 1, bend[0], bend[1], bend[2]);
+      drawn.push_back({bent[0], bent[1], bent[2]});
+      if (ripeNod > 0) drawn.push_back({bent[0], bent[1] * nodCosine + bent[2] * nodSine, bent[2] * nodCosine - bent[1] * nodSine});
+    }
+    auto lowestOf = [&](const std::array<Vec3, 3>& axes) {
+      const double x = vector3::Dot(axes[0], grower.upAxis), y = vector3::Dot(axes[1], grower.upAxis), z = vector3::Dot(axes[2], grower.upAxis);
+      double lowest = js::POSITIVE_INFINITY;
+      for (const Vec3& point : drawn) lowest = js::Min(lowest, point[0] * x + point[1] * y + point[2] * z);
+      return baseHeight + lowest;
+    };
+    const std::array<Vec3, 3>& frame = placement.axes;
+    double lowest = lowestOf(frame);
+    if (lowest >= floor) return placement;
+    const Vec3 along = vector3::Norm(frame[2]), tilt = vector3::Cross(along, grower.upAxis);
+    const Vec3 pivot = vector3::Len(tilt) > 1e-9 ? vector3::Norm(tilt) : vector3::Norm(frame[0]);
+    const double turnToUp = js::Acos(Clamp(vector3::Dot(along, grower.upAxis), -1, 1));
+    Placement held = placement;
+    for (int step = 1; step <= ORGAN_HOLD_STEPS && lowest < floor; step++) {
+      const double angle = turnToUp * step / ORGAN_HOLD_STEPS;
+      const std::array<Vec3, 3> turned = {vector3::RotAxis(frame[0], pivot, angle), vector3::RotAxis(frame[1], pivot, angle), vector3::RotAxis(frame[2], pivot, angle)};
+      const double turnedLowest = lowestOf(turned);
+      if (turnedLowest > lowest) {
+        held.axes = turned;
+        lowest = turnedLowest;
+      }
+    }
+    if (lowest < floor) held.position = vector3::AddScaled(held.position, grower.upAxis, floor - lowest);
+    return held;
+  }
+
   Grower::ReproductionSet* findSet(int name, int variant) {
     for (auto& reproductionSet : grower.reproductionSets)
       if (reproductionSet.name == name && reproductionSet.variant == variant) return &reproductionSet;
@@ -265,6 +326,8 @@ struct ReproductionPass {
       fruitBodyIndices = SIZE_MAX;
       newSet.templateMesh = buildInto(build);
       const size_t bodyIndices = fruitBodyIndices;
+      for (size_t v = 0; v + 2 < newSet.templateMesh.positions.size(); v += 3)
+        newSet.reach = js::Max(newSet.reach, vector3::Len({newSet.templateMesh.positions[v], newSet.templateMesh.positions[v + 1], newSet.templateMesh.positions[v + 2]}));
       MeshBuffer coarse = buildInto(buildCoarse);
       if (!coarse.indices.empty() && coarse.indices.size() < newSet.templateMesh.indices.size()) {
         newSet.coarseLevels.push_back(std::move(coarse));
@@ -281,7 +344,9 @@ struct ReproductionPass {
       grower.reproductionSets.push_back(std::move(newSet));
       reproductionSet = &grower.reproductionSets.back();
     }
-    instanceInto(*reproductionSet, name, kind, position, axisX, axisY, axisZ, bend, timeline, sock);
+    const double ripeNod = name == Fruit || name == FruitOpen ? DegreesToRadians(Clamp(config.fruitRipeNodDeg, 0, 150)) : 0;
+    const Placement held = heldOffGround(*reproductionSet, {position, {axisX, axisY, axisZ}}, bend, ripeNod);
+    instanceInto(*reproductionSet, name, kind, held.position, held.axes[0], held.axes[1], held.axes[2], bend, timeline, sock);
   }
   void instanceInto(Grower::ReproductionSet& reproductionSet, int name, int kind, const Vec3& position, const Vec3& axisX, const Vec3& axisY, const Vec3& axisZ,
                     const Timeline& bend, const Timeline& timeline, const Sock& sock) {
@@ -1512,13 +1577,13 @@ struct ReproductionPass {
     }
     if (type == InflorescenceLayout::Solitary || type == InflorescenceLayout::Strobilus) {
       const bool isRest = type == InflorescenceLayout::Solitary && config.prostrate > 0.35 && config.fruitScale > 0.08;
-      const Vec3 headPosition = site.hasCulm || isRest ? site.position
-                                                       : vector3::AddScaled(site.position, peduncleDirection, type == InflorescenceLayout::Strobilus ? 0.05 : config.peduncleLen * 0.55);
-      const double peduncleRadius = solitaryPeduncleRadius();
+      const double peduncleRadius = solitaryPeduncleRadius(), peduncleReach = type == InflorescenceLayout::Strobilus ? 0.05 : config.peduncleLen * 0.55;
+      const Vec3 heldPeduncle = heldOffGround(site.position, peduncleDirection, peduncleReach, peduncleRadius);
+      const Vec3 headPosition = site.hasCulm || isRest ? site.position : vector3::AddScaled(site.position, heldPeduncle, peduncleReach);
       if (!site.hasCulm && !isRest)
         stalk(site.position, headPosition, peduncleRadius, peduncleRadius * 0.8, type == InflorescenceLayout::Strobilus ? HexRgb(config.barkColor.view()) : stalkColor, site.wind,
               site.order, site.occlusion, 0.06);
-      const Vec3 unitDirection = vector3::Norm(vector3::Add(vector3::Scale(peduncleDirection, 0.42), vector3::Scale(grower.gravityDirection, grower.sensedGravity * config.fruitGrav * 0.88)));
+      const Vec3 unitDirection = vector3::Norm(vector3::Add(vector3::Scale(heldPeduncle, 0.42), vector3::Scale(grower.gravityDirection, grower.sensedGravity * config.fruitGrav * 0.88)));
       emitUnit({headPosition, unitDirection, side, site.wind, site.order, site.occlusion}, type == InflorescenceLayout::Strobilus ? 0 : bloom,
                type == InflorescenceLayout::Strobilus ? js::Max(0.5, fruit) : fruit, ripe);
       return;
@@ -1722,6 +1787,16 @@ struct ReproductionPass {
     const bool onScape = type == InflorescenceLayout::Spike && site.hasCulm;
     double rachisLength = spikelets ? js::Max(0.28, grower.effectiveLeafSize * 0.32) : onScape ? 0
                                                                                                : config.peduncleLen;
+    // a panicle on a scape takes its girth from the scape's
+    // and a raceme on one carries on from its top
+    const double scapeGirth = type == InflorescenceLayout::Panicle && site.hasCulm ? config.scapeRadius : 0;
+    const double rachisRadius = !IsNull(config.rachisRadius)                        ? Clamp(config.rachisRadius, 0.0003, 0.05)
+                                : type == InflorescenceLayout::TieredWhorl          ? 0.028
+                                : type == InflorescenceLayout::Panicle              ? js::Max({0.007, config.fruitScale * 0.16, scapeGirth * 0.5})
+                                : type == InflorescenceLayout::Spike                ? js::Max(0.0008, config.spikeRadius * SPIKE_AXIS_RATIO * 1.2)
+                                : site.hasCulm && !spikelets                        ? config.scapeRadius * 0.5
+                                : type == InflorescenceLayout::Raceme && !spikelets ? Clamp(config.petalLength * RACEME_RACHIS_RATIO, RACEME_RACHIS_MIN, RACEME_RACHIS_MAX)
+                                                                                    : 0.007;
     std::vector<Vec3> points, directions, normals;
     auto layRachis = [&]() {
       Vec3 rachisPosition = site.position, rachisDirection = vector3::Norm(site.direction), rachisNormal = InitialNormal(rachisDirection);
@@ -1738,6 +1813,11 @@ struct ReproductionPass {
           const Vec3 nextDirection = vector3::Norm(vector3::Add(vector3::Scale(rachisDirection, js::Cos(angle)), vector3::Scale(vector3::Scale(steer, 1 / steerSize), js::Sin(angle))));
           rachisNormal = Transport(rachisDirection, rachisNormal, nextDirection);
           rachisDirection = nextDirection;
+        }
+        const Vec3 heldDirection = heldOffGround(rachisPosition, rachisDirection, rachisLength / steps, rachisRadius);
+        if (heldDirection != rachisDirection) {
+          rachisNormal = Transport(rachisDirection, rachisNormal, heldDirection);
+          rachisDirection = heldDirection;
         }
         rachisPosition = vector3::AddScaled(rachisPosition, rachisDirection, rachisLength / steps);
         points.push_back(rachisPosition);
@@ -1791,7 +1871,7 @@ struct ReproductionPass {
         }
         radial = vector3::RotAxis(facing, at.direction, secund ? (place - 0.5) * racemeArc : place * js::PI * 2);
       }
-      const Vec3 outDirection = vector3::Norm(vector3::Add(vector3::Scale(radial, 0.7), vector3::Scale(at.direction, 0.7)));
+      const Vec3 outDirection = heldOffGround(at.position, vector3::Norm(vector3::Add(vector3::Scale(radial, 0.7), vector3::Scale(at.direction, 0.7))), racemePedicel, 0);
       const Vec3 unitDirection = vector3::Norm(vector3::Add(outDirection, vector3::Scale(grower.gravityDirection, grower.sensedGravity * config.fruitGrav * 0.85)));
       return RacemeUnit{u, Mix(1, 0.72, u), at, radial, outDirection, vector3::AddScaled(at.position, outDirection, racemePedicel), unitDirection};
     };
@@ -1823,16 +1903,6 @@ struct ReproductionPass {
         layRachis();
       }
     }
-    // a panicle on a scape takes its girth from the scape's
-    // and a raceme on one carries on from its top
-    const double scapeGirth = type == InflorescenceLayout::Panicle && site.hasCulm ? config.scapeRadius : 0;
-    const double rachisRadius = !IsNull(config.rachisRadius)                        ? Clamp(config.rachisRadius, 0.0003, 0.05)
-                                : type == InflorescenceLayout::TieredWhorl          ? 0.028
-                                : type == InflorescenceLayout::Panicle              ? js::Max({0.007, config.fruitScale * 0.16, scapeGirth * 0.5})
-                                : type == InflorescenceLayout::Spike                ? js::Max(0.0008, config.spikeRadius * SPIKE_AXIS_RATIO * 1.2)
-                                : site.hasCulm && !spikelets                        ? config.scapeRadius * 0.5
-                                : type == InflorescenceLayout::Raceme && !spikelets ? Clamp(config.petalLength * RACEME_RACHIS_RATIO, RACEME_RACHIS_MIN, RACEME_RACHIS_MAX)
-                                                                                    : 0.007;
     const double pedicelRadius = js::Max({0.0025, config.fruitScale * 0.07, scapeGirth * 0.15});
     for (int s = 0; s < steps; s++)
       stalk(points[size_t(s)], points[size_t(s) + 1], Mix(rachisRadius, rachisRadius * 0.45, static_cast<double>(s) / steps),
@@ -1867,7 +1937,7 @@ struct ReproductionPass {
         const double tierUnits = js::Max(2, js::Round(unitsPerTier * envelope)), lateralLength = rachisLength * 0.24 * envelope;
         for (double k = 0; k < tierUnits; k++) {
           const Vec3 radial = vector3::RotAxis(samplePoint.normal, samplePoint.direction, tier * 1.618 + (k / tierUnits) * js::PI * 2);
-          const Vec3 lateralDirection = vector3::Norm(vector3::Add(vector3::Scale(radial, 0.85), vector3::Scale(samplePoint.direction, 0.52)));
+          const Vec3 lateralDirection = heldOffGround(samplePoint.position, vector3::Norm(vector3::Add(vector3::Scale(radial, 0.85), vector3::Scale(samplePoint.direction, 0.52))), lateralLength, pedicelRadius);
           const Vec3 stalkEnd = vector3::AddScaled(samplePoint.position, lateralDirection, lateralLength);
           stalk(samplePoint.position, stalkEnd, pedicelRadius, pedicelRadius * 0.8, stalkColor, site.wind, site.order, site.occlusion, 0);
           const Vec3 unitDirection = vector3::Norm(vector3::Add(vector3::Scale(lateralDirection, 0.35), vector3::Scale(grower.gravityDirection, grower.sensedGravity * config.fruitGrav * 0.85)));
