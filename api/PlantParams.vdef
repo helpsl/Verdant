@@ -86,9 +86,10 @@ enum LightKind { None Distant Point }
 // circling the plant, an orbit).
 enum LightPath { Fixed Sun Keyframes }
 
-// What the plant grows on: none; one of the built-in props, drawn with it (meshes.support);
-// or Given, the caller's own shapes (support.capsules and support.boxes), not drawn.
-enum SupportKind { None Stake Trellis Mesh Pergola Pillar Wall Pod Given }
+// What the plant grows on: none, or one of the built-in props, drawn with it (meshes.support).
+// Each is made of shapes as the caller's are (support.primitives): posts, wires and beams are
+// capsules, a wall a box; the pod a ball the plant grows inside and climbs.
+enum SupportKind { None Stake Trellis Mesh Pergola Pillar Wall Pod }
 
 // The growing medium's own surface in the output (PlantOutput.medium): none; its surface at the
 // soil line, a disc; or a block of it under that line, a cylinder (a plug, a root ball, a pot's fill).
@@ -916,6 +917,8 @@ struct Environment {
   // 1 - exp(-years / its time)).
   dryness01: f64? = null @range(0, 1) @core(dryness)
   support: Support
+  obstacles: Obstacles
+  bounds: GrowingSpace
   medium: Medium
 }
 
@@ -990,8 +993,8 @@ struct LightKeyframe {
 
 // A support the plant grows on (a scene prop, meshes.support), or the caller's own shapes.
 struct Support {
-  // Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod, Given (the
-  // caller's capsules and boxes).
+  // Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod (SupportKind):
+  // a built-in prop, drawn; with or without the caller's shapes below.
   kind: SupportKind = None @core(supportMode)
   // Support Height.
   heightM: f64 = 2 @range(0.3, 5) @core(supportHeight)
@@ -1008,38 +1011,64 @@ struct Support {
   // Albedo of the support (post, wires, wall).
   // Weathered wood about 0.1 .. 0.3, galvanised wire and painted posts up to 0.85.
   albedo: Albedo = [0.254, 0.171, 0.093] @range(0.02, 0.85) @core(supportColor)
-  // With kind Given: posts, pipes, rails, wires and beams, each the points within its radius
-  // of a segment (PlantOutput's SupportCapsule without its colour). Climbers climb them and
-  // every axis keeps out of them, turned aside or stopped at their surface. Not drawn: the
-  // caller has them.
-  capsules: GivenCapsule[] @core(givenCapsules)
-  // With kind Given: walls, fences, shelves and planks, each a box (PlantOutput's SupportBox
-  // without its colour), held and kept out of as the capsules are. Not drawn.
-  boxes: GivenBox[] @core(givenBoxes)
+  // The caller's supports (posts, pipes, rails, wires, walls, shelves, planks), with any kind:
+  // climbers climb them and are held by them, and every axis keeps out of them, turned aside or
+  // stopped at their surface. Not drawn: the caller has them.
+  primitives: Primitive[] @core(supportPrimitives)
+  halfSpaces: HalfSpace[] @core(supportHalfSpaces)
   // Reach Past a Support (m): how far an axis that has come within this of a support may
   // grow from it; there it turns back to it, or hangs where gravity pulls, and goes no
   // further. Held from its first point within reach (a stem rooted further off grows to the
-  // support freely). null: 0.3 for Given, no limit for the built-in kinds.
+  // support freely). null: 0.3 with the caller's supports (primitives, halfSpaces), else no limit.
   reachM: f64? = null @range(0.02, 5) @core(supportReach)
 }
 
-// A capsule of support.capsules, in the plant's frame (m, +Y up, the plant's base at the origin).
-struct GivenCapsule {
-  // The segment's start (m).
-  start: f64[3]
-  // The segment's end (m); the start again for a ball.
-  end: f64[3]
-  // Its radius (m): a 40 mm pipe's 0.02.
-  radius: f64 @range(0.001, 5)
+// Shapes the plant keeps out of but does not climb (furniture, a neighbour's trunk, the
+// glass of a cabinet seen from outside): every axis turns aside or stops at their surface, as at
+// a support's.
+struct Obstacles {
+  primitives: Primitive[] @core(obstaclePrimitives)
+  halfSpaces: HalfSpace[] @core(obstacleHalfSpaces)
 }
 
-// A box of support.boxes, in the plant's frame (m): the points center ± a share of each half axis.
-struct GivenBox {
+// Shapes the plant keeps inside (a growing space: a grow box, a shelf's height, a cabinet; several
+// intersect, the plant inside all), above the ground (roots in the soil are not held): every
+// axis, leaf, flower, fruit and organ above the ground. A shoot reaching a bound turns along it
+// or stops there, as a grower trains or pinches one; a leaf, flower or fruit that would reach
+// past it is grown smaller (its instance scaled about its base) until it fits, and a leaf,
+// frond or runner organ shorter; a stored organ's mesh (a linear set's) and what is built as a
+// mesh outside the templates is pressed in to the bound's surface. Flower and fruit stalks and
+// tendrils keep their length (they start on stems kept inside). With none: the plant grows as
+// it would in the open.
+struct GrowingSpace {
+  primitives: Primitive[] @core(boundPrimitives)
+  halfSpaces: HalfSpace[] @core(boundHalfSpaces)
+}
+
+// A shape of the caller's, in the plant's frame (m, +Y up, the plant's base at the origin): the
+// points within radiusM of the box center ± a share of each half axis (a box swept by a ball).
+// A box: its three half axes and radiusM 0. A capsule (a post, a wire, a pipe): one half axis
+// along it, half its segment (start center - it, end center + it), the other two 0, and its
+// radius. A ball: all three 0 and its radius. A capsule lying more than 45° off upright is a
+// beam or wire climbers run along; an upright one a post they climb.
+struct Primitive {
   // Its centre (m).
   center: f64[3]
   // Its three half axes (m), each a direction and half the box's length along it, at right
-  // angles to each other.
+  // angles to each other; 0 for an axis it has no length along.
   halfAxes: f64[3][3]
+  // How far round the box it reaches (m): 0 for a box, a capsule's or ball's radius.
+  radiusM: f64 @range(0, 5)
+}
+
+// A half-space of the caller's, in the plant's frame: the points behind a plane, those p with
+// (p - point) · normal <= 0 (a floor, a wall's face, a ceiling: as a support or obstacle the
+// plant grows on the side the normal points to, as a bound behind it).
+struct HalfSpace {
+  // A point on the plane (m).
+  point: f64[3]
+  // Out of the half-space (unit length or not; only its direction counts).
+  normal: f64[3]
 }
 
 // Time: years to maturity, seasons of foliage.

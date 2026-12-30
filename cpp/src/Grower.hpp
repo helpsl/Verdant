@@ -350,6 +350,9 @@ public:
   const CropMotion& cropOf(const Node& node) const { return cropMotions[size_t(node.cropMotion)]; }
   void cropBend(); // PASS 6: the crop's weight
   void finish();   // the taproot, the collider, the instances gone by the age, the crop's year
+  // the bounds (environment.bounds, a pod) above the ground: every instance grown smaller about
+  // its base till it fits, every organ shorter, every vertex built outside them pressed in
+  void keepInBounds();
   // as packing starts: the nodes and axes go (and what refers to them), leaving the tubes,
   // organs, templates, instance streams and the plant's totals
   void releaseAxes();

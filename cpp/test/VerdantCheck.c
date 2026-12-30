@@ -1,4 +1,4 @@
-/* verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights] PRESET.json ...
+/* verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds] PRESET.json ...
  *
  * Grows each preset (presets/<name>.json: its "params" member, the JSON VerdantGenerate
  * takes) and prints a line of hashes of what the library gave:
@@ -33,6 +33,11 @@
  * --lights checks instead that each preset grows with every light of environment.lights set,
  * each through every one of its keyframes, at its gravity and at 0 g, and that the last
  * light's last keyframe is read (without it the key is another).
+ *
+ * --bounds checks instead that each preset grown in a growing space (environment.bounds: a box
+ * 0.59 m wide, 0.44 m high, 1.25 m deep from the ground up) stays inside it at ages 0.25, 0.5,
+ * 0.75 and 1: its tubes, every instance's template placed and its organs (organsAsMesh), to
+ * within BOUND_SLACK_M.
  *
  * --golden FILE compares each line with the one recorded in FILE (test/golden.txt) and
  * fails on a difference: every platform's build, the WebAssembly one included, must give
@@ -886,6 +891,145 @@ static int lightsCheck(const char* path, const char* name) {
   return ok;
 }
 
+/* --bounds: the growing space each preset is grown in (environment.bounds.primitives, a box
+ * 0.59 x 0.44 x 1.25 m from the ground up), and how far past it the plant may reach: about the
+ * tubes' thickening after they grow (the pipe model) and quantisation. */
+#define BOUND_SLACK_M 0.006
+static const double BOUND_LOW[3] = {-0.295, 0, -0.625}, BOUND_HIGH[3] = {0.295, 0.44, 0.625};
+static const char* const BOUND_BOX = "\"environment.bounds.primitives\": [{\"center\": [0, 0.22, 0], \"halfAxes\": [[0.295, 0, 0], [0, 0.22, 0], [0, 0, 0.625]], \"radiusM\": 0}]";
+
+typedef struct Excursion {
+  double far;
+  const char* what;
+} Excursion;
+/* how far a point, or a ball round it, reaches past the box (above the ground only) */
+static void excursion(Excursion* excursion, const double p[3], double radius, const char* what) {
+  if (p[1] < 0) return;
+  for (int k = 0; k < 3; k++) {
+    const double below = BOUND_LOW[k] - (p[k] - radius), above = p[k] + radius - BOUND_HIGH[k];
+    const double out = k == 1 && p[1] - radius < 0 ? above : (below > above ? below : above);
+    if (out > excursion->far) {
+      excursion->far = out;
+      excursion->what = what;
+    }
+  }
+}
+static void meshExcursion(Excursion* far, const VerdantBlock* block, const VerdantMeshStream* mesh, const char* what) {
+  uint32_t count = 0;
+  const float* positions = mesh ? VerdantMeshStreamGetPosition(block, mesh, &count) : NULL;
+  for (uint32_t i = 0; positions && i < mesh->vertexCount; i++) {
+    const double p[3] = {positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]};
+    excursion(far, p, 0, what);
+  }
+}
+/* the tubes (each point and its radius), every instance's template (its first level placed)
+ * and the organs (HostOptions organsAsMesh) */
+static Excursion plantExcursion(const VerdantBlock* block) {
+  static const char* const KIND[5] = {"leaf", "needles", "cluster", "flower", "fruit"};
+  Excursion far = {0, "-"};
+  const VerdantPlantResult* result = VerdantPlantResultOf(block);
+  const VerdantPlantOutput* plant = &result->plant;
+  const VerdantTubeSet* tubes = &plant->tubes;
+  uint32_t count = 0;
+  const uint8_t* points = VerdantTubeSetGetPoints(block, tubes, &count);
+  for (uint32_t j = 0; j < tubes->pointCount; j++) {
+    double p[3];
+    uint16_t value = 0;
+    for (int k = 0; k < 3; k++) {
+      memcpy(&value, points + (size_t)j * 16 + k * 2, 2);
+      p[k] = tubes->positionMin[k] + value / 65535.0 * tubes->positionRange[k];
+    }
+    memcpy(&value, points + (size_t)j * 16 + 8, 2);
+    excursion(&far, p, value / 65535.0 * tubes->radiusMax, "tube");
+  }
+  meshExcursion(&far, block, VerdantPlantOutputGetOrganMesh(block, plant), "organ");
+  uint32_t templateCount = 0, setCount = 0;
+  const VerdantTemplate* templates = VerdantPlantResultGetTemplates(block, result, &templateCount);
+  const VerdantInstanceSet* sets = VerdantPlantOutputGetInstanceSets(block, plant, &setCount);
+  for (uint32_t s = 0; s < setCount; s++) {
+    const VerdantTemplate* tmpl = NULL;
+    for (uint32_t i = 0; i < templateCount; i++)
+      if (templates[i].id == sets[s].templateId) tmpl = &templates[i];
+    if (!tmpl || sets[s].litter) continue;
+    uint32_t partCount = 0;
+    const VerdantTemplatePart* parts = VerdantTemplateGetParts(block, tmpl, &partCount);
+    const uint8_t* instances = VerdantInstanceSetGetInstances(block, &sets[s], &count);
+    for (uint32_t i = 0; i < sets[s].count; i++) {
+      const uint8_t* row = instances + (size_t)i * 24;
+      double base[3], q[4];
+      uint16_t value = 0;
+      int16_t rotation[4];
+      for (int k = 0; k < 3; k++) {
+        memcpy(&value, row + k * 2, 2);
+        base[k] = sets[s].positionMin[k] + value / 65535.0 * sets[s].positionRange[k];
+      }
+      memcpy(&value, row + 6, 2);
+      const double scale = halfFloat(value);
+      memcpy(rotation, row + 8, 8);
+      double length = 0;
+      for (int k = 0; k < 4; k++) length += (q[k] = rotation[k] / 32767.0) * q[k];
+      length = length > 0 ? sqrt(length) : 1;
+      const double x = q[0] / length, y = q[1] / length, z = q[2] / length, w = q[3] / length;
+      const double turn[3][3] = {{1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)},
+                                 {2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)},
+                                 {2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)}};
+      for (uint32_t part = 0; part < partCount; part++) {
+        const uint32_t* levels = (const uint32_t*)VerdantBlockData(block, parts[part].lods.offset);
+        if (!parts[part].lods.count || !levels[0]) continue;
+        const VerdantTemplateMesh* mesh = (const VerdantTemplateMesh*)VerdantBlockData(block, levels[0]);
+        const uint16_t* positions = VerdantTemplateMeshGetPosition(block, mesh, &count);
+        for (uint32_t v = 0; v < mesh->vertexCount; v++) {
+          double local[3], p[3];
+          for (int k = 0; k < 3; k++) local[k] = mesh->positionMin[k] + positions[v * 3 + k] / 65535.0 * mesh->positionRange[k];
+          for (int k = 0; k < 3; k++) p[k] = base[k] + scale * (turn[k][0] * local[0] + turn[k][1] * local[1] + turn[k][2] * local[2]);
+          excursion(&far, p, 0, KIND[tmpl->kind < 5 ? tmpl->kind : 0]);
+        }
+      }
+    }
+  }
+  return far;
+}
+
+static int boundsCheck(const char* path, const char* name) {
+  static const double AGES[4] = {0.25, 0.5, 0.75, 1};
+  size_t size = 0, paramsLength = 0;
+  char* json = readFile(path, &size);
+  const char* paramsJson = json ? memberValue(json, size, "params", &paramsLength) : NULL;
+  if (!paramsJson) {
+    fprintf(stderr, "%s: can't read its params\n", name);
+    free(json);
+    return 0;
+  }
+  int ok = 1;
+  double worst = 0;
+  for (int a = 0; ok && a < 4; a++) {
+    char more[512];
+    snprintf(more, sizeof more, "%s, \"age01\": %g, \"organsAsMesh\": true, \"roots.belowGround\": false", BOUND_BOX, AGES[a]);
+    char* params = withMembers(paramsJson, paramsLength, more);
+    const VerdantBlock* grown = whole(VerdantGenerate(params, (uint32_t)strlen(params), 0, NULL, 0));
+    if (!grown) {
+      uint32_t length = 0;
+      const char* why = VerdantError(&length);
+      fprintf(stderr, "%s: in its bounds: %.*s\n", name, (int)length, why);
+      ok = 0;
+    } else {
+      const Excursion far = plantExcursion(grown);
+      if (far.far > worst) worst = far.far;
+      if (far.far > BOUND_SLACK_M) {
+        fprintf(stderr, "%s: at age %g a %s reaches %.4f m past its bounds\n", name, AGES[a], far.what, far.far);
+        ok = 0;
+      }
+    }
+    free(params);
+    free(joinedBlock);
+    joinedBlock = NULL;
+  }
+  if (ok) printf("ok   %s in its bounds at every age (the furthest %.4f m past)\n", name, worst);
+  VerdantOutputFree();
+  free(json);
+  return ok;
+}
+
 /* The recorded lines, one a preset, sorted by name. */
 typedef struct Golden {
   char (*lines)[LINE_LENGTH];
@@ -929,10 +1073,11 @@ int main(int argc, char** argv) {
   const char* mediumShape = argc > 2 && strcmp(argv[1], "--medium") == 0 ? argv[2] : NULL;
   const int litterMap = argc > 1 && strcmp(argv[1], "--litter-map") == 0;
   const int everyLight = argc > 1 && strcmp(argv[1], "--lights") == 0;
+  const int inBounds = argc > 1 && strcmp(argv[1], "--bounds") == 0;
   if (goldenPath || recordPath || mediumShape) first = 3;
-  if (litterMap || everyLight) first = 2;
+  if (litterMap || everyLight || inBounds) first = 2;
   if (first >= argc) {
-    fprintf(stderr, "verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights] PRESET.json ...\n");
+    fprintf(stderr, "verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds] PRESET.json ...\n");
     return 2;
   }
   Golden golden = {NULL, 0};
@@ -961,6 +1106,10 @@ int main(int argc, char** argv) {
     }
     if (everyLight) {
       failures += !lightsCheck(argv[i], name);
+      continue;
+    }
+    if (inBounds) {
+      failures += !boundsCheck(argv[i], name);
       continue;
     }
     if (!presetLine(argv[i], name, line)) {

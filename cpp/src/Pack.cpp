@@ -2830,7 +2830,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   if (config.organsAsMesh) seasonSpans.mesh(*grower.leaves);
   if (grower.tubes.dieDown) seasonSpans.add((*grower.tubes.dieDown)[0], (*grower.tubes.dieDown)[1]);
   const std::vector<std::array<double, 2>> seasonChanges = seasonSpans.merged(grower.seasonKeys);
-  const SupportShapes supports = SupportPrimitives(grower.support, config);
+  const SupportShapes supports = DrawnSupport(grower.support);
   // (the organs built into one mesh: only for organsAsMesh, the page's exporter)
   Stream organStream = ToStream(*grower.leaves);
   PackedTubes packedTubes = PackTubes(grower.tubes);

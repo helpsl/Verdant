@@ -292,7 +292,7 @@ void Grower::cropBend() {
       const std::optional<Surface> nearest = QuerySurface(bent, support), restNearest = QuerySurface(rest, support);
       if (nearest && restNearest && nearest->distance > support->reach && restNearest->distance <= support->reach + FLOAT_SLACK_M) bent = vector3::AddScaled(nearest->closest, nearest->normal, support->reach);
     }
-    if (support->keepsOut() && !KeepOut(bent, support, radius)) bent = rest;
+    if (!KeepOut(bent, support, radius)) bent = rest;
     return bent;
   };
   // the tubes: a point moves as its node
@@ -573,9 +573,91 @@ void Grower::releaseAxes() {
   for (ReproductionSet& reproductionSet : reproductionSets) reproductionSet.car = reproductionSet.windCar = {};
 }
 
+void Grower::keepInBounds() {
+  if (!support || !support->bounded) return;
+  auto inside = [&](const Vec3& p) { return heightOf(p) < 0 || Inside(p, support); };
+  // (halved this often: within a thousandth of the largest that fits)
+  constexpr int FIT_STEPS = 10;
+  auto fit = [&](const auto& fits) {
+    if (fits(1)) return 1.0;
+    double low = 0, high = 1;
+    for (int k = 0; k < FIT_STEPS; k++) (fits((low + high) / 2) ? low : high) = (low + high) / 2;
+    return low;
+  };
+  // an instance row's base and axes (x, y, z of its template): grown smaller about the base
+  auto fitRows = [&](std::vector<float>& rows, int count, const std::vector<const std::vector<float>*>& templates) {
+    if (count <= 0) return;
+    const size_t stride = rows.size() / size_t(count);
+    for (int j = 0; j < count; j++) {
+      float* row = &rows[size_t(j) * stride];
+      Vec3 base = {row[0], row[1], row[2]};
+      if (!inside(base) && KeepOut(base, support, 0))
+        for (size_t k = 0; k < 3; k++) row[k] = static_cast<float>(base[k]);
+      auto fits = [&](double scale) {
+        for (const std::vector<float>* positions : templates)
+          for (size_t i = 0; i + 2 < positions->size(); i += 3) {
+            Vec3 world = base;
+            for (size_t k = 0; k < 3; k++) world = vector3::AddScaled(world, {row[3 + 3 * k], row[4 + 3 * k], row[5 + 3 * k]}, scale * (*positions)[i + k]);
+            if (!inside(world)) return false;
+          }
+        return true;
+      };
+      const double scale = fit(fits);
+      for (size_t k = 3; k < 12; k++) row[k] = static_cast<float>(row[k] * scale);
+    }
+  };
+  for (LeafSet& leafSet : leafSets)
+    if (!leafSet.lods.empty()) fitRows(leafSet.instances, leafSet.instanceCount, {&leafSet.lods[0].positions});
+  for (ReproductionSet& reproductionSet : reproductionSets) fitRows(reproductionSet.instances, reproductionSet.instanceCount, {&reproductionSet.templateMesh.positions});
+  for (ClusterSet& clusterSet : clusterSets) {
+    const ClusterTemplate& clusterTemplate = (*clusterContext->pool)[size_t(clusterSet.templateIndex)];
+    std::vector<const std::vector<float>*> templates = {&clusterTemplate.wood.positions};
+    if (!clusterTemplate.levels.empty()) templates.push_back(&clusterTemplate.levels[0].positions);
+    fitRows(clusterSet.instances, clusterSet.instanceCount, templates);
+  }
+  // a vertex at p pressed in (a recorded organ's at its age: p = position + (age - 1) rate)
+  auto press = [&](std::vector<float>& positions, const std::vector<double>* rate, double age) {
+    for (size_t i = 0; i + 2 < positions.size(); i += 3) {
+      const double grown = rate && i + 2 < rate->size() ? age - 1 : 0;
+      Vec3 p{};
+      for (size_t k = 0; k < 3; k++) p[k] = positions[i + k] + grown * (rate ? (*rate)[i + k] : 0);
+      if (inside(p) || !KeepOut(p, support, 0)) continue;
+      for (size_t k = 0; k < 3; k++) positions[i + k] = static_cast<float>(p[k] - grown * (rate ? (*rate)[i + k] : 0));
+    }
+  };
+  press(leaves->positions, nullptr, 1);
+  press(reproduction->positions, nullptr, 1);
+  // organs: shorter about their base till they fit (a stalk keeps its fruit's length and a
+  // tendril its reach: they start on stems kept inside); a recorded set's vertices pressed in
+  for (const std::unique_ptr<OrganSet>& organSet : bladeOrgans) {
+    if (organSet->kind == OrganKind::Stalk || organSet->kind == OrganKind::Tendril) continue;
+    if (organSet->kind == OrganKind::Linear) {
+      press(organSet->mesh.positions, &organSet->rate, organSet->age);
+      continue;
+    }
+    std::vector<Organ> organs = std::move(organSet->organs);
+    for (Organ& organ : organs) {
+      const LinearInAge length = organ.length;
+      auto fits = [&](double scale) {
+        organ.length = {length[0] * scale, length[1] * scale};
+        organSet->organs.assign(1, organ);
+        MeshBuffer mesh;
+        EvalOrganSetBody(*organSet, organSet->age, mesh);
+        for (size_t i = 0; i + 2 < mesh.positions.size(); i += 3)
+          if (!inside({mesh.positions[i], mesh.positions[i + 1], mesh.positions[i + 2]})) return false;
+        return true;
+      };
+      const double scale = fit(fits);
+      organ.length = {length[0] * scale, length[1] * scale};
+    }
+    organSet->organs = std::move(organs);
+  }
+}
+
 void Grower::finish() {
   taproot();
   tubers();
+  keepInBounds();
   // a simple trunk or bounding collider
   double maxY = 0.5, maxRadius = 0.2;
   for (size_t i = 0; i < tubes.points.size(); i += TUBE_POINT_STRIDE) {

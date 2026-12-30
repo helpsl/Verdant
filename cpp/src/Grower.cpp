@@ -326,7 +326,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
     if (IsNull(settings.earlyShootStart)) {
       settings.earlyShootStart = (k < js::Round(config.orders) - 2 && config.meristemLayout == MeristemLayout::BranchingAxes && config.yearsToMaturity >= 3 &&
                                   settings.crossSectionMode != CrossSection::Ribbed && settings.crossSectionMode != CrossSection::CladodeFlat &&
-                                  !(settings.stemChlorophyll > 0.5) && settings.climbingMode == ClimbingMode::None && config.supportMode == SupportKind::None)
+                                  !(settings.stemChlorophyll > 0.5) && settings.climbingMode == ClimbingMode::None && !(support && support->climbed))
                                      ? js::Min(settings.spawnStart, 0.05)
                                      : settings.spawnStart;
     }
@@ -866,8 +866,9 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     } else if (reachLimited) {
       held = withinReach(position);
     }
-    // a Given support is an obstacle: the axis turns aside along its surface, or stops, short of it
-    if (support && support->keepsOut()) {
+    // the kept shapes (supports, obstacles, bounds): the axis turns aside along the surface, or
+    // stops, short of it
+    if (support && support->kept) {
       const double clearance = baseRadius * (1 - 0.55 * axisFraction);
       const double contact = FirstContact(stepStart, position, support, clearance);
       if (contact < 1) {
