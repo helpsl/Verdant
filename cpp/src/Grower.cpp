@@ -285,6 +285,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
   ageYears = age * yearsToMaturity;
   leafAgeScale = Mix(0.38, 1.0, age);
   foliageYears = js::Max(0.05, config.foliageSeasons);
+  renewalYears = js::Max(0, config.foliageRenewalYears);
   juvenileYears = js::Max(foliageYears, Clamp(config.juvenileFoliageFraction, 0, 1) * yearsToMaturity);
 
   meristem = config.meristemLayout;
@@ -407,8 +408,8 @@ int Grower::leafState(const Branch& branch, const Node& node, double yearTime) c
   if (!(node.formedAt <= yearTime) || yearTime >= branch.bareFrom) return 0;
   if (node.formedAt >= branch.renewFrom) return 2;
   const double leafAge = yearTime - node.formedAt;
-  return leafAge < foliageYears ? 2 : (IsUndef(node.spurOff) || yearTime < node.spurOff) ? 1
-                                                                                         : 0;
+  return leafAge < foliageYearsOf(branch) ? 2 : (IsUndef(node.spurOff) || yearTime < node.spurOff) ? 1
+                                                                                                   : 0;
 }
 
 double Grower::lightIn(const FoliageLight& foliageLight, const Vec3& point) const {
