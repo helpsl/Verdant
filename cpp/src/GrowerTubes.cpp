@@ -332,7 +332,7 @@ TubeSet Grower::collectTubes() {
   };
   auto makeCap = [&](const Branch& branch, double start, double end) {
     if (branch.order == 0 || !branch.parentBranch) return;
-    const double k = orderSettings(settingsOrder(branch)).junctionCap;
+    const double k = junctionCapOf(branch);
     std::vector<double> capRadii(CAP_GRID + 1);
     const WoodRule parentRule = woodRule(*branch.parentBranch, *nodesOf(*branch.parentBranch)[branch.parentIndex]);
     for (int cell = 0; cell <= CAP_GRID; cell++) capRadii[cell] = radiusAt(*branch.parentBranch, branch.parentIndex, start + (end - start) * cell / CAP_GRID, parentRule) * k;
@@ -532,6 +532,11 @@ TubeSet Grower::collectTubes() {
           for (const double along : PAD_END_POINTS) outlinePoint(along);
       }
       fitRadiusKeys(branch, static_cast<int>(i), appearTime, xEnd, rule, keys);
+      // an axis carried on past a fork starts as thick as its parent ends
+      if (i == 0 && branch.carriesAxis && branch.parentBranch) {
+        const size_t parentRecord = nodePoints[branch.parentBranch][static_cast<size_t>(branch.parentIndex)] * TUBE_POINT_STRIDE + 6;
+        for (int k = 0; k < 2 * TUBE_KEYS; k++) keys[k] = pointRecords[parentRecord + static_cast<size_t>(k)];
+      }
       previousRule = rule;
       previousTint = tint;
       previousOcclusion = occlusion;

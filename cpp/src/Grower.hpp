@@ -267,6 +267,7 @@ struct Branch {
   float deadStandYears = 0; // how long its dead wood stands before it falls (wood.deadBranchYearsPerCm; from the tubes on)
   int8_t canLeaf = -1;
   bool early = false;
+  bool carriesAxis = false; // a fork's one shoot: the axis carried on past its spent apex, as thick
   bool isAerial = false, inCluster = false;
   bool hasShownTime = false;
   bool lostShoots = false;
@@ -304,6 +305,7 @@ struct AxisArgs {
   double baseWind{}, seed{};
   std::optional<Vec3> startNormal;
   std::optional<int> settingsOrder;
+  bool carriesAxis = false;
 };
 struct QueuedAxis {
   Branch* parent{};
@@ -981,6 +983,8 @@ public:
     return node.isJuvenile ? juvenileConfigs[index] : orderSettings(order);
   }
   static int settingsOrder(const Branch& branch) { return branch.settingsOrder; }
+  // a lateral's base radius at most this share of its parent's there (an axis carried on: all of it)
+  double junctionCapOf(const Branch& branch) const { return branch.carriesAxis ? 1.0 : orderSettings(settingsOrder(branch)).junctionCap; }
   // yearTime: NaN while growing
   std::vector<double> nodeLeafAreas(const Branch& br, double yearTime = js::NOT_A_NUMBER, double multiplier = 1, bool young = false) const;
   // A short shoot's base, direction and tip, from its own hash, so a flowering spur's cluster
