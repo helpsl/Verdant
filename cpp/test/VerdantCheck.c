@@ -1127,7 +1127,7 @@ static int organMeshCheck(const char* path, const char* name, int fruitStalks, i
   const VerdantTemplate* templates = ok ? VerdantPlantResultGetTemplates(block, VerdantPlantResultOf(block), &templateCount) : NULL;
   const VerdantInstanceSet* instanceSets = ok ? VerdantPlantOutputGetInstanceSets(block, plant, &instanceSetCount) : NULL;
   int fruitCount = 0, loose = 0;
-  double worstFruit = 0;
+  double worstFruit = 0, mostTurn = 0;
   for (uint32_t s = 0; ok && fruitStalks && s < instanceSetCount; s++) {
     int fruitSet = 0;
     for (uint32_t t = 0; t < templateCount; t++)
@@ -1136,8 +1136,12 @@ static int organMeshCheck(const char* path, const char* name, int fruitStalks, i
     const uint8_t* instances = VerdantInstanceSetGetInstances(block, &instanceSets[s], &count);
     const int16_t* loadOffset = loaded ? VerdantInstanceSetGetLoadOffset(block, &instanceSets[s], &count) : NULL;
     const double* loadOffsetMax = loadOffset ? VerdantInstanceSetGetLoadOffsetMax(block, &instanceSets[s]) : NULL;
+    const int16_t* loadTurn = loaded ? VerdantInstanceSetGetLoadTurn(block, &instanceSets[s], &count) : NULL;
+    const double* loadTurnMax = loadTurn ? VerdantInstanceSetGetLoadTurnMax(block, &instanceSets[s]) : NULL;
     for (uint32_t i = 0; i < instanceSets[s].count; i++) {
-      double origin[3], nearest = INFINITY;
+      double origin[3], nearest = INFINITY, turn = 0;
+      for (int k = 0; loadTurnMax && k < 3; k++) turn += (loadTurn[i * 3 + k] / 32767.0 * *loadTurnMax) * (loadTurn[i * 3 + k] / 32767.0 * *loadTurnMax);
+      if (sqrt(turn) > mostTurn) mostTurn = sqrt(turn);
       for (int k = 0; k < 3; k++) {
         uint16_t code = 0;
         memcpy(&code, instances + (size_t)i * 24 + k * 2, 2);
@@ -1218,6 +1222,7 @@ static int organMeshCheck(const char* path, const char* name, int fruitStalks, i
            reproductiveOrgans->vertexCount, setsSeen[VerdantOrganSetKindBladeOrganSet], setsSeen[VerdantOrganSetKindLinearOrganSet], setsSeen[VerdantOrganSetKindFrondOrganSet],
            setsSeen[VerdantOrganSetKindRecordedOrganSet], furthest);
     if (fruitStalks) printf("; %d fruit on %zu stalks (the furthest %.5f m off a stalk's end), each stalk on a stem or stalk (the furthest %.5f m off)", fruitCount, stalkCount, worstFruit, worstStart);
+    if (loaded) printf(", the fruit turned under the crop by up to %.3f rad", mostTurn);
     if (fruitStalks && onClusters) printf(", %d on twig clusters (each within %.4f m of a cluster's vertex)", onClusters, worstCluster);
     printf("\n");
   }

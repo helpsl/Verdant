@@ -262,4 +262,6 @@ if(VERDANT_CHECK)
   endforeach()
   # And that the fruit hang on their stalks' ends and the stalks start on their stems.
   add_test(NAME fruit-stalks COMMAND verdant-check --fruit-stalks ${_root}/presets/tomato.json ${_root}/presets/grape.json ${_root}/presets/apple.json ${_root}/presets/rose.json)
+  # And under the full crop: every part moved to its loaded state (loadOffset).
+  add_test(NAME loaded-fruit-stalks COMMAND verdant-check --loaded-fruit-stalks ${_root}/presets/tomato.json ${_root}/presets/grape.json ${_root}/presets/apple.json)
 endif()
