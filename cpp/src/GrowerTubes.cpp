@@ -556,8 +556,11 @@ TubeSet Grower::collectTubes() {
     tubeCorners.resize(tubeRecords.size() / TUBE_STRIDE, 0);
     tubeCorners.push_back(static_cast<float>(corners));
     windRecords.insert(windRecords.end(), {branch.windFrequency, std::fmod(branch.seed, WIND_PHASE_STEPS) / WIND_PHASE_STEPS * 2 * js::PI});
+    // (a stem whose foot stands above the soil line, as a creeping stem's held off the ground,
+    // rounded there: its open end would show)
+    const auto startCap = static_cast<double>(!branch.parentBranch && soilHeightOf(nodes[0]->position) > 0 ? TUBE_CAP_ROUND : TUBE_CAP_NONE);
     tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(pointRecords.size()) / TUBE_POINT_STRIDE - first, branch.parentBranch ? static_cast<double>(tubeIndex[branch.parentBranch]) : -1,
-                                           parentPoint, death, static_cast<double>(branch.order), TUBE_CAP_NONE, static_cast<double>(TUBE_CAP_ROUND | (profiled ? TUBE_PROFILED : 0))});
+                                           parentPoint, death, static_cast<double>(branch.order), startCap, static_cast<double>(TUBE_CAP_ROUND | (profiled ? TUBE_PROFILED : 0))});
   }
   for (Branch* aerialRoot : aerialRoots) {
     const RootPlan* origin = aerialRoot->rootPlanIndex >= 0 ? &rootPlan[aerialRoot->rootPlanIndex] : nullptr;
