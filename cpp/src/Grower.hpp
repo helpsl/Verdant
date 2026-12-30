@@ -270,7 +270,8 @@ struct Branch {
   bool isAerial = false, inCluster = false;
   bool hasShownTime = false;
   bool lostShoots = false;
-  bool diedShaded = false; // its leaves shaded out, it died standing: its wood may stand on dead
+  bool renewsFoliage = false; // a lateral axis's nodes keep foliage growth.foliageRenewalYears past foliageSeasons
+  bool diedShaded = false;    // its leaves shaded out, it died standing: its wood may stand on dead
   bool hasLeafAreasAt = false;
   bool hasBareGrid = false;
   bool hasNodesAll = false, hasMatureNodes = false;
@@ -604,6 +605,8 @@ public:
   static constexpr double GROWTH_CURVE_RATE = 2.5, GROWTH_CURVE_POWER = 1.5;
   static constexpr double MAX_GROUND_SLOPE_DEG = 60;
   double foliageYears, juvenileYears;
+  double foliageYearsOf(const Branch& branch) const { return branch.renewsFoliage ? foliageYears + renewalYears : foliageYears; }
+  double renewalYears = 0;
   MeristemLayout meristem;
   int maxOrders, effectiveMaxOrder;
   double effectiveProstration;

@@ -1064,6 +1064,17 @@ struct Growth {
   // bud each year it is lit, a spray holding several years' increments (Kozlowski and Pallardy,
   // Physiology of Woody Plants); a short shoot or spur likewise for years.
   twigExtensionYears: f64 = 1 @range(1, 20)
+  // Foliage Renewal (Years): how many years past foliageSeasons a lateral axis (a limb, a
+  // spray or a twig; not the main stem) keeps foliage at each of its nodes: as its first
+  // needles fall, the node's buds put out new leafy shoot in their place, so the axis stays
+  // clothed back from its tip over its last foliageSeasons plus this many years of growth, and
+  // a fine twig stays leafy and alive that much longer. Each needle still falls after
+  // foliageSeasons (the litter as before); an axis in too deep a shade for its order's
+  // shadeTolerance01 still loses its leaves and dies at the shade checks. 0 = none (an axis
+  // bare once its needles fall). A conifer whose foliage is borne on short-lived shoots its
+  // limbs keep putting out anew, as the coast redwood's sprays, the shoot systems shed whole
+  // and replaced from buds on the woody shoots behind them.
+  foliageRenewalYears: f64 = 0 @range(0, 200)
   // Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies
   // on the ground under the plant before it has rotted away, drawn there as instances in
   // rosette.deadLeafAlbedo (InstanceSet.litter; none at 0 g); 0 none. Measured, to about a
