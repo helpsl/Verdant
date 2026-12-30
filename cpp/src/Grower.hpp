@@ -874,6 +874,7 @@ public:
     bool dehisces = false; // its instances split open when ripe (the open fruit another set's): none falls closed
     double colliderRadius = 0, colliderHeight = 0, massKg = 0;
     double length = UNDEFINED_NUMBER, tipZ = UNDEFINED_NUMBER;
+    double reach = 0; // the farthest a vertex of its template lies from the template's origin (template units)
     std::vector<float> cropOffsets;
     bool hasCropOffsets = false;
   };
