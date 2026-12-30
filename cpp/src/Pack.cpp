@@ -955,6 +955,40 @@ std::vector<uint32_t> TubeOutputOrder(const TubeSet& tubeSet, const std::vector<
   }
   return outputOrder;
 }
+// Each point's frame normal as it goes out (TubeSet point bytes 6..7). A tube leaving its
+// parent's last point (a fork's shoots) carries on the parent's frame: the parent's last frame
+// normal carried onto the tube's first segment by the least turn, and every point's normal of
+// the tube turned about its tangent by the one angle that takes its first to that, so the bark's
+// line u = 0 runs on across the joint and still does not twist along the tube. Other tubes keep
+// their axes' normals. Parents come before their children in outputOrder.
+template <typename PlaceOut>
+std::vector<Vec3> TubeFrameNormals(const TubeSet& tubeSet, const std::vector<size_t>& pointsOut, const std::vector<uint32_t>& outputOrder, const PlaceOut& placeOut) {
+  const std::vector<float>&tubes = tubeSet.tubes, &points = tubeSet.points;
+  std::vector<Vec3> normals(points.size() / TUBE_POINT_STRIDE);
+  for (size_t j = 0; j < normals.size(); j++) normals[j] = {points[j * TUBE_POINT_STRIDE + 3], points[j * TUBE_POINT_STRIDE + 4], points[j * TUBE_POINT_STRIDE + 5]};
+  // the tangent a host draws point j of a tube with (TubeSet: from its neighbours)
+  auto tangentAt = [&](size_t first, size_t count, size_t j) {
+    return vector3::Norm(vector3::Sub(placeOut(first, std::min(j + 1, first + count - 1)), placeOut(first, j > first ? j - 1 : j)));
+  };
+  for (const uint32_t tube : outputOrder) {
+    const float* record = &tubes[size_t(tube) * TUBE_STRIDE];
+    const auto first = static_cast<size_t>(record[0]), count = pointsOut[tube];
+    if (record[2] < 0 || count < 2) continue;
+    const auto parent = static_cast<size_t>(record[2]), seat = static_cast<size_t>(record[3]);
+    const auto parentFirst = static_cast<size_t>(tubes[parent * TUBE_STRIDE]), parentCount = pointsOut[parent];
+    if (parentCount < 2 || seat + 1 != parentCount) continue;
+    const Vec3 parentTangent = tangentAt(parentFirst, parentCount, parentFirst + seat), tangent = tangentAt(first, count, first);
+    const Vec3 parentNormal = vector3::Perp(normals[parentFirst + seat], parentTangent), ownNormal = vector3::Perp(normals[first], tangent);
+    if (!(vector3::Len(parentNormal) > 1e-6 && vector3::Len(ownNormal) > 1e-6)) continue;
+    const Vec3 carried = Transport(parentTangent, vector3::Norm(parentNormal), tangent), own = vector3::Norm(ownNormal);
+    const double turn = js::Atan2(vector3::Dot(vector3::Cross(own, carried), tangent), vector3::Dot(own, carried));
+    for (size_t j = first; j < first + count; j++) {
+      const Vec3 axis = tangentAt(first, count, j), across = vector3::Perp(normals[j], axis);
+      if (vector3::Len(across) > 1e-6) normals[j] = vector3::RotAxis(vector3::Norm(across), axis, turn);
+    }
+  }
+  return normals;
+}
 // Each point's lobes under the limbs its tube bears (TubeCrossSection; point bytes 12..15): two
 // a point, each x, y across the tube (along its frame normal, and tangent × frame normal) × the
 // point's radius. A limb a fifth of its parent's radius or more swells its parent under it by
@@ -967,7 +1001,7 @@ struct TubeLobeSet {
   std::vector<double> lobes, onset, shed, shedTimes;
 };
 template <typename PlaceOut>
-TubeLobeSet TubeLobes(const TubeSet& tubeSet, const std::vector<size_t>& pointsOut, const PlaceOut& placeOut) {
+TubeLobeSet TubeLobes(const TubeSet& tubeSet, const std::vector<size_t>& pointsOut, const std::vector<Vec3>& frameNormals, const PlaceOut& placeOut) {
   constexpr double LIMB_LEAST = 0.2, LIMB_FULL = 1.0 / 3, LOBE_MOST = 0.6;
   TubeLobeSet out;
   if (!(tubeSet.limbLobe > 0 && tubeSet.oldWoodFull > 0)) return out;
@@ -1004,8 +1038,8 @@ TubeLobeSet TubeLobes(const TubeSet& tubeSet, const std::vector<size_t>& pointsO
     for (size_t q = 0; q < count; q++) {
       // the frame the viewer draws the point with
       const Vec3 tangent = unit(vector3::Sub(place[std::min(q + 1, count - 1)], place[q > 0 ? q - 1 : q]));
-      const float* normal = &points[(first + q) * TUBE_POINT_STRIDE + 3];
-      across[q] = unit(vector3::AddScaled({normal[0], normal[1], normal[2]}, tangent, -(normal[0] * tangent[0] + normal[1] * tangent[1] + normal[2] * tangent[2])));
+      const Vec3& normal = frameNormals[first + q];
+      across[q] = unit(vector3::AddScaled(normal, tangent, -vector3::Dot(normal, tangent)));
       side[q] = vector3::Cross(tangent, across[q]);
     }
     auto radiusAt = [&](size_t q, double time) { return TubeRadiusAt(points, (first + q) * TUBE_POINT_STRIDE, time); };
@@ -1105,7 +1139,8 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
   };
   Vec3 positionMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, positionMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   double timeMax = age, radiusMax = 0, growthRadiusMax = 0, turnMax = 0, frequencyMax = 0;
-  const TubeLobeSet lobeSet = TubeLobes(tubeSet, pointsOut, placeOut);
+  const std::vector<Vec3> frameNormals = TubeFrameNormals(tubeSet, pointsOut, outputOrder, placeOut);
+  const TubeLobeSet lobeSet = TubeLobes(tubeSet, pointsOut, frameNormals, placeOut);
   const std::vector<double>&lobes = lobeSet.lobes, &lobeOnset = lobeSet.onset;
   for (const double lobe : lobes) packed.lobeMax = js::Max(packed.lobeMax, js::Abs(lobe));
   for (const double lobe : lobeSet.shed) packed.lobeMax = js::Max(packed.lobeMax, js::Abs(lobe));
@@ -1162,7 +1197,7 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
       const size_t pointOffset = j * TUBE_POINT_STRIDE, out = pointIndexOf[j], pointByteOffset = out * TUBE_POINT_BYTES, growthPointOffset = out * TUBE_GROWTH_POINT_BYTES;
       const Vec3 place = placeOut(first, j);
       for (size_t k = 0; k < 3; k++) Put<uint16_t>(packed.pointBytes, pointByteOffset + k * 2, static_cast<uint16_t>(Unorm(place[k], positionMin[k], range[k], 65535)));
-      const auto octNormal = OctEncode(points[pointOffset + 3], points[pointOffset + 4], points[pointOffset + 5]);
+      const auto octNormal = OctEncode(frameNormals[j][0], frameNormals[j][1], frameNormals[j][2]);
       Put<int8_t>(packed.pointBytes, pointByteOffset + 6, static_cast<int8_t>(octNormal[0]));
       Put<int8_t>(packed.pointBytes, pointByteOffset + 7, static_cast<int8_t>(octNormal[1]));
       Put<uint16_t>(packed.pointBytes, pointByteOffset + 8, static_cast<uint16_t>(radiusMax > 0 ? js::Min(65535, js::Round(TubeRadiusAt(points, pointOffset, end) / radiusMax * 65535)) : 0));

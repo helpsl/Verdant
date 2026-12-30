@@ -795,7 +795,7 @@ record InstanceSet {
 // | bytes | type | meaning |
 // |---|---|---|
 // | 0..5   | unorm16 × 3 | position: positionMin + value × positionRange (m) |
-// | 6..7   | snorm8 × 2 | frame normal, octahedral: a unit vector across the tube where u = 0 (orthogonalise against the curve's tangent) |
+// | 6..7   | snorm8 × 2 | frame normal, octahedral: a unit vector across the tube where u = 0 (orthogonalise against the curve's tangent); on a fork's shoot run on from its parent's (A fork, below) |
 // | 8..9   | unorm16 | radius: value / 65535 × radiusMax (m) |
 // | 10     | unorm8 | ambient occlusion |
 // | 11     | unorm8 | tint: 0..1 along tintColors (stops evenly spaced) |
@@ -812,6 +812,16 @@ record TubeSet {
   positionMin: f64[3]
   positionRange: f64[3]
   radiusMax: f64
+  // A fork: a tube whose parent point is its parent's last (its parent's points drawn, or with
+  // `growth` all it has, less one) carries on its parent's bark, the shoots of a fork running on
+  // from the axis they end. Its frame normals are the parent's carried on: the parent's at that
+  // point, made square to the parent's tangent there and carried onto the tube's first tangent by
+  // the least turn, is the tube's first; each of its points' is turned about its tangent by that
+  // same angle, so u = 0 runs on across the fork and does not twist along the tube. Its bark's
+  // place along it starts where the parent's is at that point: its v (the arc length a host lays
+  // the bark's pattern by) is the parent's v there plus its own arc length, so a host that starts
+  // each tube's pattern at a place of its own starts a fork's shoot at its parent's. Its shape
+  // (old wood's flutes and lumps, which go by its own length) is its own.
   // A joint. A tube whose base lies within 0.75 of its parent's radius of the parent's point (a
   // branch, or a lateral root from its stem's base) is seated there: P that point, a the parent's
   // axis at it (its tangent), r the tube's base radius and t its first segment's direction (all
