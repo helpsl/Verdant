@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <map>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -151,6 +152,7 @@ LeafContext& Grower::bladeX() {
   leafContext.alongSubstrate = alongFunction;
   leafContext.baseLeafColor = baseLeafColor;
   leafContext.bladeLod = bladeLod;
+  leafContext.outlineTolerance = outlineTolerance;
   leafContext.gravityDirection = gravityDirection;
   leafContext.heightOf = heightFunction;
   leafContext.leafRandom = &leafSource;
@@ -354,6 +356,19 @@ MeshBuffer OneBladeLevel(const MeshBuffer& full, const MeshBuffer& coarse) {
 double VariantDraw(int variant, uint32_t salt, int i) {
   return Hash32(0x5eed5eed, salt, variant, i) / 4294967296.0 * 2 - 1;
 }
+// a leaf template's variant: its outline's lobes, teeth and tip moved by leaf.outlineJitter01,
+// hanging straight (its instances curl by the sag)
+std::unique_ptr<Params> VariantLeafSettings(const Params& settings, int variant, double outlineJitter) {
+  auto draw = [variant](int i) { return VariantDraw(variant, 0x1eaf, i); };
+  auto heldVariant = std::make_unique<Params>(settings);
+  Params& variantSettings = *heldVariant;
+  variantSettings.laminaSag = 0;
+  variantSettings.normalBias = 0;
+  variantSettings.marginLobeDepth = Clamp(js::OrElse(settings.marginLobeDepth, 0) * (1 + outlineJitter * 0.6 * draw(1)), 0, 0.95);
+  variantSettings.marginSerration = js::Max(0, js::OrElse(settings.marginSerration, 0) * (1 + outlineJitter * 0.6 * draw(2)));
+  variantSettings.laminaApexShape = Clamp(js::OrElse(settings.laminaApexShape, 0) + outlineJitter * 0.5 * draw(3), 0, 1);
+  return heldVariant;
+}
 } // namespace
 
 uint64_t LeafSetKey(const Grower::LeafSet& leafSet) {
@@ -373,6 +388,22 @@ uint64_t LeafSetKey(const Grower::LeafSet& leafSet) {
   return hash;
 }
 
+MeshBuffer Grower::leafTemplateLevel(int lod) {
+  // (the leaf made far from the plant, so nothing of it meets the ground)
+  const Vec3 templateOrigin = vector3::Scale(upAxis, 1000);
+  bladeLod = lod;
+  MeshBuffer lodMesh;
+  leaves = &lodMesh;
+  emitFoliarOrgan(templateOrigin, {0, 0, 1}, {1, 0, 0}, 1, {0, 0, 0}, 0);
+  for (size_t i = 0; i < lodMesh.positions.size(); i += 3) {
+    lodMesh.positions[i] = static_cast<float>(lodMesh.positions[i] - templateOrigin[0]);
+    lodMesh.positions[i + 1] = static_cast<float>(lodMesh.positions[i + 1] - templateOrigin[1]);
+    lodMesh.positions[i + 2] = static_cast<float>(lodMesh.positions[i + 2] - templateOrigin[2]);
+  }
+  for (float& value : lodMesh.occlusion) value = 1;
+  return lodMesh;
+}
+
 std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<double> coil) {
   auto& templatesByCoil = leafTemplateCache[settings];
   auto found = templatesByCoil.find(coil);
@@ -388,22 +419,14 @@ std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<dou
   baseSettings.normalBias = 0;
   useLeafSettings(&baseSettings, true);
   if (coil) vernationCoil = *coil;
-  const Vec3 templateOrigin = vector3::Scale(upAxis, 1000);
   const int variantCount = static_cast<int>(Clamp(js::Round(settings->leafVariants), 1, 16));
   const double outlineJitter = Clamp(js::OrElse(settings->leafOutlineJitter, 0), 0, 1);
   for (int variant = 0; variant < variantCount; variant++) {
     const double phase = ((variant + 0.5) / variantCount) * js::PI * 2;
     std::unique_ptr<Params> heldVariant;
     if (outlineJitter > 0) {
-      auto draw = [variant](int i) { return VariantDraw(variant, 0x1eaf, i); };
-      heldVariant = std::make_unique<Params>(*settings);
-      Params& variantSettings = *heldVariant;
-      variantSettings.laminaSag = 0;
-      variantSettings.normalBias = 0;
-      variantSettings.marginLobeDepth = Clamp(js::OrElse(settings->marginLobeDepth, 0) * (1 + outlineJitter * 0.6 * draw(1)), 0, 0.95);
-      variantSettings.marginSerration = js::Max(0, js::OrElse(settings->marginSerration, 0) * (1 + outlineJitter * 0.6 * draw(2)));
-      variantSettings.laminaApexShape = Clamp(js::OrElse(settings->laminaApexShape, 0) + outlineJitter * 0.5 * draw(3), 0, 1);
-      useLeafSettings(&variantSettings, true);
+      heldVariant = VariantLeafSettings(*settings, variant, outlineJitter);
+      useLeafSettings(heldVariant.get(), true);
       if (coil) vernationCoil = *coil;
     }
     PRNG spineRandom(Hash32(0x5917e, variant));
@@ -412,16 +435,7 @@ std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<dou
     bladeLengthMaxValue = 0;
     bladeContext.bladeLengthMax = &bladeLengthMaxValue;
     for (int lod = 0; lod < BLADE_LOD_LEVELS; lod++) {
-      bladeLod = lod;
-      MeshBuffer lodMesh;
-      leaves = &lodMesh;
-      emitFoliarOrgan(templateOrigin, {0, 0, 1}, {1, 0, 0}, 1, {0, 0, 0}, 0);
-      for (size_t i = 0; i < lodMesh.positions.size(); i += 3) {
-        lodMesh.positions[i] = static_cast<float>(lodMesh.positions[i] - templateOrigin[0]);
-        lodMesh.positions[i + 1] = static_cast<float>(lodMesh.positions[i + 1] - templateOrigin[1]);
-        lodMesh.positions[i + 2] = static_cast<float>(lodMesh.positions[i + 2] - templateOrigin[2]);
-      }
-      for (float& value : lodMesh.occlusion) value = 1;
+      MeshBuffer lodMesh = leafTemplateLevel(lod);
       if (lod > 0) {
         const double k = MeshArea(lods[0]) / js::Max(1e-12, MeshArea(lodMesh));
         if (k > 0.5 && k < 3)
@@ -455,6 +469,49 @@ std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<dou
   useLeafSettings(keepLeafSettings);
   templatesByCoil[coil] = ids;
   return ids;
+}
+
+void Grower::fitLeafOutlines() {
+  if (!(config.outlineToleranceM > 0)) return;
+  MeshBuffer* keepBuffer = leaves;
+  const DrawSource keepLeafSource = leafSource;
+  const double keepCount = leafCount;
+  const Params* keepLeafSettings = leafSettings;
+  // (sets of one shape are one template: each judged at the longest instance of any of them)
+  std::map<uint64_t, double> lengthMaxByShape;
+  for (const LeafSet& leafSet : leafSets) {
+    double& lengthMax = lengthMaxByShape[LeafSetKey(leafSet)];
+    lengthMax = js::Max(lengthMax, leafSet.lengthMax);
+  }
+  for (const auto& [settings, templatesByCoil] : leafTemplateCache) {
+    for (const auto& [coil, ids] : templatesByCoil) {
+      // (as leafTemplates made them: each variant's settings, coil and draws)
+      const auto heldBase = std::make_unique<Params>(*settings);
+      heldBase->laminaSag = 0;
+      heldBase->normalBias = 0;
+      const double outlineJitter = Clamp(js::OrElse(settings->leafOutlineJitter, 0), 0, 1);
+      for (size_t variant = 0; variant < ids.size(); variant++) {
+        LeafSet& leafSet = leafSets[static_cast<size_t>(ids[variant])];
+        const double lengthMax = lengthMaxByShape[LeafSetKey(leafSet)];
+        if (!(lengthMax > 0) || leafSet.lods.empty()) continue;
+        const std::unique_ptr<Params> heldVariant = outlineJitter > 0 ? VariantLeafSettings(*settings, static_cast<int>(variant), outlineJitter) : nullptr;
+        useLeafSettings(heldVariant ? heldVariant.get() : heldBase.get(), true);
+        if (coil) vernationCoil = *coil;
+        PRNG spineRandom(Hash32(0x5917e, static_cast<int>(variant)));
+        leafSource = settings->leafComplexity == LeafComplexity::SpineCluster ? DrawSource::live(spineRandom)
+                                                                              : DrawSource::forTemplate(((static_cast<double>(variant) + 0.5) / static_cast<double>(ids.size())) * js::PI * 2);
+        outlineTolerance = config.outlineToleranceM / lengthMax;
+        leafSet.lods[0] = leafTemplateLevel(0);
+        outlineTolerance = 0;
+      }
+    }
+  }
+  bladeLod = meshBladeLod;
+  leaves = keepBuffer;
+  leafSource = keepLeafSource;
+  leafCount = keepCount;
+  leafSettings = nullptr;
+  useLeafSettings(keepLeafSettings);
 }
 
 void Grower::addLeafInstance(LeafSet& set, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double length,
@@ -512,6 +569,7 @@ void Grower::keepLeafRow(LeafSet& set, std::initializer_list<double> values, con
   std::array<float, LEAF_INST_STRIDE> row{};
   std::transform(values.begin(), values.end(), row.begin(), [](double value) { return static_cast<float>(value); });
   std::array<float, 2> lifetime{static_cast<float>(life[0]), static_cast<float>(life[1])};
+  set.lengthMax = js::Max(set.lengthMax, js::Hypot({row[9], row[10], row[11]}));
   // a dead plant's leaf broken off since it died: gone at the age, on the ground while it lasts
   // there, and left out where nothing lands (0 g) or in a cluster's template
   double fellYearsAgo = 0;

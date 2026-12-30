@@ -200,6 +200,9 @@ struct ReproductionPass {
   double templateFruitRadius = 0, fruitLength = 0;
   int fruitRings = 0;
   double appearTime = 0, stalkAppear = 0, anchorTime = -1;
+  // while a template's finest level is made (HostOptions.outlineToleranceM): the greatest
+  // distance (m) its fruit's body and calyx may lie from their shapes; 0 otherwise
+  double outlineTolerance = 0;
 
   MeshBuffer& reproduction() const { return *grower.reproduction; }
   Timeline shifted(const Timeline& timeline) const { return {timeline[0] + siteShift, timeline[1] + siteShift, timeline[2] + siteShift, timeline[3] + siteShift}; }
@@ -341,6 +344,15 @@ struct ReproductionPass {
         newSet.massKg = massOverride ? *massOverride : config.fruitDensity * MeshVolume(newSet.templateMesh, bodyIndices);
       }
       newSet.leafMaterial = name == CulmLeaf;
+      // (the finest level made again to the host's tolerance: only it is drawn so, the plant
+      // placed, weighed and its coarser levels fitted by the level as always)
+      if (config.outlineToleranceM > 0) {
+        outlineTolerance = config.outlineToleranceM;
+        const size_t keptBodyIndices = fruitBodyIndices;
+        newSet.finestMesh = buildInto(build);
+        fruitBodyIndices = keptBodyIndices;
+        outlineTolerance = 0;
+      }
       grower.reproductionSets.push_back(std::move(newSet));
       reproductionSet = &grower.reproductionSets.back();
     }
@@ -785,14 +797,27 @@ struct ReproductionPass {
   Tip emitPericarp(const Vec3& basePoint, const Vec3& startDirection, const PericarpOptions& options, const Color& color, const Vec3& wind, double order,
                    double occlusion) {
     const double maxRadius = js::Max(FRUIT_RADIUS_MIN, options.maxRadius), length = PericarpLength(maxRadius, options.elongation);
-    const double ribCount = js::OrElse(options.ribCount, 0), ribDepth = js::OrElse(options.ribDepth, 0), flat = js::OrElse(options.flat, 0),
-                 loment = js::OrElse(options.loment, 0), polarIndent = js::OrElse(options.polarIndent, 0);
+    const double ribCount = js::OrElse(options.ribCount, 0), ribDepth = js::OrElse(options.ribDepth, 0), loment = js::OrElse(options.loment, 0),
+                 polarIndent = js::OrElse(options.polarIndent, 0);
     const double peak = std::isnan(options.peak) ? 0.5 : options.peak;
     const double peakExponent = js::Log(0.5) / js::Log(Clamp(peak, 0.18, 0.82));
-    const int rings = options.ringCount > 0 ? options.ringCount : ((ribCount >= 8 || polarIndent > 0.15) ? 10 : (maxRadius < 0.02 && options.elongation < 1.8 ? 6 : 8));
+    const int evenRings = options.ringCount > 0 ? options.ringCount : ((ribCount >= 8 || polarIndent > 0.15) ? 10 : (maxRadius < 0.02 && options.elongation < 1.8 ? 6 : 8));
     const int valves = static_cast<int>(Clamp(js::Round(options.valveCount), 0, 6));
     const bool valved = valves >= 2;
-    const int closedSides = options.sideCount > 0 ? options.sideCount : static_cast<int>(ribCount > 0 ? Clamp(ribCount * 2, 10, 26) : (maxRadius < 0.02 ? 7 : 10));
+    int closedSides = options.sideCount > 0 ? options.sideCount : static_cast<int>(ribCount > 0 ? Clamp(ribCount * 2, 10, 26) : (maxRadius < 0.02 ? 7 : 10));
+    const double flat = js::OrElse(options.flat, 0), ribs = js::Round(ribCount);
+    const double variantAsymmetry = organVariant && organVariant->fruit ? organVariant->asymmetry : 0;
+    // (a surface curved both ways: half the tolerance round it, half along it, as a quad's
+    // middle lies off by both)
+    const double halfTolerance = outlineTolerance / 2;
+    if (outlineTolerance > 0) {
+      // sides enough for the section's sharpest bend (κ h² / 8 within the tolerance): a circle's
+      // 1 / r, an ellipse's, and a ribbed one's 1 + depth × ribs² times as sharp
+      const double reach = maxRadius * (1 + ribDepth) * (1 + variantAsymmetry);
+      const double sharpest = (1 + ribDepth * ribs * ribs) / (maxRadius * js::Max(0.05, js::Pow(1 - Clamp(flat, 0, 0.95), 2)));
+      const double fitted = js::Ceil(2 * js::PI * reach * js::Sqrt(sharpest / (8 * halfTolerance)));
+      if (fitted > closedSides) closedSides = static_cast<int>(ribs > 0 ? js::Ceil(fitted / ribs) * ribs : fitted);
+    }
     const int sides = valved ? static_cast<int>(js::Ceil(closedSides / static_cast<double>(valves))) * valves : closedSides;
     // each ring's columns: j round it, and the valve it is on (-1 none); a valved fruit's seams
     // are doubled, so its valves part
@@ -814,10 +839,55 @@ struct ReproductionPass {
       direction = {0, -1, 0};
       normal = {1, 0, 0};
     }
-    if (!options.noCalyx && !(options.cupuleCover > 0)) emitSphere(point, maxRadius * (polarIndent > 0.1 ? 0.28 : 0.58), maxRadius * 0.26, HexRgb(config.calyxColor.view()), wind, order, occlusion, 3, 5);
+    if (!options.noCalyx && !(options.cupuleCover > 0)) {
+      const double calyxRadius = maxRadius * (polarIndent > 0.1 ? 0.28 : 0.58), calyxDepth = maxRadius * 0.26;
+      if (outlineTolerance > 0) {
+        // a lens round the fruit's axis: slices for its rim's circle, stacks for its section's
+        // sharpest bend (an ellipse's, a / b² where its arc runs b a radian), each within half
+        // the tolerance, as the body's
+        const int slices = static_cast<int>(js::Max(5, js::Ceil(js::PI * js::Sqrt(calyxRadius / outlineTolerance))));
+        const int stacks = static_cast<int>(js::Max(3, js::Ceil(js::PI * js::Sqrt(js::Max(calyxRadius, calyxDepth) / (4 * outlineTolerance)))));
+        emitSphereAxis(point, direction, calyxRadius, calyxDepth, HexRgb(config.calyxColor.view()), wind, order, occlusion, stacks, slices);
+      } else {
+        emitSphere(point, calyxRadius, calyxDepth, HexRgb(config.calyxColor.view()), wind, order, occlusion, 3, 5);
+      }
+    }
     MeshBuffer& mesh = reproduction();
     // a truncated fruit: its profile cut short of the distal end, closed by a flat face
     const double truncation = Clamp(options.truncation, 0, 0.6), kept = 1 - truncation;
+    const double endExponent = options.endExponent ? *options.endExponent : (!IsNull(config.fruitBluntness) ? Mix(1, 0.3, Clamp(config.fruitBluntness, 0, 1)) : (options.elongation < 1.3 ? 0.6 : 1));
+    // the profile's radius at u along the fruit, and its axis's offset there (a polar dimple)
+    auto ringRadiusAt = [&](double u) {
+      double profile = js::Pow(js::Sin(js::Pow(u, peakExponent) * js::PI), endExponent);
+      if (options.taper > 0.01 && u > peak) {
+        const double pastPeak = (u - peak) / js::Max(0.05, 1 - peak);
+        profile = Mix(profile, js::Pow(js::Max(0, 1 - pastPeak), 1.45), options.taper * js::Pow(pastPeak, 0.65));
+      }
+      if (loment > 0.005) profile *= 1 + loment * js::Sin(u * js::PI * 10) * js::Sin(u * js::PI);
+      return js::Max({1e-4, maxRadius * profile, options.baseRadius});
+    };
+    auto axisOffsetAt = [&](double u) {
+      return polarIndent > 0.005 ? (js::Pow(js::Max(0, 1 - u * 4.2), 2) - js::Pow(js::Max(0, (u - 0.76) * 4.2), 2)) * polarIndent * length * 0.45 : 0;
+    };
+    // HostOptions.outlineToleranceM: rings placed where the profile and the fruit's bend curve
+    const bool fitOutline = outlineTolerance > 0;
+    // (the profile's widest and narrowest lines round the fruit at a share of its length; its
+    // bend's turn per length)
+    auto profileAt = [&](double share, OutlinePoints& points) {
+      const double u = share * kept, radius = ringRadiusAt(u), midFade = js::Sin(u * js::PI), along = u * length + axisOffsetAt(u);
+      const double widest = radius * (1 + ribDepth * midFade) * (1 + variantAsymmetry * midFade), narrowest = radius * (1 - ribDepth * midFade);
+      points = {{{along, widest}, {along, narrowest}, {along, widest * (1 - flat)}, {along, narrowest * (1 - flat)}}};
+    };
+    auto bendAt = [&](double) { return (js::Abs(grower.sensedGravity * options.gravityBend) * 2.15 + js::Abs(options.curvature) * 1.15) / (length * kept); };
+    const std::vector<double> fittedRings = fitOutline ? OutlineRows(evenRings, halfTolerance, length * kept, profileAt, bendAt) : std::vector<double>{};
+    const int rings = fitOutline ? static_cast<int>(fittedRings.size()) - 1 : evenRings;
+    // the ring at a share of the fruit's length, with its fraction toward the next
+    auto ringIndexAt = [&](double share) {
+      if (!fitOutline) return share * rings;
+      size_t lower = 0;
+      while (lower + 2 < fittedRings.size() && fittedRings[lower + 1] <= share) lower++;
+      return static_cast<double>(lower) + Clamp((share - fittedRings[lower]) / (fittedRings[lower + 1] - fittedRings[lower]), 0, 1);
+    };
     const double ringStep = length * kept / rings;
     const uint32_t baseVertex = mesh.count;
     struct SpinePoint {
@@ -827,18 +897,8 @@ struct ReproductionPass {
     std::vector<SpinePoint> spine;
     const OrganVariant* fruitVariant = organVariant && organVariant->fruit ? organVariant : nullptr;
     for (int i = 0; i <= rings; i++) {
-      const double ringShare = static_cast<double>(i) / rings, u = ringShare * kept;
-      const double endExponent = options.endExponent ? *options.endExponent : (!IsNull(config.fruitBluntness) ? Mix(1, 0.3, Clamp(config.fruitBluntness, 0, 1)) : (options.elongation < 1.3 ? 0.6 : 1));
-      double profile = js::Pow(js::Sin(js::Pow(u, peakExponent) * js::PI), endExponent);
-      if (options.taper > 0.01 && u > peak) {
-        const double pastPeak = (u - peak) / js::Max(0.05, 1 - peak);
-        profile = Mix(profile, js::Pow(js::Max(0, 1 - pastPeak), 1.45), options.taper * js::Pow(pastPeak, 0.65));
-      }
-      if (loment > 0.005) profile *= 1 + loment * js::Sin(u * js::PI * 10) * js::Sin(u * js::PI);
-      const double ringRadius = js::Max({1e-4, maxRadius * profile, options.baseRadius});
-      double axisOffset = 0;
-      if (polarIndent > 0.005)
-        axisOffset = (js::Pow(js::Max(0, 1 - u * 4.2), 2) - js::Pow(js::Max(0, (u - 0.76) * 4.2), 2)) * polarIndent * length * 0.45;
+      const double ringShare = fitOutline ? fittedRings[static_cast<size_t>(i)] : static_cast<double>(i) / rings, u = ringShare * kept;
+      const double ringRadius = ringRadiusAt(u), axisOffset = axisOffsetAt(u);
       Vec3 ringCenter = vector3::AddScaled(point, direction, axisOffset);
       const Vec3 binormal = vector3::Cross(direction, normal);
       const double midFade = js::Sin(u * js::PI), flatScale = 1 - flat;
@@ -870,8 +930,13 @@ struct ReproductionPass {
         if (column[1] >= 0) valveVertices.push_back({vertex, static_cast<uint32_t>(column[1])});
       }
       if (i == rings) break;
+      // (a fitted ring's share of the bend is its span's, and it steps along the turn's middle)
+      const double ringSpan = fitOutline ? fittedRings[static_cast<size_t>(i) + 1] - ringShare : 0;
+      const Vec3 ringDirection = direction;
       if (!resting) {
-        const Vec3 bendStep = vector3::Add(vector3::Scale(vector3::Perp(grower.gravityDirection, direction), grower.sensedGravity * options.gravityBend * 2.15 / rings), vector3::Scale(normal, options.curvature * 1.15 / rings));
+        const double gravityTurn = fitOutline ? grower.sensedGravity * options.gravityBend * 2.15 * ringSpan : grower.sensedGravity * options.gravityBend * 2.15 / rings;
+        const double curvatureTurn = fitOutline ? options.curvature * 1.15 * ringSpan : options.curvature * 1.15 / rings;
+        const Vec3 bendStep = vector3::Add(vector3::Scale(vector3::Perp(grower.gravityDirection, direction), gravityTurn), vector3::Scale(normal, curvatureTurn));
         const double stepSize = vector3::Len(bendStep);
         if (stepSize > 1e-5) {
           const double angle = js::Min(0.45, stepSize);
@@ -880,7 +945,7 @@ struct ReproductionPass {
           direction = nextDirection;
         }
       }
-      point = vector3::AddScaled(point, direction, ringStep);
+      point = fitOutline ? vector3::AddScaled(point, vector3::Norm(vector3::Add(ringDirection, direction)), length * kept * ringSpan) : vector3::AddScaled(point, direction, ringStep);
     }
     for (int i = 0; i < rings; i++)
       for (int c = 0; c + 1 < stride; c++) {
@@ -913,7 +978,7 @@ struct ReproductionPass {
     if (options.packed) {
       const double subunitCount = js::Max(1, js::Round(config.subunitCount));
       for (double k = 0; k < subunitCount; k++) {
-        const int spineIndex = static_cast<int>(Clamp(js::Floor((0.14 + (k / js::Max(1, subunitCount - 1)) * 0.74) * rings), 0, rings));
+        const int spineIndex = static_cast<int>(Clamp(js::Floor(ringIndexAt(0.14 + (k / js::Max(1, subunitCount - 1)) * 0.74)), 0, rings));
         const SpinePoint& spinePoint = spine[static_cast<size_t>(spineIndex)];
         const Vec3 radial = vector3::RotAxis(spinePoint.normal, spinePoint.direction, k * 2.39996);
         emitSphere(vector3::AddScaled(spinePoint.position, radial, spinePoint.radius * 0.88), maxRadius * 0.28, maxRadius * 0.24, color3::Scale(color, 1.05), wind, order, occlusion, 3, 5);
@@ -941,7 +1006,7 @@ struct ReproductionPass {
     const double cupuleCover = Clamp(options.cupuleCover, 0, 1);
     if (cupuleCover > 0) {
       const Color cupuleColor = HexRgb(config.calyxColor.view());
-      const double coveredRings = cupuleCover * rings;
+      const double coveredRings = ringIndexAt(cupuleCover);
       const int cupRings = static_cast<int>(js::Ceil(coveredRings));
       auto cupPoint = [&](double ringAt) {
         const auto lower = static_cast<size_t>(js::Min(rings - 1, js::Floor(ringAt)));
@@ -1017,7 +1082,7 @@ struct ReproductionPass {
       const bool pod = options.elongation >= 2;
       for (double k = 0; k < seedCount && options.seedRadius > 0; k++) {
         const double along = pod ? Mix(0.15, 0.85, seedCount > 1 ? k / (seedCount - 1) : 0.5) : Mix(0.3, 0.6, seedCount > 1 ? JsMod(k * 0.618034, 1) : 0.5);
-        const double ringAt = along * rings;
+        const double ringAt = ringIndexAt(along);
         const auto lower = static_cast<size_t>(js::Min(rings - 1, js::Floor(ringAt)));
         const double share = ringAt - static_cast<double>(lower);
         const SpinePoint &from = spine[lower], &to = spine[lower + 1];

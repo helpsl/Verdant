@@ -2,6 +2,7 @@
 // them, each with its own LeafContext.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -67,6 +68,58 @@ inline constexpr int BLADE_LOD_LEVELS = 6;
 // the area.
 inline constexpr int TEMPLATE_LOD_LEVELS_MAX = 8;
 inline constexpr double TEMPLATE_LOD_ROWS[TEMPLATE_LOD_LEVELS_MAX] = {0, 16, 8, 4, 2, 1, 0.5, 0.25};
+
+// Rows along an organ (HostOptions.outlineToleranceM): a span split no finer than this share of
+// it, nor past this many rows; its outline sampled this often in each span.
+inline constexpr double OUTLINE_SPAN_MIN = 1.0 / 2048;
+inline constexpr size_t OUTLINE_ROWS_MAX = 768;
+inline constexpr int OUTLINE_SPAN_SAMPLES = 16;
+// up to four lines of an outline at a row: each point (along the organ, across it)
+using OutlinePoints = std::array<std::array<double, 2>, 4>;
+
+// The rows, from u 0 to 1, of an organ length long whose outline lies within tolerance of each
+// chord between two: evenRows even rows, each span halved while a line of the outline
+// (outline(u, points)) leaves its chord by more, or the organ's bend (bend(u): its turn per
+// length) bows its axis from the chord by more.
+template <typename Outline, typename Bend>
+std::vector<double> OutlineRows(int evenRows, double tolerance, double length, const Outline& outline, const Bend& bend) {
+  auto deviation = [&](double from, double to) {
+    OutlinePoints fromPoints{}, toPoints{}, midPoints{};
+    outline(from, fromPoints);
+    outline(to, toPoints);
+    double worst = 0;
+    for (int k = 1; k < OUTLINE_SPAN_SAMPLES; k++) {
+      outline(from + (to - from) * k / OUTLINE_SPAN_SAMPLES, midPoints);
+      for (size_t m = 0; m < midPoints.size(); m++) {
+        // the sample's distance from the chord
+        const double chordAlong = toPoints[m][0] - fromPoints[m][0], chordAcross = toPoints[m][1] - fromPoints[m][1];
+        const double offAlong = midPoints[m][0] - fromPoints[m][0], offAcross = midPoints[m][1] - fromPoints[m][1];
+        const double share = Clamp((offAlong * chordAlong + offAcross * chordAcross) / js::Max(1e-30, chordAlong * chordAlong + chordAcross * chordAcross), 0, 1);
+        worst = js::Max(worst, js::Hypot(offAlong - share * chordAlong, offAcross - share * chordAcross));
+      }
+    }
+    // (an arc turning κ per length bows from a chord h by κ h² / 8; κ the most at its ends or middle)
+    const double spanLength = (to - from) * length, turn = js::Max({bend(from), bend((from + to) / 2), bend(to)});
+    return worst + turn * spanLength * spanLength / 8;
+  };
+  std::vector<double> rows{0};
+  const int even = evenRows > 1 ? evenRows : 1;
+  // (spans split depth first, so the rows come in order)
+  std::vector<std::array<double, 2>> pending;
+  for (int span = even - 1; span >= 0; span--) pending.push_back({static_cast<double>(span) / even, static_cast<double>(span + 1) / even});
+  while (!pending.empty()) {
+    const std::array<double, 2> span = pending.back();
+    pending.pop_back();
+    if (span[1] - span[0] > 2 * OUTLINE_SPAN_MIN && rows.size() + pending.size() < OUTLINE_ROWS_MAX && deviation(span[0], span[1]) > tolerance) {
+      const double middle = (span[0] + span[1]) / 2;
+      pending.push_back({middle, span[1]});
+      pending.push_back({span[0], middle});
+      continue;
+    }
+    rows.push_back(span[1]);
+  }
+  return rows;
+}
 
 // Where an organ's random draws come from: the build's leaf stream, a replay of the draws
 // a build made (a parametric organ: the same at every age), or one fixed value for every
@@ -137,6 +190,8 @@ struct LeafContext {
   double leafFloor = 0;
   Color abaxialColor, baseLeafColor, variegationColor;
   int bladeLod = 0;
+  // the full level's greatest distance from the blade's outline (its units; 0: rows as always)
+  double outlineTolerance = 0;
   Vec3 gravityDirection{0, -1, 0}, upAxis{0, 1, 0};
   DrawSource* leafRandom = nullptr;
   MeshBuffer* leaves = nullptr;

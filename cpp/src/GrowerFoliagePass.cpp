@@ -184,6 +184,8 @@ inline uint32_t Nz(uint32_t hash) { return hash ? hash : 1; }
 // pitch spread, each leaf's pitch (radians) and size round them
 constexpr double ROSETTE_COUNT_SPREAD = 0.3, ROSETTE_SIZE_SPREAD = 0.2, ROSETTE_PITCH_SPREAD = 0.12;
 constexpr double ROSETTE_LEAF_PITCH_SPREAD = 0.12, ROSETTE_LEAF_SIZE_SPREAD = 0.1;
+// a leaf base on a rhizome lies this share of its radius out from its axis: the stalk's foot in it
+constexpr double RHIZOME_LEAF_SINK = 0.75;
 // a draw from -1 to 1 of its own stream, so the leaves' draws stay as they were
 double RosetteDraw(double seed, double index, uint32_t stream) { return Hash32(seed, index, stream) / 4294967296.0 * 2 - 1; }
 // what the seed makes of one rosette (a crown's: its stem's seed)
@@ -396,6 +398,14 @@ void Grower::basalRosette() {
                                                                                                : frondMode;
       const Mode leafOrganMode = submergedLeaf || floatingLeaf ? (leafFrondMode == None && organsOn ? (config.organsAsMesh ? Mesh : Sets) : None) : organMode;
       auto baseAt = [&](double atAge) {
+        // on a rhizome: set into its surface, the youngest at its tip, the older further back,
+        // on its upper side as it leans
+        if (const std::optional<Rhizome> frame = bornAge > 0 ? std::nullopt : rhizomeAt(atAge)) {
+          Vec3 across = vector3::Add(vector3::Perp(radial, frame->axis), vector3::Perp(upAxis, frame->axis));
+          across = vector3::Len(across) > 1e-6 ? vector3::Norm(across) : InitialNormal(frame->axis);
+          const double along = frame->length * (1 - Clamp(config.rhizomeLeafSpan01, 0, 1) * fraction);
+          return vector3::AddScaled(vector3::AddScaled(frame->base, frame->axis, along), across, frame->radius * RHIZOME_LEAF_SINK);
+        }
         const double leafSize = config.leafSize * Mix(0.38, 1.0, ownAge(atAge)) * sizeScale, headRadius = leafSize * 0.27;
         const double crownOffset = config.crownRadius * js::Sqrt(fraction) * (heading > 0.3 ? 0.35 : 1.0) + (headShare > 0 ? headRadius * 0.55 : 0);
         return vector3::AddScaled(vector3::AddScaled(centre, radial, crownOffset), axis, 0.01 + (1 - fraction) * heading * leafSize * 0.12);

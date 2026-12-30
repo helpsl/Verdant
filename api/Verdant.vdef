@@ -462,6 +462,22 @@ export type Preset = VerdantPreset;
 // axesThinnedEvenly: the first order of axes that would pass maxAxes thinned at random,
 // evenly over the whole plant, to what fits (false, the default: grown in their parents' order
 // until the cap, as before). Every plant's key changes with the new parameter.
+// HostOptions.outlineToleranceM: the greatest distance (m) a leaf or fruit template's finest
+// level may lie from its shape, for a host that draws organs up close. > 0 places a blade's rows
+// where its outline and arch curve, judged at the template's longest instance, and gives a fruit
+// the rings and sides (half the tolerance each) and its calyx the stacks and slices that keep
+// within it at its full size, the calyx then turned to the fruit's axis; 0, the default, keeps
+// the finest level as before. The coarser levels, the instances and the rest of the plant are
+// as at 0. Every plant's key changes.
+// rosette.rhizomeLengthM, rhizomeRadiusM, rhizomeLeanDeg and rhizomeLeafSpan01: a basal
+// rosette's rhizome, a stem tube (both ends rounded) from just under the soil line, erect to
+// creeping, its leaf bases set into it (0, the default: none, the leaves on the ground as before).
+// leaf.rachisTipRatio and FrondShape.rachisTip: the rachis's radius at a frond's tip, of its own
+// where the blade begins (0.35, the default, as before; 0 closes it). The fern's fronds rise from
+// a rhizome and their rachises thin to their tips.
+// A stem whose foot stands above the soil line (a creeping stem held off the ground) has its
+// start rounded (TubeSet's caps), so its open end no longer shows: clubmoss, dwarf willow,
+// iceplant, melon, pumpkin, sweet potato and watermelon change in those tubes' caps.
 const API_VERSION: i32 = 43
 
 // A pass of the build as it starts: its name, and the fraction of the build done.

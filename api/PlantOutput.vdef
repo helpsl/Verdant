@@ -787,7 +787,7 @@ record InstanceSet {
 // | 12     | uint8 | corners: a polygonal stem's (TubeSet.crossSection; 0 round) |
 // | 13     | | 0 |
 // | 14     | uint8 | branch order (0 trunk) |
-// | 15     | uint8 | caps: bits 0..1 the start's, bits 2..3 the end's: 0 none, 1 flat, 2 round; bit 4: a root; bit 5: profiled (TubeSet.crossSection) |
+// | 15     | uint8 | caps: bits 0..1 the start's, bits 2..3 the end's: 0 none, 1 flat, 2 round (a stem's start where its foot stands above the soil line); bit 4: a root; bit 5: profiled (TubeSet.crossSection) |
 //
 // Point records, 16 bytes each (a tube's points are consecutive, base first; every field
 // lies within one 32-bit word, for shaders reading words):
@@ -1543,6 +1543,9 @@ record FrondShape {
   circinateCoil: f64
   // The rachis's radius (× the frond's length; at least 1.5 mm).
   rachisRadius: f64
+  // The rachis tube's radius at the frond's tip, of its radius where the blade begins
+  // (leaf.rachisTipRatio): it tapers between.
+  rachisTip: f64
   // Bipinnate: each pinna's rachilla's radius at the rachis (× the frond's length; 0 none),
   // tapering to half at its last pinnules.
   rachillaRadius: f64
