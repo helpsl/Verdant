@@ -627,6 +627,10 @@ public:
   // PASS 1's queues
   std::vector<QueuedAxis> growQueue, earlyQueue;
   size_t growNext = 0;
+  // axesThinnedEvenly: the queue's end as the order growing began (the axes queued after it, the
+  // next order's, are thinned to what fits as it begins), and the draw below which they are kept
+  size_t generationEnd = 0;
+  double keepBelow = 1;
   bool growingEarly = false;
   int earlyCount = 0;
 
@@ -958,7 +962,10 @@ public:
     return shape;
   }
 
-  size_t pendingAxes() const { return growingEarly ? 0 : branches.size() + growQueue.size() - growNext; }
+  size_t pendingAxes() const { return growingEarly ? 0 : branches.size() + (config.axesThinnedEvenly ? std::max(generationEnd, growNext) : growQueue.size()) - growNext; }
+  // axesThinnedEvenly: a queued axis's draw, and the next order's axes thinned to what fits
+  static double thinningDraw(const QueuedAxis& queued) { return Hash32(queued.args.seed, 0x746869) / 4294967296.0; }
+  void thinQueued(size_t from, size_t keep);
   void queueEarly(Branch* parent, int nodeIndex, const AxisArgs& args);
   void queueAxis(Branch* parent, int nodeIndex, const AxisArgs& args);
   void growEarly();

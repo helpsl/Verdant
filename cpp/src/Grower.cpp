@@ -464,7 +464,35 @@ void Grower::queueAxis(Branch* parent, int nodeIndex, const AxisArgs& args) {
     queueEarly(parent, nodeIndex, args);
     return;
   }
-  if (pendingAxes() < static_cast<size_t>(maxBranches)) growQueue.push_back({parent, nodeIndex, args});
+  if (pendingAxes() >= static_cast<size_t>(maxBranches)) return;
+  if (!config.axesThinnedEvenly) {
+    growQueue.push_back({parent, nodeIndex, args});
+    return;
+  }
+  // the next order's axes: those of the draws below keepBelow, halved as they pass twice the room
+  // left (the room the queue holds at most)
+  const QueuedAxis queued{parent, nodeIndex, args};
+  if (thinningDraw(queued) >= keepBelow) return;
+  growQueue.push_back(queued);
+  const size_t from = std::max(generationEnd, growNext), room = static_cast<size_t>(maxBranches) - pendingAxes();
+  if (growQueue.size() - from > 2 * room + 64) {
+    keepBelow /= 2;
+    const auto kept = std::remove_if(growQueue.begin() + static_cast<std::ptrdiff_t>(from), growQueue.end(), [&](const QueuedAxis& axis) { return thinningDraw(axis) >= keepBelow; });
+    growQueue.erase(kept, growQueue.end());
+  }
+}
+// keeps keep of the queued axes from `from` on, those of the lowest draws, in their order
+void Grower::thinQueued(size_t from, size_t keep) {
+  if (growQueue.size() - from <= keep) return;
+  std::vector<std::pair<double, size_t>> draws;
+  for (size_t i = from; i < growQueue.size(); i++) draws.emplace_back(thinningDraw(growQueue[i]), i);
+  std::nth_element(draws.begin(), draws.begin() + static_cast<std::ptrdiff_t>(keep), draws.end());
+  std::vector<bool> kept(growQueue.size() - from, false);
+  for (size_t k = 0; k < keep; k++) kept[draws[k].second - from] = true;
+  size_t to = from;
+  for (size_t i = from; i < growQueue.size(); i++)
+    if (kept[i - from]) growQueue[to++] = growQueue[i];
+  growQueue.resize(to);
 }
 void Grower::growEarly() {
   growingEarly = true;
@@ -484,6 +512,13 @@ void Grower::growEarly() {
 }
 void Grower::growQueued() {
   while (growNext < growQueue.size()) {
+    if (config.axesThinnedEvenly && growNext >= generationEnd) {
+      // an order begins: its axes thinned to the room left
+      thinQueued(growNext, static_cast<size_t>(maxBranches) - std::min(branches.size(), static_cast<size_t>(maxBranches)));
+      generationEnd = growQueue.size();
+      keepBelow = 1;
+      if (growNext >= growQueue.size()) break;
+    }
     const QueuedAxis queued = growQueue[growNext++];
     Branch* child = growBranch(queued.args);
     if (child && queued.parent) queued.parent->children.push_back({child, queued.nodeIndex});
