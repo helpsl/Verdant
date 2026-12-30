@@ -953,7 +953,9 @@ struct Light {
   // at the hours it is up on days through the growing season (spring to autumn equinox, season01
   // 0 .. 0.5; on the site's hemisphere), dimmed by the air it crosses (air mass, Kasten and Young
   // 1989; Meinel's 0.7^(AM^0.678)) as a share of the overhead sun's and hidden below a sloping
-  // ground's horizon (environment.groundSlopeDeg), its light the mean over those hours.
+  // ground's horizon (environment.groundSlopeDeg), its light the mean over those hours. The
+  // shade of the leaves is read toward six directions the hours are gathered into, each the mean
+  // of the nearest hours' directions weighted by their light.
   // Keyframes: a loop through keyframes in the order of their at01, from the last back to the
   // first, moving evenly between them (each a direction for Distant, a position for Point), its
   // light the mean over the loop.

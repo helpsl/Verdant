@@ -42,6 +42,7 @@ const FoliageLight& CrownField(const OrganSet& organSet, double ageFraction) {
     for (size_t i = 0; i < fromCells.size(); i++)
       foliageLight.leafAreaDensity[i] = static_cast<float>(static_cast<double>(fromCells[i]) + (static_cast<double>(toCells[i]) - static_cast<double>(fromCells[i])) * fraction);
   }
+  foliageLight.fit();
   organSet.fieldX = ageFraction;
   organSet.field = std::move(foliageLight);
   return *organSet.field;
