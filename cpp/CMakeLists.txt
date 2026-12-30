@@ -260,4 +260,6 @@ if(VERDANT_CHECK)
     get_filename_component(_name ${_preset} NAME_WE)
     add_test(NAME organ-mesh-${_name} COMMAND verdant-check --organ-mesh ${_preset})
   endforeach()
+  # And that the fruit hang on their stalks' ends and the stalks start on their stems.
+  add_test(NAME fruit-stalks COMMAND verdant-check --fruit-stalks ${_root}/presets/tomato.json ${_root}/presets/grape.json ${_root}/presets/apple.json ${_root}/presets/rose.json)
 endif()

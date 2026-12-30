@@ -387,6 +387,38 @@ void Grower::cropBend() {
     for (Organ& organ : organSet.organs) {
       if (organ.car < 0) continue;
       const Carrier& car = cars[size_t(organ.car)];
+      if (organ.stalk && (car.hasAt || !car.branch)) {
+        // on a node or a site: moved as bendOf moves its flower or fruit, by its node's
+        // segments, or with its site as one (two nodes at the site, each moving it by the
+        // site's move)
+        std::vector<double>& stalkBend = organ.bend;
+        stalkBend.clear();
+        if (car.hasAt && car.node->hasCropMotion()) {
+          auto moveOf = [&](const Rigid& motion) {
+            Vec3 move;
+            for (size_t axis = 0; axis < 3; axis++)
+              move[axis] = motion.rotation[axis * 3] * car.basePoint[0] + motion.rotation[axis * 3 + 1] * car.basePoint[1] + motion.rotation[axis * 3 + 2] * car.basePoint[2] + motion.translation[axis] - car.basePoint[axis];
+            return move;
+          };
+          const Vec3 setMove = moveOf(cropOf(*car.node).set), fullMove = moveOf(cropOf(*car.node).full);
+          for (int node = 0; node < 2; node++) {
+            stalkBend.insert(stalkBend.end(), car.basePoint.begin(), car.basePoint.end());
+            for (const Vec3& move : {setMove, fullMove}) {
+              stalkBend.insert(stalkBend.end(), {1, 0, 0, 0, 1, 0, 0, 0, 1});
+              stalkBend.insert(stalkBend.end(), move.begin(), move.end());
+            }
+          }
+        } else if (!car.hasAt) {
+          const auto nodeFound = nodeAt.find(car.node);
+          if (nodeFound != nodeAt.end()) {
+            const std::vector<Node*>& nodes = nodeFound->second.branch->nodes;
+            const int nodeIndex = nodeFound->second.i;
+            for (int j = static_cast<int>(js::Max(0, nodeIndex - 1)); j <= static_cast<int>(js::Min(static_cast<int>(nodes.size()) - 1, nodeIndex + 1)); j++) nodeBend(nodes[size_t(j)], stalkBend);
+          }
+        }
+        organ.hasBend = !stalkBend.empty();
+        continue;
+      }
       if (!car.branch || car.hasAt || (organ.life && (*organ.life)[1] <= ageYears)) continue;
       const Vec3 basePosition = organSet.kind == OrganKind::Tendril ? organ.position : organ.stalk       ? organ.stalk->start
                                                                                    : organ.hasRadiusKeys ? OrganBase(organSet, organ, age)
