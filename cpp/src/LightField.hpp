@@ -169,7 +169,7 @@ struct Lighting {
   double sunElevationDeg = 45;      // with no samples, the one light's elevation as given
   std::vector<LightSample> samples; // empty: the one light, sun
 };
-inline constexpr int LIGHTS = 4, LIGHT_KEYFRAMES = 4; // environment.lights' length, and a light's keyframes'
+inline constexpr int LIGHTS = 8, LIGHT_KEYFRAMES = 8; // environment.lights' length, and a light's keyframes'
 inline constexpr double LAMP_NEAREST_M = 0.05;        // nearer, a point is lit as here: the lamp's own size
 inline constexpr int SUN_DAYS = 6, SUN_HOURS = 24;    // the Sun path's samples: days through the growing season, steps through each
 inline constexpr int SUN_DIRECTIONS = 6;              // the directions the Sun path's samples are folded into, a ray each
@@ -224,7 +224,7 @@ inline Lighting LightingOf(const Params& config) {
   constexpr int KEY_ROWS = static_cast<int>(ParamId::light0Key1At) - static_cast<int>(ParamId::light0Key0At);
   static_assert(static_cast<int>(ParamId::light0Strength) == static_cast<int>(ParamId::light0Kind) + 2 && static_cast<int>(ParamId::light0Position0) == static_cast<int>(ParamId::light0Kind) + 5 &&
                 static_cast<int>(ParamId::light0Key0At) == static_cast<int>(ParamId::light0Kind) + 8 && KEY_ROWS == 6 && LIGHT_ROWS == 8 + LIGHT_KEYFRAMES * KEY_ROWS &&
-                static_cast<int>(ParamId::light3Kind) == static_cast<int>(ParamId::light0Kind) + (LIGHTS - 1) * LIGHT_ROWS);
+                static_cast<int>(ParamId::light7Kind) == static_cast<int>(ParamId::light0Kind) + (LIGHTS - 1) * LIGHT_ROWS);
   const auto value = [&](int row) {
     const Str* text = nullptr;
     return GetParam(config, row, &text);

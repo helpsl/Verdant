@@ -42,10 +42,13 @@ void PackParams(const PlantParams& plantParams, std::vector<double>& packed);
 // A JSON number as the nearest double. False if it is not a number, or beyond a double's range.
 [[nodiscard]] bool ParseDecimal(std::string_view text, double& value);
 
-// The values order k grows with, before the generator derives the ones left null: the
-// plant's parameters, perOrder[0..k] on top (each entry holds for its order and the orders
-// above), and for a lateral (k > 0) the LATERAL rules where perOrder doesn't set them.
-Params OrderSettings(const PlantParams& plantParams, int k);
+// The values order k grows with, into settings, before the generator derives the ones left
+// null: the plant's parameters, perOrder[0..k] on top (each entry holds for its order and the
+// orders above), and for a lateral (k > 0) the LATERAL rules where perOrder doesn't set them.
+// (Parameters are kept out of the stack, which is small in WebAssembly: a Params is some 10 kB.)
+void OrderSettings(const PlantParams& plantParams, int k, Params& settings);
+// out as the defaults, without a PlantParams on the stack.
+void ResetParams(PlantParams& out);
 
 // For tests and tools; -1 for an unknown name.
 int ParamIndex(const char* name);

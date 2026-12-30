@@ -828,14 +828,14 @@ struct Environment {
   gravimorphism: f64 = 0 @range(0, 4)
   // Gravimorphism: Built as in 0 g Below.
   gravimorphismFloorG: f64 = 0.25 @range(0.01, 1) @core(gravimorphFloorG)
-  // Lights: up to 4, each a parameter (Light): what it is, how strong, and where over time. The
+  // Lights: up to 8, each a parameter (Light): what it is, how strong, and where over time. The
   // light at a point is the sum of theirs, each averaged over its path: the shoots turn to the
   // mean of its directions, weighted by its light there (phototropism), the leaves are lit and
   // shaded by it, shaded shoots are shed by it, and at low gravity a seedling can set out toward
   // it. Directions are in the plant's frame: an azimuth from +X (north) toward +Z (east), a
   // compass bearing, and an elevation above the horizontal. The default is one distant light,
   // fixed, from azimuth 45 and elevation 62: the sun over an open site.
-  lights: Light[4] = [{"kind": "Distant"}] @core(light)
+  lights: Light[8] = [{"kind": "Distant"}] @core(light)
   // Latitude (deg) of the site, north positive: where a light on the Sun path stands.
   latitudeDeg: f64 = 45 @range(-90, 90)
   // Season. The time of year shown: 0 start of spring .. 1 end of winter
@@ -973,7 +973,7 @@ struct Light {
   // origin, +Y up). null: nowhere, no light.
   positionM: f64[3]? = null @core(position)
   // The Keyframes path's keyframes.
-  keyframes: LightKeyframe[4] @core(key)
+  keyframes: LightKeyframe[8] @core(key)
 }
 
 // A keyframe of a light's Keyframes path.

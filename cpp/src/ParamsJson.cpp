@@ -750,7 +750,7 @@ private:
 } // namespace
 
 bool ReadParamsJson(std::string_view json, PlantParams& out, std::vector<char>& error) {
-  out = PlantParams{};
+  ResetParams(out);
   error.clear();
   return JsonParamsReader(json, out, error).read();
 }
