@@ -2663,7 +2663,8 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     PackTemplate packTemplate;
     packTemplate.kind = reproductionSet.kind == 1 ? VerdantTemplateKindFruit : VerdantTemplateKindFlower;
     Part reproductivePart{reproductionSet.leafMaterial ? VerdantPartMaterialLeaves : VerdantPartMaterialReproductive, {}};
-    reproductivePart.lods.emplace_back(TemplateStream(reproductionSet.templateMesh));
+    const MeshBuffer& finest = reproductionSet.finestMesh.count > 0 ? reproductionSet.finestMesh : reproductionSet.templateMesh;
+    reproductivePart.lods.emplace_back(TemplateStream(finest));
     for (const MeshBuffer& mesh : reproductionSet.coarseLevels) {
       if (mesh.indices.empty())
         reproductivePart.lods.emplace_back(std::nullopt);
@@ -2680,7 +2681,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
       // its patterned surfaces each a part in its own material, at the same levels
       Part plain{VerdantPartMaterialReproductive, {}}, skin{VerdantPartMaterialFruitSkin, {}}, petals{VerdantPartMaterialPetals, {}};
       for (size_t level = 0; level < reproductivePart.lods.size(); level++) {
-        const MeshBuffer* mesh = level == 0 ? &reproductionSet.templateMesh : &reproductionSet.coarseLevels[level - 1];
+        const MeshBuffer* mesh = level == 0 ? &finest : &reproductionSet.coarseLevels[level - 1];
         SurfaceStreams split = reproductivePart.lods[level] ? SplitSurfaces(*mesh, lobeCount) : SurfaceStreams{};
         plain.lods.push_back(std::move(split.plain));
         skin.lods.push_back(std::move(split.skin));

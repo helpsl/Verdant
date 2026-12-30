@@ -522,6 +522,7 @@ void Grower::grow() {
   foliarOrgans();
   flowersAndFruit();
   cropBend();
+  fitLeafOutlines();
   finish();
 }
 

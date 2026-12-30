@@ -2479,6 +2479,15 @@ struct HostOptions @options {
   // that draws the ground far off as a texture and the instances up close. Larger where the
   // map would pass 512 texels a side. 0 (the default): no map, the output otherwise the same.
   litterMapTexelM: f64 = 0 @range(0, 10)
+  // The greatest distance (m) the finest level (lods[0]) of a leaf or fruit template may lie
+  // from the shape it stands for, where the plant draws it largest, for a host that looks at
+  // organs up close: > 0 places a blade's rows along it where its outline and arch curve (each
+  // leaf template judged at its longest instance), and gives a fruit's body the rings and sides
+  // and its calyx the stacks and slices that keep within it at the fruit's full size (its
+  // calyx then turned to the fruit's axis). The coarser levels, the instances and the rest of
+  // the plant are as at 0. 0 (the default): the finest level as before. Blades with tears or
+  // holes, tubular blades and the organ sets' meshes keep their rows.
+  outlineToleranceM: f64 = 0 @range(0, 0.01)
 }
 
 ts {

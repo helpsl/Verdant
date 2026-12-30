@@ -717,6 +717,7 @@ public:
     double needleWidth = UNDEFINED_NUMBER; // a needle shoot's
     bool isWood = false;                   // spines, knots: drawn as wood
     int needlesPerInstance = 0;            // a needle shoot's needles
+    double lengthMax = 0;                  // its longest instance (metres a template unit)
     std::vector<float> instances, timeline, life;
     std::vector<int32_t> car, windCar;
     int instanceCount = 0;
@@ -763,8 +764,9 @@ public:
   std::optional<Span> instanceSpan;
   bool shownNow = true;
   int bladeLod = 0;
-  int meshBladeLod = 0;  // the level meshed blades are built at (bladeLod outside templates)
-  DrawSource leafSource; // where leaf draws come from: leafRandom live, a replay, or a fixed value
+  int meshBladeLod = 0;        // the level meshed blades are built at (bladeLod outside templates)
+  double outlineTolerance = 0; // a blade's greatest distance from its outline at the full level (its units; 0: none)
+  DrawSource leafSource;       // where leaf draws come from: leafRandom live, a replay, or a fixed value
   double bladeLengthMaxValue = 0;
   std::map<const Params*, std::map<std::optional<double>, std::vector<int>>> leafTemplateCache;
   // bladeX's closures
@@ -836,6 +838,10 @@ public:
   void emitFoliarOrganBody(const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double size, const Vec3& wind,
                            double order, std::optional<double> archOverride, double colorTint);
   std::vector<int> leafTemplates(const Params* settings, std::optional<double> coil = std::nullopt);
+  // HostOptions.outlineToleranceM: each blade template's full level made again, its rows fitted
+  // to the outline at its longest instance (after the plant has grown: nothing else changes)
+  void fitLeafOutlines();
+  MeshBuffer leafTemplateLevel(int lod); // the leaf being set up as a template's level, in its frame
   // a leaf set's instance row (LEAF_INST_STRIDE values) as it is made: one gone by the age,
   // playback's history, kept compact at once (LeafSet::Gone; not in the cluster reference
   // tree, whose cut finds rows by their place)
@@ -859,6 +865,8 @@ public:
     int kind = 0;              // 0 flower, 1 fruit
     bool leafMaterial = false; // a culm leaf: drawn in the leaves material
     MeshBuffer templateMesh;
+    // its finest level drawn to HostOptions.outlineToleranceM (empty: templateMesh)
+    MeshBuffer finestMesh;
     // the levels after templateMesh, coarser each (a fruit's hull and octahedron: CoarseFruit;
     // a flower's corolla cone); an empty one: none there. lodSize: the length a viewer
     // picks a level by
