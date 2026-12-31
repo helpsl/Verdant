@@ -4,8 +4,10 @@
 #include "ParamEnums.hpp"
 #include "Params.hpp"
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace verdant {
@@ -72,6 +74,105 @@ Surface SurfaceOf(const Vec3& point, const Shape& shape) {
   return surface;
 }
 
+// how far a built-in prop's point p lies inside every bound (the least; infinite with none), as a
+// ball `radius` round it: the ground is none (a prop stands in it), so a point nearer it is
+// taken as up off it by radius
+double Room(const Vec3& point, const std::vector<Shape>& bounds, double radius) {
+  const Vec3 lifted = {point[0], js::Max(point[1], radius), point[2]};
+  double room = js::POSITIVE_INFINITY;
+  for (const Shape& bound : bounds) room = js::Min(room, SurfaceOf(lifted, bound).distance);
+  return room;
+}
+
+// (sampled this often along a prop's part, then halved this often to its ends)
+constexpr int FIT_SAMPLES = 128, FIT_HALVINGS = 24;
+
+// the stretch of center + t direction, t in -half .. half, whose ball `radius` round each point
+// lies inside every bound: [low, high] about the roomiest sample (bounds are convex, so is the
+// stretch); null where none does
+std::optional<std::array<double, 2>> FitSpan(const Vec3& center, const Vec3& direction, double half, double radius, const std::vector<Shape>& bounds) {
+  auto fits = [&](double t) { return Room(vector3::AddScaled(center, direction, t), bounds, radius) >= radius - 1e-9; };
+  auto at = [&](int i) { return -half + 2 * half * i / FIT_SAMPLES; };
+  int best = -1;
+  double bestRoom = -js::POSITIVE_INFINITY;
+  for (int i = 0; i <= FIT_SAMPLES; i++) {
+    const double room = Room(vector3::AddScaled(center, direction, at(i)), bounds, radius) - radius;
+    if (room > bestRoom) {
+      bestRoom = room;
+      best = i;
+    }
+  }
+  if (best < 0 || !fits(at(best))) return std::nullopt;
+  // from the last sample that fits to the next that doesn't, each way
+  auto end = [&](int step) {
+    int i = best;
+    while (i + step >= 0 && i + step <= FIT_SAMPLES && fits(at(i + step))) i += step;
+    if (i + step < 0 || i + step > FIT_SAMPLES) return at(i);
+    double in = at(i), out = at(i + step);
+    for (int k = 0; k < FIT_HALVINGS; k++) (fits((in + out) / 2) ? in : out) = (in + out) / 2;
+    return in;
+  };
+  return std::array<double, 2>{end(-1), end(1)};
+}
+
+// a built-in prop's part made to end inside the bounds, its radius included: a post, wire or
+// beam shortened to the stretch of it that fits; a box (a wall) cut to fit along its axes, then
+// shrunk about its centre till its corners do; a ball (a pod) shrunk about its lowest point.
+// false: no part of it fits
+bool FitInside(Shape& shape, const std::vector<Shape>& bounds) {
+  const int axis = CapsuleAxis(shape);
+  if (axis >= 0) {
+    const Vec3& direction = shape.axes[size_t(axis)];
+    const std::optional<std::array<double, 2>> span = FitSpan(shape.center, direction, shape.halfLengths[size_t(axis)], shape.radius, bounds);
+    if (!span || !((*span)[1] - (*span)[0] > 1e-6)) return false;
+    shape.center = vector3::AddScaled(shape.center, direction, ((*span)[0] + (*span)[1]) / 2);
+    shape.halfLengths[size_t(axis)] = ((*span)[1] - (*span)[0]) / 2;
+    return true;
+  }
+  if (!(shape.halfLengths[0] > 0) && !(shape.halfLengths[1] > 0) && !(shape.halfLengths[2] > 0)) {
+    const Vec3 lowest = {shape.center[0], shape.center[1] - shape.radius, shape.center[2]};
+    auto fits = [&](double radius) { return Room(vector3::AddScaled(lowest, {0, 1, 0}, radius), bounds, radius) >= radius - 1e-9; };
+    if (fits(shape.radius)) return true;
+    double in = 0, out = shape.radius;
+    for (int k = 0; k < FIT_HALVINGS; k++) (fits((in + out) / 2) ? in : out) = (in + out) / 2;
+    if (!(in > 1e-6)) return false;
+    shape.center = vector3::AddScaled(lowest, {0, 1, 0}, in);
+    shape.radius = in;
+    return true;
+  }
+  // a box: along each axis through its centre (an axis whose line misses the bounds again once
+  // the others have moved the centre)
+  bool placed = false;
+  for (int pass = 0; pass < 3; pass++) {
+    placed = true;
+    for (size_t k = 0; k < 3; k++) {
+      if (!(shape.halfLengths[k] > 0)) continue;
+      const std::optional<std::array<double, 2>> span = FitSpan(shape.center, shape.axes[k], shape.halfLengths[k], shape.radius, bounds);
+      if (!span) {
+        placed = false;
+        continue;
+      }
+      shape.center = vector3::AddScaled(shape.center, shape.axes[k], ((*span)[0] + (*span)[1]) / 2);
+      shape.halfLengths[k] = ((*span)[1] - (*span)[0]) / 2;
+    }
+  }
+  if (!placed) return false;
+  auto cornersFit = [&](double scale) {
+    for (int corner = 0; corner < 8; corner++) {
+      Vec3 p = shape.center;
+      for (size_t k = 0; k < 3; k++) p = vector3::AddScaled(p, shape.axes[k], ((corner >> k) & 1 ? 1 : -1) * scale * shape.halfLengths[k]);
+      if (Room(p, bounds, shape.radius) < shape.radius - 1e-9) return false;
+    }
+    return true;
+  };
+  if (cornersFit(1)) return true;
+  double in = 0, out = 1;
+  for (int k = 0; k < FIT_HALVINGS; k++) (cornersFit((in + out) / 2) ? in : out) = (in + out) / 2;
+  if (!(in > 1e-6)) return false;
+  for (size_t k = 0; k < 3; k++) shape.halfLengths[k] *= in;
+  return true;
+}
+
 // the nearest kept shape's surface (bounds only: inside ones)
 std::optional<Surface> NearestKept(const Vec3& point, const Support& support, bool boundsOnly) {
   std::optional<Surface> best;
@@ -98,8 +199,30 @@ void FinishSupport(Support& support) {
 
 std::optional<Support> BuildSupport(const Params& config, const ParamLists& lists) {
   Support support;
+  // the caller's: supports climbed and kept out of, obstacles kept out of, bounds kept inside
+  auto shapesOf = [&](const std::vector<Primitive>& primitives, const std::vector<HalfSpace>& halfSpaces, bool climbed, bool inside) {
+    std::vector<Shape> shapes;
+    for (const Primitive& primitive : primitives) {
+      Shape shape{{primitive.center[0], primitive.center[1], primitive.center[2]}, {}, {}, js::Max(0, primitive.radiusM), false, climbed, true, inside, false, {}};
+      for (size_t k = 0; k < 3; k++) {
+        const Vec3 halfAxis = {primitive.halfAxes[k][0], primitive.halfAxes[k][1], primitive.halfAxes[k][2]};
+        shape.halfLengths[k] = vector3::Len(halfAxis);
+        shape.axes[k] = shape.halfLengths[k] > 1e-12 ? vector3::Scale(halfAxis, 1 / shape.halfLengths[k]) : Vec3{};
+        if (!(shape.halfLengths[k] > 1e-12)) shape.halfLengths[k] = 0;
+      }
+      shapes.push_back(shape);
+    }
+    for (const HalfSpace& halfSpace : halfSpaces) {
+      const Vec3 normal = {halfSpace.normal[0], halfSpace.normal[1], halfSpace.normal[2]};
+      if (!(vector3::Len(normal) > 1e-12)) continue;
+      shapes.push_back({{halfSpace.point[0], halfSpace.point[1], halfSpace.point[2]}, {vector3::Norm(normal), Vec3{}, Vec3{}}, {}, 0, true, climbed, true, inside, false, {}});
+    }
+    return shapes;
+  };
+  const std::vector<Shape> bounds = shapesOf(lists.boundPrimitives, lists.boundHalfSpaces, false, true);
+
   const SupportKind kind = config.supportMode;
-  const double height = js::Max(0.2, config.supportHeight), off = config.supportOffset, span = js::Max(0.2, config.supportSpan);
+  const double off = config.supportOffset, span = js::Max(0.2, config.supportSpan);
   const double gap = js::Max(0.05, config.supportWireSpacing), post = js::Max(0.004, config.supportRadius), wire = 0.003;
   const Vec3 wood = HexRgb(config.supportColor.view()), metal = LinRgb(0.56, 0.57, 0.59);
   // a built-in prop: climbed, kept out of, drawn (as the caller's supports, but drawn)
@@ -111,6 +234,31 @@ std::optional<Support> BuildSupport(const Params& config, const ParamLists& list
     const double length = vector3::Len(segment);
     box(vector3::Lerp(start, end, 0.5), {vector3::Scale(segment, 1 / js::Max(1e-9, length)), Vec3{}, Vec3{}}, {length / 2, 0, 0}, radius, color);
   };
+  // its posts' feet (x, z), each supportHeight tall
+  std::vector<std::array<double, 2>> posts;
+  const double halfSpan = span / 2;
+  if (kind == SupportKind::Stake)
+    posts = {{off, 0}};
+  else if (kind == SupportKind::Trellis || kind == SupportKind::Mesh)
+    posts = {{off, -halfSpan}, {off, halfSpan}};
+  else if (kind == SupportKind::Pergola)
+    posts = {{-halfSpan, -halfSpan}, {halfSpan, -halfSpan}, {halfSpan, halfSpan}, {-halfSpan, halfSpan}};
+  double height = js::Max(0.2, config.supportHeight);
+  // in bounds: no taller than the posts standing in them reach, their radius included (with
+  // none standing in them, than the room above the plant's base)
+  if (!bounds.empty() && !posts.empty()) {
+    double reach = js::POSITIVE_INFINITY;
+    auto standing = [&](double x, double z) -> std::optional<double> {
+      const std::optional<std::array<double, 2>> fit = FitSpan({x, height / 2, z}, {0, 1, 0}, height / 2, post, bounds);
+      if (!fit || (*fit)[0] > -height / 2 + 1e-6) return std::nullopt;
+      return height / 2 + (*fit)[1];
+    };
+    for (const auto& foot : posts)
+      if (const std::optional<double> top = standing(foot[0], foot[1])) reach = js::Min(reach, *top);
+    if (!std::isfinite(reach))
+      if (const std::optional<double> top = standing(0, 0)) reach = *top;
+    if (std::isfinite(reach)) height = js::Min(height, reach);
+  }
   if (kind == SupportKind::Pillar) {
     capsule({0.35, 0, 0}, {0.35, 4.5, 0}, 0.22, wood);
   } else if (kind == SupportKind::Stake) {
@@ -118,7 +266,7 @@ std::optional<Support> BuildSupport(const Params& config, const ParamLists& list
   } else if (kind == SupportKind::Trellis || kind == SupportKind::Mesh) {
     // two posts in the plane x = supportOffset, wires strung between them; a mesh adds
     // upright wires (a fence or netting)
-    const double startZ = -span / 2, endZ = span / 2;
+    const double startZ = -halfSpan, endZ = halfSpan;
     capsule({off, 0, startZ}, {off, height, startZ}, post, wood);
     capsule({off, 0, endZ}, {off, height, endZ}, post, wood);
     for (double y = js::Min(height, config.supportWireStart); y <= height + 1e-6; y += gap) capsule({off, y, startZ}, {off, y, endZ}, wire, metal);
@@ -126,10 +274,8 @@ std::optional<Support> BuildSupport(const Params& config, const ParamLists& list
       for (double z = startZ + gap; z < endZ - 1e-6; z += gap) capsule({off, 0, z}, {off, height, z}, wire, metal);
   } else if (kind == SupportKind::Pergola) {
     // four posts round the plant, a frame on top and rafters across it
-    const double halfSpan = span / 2;
-    const double corners[4][2] = {{-halfSpan, -halfSpan}, {halfSpan, -halfSpan}, {halfSpan, halfSpan}, {-halfSpan, halfSpan}};
-    for (const auto& corner : corners) capsule({corner[0], 0, corner[1]}, {corner[0], height, corner[1]}, post, wood);
-    for (int k = 0; k < 4; k++) capsule({corners[k][0], height, corners[k][1]}, {corners[(k + 1) % 4][0], height, corners[(k + 1) % 4][1]}, post * 0.8, wood);
+    for (const auto& corner : posts) capsule({corner[0], 0, corner[1]}, {corner[0], height, corner[1]}, post, wood);
+    for (size_t k = 0; k < 4; k++) capsule({posts[k][0], height, posts[k][1]}, {posts[(k + 1) % 4][0], height, posts[(k + 1) % 4][1]}, post * 0.8, wood);
     for (double z = -halfSpan + gap; z < halfSpan - 1e-6; z += gap) capsule({-halfSpan, height, z}, {halfSpan, height, z}, post * 0.5, wood);
   } else if (kind == SupportKind::Wall) {
     // its face at x = supportOffset, 4.5 m high, 5 m wide, 0.12 m thick
@@ -138,6 +284,13 @@ std::optional<Support> BuildSupport(const Params& config, const ParamLists& list
     // a ball the plant grows inside, climbs and is kept inside (not drawn)
     support.shapes.push_back({{0, 2.2, 0}, {}, {}, 2.2, false, true, true, true, false, {}});
   }
+  // in bounds: each part made to end inside them (a part with none inside left out)
+  if (!bounds.empty()) {
+    std::vector<Shape> fitted;
+    for (Shape& shape : support.shapes)
+      if (FitInside(shape, bounds)) fitted.push_back(shape);
+    support.shapes = std::move(fitted);
+  }
   // an epiphyte's substrate: a plank of bark, its top face the tilted plane the plant grows from (drawn only)
   const double tilt = DegreesToRadians(js::OrElse(config.substrateTilt, 0));
   if (tilt > 0.01) {
@@ -145,28 +298,10 @@ std::optional<Support> BuildSupport(const Params& config, const ParamLists& list
     const double plankTop = -0.004, plankBottom = -0.03;
     support.shapes.push_back({vector3::Scale(upAxis, (plankTop + plankBottom) / 2), {sideAxisX, upAxis, Vec3{0, 0, 1}}, {0.3, (plankTop - plankBottom) / 2, 0.11}, 0, false, false, false, false, true, wood});
   }
-  // the caller's: supports climbed and kept out of, obstacles kept out of, bounds kept inside
   const bool given = !lists.supportPrimitives.empty() || !lists.supportHalfSpaces.empty();
-  auto add = [&](const std::vector<Primitive>& primitives, const std::vector<HalfSpace>& halfSpaces, bool climbed, bool inside) {
-    for (const Primitive& primitive : primitives) {
-      Shape shape{{primitive.center[0], primitive.center[1], primitive.center[2]}, {}, {}, js::Max(0, primitive.radiusM), false, climbed, true, inside, false, {}};
-      for (size_t k = 0; k < 3; k++) {
-        const Vec3 halfAxis = {primitive.halfAxes[k][0], primitive.halfAxes[k][1], primitive.halfAxes[k][2]};
-        shape.halfLengths[k] = vector3::Len(halfAxis);
-        shape.axes[k] = shape.halfLengths[k] > 1e-12 ? vector3::Scale(halfAxis, 1 / shape.halfLengths[k]) : Vec3{};
-        if (!(shape.halfLengths[k] > 1e-12)) shape.halfLengths[k] = 0;
-      }
-      support.shapes.push_back(shape);
-    }
-    for (const HalfSpace& halfSpace : halfSpaces) {
-      const Vec3 normal = {halfSpace.normal[0], halfSpace.normal[1], halfSpace.normal[2]};
-      if (!(vector3::Len(normal) > 1e-12)) continue;
-      support.shapes.push_back({{halfSpace.point[0], halfSpace.point[1], halfSpace.point[2]}, {vector3::Norm(normal), Vec3{}, Vec3{}}, {}, 0, true, climbed, true, inside, false, {}});
-    }
-  };
-  add(lists.supportPrimitives, lists.supportHalfSpaces, true, false);
-  add(lists.obstaclePrimitives, lists.obstacleHalfSpaces, false, false);
-  add(lists.boundPrimitives, lists.boundHalfSpaces, false, true);
+  for (const Shape& shape : shapesOf(lists.supportPrimitives, lists.supportHalfSpaces, true, false)) support.shapes.push_back(shape);
+  for (const Shape& shape : shapesOf(lists.obstaclePrimitives, lists.obstacleHalfSpaces, false, false)) support.shapes.push_back(shape);
+  for (const Shape& shape : bounds) support.shapes.push_back(shape);
   if (support.shapes.empty()) return std::nullopt;
   support.reach = !IsNull(config.supportReach) ? config.supportReach : given ? GIVEN_REACH
                                                                              : js::POSITIVE_INFINITY;
@@ -220,6 +355,16 @@ bool KeepOut(Vec3& p, const std::optional<Support>& support, double clearance) {
   if (!support || !support->kept) return true;
   for (int pass = 0; pass < 8; pass++) {
     const std::optional<Surface> surface = NearestKept(p, *support, false);
+    if (!surface || surface->distance >= clearance - 1e-9) return true;
+    p = vector3::AddScaled(surface->closest, surface->normal, clearance);
+  }
+  return false;
+}
+
+bool KeepInside(Vec3& p, const std::optional<Support>& support, double clearance) {
+  if (!support || !support->bounded) return true;
+  for (int pass = 0; pass < 8; pass++) {
+    const std::optional<Surface> surface = NearestKept(p, *support, true);
     if (!surface || surface->distance >= clearance - 1e-9) return true;
     p = vector3::AddScaled(surface->closest, surface->normal, clearance);
   }

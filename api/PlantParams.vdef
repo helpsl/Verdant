@@ -1006,7 +1006,13 @@ struct LightKeyframe {
 // A support the plant grows on (a scene prop, meshes.support), or the caller's own shapes.
 struct Support {
   // Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod (SupportKind):
-  // a built-in prop, drawn; with or without the caller's shapes below.
+  // a built-in prop, drawn; with or without the caller's shapes below. In a growing space
+  // (environment.bounds) it ends inside it, its radius or thickness included, and the plant
+  // climbs it so: its posts no taller than the room above where they stand (with none standing
+  // in it, than the room above the plant's base; below heightM's 0.3 m too), then each post, wire,
+  // beam and wall cut to the stretch of it inside, a pod shrunk about its lowest point, and a part
+  // with none inside left out (a Pillar outside a narrow space, a Trellis's posts beyond its
+  // sides, leaving the wires between them). The caller's shapes stay as given.
   kind: SupportKind = None @core(supportMode)
   // Support Height.
   heightM: f64 = 2 @range(0.3, 5) @core(supportHeight)
@@ -1046,7 +1052,8 @@ struct Obstacles {
 // Shapes the plant keeps inside (a growing space: a grow box, a shelf's height, a cabinet; several
 // intersect, the plant inside all), above the ground (roots in the soil are not held): every
 // axis, leaf, flower, fruit and organ above the ground. A shoot reaching a bound turns along it
-// or stops there, as a grower trains or pinches one; a leaf, flower or fruit that would reach
+// or stops there, as a grower trains or pinches one, and keeps its width inside it as it
+// thickens after (moved in, with what grows on it); a leaf, flower or fruit that would reach
 // past it is grown smaller (its instance scaled about its base) until it fits, and a leaf,
 // frond or runner organ shorter; a stored organ's mesh (a linear set's) and what is built as a
 // mesh outside the templates is pressed in to the bound's surface. Flower and fruit stalks and
@@ -2212,10 +2219,17 @@ struct Fruit {
   // the volume its template encloses (Template.collider.massKg): about 800 for an
   // apple, 1000 for a tomato, 450 for a ripe cone.
   densityKgPerM3: f64 = 1000 @range(50, 1200) @core(fruitDensity)
-  // Fruit Set: the share of flowers that set fruit; the others bloom and bear none
+  // Fruit Set: the share of flowers that set fruit; the others bloom, bear none and fall
   // (each flower's own draw from the seed). About 0.1 for an apple, 0.6 for a tomato,
   // 1 for a cone.
   setFraction01: f64 = 1 @range(0, 1) @core(fruitSet)
+  // Pedicel Abscission Zone: where along its stalk (pedicel) a flower that sets no fruit falls,
+  // as a share of the stalk's length from its base; the stalk past it falls with the flower, when
+  // the flower would wilt, and the stub before it stays, healed over (a closed end), as long as
+  // the plant's other stalks. 0: the whole stalk falls with the flower, as in apple and citrus,
+  // whose unset flowers shed at the stalk's base. A jointed pedicel, as in tomato and other
+  // Solanaceae, about 0.5 (its "knuckle"). 1: the whole stalk stays, closed.
+  pedicelAbscissionAt01: f64 = 0 @range(0, 1) @core(pedicelAbscission)
   // Fruit Variants: how many fruit templates the plant's fruit share; each fruit takes
   // one by its own draw (a few for apples or tomatoes, 1 for a cone or grain). Range
   // 1 .. 16.

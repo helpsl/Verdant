@@ -1,4 +1,4 @@
-/* verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks | --blade-levels] PRESET.json ...
+/* verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --stalk-ends | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks | --blade-levels] PRESET.json ...
  *
  * Grows each preset (presets/<name>.json: its "params" member, the JSON VerdantGenerate
  * takes) and prints a line of hashes of what the library gave:
@@ -39,7 +39,13 @@
  * --bounds checks instead that each preset grown in a growing space (environment.bounds: a box
  * 0.59 m wide, 0.44 m high, 1.25 m deep from the ground up) stays inside it at ages 0.25, 0.5,
  * 0.75 and 1: its tubes, every instance's template placed and its organs (organsAsMesh), to
- * within BOUND_SLACK_M.
+ * within BOUND_SLACK_M; and that grown there on each built-in support (environment.support.kind)
+ * the support's shapes (PlantOutput.supports) lie inside it, their radius included, and some do
+ * (a Pillar, standing outside it, and a Pod, not drawn, may have none).
+ *
+ * --stalk-ends checks instead that each preset's stalks that bear a flower or fruit are never
+ * left bare: through the year, each at its full size holds on its end a flower, a fruit or
+ * another stalk shown then, or is closed (an unset flower's stub, fruit.pedicelAbscissionAt01).
  *
  * --organ-mesh checks instead that each preset grown with HostOptions organsAsMesh has its organ
  * mesh (PlantOutput.organMesh, its triangles by material from organMeshReproductiveFirstIndex) and
@@ -851,6 +857,11 @@ typedef struct {
   /* its rings' centres and radii along it, base first */
   double ring[16][3], radius[16];
   int rings;
+  /* a vertex of its end ring; whether a pole closes its end (a healed stub's dome); its length
+   * along its rings */
+  uint32_t endVertex;
+  int closed;
+  double length;
 } Stalk;
 static int rootOf(int* parent, int i) {
   while (parent[i] != i) i = parent[i] = parent[parent[i]];
@@ -944,6 +955,23 @@ static size_t meshStalks(const VerdantBlock* block, const VerdantMeshStream* mes
     }
     memcpy(stalk.start, stalk.ring[0], sizeof stalk.start);
     memcpy(stalk.end, stalk.ring[stalk.rings - 1], sizeof stalk.end);
+    stalk.endVertex = root;
+    stalk.closed = 0;
+    stalk.length = 0;
+    for (int r = 0; r + 1 < stalk.rings; r++) {
+      double d = 0;
+      for (int k = 0; k < 3; k++) d += (stalk.ring[r + 1][k] - stalk.ring[r][k]) * (stalk.ring[r + 1][k] - stalk.ring[r][k]);
+      stalk.length += sqrt(d);
+    }
+    for (uint32_t i = root; i < vertexCount; i++) {
+      if (rootOf(parent, (int)i) != (int)root || uv[i * 2 + 1] != 1) continue;
+      double d = 0;
+      for (int k = 0; k < 3; k++) d += (position[i * 3 + k] - stalk.end[k]) * (position[i * 3 + k] - stalk.end[k]);
+      if (uv[i * 2] < 1)
+        stalk.endVertex = i;
+      else if (sqrt(d) < 0.9 * stalk.radius[stalk.rings - 1])
+        stalk.closed = 1;
+    }
     *stalks = (Stalk*)realloc(*stalks, sizeof(Stalk) * (found + 1));
     (*stalks)[found++] = stalk;
   }
@@ -1365,10 +1393,151 @@ static int lightsCheck(const char* path, const char* name) {
   return ok;
 }
 
+/* --stalk-ends: the stalks that bear a flower or fruit (one's place within STALK_GAP_M of the
+ * stalk's end) through the year: at each of STALK_SEASONS seasons each such stalk at its full size
+ * (its organ timeline's size 1) holds on its end a flower or fruit shown then (an organ
+ * timeline's size over 0, a fruit's between its t0 and t3) or another stalk shown then, or is
+ * closed (a healed stub); none is left bare. It says how many are stubs and their lengths. */
+#define STALK_SEASONS 48
+static double rampOf(double season, double a, double b) {
+  if (b <= a) return season >= a ? 1 : 0;
+  const double t = (season - a) / (b - a);
+  return t < 0 ? 0 : t > 1 ? 1
+                           : t;
+}
+static double organSize(const double times[4], double season) { return season < times[2] ? rampOf(season, times[0], times[1]) : 1 - rampOf(season, times[2], times[3]); }
+typedef struct {
+  double at[3], times[4];
+  int fruit;
+} Borne;
+static int stalkEndsCheck(const char* path, const char* name) {
+  size_t size = 0, paramsLength = 0;
+  char* json = readFile(path, &size);
+  const char* paramsJson = json ? memberValue(json, size, "params", &paramsLength) : NULL;
+  if (!paramsJson) {
+    fprintf(stderr, "%s: can't read its params\n", name);
+    free(json);
+    return 0;
+  }
+  char* params = withMembers(paramsJson, paramsLength, "\"organsAsMesh\": true, \"roots.belowGround\": false");
+  const VerdantBlock* block = whole(VerdantGenerate(params, (uint32_t)strlen(params), 0, NULL, 0));
+  free(params);
+  const VerdantPlantOutput* plant = block ? &VerdantPlantResultOf(block)->plant : NULL;
+  const VerdantMeshStream* organs = plant ? VerdantPlantOutputGetOrganMesh(block, plant) : NULL;
+  uint32_t count = 0, indexCount = 0;
+  const float* timeline = organs ? VerdantMeshStreamGetTimeline(block, organs, &count) : NULL;
+  if (!organs || !timeline || count < organs->vertexCount * 4) {
+    fprintf(stderr, "%s: did not grow, or no organ mesh with timelines\n", name);
+    free(joinedBlock);
+    joinedBlock = NULL;
+    free(json);
+    return 0;
+  }
+  const uint32_t* organIndex = VerdantMeshStreamGetIndex(block, organs, &indexCount);
+  uint32_t reproductiveFirstVertex = organs->vertexCount;
+  for (uint32_t i = plant->organMeshReproductiveFirstIndex; i < indexCount; i++)
+    if (organIndex[i] < reproductiveFirstVertex) reproductiveFirstVertex = organIndex[i];
+  Stalk* stalks = NULL;
+  const size_t stalkCount = meshStalks(block, organs, reproductiveFirstVertex, 0, &stalks);
+  /* the flowers and fruit, each with its place and times */
+  uint32_t templateCount = 0, setCount = 0;
+  const VerdantTemplate* templates = VerdantPlantResultGetTemplates(block, VerdantPlantResultOf(block), &templateCount);
+  const VerdantInstanceSet* sets = VerdantPlantOutputGetInstanceSets(block, plant, &setCount);
+  Borne* borne = NULL;
+  size_t borneCount = 0;
+  double placeTolerance = STALK_GAP_M;
+  for (uint32_t s = 0; s < setCount; s++) {
+    int kind = -1;
+    for (uint32_t t = 0; t < templateCount; t++)
+      if (templates[t].id == sets[s].templateId) kind = templates[t].kind;
+    if ((kind != VerdantTemplateKindFlower && kind != VerdantTemplateKindFruit) || sets[s].litter) continue;
+    const uint8_t* instances = VerdantInstanceSetGetInstances(block, &sets[s], &count);
+    const uint8_t* codes = VerdantInstanceSetGetTimeline(block, &sets[s], &count);
+    if (!count) codes = NULL;
+    const double* timeMin = VerdantInstanceSetGetTimelineMin(block, &sets[s]);
+    const double* timeRange = VerdantInstanceSetGetTimelineRange(block, &sets[s]);
+    double tolerance = STALK_GAP_M;
+    for (int k = 0; k < 3; k++) tolerance += sets[s].positionRange[k] / 65535;
+    if (tolerance > placeTolerance) placeTolerance = tolerance;
+    borne = (Borne*)realloc(borne, sizeof(Borne) * (borneCount + sets[s].count + 1));
+    for (uint32_t i = 0; i < sets[s].count; i++) {
+      Borne* item = &borne[borneCount++];
+      item->fruit = kind == VerdantTemplateKindFruit;
+      for (int k = 0; k < 3; k++) {
+        uint16_t code = 0;
+        memcpy(&code, instances + (size_t)i * 24 + k * 2, 2);
+        item->at[k] = sets[s].positionMin[k] + code / 65535.0 * sets[s].positionRange[k];
+      }
+      for (int k = 0; k < 4; k++) {
+        const int code = codes ? codes[(size_t)i * 4 + k] : -1;
+        item->times[k] = code == 0 ? -2 : code == 255 ? 3
+                                      : code < 0      ? (timeMin ? timeMin[k] : -2)
+                                                      : timeMin[k] + (code - 1) / 253.0 * timeRange[k];
+      }
+    }
+  }
+  int pedicels = 0, bare = 0, stubs = 0;
+  double shortestStub = INFINITY, longestStub = 0;
+  for (size_t j = 0; j < stalkCount; j++) {
+    int bears = 0;
+    for (size_t b = 0; b < borneCount && !bears; b++) {
+      double d = 0;
+      for (int k = 0; k < 3; k++) d += (borne[b].at[k] - stalks[j].end[k]) * (borne[b].at[k] - stalks[j].end[k]);
+      bears = sqrt(d) <= placeTolerance;
+    }
+    if (stalks[j].closed) {
+      stubs++;
+      if (stalks[j].length < shortestStub) shortestStub = stalks[j].length;
+      if (stalks[j].length > longestStub) longestStub = stalks[j].length;
+    }
+    if (!bears) continue;
+    pedicels++;
+    double times[4];
+    for (int k = 0; k < 4; k++) times[k] = timeline[stalks[j].endVertex * 4 + k];
+    int isBare = 0;
+    for (int n = 0; n < STALK_SEASONS && !isBare && !stalks[j].closed; n++) {
+      const double season = (n + 0.5) / STALK_SEASONS;
+      if (organSize(times, season) < 1 - 1e-6) continue;
+      int held = 0;
+      for (size_t b = 0; b < borneCount && !held; b++) {
+        double d = 0;
+        for (int k = 0; k < 3; k++) d += (borne[b].at[k] - stalks[j].end[k]) * (borne[b].at[k] - stalks[j].end[k]);
+        if (sqrt(d) > placeTolerance) continue;
+        held = borne[b].fruit ? !(season >= borne[b].times[3] || season < borne[b].times[0]) : organSize(borne[b].times, season) > 0;
+      }
+      for (size_t o = 0; o < stalkCount && !held; o++) {
+        if (o == j) continue;
+        double d = 0, other[4];
+        for (int k = 0; k < 3; k++) d += (stalks[o].start[k] - stalks[j].end[k]) * (stalks[o].start[k] - stalks[j].end[k]);
+        for (int k = 0; k < 4; k++) other[k] = timeline[stalks[o].endVertex * 4 + k];
+        held = sqrt(d) <= STALK_GAP_M + stalks[j].radius[stalks[j].rings - 1] && organSize(other, season) > 0;
+      }
+      if (!held) isBare = 1;
+    }
+    bare += isBare;
+  }
+  const int ok = pedicels > 0 && !bare;
+  if (!ok)
+    fprintf(stderr, "%s: of %d stalks bearing a flower or fruit %d left bare on their own at some season (%zu stalks, %d closed)\n", name, pedicels, bare, stalkCount, stubs);
+  else {
+    printf("ok   %s stalk ends: %d stalks bearing a flower or fruit, none left bare (%zu stalks, %d with a closed end", name, pedicels, stalkCount, stubs);
+    if (stubs) printf(", %.4f .. %.4f m long", shortestStub, longestStub);
+    printf(")\n");
+  }
+  free(borne);
+  free(stalks);
+  free(joinedBlock);
+  joinedBlock = NULL;
+  VerdantOutputFree();
+  free(json);
+  return ok;
+}
+
 /* --bounds: the growing space each preset is grown in (environment.bounds.primitives, a box
- * 0.59 x 0.44 x 1.25 m from the ground up), and how far past it the plant may reach: about the
- * tubes' thickening after they grow (the pipe model) and quantisation. */
-#define BOUND_SLACK_M 0.006
+ * 0.59 x 0.44 x 1.25 m from the ground up), and how far past it the plant may reach: a leaf's
+ * base on the bark of a stem at the bound, flower and fruit stalks (they keep their length) and
+ * quantisation. */
+#define BOUND_SLACK_M 0.002
 static const double BOUND_LOW[3] = {-0.295, 0, -0.625}, BOUND_HIGH[3] = {0.295, 0.44, 0.625};
 static const char* const BOUND_BOX = "\"environment.bounds.primitives\": [{\"center\": [0, 0.22, 0], \"halfAxes\": [[0.295, 0, 0], [0, 0.22, 0], [0, 0, 0.625]], \"radiusM\": 0}]";
 
@@ -1464,8 +1633,57 @@ static Excursion plantExcursion(const VerdantBlock* block) {
   return far;
 }
 
+/* the built-in supports' shapes (PlantOutput.supports): each capsule's ends and radius, each
+ * box's corners */
+static Excursion supportExcursion(const VerdantBlock* block) {
+  Excursion far = {0, "-"};
+  const VerdantSupports* supports = &VerdantPlantResultOf(block)->plant.supports;
+  uint32_t count = 0;
+  const VerdantSupportCapsule* capsules = VerdantSupportsGetCapsules(block, supports, &count);
+  for (uint32_t i = 0; i < count; i++) {
+    excursion(&far, capsules[i].start, capsules[i].radius, "support capsule");
+    excursion(&far, capsules[i].end, capsules[i].radius, "support capsule");
+  }
+  const VerdantSupportBox* boxes = VerdantSupportsGetBoxes(block, supports, &count);
+  for (uint32_t i = 0; i < count; i++)
+    for (int corner = 0; corner < 8; corner++) {
+      double p[3];
+      for (int k = 0; k < 3; k++) {
+        p[k] = boxes[i].center[k];
+        for (int axis = 0; axis < 3; axis++) p[k] += ((corner >> axis) & 1 ? 1 : -1) * boxes[i].halfAxes[axis][k];
+      }
+      excursion(&far, p, 0, "support box");
+    }
+  return far;
+}
+
+/* grows the preset in its bounds with more members, and the furthest it and its supports reach
+ * past them; 0 if it doesn't grow */
+static int growBounded(const char* paramsJson, size_t paramsLength, const char* name, const char* more, Excursion* plant, Excursion* supports, uint32_t* supportCount) {
+  char members[768];
+  snprintf(members, sizeof members, "%s, %s, \"organsAsMesh\": true, \"roots.belowGround\": false", BOUND_BOX, more);
+  char* params = withMembers(paramsJson, paramsLength, members);
+  const VerdantBlock* grown = whole(VerdantGenerate(params, (uint32_t)strlen(params), 0, NULL, 0));
+  free(params);
+  if (!grown) {
+    uint32_t length = 0;
+    const char* why = VerdantError(&length);
+    fprintf(stderr, "%s: in its bounds (%s): %.*s\n", name, more, (int)length, why);
+    return 0;
+  }
+  *plant = plantExcursion(grown);
+  *supports = supportExcursion(grown);
+  const VerdantSupports* shapes = &VerdantPlantResultOf(grown)->plant.supports;
+  *supportCount = shapes->capsules.count + shapes->boxes.count;
+  free(joinedBlock);
+  joinedBlock = NULL;
+  return 1;
+}
+
 static int boundsCheck(const char* path, const char* name) {
   static const double AGES[4] = {0.25, 0.5, 0.75, 1};
+  /* SupportKind's built-in props */
+  static const char* const KINDS[7] = {"Stake", "Trellis", "Mesh", "Pergola", "Pillar", "Wall", "Pod"};
   size_t size = 0, paramsLength = 0;
   char* json = readFile(path, &size);
   const char* paramsJson = json ? memberValue(json, size, "params", &paramsLength) : NULL;
@@ -1475,30 +1693,41 @@ static int boundsCheck(const char* path, const char* name) {
     return 0;
   }
   int ok = 1;
-  double worst = 0;
+  Excursion worst = {0, "-"};
   for (int a = 0; ok && a < 4; a++) {
-    char more[512];
-    snprintf(more, sizeof more, "%s, \"age01\": %g, \"organsAsMesh\": true, \"roots.belowGround\": false", BOUND_BOX, AGES[a]);
-    char* params = withMembers(paramsJson, paramsLength, more);
-    const VerdantBlock* grown = whole(VerdantGenerate(params, (uint32_t)strlen(params), 0, NULL, 0));
-    if (!grown) {
-      uint32_t length = 0;
-      const char* why = VerdantError(&length);
-      fprintf(stderr, "%s: in its bounds: %.*s\n", name, (int)length, why);
+    char more[64];
+    snprintf(more, sizeof more, "\"age01\": %g", AGES[a]);
+    Excursion plant, supports;
+    uint32_t supportCount = 0;
+    ok = growBounded(paramsJson, paramsLength, name, more, &plant, &supports, &supportCount);
+    if (!ok) break;
+    if (supports.far > plant.far) plant = supports;
+    if (plant.far > worst.far) worst = plant;
+    if (plant.far > BOUND_SLACK_M) {
+      fprintf(stderr, "%s: at age %g a %s reaches %.4f m past its bounds\n", name, AGES[a], plant.what, plant.far);
       ok = 0;
-    } else {
-      const Excursion far = plantExcursion(grown);
-      if (far.far > worst) worst = far.far;
-      if (far.far > BOUND_SLACK_M) {
-        fprintf(stderr, "%s: at age %g a %s reaches %.4f m past its bounds\n", name, AGES[a], far.what, far.far);
-        ok = 0;
-      }
     }
-    free(params);
-    free(joinedBlock);
-    joinedBlock = NULL;
   }
-  if (ok) printf("ok   %s in its bounds at every age (the furthest %.4f m past)\n", name, worst);
+  if (ok) printf("ok   %s in its bounds at every age (the furthest %.4f m past, a %s)\n", name, worst.far, worst.what);
+  /* with each built-in support (2.2 m tall, 0.5 m across, wires from 0.1 m every 0.1 m): its
+   * shapes inside the bounds, their radius included (the plant on them said, not checked: a
+   * stalk keeps its length) */
+  for (int k = 0; ok && k < 7; k++) {
+    char more[256];
+    snprintf(more, sizeof more, "\"age01\": 1, \"environment.support.kind\": \"%s\", \"environment.support.heightM\": 2.2, \"environment.support.spanM\": 0.5, \"environment.support.lowestWireM\": 0.1, \"environment.support.wireSpacingM\": 0.1", KINDS[k]);
+    Excursion plant, supports;
+    uint32_t supportCount = 0;
+    ok = growBounded(paramsJson, paramsLength, name, more, &plant, &supports, &supportCount);
+    if (!ok) break;
+    if (supports.far > 1e-6) {
+      fprintf(stderr, "%s: a %s's %s reaches %.6f m past its bounds\n", name, KINDS[k], supports.what, supports.far);
+      ok = 0;
+    } else if (!supportCount && strcmp(KINDS[k], "Pod") != 0 && strcmp(KINDS[k], "Pillar") != 0) {
+      fprintf(stderr, "%s: a %s has no shape left in its bounds\n", name, KINDS[k]);
+      ok = 0;
+    } else
+      printf("ok   %s on a %s in its bounds: %u support shapes in them, the plant the furthest %.4f m past (a %s)\n", name, KINDS[k], supportCount, plant.far, plant.what);
+  }
   VerdantOutputFree();
   free(json);
   return ok;
@@ -1791,14 +2020,14 @@ int main(int argc, char** argv) {
   const char* mediumShape = argc > 2 && strcmp(argv[1], "--medium") == 0 ? argv[2] : NULL;
   const int litterMap = argc > 1 && strcmp(argv[1], "--litter-map") == 0;
   const int everyLight = argc > 1 && strcmp(argv[1], "--lights") == 0;
-  const int inBounds = argc > 1 && strcmp(argv[1], "--bounds") == 0;
+  const int inBounds = argc > 1 && strcmp(argv[1], "--bounds") == 0, stalkEnds = argc > 1 && strcmp(argv[1], "--stalk-ends") == 0;
   const int organMesh = argc > 1 && strcmp(argv[1], "--organ-mesh") == 0, loadedFruitStalks = argc > 1 && strcmp(argv[1], "--loaded-fruit-stalks") == 0;
   const int fruitStalks = loadedFruitStalks || (argc > 1 && strcmp(argv[1], "--fruit-stalks") == 0);
   const int bladeLevels = argc > 1 && strcmp(argv[1], "--blade-levels") == 0;
   if (goldenPath || recordPath || mediumShape) first = 3;
-  if (litterMap || everyLight || inBounds || organMesh || fruitStalks || bladeLevels) first = 2;
+  if (litterMap || everyLight || inBounds || stalkEnds || organMesh || fruitStalks || bladeLevels) first = 2;
   if (first >= argc) {
-    fprintf(stderr, "verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks | --blade-levels] PRESET.json ...\n");
+    fprintf(stderr, "verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --stalk-ends | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks | --blade-levels] PRESET.json ...\n");
     return 2;
   }
   Golden golden = {NULL, 0};
@@ -1827,6 +2056,10 @@ int main(int argc, char** argv) {
     }
     if (everyLight) {
       failures += !lightsCheck(argv[i], name);
+      continue;
+    }
+    if (stalkEnds) {
+      failures += !stalkEndsCheck(argv[i], name);
       continue;
     }
     if (inBounds) {

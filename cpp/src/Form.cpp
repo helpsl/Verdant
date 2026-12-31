@@ -178,6 +178,9 @@ void SerializeOrgan(IO& io, OrganType& organ) {
     io.raw(shape.startRadius);
     io.raw(shape.endRadius);
     io.raw(shape.segments);
+    io.raw(shape.from);
+    io.raw(shape.to);
+    io.flag(shape.closedEnd);
     io.opt(shape.anchor);
     io.opt(shape.origin);
   });

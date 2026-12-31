@@ -674,8 +674,11 @@ struct ReproductionPass {
   // a stalk in a flower or fruit template stays in its mesh; one on the plant is a stalk
   // organ, with the timeline, sway anchor, growth origin and carrier its mesh would give it
   OrganSet* stalkSet = nullptr;
+  int lastStalk = -1;    // the last stalk organ made (in stalkSet), for the flower on its end; -1 none
+  size_t siteStalks = 0; // the first of stalkSet's organs made for the site being built
   void stalk(const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& wind, double order, double occlusion,
              double archY = 0.08, const std::optional<Vec3>& controlPoint = std::nullopt, int segments = 5) {
+    lastStalk = -1;
     if (grower.reproduction != &grower.reproductionOwn) {
       StalkMesh(reproduction(), start, end, startRadius, endRadius, color, wind, order, occlusion, archY, controlPoint, segments);
       return;
@@ -702,6 +705,38 @@ struct ReproductionPass {
       grower.bladeOrgans.push_back(std::move(newSet));
     }
     stalkSet->organs.push_back(std::move(organ));
+    lastStalk = static_cast<int>(stalkSet->organs.size()) - 1;
+  }
+  // A flower that sets no fruit falls as it would wilt, and its stalk (the last made, if it ends
+  // where the flower stands) past its abscission zone (fruit.pedicelAbscissionAt01) with it; the
+  // stub before the zone stays as long as the stalk would, healed over. An axis of the site's
+  // that ends there and bears others (a panicle's rachis under its end flower) stays, healed.
+  void shedUnsetStalk(const Vec3& flowerBase) {
+    const int index = lastStalk;
+    lastStalk = -1;
+    if (!stalkSet) return;
+    auto endsThere = [&](const Organ& organ) { return vector3::Len(vector3::Sub(organ.stalk->end, flowerBase)) <= 1e-9; }; // NOLINT(bugprone-unchecked-optional-access): a stalk set's organs are stalks
+    if (index < 0 || !endsThere(stalkSet->organs[size_t(index)])) {
+      for (size_t i = siteStalks; i < stalkSet->organs.size(); i++)
+        if (endsThere(stalkSet->organs[i]) && stalkSet->organs[i].stalk->to == 1) stalkSet->organs[i].stalk->closedEnd = true; // NOLINT(bugprone-unchecked-optional-access): as above
+      return;
+    }
+    Organ& organ = stalkSet->organs[size_t(index)];
+    StalkShape& shape = *organ.stalk; // NOLINT(bugprone-unchecked-optional-access): a stalk set's organs are stalks
+    if (!organ.timeline) return;
+    const double zone = Clamp(config.pedicelAbscission, 0, 1);
+    Organ falling = organ;
+    Timeline& falls = *falling.timeline; // NOLINT(bugprone-unchecked-optional-access): copied from one that has it
+    falls[2] = falls[3] = js::Max(shifted(flowerTimeline)[3], falls[1]);
+    if (!(zone > 0)) {
+      organ = std::move(falling);
+      return;
+    }
+    shape.to = zone;
+    shape.closedEnd = true;
+    if (zone >= 1) return;
+    falling.stalk->from = zone; // NOLINT(bugprone-unchecked-optional-access): copied from a stalk
+    stalkSet->organs.push_back(std::move(falling));
   }
 
   // a scape's stem leaves (inflorescence.culmLeafCount): at nodes over its lower two thirds, on the
@@ -1290,9 +1325,13 @@ struct ReproductionPass {
     (void)ripe;
     if (!asTemplate && config.fruitSet < 1) {
       const bool sets = Hash32(config.seed, 0x5e7f, siteSeed, unitSerial++) / 4294967296.0 < js::Max(0, config.fruitSet);
-      if (!sets) fruit = -1;
+      if (!sets) {
+        fruit = -1;
+        shedUnsetStalk(sock.position);
+      }
     }
     if (!asTemplate) {
+      lastStalk = -1;
       unitInstances(sock, scale, fruit >= 0);
       return;
     }
@@ -2639,6 +2678,7 @@ void ReproductionPass::run() {
       grower.reproduction->newTimeline = shiftedStalk;
       grower.reproduction->newOrigin = cycleSite.position;
       grower.setCar(siteCarrier(cycleSite));
+      siteStalks = stalkSet ? stalkSet->organs.size() : 0;
       buildScaffold(cycleSite, 1, 1, 0);
       grower.setCar(-1);
       grower.reproduction->newTimeline.reset();

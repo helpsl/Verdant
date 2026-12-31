@@ -1523,30 +1523,48 @@ void TendrilMesh(MeshBuffer& mesh, const TendrilScene& scene, Vec3 start, const 
 constexpr double STALK_LINE_TOLERANCE = 0.01;
 // stalks thinner than this at the base are three-sided
 constexpr double STALK_THIN_RADIUS_M = 0.0015;
+// a closed stalk end's dome: its height, of the stalk's radius there (a healed scar, low)
+constexpr double STALK_SCAR_DOME = 0.4;
 
 // A stolon from start, run out along radial so far of its fullRun: arching up off the crown,
 // then lying on the ground, veering a little to side; its tip lifts while it grows
 // a flower or fruit stalk: a quadratic Bézier through controlPoint (or arched archY of its
 // length above its middle), its sway rising along it; at most maxSegments, as few as keep
-// it within STALK_LINE_TOLERANCE of the curve, and three-sided when thin
+// it within STALK_LINE_TOLERANCE of the curve, and three-sided when thin; from .. to: the
+// stretch of the curve drawn (its uv's v 0 .. 1 along the stretch), closedEnd a dome on its end
 void StalkMesh(MeshBuffer& mesh, const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& wind, double order,
-               double occlusion, double archY, const std::optional<Vec3>& controlPoint, int maxSegments) {
+               double occlusion, double archY, const std::optional<Vec3>& controlPoint, int maxSegments, double from, double to, bool closedEnd) {
   const double length = vector3::Len(vector3::Sub(end, start));
-  if (length < 1e-4) return;
+  if (length < 1e-4 || !(to > from)) return;
   const Vec3 curveControl = controlPoint ? *controlPoint : vector3::Add(vector3::Lerp(start, end, 0.5), {0, length * archY, 0});
-  // (a quadratic Bézier's chords in n equal parts leave it by its sagitta / n²)
+  // (a quadratic Bézier's chords in n equal parts leave it by its sagitta / n²; a stretch of it
+  // its share of them)
   const double sagitta = vector3::Len(vector3::Sub(curveControl, vector3::Lerp(start, end, 0.5))) * 0.5;
   const double tolerance = js::Max(startRadius, length * STALK_LINE_TOLERANCE);
-  const int segments = static_cast<int>(Clamp(js::Ceil(js::Sqrt(sagitta / tolerance)), 1, maxSegments));
+  const int wholeSegments = static_cast<int>(Clamp(js::Ceil(js::Sqrt(sagitta / tolerance)), 1, maxSegments));
+  const int segments = from == 0 && to == 1 ? wholeSegments : static_cast<int>(js::Max(1, js::Ceil(wholeSegments * (to - from) - 1e-9)));
   const int sides = startRadius < STALK_THIN_RADIUS_M ? 3 : 5, stride = sides + 1;
   const uint32_t baseVertex = mesh.count;
+  auto pointAt = [&](double t) {
+    const double complement = 1 - t;
+    return Vec3{complement * complement * start[0] + 2 * complement * t * curveControl[0] + t * t * end[0], complement * complement * start[1] + 2 * complement * t * curveControl[1] + t * t * end[1],
+                complement * complement * start[2] + 2 * complement * t * curveControl[2] + t * t * end[2]};
+  };
+  auto tangentAt = [&](double t) {
+    const double complement = 1 - t;
+    return vector3::Norm({2 * complement * (curveControl[0] - start[0]) + 2 * t * (end[0] - curveControl[0]), 2 * complement * (curveControl[1] - start[1]) + 2 * t * (end[1] - curveControl[1]),
+                          2 * complement * (curveControl[2] - start[2]) + 2 * t * (end[2] - curveControl[2])});
+  };
   Vec3 previousTangent = vector3::Norm(vector3::Sub(curveControl, start)), normal = InitialNormal(previousTangent);
+  // (the frame carried from the curve's start, so a stretch's rings turn as the whole's)
+  if (from > 0) {
+    const Vec3 tangent = tangentAt(from);
+    normal = Transport(previousTangent, normal, tangent);
+    previousTangent = tangent;
+  }
   for (int i = 0; i <= segments; i++) {
-    const double t = static_cast<double>(i) / segments, complement = 1 - t;
-    const Vec3 point = {complement * complement * start[0] + 2 * complement * t * curveControl[0] + t * t * end[0], complement * complement * start[1] + 2 * complement * t * curveControl[1] + t * t * end[1],
-                        complement * complement * start[2] + 2 * complement * t * curveControl[2] + t * t * end[2]};
-    const Vec3 tangent = vector3::Norm({2 * complement * (curveControl[0] - start[0]) + 2 * t * (end[0] - curveControl[0]), 2 * complement * (curveControl[1] - start[1]) + 2 * t * (end[1] - curveControl[1]),
-                                        2 * complement * (curveControl[2] - start[2]) + 2 * t * (end[2] - curveControl[2])});
+    const double along = static_cast<double>(i) / segments, t = from + (to - from) * along;
+    const Vec3 point = pointAt(t), tangent = tangentAt(t);
     normal = Transport(previousTangent, normal, tangent);
     previousTangent = tangent;
     const Vec3 binormal = vector3::Cross(tangent, normal);
@@ -1554,7 +1572,7 @@ void StalkMesh(MeshBuffer& mesh, const Vec3& start, const Vec3& end, double star
     for (int j = 0; j <= sides; j++) {
       const double angle = (static_cast<double>(j) / sides) * js::PI * 2;
       const Vec3 ringNormal = vector3::Add(vector3::Scale(normal, js::Cos(angle)), vector3::Scale(binormal, js::Sin(angle)));
-      mesh.addVertex(vector3::AddScaled(point, ringNormal, radius), ringNormal, static_cast<double>(j) / sides, t, color, {wind[0], wind[1] * t, wind[2]}, order, occlusion);
+      mesh.addVertex(vector3::AddScaled(point, ringNormal, radius), ringNormal, static_cast<double>(j) / sides, along, color, {wind[0], wind[1] * t, wind[2]}, order, occlusion);
     }
   }
   for (int i = 0; i < segments; i++)
@@ -1562,6 +1580,14 @@ void StalkMesh(MeshBuffer& mesh, const Vec3& start, const Vec3& end, double star
       const uint32_t lowerVertex = baseVertex + static_cast<uint32_t>(i * stride + j), upperVertex = lowerVertex + stride;
       mesh.quad(lowerVertex, lowerVertex + 1, upperVertex, upperVertex + 1);
     }
+  if (closedEnd) {
+    // a low dome over the end ring (its pole at u 1, as the seam)
+    const double radius = Mix(startRadius, endRadius, to);
+    const Vec3 tangent = tangentAt(to);
+    const uint32_t pole = mesh.count, lastRing = baseVertex + static_cast<uint32_t>(segments * stride);
+    mesh.addVertex(vector3::AddScaled(pointAt(to), tangent, radius * STALK_SCAR_DOME), tangent, 1, 1, color, {wind[0], wind[1] * to, wind[2]}, order, occlusion);
+    for (int j = 0; j < sides; j++) mesh.tri(lastRing + static_cast<uint32_t>(j), lastRing + static_cast<uint32_t>(j) + 1, pole);
+  }
 }
 
 void StolonMesh(MeshBuffer& mesh, const Vec3& start, const Vec3& radial, const Vec3& side, const Vec3& upAxis, double run, double fullRun, double radius,

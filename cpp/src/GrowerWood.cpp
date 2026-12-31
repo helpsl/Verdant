@@ -4,6 +4,7 @@
 #include "JsMath.hpp"
 #include "ParamEnums.hpp"
 #include "Params.hpp"
+#include "Support.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <map>
@@ -533,6 +534,33 @@ void Grower::woodAtAge() {
     if (branch->order == 0 || !branch->parentBranch) continue;
     const double cap = branch->parentBranch->nodes[branch->parentIndex]->radius * junctionCapOf(*branch);
     for (Node* node : branch->nodes) node->radius = static_cast<float>(js::Min(node->radius, cap));
+  }
+  // the bounds held each axis as it grew, thinner than it is now: its nodes moved in to keep
+  // its width inside them too (an axis first moved as the node it leaves from was; a stem on
+  // the ground is not out through it)
+  if (support && support->bounded) {
+    std::map<const Branch*, std::vector<Vec3>> moves;
+    for (Branch* branch : branches) {
+      Vec3 carried{};
+      if (branch->parentBranch) {
+        const auto parent = moves.find(branch->parentBranch);
+        if (parent != moves.end() && size_t(branch->parentIndex) < parent->second.size()) carried = parent->second[size_t(branch->parentIndex)];
+      }
+      std::vector<Vec3>& moved = moves[branch];
+      moved.reserve(branch->nodes.size());
+      for (Node* node : branch->nodes) {
+        const Vec3 at = node->position;
+        Vec3 position = vector3::Add(at, carried);
+        const double height = heightOf(position), radius = node->radius;
+        if (height >= 0) {
+          const Vec3 lifted = height < radius ? liftTo(position, radius) : position;
+          Vec3 kept = lifted;
+          if (KeepInside(kept, support, radius)) position = vector3::Add(position, vector3::Sub(kept, lifted));
+        }
+        node->position = position;
+        moved.push_back(vector3::Sub(position, at));
+      }
+    }
   }
 }
 
