@@ -4,8 +4,8 @@
 #include "ByteStream.hpp"
 #include "OrganSet.hpp"
 #include "Pack.hpp"
-#include "ParamEnums.hpp"
 #include "Params.hpp"
+#include "Support.hpp"
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -17,7 +17,7 @@ namespace verdant {
 namespace {
 
 constexpr uint32_t FORM_MAGIC = 0x6d726f66; // 'form'
-constexpr uint32_t FORM_FORMAT = 5;
+constexpr uint32_t FORM_FORMAT = 6;
 
 // Structs with padding are written field by field: a raw copy would carry the padding's
 // bytes, which differ build to build, and the form's bytes must depend on the plant alone.
@@ -89,17 +89,18 @@ void SerializeOrganKey(IO& io, KeyType& k) {
   io.raw(k.tag.values);
   io.raw(k.placeIndex);
 }
-template <class IO, class C>
-void SerializeCap(IO& io, C& cap) {
-  io.raw(cap.start);
-  io.raw(cap.end);
-  io.raw(cap.radius);
-  io.raw(cap.kind);
-  io.raw(cap.length);
-  io.raw(cap.axis);
-  io.flag(cap.hasDraw);
-  io.raw(cap.draw0);
-  io.raw(cap.draw1);
+template <class IO, class S>
+void SerializeShape(IO& io, S& shape) {
+  io.raw(shape.center);
+  io.raw(shape.axes);
+  io.raw(shape.halfLengths);
+  io.raw(shape.radius);
+  io.flag(shape.halfSpace);
+  io.flag(shape.climbed);
+  io.flag(shape.kept);
+  io.flag(shape.inside);
+  io.flag(shape.drawn);
+  io.raw(shape.color);
 }
 
 // Each field's packed value (and a string's Str, which has no padding), through the
@@ -256,12 +257,9 @@ void WriteOrganSet(const OrganSet& organSet, std::vector<uint8_t>& out) {
   const auto& support = organSet.scene.support;
   writer.flag(support.has_value());
   if (support) {
-    writer.raw(support->mode);
-    writer.u32(static_cast<uint32_t>(support->caps.size()));
-    for (const Support::Cap& cap : support->caps) SerializeCap(io, cap);
-    writer.optional(support->wall);
-    writer.optional(support->pod);
-    if (support->mode == SupportKind::Given) writer.vector(support->boxes);
+    writer.u32(static_cast<uint32_t>(support->shapes.size()));
+    for (const Shape& shape : support->shapes) SerializeShape(io, shape);
+    writer.f64(support->reach);
   }
   writer.flag(organSet.anchor.has_value());
   if (organSet.anchor) SerializeAnchor(io, *organSet.anchor);
@@ -284,12 +282,10 @@ bool ReadOrganSet(std::span<const uint8_t> bytes, LoadedForm& form) {
   if (static_cast<uint8_t>(organSet.kind) > static_cast<uint8_t>(OrganKind::Stalk)) return false;
   if (reader.flag()) {
     Support support;
-    reader.raw(support.mode);
-    support.caps.resize(reader.count(1));
-    for (Support::Cap& cap : support.caps) SerializeCap(io, cap);
-    reader.optional(support.wall);
-    reader.optional(support.pod);
-    if (support.mode == SupportKind::Given) reader.vector(support.boxes);
+    support.shapes.resize(reader.count(1));
+    for (Shape& shape : support.shapes) SerializeShape(io, shape);
+    support.reach = reader.f64();
+    FinishSupport(support);
     organSet.scene.support = std::move(support);
   }
   if (reader.flag()) {

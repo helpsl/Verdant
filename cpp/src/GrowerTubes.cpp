@@ -332,7 +332,7 @@ TubeSet Grower::collectTubes() {
   };
   auto makeCap = [&](const Branch& branch, double start, double end) {
     if (branch.order == 0 || !branch.parentBranch) return;
-    const double k = orderSettings(settingsOrder(branch)).junctionCap;
+    const double k = junctionCapOf(branch);
     std::vector<double> capRadii(CAP_GRID + 1);
     const WoodRule parentRule = woodRule(*branch.parentBranch, *nodesOf(*branch.parentBranch)[branch.parentIndex]);
     for (int cell = 0; cell <= CAP_GRID; cell++) capRadii[cell] = radiusAt(*branch.parentBranch, branch.parentIndex, start + (end - start) * cell / CAP_GRID, parentRule) * k;
@@ -532,6 +532,11 @@ TubeSet Grower::collectTubes() {
           for (const double along : PAD_END_POINTS) outlinePoint(along);
       }
       fitRadiusKeys(branch, static_cast<int>(i), appearTime, xEnd, rule, keys);
+      // an axis carried on past a fork starts as thick as its parent ends
+      if (i == 0 && branch.carriesAxis && branch.parentBranch) {
+        const size_t parentRecord = nodePoints[branch.parentBranch][static_cast<size_t>(branch.parentIndex)] * TUBE_POINT_STRIDE + 6;
+        for (int k = 0; k < 2 * TUBE_KEYS; k++) keys[k] = pointRecords[parentRecord + static_cast<size_t>(k)];
+      }
       previousRule = rule;
       previousTint = tint;
       previousOcclusion = occlusion;
@@ -556,8 +561,11 @@ TubeSet Grower::collectTubes() {
     tubeCorners.resize(tubeRecords.size() / TUBE_STRIDE, 0);
     tubeCorners.push_back(static_cast<float>(corners));
     windRecords.insert(windRecords.end(), {branch.windFrequency, std::fmod(branch.seed, WIND_PHASE_STEPS) / WIND_PHASE_STEPS * 2 * js::PI});
+    // (a stem whose foot stands above the soil line, as a creeping stem's held off the ground,
+    // rounded there: its open end would show)
+    const auto startCap = static_cast<double>(!branch.parentBranch && soilHeightOf(nodes[0]->position) > 0 ? TUBE_CAP_ROUND : TUBE_CAP_NONE);
     tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(pointRecords.size()) / TUBE_POINT_STRIDE - first, branch.parentBranch ? static_cast<double>(tubeIndex[branch.parentBranch]) : -1,
-                                           parentPoint, death, static_cast<double>(branch.order), TUBE_CAP_NONE, static_cast<double>(TUBE_CAP_ROUND | (profiled ? TUBE_PROFILED : 0))});
+                                           parentPoint, death, static_cast<double>(branch.order), startCap, static_cast<double>(TUBE_CAP_ROUND | (profiled ? TUBE_PROFILED : 0))});
   }
   for (Branch* aerialRoot : aerialRoots) {
     const RootPlan* origin = aerialRoot->rootPlanIndex >= 0 ? &rootPlan[aerialRoot->rootPlanIndex] : nullptr;
@@ -575,7 +583,7 @@ TubeSet Grower::collectTubes() {
     // roots.belowGround false: a root in soil ends at the first point under the surface by
     // more than its radius, and one that starts there is left out
     size_t shownNodes = aerialRoot->nodes.size();
-    if (!config.rootsBelowGround && !aerialRoot->isStolon && !bareRootForm()) {
+    if (!config.rootsBelowGround && !aerialRoot->isStolon && !aerialRoot->isRhizome && !bareRootForm()) {
       size_t buried = 0;
       while (buried < shownNodes && !(soilHeightOf(aerialRoot->nodes[buried]->position) < -aerialRoot->nodes[buried]->radius)) buried++;
       if (buried == 0) continue;
@@ -614,9 +622,12 @@ TubeSet Grower::collectTubes() {
       point(node, keys, tintOf(*aerialRoot, *node), node->occlusion);
     }
     windRecords.insert(windRecords.end(), {0, 0});
+    // (a rhizome a stem with both ends rounded: its base may lie on the ground)
+    const auto startCap = static_cast<double>(aerialRoot->isRhizome ? TUBE_CAP_ROUND : TUBE_CAP_NONE);
+    const auto endCap = static_cast<double>(aerialRoot->isRhizome ? TUBE_CAP_ROUND : TUBE_CAP_ROUND | TUBE_ROOT);
     tubeRecords.insert(tubeRecords.end(), {first, static_cast<double>(shownNodes), parentTube, originPoint,
                                            parentTube >= 0 ? tubeRecords[static_cast<size_t>(parentTube) * TUBE_STRIDE + 4] : js::POSITIVE_INFINITY, static_cast<double>(aerialRoot->order),
-                                           TUBE_CAP_NONE, TUBE_CAP_ROUND | TUBE_ROOT});
+                                           startCap, endCap});
   }
   TubeSet out;
   if (hasFoliageAt && ageYears > 0) {

@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <initializer_list>
 #include <map>
 #include <optional>
 #include <set>
@@ -101,6 +102,42 @@ Stream ToStream(const MeshBuffer& mesh) {
     stream.hasAttach = true;
   }
   return stream;
+}
+// b's vertices and triangles after a's; an attribute only one side has takes, on the other,
+// what a vertex without it stands for (its colour as each key, ALWAYS, its own position as
+// origin, no move, no tube point)
+void AppendStream(Stream& a, const Stream& b) {
+  const auto fill = [](std::vector<float>& values, bool& has, bool otherHas, uint32_t count, const std::vector<float>& standIn, std::initializer_list<float> constant) {
+    if (has || !otherHas) return;
+    has = true;
+    if (constant.size() == 0)
+      values = standIn;
+    else
+      for (uint32_t i = 0; i < count; i++) values.insert(values.end(), constant);
+  };
+  Stream other = b;
+  fill(a.color2, a.hasColor2, other.hasColor2, a.vertexCount, a.color, {});
+  fill(other.color2, other.hasColor2, a.hasColor2, other.vertexCount, other.color, {});
+  fill(a.color3, a.hasColor3, other.hasColor3, a.vertexCount, a.color, {});
+  fill(other.color3, other.hasColor3, a.hasColor3, other.vertexCount, other.color, {});
+  const auto never = static_cast<float>(YEARS_NEVER);
+  fill(a.timeline, a.hasTimeline, other.hasTimeline, a.vertexCount, {}, {-1, -1, never, never});
+  fill(other.timeline, other.hasTimeline, a.hasTimeline, other.vertexCount, {}, {-1, -1, never, never});
+  fill(a.origin, a.hasOrigin, other.hasOrigin, a.vertexCount, a.position, {});
+  fill(other.origin, other.hasOrigin, a.hasOrigin, other.vertexCount, other.position, {});
+  fill(a.loadOffset, a.hasLoad, other.hasLoad, a.vertexCount, {}, {0, 0, 0});
+  fill(other.loadOffset, other.hasLoad, a.hasLoad, other.vertexCount, {}, {0, 0, 0});
+  if (a.hasAttach != other.hasAttach) {
+    Stream& lacking = a.hasAttach ? other : a;
+    lacking.attach.assign(lacking.vertexCount, NO_ATTACH);
+    lacking.hasAttach = true;
+  }
+  for (const auto& [to, from] : std::initializer_list<std::pair<std::vector<float>*, const std::vector<float>*>>{
+           {&a.position, &other.position}, {&a.normal, &other.normal}, {&a.uv, &other.uv}, {&a.color, &other.color}, {&a.color2, &other.color2}, {&a.color3, &other.color3}, {&a.timeline, &other.timeline}, {&a.origin, &other.origin}, {&a.loadOffset, &other.loadOffset}, {&a.wind, &other.wind}, {&a.order, &other.order}, {&a.occlusion, &other.occlusion}})
+    to->insert(to->end(), from->begin(), from->end());
+  a.attach.insert(a.attach.end(), other.attach.begin(), other.attach.end());
+  for (const uint32_t vertex : other.index) a.index.push_back(vertex + a.vertexCount);
+  a.vertexCount += other.vertexCount;
 }
 // a stream without the vertices no triangle uses (where a row closes to a point, all but
 // one of its vertices)
@@ -572,8 +609,9 @@ struct Chunk {
   std::vector<CompactRow>* compact = nullptr;
   std::vector<int32_t>* attach32 = nullptr;
   GoneRows* gone = nullptr;
+  std::vector<float>* cropTurns = nullptr; // (flowers and fruit)
   void release() const {
-    for (std::vector<float>* stream : {instances, timeline, cropOffsets, life, anchor})
+    for (std::vector<float>* stream : {instances, timeline, cropOffsets, life, anchor, cropTurns})
       if (stream) *stream = {};
     if (attach) *attach = {};
     if (compact) *compact = {};
@@ -661,6 +699,8 @@ struct QuantisedSet {
   std::vector<uint8_t> bend;
   double loadMax = 0;
   std::vector<int16_t> load;
+  double turnMax = 0;
+  std::vector<int16_t> turn;
 };
 // tone (optional): each instance's pigment, at pigmentShare of the spread
 QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool timed, bool bends, double normalUp, double age, const LeafTone* tone, double pigmentShare) {
@@ -848,6 +888,17 @@ QuantisedSet QuantiseSet(int templateIndex, const std::vector<Row>& rows, bool t
         for (size_t k = 0; k < 3; k++) quantised.load[i * 3 + k] = static_cast<int16_t>(Snorm((*rows[i].of->cropOffsets)[rows[i].j * 3 + k] / loadMax, 32767));
     quantised.loadMax = loadMax;
   }
+  double turnMax = 0;
+  for (const Row& row : rows)
+    if (row.of->cropTurns)
+      for (size_t k = 0; k < 3; k++) turnMax = js::Max(turnMax, js::Abs((*row.of->cropTurns)[row.j * 3 + k]));
+  if (turnMax > 0) {
+    quantised.turn.assign(rowCount * 3, 0);
+    for (size_t i = 0; i < rowCount; i++)
+      if (rows[i].of->cropTurns)
+        for (size_t k = 0; k < 3; k++) quantised.turn[i * 3 + k] = static_cast<int16_t>(Snorm((*rows[i].of->cropTurns)[rows[i].j * 3 + k] / turnMax, 32767));
+    quantised.turnMax = turnMax;
+  }
   return quantised;
 }
 
@@ -955,6 +1006,40 @@ std::vector<uint32_t> TubeOutputOrder(const TubeSet& tubeSet, const std::vector<
   }
   return outputOrder;
 }
+// Each point's frame normal as it goes out (TubeSet point bytes 6..7). A tube leaving its
+// parent's last point (a fork's shoots) carries on the parent's frame: the parent's last frame
+// normal carried onto the tube's first segment by the least turn, and every point's normal of
+// the tube turned about its tangent by the one angle that takes its first to that, so the bark's
+// line u = 0 runs on across the joint and still does not twist along the tube. Other tubes keep
+// their axes' normals. Parents come before their children in outputOrder.
+template <typename PlaceOut>
+std::vector<Vec3> TubeFrameNormals(const TubeSet& tubeSet, const std::vector<size_t>& pointsOut, const std::vector<uint32_t>& outputOrder, const PlaceOut& placeOut) {
+  const std::vector<float>&tubes = tubeSet.tubes, &points = tubeSet.points;
+  std::vector<Vec3> normals(points.size() / TUBE_POINT_STRIDE);
+  for (size_t j = 0; j < normals.size(); j++) normals[j] = {points[j * TUBE_POINT_STRIDE + 3], points[j * TUBE_POINT_STRIDE + 4], points[j * TUBE_POINT_STRIDE + 5]};
+  // the tangent a host draws point j of a tube with (TubeSet: from its neighbours)
+  auto tangentAt = [&](size_t first, size_t count, size_t j) {
+    return vector3::Norm(vector3::Sub(placeOut(first, std::min(j + 1, first + count - 1)), placeOut(first, j > first ? j - 1 : j)));
+  };
+  for (const uint32_t tube : outputOrder) {
+    const float* record = &tubes[size_t(tube) * TUBE_STRIDE];
+    const auto first = static_cast<size_t>(record[0]), count = pointsOut[tube];
+    if (record[2] < 0 || count < 2) continue;
+    const auto parent = static_cast<size_t>(record[2]), seat = static_cast<size_t>(record[3]);
+    const auto parentFirst = static_cast<size_t>(tubes[parent * TUBE_STRIDE]), parentCount = pointsOut[parent];
+    if (parentCount < 2 || seat + 1 != parentCount) continue;
+    const Vec3 parentTangent = tangentAt(parentFirst, parentCount, parentFirst + seat), tangent = tangentAt(first, count, first);
+    const Vec3 parentNormal = vector3::Perp(normals[parentFirst + seat], parentTangent), ownNormal = vector3::Perp(normals[first], tangent);
+    if (!(vector3::Len(parentNormal) > 1e-6 && vector3::Len(ownNormal) > 1e-6)) continue;
+    const Vec3 carried = Transport(parentTangent, vector3::Norm(parentNormal), tangent), own = vector3::Norm(ownNormal);
+    const double turn = js::Atan2(vector3::Dot(vector3::Cross(own, carried), tangent), vector3::Dot(own, carried));
+    for (size_t j = first; j < first + count; j++) {
+      const Vec3 axis = tangentAt(first, count, j), across = vector3::Perp(normals[j], axis);
+      if (vector3::Len(across) > 1e-6) normals[j] = vector3::RotAxis(vector3::Norm(across), axis, turn);
+    }
+  }
+  return normals;
+}
 // Each point's lobes under the limbs its tube bears (TubeCrossSection; point bytes 12..15): two
 // a point, each x, y across the tube (along its frame normal, and tangent × frame normal) × the
 // point's radius. A limb a fifth of its parent's radius or more swells its parent under it by
@@ -967,7 +1052,7 @@ struct TubeLobeSet {
   std::vector<double> lobes, onset, shed, shedTimes;
 };
 template <typename PlaceOut>
-TubeLobeSet TubeLobes(const TubeSet& tubeSet, const std::vector<size_t>& pointsOut, const PlaceOut& placeOut) {
+TubeLobeSet TubeLobes(const TubeSet& tubeSet, const std::vector<size_t>& pointsOut, const std::vector<Vec3>& frameNormals, const PlaceOut& placeOut) {
   constexpr double LIMB_LEAST = 0.2, LIMB_FULL = 1.0 / 3, LOBE_MOST = 0.6;
   TubeLobeSet out;
   if (!(tubeSet.limbLobe > 0 && tubeSet.oldWoodFull > 0)) return out;
@@ -1004,8 +1089,8 @@ TubeLobeSet TubeLobes(const TubeSet& tubeSet, const std::vector<size_t>& pointsO
     for (size_t q = 0; q < count; q++) {
       // the frame the viewer draws the point with
       const Vec3 tangent = unit(vector3::Sub(place[std::min(q + 1, count - 1)], place[q > 0 ? q - 1 : q]));
-      const float* normal = &points[(first + q) * TUBE_POINT_STRIDE + 3];
-      across[q] = unit(vector3::AddScaled({normal[0], normal[1], normal[2]}, tangent, -(normal[0] * tangent[0] + normal[1] * tangent[1] + normal[2] * tangent[2])));
+      const Vec3& normal = frameNormals[first + q];
+      across[q] = unit(vector3::AddScaled(normal, tangent, -vector3::Dot(normal, tangent)));
       side[q] = vector3::Cross(tangent, across[q]);
     }
     auto radiusAt = [&](size_t q, double time) { return TubeRadiusAt(points, (first + q) * TUBE_POINT_STRIDE, time); };
@@ -1105,7 +1190,8 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
   };
   Vec3 positionMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, positionMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
   double timeMax = age, radiusMax = 0, growthRadiusMax = 0, turnMax = 0, frequencyMax = 0;
-  const TubeLobeSet lobeSet = TubeLobes(tubeSet, pointsOut, placeOut);
+  const std::vector<Vec3> frameNormals = TubeFrameNormals(tubeSet, pointsOut, outputOrder, placeOut);
+  const TubeLobeSet lobeSet = TubeLobes(tubeSet, pointsOut, frameNormals, placeOut);
   const std::vector<double>&lobes = lobeSet.lobes, &lobeOnset = lobeSet.onset;
   for (const double lobe : lobes) packed.lobeMax = js::Max(packed.lobeMax, js::Abs(lobe));
   for (const double lobe : lobeSet.shed) packed.lobeMax = js::Max(packed.lobeMax, js::Abs(lobe));
@@ -1162,7 +1248,7 @@ PackedTubes PackTubes(const TubeSet& tubeSet) {
       const size_t pointOffset = j * TUBE_POINT_STRIDE, out = pointIndexOf[j], pointByteOffset = out * TUBE_POINT_BYTES, growthPointOffset = out * TUBE_GROWTH_POINT_BYTES;
       const Vec3 place = placeOut(first, j);
       for (size_t k = 0; k < 3; k++) Put<uint16_t>(packed.pointBytes, pointByteOffset + k * 2, static_cast<uint16_t>(Unorm(place[k], positionMin[k], range[k], 65535)));
-      const auto octNormal = OctEncode(points[pointOffset + 3], points[pointOffset + 4], points[pointOffset + 5]);
+      const auto octNormal = OctEncode(frameNormals[j][0], frameNormals[j][1], frameNormals[j][2]);
       Put<int8_t>(packed.pointBytes, pointByteOffset + 6, static_cast<int8_t>(octNormal[0]));
       Put<int8_t>(packed.pointBytes, pointByteOffset + 7, static_cast<int8_t>(octNormal[1]));
       Put<uint16_t>(packed.pointBytes, pointByteOffset + 8, static_cast<uint16_t>(radiusMax > 0 ? js::Min(65535, js::Round(TubeRadiusAt(points, pointOffset, end) / radiusMax * 65535)) : 0));
@@ -1250,6 +1336,7 @@ void KeepStanding(QuantisedSet& set) {
   keep(set.timelineBytes, 4);
   keep(set.bend, 4);
   keep(set.load, 3);
+  keep(set.turn, 3);
   keep(set.attach, 1);
   set.count = static_cast<uint32_t>(rows.size());
 }
@@ -1527,6 +1614,7 @@ VerdantFrondOrganSet PackFrond(BlockWriter& block, const OrganSet& organSet, con
   frond.droopDeg = leafSettings.pinnaDroopDeg;
   frond.circinateCoil = leafSettings.circinateCoil;
   frond.rachisRadius = leafSettings.rachisRadiusFrac;
+  frond.rachisTip = Clamp(leafSettings.rachisTipRatio, 0, 1);
   frond.rachillaRadius = compoundOrder >= 2 ? js::Max(0, leafSettings.rachillaRadiusFrac) : 0;
   frond.aspect = leafSettings.laminaAspect;
   frond.stipe = stipe;
@@ -1621,7 +1709,7 @@ struct SurfaceImages {
 // in a stem's radius, full from this; the old bark's band (of its radius) and its raggedness, a
 // noise with features its size over this; the young bark's band; moss's and lichen's grain
 constexpr double PATTERN_FROM_RADIUS = 0.2, PATTERN_FULL_RADIUS = 0.8, OLD_BARK_BAND_FROM = 0.85, OLD_BARK_BAND_TO = 1.15, OLD_BARK_RAGGED = 0.3, OLD_BARK_RAGGED_SIZE = 1 / 0.6;
-constexpr double YOUNG_BARK_BAND_FROM = 0.8, YOUNG_BARK_BAND_TO = 1.25, MOSS_SHOOT_M = 0.0015, LICHEN_AREOLE_M = 0.0012;
+constexpr double MOSS_SHOOT_M = 0.0015, LICHEN_AREOLE_M = 0.0012;
 // moss cushions a few cm across on old wood; lichen crusts smaller, on twigs too: the stem
 // radius each covers fully from, and its patches' size (m)
 constexpr double MOSS_FULL_FROM_RADIUS_M = 0.015, MOSS_PATCH_M = 0.04, LICHEN_FULL_FROM_RADIUS_M = 0.004, LICHEN_PATCH_M = 0.02;
@@ -2628,7 +2716,8 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     PackTemplate packTemplate;
     packTemplate.kind = reproductionSet.kind == 1 ? VerdantTemplateKindFruit : VerdantTemplateKindFlower;
     Part reproductivePart{reproductionSet.leafMaterial ? VerdantPartMaterialLeaves : VerdantPartMaterialReproductive, {}};
-    reproductivePart.lods.emplace_back(TemplateStream(reproductionSet.templateMesh));
+    const MeshBuffer& finest = reproductionSet.finestMesh.count > 0 ? reproductionSet.finestMesh : reproductionSet.templateMesh;
+    reproductivePart.lods.emplace_back(TemplateStream(finest));
     for (const MeshBuffer& mesh : reproductionSet.coarseLevels) {
       if (mesh.indices.empty())
         reproductivePart.lods.emplace_back(std::nullopt);
@@ -2645,7 +2734,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
       // its patterned surfaces each a part in its own material, at the same levels
       Part plain{VerdantPartMaterialReproductive, {}}, skin{VerdantPartMaterialFruitSkin, {}}, petals{VerdantPartMaterialPetals, {}};
       for (size_t level = 0; level < reproductivePart.lods.size(); level++) {
-        const MeshBuffer* mesh = level == 0 ? &reproductionSet.templateMesh : &reproductionSet.coarseLevels[level - 1];
+        const MeshBuffer* mesh = level == 0 ? &finest : &reproductionSet.coarseLevels[level - 1];
         SurfaceStreams split = reproductivePart.lods[level] ? SplitSurfaces(*mesh, lobeCount) : SurfaceStreams{};
         plain.lods.push_back(std::move(split.plain));
         skin.lods.push_back(std::move(split.skin));
@@ -2669,7 +2758,9 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     bool anyAnchor = false;
     for (const double anchor : reproductionSet.anchor)
       if (anchor >= 0) anyAnchor = true;
-    addTo(id, true, true, {&reproductionSet.instances, reproductionSet.instanceCount, ifPresent(reproductionSet.timeline, true), ifPresent(reproductionSet.cropOffsets, reproductionSet.hasCropOffsets), ifPresent(reproductionSet.life, true), anyAnchor ? &reproductionSet.anchor : nullptr, ifPresent(reproductionSet.attach, true)});
+    Chunk chunk{&reproductionSet.instances, reproductionSet.instanceCount, ifPresent(reproductionSet.timeline, true), ifPresent(reproductionSet.cropOffsets, reproductionSet.hasCropOffsets), ifPresent(reproductionSet.life, true), anyAnchor ? &reproductionSet.anchor : nullptr, ifPresent(reproductionSet.attach, true)};
+    chunk.cropTurns = ifPresent(reproductionSet.cropTurns, reproductionSet.hasCropOffsets);
+    addTo(id, true, true, chunk);
     if (reproductionSet.swells) sets[setOf[id]].swells = true;
     sets[setOf[id]].ripeNod = js::Max(sets[setOf[id]].ripeNod, reproductionSet.ripeNod);
     sets[setOf[id]].sizeAtSet = js::Max(sets[setOf[id]].sizeAtSet, reproductionSet.sizeAtSet);
@@ -2795,9 +2886,21 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
   if (config.organsAsMesh) seasonSpans.mesh(*grower.leaves);
   if (grower.tubes.dieDown) seasonSpans.add((*grower.tubes.dieDown)[0], (*grower.tubes.dieDown)[1]);
   const std::vector<std::array<double, 2>> seasonChanges = seasonSpans.merged(grower.seasonKeys);
-  const SupportShapes supports = SupportPrimitives(grower.support, config);
-  // (the organs built into one mesh: only for organsAsMesh, the page's exporter)
-  Stream organStream = ToStream(*grower.leaves);
+  const SupportShapes supports = DrawnSupport(grower.support);
+  // (the organs built into one mesh, the leaves material's triangles first: only for
+  // organsAsMesh, the page's exporter)
+  Stream organStream;
+  uint32_t organReproductiveFirstIndex = 0;
+  if (config.organsAsMesh) {
+    MeshBuffer leafOrgans = *grower.leaves, reproductiveOrgans = *grower.reproduction;
+    for (const auto& organSet : grower.bladeOrgans)
+      // (the sets the option builds into no mesh as they grow: stalks, stolons and the organs
+      // on axes, which their sets alone bend under the crop)
+      if (organSet->kind == OrganKind::Stalk || organSet->kind == OrganKind::Stolon || organSet->axis) EvalOrganSet(*organSet, organSet->age, organSet->kind == OrganKind::Stalk || organSet->reproductive ? reproductiveOrgans : leafOrgans);
+    organStream = ToStream(leafOrgans);
+    organReproductiveFirstIndex = static_cast<uint32_t>(organStream.index.size());
+    AppendStream(organStream, ToStream(reproductiveOrgans));
+  }
   PackedTubes packedTubes = PackTubes(grower.tubes);
   for (QuantisedSet& quantised : quantisedSets)
     for (uint32_t& anchorTube : quantised.anchor)
@@ -2859,8 +2962,11 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
         const double worldCenter = position + scale * (rotation[k][0] * center[0] + rotation[k][1] * center[1] + rotation[k][2] * center[2]);
         const double worldHalfExtent = scale * (js::Abs(rotation[k][0]) * halfExtent[0] + js::Abs(rotation[k][1]) * halfExtent[1] + js::Abs(rotation[k][2]) * halfExtent[2]);
         const double loadOffset = (set.loadMax != 0.0) ? js::Max(-1, set.load[i * 3 + k] / 32767.0) * set.loadMax : 0;
-        boundsMin[k] = js::Min({boundsMin[k], worldCenter - worldHalfExtent, worldCenter + loadOffset - worldHalfExtent});
-        boundsMax[k] = js::Max({boundsMax[k], worldCenter + worldHalfExtent, worldCenter + loadOffset + worldHalfExtent});
+        // (turned under the crop: each point of the box within its reach times the angle)
+        const double loadTurn = (set.turnMax != 0.0) ? js::Hypot(set.turn[i * 3] / 32767.0, set.turn[i * 3 + 1] / 32767.0, set.turn[i * 3 + 2] / 32767.0) * set.turnMax : 0;
+        const double turnReach = loadTurn * scale * (vector3::Len(center) + vector3::Len(halfExtent)), loadedHalfExtent = worldHalfExtent + turnReach;
+        boundsMin[k] = js::Min({boundsMin[k], worldCenter - worldHalfExtent, worldCenter + loadOffset - loadedHalfExtent});
+        boundsMax[k] = js::Max({boundsMax[k], worldCenter + worldHalfExtent, worldCenter + loadOffset + loadedHalfExtent});
       }
     }
   }
@@ -2905,6 +3011,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     for (uint32_t& point : organStream.attach)
       if (point != NO_ATTACH) point = point < packedTubes.pointIndexOf.size() ? packedTubes.pointIndexOf[point] : NO_ATTACH;
     plant.organMesh = block.add(WriteStream(block, organStream));
+    plant.organMeshReproductiveFirstIndex = organReproductiveFirstIndex;
   }
   std::vector<VerdantSupportCapsule> capsules;
   for (const SupportShapes::Capsule& capsule : supports.capsules) {
@@ -2971,6 +3078,10 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     if (set.loadMax > 0) {
       written.loadOffset = block.list(set.load);
       written.loadOffsetMax = block.add(set.loadMax);
+    }
+    if (set.turnMax > 0) {
+      written.loadTurn = block.list(set.turn);
+      written.loadTurnMax = block.add(set.turnMax);
     }
     block.putAt(plant.instanceSets.offset, i, written);
     quantisedSets[i] = {};

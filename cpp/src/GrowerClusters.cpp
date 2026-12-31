@@ -115,8 +115,9 @@ void CoarsenSweep(MeshBuffer& out, const MeshBuffer& wood, const Sweep& sweep, u
 struct Frame {
   const ClusterDesc& cluster;
   double inverseSize;
+  Vec3 base; // the cluster's base, where the past crops' set left it (as its wood and leaves)
   Vec3 local(const Vec3& point) const {
-    const Vec3 offset = vector3::Sub(point, cluster.base);
+    const Vec3 offset = vector3::Sub(point, base);
     return {vector3::Dot(offset, cluster.right) * inverseSize, vector3::Dot(offset, cluster.upward) * inverseSize, vector3::Dot(offset, cluster.heading) * inverseSize};
   }
   Vec3 localDirection(const Vec3& direction) const { return {vector3::Dot(direction, cluster.right), vector3::Dot(direction, cluster.upward), vector3::Dot(direction, cluster.heading)}; }
@@ -130,7 +131,16 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
   const ClusterDesc& cluster = *root->cluster;
   // its leaves each their own pigment, and the cluster its own (Pack: CLUSTER_PIGMENT_SHARE of the spread each)
   const LeafTone tone(referenceTree.config);
-  const Frame frame{cluster, 1 / cluster.size};
+  // (the reference tree's meshes are bent by its past crops: the template is the twig as it
+  // hangs from its base, which the limb's sag carries with it)
+  Vec3 base = cluster.base;
+  const Node& baseNode = *root->nodes[0];
+  if (baseNode.hasCropMotion()) {
+    const Rigid& set = referenceTree.cropOf(baseNode).set;
+    base = {set.rotation[0] * base[0] + set.rotation[1] * base[1] + set.rotation[2] * base[2] + set.translation[0], set.rotation[3] * base[0] + set.rotation[4] * base[1] + set.rotation[5] * base[2] + set.translation[1],
+            set.rotation[6] * base[0] + set.rotation[7] * base[1] + set.rotation[8] * base[2] + set.translation[2]};
+  }
+  const Frame frame{cluster, 1 / cluster.size, base};
   auto copyRanges = [&](MeshBuffer& out, const MeshBuffer& source, const std::vector<RecordRange>& ranges) {
     for (const RecordRange& range : ranges) {
       const uint32_t base = out.count;
@@ -176,7 +186,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
   // spines and prickles go with the wood, at its one level
   for (const Run& run : woodRuns) {
     const MeshBuffer& lodMesh = run.leafSet->lods[std::min<size_t>(1, run.leafSet->lods.size() - 1)];
-    for (size_t j = run.first; j < run.end; j++) ExpandLeafInstance(clusterTemplate.wood, lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, nullptr, 0);
+    for (size_t j = run.first; j < run.end; j++) ExpandLeafInstance(clusterTemplate.wood, lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, frame.base, nullptr, 0);
   }
   double bladeCount = 0, needleCount = 0, sizeSum = 0;
   for (const Run& run : runs) {
@@ -224,7 +234,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
     for (const Branch* branch : cluster.branches) copyRanges(mesh, *referenceTree.leaves, branch->recordRanges(false));
     for (const Run& run : runs) {
       const MeshBuffer* lodMesh = lodMeshOf(run, std::max(level, finestLevel));
-      for (size_t j = run.first; j < run.end; j++) ExpandLeafInstance(mesh, *lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, &run.leafSet->timeline, j * 4, &tone, CLUSTER_PIGMENT_SHARE, referenceTree.config.trueNormals);
+      for (size_t j = run.first; j < run.end; j++) ExpandLeafInstance(mesh, *lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, frame.base, &run.leafSet->timeline, j * 4, &tone, CLUSTER_PIGMENT_SHARE, referenceTree.config.trueNormals);
     }
     // (no coarser than the level before, its leaves having no such level: that one serves)
     if (level > 0 && mesh.indices.size() >= finestIndexCount) mesh = MeshBuffer{};
@@ -246,7 +256,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
         if (leafIndex++ % step != 0) continue;
         std::copy_n(run.leafSet->instances.begin() + static_cast<std::ptrdiff_t>(j * LEAF_INST_STRIDE), LEAF_INST_STRIDE, grown.begin());
         for (size_t axis = 3; axis < 12; axis++) grown[axis] = static_cast<float>(grown[axis] * growth);
-        ExpandLeafInstance(mesh, *lodMesh, grown, 0, &cluster, &run.leafSet->timeline, j * 4, &tone, CLUSTER_PIGMENT_SHARE, referenceTree.config.trueNormals);
+        ExpandLeafInstance(mesh, *lodMesh, grown, 0, &cluster, frame.base, &run.leafSet->timeline, j * 4, &tone, CLUSTER_PIGMENT_SHARE, referenceTree.config.trueNormals);
       }
     }
     clusterTemplate.levels.push_back(std::move(mesh));
@@ -274,7 +284,7 @@ ClusterTemplate BakeCluster(const Grower& referenceTree, const Branch* root) {
           const float* basis = &run.leafSet->instances[j * LEAF_INST_STRIDE + 3];
           const double size = js::Max(js::Hypot(basis[0], basis[1], basis[2]), js::Max(js::Hypot(basis[3], basis[4], basis[5]), js::Hypot(basis[6], basis[7], basis[8])));
           if (size * frame.inverseSize < 2 * tolerance) continue;
-          ExpandLeafInstance(mesh, *lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, nullptr, 0, &tone, CLUSTER_PIGMENT_SHARE, referenceTree.config.trueNormals);
+          ExpandLeafInstance(mesh, *lodMesh, run.leafSet->instances, j * LEAF_INST_STRIDE, &cluster, frame.base, nullptr, 0, &tone, CLUSTER_PIGMENT_SHARE, referenceTree.config.trueNormals);
         }
       }
     }
@@ -326,7 +336,7 @@ std::array<double, 8> DescribeCluster(const ClusterDesc& cluster) {
   return {js::Log(js::Max(1e-6, cluster.size)) * 3, (cluster.baseRadius / js::Max(1e-6, cluster.size)) * 20, cluster.tilt, cluster.age, cluster.light, localDirection[0] * 2, localDirection[1] * 2, localDirection[2] * 2};
 }
 
-void ExpandLeafInstance(MeshBuffer& out, const MeshBuffer& leafTemplate, const std::vector<float>& instances, size_t offset, const ClusterDesc* frame,
+void ExpandLeafInstance(MeshBuffer& out, const MeshBuffer& leafTemplate, const std::vector<float>& instances, size_t offset, const ClusterDesc* frame, const Vec3& frameBase,
                         const std::vector<float>* timelines, size_t timelineOffset, const LeafTone* tone, double pigmentShare, bool trueNormals) {
   const uint32_t base = out.count;
   const std::optional<Timeline> savedTimeline = out.newTimeline;
@@ -342,7 +352,7 @@ void ExpandLeafInstance(MeshBuffer& out, const MeshBuffer& leafTemplate, const s
       rawNormal[axis] = instances[offset + 3 + axis] * bentVertex[3] + instances[offset + 6 + axis] * bentVertex[4] + instances[offset + 9 + axis] * bentVertex[5];
     }
     const Vec3 worldNormal = vector3::Norm(vector3::Lerp(vector3::Norm(rawNormal), {0, 1, 0}, normalBias));
-    out.addVertex(frame ? Frame{*frame, inverseFrameSize}.local(worldPosition) : worldPosition, frame ? Frame{*frame, inverseFrameSize}.localDirection(worldNormal) : worldNormal, leafTemplate.uv[vertex * 2], leafTemplate.uv[vertex * 2 + 1], Pigmented(color3::Scale(ColAt(leafTemplate, vertex), instances[offset + 16]), pigment),
+    out.addVertex(frame ? Frame{*frame, inverseFrameSize, frameBase}.local(worldPosition) : worldPosition, frame ? Frame{*frame, inverseFrameSize, frameBase}.localDirection(worldNormal) : worldNormal, leafTemplate.uv[vertex * 2], leafTemplate.uv[vertex * 2 + 1], Pigmented(color3::Scale(ColAt(leafTemplate, vertex), instances[offset + 16]), pigment),
                   {instances[offset + 19], Clamp(instances[offset + 20] + leafTemplate.wind[vertex * 3 + 1], 0, 1), instances[offset + 21]}, instances[offset + 17], instances[offset + 18] * leafTemplate.occlusion[vertex]);
   }
   out.copyTriangles(leafTemplate.indices, 0, leafTemplate.indices.size(), 0, base);
@@ -432,6 +442,25 @@ void Grower::placeClusters() {
         }
     return points;
   };
+  // a template's every vertex (its wood's and leaves'), and their centroid's direction from its base
+  std::vector<std::vector<Vec3>> vertices(pool.size());
+  std::vector<Vec3> centroidDirection(pool.size(), Vec3{0, 0, 1});
+  auto verticesOf = [&](size_t templateIndex) -> const std::vector<Vec3>& {
+    std::vector<Vec3>& points = vertices[templateIndex];
+    if (!points.empty()) return points;
+    const ClusterTemplate& clusterTemplate = pool[templateIndex];
+    Vec3 sum{0, 0, 0};
+    auto take = [&](const MeshBuffer& mesh) {
+      for (size_t k = 0; k + 2 < mesh.positions.size(); k += 3) {
+        points.push_back({mesh.positions[k], mesh.positions[k + 1], mesh.positions[k + 2]});
+        sum = vector3::Add(sum, points.back());
+      }
+    };
+    take(clusterTemplate.wood);
+    if (!clusterTemplate.levels.empty()) take(clusterTemplate.levels[0]);
+    if (vector3::Len(sum) > 1e-9) centroidDirection[templateIndex] = vector3::Norm(sum);
+    return points;
+  };
   for (Branch* branch : clusterRoots) {
     const ClusterDesc& cluster = *branch->cluster;
     const auto description = DescribeCluster(cluster);
@@ -473,6 +502,17 @@ void Grower::placeClusters() {
       instance.upward = vector3::RotAxis(instance.upward, axis, swing);
       instance.heading = vector3::RotAxis(instance.heading, axis, swing);
     }
+    // one still under the ground at any vertex (or whose base is too near it to swing so) is
+    // turned toward plumb and, failing that, lifted
+    if (heightOf(instance.base) > 0 && heightOf(instance.base) - clusterTemplate.bound * scale < LEAF_FLOOR) {
+      const std::vector<Vec3>& drawn = verticesOf(best);
+      const Placement held = heldOffGround({instance.base, {vector3::Scale(instance.right, scale), vector3::Scale(instance.upward, scale), vector3::Scale(instance.heading, scale)}},
+                                           vector3::Norm(instance.direction(centroidDirection[best])), drawn);
+      instance.base = held.position;
+      instance.right = vector3::Norm(held.axes[0]);
+      instance.upward = vector3::Norm(held.axes[1]);
+      instance.heading = vector3::Norm(held.axes[2]);
+    }
     if (setOf[best] < 0) {
       setOf[best] = static_cast<int>(sets.size());
       sets.push_back({});
@@ -481,7 +521,7 @@ void Grower::placeClusters() {
     ClusterSet& clusterSet = sets[size_t(setOf[best])];
     clusterSet.roots.push_back(branch);
     const Vec3 rightScaled = vector3::Scale(instance.right, scale), upScaled = vector3::Scale(instance.upward, scale), headingScaled = vector3::Scale(instance.heading, scale);
-    Append(clusterSet.instances, {cluster.base[0], cluster.base[1], cluster.base[2], rightScaled[0], rightScaled[1], rightScaled[2], upScaled[0], upScaled[1], upScaled[2], headingScaled[0], headingScaled[1], headingScaled[2], 0, 0, 0, 0, 1,
+    Append(clusterSet.instances, {instance.base[0], instance.base[1], instance.base[2], rightScaled[0], rightScaled[1], rightScaled[2], upScaled[0], upScaled[1], upScaled[2], headingScaled[0], headingScaled[1], headingScaled[2], 0, 0, 0, 0, 1,
                                   static_cast<double>(cluster.order), 1, cluster.wind0[0], 0, cluster.wind0[2]});
     clusterSet.instanceCount++;
     clusterSet.car.push_back(branch->parentBranch ? carAt(branch->parentBranch->nodes[size_t(branch->parentIndex)], cluster.base) : -1);
@@ -522,6 +562,7 @@ void Grower::grow() {
   foliarOrgans();
   flowersAndFruit();
   cropBend();
+  fitLeafOutlines();
   finish();
 }
 

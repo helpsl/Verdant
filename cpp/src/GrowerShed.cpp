@@ -117,7 +117,7 @@ void Grower::pipeRadii(FnRef<std::vector<double>(const Branch&)> leafAreasOf) {
   // Junction cap, top-down once every radius is final
   for (Branch* branch : branches) {
     if (branch->order == 0 || !branch->parentBranch) continue;
-    const double cap = branch->parentBranch->nodes[branch->parentIndex]->radius * orderSettings(settingsOrder(*branch)).junctionCap;
+    const double cap = branch->parentBranch->nodes[branch->parentIndex]->radius * junctionCapOf(*branch);
     for (Node* node : branch->nodes) node->radius = static_cast<float>(js::Min(node->radius, cap));
   }
 }
@@ -456,7 +456,7 @@ void Grower::engulf() {
         const double middle = (clearAt + buriedAt) / 2;
         (woodRadius(*branch, *node, middle) < buriedRadius ? clearAt : buriedAt) = middle;
       }
-      buriedAt = js::Max(buriedAt, node->formedAt + foliageYears);
+      buriedAt = js::Max(buriedAt, node->formedAt + foliageYearsOf(*branch));
       if (IsUndef(node->spurOff) || node->spurOff > buriedAt) node->spurOff = static_cast<float>(buriedAt);
     }
   }
@@ -491,6 +491,9 @@ void Grower::shed() {
     }
     tipDistances[&branch] = std::move(tipDistance);
   }
+  // a lateral axis renews its foliage from its buds (growth.foliageRenewalYears)
+  if (renewalYears > 0)
+    for (Branch* branch : branches) branch->renewsFoliage = branch->order > 0 && !branch->early;
   auto dateAxis = [&](auto& self, Branch& branch, double startDistance) -> void {
     std::vector<Node*>& nodes = branch.nodes;
     const std::vector<double>& tipDistance = tipDistances[&branch];
@@ -610,7 +613,7 @@ void Grower::shed() {
       for (size_t i = 0; i < branch->nodes.size(); i++) {
         Node& node = *branch->nodes[i];
         if (!(branch->leafAreasAt[i] > 0) || leafState(*branch, node, checkTime) != 1 || lightAt(node.position) >= shadeThreshold) continue;
-        node.spurOff = static_cast<float>(js::Max(node.formedAt + foliageYears, Mix(lastCheckTime, checkTime, Hash32(branch->seed, i, j, 0x7370) / 4294967296.0)));
+        node.spurOff = static_cast<float>(js::Max(node.formedAt + foliageYearsOf(*branch), Mix(lastCheckTime, checkTime, Hash32(branch->seed, i, j, 0x7370) / 4294967296.0)));
         foliage.add(node.position, -branch->leafAreasAt[i] * clumpingOf(*branch));
         branch->leafAreasAt[i] = 0;
       }
@@ -623,7 +626,7 @@ void Grower::shed() {
       const bool mayDie = branch.order > 0 && (canLeaf(branch) || branch.lostShoots);
       const Params& settings = orderSettings(settingsOrder(branch));
       const double last = branch.nodes.back()->formedAt;
-      double leafEnd = last + foliageYears;
+      double leafEnd = last + foliageYearsOf(branch);
       if (settings.shortShootFraction > 0)
         for (const Node* node : branch.nodes)
           if (node->isNode) leafEnd = js::Max(leafEnd, IsUndef(node->spurOff) ? js::POSITIVE_INFINITY : node->spurOff);

@@ -369,7 +369,9 @@ shader drops what was not picked.
 - **Far off.** Cards and impostors are the engine's: docs/impostors.md.
 - **Bark textures.** Use `u` around (from the frame normal, so the bark doesn't twist
   along the tube) and `v` the arc length in metres. Divide `v` by the circumference for
-  square texels.
+  square texels. A fork's shoot (a tube leaving its parent's last point) carries on its
+  parent's bark: its frame normal already runs on from the parent's, and its `v` starts at the
+  parent's `v` there (`TubeSet`, "A fork"), so the pattern runs across the fork without a seam.
 - **Bark pattern** (`materials.wood.extras.bark`, API 30; absent for smooth bark): which
   of nine patterns the bark has (`pattern`), its size (`scaleM`), depth (`relief01`) and
   second colour (`secondaryColor`: furrows, fresh patches, lenticels, scars), for the

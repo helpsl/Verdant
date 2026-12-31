@@ -55,6 +55,14 @@ void Grower::woodMesh() {
   const Vec3 deadBarkColor = HexRgb(config.deadBarkColor.view());
   const Vec3 greenStemColor = HexRgb(config.stemGreenColor.view());
   const Vec3 velamenColor = paleRootColor();
+  // the bark of a stem of this radius: young bark below wood.youngBarkToRadiusM over the band
+  // the hosts draw the tubes' with (Material.extras.bark.young), so a twig cluster's wood is
+  // the colour of a tube as thin
+  const Vec3 youngBarkColor = HexRgb(config.youngBarkColor.view());
+  auto barkOfRadius = [&](double radius) {
+    if (!(config.youngBarkToRadius > 0)) return barkColor;
+    return vector3::Lerp(barkColor, youngBarkColor, 1 - SmoothStep(YOUNG_BARK_BAND_FROM, YOUNG_BARK_BAND_TO, radius / config.youngBarkToRadius));
+  };
   const double diedDown = diedDownAt(config.season);
   const bool isRibbed = config.crossSectionMode == CrossSection::Ribbed;
   const bool isCladode = config.crossSectionMode == CrossSection::CladodeFlat;
@@ -103,7 +111,7 @@ void Grower::woodMesh() {
       const Branch& parentBranch = *branch.parentBranch;
       const Node& parentNode = *parentBranch.nodes[branch.parentIndex];
       const double parentAxisFraction = parentNode.axisFraction, parentChlorophyll = orderSettings(settingsOrder(parentBranch)).stemChlorophyll * Clamp(0.35 + parentAxisFraction * 0.65 + parentBranch.order * 0.25, 0, 1);
-      weld = Weld{parentNode.position, parentNode.direction, parentNode.normal, parentNode.radius, parentNode.occlusion, vector3::Lerp(barkColor, greenStemColor, parentChlorophyll),
+      weld = Weld{parentNode.position, parentNode.direction, parentNode.normal, parentNode.radius, parentNode.occlusion, vector3::Lerp(barkOfRadius(parentNode.radius), greenStemColor, parentChlorophyll),
                   js::Max(1e-4, config.junctionBlend * 0.6 * branch.nodes[0]->radius)};
     }
     // the root flare: concave, mostly within a trunk's radius of the soil
@@ -189,7 +197,7 @@ void Grower::woodMesh() {
       const Vec3 binormal = vector3::Cross(ring.direction, ring.normal);
       const double chlorophyll = branch.isAerial ? 0 : settings.stemChlorophyll * Clamp(0.35 + ring.axisFraction * 0.65 + branch.order * 0.25, 0, 1);
       const bool isDeadTip = branch.isAerial ? branch.bareRoot == Branch::BareRoot::Dry : diedBack(settings, branch, ring.axisFraction);
-      Vec3 stemBaseColor = branch.isEpiphyte || branch.isStolon || branch.bareRoot == Branch::BareRoot::Pale ? velamenColor : (isDeadTip ? deadBarkColor : vector3::Lerp(barkColor, greenStemColor, chlorophyll));
+      Vec3 stemBaseColor = branch.isEpiphyte || branch.isStolon || branch.bareRoot == Branch::BareRoot::Pale ? velamenColor : (isDeadTip ? deadBarkColor : vector3::Lerp(barkOfRadius(ring.radius), greenStemColor, chlorophyll));
       if (!branch.isAerial && chlorophyll > 0 && diedDown > 0) stemBaseColor = vector3::Lerp(stemBaseColor, deadBarkColor, diedDown);
       if (!branch.isAerial && chlorophyll > 0 && drying.stem > 0) stemBaseColor = vector3::Lerp(stemBaseColor, deadBarkColor, driedStem(chlorophyll));
       if (!branch.isAerial && site.diebackShare > 0) {

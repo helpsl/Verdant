@@ -184,6 +184,8 @@ inline uint32_t Nz(uint32_t hash) { return hash ? hash : 1; }
 // pitch spread, each leaf's pitch (radians) and size round them
 constexpr double ROSETTE_COUNT_SPREAD = 0.3, ROSETTE_SIZE_SPREAD = 0.2, ROSETTE_PITCH_SPREAD = 0.12;
 constexpr double ROSETTE_LEAF_PITCH_SPREAD = 0.12, ROSETTE_LEAF_SIZE_SPREAD = 0.1;
+// a leaf base on a rhizome lies this share of its radius out from its axis: the stalk's foot in it
+constexpr double RHIZOME_LEAF_SINK = 0.75;
 // a draw from -1 to 1 of its own stream, so the leaves' draws stay as they were
 double RosetteDraw(double seed, double index, uint32_t stream) { return Hash32(seed, index, stream) / 4294967296.0 * 2 - 1; }
 // what the seed makes of one rosette (a crown's: its stem's seed)
@@ -396,6 +398,14 @@ void Grower::basalRosette() {
                                                                                                : frondMode;
       const Mode leafOrganMode = submergedLeaf || floatingLeaf ? (leafFrondMode == None && organsOn ? (config.organsAsMesh ? Mesh : Sets) : None) : organMode;
       auto baseAt = [&](double atAge) {
+        // on a rhizome: set into its surface, the youngest at its tip, the older further back,
+        // on its upper side as it leans
+        if (const std::optional<Rhizome> frame = bornAge > 0 ? std::nullopt : rhizomeAt(atAge)) {
+          Vec3 across = vector3::Add(vector3::Perp(radial, frame->axis), vector3::Perp(upAxis, frame->axis));
+          across = vector3::Len(across) > 1e-6 ? vector3::Norm(across) : InitialNormal(frame->axis);
+          const double along = frame->length * (1 - Clamp(config.rhizomeLeafSpan01, 0, 1) * fraction);
+          return vector3::AddScaled(vector3::AddScaled(frame->base, frame->axis, along), across, frame->radius * RHIZOME_LEAF_SINK);
+        }
         const double leafSize = config.leafSize * Mix(0.38, 1.0, ownAge(atAge)) * sizeScale, headRadius = leafSize * 0.27;
         const double crownOffset = config.crownRadius * js::Sqrt(fraction) * (heading > 0.3 ? 0.35 : 1.0) + (headShare > 0 ? headRadius * 0.55 : 0);
         return vector3::AddScaled(vector3::AddScaled(centre, radial, crownOffset), axis, 0.01 + (1 - fraction) * heading * leafSize * 0.12);
@@ -686,6 +696,7 @@ void Grower::emitCatkins(const Branch& onBranch, const std::vector<Node*>& onNod
         leafSet.lods.push_back(std::move(mesh));
       }
       leafSet.needleWidth = 2 * Clamp(config.staminateRadius, 0.0008, 0.2);
+      leafSet.heldOffGround = true;
       catkinTemplate = static_cast<int>(leafSets.size());
       leafSets.push_back(std::move(leafSet));
     }
@@ -1099,6 +1110,7 @@ void Grower::axisFoliage() {
       }
       leafSet.needleWidth = settings.scaleShootWidth * sizeScale;
       leafSet.needlesPerInstance = static_cast<int>(scaleRows * SCALES_PER_ROW + branchletCount * branchletRows * SCALES_PER_ROW);
+      leafSet.heldOffGround = true;
       const int id = static_cast<int>(leafSets.size());
       leafSets.push_back(std::move(leafSet));
       key[{radiusBin, sizeScale}] = id;
@@ -1134,6 +1146,7 @@ void Grower::axisFoliage() {
     for (const int lodStep : NEEDLE_LOD_STEPS) leafSet.lods.push_back(needleSpikes(needles, needleLength, halfWidth, baseColor, tipColor, lodStep));
     leafSet.needleWidth = 2 * halfWidth * segmentLength;
     leafSet.needlesPerInstance = static_cast<int>(sites * fascicleSize);
+    leafSet.heldOffGround = true;
     const int id = static_cast<int>(leafSets.size());
     leafSets.push_back(std::move(leafSet));
     key[{radiusBin, sizeScale}] = id;
@@ -1645,7 +1658,7 @@ void Grower::axisFoliage() {
     double radius = woodRadius(branch, node, atAge * yearsToMaturity);
     if (branch.order != 0 && branch.parentBranch) {
       const Node& parentNode = *nodesOf(*branch.parentBranch)[static_cast<size_t>(branch.parentIndex)];
-      radius = js::Min(radius, woodRadius(*branch.parentBranch, parentNode, atAge * yearsToMaturity) * orderSettings(settingsOrder(branch)).junctionCap);
+      radius = js::Min(radius, woodRadius(*branch.parentBranch, parentNode, atAge * yearsToMaturity) * junctionCapOf(branch));
     }
     return radius;
   };
@@ -1700,10 +1713,11 @@ void Grower::axisFoliage() {
     bladeContext.coilRows = (1 - 0.08) * 0.4;
     MeshBuffer* keepBuffer = leaves;
     MeshBuffer throwawayMesh;
-    if (!(now && config.organsAsMesh)) leaves = &throwawayMesh;
+    // (built from its organ set: with organsAsMesh too, PackPlant evaluates the set)
+    leaves = &throwawayMesh;
     const double keepCount = leafCount;
     emitFoliarOrgan(basePoint, outDirection, side, leafSize, wind, order);
-    if (now && !config.organsAsMesh) organTris += static_cast<double>(leaves->indices.size()) / 3;
+    if (now) organTris += static_cast<double>(leaves->indices.size()) / 3;
     leaves = keepBuffer;
     leafSource = real;
     bladeContext.onBlade = {};
@@ -1842,6 +1856,7 @@ void Grower::axisFoliage() {
     for (const int lodStep : NEEDLE_LOD_STEPS) leafSet.lods.push_back(needleSpikes(needles, 1, halfWidth, baseColor, tipColor, lodStep));
     leafSet.needleWidth = 2 * halfWidth * settings.leafSize;
     leafSet.needlesPerInstance = static_cast<int>(count);
+    leafSet.heldOffGround = true;
     const int id = static_cast<int>(leafSets.size());
     leafSets.push_back(std::move(leafSet));
     needleTuftCache[&settings] = id;
@@ -1958,9 +1973,7 @@ void Grower::axisFoliage() {
       if (now) mesh(*leaves);
       return;
     }
-    if (now && config.organsAsMesh)
-      mesh(*leaves);
-    else if (now) {
+    if (now) {
       MeshBuffer scratchMesh;
       mesh(scratchMesh);
       organTris += static_cast<double>(scratchMesh.indices.size()) / 3;

@@ -252,4 +252,16 @@ if(VERDANT_CHECK)
   add_test(NAME litter-map COMMAND verdant-check --litter-map ${_litter})
   # And one that a plant grows with every light set, each through every keyframe, at 1 g and 0 g.
   add_test(NAME every-light COMMAND verdant-check --lights ${_root}/presets/tomato.json)
+  # And that a growing space (environment.bounds) holds a staked tomato, a sprawling vine and
+  # a fern's fronds at every age.
+  add_test(NAME bounds COMMAND verdant-check --bounds ${_root}/presets/tomato.json ${_root}/presets/sweetpotato.json ${_root}/presets/fern.json)
+  # And that the organ meshes (HostOptions organsAsMesh) hold every organ set a preset records.
+  foreach(_preset IN LISTS _presets)
+    get_filename_component(_name ${_preset} NAME_WE)
+    add_test(NAME organ-mesh-${_name} COMMAND verdant-check --organ-mesh ${_preset})
+  endforeach()
+  # And that the fruit hang on their stalks' ends and the stalks start on their stems.
+  add_test(NAME fruit-stalks COMMAND verdant-check --fruit-stalks ${_root}/presets/tomato.json ${_root}/presets/grape.json ${_root}/presets/apple.json ${_root}/presets/rose.json)
+  # And under the full crop: every part moved to its loaded state (loadOffset).
+  add_test(NAME loaded-fruit-stalks COMMAND verdant-check --loaded-fruit-stalks ${_root}/presets/tomato.json ${_root}/presets/grape.json ${_root}/presets/apple.json)
 endif()

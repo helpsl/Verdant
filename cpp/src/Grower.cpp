@@ -285,6 +285,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
   ageYears = age * yearsToMaturity;
   leafAgeScale = Mix(0.38, 1.0, age);
   foliageYears = js::Max(0.05, config.foliageSeasons);
+  renewalYears = js::Max(0, config.foliageRenewalYears);
   juvenileYears = js::Max(foliageYears, Clamp(config.juvenileFoliageFraction, 0, 1) * yearsToMaturity);
 
   meristem = config.meristemLayout;
@@ -326,7 +327,7 @@ Grower::Grower(const PlantParams& inputParams, const GrowHooks* inputHooks, cons
     if (IsNull(settings.earlyShootStart)) {
       settings.earlyShootStart = (k < js::Round(config.orders) - 2 && config.meristemLayout == MeristemLayout::BranchingAxes && config.yearsToMaturity >= 3 &&
                                   settings.crossSectionMode != CrossSection::Ribbed && settings.crossSectionMode != CrossSection::CladodeFlat &&
-                                  !(settings.stemChlorophyll > 0.5) && settings.climbingMode == ClimbingMode::None && config.supportMode == SupportKind::None)
+                                  !(settings.stemChlorophyll > 0.5) && settings.climbingMode == ClimbingMode::None && !(support && support->climbed))
                                      ? js::Min(settings.spawnStart, 0.05)
                                      : settings.spawnStart;
     }
@@ -407,8 +408,8 @@ int Grower::leafState(const Branch& branch, const Node& node, double yearTime) c
   if (!(node.formedAt <= yearTime) || yearTime >= branch.bareFrom) return 0;
   if (node.formedAt >= branch.renewFrom) return 2;
   const double leafAge = yearTime - node.formedAt;
-  return leafAge < foliageYears ? 2 : (IsUndef(node.spurOff) || yearTime < node.spurOff) ? 1
-                                                                                         : 0;
+  return leafAge < foliageYearsOf(branch) ? 2 : (IsUndef(node.spurOff) || yearTime < node.spurOff) ? 1
+                                                                                                   : 0;
 }
 
 double Grower::lightIn(const FoliageLight& foliageLight, const Vec3& point) const {
@@ -464,7 +465,35 @@ void Grower::queueAxis(Branch* parent, int nodeIndex, const AxisArgs& args) {
     queueEarly(parent, nodeIndex, args);
     return;
   }
-  if (pendingAxes() < static_cast<size_t>(maxBranches)) growQueue.push_back({parent, nodeIndex, args});
+  if (pendingAxes() >= static_cast<size_t>(maxBranches)) return;
+  if (!config.axesThinnedEvenly) {
+    growQueue.push_back({parent, nodeIndex, args});
+    return;
+  }
+  // the next order's axes: those of the draws below keepBelow, halved as they pass twice the room
+  // left (the room the queue holds at most)
+  const QueuedAxis queued{parent, nodeIndex, args};
+  if (thinningDraw(queued) >= keepBelow) return;
+  growQueue.push_back(queued);
+  const size_t from = std::max(generationEnd, growNext), room = static_cast<size_t>(maxBranches) - pendingAxes();
+  if (growQueue.size() - from > 2 * room + 64) {
+    keepBelow /= 2;
+    const auto kept = std::remove_if(growQueue.begin() + static_cast<std::ptrdiff_t>(from), growQueue.end(), [&](const QueuedAxis& axis) { return thinningDraw(axis) >= keepBelow; });
+    growQueue.erase(kept, growQueue.end());
+  }
+}
+// keeps keep of the queued axes from `from` on, those of the lowest draws, in their order
+void Grower::thinQueued(size_t from, size_t keep) {
+  if (growQueue.size() - from <= keep) return;
+  std::vector<std::pair<double, size_t>> draws;
+  for (size_t i = from; i < growQueue.size(); i++) draws.emplace_back(thinningDraw(growQueue[i]), i);
+  std::nth_element(draws.begin(), draws.begin() + static_cast<std::ptrdiff_t>(keep), draws.end());
+  std::vector<bool> kept(growQueue.size() - from, false);
+  for (size_t k = 0; k < keep; k++) kept[draws[k].second - from] = true;
+  size_t to = from;
+  for (size_t i = from; i < growQueue.size(); i++)
+    if (kept[i - from]) growQueue[to++] = growQueue[i];
+  growQueue.resize(to);
 }
 void Grower::growEarly() {
   growingEarly = true;
@@ -484,6 +513,13 @@ void Grower::growEarly() {
 }
 void Grower::growQueued() {
   while (growNext < growQueue.size()) {
+    if (config.axesThinnedEvenly && growNext >= generationEnd) {
+      // an order begins: its axes thinned to the room left
+      thinQueued(growNext, static_cast<size_t>(maxBranches) - std::min(branches.size(), static_cast<size_t>(maxBranches)));
+      generationEnd = growQueue.size();
+      keepBelow = 1;
+      if (growNext >= growQueue.size()) break;
+    }
     const QueuedAxis queued = growQueue[growNext++];
     Branch* child = growBranch(queued.args);
     if (child && queued.parent) queued.parent->children.push_back({child, queued.nodeIndex});
@@ -512,6 +548,7 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
   branch->seed = seed;
   branch->length = length;
   branch->early = growingEarly;
+  branch->carriesAxis = axisArgs.carriesAxis;
   if (site.basalRot > 0 && order == 0 && parentBranch == nullptr) branch->rottedTo = site.basalRot;
   if (site.tipDieback > 0) {
     const bool onDeadWood = parentBranch != nullptr && parentBranch->nodes[static_cast<size_t>(parentIndex)]->axisFraction >= parentBranch->deadFrom;
@@ -775,7 +812,8 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     }
 
     const double forceMagnitude = vector3::Len(totalForce);
-    if (forceMagnitude > 1e-5) {
+    // (an axis carried on past a fork leaves in line with it: it turns from its second step)
+    if (forceMagnitude > 1e-5 && !(i == 0 && branch->carriesAxis)) {
       const double maxBend = js::Min(0.42, settings.bendLimit * 2.5 * stepLength);
       const double bendAngle = maxBend * js::Tanh(forceMagnitude / maxBend);
       const Vec3 nextDirection = vector3::Norm(vector3::Add(vector3::Scale(direction, js::Cos(bendAngle)), vector3::Scale(vector3::Scale(totalForce, 1 / forceMagnitude), js::Sin(bendAngle))));
@@ -866,8 +904,9 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
     } else if (reachLimited) {
       held = withinReach(position);
     }
-    // a Given support is an obstacle: the axis turns aside along its surface, or stops, short of it
-    if (support && support->keepsOut()) {
+    // the kept shapes (supports, obstacles, bounds): the axis turns aside along the surface, or
+    // stops, short of it
+    if (support && support->kept) {
       const double clearance = baseRadius * (1 - 0.55 * axisFraction);
       const double contact = FirstContact(stepStart, position, support, clearance);
       if (contact < 1) {
@@ -932,8 +971,10 @@ Branch* Grower::growBranch(const AxisArgs& axisArgs) {
         std::optional<Vec3> childNormal;
         if (isPad) childNormal = vector3::RotAxis(Transport(direction, normal, childDirection), childDirection, (Hash32(seed, i + 1, 200 + forkIndex) / 4294967296.0 - 0.5) * 0.7);
         const double childLength = length * axisRandom.range(settings.forkLengthMin, settings.forkLengthMax);
-        const AxisArgs args{order + 1, position, childDirection, childDirection, childLength, baseRadius * 0.68, branch, i + 1, swayAmount, static_cast<double>(Hash32(seed, i + 1, 100 + forkIndex)), childNormal,
-                            settings.forkContinuesAxis ? std::optional<int>(configOrder) : std::nullopt};
+        // (a fork's one shoot carries the axis on: it leaves along it, and turns to its own way as it grows)
+        const bool carriesAxis = forks == 1;
+        const AxisArgs args{order + 1, position, carriesAxis ? direction : childDirection, childDirection, childLength, baseRadius * 0.68, branch, i + 1, swayAmount, static_cast<double>(Hash32(seed, i + 1, 100 + forkIndex)), childNormal,
+                            settings.forkContinuesAxis ? std::optional<int>(configOrder) : std::nullopt, carriesAxis};
         queueAxis(branch, i + 1, args);
       }
       break; // the apex is spent
