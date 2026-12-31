@@ -68,14 +68,21 @@ struct OrganSheath {
   Color color;
 };
 
-// a flower or fruit stalk: a quadratic Bézier, its sway from its site's (StalkMesh) and its
-// growth from its origin
+// a flower or fruit stalk: a quadratic Bézier (StalkMesh), or an inflorescence's axis through
+// its points with a radius at each (StalkPathMesh; start and end its first and last); its sway
+// from its site's and its growth from its origin. A Bézier stalk is drawn from `from` to `to`
+// along it (a stretch: the stub an unset flower leaves, closedEnd, or the part that falls with
+// it); an axis is drawn whole, its tip closed
 struct StalkShape {
   Vec3 start{}, control{}, end{};
   double startRadius = 0, endRadius = 0;
   int segments = 5;
   std::optional<MeshBuffer::Anchor> anchor;
   std::optional<Vec3> origin;
+  double from = 0, to = 1;
+  bool closedEnd = false;
+  std::vector<Vec3> path;
+  std::vector<double> pathRadii;
 };
 
 struct Organ {

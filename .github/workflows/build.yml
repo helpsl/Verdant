@@ -22,24 +22,42 @@ permissions:
 
 jobs:
   web:
-    name: WebAssembly module, and Linux x64
+    name: WebAssembly module
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y ninja-build clang-format-18
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
       - uses: bytecodealliance/actions/wasmtime/setup@v1
       - name: Build the module and its tests
         working-directory: cpp
         run: cmake --preset wasm -DVERDANT_CHECK=ON && cmake --build --preset wasm
       - name: Every preset, from WebAssembly
         run: ctest --test-dir cpp/build/wasm -j 4 --output-on-failure
+
+  # Its own job, beside the WebAssembly one, so the two suites run at once. When a preset
+  # grows to other hashes, the hashes this build records are attached to the run (artifact
+  # golden): a deliberate change can take its cpp/test/golden.txt from there.
+  linux:
+    name: Native (Linux x64), format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build clang-format-18
       - name: Native build (Linux x64)
         working-directory: cpp
         run: cmake --preset native && cmake --build --preset native && cmake --install build/native --prefix ../dist
-      - name: Every preset, native
-        run: ctest --test-dir cpp/build/native -j 4 --output-on-failure
       - name: Format (cpp/.clang-format)
         run: cmake --build cpp/build/native --target format-check
+      - name: Every preset, native
+        run: ctest --test-dir cpp/build/native -j 4 --output-on-failure
+      - name: Record the hashes this build grows
+        if: failure()
+        run: cmake --build cpp/build/native --target golden-record
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: golden
+          path: cpp/test/golden.txt
       - uses: actions/upload-artifact@v4
         with:
           name: verdant-linux-x64
@@ -126,8 +144,8 @@ jobs:
     # which adds its zip. A native build that failed does.
     if: >-
       !cancelled() && github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
-      && needs.web.result == 'success' && needs.android.result == 'success' && needs.native.result != 'failure'
-    needs: [web, native, android]
+      && needs.web.result == 'success' && needs.linux.result == 'success' && needs.android.result == 'success' && needs.native.result != 'failure'
+    needs: [web, linux, native, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
