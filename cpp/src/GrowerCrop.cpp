@@ -779,7 +779,7 @@ void Grower::keepCropInBounds(const Inside& inside, const Fit& fit) {
   // each carrier's share
   std::map<int32_t, double> shares;
   for (const auto& [carrier, points] : carried) {
-    auto fits = [&](double share) { return std::ranges::all_of(points, [&](const CropPoint& point) { return !inside(point.now) || inside(vector3::Lerp(point.now, point.full, share)); }); };
+    auto fits = [&](double share) { return std::ranges::all_of(points, [&](const CropPoint& point) { return !inside(point.now) || inside(vector3::Lerp(point.now, point.full, share)); }); }; // NOLINT(clang-analyzer-core.CallAndMessage): every point is set where it is pushed
     const double share = fit(fits);
     if (share < 1) shares[carrier] = share;
   }
