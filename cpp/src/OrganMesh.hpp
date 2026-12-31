@@ -52,7 +52,8 @@ inline double LaminaSag(const Params& leafSettings) {
 }
 
 // Levels of detail for a blade: rows at each level (0: the full blade). The first coarse level
-// keeps a lobed margin whose lobes its rows can't hold: a row at each sinus and each crest.
+// keeps a lobed margin whose lobes its rows can't hold: a row at each sinus and each crest. The
+// coarse levels' inner rows are widened to the blade's area.
 inline constexpr int BLADE_LOD_ROWS[6] = {0, 16, 8, 4, 2, 1};
 // the rows a blade's lobes take at the full level: a plain lobe's, a swept one's
 inline constexpr int LOBE_ROWS = 6, SWEPT_LOBE_ROWS = 12;

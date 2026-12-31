@@ -859,6 +859,14 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
     if (basalRatio > 0.005) dropped = js::Max(dropped, js::Min(basalRatio * laminaLength, 2 * maxHalfWidth * Clamp(leafSettings.basalLobeWidthRatio, 0.1, 2) * basalRatio));
     *leafContext.featureDroppedMax = js::Max(*leafContext.featureDroppedMax, dropped);
   }
+  // (the lobes it stands for take their draws all the same, a ruffle phase each past its own, so
+  // an organ recorded at these levels evaluates at any)
+  if (!leafContext.palmateLobe && bladeLod >= 4) {
+    const bool basalLobes = leafSettings.leafComplexity == LeafComplexity::Simple && BladeIsOpen(leafSettings) && Clamp(leafSettings.basalLobeLengthRatio, 0, 1.2) > 0.005;
+    const int standsFor = PalmateLobeCount(leafSettings) > 0 ? PalmateLobeCount(leafSettings) : basalLobes ? 3
+                                                                                                           : 1;
+    for (int draw = 1; draw < standsFor; draw++) leafRandom.range(0, js::PI * 2);
+  }
   const int palmateLobes = leafContext.palmateLobe || leafContext.bladeLod >= 4 ? 0 : PalmateLobeCount(leafSettings);
   if (palmateLobes > 0) {
     PalmateLobedMesh(leafContext, palmateLobes, basePoint, startDirection, sideHint, length, archAmount, camberAmount, ruffleAmount, petioleRatio, wind, order,
@@ -923,15 +931,17 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
   // curve (each margin then its own smooth line, teeth too)
   const bool fitOutline = bladeLod == 0 && leafContext.outlineTolerance > 0 && !isTubular && tearCount == 0 && holeCount == 0 && !leafContext.onBlade;
   // the first coarse level, where its even rows can't hold the lobes: a row at each sinus and
-  // crest, each its own width (no teeth), widened to the blade's area (lobeWidthScale)
+  // crest, each its own width (no teeth), widened to the blade's area (innerWidthScale)
   const bool lobeRows = isCoarse && bladeLod == 1 && lobeRowsNeeded > BLADE_LOD_ROWS[1];
   const bool placedRows = fitOutline || lobeRows;
   // (the first coarse level keeps a toothed margin: fewer, wider teeth, a row each way)
   const bool zigzagTeeth = !placedRows && leafSettings.marginSerration > 0.01 && (neededSegments == serrationRows || (isCoarse && bladeLod == 1));
   // the half-width at u along the leaf (petiole or blade), and its blade u; sinusHalfWidth
-  // the lobed margin's sinus line there; drawTeeth false: the margin without its teeth
+  // the lobed margin's sinus line there; smoothTeeth: the teeth drawn in the outline (not as
+  // a zigzag of rows, nor left out)
   double sinusHalfWidth = 0;
-  bool drawTeeth = !lobeRows;
+  const bool rowsSmoothTeeth = !zigzagTeeth && !lobeRows;
+  bool smoothTeeth = rowsSmoothTeeth;
   auto widthAt = [&](double u, double& bladeU) {
     bladeU = 0;
     if (u < petioleRatio && petioleRatio > 0.01) return js::Max(0.0015, maxHalfWidth * 0.045); // the petiole: ~1.5 cm across on a 45 cm leaf
@@ -956,7 +966,7 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
       }
       halfWidth *= 1 - Clamp(leafSettings.marginLobeDepth, 0, 0.95) * js::Pow(1 - lobeWave, 2.2);
     }
-    if (!zigzagTeeth && drawTeeth && leafSettings.marginSerration > 0.01) halfWidth *= 1 + leafSettings.marginSerration * js::Pow(js::Abs(js::Sin(bladeU * js::PI * teeth)), 2.6) * js::Sin(bladeU * js::PI);
+    if (smoothTeeth && leafSettings.marginSerration > 0.01) halfWidth *= 1 + leafSettings.marginSerration * js::Pow(js::Abs(js::Sin(bladeU * js::PI * teeth)), 2.6) * js::Sin(bladeU * js::PI);
     return halfWidth;
   };
   const double falcate = isTubular ? 0 : leafSettings.laminaFalcate * length;
@@ -978,21 +988,6 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
   const int segmentCount = placedRows ? static_cast<int>(fittedRows.size()) - 1 : static_cast<int>(neededSegments);
   // a placed row's u
   auto rowU = [&](int row) { return fittedRows[static_cast<size_t>(row)]; };
-  // (lobe rows: the lamina's area over that of straight margins between its rows, teeth and all)
-  double lobeWidthScale = 1;
-  if (lobeRows) {
-    constexpr int SPAN_SAMPLES = 24;
-    double outlineArea = 0, chordArea = 0, ignored = 0;
-    for (int row = 0; row < segmentCount; row++) {
-      const double from = rowU(row), to = rowU(row + 1);
-      if (from < petioleRatio && petioleRatio > 0.01) continue;
-      drawTeeth = true;
-      for (int k = 0; k < SPAN_SAMPLES; k++) outlineArea += widthAt(from + (to - from) * (k + 0.5) / SPAN_SAMPLES, ignored) * (to - from) / SPAN_SAMPLES;
-      drawTeeth = false;
-      chordArea += (widthAt(from, ignored) + widthAt(to, ignored)) / 2 * (to - from);
-    }
-    lobeWidthScale = chordArea > 0 ? Clamp(outlineArea / chordArea, 1, 2) : 1;
-  }
   // PlantOutput.bladeFeatureDroppedM: the largest feature of the outline this level leaves out,
   // a lobe's or tooth's size the lesser of its spacing along the lamina and its depth
   if (leafContext.featureDroppedMax && bladeLod > 0) {
@@ -1044,24 +1039,52 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
   std::vector<Vec3> midlinePoints; // the midline, row by row (the midrib runs along it)
   const double ridgeRadius = !isTubular && leafSettings.midribRadius > 0 ? leafSettings.midribRadius * length : 0;
 
-  for (int row = 0; row <= segmentCount; row++) {
-    const double u = placedRows ? rowU(row) : row * segmentFraction;
-    // (a placed row's span to the next: its share of the bending)
-    const double rowSpan = placedRows && row < segmentCount ? rowU(row + 1) - u : segmentFraction;
-    double bladeU = 0, halfWidth = widthAt(u, bladeU);
-    if (lobeRows && !(u < petioleRatio && petioleRatio > 0.01)) halfWidth *= lobeWidthScale;
+  auto rowAt = [&](int row) { return placedRows ? rowU(row) : row * segmentFraction; };
+  // a row's half-width and its blade u; laminaRows counts the lamina's rows before it (a
+  // zigzag margin's teeth on every other)
+  constexpr int SPAN_SAMPLES = 24;
+  auto rowHalfWidth = [&](int row, double& bladeU, int& laminaRows) {
+    const double u = rowAt(row);
+    double halfWidth = widthAt(u, bladeU);
     // (a coarse level's inner rows: the mean width over the row's span, so a few rows keep
     // the blade's area rather than landing on its petiole or a lobe's sinus)
     if (isCoarse && !lobeRows && row > 0 && row < segmentCount) {
-      constexpr int SPAN_SAMPLES = 24;
       double sum = 0, ignored = 0;
       for (int k = 0; k < SPAN_SAMPLES; k++) sum += widthAt(u + ((k + 0.5) / SPAN_SAMPLES - 0.5) * segmentFraction, ignored);
       halfWidth = sum / SPAN_SAMPLES;
     }
     if (bladeU > 0 || !(u < petioleRatio && petioleRatio > 0.01)) {
-      if (zigzagTeeth && bladeRow % 2 == 1) halfWidth *= 1 + leafSettings.marginSerration * js::Sin(bladeU * js::PI);
-      bladeRow++;
+      if (zigzagTeeth && laminaRows % 2 == 1) halfWidth *= 1 + leafSettings.marginSerration * js::Sin(bladeU * js::PI);
+      laminaRows++;
     }
+    return halfWidth;
+  };
+  // a coarse level's lamina (lobe rows, or level 2 on) between straight margins holds less
+  // than its outline: its inner rows past the petiole widened so it holds the outline's area,
+  // teeth and all; its end rows as they are
+  auto widenedRow = [&](int row) { return row > 0 && row < segmentCount && !(rowAt(row) < petioleRatio && petioleRatio > 0.01); };
+  double innerWidthScale = 1;
+  if (isCoarse && !isTubular && (lobeRows || bladeLod >= 2)) {
+    std::vector<double> rowWidths;
+    int laminaRows = 0;
+    double ignored = 0, outlineArea = 0, endArea = 0, innerArea = 0;
+    for (int row = 0; row <= segmentCount; row++) rowWidths.push_back(rowHalfWidth(row, ignored, laminaRows));
+    smoothTeeth = true;
+    for (int row = 0; row < segmentCount; row++) {
+      const double from = rowAt(row), to = rowAt(row + 1);
+      for (int k = 0; k < SPAN_SAMPLES; k++) outlineArea += widthAt(from + (to - from) * (k + 0.5) / SPAN_SAMPLES, ignored) * (to - from) / SPAN_SAMPLES;
+      for (const int end : {row, row + 1}) (widenedRow(end) ? innerArea : endArea) += rowWidths[static_cast<size_t>(end)] / 2 * (to - from);
+    }
+    smoothTeeth = rowsSmoothTeeth;
+    innerWidthScale = innerArea > 0 ? Clamp((outlineArea - endArea) / innerArea, 1, 2) : 1;
+  }
+
+  for (int row = 0; row <= segmentCount; row++) {
+    const double u = rowAt(row);
+    // (a placed row's span to the next: its share of the bending)
+    const double rowSpan = placedRows && row < segmentCount ? rowU(row + 1) - u : segmentFraction;
+    double bladeU = 0, halfWidth = rowHalfWidth(row, bladeU, bladeRow);
+    if (widenedRow(row)) halfWidth *= innerWidthScale;
     // the oblique base's short half: the outline set off baseOblique further up
     // (taken after the row's tooth, so it is the row's own width when there is none)
     double shortHalfWidth = halfWidth;

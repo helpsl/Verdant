@@ -503,7 +503,10 @@ export type Preset = VerdantPreset;
 // sinus and each crest past the petiole, each its own width without teeth, the lamina widened
 // by its area over that of the straight margins between the rows, so it keeps every lobe and
 // its area (the fern's leaflets their 12 lobes a side). Plants with such lobed leaves change in
-// those templates' levels. PlantOutput.bladeFeatureDroppedM: the largest feature of a blade's
+// those templates' levels. Levels 2 to 5 keep the blade's area too: the inner rows (past the
+// petiole) of a blade that is not tubular widened, with no more triangles, so the lamina between
+// straight margins holds its outline's area (a fern at level 4 lost 22%, a palm 25%); the leaf
+// templates' coarse levels change with them. PlantOutput.bladeFeatureDroppedM: the largest feature of a blade's
 // outline the blades built at bladeLod leave out (m; 0 at level 0), for a host that keeps a
 // finer level while it is over a pixel. Every plant's key changes.
 const API_VERSION: i32 = 44
