@@ -1995,7 +1995,7 @@ static int axesCheck(const char* path, const char* name) {
         for (int k = 0; k < 3; k++) bisectorLength += (bisector[k] = toRing[k] / sqrt(before) + fromRing[k] / sqrt(after)) * bisector[k];
         double turn = 0;
         for (int k = 0; k < 3; k++) turn += toRing[k] * fromRing[k] / sqrt(before * after);
-        turn = acos(turn < 1 ? turn : 1) * 180 / M_PI;
+        turn = acos(turn < 1 ? turn : 1) * 180 / acos(-1.0);
         if (turn > sharpest) sharpest = turn;
         joints++;
         for (int q = 0; q < axis->sides[r]; q++) {

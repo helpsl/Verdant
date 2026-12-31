@@ -796,6 +796,8 @@ struct ReproductionPass {
     const Vec3 start = movedPoint(move.host, shape.start), control = movedPoint(move.host, shape.control), end = movedPoint(move.host, shape.end);
     std::vector<Vec3> carried;
     std::vector<double> reach{0};
+    carried.reserve(asked.size());
+    reach.reserve(asked.size());
     for (const Vec3& point : asked) carried.push_back(movedPoint(move.host, point));
     for (size_t k = 1; k < carried.size(); k++) reach.push_back(reach.back() + vector3::Len(vector3::Sub(carried[k], carried[k - 1])));
     move.pivot = start;

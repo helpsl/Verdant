@@ -711,7 +711,10 @@ void Grower::keepInBounds() {
 template <typename Inside, typename Fit>
 void Grower::keepCropInBounds(const Inside& inside, const Fit& fit) {
   // each carrier's points: where they are, and where under the full crop
-  std::map<int32_t, std::vector<std::array<Vec3, 2>>> carried;
+  struct CropPoint {
+    Vec3 now{}, full{};
+  };
+  std::map<int32_t, std::vector<CropPoint>> carried;
   auto instancePoints = [&](const std::vector<float>& rows, int count, const std::vector<int32_t>& car, const std::vector<float>& cropOffsets, const std::vector<float>* cropTurns,
                             const std::vector<const std::vector<float>*>& templates) {
     if (count <= 0 || car.empty() || cropOffsets.size() < size_t(count) * 3) return;
@@ -724,7 +727,7 @@ void Grower::keepCropInBounds(const Inside& inside, const Fit& fit) {
       if (carrier < 0 || (!(vector3::Len(offset) > 0) && !(angle > 0))) continue;
       const float* row = &rows[size_t(j) * stride];
       const Vec3 base = {row[0], row[1], row[2]};
-      std::vector<std::array<Vec3, 2>>& points = carried[carrier];
+      std::vector<CropPoint>& points = carried[carrier];
       for (const std::vector<float>* positions : templates)
         for (size_t i = 0; i + 2 < positions->size(); i += 3) {
           Vec3 local{};
@@ -765,7 +768,7 @@ void Grower::keepCropInBounds(const Inside& inside, const Fit& fit) {
       organSet->organs.assign(1, organ);
       MeshBuffer mesh;
       EvalOrganSetBody(*organSet, organSet->age, mesh);
-      std::vector<std::array<Vec3, 2>>& points = carried[organ.car];
+      std::vector<CropPoint>& points = carried[organ.car];
       for (size_t i = 0; i + 2 < mesh.positions.size() && i + 2 < mesh.cropOffsets.size(); i += 3) {
         const Vec3 at = {mesh.positions[i], mesh.positions[i + 1], mesh.positions[i + 2]};
         points.push_back({at, vector3::Add(at, {mesh.cropOffsets[i], mesh.cropOffsets[i + 1], mesh.cropOffsets[i + 2]})});
@@ -776,11 +779,7 @@ void Grower::keepCropInBounds(const Inside& inside, const Fit& fit) {
   // each carrier's share
   std::map<int32_t, double> shares;
   for (const auto& [carrier, points] : carried) {
-    auto fits = [&](double share) {
-      for (const std::array<Vec3, 2>& point : points)
-        if (inside(point[0]) && !inside(vector3::Lerp(point[0], point[1], share))) return false;
-      return true;
-    };
+    auto fits = [&](double share) { return std::ranges::all_of(points, [&](const CropPoint& point) { return !inside(point.now) || inside(vector3::Lerp(point.now, point.full, share)); }); };
     const double share = fit(fits);
     if (share < 1) shares[carrier] = share;
   }
