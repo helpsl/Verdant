@@ -5,7 +5,9 @@
  *
  *   <name> plant=<hash> forms=<hash> materials=<hash> site=<hash>
  *
- * plant is the plant's output block; forms every recorded organ set's form evaluated at
+ * plant is the plant's output block, its key (PlantOutput.key) taken as 0: the key holds the
+ * API and generator versions and every parameter, so it moves with any of them, and keyCheck
+ * checks it instead; forms every recorded organ set's form evaluated at
  * several ages, with its leaves' and fronds' placements; materials and site those blocks. With a
  * twig-cluster pool baked, it also checks that a library given the pool back grows the same
  * plant without baking again.
@@ -92,6 +94,22 @@ static uint64_t blockHash(uint64_t h, const VerdantBlock* block) {
 }
 /* The last call's output block in one span: its parts joined, when there are more than one. */
 static uint8_t* joinedBlock;
+static const VerdantBlock* whole(const VerdantBlock* block);
+/* The grown plant's output block's bytes with PlantOutput.key taken as 0: what the plant is,
+ * not the versions and parameters the key also covers, so a new API or generator version, or
+ * a parameter added at a default that changes nothing, leaves it as it was. */
+static uint64_t plantHash(const VerdantBlock* grown) {
+  if (!grown) return fnv(FNV_OFFSET, "none", 4);
+  const VerdantBlock* joined = whole(grown);
+  uint8_t* copy = (uint8_t*)malloc(joined->byteCount);
+  memcpy(copy, joined, joined->byteCount);
+  const VerdantBlock* block = (const VerdantBlock*)copy;
+  const VerdantPlantOutput* plant = &VerdantPlantResultOf(block)->plant;
+  memset(copy + ((const uint8_t*)&plant->key - copy), 0, sizeof plant->key);
+  const uint64_t h = fnv(FNV_OFFSET, copy, joined->byteCount);
+  free(copy);
+  return h;
+}
 static const VerdantBlock* whole(const VerdantBlock* block) {
   uint32_t bytes = 0;
   if (!block || (VerdantOutputPart(0, &bytes), bytes >= block->byteCount)) return block;
@@ -372,7 +390,7 @@ static int presetLine(const char* path, const char* name, char* line) {
     const char* why = VerdantError(&length);
     fprintf(stderr, "%s: %.*s\n", name, (int)length, why);
   }
-  const uint64_t plant = ok ? blockHash(FNV_OFFSET, grown) : 0;
+  const uint64_t plant = ok ? plantHash(grown) : 0;
   const uint64_t grownKey = ok ? VerdantPlantResultOf(whole(grown))->plant.key : 0;
   uint64_t forms = 0;
   if (ok && !formsHash(whole(grown), &forms)) {
@@ -385,7 +403,7 @@ static int presetLine(const char* path, const char* name, char* line) {
     if (!VerdantAdoptPool(heard.poolKey, heard.pool, heard.poolBytes)) {
       fprintf(stderr, "%s: its twig-cluster pool was not adopted\n", name);
       ok = 0;
-    } else if (blockHash(FNV_OFFSET, VerdantGenerate(params, count, 1, NULL, 0)) != plant) {
+    } else if (plantHash(VerdantGenerate(params, count, 1, NULL, 0)) != plant) {
       fprintf(stderr, "%s: the adopted pool grows another plant\n", name);
       ok = 0;
     } else if (heard.bakedPool) {

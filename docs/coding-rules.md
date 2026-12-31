@@ -90,9 +90,14 @@ API and the presets are kept.
 
 **When the output changes**
 - `ctest` must pass for the native build and the WebAssembly one: every preset grows to
-  the hashes in `cpp/test/golden.txt` on both.
-- An intended change to the plants is recorded with the `golden-record` target, in the
-  same commit as the change, with the reason in the message.
+  the hashes in `cpp/test/golden.txt` on both. CI checks this on every push.
+- A preset's `plant=` hash is what it grows, not its key: a new API or generator version,
+  or a parameter added at a default that changes nothing, leaves it alone. A golden that
+  moves means that plant came out different.
+- An intended change to the plants is recorded with the `golden-record` target, or taken
+  from the `golden` artifact a failed CI run attaches, and lands with the change (a
+  follow-up commit on its branch is fine: the PR is squashed), with the reason in the
+  message. Say which presets moved and why.
 - A change that should leave the plants alone must leave `cpp/test/golden.txt` alone.
 - A new option defaults to the old behaviour. For example `flowersPerCluster = 1` keeps
   umbels as they were.
@@ -125,5 +130,8 @@ API and the presets are kept.
 - Build outputs (`cpp/build/`, built pages, `.wasm`) are never committed.
 - Commit messages: a one-line summary of the effect, then a short body saying why, if it
   isn't obvious.
-- Before pushing: build wasm and native, `--target format`, and `ctest` on both
-  (`golden-record` only for an intended change).
+- Before pushing: `--target format`, the native build, and `ctest -R` for the presets and
+  checks the change is about. Pushing a branch runs every platform's build, the full
+  suites (native and WebAssembly), clang-tidy and the format check on GitHub; a PR is
+  opened once its branch's run is green. Run a full suite locally only to chase a
+  failure.
