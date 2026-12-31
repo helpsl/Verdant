@@ -682,7 +682,7 @@ struct ReproductionPass {
   int lastStalk = -1;    // the last stalk organ made (in stalkSet), for the flower on its end; -1 none
   size_t siteStalks = 0; // the first of stalkSet's organs made for the site being built
   void stalk(const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& wind, double order, double occlusion,
-             double archY = 0.08, const std::optional<Vec3>& controlPoint = std::nullopt, int segments = 5) {
+             double archY = 0.08, const std::optional<Vec3>& controlPoint = std::nullopt, int segments = 5, const std::pair<std::vector<Vec3>, std::vector<double>>& path = {}) {
     lastStalk = -1;
     if (grower.reproduction != &grower.reproductionOwn) {
       StalkMesh(reproduction(), start, end, startRadius, endRadius, color, wind, order, occlusion, archY, controlPoint, segments);
@@ -693,6 +693,8 @@ struct ReproductionPass {
     Organ organ;
     const Vec3 control = controlPoint ? *controlPoint : vector3::Add(vector3::Lerp(start, end, 0.5), {0, vector3::Len(vector3::Sub(end, start)) * archY, 0});
     organ.stalk = StalkShape{start, control, end, startRadius, endRadius, segments, mesh.anchor, mesh.newOrigin};
+    organ.stalk->path = path.first;
+    organ.stalk->pathRadii = path.second;
     if (grower.support && grower.support->bounded) keepStalkInside(*organ.stalk);
     organ.timeline = mesh.newTimeline;
     organ.color = color;
@@ -717,14 +719,33 @@ struct ReproductionPass {
   // carried as what it stands on was moved, then turned about its base, its length kept, by the
   // least angle that keeps it inside, else shortened; what is placed on it later (a stalk, a
   // flower, a fruit) is moved with it. Each stalk the site has made: as it was asked for, what
-  // it stands on (an index; -1 none) and its own move (about pivot: turned, then scaled).
+  // it stands on (an index; -1 none) and its own move (about pivot: turned, then scaled). An
+  // axis made as one path (stalkPath) is kept so too, its points and radii as asked for.
   struct StalkMove {
     Vec3 start, control, end;
     double startRadius, endRadius;
     int host;
     Vec3 pivot, axis;
     double angle, scale;
+    std::vector<Vec3> path;
+    std::vector<double> pathRadii;
   };
+  // a stalk's points as asked for, so many along it, and its radius at each (a path's own)
+  static void stalkPoints(const StalkMove& move, std::vector<Vec3>& points, std::vector<double>& radii) {
+    points.clear();
+    radii.clear();
+    if (!move.path.empty()) {
+      points = move.path;
+      radii = move.pathRadii;
+      radii.resize(points.size(), radii.empty() ? 0 : radii.back());
+      return;
+    }
+    for (int k = 0; k <= STALK_FIT_POINTS; k++) {
+      const double t = static_cast<double>(k) / STALK_FIT_POINTS;
+      points.push_back(bezierAt(move.start, move.control, move.end, t));
+      radii.push_back(Mix(move.startRadius, move.endRadius, t));
+    }
+  }
   std::vector<StalkMove> siteMoves;
   bool siteMoved = false;
   // (a stalk tested at so many points along it; turned about so many axes round it, by steps of
@@ -736,15 +757,21 @@ struct ReproductionPass {
   }
   // the stalk a point as asked for lies on (past its base, within its radius), the latest made
   int stalkUnder(const Vec3& point) const {
+    std::vector<Vec3> points;
+    std::vector<double> radii;
     for (size_t i = siteMoves.size(); i-- > 0;) {
-      const StalkMove& move = siteMoves[i];
-      for (int k = 1; k <= STALK_FIT_POINTS; k++) {
-        const double t0 = static_cast<double>(k - 1) / STALK_FIT_POINTS, t1 = static_cast<double>(k) / STALK_FIT_POINTS;
-        const Vec3 a = bezierAt(move.start, move.control, move.end, t0), b = bezierAt(move.start, move.control, move.end, t1), ab = vector3::Sub(b, a);
-        const double lengthSquared = vector3::Dot(ab, ab);
-        const double share = lengthSquared > 0 ? Clamp(vector3::Dot(vector3::Sub(point, a), ab) / lengthSquared, 0, 1) : 0, t = Mix(t0, t1, share);
+      stalkPoints(siteMoves[i], points, radii);
+      double length = 0;
+      for (size_t k = 1; k < points.size(); k++) length += vector3::Len(vector3::Sub(points[k], points[k - 1]));
+      double along = 0;
+      for (size_t k = 1; k < points.size(); k++) {
+        const Vec3 a = points[k - 1], ab = vector3::Sub(points[k], a);
+        const double lengthSquared = vector3::Dot(ab, ab), segment = js::Sqrt(lengthSquared);
+        const double share = lengthSquared > 0 ? Clamp(vector3::Dot(vector3::Sub(point, a), ab) / lengthSquared, 0, 1) : 0;
+        const double t = length > 0 ? (along + share * segment) / length : 0;
+        along += segment;
         if (t < 0.02) continue;
-        const double radius = Mix(move.startRadius, move.endRadius, t);
+        const double radius = js::Max(Mix(radii[k - 1], radii[k], share), js::Max(radii[k - 1], radii[k]) * 0.5);
         if (vector3::Len(vector3::Sub(point, vector3::AddScaled(a, ab, share))) <= radius * 1.2 + 1e-6) return static_cast<int>(i);
       }
     }
@@ -762,20 +789,27 @@ struct ReproductionPass {
     return vector3::RotAxis(movedDirection(move.host, direction), move.axis, move.angle);
   }
   void keepStalkInside(StalkShape& shape) {
-    StalkMove move{shape.start, shape.control, shape.end, shape.startRadius, shape.endRadius, siteMoved ? stalkUnder(shape.start) : -1, {}, {1, 0, 0}, 0, 1};
+    StalkMove move{shape.start, shape.control, shape.end, shape.startRadius, shape.endRadius, siteMoved ? stalkUnder(shape.start) : -1, {}, {1, 0, 0}, 0, 1, shape.path, shape.pathRadii};
+    std::vector<Vec3> asked;
+    std::vector<double> radii;
+    stalkPoints(move, asked, radii);
     const Vec3 start = movedPoint(move.host, shape.start), control = movedPoint(move.host, shape.control), end = movedPoint(move.host, shape.end);
+    std::vector<Vec3> carried;
+    std::vector<double> reach{0};
+    for (const Vec3& point : asked) carried.push_back(movedPoint(move.host, point));
+    for (size_t k = 1; k < carried.size(); k++) reach.push_back(reach.back() + vector3::Len(vector3::Sub(carried[k], carried[k - 1])));
     move.pivot = start;
     auto placed = [&](const Vec3& point, const Vec3& axis, double angle, double scale) { return vector3::AddScaled(start, vector3::RotAxis(vector3::Sub(point, start), axis, angle), scale); };
-    // (near a base with less room than its radius, the room the base has and the way from it)
-    const double baseRoom = js::Max(0, BoundsRoom(start, grower.support)), length = vector3::Len(vector3::Sub(end, start));
+    // (near a base with less room than its radius, the room the base has and the way from it;
+    // tested at its points and between them)
+    const double baseRoom = js::Max(0, BoundsRoom(start, grower.support));
     auto fits = [&](const Vec3& axis, double angle, double scale) {
-      const Vec3 turnedControl = placed(control, axis, angle, scale), turnedEnd = placed(end, axis, angle, scale);
-      for (int k = 1; k <= STALK_FIT_POINTS; k++) {
-        const double t = static_cast<double>(k) / STALK_FIT_POINTS;
-        const Vec3 point = bezierAt(start, turnedControl, turnedEnd, t);
-        const double clearance = js::Min(Mix(shape.startRadius, shape.endRadius, t), baseRoom + t * length * scale);
-        if (grower.heightOf(point) >= 0 && BoundsRoom(point, grower.support) < clearance - 1e-9) return false;
-      }
+      for (size_t k = 1; k < carried.size(); k++)
+        for (double half = 0.5; half <= 1; half += 0.5) {
+          const Vec3 point = placed(vector3::Lerp(carried[k - 1], carried[k], half), axis, angle, scale);
+          const double clearance = js::Min(Mix(radii[k - 1], radii[k], half), baseRoom + Mix(reach[k - 1], reach[k], half) * scale);
+          if (grower.heightOf(point) >= 0 && BoundsRoom(point, grower.support) < clearance - 1e-9) return false;
+        }
       return true;
     };
     if (!fits(move.axis, 0, 1)) {
@@ -800,6 +834,7 @@ struct ReproductionPass {
     shape.start = start;
     shape.control = placed(control, move.axis, move.angle, move.scale);
     shape.end = placed(end, move.axis, move.angle, move.scale);
+    for (size_t k = 0; k < shape.path.size(); k++) shape.path[k] = placed(carried[k], move.axis, move.angle, move.scale);
     siteMoves.push_back(move);
     if (move.host >= 0) siteMoved = true;
   }
@@ -857,12 +892,7 @@ struct ReproductionPass {
     double length = 0;
     for (size_t i = 1; i < points.size(); i++) length += vector3::Len(vector3::Sub(points[i], points[i - 1]));
     if (length < 1e-4) return;
-    const size_t before = stalkSet ? stalkSet->organs.size() : 0;
-    stalk(points.front(), points.back(), radii.front(), radii.back(), color, wind, order, occlusion, 0);
-    if (!stalkSet || stalkSet->organs.size() == before) return;
-    StalkShape& shape = *stalkSet->organs.back().stalk; // NOLINT(bugprone-unchecked-optional-access): stalk() just added it
-    shape.path = points;
-    shape.pathRadii = radii;
+    stalk(points.front(), points.back(), radii.front(), radii.back(), color, wind, order, occlusion, 0, std::nullopt, 5, {points, radii});
   }
 
   // a scape's stem leaves (inflorescence.culmLeafCount): at nodes over its lower two thirds, on the
@@ -1746,16 +1776,23 @@ struct ReproductionPass {
         radii.push_back(Mix(solitaryPeduncleRadius(), radius, t));
       }
     }
+    // (the axis made before the flowers on it, so they keep on it as it keeps inside bounds)
+    struct CymeFlower {
+      Vec3 at, direction, side;
+      double share;
+    };
+    std::vector<CymeFlower> flowers;
     for (double k = 0; k < flowerCount; k++) {
       const double share = flowerCount > 1 ? k / (flowerCount - 1) : 0;
       const Vec3 flank = vector3::RotAxis(side, direction, JsMod(k, 2) < 1 ? CYME_FLANK : -CYME_FLANK);
-      flower(at, vector3::Norm(vector3::Add(flank, vector3::Scale(direction, 0.4))), vector3::Norm(vector3::Cross(direction, flank)), share);
+      flowers.push_back({at, vector3::Norm(vector3::Add(flank, vector3::Scale(direction, 0.4))), vector3::Norm(vector3::Cross(direction, flank)), share});
       axis.push_back(at);
       radii.push_back(Mix(radius, radius * 0.5, share));
       at = vector3::AddScaled(at, direction, step);
       direction = vector3::RotAxis(direction, curlAxis, CYME_CURL * share);
     }
     stalkPath(axis, radii, stalkColor, site.wind, site.order, site.occlusion);
+    for (const CymeFlower& each : flowers) flower(each.at, each.direction, each.side, each.share);
   }
   void buildScaffold(const Site& site, double bloom, double fruit, double ripe) {
     const InflorescenceLayout type = config.inflorescenceType;
