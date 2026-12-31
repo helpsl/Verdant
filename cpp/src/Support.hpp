@@ -66,11 +66,13 @@ std::optional<Surface> QuerySurface(const Vec3& p, const std::optional<Support>&
 // The kept shapes, for an axis clearance (its radius) thick. FirstContact: the share of the way
 // from a to b where the axis first comes within clearance of one (1: it doesn't), by sphere
 // tracing. KeepOut: p pushed out of every one (inside every bound) to clearance off it; false
-// if it could not be. KeepInside: the same for the bounds alone. Inside: whether p is inside
+// if it could not be. KeepInside: the same for the bounds alone. BoundsRoom: how far p lies
+// inside every bound (negative outside one; infinite with none). Inside: whether p is inside
 // every bound (true with none).
 double FirstContact(const Vec3& a, const Vec3& b, const std::optional<Support>& support, double clearance);
 bool KeepOut(Vec3& p, const std::optional<Support>& support, double clearance);
 bool KeepInside(Vec3& p, const std::optional<Support>& support, double clearance);
+double BoundsRoom(const Vec3& p, const std::optional<Support>& support);
 bool Inside(const Vec3& p, const std::optional<Support>& support);
 
 // The drawn shapes (scene props, static): capsules and boxes, colours linear RGB.

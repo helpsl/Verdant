@@ -330,7 +330,9 @@ struct ReproductionPass {
       reproductionSet = &grower.reproductionSets.back();
     }
     const double ripeNod = name == Fruit || name == FruitOpen ? DegreesToRadians(Clamp(config.fruitRipeNodDeg, 0, 150)) : 0;
-    const Placement held = heldOffGround(*reproductionSet, {position, {axisX, axisY, axisZ}}, bend, ripeNod);
+    Vec3 placedAt = position, placedX = axisX, placedY = axisY, placedZ = axisZ;
+    moveOntoStalk(placedAt, placedX, placedY, placedZ);
+    const Placement held = heldOffGround(*reproductionSet, {placedAt, {placedX, placedY, placedZ}}, bend, ripeNod);
     instanceInto(*reproductionSet, name, kind, held.position, held.axes[0], held.axes[1], held.axes[2], bend, timeline, sock);
   }
   void instanceInto(Grower::ReproductionSet& reproductionSet, int name, int kind, const Vec3& position, const Vec3& axisX, const Vec3& axisY, const Vec3& axisZ,
@@ -689,8 +691,9 @@ struct ReproductionPass {
     if (vector3::Len(vector3::Sub(end, start)) < 1e-4) return;
     const MeshBuffer& mesh = grower.reproductionOwn;
     Organ organ;
-    organ.stalk = StalkShape{start, controlPoint ? *controlPoint : vector3::Add(vector3::Lerp(start, end, 0.5), {0, vector3::Len(vector3::Sub(end, start)) * archY, 0}), end,
-                             startRadius, endRadius, segments, mesh.anchor, mesh.newOrigin};
+    const Vec3 control = controlPoint ? *controlPoint : vector3::Add(vector3::Lerp(start, end, 0.5), {0, vector3::Len(vector3::Sub(end, start)) * archY, 0});
+    organ.stalk = StalkShape{start, control, end, startRadius, endRadius, segments, mesh.anchor, mesh.newOrigin};
+    if (grower.support && grower.support->bounded) keepStalkInside(*organ.stalk);
     organ.timeline = mesh.newTimeline;
     organ.color = color;
     organ.wind = wind;
@@ -710,14 +713,117 @@ struct ReproductionPass {
     stalkSet->organs.push_back(std::move(organ));
     lastStalk = static_cast<int>(stalkSet->organs.size()) - 1;
   }
+  // In bounds (environment.bounds) a stalk keeps inside them, its radius included: it is
+  // carried as what it stands on was moved, then turned about its base, its length kept, by the
+  // least angle that keeps it inside, else shortened; what is placed on it later (a stalk, a
+  // flower, a fruit) is moved with it. Each stalk the site has made: as it was asked for, what
+  // it stands on (an index; -1 none) and its own move (about pivot: turned, then scaled).
+  struct StalkMove {
+    Vec3 start, control, end;
+    double startRadius, endRadius;
+    int host;
+    Vec3 pivot, axis;
+    double angle, scale;
+  };
+  std::vector<StalkMove> siteMoves;
+  bool siteMoved = false;
+  // (a stalk tested at so many points along it; turned about so many axes round it, by steps of
+  // so many to a half turn)
+  static constexpr int STALK_FIT_POINTS = 16, STALK_TURN_AXES = 8, STALK_TURN_STEPS = 12;
+  static Vec3 bezierAt(const Vec3& start, const Vec3& control, const Vec3& end, double t) {
+    const double complement = 1 - t;
+    return vector3::Add(vector3::Add(vector3::Scale(start, complement * complement), vector3::Scale(control, 2 * complement * t)), vector3::Scale(end, t * t));
+  }
+  // the stalk a point as asked for lies on (past its base, within its radius), the latest made
+  int stalkUnder(const Vec3& point) const {
+    for (size_t i = siteMoves.size(); i-- > 0;) {
+      const StalkMove& move = siteMoves[i];
+      for (int k = 1; k <= STALK_FIT_POINTS; k++) {
+        const double t0 = static_cast<double>(k - 1) / STALK_FIT_POINTS, t1 = static_cast<double>(k) / STALK_FIT_POINTS;
+        const Vec3 a = bezierAt(move.start, move.control, move.end, t0), b = bezierAt(move.start, move.control, move.end, t1), ab = vector3::Sub(b, a);
+        const double lengthSquared = vector3::Dot(ab, ab);
+        const double share = lengthSquared > 0 ? Clamp(vector3::Dot(vector3::Sub(point, a), ab) / lengthSquared, 0, 1) : 0, t = Mix(t0, t1, share);
+        if (t < 0.02) continue;
+        const double radius = Mix(move.startRadius, move.endRadius, t);
+        if (vector3::Len(vector3::Sub(point, vector3::AddScaled(a, ab, share))) <= radius * 1.2 + 1e-6) return static_cast<int>(i);
+      }
+    }
+    return -1;
+  }
+  Vec3 movedPoint(int index, const Vec3& point) const {
+    if (index < 0) return point;
+    const StalkMove& move = siteMoves[size_t(index)];
+    const Vec3 carried = movedPoint(move.host, point);
+    return vector3::AddScaled(move.pivot, vector3::RotAxis(vector3::Sub(carried, move.pivot), move.axis, move.angle), move.scale);
+  }
+  Vec3 movedDirection(int index, const Vec3& direction) const {
+    if (index < 0) return direction;
+    const StalkMove& move = siteMoves[size_t(index)];
+    return vector3::RotAxis(movedDirection(move.host, direction), move.axis, move.angle);
+  }
+  void keepStalkInside(StalkShape& shape) {
+    StalkMove move{shape.start, shape.control, shape.end, shape.startRadius, shape.endRadius, siteMoved ? stalkUnder(shape.start) : -1, {}, {1, 0, 0}, 0, 1};
+    const Vec3 start = movedPoint(move.host, shape.start), control = movedPoint(move.host, shape.control), end = movedPoint(move.host, shape.end);
+    move.pivot = start;
+    auto placed = [&](const Vec3& point, const Vec3& axis, double angle, double scale) { return vector3::AddScaled(start, vector3::RotAxis(vector3::Sub(point, start), axis, angle), scale); };
+    // (near a base with less room than its radius, the room the base has and the way from it)
+    const double baseRoom = js::Max(0, BoundsRoom(start, grower.support)), length = vector3::Len(vector3::Sub(end, start));
+    auto fits = [&](const Vec3& axis, double angle, double scale) {
+      const Vec3 turnedControl = placed(control, axis, angle, scale), turnedEnd = placed(end, axis, angle, scale);
+      for (int k = 1; k <= STALK_FIT_POINTS; k++) {
+        const double t = static_cast<double>(k) / STALK_FIT_POINTS;
+        const Vec3 point = bezierAt(start, turnedControl, turnedEnd, t);
+        const double clearance = js::Min(Mix(shape.startRadius, shape.endRadius, t), baseRoom + t * length * scale);
+        if (grower.heightOf(point) >= 0 && BoundsRoom(point, grower.support) < clearance - 1e-9) return false;
+      }
+      return true;
+    };
+    if (!fits(move.axis, 0, 1)) {
+      const Vec3 along = vector3::Norm(vector3::Sub(end, start)), across = InitialNormal(along);
+      bool turned = false;
+      for (int step = 1; step <= STALK_TURN_STEPS && !turned; step++)
+        for (int k = 0; k < STALK_TURN_AXES && !turned; k++) {
+          const Vec3 axis = vector3::RotAxis(across, along, k * js::PI * 2 / STALK_TURN_AXES);
+          const double angle = step * js::PI / STALK_TURN_STEPS;
+          if (!fits(axis, angle, 1)) continue;
+          move.axis = axis;
+          move.angle = angle;
+          turned = true;
+        }
+      if (!turned) {
+        double in = 0, out = 1;
+        for (int k = 0; k < 16; k++) (fits(move.axis, 0, (in + out) / 2) ? in : out) = (in + out) / 2;
+        move.scale = js::Max(in, 1e-3);
+      }
+      siteMoved = true;
+    }
+    shape.start = start;
+    shape.control = placed(control, move.axis, move.angle, move.scale);
+    shape.end = placed(end, move.axis, move.angle, move.scale);
+    siteMoves.push_back(move);
+    if (move.host >= 0) siteMoved = true;
+  }
+  // an organ placed on the plant moved as the stalk it stands on was
+  void moveOntoStalk(Vec3& position, Vec3& axisX, Vec3& axisY, Vec3& axisZ) const {
+    if (!siteMoved) return;
+    const int index = stalkUnder(position);
+    if (index < 0) return;
+    position = movedPoint(index, position);
+    axisX = movedDirection(index, axisX);
+    axisY = movedDirection(index, axisY);
+    axisZ = movedDirection(index, axisZ);
+  }
+
   // A flower that sets no fruit falls as it would wilt, and its stalk (the last made, if it ends
   // where the flower stands) past its abscission zone (fruit.pedicelAbscissionAt01) with it; the
   // stub before the zone stays as long as the stalk would, healed over. An axis of the site's
   // that ends there and bears others (a panicle's rachis under its end flower) stays, healed.
-  void shedUnsetStalk(const Vec3& flowerBase) {
+  void shedUnsetStalk(const Vec3& askedBase) {
     const int index = lastStalk;
     lastStalk = -1;
     if (!stalkSet) return;
+    Vec3 flowerBase = askedBase, unusedX{}, unusedY{}, unusedZ{};
+    moveOntoStalk(flowerBase, unusedX, unusedY, unusedZ);
     auto endsThere = [&](const Organ& organ) { return vector3::Len(vector3::Sub(organ.stalk->end, flowerBase)) <= 1e-9; }; // NOLINT(bugprone-unchecked-optional-access): a stalk set's organs are stalks
     if (index < 0 || !endsThere(stalkSet->organs[size_t(index)])) {
       for (size_t i = siteStalks; i < stalkSet->organs.size(); i++)
@@ -2730,6 +2836,8 @@ void ReproductionPass::run() {
       grower.reproduction->newOrigin = cycleSite.position;
       grower.setCar(siteCarrier(cycleSite));
       siteStalks = stalkSet ? stalkSet->organs.size() : 0;
+      siteMoves.clear();
+      siteMoved = false;
       buildScaffold(cycleSite, 1, 1, 0);
       grower.setCar(-1);
       grower.reproduction->newTimeline.reset();

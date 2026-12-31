@@ -366,6 +366,8 @@ public:
   // the bounds (environment.bounds, a pod) above the ground: every instance grown smaller about
   // its base till it fits, every organ shorter, every vertex built outside them pressed in
   void keepInBounds();
+  template <typename Inside, typename Fit>
+  void keepCropInBounds(const Inside& inside, const Fit& fit);
   // as packing starts: the nodes and axes go (and what refers to them), leaving the tubes,
   // organs, templates, instance streams and the plant's totals
   void releaseAxes();

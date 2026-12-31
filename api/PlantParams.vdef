@@ -1056,9 +1056,12 @@ struct Obstacles {
 // thickens after (moved in, with what grows on it); a leaf, flower or fruit that would reach
 // past it is grown smaller (its instance scaled about its base) until it fits, and a leaf,
 // frond or runner organ shorter; a stored organ's mesh (a linear set's) and what is built as a
-// mesh outside the templates is pressed in to the bound's surface. Flower and fruit stalks and
-// tendrils keep their length (they start on stems kept inside). With none: the plant grows as
-// it would in the open.
+// mesh outside the templates is pressed in to the bound's surface. A flower or fruit stalk that
+// would reach past it is turned about its base by the least angle that keeps it inside, its
+// length kept (shortened only if no turn does), and what it bears moved with it; tendrils keep
+// their length. Under the full crop (PlantOutput.cropLoad) what a bearing shoot carries sags no
+// further than keeps it inside, its fruit, flowers, stalks and leaves by one share, so fruit
+// stays on its stalk. With none: the plant grows as it would in the open.
 struct GrowingSpace {
   primitives: Primitive[] @core(boundPrimitives)
   halfSpaces: HalfSpace[] @core(boundHalfSpaces)

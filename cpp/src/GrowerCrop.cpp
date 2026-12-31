@@ -701,6 +701,130 @@ void Grower::keepInBounds() {
     }
     organSet->organs = std::move(organs);
   }
+  keepCropInBounds(inside, fit);
+}
+
+// Under the full crop (PlantOutput.cropLoad 1): what a carrier carries sags no further than
+// keeps it inside the bounds, its further move (its instances' cropOffsets and cropTurns, its
+// mesh vertices' cropOffsets, its stalks' and axis organs' full-crop transforms) cut to the
+// largest share that does, the same for all it carries, so a fruit stays on its stalk's end
+template <typename Inside, typename Fit>
+void Grower::keepCropInBounds(const Inside& inside, const Fit& fit) {
+  // each carrier's points: where they are, and where under the full crop
+  std::map<int32_t, std::vector<std::array<Vec3, 2>>> carried;
+  auto instancePoints = [&](const std::vector<float>& rows, int count, const std::vector<int32_t>& car, const std::vector<float>& cropOffsets, const std::vector<float>* cropTurns,
+                            const std::vector<const std::vector<float>*>& templates) {
+    if (count <= 0 || car.empty() || cropOffsets.size() < size_t(count) * 3) return;
+    const size_t stride = rows.size() / size_t(count);
+    for (int j = 0; j < count; j++) {
+      const int32_t carrier = car[size_t(j)];
+      const Vec3 offset = {cropOffsets[size_t(j) * 3], cropOffsets[size_t(j) * 3 + 1], cropOffsets[size_t(j) * 3 + 2]};
+      const Vec3 turn = cropTurns && cropTurns->size() >= size_t(count) * 3 ? Vec3{(*cropTurns)[size_t(j) * 3], (*cropTurns)[size_t(j) * 3 + 1], (*cropTurns)[size_t(j) * 3 + 2]} : Vec3{};
+      const double angle = vector3::Len(turn);
+      if (carrier < 0 || (!(vector3::Len(offset) > 0) && !(angle > 0))) continue;
+      const float* row = &rows[size_t(j) * stride];
+      const Vec3 base = {row[0], row[1], row[2]};
+      std::vector<std::array<Vec3, 2>>& points = carried[carrier];
+      for (const std::vector<float>* positions : templates)
+        for (size_t i = 0; i + 2 < positions->size(); i += 3) {
+          Vec3 local{};
+          for (size_t k = 0; k < 3; k++) local = vector3::AddScaled(local, {row[3 + 3 * k], row[4 + 3 * k], row[5 + 3 * k]}, (*positions)[i + k]);
+          const Vec3 turned = angle > 0 ? vector3::RotAxis(local, vector3::Scale(turn, 1 / angle), angle) : local;
+          points.push_back({vector3::Add(base, local), vector3::Add(vector3::Add(base, offset), turned)});
+        }
+    }
+  };
+  for (const LeafSet& leafSet : leafSets)
+    if (!leafSet.lods.empty()) instancePoints(leafSet.instances, leafSet.instanceCount, leafSet.car, leafSet.cropOffsets, nullptr, {&leafSet.lods[0].positions});
+  for (const ReproductionSet& reproductionSet : reproductionSets)
+    instancePoints(reproductionSet.instances, reproductionSet.instanceCount, reproductionSet.car, reproductionSet.cropOffsets, &reproductionSet.cropTurns, {&reproductionSet.templateMesh.positions});
+  for (const ClusterSet& clusterSet : clusterSets) {
+    const ClusterTemplate& clusterTemplate = (*clusterContext->pool)[size_t(clusterSet.templateIndex)];
+    std::vector<const std::vector<float>*> templates = {&clusterTemplate.wood.positions};
+    if (!clusterTemplate.levels.empty()) templates.push_back(&clusterTemplate.levels[0].positions);
+    instancePoints(clusterSet.instances, clusterSet.instanceCount, clusterSet.car, clusterSet.cropOffsets, nullptr, templates);
+  }
+  auto meshPoints = [&](const MeshBuffer& mesh) {
+    if (!mesh.hasCropOffsets) return;
+    for (size_t run = 0; run < mesh.carRuns.size(); run++) {
+      const int32_t carrier = mesh.carRuns[run].car;
+      const uint32_t end = run + 1 < mesh.carRuns.size() ? mesh.carRuns[run + 1].firstVertex : mesh.count;
+      if (carrier < 0) continue;
+      for (uint32_t vertex = mesh.carRuns[run].firstVertex; vertex < end && size_t(vertex) * 3 + 2 < mesh.cropOffsets.size(); vertex++) {
+        const Vec3 at = {mesh.positions[vertex * 3], mesh.positions[vertex * 3 + 1], mesh.positions[vertex * 3 + 2]};
+        carried[carrier].push_back({at, vector3::Add(at, {mesh.cropOffsets[vertex * 3], mesh.cropOffsets[vertex * 3 + 1], mesh.cropOffsets[vertex * 3 + 2]})});
+      }
+    }
+  };
+  meshPoints(*leaves);
+  meshPoints(*reproduction);
+  for (const std::unique_ptr<OrganSet>& organSet : bladeOrgans) {
+    std::vector<Organ> organs = std::move(organSet->organs);
+    for (const Organ& organ : organs) {
+      if (organ.car < 0 || !organ.hasBend) continue;
+      organSet->organs.assign(1, organ);
+      MeshBuffer mesh;
+      EvalOrganSetBody(*organSet, organSet->age, mesh);
+      std::vector<std::array<Vec3, 2>>& points = carried[organ.car];
+      for (size_t i = 0; i + 2 < mesh.positions.size() && i + 2 < mesh.cropOffsets.size(); i += 3) {
+        const Vec3 at = {mesh.positions[i], mesh.positions[i + 1], mesh.positions[i + 2]};
+        points.push_back({at, vector3::Add(at, {mesh.cropOffsets[i], mesh.cropOffsets[i + 1], mesh.cropOffsets[i + 2]})});
+      }
+    }
+    organSet->organs = std::move(organs);
+  }
+  // each carrier's share
+  std::map<int32_t, double> shares;
+  for (const auto& [carrier, points] : carried) {
+    auto fits = [&](double share) {
+      for (const std::array<Vec3, 2>& point : points)
+        if (inside(point[0]) && !inside(vector3::Lerp(point[0], point[1], share))) return false;
+      return true;
+    };
+    const double share = fit(fits);
+    if (share < 1) shares[carrier] = share;
+  }
+  if (shares.empty()) return;
+  auto shareOf = [&](int32_t carrier) {
+    const auto found = shares.find(carrier);
+    return found == shares.end() ? 1.0 : found->second;
+  };
+  auto scaleRows = [&](int count, const std::vector<int32_t>& car, std::vector<float>& cropOffsets, std::vector<float>* cropTurns) {
+    for (int j = 0; j < count && size_t(j) < car.size(); j++) {
+      const double share = shareOf(car[size_t(j)]);
+      if (share >= 1) continue;
+      for (size_t k = 0; k < 3; k++) {
+        if (size_t(j) * 3 + k < cropOffsets.size()) cropOffsets[size_t(j) * 3 + k] = static_cast<float>(cropOffsets[size_t(j) * 3 + k] * share);
+        if (cropTurns && size_t(j) * 3 + k < cropTurns->size()) (*cropTurns)[size_t(j) * 3 + k] = static_cast<float>((*cropTurns)[size_t(j) * 3 + k] * share);
+      }
+    }
+  };
+  for (LeafSet& leafSet : leafSets) scaleRows(leafSet.instanceCount, leafSet.car, leafSet.cropOffsets, nullptr);
+  for (ReproductionSet& reproductionSet : reproductionSets) scaleRows(reproductionSet.instanceCount, reproductionSet.car, reproductionSet.cropOffsets, &reproductionSet.cropTurns);
+  for (ClusterSet& clusterSet : clusterSets) scaleRows(clusterSet.instanceCount, clusterSet.car, clusterSet.cropOffsets, nullptr);
+  for (MeshBuffer* mesh : {leaves, reproduction}) {
+    if (!mesh->hasCropOffsets) continue;
+    for (size_t run = 0; run < mesh->carRuns.size(); run++) {
+      const double share = mesh->carRuns[run].car < 0 ? 1 : shareOf(mesh->carRuns[run].car);
+      const uint32_t end = run + 1 < mesh->carRuns.size() ? mesh->carRuns[run + 1].firstVertex : mesh->count;
+      for (uint32_t vertex = mesh->carRuns[run].firstVertex; share < 1 && vertex < end && size_t(vertex) * 3 + 2 < mesh->cropOffsets.size(); vertex++)
+        for (size_t k = 0; k < 3; k++) mesh->cropOffsets[vertex * 3 + k] = static_cast<float>(mesh->cropOffsets[vertex * 3 + k] * share);
+    }
+  }
+  // (a node's full-crop transform taken that share of the way from its transform now: its
+  // vertices' further move, linear in it, cut by the share)
+  constexpr size_t BEND_NODE = 27, BEND_NOW = 3, BEND_FULL = 15, BEND_TRANSFORM = 12;
+  for (const std::unique_ptr<OrganSet>& organSet : bladeOrgans)
+    for (Organ& organ : organSet->organs) {
+      if (organ.car < 0 || !organ.hasBend) continue;
+      const double share = shareOf(organ.car);
+      if (share >= 1) continue;
+      for (size_t node = 0; node + BEND_NODE <= organ.bend.size(); node += BEND_NODE)
+        for (size_t k = 0; k < BEND_TRANSFORM; k++) {
+          const double now = organ.bend[node + BEND_NOW + k];
+          organ.bend[node + BEND_FULL + k] = now + (organ.bend[node + BEND_FULL + k] - now) * share;
+        }
+    }
 }
 
 void Grower::finish() {

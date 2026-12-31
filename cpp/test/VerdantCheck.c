@@ -38,10 +38,11 @@
  *
  * --bounds checks instead that each preset grown in a growing space (environment.bounds: a box
  * 0.59 m wide, 0.44 m high, 1.25 m deep from the ground up) stays inside it at ages 0.25, 0.5,
- * 0.75 and 1: its tubes, every instance's template placed and its organs (organsAsMesh), to
- * within BOUND_SLACK_M; and that grown there on each built-in support (environment.support.kind)
- * the support's shapes (PlantOutput.supports) lie inside it, their radius included, and some do
- * (a Pillar, standing outside it, and a Pod, not drawn, may have none).
+ * 0.75 and 1: its tubes, every instance's template placed and its organs (organsAsMesh), as
+ * grown and under the full crop (PlantOutput.cropLoad 1), to within BOUND_SLACK_M; and that
+ * grown there on each built-in support (environment.support.kind) the plant does too and the
+ * support's shapes (PlantOutput.supports) lie inside it, their radius included, and some do (a
+ * Pillar, standing outside it, and a Pod, not drawn, may have none).
  *
  * --stalk-ends checks instead that each preset's stalks that bear a flower or fruit are never
  * left bare: through the year, each at its full size holds on its end a flower, a fruit or
@@ -1541,8 +1542,8 @@ static int stalkEndsCheck(const char* path, const char* name) {
 
 /* --bounds: the growing space each preset is grown in (environment.bounds.primitives, a box
  * 0.59 x 0.44 x 1.25 m from the ground up), and how far past it the plant may reach: a leaf's
- * base on the bark of a stem at the bound, flower and fruit stalks (they keep their length) and
- * quantisation. */
+ * base on the bark of a stem at the bound, a stalk between the points it is fitted at, the
+ * crop's bend and quantisation. */
 #define BOUND_SLACK_M 0.002
 static const double BOUND_LOW[3] = {-0.295, 0, -0.625}, BOUND_HIGH[3] = {0.295, 0.44, 0.625};
 static const char* const BOUND_BOX = "\"environment.bounds.primitives\": [{\"center\": [0, 0.22, 0], \"halfAxes\": [[0.295, 0, 0], [0, 0.22, 0], [0, 0, 0.625]], \"radiusM\": 0}]";
@@ -1563,17 +1564,29 @@ static void excursion(Excursion* excursion, const double p[3], double radius, co
     }
   }
 }
-static void meshExcursion(Excursion* far, const VerdantBlock* block, const VerdantMeshStream* mesh, const char* what) {
+static void meshExcursion(Excursion* far, const VerdantBlock* block, const VerdantMeshStream* mesh, const char* what, int loaded) {
   uint32_t count = 0;
   const float* positions = mesh ? VerdantMeshStreamGetPosition(block, mesh, &count) : NULL;
+  const float* loadOffset = mesh && loaded ? VerdantMeshStreamGetLoadOffset(block, mesh, &count) : NULL;
+  if (!count) loadOffset = NULL;
   for (uint32_t i = 0; positions && i < mesh->vertexCount; i++) {
-    const double p[3] = {positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]};
+    double p[3] = {positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]};
+    for (int k = 0; loadOffset && k < 3; k++) p[k] += loadOffset[i * 3 + k];
     excursion(far, p, 0, what);
   }
 }
+/* v turned by the rotation vector r (its axis times its angle, radians) */
+static void turnBy(double v[3], const double r[3]) {
+  const double angle = sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+  if (!(angle > 0)) return;
+  const double a[3] = {r[0] / angle, r[1] / angle, r[2] / angle}, c = cos(angle), sn = sin(angle), along = a[0] * v[0] + a[1] * v[1] + a[2] * v[2];
+  const double cross[3] = {a[1] * v[2] - a[2] * v[1], a[2] * v[0] - a[0] * v[2], a[0] * v[1] - a[1] * v[0]};
+  for (int k = 0; k < 3; k++) v[k] = v[k] * c + cross[k] * sn + a[k] * along * (1 - c);
+}
 /* the tubes (each point and its radius), every instance's template (its first level placed)
- * and the organs (HostOptions organsAsMesh) */
-static Excursion plantExcursion(const VerdantBlock* block) {
+ * and the organs (HostOptions organsAsMesh); loaded: each moved as under the full crop
+ * (PlantOutput.cropLoad 1: loadOffset, an instance also turned by its loadTurn) */
+static Excursion plantExcursion(const VerdantBlock* block, int loaded) {
   static const char* const KIND[5] = {"leaf", "needles", "cluster", "flower", "fruit"};
   Excursion far = {0, "-"};
   const VerdantPlantResult* result = VerdantPlantResultOf(block);
@@ -1581,17 +1594,19 @@ static Excursion plantExcursion(const VerdantBlock* block) {
   const VerdantTubeSet* tubes = &plant->tubes;
   uint32_t count = 0;
   const uint8_t* points = VerdantTubeSetGetPoints(block, tubes, &count);
+  const int16_t* tubeLoad = loaded ? VerdantTubeSetGetLoadOffset(block, tubes, &count) : NULL;
+  const double* tubeLoadMax = tubeLoad && count ? VerdantTubeSetGetLoadOffsetMax(block, tubes) : NULL;
   for (uint32_t j = 0; j < tubes->pointCount; j++) {
     double p[3];
     uint16_t value = 0;
     for (int k = 0; k < 3; k++) {
       memcpy(&value, points + (size_t)j * 16 + k * 2, 2);
-      p[k] = tubes->positionMin[k] + value / 65535.0 * tubes->positionRange[k];
+      p[k] = tubes->positionMin[k] + value / 65535.0 * tubes->positionRange[k] + (tubeLoadMax ? tubeLoad[(size_t)j * 3 + k] / 32767.0 * *tubeLoadMax : 0);
     }
     memcpy(&value, points + (size_t)j * 16 + 8, 2);
     excursion(&far, p, value / 65535.0 * tubes->radiusMax, "tube");
   }
-  meshExcursion(&far, block, VerdantPlantOutputGetOrganMesh(block, plant), "organ");
+  meshExcursion(&far, block, VerdantPlantOutputGetOrganMesh(block, plant), "organ", loaded);
   uint32_t templateCount = 0, setCount = 0;
   const VerdantTemplate* templates = VerdantPlantResultGetTemplates(block, result, &templateCount);
   const VerdantInstanceSet* sets = VerdantPlantOutputGetInstanceSets(block, plant, &setCount);
@@ -1603,14 +1618,19 @@ static Excursion plantExcursion(const VerdantBlock* block) {
     uint32_t partCount = 0;
     const VerdantTemplatePart* parts = VerdantTemplateGetParts(block, tmpl, &partCount);
     const uint8_t* instances = VerdantInstanceSetGetInstances(block, &sets[s], &count);
+    const int16_t* moveLoad = loaded ? VerdantInstanceSetGetLoadOffset(block, &sets[s], &count) : NULL;
+    const double* moveLoadMax = moveLoad && count ? VerdantInstanceSetGetLoadOffsetMax(block, &sets[s]) : NULL;
+    const int16_t* turnLoad = loaded ? VerdantInstanceSetGetLoadTurn(block, &sets[s], &count) : NULL;
+    const double* turnLoadMax = turnLoad && count ? VerdantInstanceSetGetLoadTurnMax(block, &sets[s]) : NULL;
     for (uint32_t i = 0; i < sets[s].count; i++) {
       const uint8_t* row = instances + (size_t)i * 24;
-      double base[3], q[4];
+      double base[3], q[4], loadTurn[3] = {0, 0, 0};
       uint16_t value = 0;
       int16_t rotation[4];
       for (int k = 0; k < 3; k++) {
         memcpy(&value, row + k * 2, 2);
-        base[k] = sets[s].positionMin[k] + value / 65535.0 * sets[s].positionRange[k];
+        base[k] = sets[s].positionMin[k] + value / 65535.0 * sets[s].positionRange[k] + (moveLoadMax ? moveLoad[(size_t)i * 3 + k] / 32767.0 * *moveLoadMax : 0);
+        if (turnLoadMax) loadTurn[k] = turnLoad[(size_t)i * 3 + k] / 32767.0 * *turnLoadMax;
       }
       memcpy(&value, row + 6, 2);
       const double scale = halfFloat(value);
@@ -1630,7 +1650,10 @@ static Excursion plantExcursion(const VerdantBlock* block) {
         for (uint32_t v = 0; v < mesh->vertexCount; v++) {
           double local[3], p[3];
           for (int k = 0; k < 3; k++) local[k] = mesh->positionMin[k] + positions[v * 3 + k] / 65535.0 * mesh->positionRange[k];
-          for (int k = 0; k < 3; k++) p[k] = base[k] + scale * (turn[k][0] * local[0] + turn[k][1] * local[1] + turn[k][2] * local[2]);
+          double offset[3];
+          for (int k = 0; k < 3; k++) offset[k] = scale * (turn[k][0] * local[0] + turn[k][1] * local[1] + turn[k][2] * local[2]);
+          turnBy(offset, loadTurn);
+          for (int k = 0; k < 3; k++) p[k] = base[k] + offset[k];
           excursion(&far, p, 0, KIND[tmpl->kind < 5 ? tmpl->kind : 0]);
         }
       }
@@ -1677,7 +1700,9 @@ static int growBounded(const char* paramsJson, size_t paramsLength, const char* 
     fprintf(stderr, "%s: in its bounds (%s): %.*s\n", name, more, (int)length, why);
     return 0;
   }
-  *plant = plantExcursion(grown);
+  *plant = plantExcursion(grown, 0);
+  const Excursion loadedPlant = plantExcursion(grown, 1);
+  if (loadedPlant.far > plant->far) *plant = (Excursion){loadedPlant.far, loadedPlant.what};
   *supports = supportExcursion(grown);
   const VerdantSupports* shapes = &VerdantPlantResultOf(grown)->plant.supports;
   *supportCount = shapes->capsules.count + shapes->boxes.count;
@@ -1716,8 +1741,7 @@ static int boundsCheck(const char* path, const char* name) {
   }
   if (ok) printf("ok   %s in its bounds at every age (the furthest %.4f m past, a %s)\n", name, worst.far, worst.what);
   /* with each built-in support (2.2 m tall, 0.5 m across, wires from 0.1 m every 0.1 m): its
-   * shapes inside the bounds, their radius included (the plant on them said, not checked: a
-   * stalk keeps its length) */
+   * shapes inside the bounds, their radius included, and the plant on them inside too */
   for (int k = 0; ok && k < 7; k++) {
     char more[256];
     snprintf(more, sizeof more, "\"age01\": 1, \"environment.support.kind\": \"%s\", \"environment.support.heightM\": 2.2, \"environment.support.spanM\": 0.5, \"environment.support.lowestWireM\": 0.1, \"environment.support.wireSpacingM\": 0.1", KINDS[k]);
@@ -1727,6 +1751,9 @@ static int boundsCheck(const char* path, const char* name) {
     if (!ok) break;
     if (supports.far > 1e-6) {
       fprintf(stderr, "%s: a %s's %s reaches %.6f m past its bounds\n", name, KINDS[k], supports.what, supports.far);
+      ok = 0;
+    } else if (plant.far > BOUND_SLACK_M) {
+      fprintf(stderr, "%s: on a %s a %s reaches %.4f m past its bounds\n", name, KINDS[k], plant.what, plant.far);
       ok = 0;
     } else if (!supportCount && strcmp(KINDS[k], "Pod") != 0 && strcmp(KINDS[k], "Pillar") != 0) {
       fprintf(stderr, "%s: a %s has no shape left in its bounds\n", name, KINDS[k]);

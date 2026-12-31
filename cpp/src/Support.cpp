@@ -371,6 +371,12 @@ bool KeepInside(Vec3& p, const std::optional<Support>& support, double clearance
   return false;
 }
 
+double BoundsRoom(const Vec3& p, const std::optional<Support>& support) {
+  if (!support || !support->bounded) return js::POSITIVE_INFINITY;
+  const std::optional<Surface> surface = NearestKept(p, *support, true);
+  return surface ? surface->distance : js::POSITIVE_INFINITY;
+}
+
 bool Inside(const Vec3& p, const std::optional<Support>& support) {
   if (!support || !support->bounded) return true;
   const std::optional<Surface> surface = NearestKept(p, *support, true);
