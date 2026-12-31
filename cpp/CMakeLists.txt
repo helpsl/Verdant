@@ -264,4 +264,12 @@ if(VERDANT_CHECK)
   add_test(NAME fruit-stalks COMMAND verdant-check --fruit-stalks ${_root}/presets/tomato.json ${_root}/presets/grape.json ${_root}/presets/apple.json ${_root}/presets/rose.json)
   # And under the full crop: every part moved to its loaded state (loadOffset).
   add_test(NAME loaded-fruit-stalks COMMAND verdant-check --loaded-fruit-stalks ${_root}/presets/tomato.json ${_root}/presets/grape.json ${_root}/presets/apple.json)
+  # And that a blade's first coarse level (HostOptions.bladeLod 1, a leaf template's lods[1])
+  # keeps its margin's lobes and its area, every coarser level its area, and
+  # PlantOutput.bladeFeatureDroppedM says what a level leaves out: a fern's lobed leaflets, swept
+  # and plain lobed rosettes, lobed leaf templates, toothed leaflets, ruffled rosettes, a palm.
+  set(_lobed fern dandelion radish acanthus rapeseed poppy strawberry lettuce kale palm)
+  list(TRANSFORM _lobed PREPEND ${_root}/presets/)
+  list(TRANSFORM _lobed APPEND .json)
+  add_test(NAME blade-levels COMMAND verdant-check --blade-levels ${_lobed})
 endif()

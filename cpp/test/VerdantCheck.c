@@ -1,4 +1,4 @@
-/* verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks] PRESET.json ...
+/* verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks | --blade-levels] PRESET.json ...
  *
  * Grows each preset (presets/<name>.json: its "params" member, the JSON VerdantGenerate
  * takes) and prints a line of hashes of what the library gave:
@@ -49,6 +49,13 @@
  * twig within 20 mm of its twig cluster's template, a stand-in for the twig, counted apart).
  * --loaded-fruit-stalks checks the same under the full crop: every tube point, organ-mesh vertex
  * and instance moved by its loadOffset (PlantOutput.cropLoad 1).
+ *
+ * --blade-levels checks instead that each preset's blades keep their margin's lobes at the first
+ * coarse level and their area at every level: grown with organsAsMesh at HostOptions.bladeLod 0
+ * to 5, its organ mesh's blades at 1 have at least the lobes a side most have at 0, and their area
+ * to within 5%, as each leaf template's lods[1] does its lods[0]'s; at 2 to 5 their area within
+ * 10% of level 0's (a ruffled blade's: level 1's); and PlantOutput.bladeFeatureDroppedM is 0 at 0,
+ * over 0 at a level that loses lobes. It prints each level's triangles, area and lobes.
  *
  * --golden FILE compares each line with the one recorded in FILE (test/golden.txt) and
  * fails on a difference: every platform's build, the WebAssembly one included, must give
@@ -1479,6 +1486,250 @@ static int boundsCheck(const char* path, const char* name) {
   return ok;
 }
 
+/* A mesh's blades as a viewer sees them: its area, and each blade's lobes a side. A blade is
+ * a run of rows, each row the vertices from one at uv u 0 to one at u 1 (a margin to the other),
+ * its v (along the blade) not falling; its width the distance between its two margins. A lobe
+ * is a crest of that width with a fall to either side of more than `fall` of it (an unlobed
+ * blade: one); the check takes half the preset's leaf.marginLobeDepth01, so teeth don't count. */
+#define LOBE_COUNT_MAX 64
+typedef struct {
+  double area;
+  uint32_t triangles;
+  int blades;
+  int lobeBlades[LOBE_COUNT_MAX + 1]; /* blades by their lobes a side */
+} BladeLevel;
+static int widthLobes(const double* width, int rows, double fall) {
+  int lobes = 0, rising = 1;
+  double valley = width[0], peak = width[0];
+  for (int i = 1; i < rows; i++) {
+    const double w = width[i];
+    if (rising) {
+      if (w > peak) peak = w;
+      if (peak > 0 && peak - valley > fall * peak && w < (1 - fall) * peak) {
+        lobes++;
+        rising = 0;
+        valley = w;
+      }
+    } else {
+      if (w < valley) valley = w;
+      if (w - valley > fall * w) {
+        rising = 1;
+        peak = w;
+      }
+    }
+  }
+  return lobes;
+}
+/* (position, uv: 3 and 2 doubles a vertex; the triangles of index[0 .. indexCount)) */
+static void bladeLevelOf(BladeLevel* level, const double* position, const double* uv, uint32_t vertexCount, const uint32_t* index, uint32_t indexCount, double fall) {
+  memset(level, 0, sizeof *level);
+  for (uint32_t k = 0; k + 2 < indexCount; k += 3) {
+    const double* a = position + index[k] * 3;
+    const double* b = position + index[k + 1] * 3;
+    const double* c = position + index[k + 2] * 3;
+    const double e1[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, e2[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+    const double n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+    level->area += sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) / 2;
+    level->triangles++;
+  }
+  double* width = (double*)malloc(sizeof(double) * (vertexCount + 1));
+  int rows = 0;
+  double lastV = -1;
+  uint32_t i = 0;
+  while (i < vertexCount) {
+    /* a row: from u 0 rising to u 1, at one v */
+    uint32_t end = i;
+    int isRow = uv[i * 2] < 1e-4;
+    while (isRow && end + 1 < vertexCount && uv[end * 2] < 1 - 1e-4) {
+      if (!(uv[(end + 1) * 2] > uv[end * 2]) || fabs(uv[(end + 1) * 2 + 1] - uv[i * 2 + 1]) > 1e-4) {
+        isRow = 0;
+        break;
+      }
+      end++;
+    }
+    isRow = isRow && end > i && uv[end * 2] > 1 - 1e-4;
+    const double v = uv[i * 2 + 1];
+    if (!isRow || v < lastV - 1e-4) {
+      /* the blade so far ends */
+      int drawn = 0;
+      for (int r = 0; r < rows; r++) drawn += width[r] > 1e-9;
+      if (drawn >= 1) {
+        const int lobes = widthLobes(width, rows, fall);
+        level->blades++;
+        level->lobeBlades[lobes < LOBE_COUNT_MAX ? lobes : LOBE_COUNT_MAX]++;
+      }
+      rows = 0;
+      lastV = -1;
+    }
+    if (!isRow) {
+      i++;
+      continue;
+    }
+    const double* a = position + i * 3;
+    const double* b = position + end * 3;
+    width[rows++] = sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]) + (b[2] - a[2]) * (b[2] - a[2]));
+    lastV = v;
+    i = end + 1;
+  }
+  int drawn = 0;
+  for (int r = 0; r < rows; r++) drawn += width[r] > 1e-9;
+  if (drawn >= 1) {
+    const int lobes = widthLobes(width, rows, fall);
+    level->blades++;
+    level->lobeBlades[lobes < LOBE_COUNT_MAX ? lobes : LOBE_COUNT_MAX]++;
+  }
+  free(width);
+}
+/* the lobes a side most of a level's blades have (0: no blades) */
+static int lobeMode(const BladeLevel* level) {
+  int mode = 0;
+  for (int k = 1; k <= LOBE_COUNT_MAX; k++)
+    if (level->lobeBlades[k] > level->lobeBlades[mode]) mode = k;
+  return level->blades ? mode : 0;
+}
+/* the leaves part of a plant's organ mesh as a level */
+static void organLevelOf(BladeLevel* level, const VerdantBlock* block, double fall) {
+  const VerdantPlantOutput* plant = &VerdantPlantResultOf(block)->plant;
+  const VerdantMeshStream* organs = VerdantPlantOutputGetOrganMesh(block, plant);
+  memset(level, 0, sizeof *level);
+  if (!organs) return;
+  uint32_t count = 0, indexCount = 0;
+  const float* position = VerdantMeshStreamGetPosition(block, organs, &count);
+  const float* uv = VerdantMeshStreamGetUv(block, organs, &count);
+  const uint32_t* index = VerdantMeshStreamGetIndex(block, organs, &indexCount);
+  const uint32_t n = organs->vertexCount;
+  double* positions = (double*)malloc(sizeof(double) * 3 * (n + 1));
+  double* uvs = (double*)malloc(sizeof(double) * 2 * (n + 1));
+  for (uint32_t k = 0; k < n * 3; k++) positions[k] = position[k];
+  for (uint32_t k = 0; k < n * 2; k++) uvs[k] = uv[k];
+  bladeLevelOf(level, positions, uvs, n, index, plant->organMeshReproductiveFirstIndex, fall);
+  free(positions);
+  free(uvs);
+}
+/* a template mesh as a level (template units) */
+static void templateLevelOf(BladeLevel* level, const VerdantBlock* block, const VerdantTemplateMesh* mesh, double fall) {
+  uint32_t count = 0, width = 0, indexCount = 0;
+  const uint16_t* position = VerdantTemplateMeshGetPosition(block, mesh, &count);
+  const uint16_t* uv = VerdantTemplateMeshGetUv(block, mesh, &count);
+  const void* packedIndex = VerdantTemplateMeshGetIndex(block, mesh, &indexCount, &width);
+  const uint32_t n = mesh->vertexCount;
+  double* positions = (double*)malloc(sizeof(double) * 3 * (n + 1));
+  double* uvs = (double*)malloc(sizeof(double) * 2 * (n + 1));
+  uint32_t* index = (uint32_t*)malloc(sizeof(uint32_t) * (indexCount + 1));
+  for (uint32_t v = 0; v < n; v++) {
+    for (int k = 0; k < 3; k++) positions[v * 3 + k] = mesh->positionMin[k] + position[v * 3 + k] / 65535.0 * mesh->positionRange[k];
+    for (int k = 0; k < 2; k++) uvs[v * 2 + k] = mesh->uvMin[k] + uv[v * 2 + k] / 65535.0 * mesh->uvRange[k];
+  }
+  for (uint32_t k = 0; k < indexCount; k++) index[k] = width == 2 ? ((const uint16_t*)packedIndex)[k] : ((const uint32_t*)packedIndex)[k];
+  bladeLevelOf(level, positions, uvs, n, index, indexCount, fall);
+  free(positions);
+  free(uvs);
+  free(index);
+}
+/* The preset's blades at each HostOptions.bladeLod (organsAsMesh) and its leaf templates' levels 0
+ * and 1: at level 1 the organ mesh's and each template's blades keep the full level's lobes a
+ * side where the preset has lobes (at least as many: the full level's even rows can miss a sinus
+ * near the base) and its area to within BLADE_AREA_SLACK (a ruffled blade's area: not checked,
+ * its full level holds its waves' surface); levels 2 to 5 keep the full level's area (a ruffled
+ * blade's level 1's) to within COARSE_AREA_SLACK; PlantOutput.bladeFeatureDroppedM is 0 at level
+ * 0, and over 0 at a level whose blades have fewer lobes than the full level's. */
+#define BLADE_AREA_SLACK 0.05
+/* (levels 2 to 5: fewer columns, each row flat between them, so a folded, cupped or ruffled
+ * blade's surface comes nearer its outline's area: the kite is flat across its fold) */
+#define COARSE_AREA_SLACK 0.1
+#define BLADE_LEVELS_CHECKED 6
+static int bladeLevelsCheck(const char* path, const char* name) {
+  size_t size = 0, paramsLength = 0;
+  char* json = readFile(path, &size);
+  const char* paramsJson = json ? memberValue(json, size, "params", &paramsLength) : NULL;
+  if (!paramsJson) {
+    fprintf(stderr, "%s: can't read its params\n", name);
+    free(json);
+    return 0;
+  }
+  /* (the first leaf.marginLobeDepth01 the preset gives, or its default) */
+  const char* depthAt = strstr(paramsJson, "marginLobeDepth01\":");
+  const double fall = (depthAt ? atof(depthAt + strlen("marginLobeDepth01\":")) : 0.5) / 2;
+  /* (a ruffled blade's full level holds its waves' surface, which no coarser level's rows can:
+   * its coarse levels are held to level 1's area) */
+  const char* ruffleAt = strstr(paramsJson, "marginRuffle01\":");
+  const int ruffled = ruffleAt && atof(ruffleAt + strlen("marginRuffle01\":")) > 0;
+  /* (lobes are checked where the preset has them: an unlobed blade's teeth can read as lobes) */
+  const char* lobesAt = strstr(paramsJson, "marginLobeCount\":");
+  const int lobed = lobesAt && atof(lobesAt + strlen("marginLobeCount\":")) > 0;
+  int ok = 1;
+  BladeLevel levels[BLADE_LEVELS_CHECKED] = {{0}};
+  double dropped[BLADE_LEVELS_CHECKED] = {0, 0, 0, 0, 0, 0};
+  for (int lod = 0; lod < BLADE_LEVELS_CHECKED; lod++) {
+    char more[160];
+    snprintf(more, sizeof more, "\"organsAsMesh\": true, \"trueNormals\": true, \"roots.belowGround\": false, \"bladeLod\": %d", lod);
+    char* params = withMembers(paramsJson, paramsLength, more);
+    const VerdantBlock* grown = whole(VerdantGenerate(params, (uint32_t)strlen(params), 0, NULL, 0));
+    free(params);
+    if (!grown) {
+      fprintf(stderr, "%s: did not grow at bladeLod %d\n", name, lod);
+      ok = 0;
+      break;
+    }
+    organLevelOf(&levels[lod], grown, fall);
+    dropped[lod] = VerdantPlantResultOf(grown)->plant.bladeFeatureDroppedM;
+    printf("     %s organs at bladeLod %d: %u triangles, %.4f m², %d blades, most with %d lobes a side; bladeFeatureDroppedM %.4g\n", name, lod, levels[lod].triangles,
+           levels[lod].area, levels[lod].blades, lobeMode(&levels[lod]), dropped[lod]);
+    if (lod > 0) continue;
+    /* the leaf templates' first two levels */
+    const VerdantPlantResult* result = VerdantPlantResultOf(grown);
+    uint32_t templateCount = 0;
+    const VerdantTemplate* templates = VerdantPlantResultGetTemplates(grown, result, &templateCount);
+    for (uint32_t t = 0; t < templateCount; t++) {
+      if (templates[t].kind != VerdantTemplateKindLeaf || templates[t].lodKind != VerdantLodKindRows) continue;
+      uint32_t partCount = 0, lodCount = 0;
+      const VerdantTemplatePart* parts = VerdantTemplateGetParts(grown, &templates[t], &partCount);
+      const uint32_t* lods = partCount ? VerdantTemplatePartGetLods(grown, &parts[0], &lodCount) : NULL;
+      if (lodCount < 2 || !lods[0] || !lods[1]) continue;
+      BladeLevel full, first;
+      templateLevelOf(&full, grown, (const VerdantTemplateMesh*)VerdantBlockData(grown, lods[0]), fall);
+      templateLevelOf(&first, grown, (const VerdantTemplateMesh*)VerdantBlockData(grown, lods[1]), fall);
+      const double ratio = first.area / (full.area > 0 ? full.area : 1);
+      printf("     %s template %u: %u -> %u triangles, area x %.3f, lobes a side %d -> %d\n", name, t, full.triangles, first.triangles, ratio, lobeMode(&full), lobeMode(&first));
+      if ((lobed && lobeMode(&first) < lobeMode(&full)) || fabs(ratio - 1) > BLADE_AREA_SLACK) {
+        fprintf(stderr, "%s: leaf template %u's level 1 has %d lobes a side and x %.3f the area, its level 0 %d\n", name, t, lobeMode(&first), ratio, lobeMode(&full));
+        ok = 0;
+      }
+    }
+  }
+  if (ok && levels[0].blades) {
+    const double ratio = levels[1].area / (levels[0].area > 0 ? levels[0].area : 1);
+    if ((lobed && lobeMode(&levels[1]) < lobeMode(&levels[0])) || (!ruffled && fabs(ratio - 1) > BLADE_AREA_SLACK)) {
+      fprintf(stderr, "%s: at bladeLod 1 its organs' blades have %d lobes a side and x %.3f the area, at 0 %d\n", name, lobeMode(&levels[1]), ratio, lobeMode(&levels[0]));
+      ok = 0;
+    }
+  }
+  /* levels 2 to 5: the full level's area (a ruffled blade's: level 1's) */
+  for (int lod = 2; ok && levels[0].blades && lod < BLADE_LEVELS_CHECKED; lod++) {
+    const BladeLevel* reference = &levels[ruffled ? 1 : 0];
+    const double ratio = levels[lod].area / (reference->area > 0 ? reference->area : 1);
+    if (fabs(ratio - 1) > COARSE_AREA_SLACK) {
+      fprintf(stderr, "%s: at bladeLod %d its organs' blades have x %.3f the area of level %d's\n", name, lod, ratio, ruffled ? 1 : 0);
+      ok = 0;
+    }
+  }
+  if (ok && dropped[0] != 0) {
+    fprintf(stderr, "%s: bladeFeatureDroppedM is %g at bladeLod 0\n", name, dropped[0]);
+    ok = 0;
+  }
+  for (int lod = 1; ok && lod < BLADE_LEVELS_CHECKED; lod++)
+    if (lobed && lobeMode(&levels[lod]) < lobeMode(&levels[0]) && !(dropped[lod] > 0)) {
+      fprintf(stderr, "%s: at bladeLod %d its blades lose lobes, but bladeFeatureDroppedM is %g\n", name, lod, dropped[lod]);
+      ok = 0;
+    }
+  if (ok) printf("ok   %s keeps its blades' lobes at bladeLod 1 and their area at every level\n", name);
+  free(joinedBlock);
+  joinedBlock = NULL;
+  VerdantOutputFree();
+  free(json);
+  return ok;
+}
+
 /* The recorded lines, one a preset, sorted by name. */
 typedef struct Golden {
   char (*lines)[LINE_LENGTH];
@@ -1525,10 +1776,11 @@ int main(int argc, char** argv) {
   const int inBounds = argc > 1 && strcmp(argv[1], "--bounds") == 0;
   const int organMesh = argc > 1 && strcmp(argv[1], "--organ-mesh") == 0, loadedFruitStalks = argc > 1 && strcmp(argv[1], "--loaded-fruit-stalks") == 0;
   const int fruitStalks = loadedFruitStalks || (argc > 1 && strcmp(argv[1], "--fruit-stalks") == 0);
+  const int bladeLevels = argc > 1 && strcmp(argv[1], "--blade-levels") == 0;
   if (goldenPath || recordPath || mediumShape) first = 3;
-  if (litterMap || everyLight || inBounds || organMesh || fruitStalks) first = 2;
+  if (litterMap || everyLight || inBounds || organMesh || fruitStalks || bladeLevels) first = 2;
   if (first >= argc) {
-    fprintf(stderr, "verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks] PRESET.json ...\n");
+    fprintf(stderr, "verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks | --blade-levels] PRESET.json ...\n");
     return 2;
   }
   Golden golden = {NULL, 0};
@@ -1565,6 +1817,10 @@ int main(int argc, char** argv) {
     }
     if (organMesh || fruitStalks) {
       failures += !organMeshCheck(argv[i], name, fruitStalks, loadedFruitStalks);
+      continue;
+    }
+    if (bladeLevels) {
+      failures += !bladeLevelsCheck(argv[i], name);
       continue;
     }
     if (!presetLine(argv[i], name, line)) {

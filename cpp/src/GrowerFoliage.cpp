@@ -157,6 +157,7 @@ LeafContext& Grower::bladeX() {
   leafContext.heightOf = heightFunction;
   leafContext.leafRandom = &leafSource;
   leafContext.leaves = leaves;
+  leafContext.featureDroppedMax = leaves == &leavesOwn ? &bladeFeatureDropped : nullptr;
   leafContext.liftTo = liftFunction;
   leafContext.lightAt = lightFunction;
   leafContext.leafAgeNow = leafAgeNow;
