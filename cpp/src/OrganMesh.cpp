@@ -1590,6 +1590,49 @@ void StalkMesh(MeshBuffer& mesh, const Vec3& start, const Vec3& end, double star
   }
 }
 
+// An axis (a raceme's rachis, a scorpioid cyme's): one tube through points, radii[i] at
+// points[i], each ring square to the mean of its two segments' directions and shared by
+// both, three-sided all along when thin at its base, its flutter rising with its length.
+// Its end closed: to a point where its last radius is 0, else by a flat cap.
+void StalkPathMesh(MeshBuffer& mesh, const std::vector<Vec3>& points, const std::vector<double>& radii, const Color& color, const Vec3& wind, double order,
+                   double occlusion) {
+  if (points.size() < 2 || radii.size() != points.size()) return;
+  const size_t last = points.size() - 1;
+  std::vector<double> along(points.size(), 0);
+  for (size_t i = 1; i <= last; i++) along[i] = along[i - 1] + vector3::Len(vector3::Sub(points[i], points[i - 1]));
+  const double length = along[last];
+  if (length < 1e-4) return;
+  const int sides = radii[0] < STALK_THIN_RADIUS_M ? 3 : 5, stride = sides + 1;
+  const bool pointed = radii[last] <= 0;
+  const uint32_t baseVertex = mesh.count;
+  auto segmentDirection = [&](size_t i) { return vector3::Norm(vector3::Sub(points[i + 1], points[i])); };
+  Vec3 previousTangent = segmentDirection(0), normal = InitialNormal(previousTangent), tangent = previousTangent;
+  const size_t rings = pointed ? last : last + 1;
+  for (size_t i = 0; i < rings; i++) {
+    tangent = i == 0 ? segmentDirection(0) : i == last ? segmentDirection(last - 1)
+                                                       : vector3::Norm(vector3::Add(segmentDirection(i - 1), segmentDirection(i)));
+    normal = Transport(previousTangent, normal, tangent);
+    previousTangent = tangent;
+    const Vec3 binormal = vector3::Cross(tangent, normal);
+    const double t = along[i] / length;
+    for (int j = 0; j <= sides; j++) {
+      const double angle = (static_cast<double>(j) / sides) * js::PI * 2;
+      const Vec3 ringNormal = vector3::Add(vector3::Scale(normal, js::Cos(angle)), vector3::Scale(binormal, js::Sin(angle)));
+      mesh.addVertex(vector3::AddScaled(points[i], ringNormal, radii[i]), ringNormal, static_cast<double>(j) / sides, t, color, {wind[0], wind[1] * t, wind[2]}, order, occlusion);
+    }
+  }
+  for (size_t i = 0; i + 1 < rings; i++)
+    for (int j = 0; j < sides; j++) {
+      const uint32_t lowerVertex = baseVertex + static_cast<uint32_t>(i * stride + j), upperVertex = lowerVertex + stride;
+      mesh.quad(lowerVertex, lowerVertex + 1, upperVertex, upperVertex + 1);
+    }
+  // the tip: its last ring fanned to the point, or to the cap's centre
+  const uint32_t ringStart = baseVertex + static_cast<uint32_t>((rings - 1) * stride);
+  const Vec3 tipDirection = segmentDirection(last - 1);
+  const uint32_t tip = mesh.addVertex(points[last], tipDirection, 0.5, 1, color, wind, order, occlusion);
+  for (int j = 0; j < sides; j++) mesh.tri(ringStart + static_cast<uint32_t>(j), ringStart + static_cast<uint32_t>(j) + 1, tip);
+}
+
 void StolonMesh(MeshBuffer& mesh, const Vec3& start, const Vec3& radial, const Vec3& side, const Vec3& upAxis, double run, double fullRun, double radius,
                 const Color& color, const Vec3& wind, double occlusion) {
   if (run <= radius) return;

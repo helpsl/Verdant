@@ -1762,8 +1762,9 @@ struct Rosette {
   // Rhizome: the length (m, at maturity) of a basal rosette's short stem, the stock or rhizome
   // its leaves rise from (a fern's, an iris's, a primrose's), drawn as a tube (PlantOutput.tubes,
   // in the bark's colour, both ends rounded) from just under the soil line, with the rosette's
-  // leaf bases set into its surface over rhizomeLeafSpan01 of its length back from its tip, the
-  // youngest at the tip. It grows with the plant, 0.38 of its length and girth when young. Not
+  // leaf bases set into its surface over its round tip and rhizomeLeafSpan01 of its length back
+  // from there, evenly over it: the youngest at its apex, the older further out and down, so its
+  // tip is the crown the leaves meet in. It grows with the plant, 0.38 of its length and girth when young. Not
   // a stolon's daughter rosette's. 0 (the default): none, the leaves set on the ground round the
   // plant's base (habit.basalCrownRadiusM) as before.
   rhizomeLengthM: f64 = 0 @range(0, 1)

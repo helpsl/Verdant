@@ -55,6 +55,9 @@ constexpr double RACEME_PEDICEL_RATIO = 0.6; // a raceme's pedicel, in petal len
 // a raceme's rachis (radius at its base), in petal lengths, and its bounds (m): a heath's
 // 0.7 mm, an aloe's 4.5 mm
 constexpr double RACEME_RACHIS_RATIO = 0.18, RACEME_RACHIS_MIN = 0.0006, RACEME_RACHIS_MAX = 0.007;
+// a raceme's apex past its last flower, in the rachis's radii there (our judgement: about a
+// bud's length, a foxglove's or a tomato's)
+constexpr double RACEME_APEX_RADII = 4;
 // a flat pad's flowers: the stretch of its rim that bears them (shares of its length) and how far they lean out from its axis there
 constexpr double PAD_RIM_TOP = 0.96, PAD_RIM_LOW = 0.72, PAD_RIM_TOP_LEAN_DEG = 15, PAD_RIM_LOW_LEAN_DEG = 65;
 // a spike: how far its florets lean from its axis (radians), and its awns; its axis' radius
@@ -737,6 +740,23 @@ struct ReproductionPass {
     if (zone >= 1) return;
     falling.stalk->from = zone; // NOLINT(bugprone-unchecked-optional-access): copied from a stalk
     stalkSet->organs.push_back(std::move(falling));
+  }
+  // an inflorescence's axis: one stalk through its points (StalkPathMesh), as stalk() keeps one
+  void stalkPath(const std::vector<Vec3>& points, const std::vector<double>& radii, const Color& color, const Vec3& wind, double order, double occlusion) {
+    if (points.size() < 2) return;
+    if (grower.reproduction != &grower.reproductionOwn) {
+      StalkPathMesh(reproduction(), points, radii, color, wind, order, occlusion);
+      return;
+    }
+    double length = 0;
+    for (size_t i = 1; i < points.size(); i++) length += vector3::Len(vector3::Sub(points[i], points[i - 1]));
+    if (length < 1e-4) return;
+    const size_t before = stalkSet ? stalkSet->organs.size() : 0;
+    stalk(points.front(), points.back(), radii.front(), radii.back(), color, wind, order, occlusion, 0);
+    if (!stalkSet || stalkSet->organs.size() == before) return;
+    StalkShape& shape = *stalkSet->organs.back().stalk; // NOLINT(bugprone-unchecked-optional-access): stalk() just added it
+    shape.path = points;
+    shape.pathRadii = radii;
   }
 
   // a scape's stem leaves (inflorescence.culmLeafCount): at nodes over its lower two thirds, on the
@@ -1569,7 +1589,9 @@ struct ReproductionPass {
     // on a scape, from its top; else on a peduncle of its own
     const double pedicel = js::Max(0.006, config.petalLength * RACEME_PEDICEL_RATIO), radius = site.hasCulm ? config.scapeRadius * 0.5 : solitaryPeduncleRadius() * 0.6;
     const Vec3 headPosition = site.hasCulm ? site.position : vector3::AddScaled(site.position, peduncleDirection, config.peduncleLen * 0.55);
-    if (!site.hasCulm) stalk(site.position, headPosition, solitaryPeduncleRadius(), solitaryPeduncleRadius() * 0.8, stalkColor, site.wind, site.order, site.occlusion, 0.06);
+    const double peduncleArch = 0.06;
+    if (!site.hasCulm && config.cymeForm == CymeForm::Dichasial)
+      stalk(site.position, headPosition, solitaryPeduncleRadius(), solitaryPeduncleRadius() * 0.8, stalkColor, site.wind, site.order, site.occlusion, peduncleArch);
     const double siteStage = siteShift;
     auto flower = [&](const Vec3& at, const Vec3& direction, const Vec3& flowerSide, double share) {
       const Vec3 tip = vector3::AddScaled(at, direction, pedicel);
@@ -1605,16 +1627,29 @@ struct ReproductionPass {
     // scorpioid: an axis curling ever tighter, its flowers alternating on its two flanks
     const Vec3 curlAxis = vector3::Norm(vector3::Cross(peduncleDirection, side));
     const double step = js::Max(pedicel * 0.8, config.peduncleLen * 0.6 / flowerCount);
+    // (one stalk from its peduncle's foot, arched as a lone stalk is, through every flower's
+    // place, ending, closed, at the youngest's: each of a cyme's axes ends in a flower)
     Vec3 at = headPosition, direction = peduncleDirection;
+    std::vector<Vec3> axis;
+    std::vector<double> radii;
+    if (!site.hasCulm) {
+      const double peduncleLength = vector3::Len(vector3::Sub(headPosition, site.position));
+      const Vec3 control = vector3::Add(vector3::Lerp(site.position, headPosition, 0.5), {0, peduncleLength * peduncleArch, 0});
+      for (double t = 0; t < 1; t += 0.25) {
+        axis.push_back(vector3::Add(vector3::Add(vector3::Scale(site.position, (1 - t) * (1 - t)), vector3::Scale(control, 2 * t * (1 - t))), vector3::Scale(headPosition, t * t)));
+        radii.push_back(Mix(solitaryPeduncleRadius(), radius, t));
+      }
+    }
     for (double k = 0; k < flowerCount; k++) {
       const double share = flowerCount > 1 ? k / (flowerCount - 1) : 0;
       const Vec3 flank = vector3::RotAxis(side, direction, JsMod(k, 2) < 1 ? CYME_FLANK : -CYME_FLANK);
       flower(at, vector3::Norm(vector3::Add(flank, vector3::Scale(direction, 0.4))), vector3::Norm(vector3::Cross(direction, flank)), share);
-      const Vec3 next = vector3::AddScaled(at, direction, step);
-      stalk(at, next, Mix(radius, radius * 0.5, share), Mix(radius, radius * 0.5, share), stalkColor, site.wind, site.order, site.occlusion, 0);
-      at = next;
+      axis.push_back(at);
+      radii.push_back(Mix(radius, radius * 0.5, share));
+      at = vector3::AddScaled(at, direction, step);
       direction = vector3::RotAxis(direction, curlAxis, CYME_CURL * share);
     }
+    stalkPath(axis, radii, stalkColor, site.wind, site.order, site.occlusion);
   }
   void buildScaffold(const Site& site, double bloom, double fruit, double ripe) {
     const InflorescenceLayout type = config.inflorescenceType;
@@ -1978,9 +2013,25 @@ struct ReproductionPass {
       }
     }
     const double pedicelRadius = js::Max({0.0025, config.fruitScale * 0.07, scapeGirth * 0.15});
-    for (int s = 0; s < steps; s++)
-      stalk(points[size_t(s)], points[size_t(s) + 1], Mix(rachisRadius, rachisRadius * 0.45, static_cast<double>(s) / steps),
-            Mix(rachisRadius, rachisRadius * 0.45, static_cast<double>(s + 1) / steps), stalkColor, site.wind, site.order, site.occlusion, 0);
+    {
+      // the rachis as one stalk; a raceme's (no organ at its tip) ends RACEME_APEX_RADII of its
+      // radius past its last flower, tapering to a point: an indeterminate raceme's apex, a short
+      // point among its youngest buds; every other layout's runs on to the organ at its tip
+      double tipU = 1;
+      if (type == InflorescenceLayout::Raceme && config.terminalOrgan == TerminalOrgan::None && rachisLength > 0) {
+        const double lastU = racemeUnit(racemeUnits - 1).u;
+        tipU = js::Min(1, lastU + RACEME_APEX_RADII * Mix(rachisRadius, rachisRadius * 0.45, lastU) / rachisLength);
+      }
+      std::vector<Vec3> rachis;
+      std::vector<double> radii;
+      for (int s = 0; s <= steps && static_cast<double>(s) / steps < tipU; s++) {
+        rachis.push_back(points[size_t(s)]);
+        radii.push_back(Mix(rachisRadius, rachisRadius * 0.45, static_cast<double>(s) / steps));
+      }
+      rachis.push_back(sample(tipU).position);
+      radii.push_back(tipU < 1 ? 0 : rachisRadius * 0.45);
+      stalkPath(rachis, radii, stalkColor, site.wind, site.order, site.occlusion);
+    }
     if (type == InflorescenceLayout::TieredWhorl) {
       double tierStart = 0.2;
       if (grower.gravityScale > 0.05)

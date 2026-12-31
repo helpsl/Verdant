@@ -398,12 +398,21 @@ void Grower::basalRosette() {
                                                                                                : frondMode;
       const Mode leafOrganMode = submergedLeaf || floatingLeaf ? (leafFrondMode == None && organsOn ? (config.organsAsMesh ? Mesh : Sets) : None) : organMode;
       auto baseAt = [&](double atAge) {
-        // on a rhizome: set into its surface, the youngest at its tip, the older further back,
-        // on its upper side as it leans
+        // on a rhizome: set into its surface, the youngest at its apex, the older further out
+        // over its round tip and back along its side, on its upper side as it leans; evenly
+        // over that surface (the tip by the disc it covers), as the leaves of an apical
+        // meristem's spiral crowd its tip
         if (const std::optional<Rhizome> frame = bornAge > 0 ? std::nullopt : rhizomeAt(atAge)) {
           Vec3 across = vector3::Add(vector3::Perp(radial, frame->axis), vector3::Perp(upAxis, frame->axis));
           across = vector3::Len(across) > 1e-6 ? vector3::Norm(across) : InitialNormal(frame->axis);
-          const double along = frame->length * (1 - Clamp(config.rhizomeLeafSpan01, 0, 1) * fraction);
+          const double tipArea = js::PI * frame->radius * frame->radius, sideArea = 2 * js::PI * frame->radius * frame->length * Clamp(config.rhizomeLeafSpan01, 0, 1);
+          const double area = fraction * (tipArea + sideArea);
+          if (area < tipArea) {
+            const double out = js::Sqrt(area / tipArea), rise = TUBE_ROUND_CAP_RADII * js::Sqrt(1 - out * out);
+            const Vec3 tipCentre = vector3::AddScaled(frame->base, frame->axis, frame->length);
+            return vector3::AddScaled(vector3::AddScaled(tipCentre, frame->axis, frame->radius * rise * RHIZOME_LEAF_SINK), across, frame->radius * out * RHIZOME_LEAF_SINK);
+          }
+          const double along = frame->length - (area - tipArea) / (2 * js::PI * frame->radius);
           return vector3::AddScaled(vector3::AddScaled(frame->base, frame->axis, along), across, frame->radius * RHIZOME_LEAF_SINK);
         }
         const double leafSize = config.leafSize * Mix(0.38, 1.0, ownAge(atAge)) * sizeScale, headRadius = leafSize * 0.27;

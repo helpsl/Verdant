@@ -274,6 +274,7 @@ void StolonMesh(MeshBuffer& mesh, const Vec3& start, const Vec3& radial, const V
                 const Color& color, const Vec3& wind, double occlusion);
 void StalkMesh(MeshBuffer& mesh, const Vec3& start, const Vec3& end, double startRadius, double endRadius, const Color& color, const Vec3& wind, double order,
                double occlusion, double archY, const std::optional<Vec3>& controlPoint, int maxSegments, double from = 0, double to = 1, bool closedEnd = false);
+void StalkPathMesh(MeshBuffer& mesh, const std::vector<Vec3>& points, const std::vector<double>& radii, const Color& color, const Vec3& wind, double order, double occlusion);
 void BendMesh(MeshBuffer& mesh, uint32_t firstVertex, const std::vector<double>& nodeData, const Vec3& up);
 
 } // namespace verdant

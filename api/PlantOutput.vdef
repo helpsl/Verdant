@@ -1614,7 +1614,9 @@ record FrondBlade {
 // leaf.petioleInsertion > 0.32; torn or holed; a round petiole; over water), and the
 // leaves of an apical rosette (habit.meristemLayout ApicalRosette), which ride the trunk
 // tip; and the flower and fruit stalks (material 'reproductive': each a Bézier tube from
-// its flowering on, with its season's timeline and its site's sway). `form` is the core's organ set as bytes (inputs as a + b x, each leaf's random
+// its flowering on, with its season's timeline and its site's sway; an inflorescence's axis,
+// a raceme's or a panicle's rachis or a scorpioid cyme's, one tube through its points, closed
+// at its tip). `form` is the core's organ set as bytes (inputs as a + b x, each leaf's random
 // draws, a crown's anchor: the trunk's nodes, and its light field between node times),
 // read only by the same build of the library: VerdantFormLoad takes it, VerdantFormEvaluate gives
 // its mesh at any age fraction (a MeshStream), and for leaves on axes or a crown's fronds

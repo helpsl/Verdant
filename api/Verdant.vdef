@@ -522,7 +522,20 @@ export type Preset = VerdantPreset;
 // unset flowers' stalks now fall with them, whole (they stayed bare to the season's end), so
 // plants with fruit.setFraction01 below 1 change in their stalk sets; an axis that bears others
 // and ends under an unset flower (a panicle's rachis) keeps its end, closed. Tomato's pedicel
-// is jointed at 0.5. Every plant's key changes.
+// is jointed at 0.5.
+// An inflorescence's axis is one stalk (RecordedOrganSet, material reproductive): a raceme's,
+// a panicle's, a tiered whorl's or a spike's rachis, and a scorpioid cyme's axis with its
+// peduncle, each one tube through its points with shared rings (each square to the mean
+// direction of the segments either side), one side count along it and its flutter rising along
+// the whole, in place of a tube a step that kinked and gapped at each joint; closed at its tip.
+// A raceme's (with no terminal organ) ends 4 of its radii past its last flower, tapering to a
+// point (an indeterminate raceme's apex), not at 1 past its last flower's 0.94; a cyme's ends,
+// flat, at its youngest flower (each of a cyme's axes ends in a flower), not a step past it. The
+// form bytes change (read only by the same build, as before). A rosette's leaves on a rhizome
+// (rosette.rhizomeLengthM) cover its round tip too, the youngest at its apex, evenly over the tip
+// and rhizomeLeafSpan01 of its side, so the fern's fronds meet in a crown, not round a bare dome.
+// The plants with those inflorescences, and the fern, change.
+// Every plant's key changes.
 const API_VERSION: i32 = 45
 
 // A pass of the build as it starts: its name, and the fraction of the build done.

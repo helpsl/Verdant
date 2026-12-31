@@ -1,4 +1,4 @@
-/* verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --stalk-ends | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks | --blade-levels] PRESET.json ...
+/* verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --stalk-ends | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks | --blade-levels | --axes] PRESET.json ...
  *
  * Grows each preset (presets/<name>.json: its "params" member, the JSON VerdantGenerate
  * takes) and prints a line of hashes of what the library gave:
@@ -64,6 +64,11 @@
  * to within 5%, as each leaf template's lods[1] does its lods[0]'s; at 2 to 5 their area within
  * 10% of level 0's (a ruffled blade's: level 1's); and PlantOutput.bladeFeatureDroppedM is 0 at 0,
  * over 0 at a level that loses lobes. It prints each level's triangles, area and lobes.
+ *
+ * --axes checks instead that each preset's inflorescence axes (a stalk others start on short
+ * of its end: a raceme's rachis, a cyme's or a panicle's axis) are each one stalk: one side count
+ * along it, each ring square to the mean direction of the segments either side, its base ring
+ * its only open edge (closed at its tip), no vertex past its tip, and no stalk carrying it on.
  *
  * --golden FILE compares each line with the one recorded in FILE (test/golden.txt) and
  * fails on a difference: every platform's build, the WebAssembly one included, must give
@@ -967,10 +972,11 @@ static size_t meshStalks(const VerdantBlock* block, const VerdantMeshStream* mes
       if (rootOf(parent, (int)i) != (int)root || uv[i * 2 + 1] != 1) continue;
       double d = 0;
       for (int k = 0; k < 3; k++) d += (position[i * 3 + k] - stalk.end[k]) * (position[i * 3 + k] - stalk.end[k]);
-      if (uv[i * 2] < 1)
-        stalk.endVertex = i;
-      else if (sqrt(d) < 0.9 * stalk.radius[stalk.rings - 1])
+      /* (a closed end's pole or point lies on the axis: a stub's dome at u 1, an axis's tip at 0.5) */
+      if (sqrt(d) < 0.9 * stalk.radius[stalk.rings - 1] || sqrt(d) < 1e-9)
         stalk.closed = 1;
+      else if (uv[i * 2] < 1)
+        stalk.endVertex = i;
     }
     *stalks = (Stalk*)realloc(*stalks, sizeof(Stalk) * (found + 1));
     (*stalks)[found++] = stalk;
@@ -1733,6 +1739,291 @@ static int boundsCheck(const char* path, const char* name) {
   return ok;
 }
 
+/* The inflorescences' axes (--axes). A stalk is a part of the stalk organ set's mesh joined by
+ * its triangles; its rings the vertices of one uv v (a ring's seam vertex, u 1, left out), each
+ * ring's centre their mean. An axis is a stalk that thinner ones start on between its ends (a
+ * raceme's rachis, a cyme's axis, a panicle's). */
+#define AXIS_RINGS_MAX 96
+#define AXIS_RING_SIDES_MAX 8
+/* (a ring's tilt off square, in its radii: the crop's bend, BendMesh, shears the stalks a little) */
+#define AXIS_SQUARE_RADII 0.05
+typedef struct {
+  int rings, sides[AXIS_RINGS_MAX];
+  double v[AXIS_RINGS_MAX], centre[AXIS_RINGS_MAX][3], radius[AXIS_RINGS_MAX];
+  uint32_t vertex[AXIS_RINGS_MAX][AXIS_RING_SIDES_MAX + 1];
+  uint32_t boundaryEdges, firstVertex, vertexCount;
+} AxisStalk;
+static double distance3(const double a[3], const double b[3]) {
+  return sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+}
+static int edgeOrder(const void* a, const void* b) {
+  const uint64_t x = *(const uint64_t*)a, y = *(const uint64_t*)b;
+  return x < y ? -1 : x > y;
+}
+/* where along a stalk's centre line a point is nearest (m from its base), and how far off it */
+static double alongStalk(const AxisStalk* stalk, const double at[3], double* off) {
+  double nearest = INFINITY, along = 0, run = 0;
+  for (int r = 1; r < stalk->rings; r++) {
+    const double* a = stalk->centre[r - 1];
+    const double* b = stalk->centre[r];
+    double ab[3], ax[3], lengthSquared = 0, t = 0, gap = 0;
+    for (int k = 0; k < 3; k++) {
+      ab[k] = b[k] - a[k];
+      ax[k] = at[k] - a[k];
+      lengthSquared += ab[k] * ab[k];
+      t += ab[k] * ax[k];
+    }
+    t = lengthSquared > 0 ? t / lengthSquared : 0;
+    t = t < 0 ? 0 : t > 1 ? 1
+                          : t;
+    for (int k = 0; k < 3; k++) gap += (ax[k] - t * ab[k]) * (ax[k] - t * ab[k]);
+    if (sqrt(gap) < nearest) {
+      nearest = sqrt(gap);
+      along = run + t * sqrt(lengthSquared);
+    }
+    run += sqrt(lengthSquared);
+  }
+  *off = nearest;
+  return along;
+}
+/* Each axis is one stalk: its rings shared by its segments, each ring square to the mean of
+ * their directions, with one side count along it, closed at its tip (its base ring its only
+ * open edge, welded at the seam) and no vertex past its tip's end; and no stalk carries it on
+ * from its tip. */
+static int axesCheck(const char* path, const char* name) {
+  size_t size = 0, paramsLength = 0;
+  char* json = readFile(path, &size);
+  const char* paramsJson = json ? memberValue(json, size, "params", &paramsLength) : NULL;
+  if (!paramsJson) {
+    fprintf(stderr, "%s: can't read its params\n", name);
+    free(json);
+    return 0;
+  }
+  char* params = withMembers(paramsJson, paramsLength, "\"roots.belowGround\": false");
+  const VerdantBlock* grown = whole(VerdantGenerate(params, (uint32_t)strlen(params), 0, NULL, 0));
+  free(params);
+  uint8_t* kept = grown ? (uint8_t*)malloc(grown->byteCount) : NULL;
+  if (kept) memcpy(kept, grown, grown->byteCount);
+  const VerdantBlock* block = (const VerdantBlock*)kept;
+  const VerdantPlantOutput* plant = block ? &VerdantPlantResultOf(block)->plant : NULL;
+  uint32_t setCount = 0, count = 0;
+  const VerdantOrganSet* sets = plant ? VerdantPlantOutputGetOrganSets(block, plant, &setCount) : NULL;
+  int ok = plant != NULL, axes = 0, joints = 0;
+  double sharpest = 0, worstSquare = 0;
+  for (uint32_t s = 0; ok && s < setCount; s++) {
+    const VerdantRecordedOrganSet* recorded = VerdantOrganSetAsRecordedOrganSet(block, &sets[s]);
+    if (!recorded || recorded->material != VerdantOrganMaterialReproductive) continue;
+    const uint8_t* form = VerdantRecordedOrganSetGetForm(block, recorded, &count);
+    const uint32_t handle = VerdantFormLoad(form, count);
+    const double ageFraction = plant->age / recorded->years;
+    const VerdantBlock* evaluated = handle ? whole(VerdantFormEvaluate(handle, ageFraction < 1 ? ageFraction : 1)) : NULL;
+    const VerdantMeshStream* mesh = evaluated ? VerdantMeshStreamOf(evaluated) : NULL;
+    if (!mesh) {
+      fprintf(stderr, "%s: its stalks' form did not evaluate\n", name);
+      ok = 0;
+      break;
+    }
+    uint32_t indexCount = 0;
+    const float* position = VerdantMeshStreamGetPosition(evaluated, mesh, &count);
+    const float* uv = VerdantMeshStreamGetUv(evaluated, mesh, &count);
+    const uint32_t* index = VerdantMeshStreamGetIndex(evaluated, mesh, &indexCount);
+    const uint32_t vertexCount = mesh->vertexCount;
+    /* the stalks: runs of vertices joined by triangles (each stalk's vertices are its own run) */
+    int* parent = (int*)malloc(sizeof(int) * (vertexCount + 1));
+    uint32_t* welded = (uint32_t*)malloc(sizeof(uint32_t) * (vertexCount + 1));
+    for (uint32_t i = 0; i < vertexCount; i++) parent[i] = (int)i;
+    for (uint32_t i = 0; i + 2 < indexCount; i += 3) {
+      const int a = rootOf(parent, (int)index[i]);
+      parent[rootOf(parent, (int)index[i + 1])] = a;
+      parent[rootOf(parent, (int)index[i + 2])] = a;
+    }
+    AxisStalk* stalks = NULL;
+    size_t stalkCount = 0;
+    for (uint32_t first = 0; first < vertexCount;) {
+      uint32_t end = first + 1;
+      while (end < vertexCount && rootOf(parent, (int)end) == rootOf(parent, (int)first)) end++;
+      AxisStalk stalk;
+      memset(&stalk, 0, sizeof stalk);
+      stalk.firstVertex = first;
+      stalk.vertexCount = end - first;
+      int fits = 1;
+      for (uint32_t i = first; i < end; i++) {
+        /* (a vertex where one before it lies: the seam's, welded to it) */
+        welded[i] = i;
+        for (uint32_t j = first; j < i; j++)
+          if (position[j * 3] == position[i * 3] && position[j * 3 + 1] == position[i * 3 + 1] && position[j * 3 + 2] == position[i * 3 + 2]) {
+            welded[i] = welded[j];
+            break;
+          }
+        if (uv[i * 2] >= 1) continue;
+        int ring = -1;
+        for (int r = 0; r < stalk.rings; r++)
+          if (fabs(stalk.v[r] - uv[i * 2 + 1]) < 1e-6) ring = r;
+        if (ring < 0) {
+          if (stalk.rings == AXIS_RINGS_MAX) fits = 0;
+          if (!fits) break;
+          ring = stalk.rings++;
+          stalk.v[ring] = uv[i * 2 + 1];
+        }
+        if (stalk.sides[ring] < AXIS_RING_SIDES_MAX + 1) stalk.vertex[ring][stalk.sides[ring]] = i;
+        stalk.sides[ring]++;
+      }
+      first = end;
+      if (!fits || stalk.rings < 2) continue;
+      for (int a = 0; a < stalk.rings; a++)
+        for (int b = a + 1; b < stalk.rings; b++)
+          if (stalk.v[b] < stalk.v[a]) {
+            const double v = stalk.v[a];
+            stalk.v[a] = stalk.v[b];
+            stalk.v[b] = v;
+            const int sides = stalk.sides[a];
+            stalk.sides[a] = stalk.sides[b];
+            stalk.sides[b] = sides;
+            uint32_t vertices[AXIS_RING_SIDES_MAX + 1];
+            memcpy(vertices, stalk.vertex[a], sizeof vertices);
+            memcpy(stalk.vertex[a], stalk.vertex[b], sizeof vertices);
+            memcpy(stalk.vertex[b], vertices, sizeof vertices);
+          }
+      for (int r = 0; r < stalk.rings; r++) {
+        if (stalk.sides[r] > AXIS_RING_SIDES_MAX) stalk.sides[r] = AXIS_RING_SIDES_MAX + 1;
+        const int n = stalk.sides[r] < AXIS_RING_SIDES_MAX ? stalk.sides[r] : AXIS_RING_SIDES_MAX;
+        for (int q = 0; q < n; q++)
+          for (int k = 0; k < 3; k++) stalk.centre[r][k] += position[stalk.vertex[r][q] * 3 + k] / n;
+        /* (a closed end's centre or point, at its ring's v, is no side of it) */
+        int sides = 0;
+        for (int q = 0; q < n; q++) {
+          double p[3];
+          for (int k = 0; k < 3; k++) p[k] = position[stalk.vertex[r][q] * 3 + k];
+          const double d = distance3(p, stalk.centre[r]);
+          if (d > stalk.radius[r]) stalk.radius[r] = d;
+        }
+        for (int q = 0; q < n; q++) {
+          double p[3];
+          for (int k = 0; k < 3; k++) p[k] = position[stalk.vertex[r][q] * 3 + k];
+          if (distance3(p, stalk.centre[r]) > 0.01 * stalk.radius[r]) stalk.vertex[r][sides++] = stalk.vertex[r][q];
+        }
+        stalk.sides[r] = n == 1 ? 1 : sides;
+        if (sides < n && sides > 0) {
+          memset(stalk.centre[r], 0, sizeof stalk.centre[r]);
+          for (int q = 0; q < sides; q++)
+            for (int k = 0; k < 3; k++) stalk.centre[r][k] += position[stalk.vertex[r][q] * 3 + k] / sides;
+        }
+      }
+      stalks = (AxisStalk*)realloc(stalks, sizeof(AxisStalk) * (stalkCount + 1));
+      stalks[stalkCount++] = stalk;
+    }
+    /* each stalk's open edges: those of one triangle, the seam welded */
+    uint64_t* edges = (uint64_t*)malloc(sizeof(uint64_t) * (indexCount + 1));
+    for (uint32_t i = 0; i + 2 < indexCount; i += 3)
+      for (int k = 0; k < 3; k++) {
+        uint32_t a = welded[index[i + k]], b = welded[index[i + (k + 1) % 3]];
+        if (a > b) {
+          const uint32_t swap = a;
+          a = b;
+          b = swap;
+        }
+        edges[i + k] = (uint64_t)a << 32 | b;
+      }
+    qsort(edges, indexCount, sizeof(uint64_t), edgeOrder);
+    for (uint32_t i = 0; i < indexCount;) {
+      uint32_t j = i;
+      while (j < indexCount && edges[j] == edges[i]) j++;
+      const uint32_t vertex = (uint32_t)(edges[i] >> 32);
+      if (j - i == 1)
+        for (size_t t = 0; t < stalkCount; t++)
+          if (vertex >= stalks[t].firstVertex && vertex < stalks[t].firstVertex + stalks[t].vertexCount) stalks[t].boundaryEdges++;
+      i = j;
+    }
+    free(edges);
+    for (size_t a = 0; ok && a < stalkCount; a++) {
+      const AxisStalk* axis = &stalks[a];
+      double length = 0, off = 0;
+      for (int r = 1; r < axis->rings; r++) length += distance3(axis->centre[r], axis->centre[r - 1]);
+      int borne = 0;
+      for (size_t b = 0; b < stalkCount; b++) {
+        const double along = b != a ? alongStalk(axis, stalks[b].centre[0], &off) : 0;
+        if (along > 2 * axis->radius[0] && along < length - 2 * axis->radius[0] && off < 0.25 * axis->radius[0] + 1e-5 && stalks[b].radius[0] < axis->radius[0]) borne++;
+      }
+      if (borne < 2) continue;
+      axes++;
+      const int last = axis->rings - 1;
+      for (int r = 0; r <= last && ok; r++)
+        if (axis->sides[r] != axis->sides[0] && !(r == last && axis->sides[r] == 1)) {
+          fprintf(stderr, "%s: an axis's ring %d has %d sides, its base %d\n", name, r, axis->sides[r], axis->sides[0]);
+          ok = 0;
+        }
+      if (ok && axis->boundaryEdges != (uint32_t)axis->sides[0]) {
+        fprintf(stderr, "%s: an axis has %u open edges, not its base ring's %d alone: open at its tip, or in pieces\n", name, axis->boundaryEdges, axis->sides[0]);
+        ok = 0;
+      }
+      /* each ring square to the mean of its two segments' directions */
+      for (int r = 1; ok && r < last; r++) {
+        double toRing[3], fromRing[3], bisector[3], before = 0, after = 0, bisectorLength = 0;
+        for (int k = 0; k < 3; k++) {
+          toRing[k] = axis->centre[r][k] - axis->centre[r - 1][k];
+          fromRing[k] = axis->centre[r + 1][k] - axis->centre[r][k];
+          before += toRing[k] * toRing[k];
+          after += fromRing[k] * fromRing[k];
+        }
+        for (int k = 0; k < 3; k++) bisectorLength += (bisector[k] = toRing[k] / sqrt(before) + fromRing[k] / sqrt(after)) * bisector[k];
+        double turn = 0;
+        for (int k = 0; k < 3; k++) turn += toRing[k] * fromRing[k] / sqrt(before * after);
+        turn = acos(turn < 1 ? turn : 1) * 180 / M_PI;
+        if (turn > sharpest) sharpest = turn;
+        joints++;
+        for (int q = 0; q < axis->sides[r]; q++) {
+          double tilt = 0;
+          for (int k = 0; k < 3; k++) tilt += (position[axis->vertex[r][q] * 3 + k] - axis->centre[r][k]) * bisector[k] / sqrt(bisectorLength);
+          if (fabs(tilt) / axis->radius[r] > worstSquare) worstSquare = fabs(tilt) / axis->radius[r];
+          if (fabs(tilt) > AXIS_SQUARE_RADII * axis->radius[r] + 1e-6) {
+            fprintf(stderr, "%s: an axis's ring %d is not square to its segments' mean direction (%.3f radii off)\n", name, r, fabs(tilt) / axis->radius[r]);
+            ok = 0;
+            break;
+          }
+        }
+      }
+      /* nothing past its tip, and nothing carrying it on from there */
+      double tipDirection[3], tipLength = 0;
+      for (int k = 0; k < 3; k++) tipLength += (tipDirection[k] = axis->centre[last][k] - axis->centre[last - 1][k]) * tipDirection[k];
+      for (uint32_t i = axis->firstVertex; ok && i < axis->firstVertex + axis->vertexCount; i++) {
+        double past = 0, at[3];
+        for (int k = 0; k < 3; k++) past += ((at[k] = position[i * 3 + k]) - axis->centre[last][k]) * tipDirection[k] / sqrt(tipLength);
+        /* (a vertex nearest its tip's end: a coiled axis's earlier turns lie anywhere) */
+        if (alongStalk(axis, at, &off) >= length - 1e-9 && past > 1e-5) {
+          fprintf(stderr, "%s: an axis's vertex lies %.5f m past its tip\n", name, past);
+          ok = 0;
+        }
+      }
+      for (size_t b = 0; ok && b < stalkCount; b++) {
+        const AxisStalk* next = &stalks[b];
+        if (b == a || distance3(next->centre[0], axis->centre[last]) > 1e-5) continue;
+        double on = 0, nextLength = 0;
+        for (int k = 0; k < 3; k++) {
+          const double d = next->centre[1][k] - next->centre[0][k];
+          on += d * tipDirection[k];
+          nextLength += d * d;
+        }
+        if (on / sqrt(nextLength * tipLength) > 0.87 && fabs(next->radius[0] - axis->radius[last]) < 0.3 * axis->radius[last]) {
+          fprintf(stderr, "%s: a stalk carries an axis on from its tip: the axis in pieces\n", name);
+          ok = 0;
+        }
+      }
+    }
+    free(stalks);
+    free(parent);
+    free(welded);
+    VerdantFormFree(handle);
+  }
+  if (ok && axes == 0) {
+    fprintf(stderr, "%s: no axis bearing stalks\n", name);
+    ok = 0;
+  }
+  if (ok) printf("ok   %s: %d axes, each one stalk, closed (%d joints, the sharpest %.1f deg, rings within %.4f radii of square)\n", name, axes, joints, sharpest, worstSquare);
+  free(kept);
+  free(json);
+  return ok;
+}
+
 /* A mesh's blades as a viewer sees them: its area, and each blade's lobes a side. A blade is
  * a run of rows, each row the vertices from one at uv u 0 to one at u 1 (a margin to the other),
  * its v (along the blade) not falling; its width the distance between its two margins. A lobe
@@ -2024,10 +2315,11 @@ int main(int argc, char** argv) {
   const int organMesh = argc > 1 && strcmp(argv[1], "--organ-mesh") == 0, loadedFruitStalks = argc > 1 && strcmp(argv[1], "--loaded-fruit-stalks") == 0;
   const int fruitStalks = loadedFruitStalks || (argc > 1 && strcmp(argv[1], "--fruit-stalks") == 0);
   const int bladeLevels = argc > 1 && strcmp(argv[1], "--blade-levels") == 0;
+  const int inflorescenceAxes = argc > 1 && strcmp(argv[1], "--axes") == 0;
   if (goldenPath || recordPath || mediumShape) first = 3;
-  if (litterMap || everyLight || inBounds || stalkEnds || organMesh || fruitStalks || bladeLevels) first = 2;
+  if (litterMap || everyLight || inBounds || stalkEnds || organMesh || fruitStalks || bladeLevels || inflorescenceAxes) first = 2;
   if (first >= argc) {
-    fprintf(stderr, "verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --stalk-ends | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks | --blade-levels] PRESET.json ...\n");
+    fprintf(stderr, "verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --stalk-ends | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks | --blade-levels | --axes] PRESET.json ...\n");
     return 2;
   }
   Golden golden = {NULL, 0};
@@ -2072,6 +2364,10 @@ int main(int argc, char** argv) {
     }
     if (bladeLevels) {
       failures += !bladeLevelsCheck(argv[i], name);
+      continue;
+    }
+    if (inflorescenceAxes) {
+      failures += !axesCheck(argv[i], name);
       continue;
     }
     if (!presetLine(argv[i], name, line)) {

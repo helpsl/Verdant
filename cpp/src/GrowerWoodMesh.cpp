@@ -184,7 +184,7 @@ void Grower::woodMesh() {
         rings[r].radiusSlope = (rings[r + 1].radius - rings[r - 1].radius) / js::Max(1e-9, vector3::Len(vector3::Sub(rings[r + 1].position, rings[r - 1].position)));
     const Node& tip = *branch.nodes[nodeCount - 1];
     const double tipRadius = tip.radius * (isCladode && !branch.isAerial ? cladodeScale(1) : 1);
-    const double capLength = tipRadius * (isRibbed ? 0.95 : 0.65);
+    const double capLength = tipRadius * (isRibbed ? 0.95 : TUBE_ROUND_CAP_RADII);
     for (int capStep = 1; capStep <= 3; capStep++) {
       const double phi = (capStep / 3.0) * (js::PI * 0.5);
       rings.push_back({vector3::AddScaled(tip.position, tip.direction, js::Sin(phi) * capLength), tip.direction, tip.normal, js::Max(1e-4, tipRadius * js::Cos(phi)), 1 + capStep * 0.02,

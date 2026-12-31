@@ -112,8 +112,9 @@ inline constexpr int TUBE_KEYS = 6;
 inline constexpr int TUBE_STRIDE = 8, TUBE_POINT_STRIDE = 6 + 2 * TUBE_KEYS + 5;
 inline constexpr int TUBE_AO_K[4] = {1, 2, 4, 6};
 inline constexpr int TUBE_CAP_NONE = 0, TUBE_CAP_FLAT = 1, TUBE_CAP_ROUND = 2;
-inline constexpr int TUBE_ROOT = 16;     // with a tube's end cap: it is a root
-inline constexpr int TUBE_PROFILED = 32; // with a tube's end cap: it takes TubeSet's cross-section
+inline constexpr double TUBE_ROUND_CAP_RADII = 0.65; // a round cap's length past its tube's end, × its radius (a ribbed stem's 0.95)
+inline constexpr int TUBE_ROOT = 16;                 // with a tube's end cap: it is a root
+inline constexpr int TUBE_PROFILED = 32;             // with a tube's end cap: it takes TubeSet's cross-section
 inline constexpr double TUBE_KEY_TRY = 0.05;
 // the band young bark gives way to bark over, × wood.youngBarkToRadiusM (YoungBark.bandFromRatio, bandToRatio)
 inline constexpr double YOUNG_BARK_BAND_FROM = 0.8, YOUNG_BARK_BAND_TO = 1.25;
