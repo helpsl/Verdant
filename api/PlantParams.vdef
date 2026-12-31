@@ -2521,7 +2521,8 @@ struct HostOptions @options {
   // true: the organs also come as one mesh (PlantOutput.organMesh, its triangles by material),
   // for an exporter or a host that draws no organ sets.
   organsAsMesh: bool = false
-  // The blade organs' level of detail (null: the core's own).
+  // The blade organs' level of detail (null: the core's own); PlantOutput.bladeFeatureDroppedM
+  // says what it leaves out.
   bladeLod: f64? = null
   // true: every normal is its surface's own, none leant toward the plant's +Y in a twig
   // cluster's template or an organ's mesh (for an engine that lights foliage physically;

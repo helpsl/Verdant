@@ -791,6 +791,7 @@ public:
   double outlineTolerance = 0; // a blade's greatest distance from its outline at the full level (its units; 0: none)
   DrawSource leafSource;       // where leaf draws come from: leafRandom live, a replay, or a fixed value
   double bladeLengthMaxValue = 0;
+  double bladeFeatureDropped = 0; // PlantOutput.bladeFeatureDroppedM (m)
   std::map<const Params*, std::map<std::optional<double>, std::vector<int>>> leafTemplateCache;
   // bladeX's closures
   struct HeightFunction {
@@ -818,7 +819,9 @@ public:
   LiftFunction liftFunction{this};
   AlongSubstrateFunction alongFunction{this};
   LeafCounter countFunction{this};
-  LeafContext bladeContext; // bladeX() fills it but for onBlade, onPinna, coilRows and bladeLengthMax, which callers set
+  // bladeX() fills it but for onBlade, onPinna, coilRows and bladeLengthMax, which callers set
+  // (featureDroppedMax: only while building into the plant's own leaves)
+  LeafContext bladeContext;
   LeafContext& bladeX();
   void useLeafSettings(const Params* settings, bool force = false);
   std::optional<Timeline> leafLife(double draw) const;

@@ -51,8 +51,11 @@ inline double LaminaSag(const Params& leafSettings) {
   return IsNull(leafSettings.laminaSag) ? leafSettings.sag : leafSettings.laminaSag;
 }
 
-// Levels of detail for a blade: rows at each level (0: the full blade).
+// Levels of detail for a blade: rows at each level (0: the full blade). The first coarse level
+// keeps a lobed margin whose lobes its rows can't hold: a row at each sinus and each crest.
 inline constexpr int BLADE_LOD_ROWS[6] = {0, 16, 8, 4, 2, 1};
+// the rows a blade's lobes take at the full level: a plain lobe's, a swept one's
+inline constexpr int LOBE_ROWS = 6, SWEPT_LOBE_ROWS = 12;
 // a blister's height at leaf.bladeBullate01 1, × the blade's half-width
 inline constexpr double BULLA_HEIGHT = 0.12;
 // a frond's outline sin(π u^e): e from leaf.pinnaPeak01 (u^e = 0.5 at the peak)
@@ -209,6 +212,9 @@ struct LeafContext {
   FnRef<void(int, int, int, int)> onPinna; // (pair, side, sub-pinna, its side)
   FnRef<void()> counted;
   double* bladeLengthMax = nullptr; // while a leaf template is made: its longest blade
+  // while the plant's own blades are built: the largest feature of a blade's outline its level
+  // leaves out (m; PlantOutput.bladeFeatureDroppedM)
+  double* featureDroppedMax = nullptr;
 };
 
 // A node of an axis, as a sheath runs down it.

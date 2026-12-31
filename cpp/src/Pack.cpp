@@ -3013,6 +3013,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     plant.organMesh = block.add(WriteStream(block, organStream));
     plant.organMeshReproductiveFirstIndex = organReproductiveFirstIndex;
   }
+  plant.bladeFeatureDroppedM = grower.bladeFeatureDropped;
   std::vector<VerdantSupportCapsule> capsules;
   for (const SupportShapes::Capsule& capsule : supports.capsules) {
     VerdantSupportCapsule written{};
