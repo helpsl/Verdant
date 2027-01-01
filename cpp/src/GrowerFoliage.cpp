@@ -776,7 +776,7 @@ void Grower::keepLeavesApart() {
   }
   if (placed.size() < 2) return;
   // the older leaf holds its place, the younger turns
-  std::stable_sort(placed.begin(), placed.end(), [](const Placed& a, const Placed& b) { return a.appear < b.appear; });
+  std::sort(placed.begin(), placed.end(), [](const Placed& a, const Placed& b) { return a.appear < b.appear || (a.appear == b.appear && (a.set < b.set || (a.set == b.set && a.row < b.row))); });
   auto rowOf = [&](const Placed& leaf) { return leafSets[leaf.set].instances.data() + leaf.row * LEAF_INST_STRIDE; };
   auto placedPoint = [](const float* row, double x, double y, double z) {
     return Vec3{row[0] + row[3] * x + row[6] * y + row[9] * z, row[1] + row[4] * x + row[7] * y + row[10] * z, row[2] + row[5] * x + row[8] * y + row[11] * z};
@@ -791,16 +791,12 @@ void Grower::keepLeavesApart() {
       high[k] = js::Max({t[0][k], t[1][k], t[2][k]});
     }
   };
-  // where a leaf can reach as it turns (by turn, radians): a ball round each of its runs
+  // where a leaf lies (adding: as well as those before): a ball round each of its runs
   std::vector<std::pair<Vec3, double>> reachBalls;
-  auto reachOfRuns = [&](const Placed& leaf, const float* row, double turn) {
-    reachBalls.clear();
-    const Vec3 base{row[0], row[1], row[2]};
+  auto reachOfRuns = [&](const Placed& leaf, const float* row, bool adding) {
+    if (!adding) reachBalls.clear();
     const double scale = scaleOf(row);
-    for (const Run& run : runsOf[leaf.set]) {
-      const Vec3 centre = placedPoint(row, run.centre[0], run.centre[1], run.centre[2]);
-      reachBalls.emplace_back(centre, run.radius * scale + vector3::Len(vector3::Sub(centre, base)) * turn);
-    }
+    for (const Run& run : runsOf[leaf.set]) reachBalls.emplace_back(placedPoint(row, run.centre[0], run.centre[1], run.centre[2]), run.radius * scale);
   };
   // a leaf's triangles as placed by row (with low, those of its runs within low..high and the
   // reach balls)
@@ -891,7 +887,7 @@ void Grower::keepLeavesApart() {
         for (int64_t z = leafCell(low[2]); z <= leafCell(high[2]); z++) {
           auto found = cells.find({x, y, z});
           if (found == cells.end()) continue;
-          for (size_t j : found->second) {
+          for (const size_t j : found->second) {
             if (j == i || stamp[j] == visitLeaf) continue;
             stamp[j] = visitLeaf;
             if (boxMeets(placed[j].low, placed[j].high, low, high)) trianglesOf(placed[j], rowOf(placed[j]), near, &low, &high, &nearOwner, j);
@@ -971,18 +967,14 @@ void Grower::keepLeavesApart() {
       own.clear();
       trianglesOf(leaf, row, own, nullptr, nullptr, nullptr, 0);
       boxOf(own, leaf.low, leaf.high);
-      reachOfRuns(leaf, row, 0);
+      reachOfRuns(leaf, row, false);
       gatherNear(i, leaf.low, leaf.high);
       size_t least = near.empty() ? 0 : crossings(own, SIZE_MAX, false);
       if (least > 0) {
-        // the others within where it can turn to: its box, grown by the most its farthest point moves
-        const double moved = reachOf[leaf.set] * scaleOf(row) * LEAF_APART_STEPS * LEAF_APART_STEP_RAD;
-        reachOfRuns(leaf, row, LEAF_APART_STEPS * LEAF_APART_STEP_RAD);
-        gatherNear(i, vector3::AddScaled(leaf.low, {1, 1, 1}, -moved), vector3::AddScaled(leaf.high, {1, 1, 1}, moved));
         const Vec3 base{row[0], row[1], row[2]};
         leverSum = firstNormal = {0, 0, 0};
         leverBase = base;
-        least = crossings(own, SIZE_MAX, false, true);
+        crossings(own, SIZE_MAX, false, true);
         const std::array<Vec3, 3> axes{Vec3{row[3], row[4], row[5]}, Vec3{row[6], row[7], row[8]}, Vec3{row[9], row[10], row[11]}};
         // first about the axis that takes its crossings out of the others' planes, then about its
         // own width (up and down), normal (sideways) and midrib
@@ -999,25 +991,39 @@ void Grower::keepLeavesApart() {
           trianglesOf(leaf, trial.data(), turned, nullptr, nullptr, nullptr, 0);
           return crossings(turned, limit, false);
         };
+        // a turn found against the others gathered so far, counted against those about where it
+        // is turned to as well (gathered with them, for the turns tried after)
+        Vec3 gatheredLow = leaf.low, gatheredHigh = leaf.high;
+        auto turnedCrossings = [&](const std::array<float, LEAF_INST_STRIDE>& candidate) {
+          turned.clear();
+          trianglesOf(leaf, candidate.data(), turned, nullptr, nullptr, nullptr, 0);
+          Vec3 low, high;
+          boxOf(turned, low, high);
+          for (size_t k = 0; k < 3; k++) {
+            gatheredLow[k] = js::Min(gatheredLow[k], low[k]);
+            gatheredHigh[k] = js::Max(gatheredHigh[k], high[k]);
+          }
+          reachOfRuns(leaf, candidate.data(), true);
+          gatherNear(i, gatheredLow, gatheredHigh);
+          return near.empty() ? size_t{0} : crossings(turned, SIZE_MAX, false);
+        };
         // each way tried at its full turn first (none helping: the way passed over), then a
         // step further each time till it clears them
         for (size_t pivotAxis = 0; pivotAxis < pivots.size() && least > 0; pivotAxis++)
-          for (double sign : {1.0, -1.0}) {
+          for (const double sign : {1.0, -1.0}) {
             const Vec3 pivot = vector3::Norm(pivots[pivotAxis]);
             const size_t fullCount = turnedCount(pivot, sign * LEAF_APART_STEPS * LEAF_APART_STEP_RAD, least);
             if (fullCount >= least) continue;
-            const std::array<float, LEAF_INST_STRIDE> full = trial;
-            bool cleared = false;
-            for (int step = 1; step < LEAF_APART_STEPS && !cleared; step++)
+            std::array<float, LEAF_INST_STRIDE> found = trial;
+            for (int step = 1; step < LEAF_APART_STEPS; step++)
               if (turnedCount(pivot, sign * step * LEAF_APART_STEP_RAD, 1) == 0) {
-                cleared = true;
-                least = 0;
-                best = trial;
+                found = trial;
+                break;
               }
-            if (!cleared) {
-              least = fullCount;
-              best = full;
-            }
+            const size_t count = turnedCrossings(found);
+            if (count >= least) continue;
+            least = count;
+            best = found;
             turnedBest = true;
             if (least == 0) break;
           }

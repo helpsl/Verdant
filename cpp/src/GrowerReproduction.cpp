@@ -892,7 +892,7 @@ struct ReproductionPass {
   // one from its scape's top carries the scape on (scapeStalk)
   void stalkPath(const std::vector<Vec3>& points, const std::vector<double>& radii, const Color& color, const Vec3& wind, double order, double occlusion) {
     if (points.size() < 2) return;
-    if (scapeToJoin && vector3::Len(vector3::Sub(points.front(), scapeToJoin->top)) <= 1e-9 && grower.reproduction == &grower.reproductionOwn) {
+    if (scapeToJoin != nullptr && vector3::Len(vector3::Sub(points.front(), scapeToJoin->top)) <= 1e-9 && grower.reproduction == &grower.reproductionOwn) {
       scapeStalk(*scapeToJoin, points, radii, wind);
       return;
     }
@@ -2938,7 +2938,7 @@ void ReproductionPass::run() {
       siteMoved = false;
       scapeToJoin = cycleSite.scape ? &*cycleSite.scape : nullptr;
       buildScaffold(cycleSite, 1, 1, 0);
-      if (scapeToJoin) scapeStalk(*scapeToJoin, {}, {}, cycleSite.wind); // (no axis came: the scape alone)
+      if (scapeToJoin != nullptr) scapeStalk(*scapeToJoin, {}, {}, cycleSite.wind); // (no axis came: the scape alone)
       grower.setCar(-1);
       grower.reproduction->newTimeline.reset();
       grower.reproduction->newOrigin.reset();
