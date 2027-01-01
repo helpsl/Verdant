@@ -718,6 +718,14 @@ constexpr int LEAF_APART_STEPS = 3, LEAF_APART_ROUNDS = 2;
 // a plant of more leaves than this is left as it is: the pass's cost grows with how many cross,
 // and most of a dense crown's tens of thousands do
 constexpr size_t LEAF_APART_LEAVES_MAX = 20000;
+// a leaf is left as placed where its neighbours' triangles about it are more than so many
+// times its own, or it crosses more than so many of theirs: so crowded, turning it by
+// LEAF_APART_STEPS steps seldom clears it (a pear in a tight box: 6 of 2,600 leaves cleared
+// among 8 to 16 times their triangles, none among more; 8 of 6,000 that crossed over 32
+// triangles, at the pass's most cost); and the pass ends after so many triangle tests and
+// triangles gathered a leaf, all told, so that a plant comes out the same each time
+constexpr size_t LEAF_APART_CROWD = 16;
+constexpr size_t LEAF_APART_WORK_PER_LEAF = 100000;
 // the cells its neighbours' triangles are found in, at least (else as large as twice their
 // mean); a template's triangles in runs of so many, each with its ball, to pass over those far
 // from a leaf; and the level that stands in for a blade, the first of at most so many triangles
@@ -815,7 +823,9 @@ void Grower::keepLeavesApart() {
     }
     for (size_t row = 0; row < static_cast<size_t>(set.instanceCount); row++) placed.push_back({s, row, set.life[row * 2], {}, {}, false});
   }
-  if (placed.size() < 2 || placed.size() > LEAF_APART_LEAVES_MAX) return;
+  if (!config.leavesApart || placed.size() < 2 || placed.size() > LEAF_APART_LEAVES_MAX) return;
+  const size_t workBudget = LEAF_APART_WORK_PER_LEAF * placed.size();
+  size_t work = 0;
   // the older leaf holds its place, the younger turns
   std::sort(placed.begin(), placed.end(), [](const Placed& a, const Placed& b) { return a.appear < b.appear || (a.appear == b.appear && (a.set < b.set || (a.set == b.set && a.row < b.row))); });
   auto rowOf = [&](const Placed& leaf) { return leafSets[leaf.set].instances.data() + leaf.row * LEAF_INST_STRIDE; };
@@ -934,7 +944,8 @@ void Grower::keepLeavesApart() {
   auto fineCellOf = [&](const Vec3& p) { return Vec3{std::floor(p[0] * perFineCell), std::floor(p[1] * perFineCell), std::floor(p[2] * perFineCell)}; };
   size_t visitLeaf = 0, visit = 0;
   // the others' triangles within low..high and the reach balls, with the fine cells they lie in
-  auto gatherNear = [&](size_t i, const Vec3& low, const Vec3& high) {
+  // (false, and none gathered: more than crowd of them)
+  auto gatherNear = [&](size_t i, const Vec3& low, const Vec3& high, size_t crowd) {
     near.clear();
     nearOwner.clear();
     visitLeaf++;
@@ -947,8 +958,15 @@ void Grower::keepLeavesApart() {
             if (j == i || stamp[j] == visitLeaf) continue;
             stamp[j] = visitLeaf;
             if (boxMeets(placed[j].low, placed[j].high, low, high)) trianglesOf(placed[j], rowOf(placed[j]), near, &low, &high, &nearOwner, j);
+            if (near.size() > crowd) {
+              work += near.size();
+              near.clear();
+              nearOwner.clear();
+              return false;
+            }
           }
         }
+    work += near.size();
     // (cells about as large as the triangles)
     double extent = 0;
     for (const Triangle& t : near) {
@@ -978,6 +996,7 @@ void Grower::keepLeavesApart() {
           }
     }
     seen.assign(near.size(), 0);
+    return true;
   };
   // how many of the triangles' crossings with the others' (at most limit); mark: each other leaf
   // crossed marked; lever: the turns that take them out of the others' planes summed
@@ -997,6 +1016,7 @@ void Grower::keepLeavesApart() {
               const CellEntry& entry = cellEntries[e];
               if (entry.key != key || seen[entry.triangle] == visit) continue;
               seen[entry.triangle] = visit;
+              work++;
               if (!boxMeets(from, to, nearBoxes[entry.triangle][0], nearBoxes[entry.triangle][1]) || !TrianglesCross(triangles[t], near[entry.triangle])) continue;
               count++;
               if (mark) placed[nearOwner[entry.triangle]].crossing = true;
@@ -1026,14 +1046,18 @@ void Grower::keepLeavesApart() {
       own.clear();
       trianglesOf(leaf, row, own, nullptr, nullptr, nullptr, 0);
       boxOf(own, leaf.low, leaf.high);
+      // (the work done: the rest of the leaves as placed)
+      if (work > workBudget) return;
+      const size_t crowd = LEAF_APART_CROWD * own.size();
       reachOfRuns(leaf, row, false);
-      gatherNear(i, leaf.low, leaf.high);
-      size_t least = near.empty() ? 0 : crossings(own, 1, false);
+      size_t least = gatherNear(i, leaf.low, leaf.high, crowd) && !near.empty() ? crossings(own, 1, false) : 0;
       if (least > 0) {
         const Vec3 base{row[0], row[1], row[2]};
         leverSum = firstNormal = {0, 0, 0};
         leverBase = base;
-        least = crossings(own, SIZE_MAX, false, true);
+        least = crossings(own, own.size() + 1, false, true);
+        // (too crowded to turn clear: left as placed, and the others it crosses too)
+        if (least > own.size()) least = 0;
         const std::array<Vec3, 3> axes{Vec3{row[3], row[4], row[5]}, Vec3{row[6], row[7], row[8]}, Vec3{row[9], row[10], row[11]}};
         // first about the axis that takes its crossings out of the others' planes, then about its
         // own width (up and down), normal (sideways) and midrib
@@ -1053,7 +1077,7 @@ void Grower::keepLeavesApart() {
         // a turn found against the others gathered so far, counted against those about where it
         // is turned to as well (gathered with them, for the turns tried after)
         Vec3 gatheredLow = leaf.low, gatheredHigh = leaf.high;
-        auto turnedCrossings = [&](const std::array<float, LEAF_INST_STRIDE>& candidate) {
+        auto turnedCrossings = [&](const std::array<float, LEAF_INST_STRIDE>& candidate, size_t limit) {
           turned.clear();
           trianglesOf(leaf, candidate.data(), turned, nullptr, nullptr, nullptr, 0);
           Vec3 low, high;
@@ -1063,8 +1087,8 @@ void Grower::keepLeavesApart() {
             gatheredHigh[k] = js::Max(gatheredHigh[k], high[k]);
           }
           reachOfRuns(leaf, candidate.data(), true);
-          gatherNear(i, gatheredLow, gatheredHigh);
-          return near.empty() ? size_t{0} : crossings(turned, SIZE_MAX, false);
+          if (!gatherNear(i, gatheredLow, gatheredHigh, crowd)) return SIZE_MAX;
+          return near.empty() ? size_t{0} : crossings(turned, limit, false);
         };
         // each way tried at its full turn first (none helping: the way passed over), then a
         // step further each time till it clears them
@@ -1079,7 +1103,7 @@ void Grower::keepLeavesApart() {
                 found = trial;
                 break;
               }
-            const size_t count = turnedCrossings(found);
+            const size_t count = turnedCrossings(found, least);
             if (count >= least) continue;
             least = count;
             best = found;
