@@ -753,8 +753,10 @@ struct ReproductionPass {
   // (a stalk tested at so many points along it; turned about so many axes round it, by steps of
   // so many to a half turn)
   static constexpr int STALK_FIT_POINTS = 16, STALK_TURN_AXES = 8, STALK_TURN_STEPS = 12;
-  // (a scape's curve in so many segments, as a lone stalk's)
+  // (a scape's curve in so many segments, as a lone stalk's; the axis it carries on bending
+  // away from it over so many of its steps)
   static constexpr int SCAPE_SEGMENTS = 5;
+  static constexpr double SCAPE_AXIS_BEND_STEPS = 4;
   static Vec3 bezierAt(const Vec3& start, const Vec3& control, const Vec3& end, double t) {
     const double complement = 1 - t;
     return vector3::Add(vector3::Add(vector3::Scale(start, complement * complement), vector3::Scale(control, 2 * complement * t)), vector3::Scale(end, t * t));
@@ -2113,7 +2115,8 @@ struct ReproductionPass {
                                         vector3::Scale(vector3::Perp(grower.lightToward(rachisPosition), rachisDirection), (1 - js::Abs(config.peduncleGrav) * Clamp(grower.sensedGravity, 0, 1)) * 0.25));
         const double steerSize = vector3::Len(steer);
         if (steerSize > 1e-5 && !onScape) {
-          const double angle = js::Min(0.45, steerSize);
+          // (one carried on from its scape's top bends away from it by degrees)
+          const double angle = js::Min(site.scape ? 0.45 * js::Min(1, s / SCAPE_AXIS_BEND_STEPS) : 0.45, steerSize);
           const Vec3 nextDirection = vector3::Norm(vector3::Add(vector3::Scale(rachisDirection, js::Cos(angle)), vector3::Scale(vector3::Scale(steer, 1 / steerSize), js::Sin(angle))));
           rachisNormal = Transport(rachisDirection, rachisNormal, nextDirection);
           rachisDirection = nextDirection;

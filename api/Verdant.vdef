@@ -550,7 +550,9 @@ export type Preset = VerdantPreset;
 // of more than 20,000 (a dense crown's: most cross, and the pass's cost grows with them). A scape
 // (inflorescence.scapeCount) and the axis it carries (a raceme's, panicle's or tiered whorl's
 // rachis, a scorpioid cyme's axis) are one stalk: the scape's curve, then the axis from its
-// top going on along it, the rings shared at the joint and the radius carried on (a panicle's
+// top going on along it (bending away over its first 4 steps, not at once: the joint turned 3 to
+// 15 degrees, now 3 to 9, as its other rings), the rings shared at the joint and the radius
+// carried on (a panicle's
 // rachis on a scape half the scape's radius, as a raceme's; a buttercup's was 7 mm on a 1 mm
 // scape top, its branches 2.5 mm, now no thicker than 0.8 of the axis), with the scape's sway
 // anchor, its culm leaves, and the site's timeline (its phenology offset included). The plants
