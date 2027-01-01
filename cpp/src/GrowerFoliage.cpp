@@ -721,11 +721,15 @@ constexpr size_t LEAF_APART_LEAVES_MAX = 20000;
 // a leaf is left as placed where its neighbours' triangles about it are more than so many
 // times its own, or it crosses more than so many of theirs: so crowded, turning it by
 // LEAF_APART_STEPS steps seldom clears it (a pear in a tight box: 6 of 2,600 leaves cleared
-// among 8 to 16 times their triangles, none among more; 8 of 6,000 that crossed over 32
-// triangles, at the pass's most cost); and the pass ends after so many triangle tests and
-// triangles gathered a leaf, all told, so that a plant comes out the same each time
+// among 8 to 16 times their triangles, none among more; 7 of 3,100 that crossed more of
+// theirs than it has, at 71% of the pass's cost); a leaf tries no further turn once so many
+// triangles have been tested and gathered for it (of the leaves a rose, rowan, elder, cocoa,
+// fig or baobab turned clear, 1 in 100 or fewer needed more); and the pass ends once so many
+// a leaf have been, all told (the most any preset standing free does: 52,000 for a baobab).
+// Work, not time, so that a plant comes out the same each time.
 constexpr size_t LEAF_APART_CROWD = 16;
-constexpr size_t LEAF_APART_WORK_PER_LEAF = 100000;
+constexpr size_t LEAF_APART_LEAF_WORK = 50000;
+constexpr size_t LEAF_APART_WORK_PER_LEAF = 60000;
 // the cells its neighbours' triangles are found in, at least (else as large as twice their
 // mean); a template's triangles in runs of so many, each with its ball, to pass over those far
 // from a leaf; and the level that stands in for a blade, the first of at most so many triangles
@@ -1048,7 +1052,7 @@ void Grower::keepLeavesApart() {
       boxOf(own, leaf.low, leaf.high);
       // (the work done: the rest of the leaves as placed)
       if (work > workBudget) return;
-      const size_t crowd = LEAF_APART_CROWD * own.size();
+      const size_t crowd = LEAF_APART_CROWD * own.size(), leafWork = work + LEAF_APART_LEAF_WORK;
       reachOfRuns(leaf, row, false);
       size_t least = gatherNear(i, leaf.low, leaf.high, crowd) && !near.empty() ? crossings(own, 1, false) : 0;
       if (least > 0) {
@@ -1092,8 +1096,9 @@ void Grower::keepLeavesApart() {
         };
         // each way tried at its full turn first (none helping: the way passed over), then a
         // step further each time till it clears them
-        for (size_t pivotAxis = 0; pivotAxis < pivots.size() && least > 0; pivotAxis++)
+        for (size_t pivotAxis = 0; pivotAxis < pivots.size() && least > 0 && work <= leafWork; pivotAxis++)
           for (const double sign : {1.0, -1.0}) {
+            if (work > leafWork) break;
             const Vec3 pivot = vector3::Norm(pivots[pivotAxis]);
             const size_t fullCount = turnedCount(pivot, sign * LEAF_APART_STEPS * LEAF_APART_STEP_RAD, least);
             if (fullCount >= least) continue;
