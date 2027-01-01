@@ -60,11 +60,12 @@
  * and instance moved by its loadOffset (PlantOutput.cropLoad 1).
  *
  * --blade-levels checks instead that each preset's blades keep their margin's lobes at the first
- * coarse level and their area at every level: grown with organsAsMesh at HostOptions.bladeLod 0
- * to 5, its organ mesh's blades at 1 have at least the lobes a side most have at 0, and their area
- * to within 5%, as each leaf template's lods[1] does its lods[0]'s; at 2 to 5 their area within
- * 10% of level 0's (a ruffled blade's: level 1's); and PlantOutput.bladeFeatureDroppedM is 0 at 0,
- * over 0 at a level that loses lobes. It prints each level's triangles, area and lobes.
+ * two coarse levels and their area at every level: grown with organsAsMesh at HostOptions.bladeLod
+ * 0 to 5, its organ mesh's blades at 1 and 2 have at least the lobes a side most have at 0, at 1
+ * their area to within 5%, as each leaf template's lods[1] does its lods[0]'s (lods[2] its lobes
+ * too); at 2 to 5 their area within 10% of level 0's (a ruffled blade's: level 1's); and
+ * PlantOutput.bladeFeatureDroppedM is 0 at 0, over 0 at a level that loses lobes. It prints each
+ * level's triangles, area and lobes, and each leaf template's.
  *
  * --outline-levels checks instead that HostOptions.outlineToleranceM as a list gives each
  * template it shapes a full level for each tolerance: grown without it, at 0.25 mm, at 1 mm and
@@ -2124,7 +2125,10 @@ static void bladeLevelOf(BladeLevel* level, const double* position, const double
     }
     isRow = isRow && end > i && uv[end * 2] > 1 - 1e-4;
     const double v = uv[i * 2 + 1];
-    if (!isRow || v < lastV - 1e-4) {
+    /* (a row of no width, its margins one point: a template keeps only the vertex its one
+     * triangle uses, where a blade of two columns meets its base or tip) */
+    const int point = !isRow && (i == 0 || fabs(uv[(i - 1) * 2 + 1] - v) > 1e-4) && (i + 1 == vertexCount || fabs(uv[(i + 1) * 2 + 1] - v) > 1e-4);
+    if (!(isRow || point) || v < lastV - 1e-4) {
       /* the blade so far ends */
       int drawn = 0;
       for (int r = 0; r < rows; r++) drawn += width[r] > 1e-9;
@@ -2135,6 +2139,12 @@ static void bladeLevelOf(BladeLevel* level, const double* position, const double
       }
       rows = 0;
       lastV = -1;
+    }
+    if (point) {
+      width[rows++] = 0;
+      lastV = v;
+      i++;
+      continue;
     }
     if (!isRow) {
       i++;
@@ -2201,12 +2211,12 @@ static void templateLevelOf(BladeLevel* level, const VerdantBlock* block, const 
   free(uvs);
   free(index);
 }
-/* The preset's blades at each HostOptions.bladeLod (organsAsMesh) and its leaf templates' levels 0
- * and 1: at level 1 the organ mesh's and each template's blades keep the full level's lobes a
+/* The preset's blades at each HostOptions.bladeLod (organsAsMesh) and its leaf templates' levels:
+ * at levels 1 and 2 the organ mesh's and each template's blades keep the full level's lobes a
  * side where the preset has lobes (at least as many: the full level's even rows can miss a sinus
- * near the base) and its area to within BLADE_AREA_SLACK (a ruffled blade's area: not checked,
+ * near the base), at 1 its area to within BLADE_AREA_SLACK (a ruffled blade's area: not checked,
  * its full level holds its waves' surface); levels 2 to 5 keep the full level's area (a ruffled
- * blade's level 1's) to within COARSE_AREA_SLACK; PlantOutput.bladeFeatureDroppedM is 0 at level
+ * blade's level 1's) to within COARSE_AREA_SLACK (a template's at 2); PlantOutput.bladeFeatureDroppedM is 0 at level
  * 0, and over 0 at a level whose blades have fewer lobes than the full level's. */
 #define BLADE_AREA_SLACK 0.05
 /* (levels 2 to 5: fewer columns, each row flat between them, so a folded, cupped or ruffled
@@ -2251,31 +2261,52 @@ static int bladeLevelsCheck(const char* path, const char* name) {
     printf("     %s organs at bladeLod %d: %u triangles, %.4f m², %d blades, most with %d lobes a side; bladeFeatureDroppedM %.4g\n", name, lod, levels[lod].triangles,
            levels[lod].area, levels[lod].blades, lobeMode(&levels[lod]), dropped[lod]);
     if (lod > 0) continue;
-    /* the leaf templates' first two levels */
+    /* the leaf templates' levels: 1 and 2 keep the full level's lobes, 1 its area; each
+     * template's levels printed once for the templates alike */
     const VerdantPlantResult* result = VerdantPlantResultOf(grown);
     uint32_t templateCount = 0;
     const VerdantTemplate* templates = VerdantPlantResultGetTemplates(grown, result, &templateCount);
+    char printed[8][400];
+    int printedCount = 0;
     for (uint32_t t = 0; t < templateCount; t++) {
       if (templates[t].kind != VerdantTemplateKindLeaf || templates[t].lodKind != VerdantLodKindRows) continue;
       uint32_t partCount = 0, lodCount = 0;
       const VerdantTemplatePart* parts = VerdantTemplateGetParts(grown, &templates[t], &partCount);
       const uint32_t* lods = partCount ? VerdantTemplatePartGetLods(grown, &parts[0], &lodCount) : NULL;
       if (lodCount < 2 || !lods[0] || !lods[1]) continue;
-      BladeLevel full, first;
+      BladeLevel full;
       templateLevelOf(&full, grown, (const VerdantTemplateMesh*)VerdantBlockData(grown, lods[0]), fall);
-      templateLevelOf(&first, grown, (const VerdantTemplateMesh*)VerdantBlockData(grown, lods[1]), fall);
-      const double ratio = first.area / (full.area > 0 ? full.area : 1);
-      printf("     %s template %u: %u -> %u triangles, area x %.3f, lobes a side %d -> %d\n", name, t, full.triangles, first.triangles, ratio, lobeMode(&full), lobeMode(&first));
-      if ((lobed && lobeMode(&first) < lobeMode(&full)) || fabs(ratio - 1) > BLADE_AREA_SLACK) {
-        fprintf(stderr, "%s: leaf template %u's level 1 has %d lobes a side and x %.3f the area, its level 0 %d\n", name, t, lobeMode(&first), ratio, lobeMode(&full));
-        ok = 0;
+      char line[400];
+      int used = snprintf(line, sizeof line, "%u triangles, %d lobes a side", full.triangles, lobeMode(&full));
+      for (uint32_t k = 1; k < lodCount && k < BLADE_LEVELS_CHECKED; k++) {
+        if (!lods[k]) {
+          used += snprintf(line + used, sizeof line - (size_t)used, "; null");
+          continue;
+        }
+        BladeLevel coarse;
+        templateLevelOf(&coarse, grown, (const VerdantTemplateMesh*)VerdantBlockData(grown, lods[k]), fall);
+        const double ratio = coarse.area / (full.area > 0 ? full.area : 1);
+        used += snprintf(line + used, sizeof line - (size_t)used, "; %u, %d, area x %.3f", coarse.triangles, lobeMode(&coarse), ratio);
+        if ((k <= 2 && lobed && lobeMode(&coarse) < lobeMode(&full)) || (k == 1 && fabs(ratio - 1) > BLADE_AREA_SLACK) || (k == 2 && !ruffled && fabs(ratio - 1) > COARSE_AREA_SLACK)) {
+          fprintf(stderr, "%s: leaf template %u's level %u has %d lobes a side and x %.3f the area, its level 0 %d\n", name, t, k, lobeMode(&coarse), ratio, lobeMode(&full));
+          ok = 0;
+        }
       }
+      int seen = 0;
+      for (int k = 0; k < printedCount; k++) seen = seen || strcmp(printed[k], line) == 0;
+      if (seen) continue;
+      if (printedCount < 8) strcpy(printed[printedCount++], line);
+      printf("     %s template %u: %s\n", name, t, line);
     }
   }
   if (ok && levels[0].blades) {
     const double ratio = levels[1].area / (levels[0].area > 0 ? levels[0].area : 1);
     if ((lobed && lobeMode(&levels[1]) < lobeMode(&levels[0])) || (!ruffled && fabs(ratio - 1) > BLADE_AREA_SLACK)) {
       fprintf(stderr, "%s: at bladeLod 1 its organs' blades have %d lobes a side and x %.3f the area, at 0 %d\n", name, lobeMode(&levels[1]), ratio, lobeMode(&levels[0]));
+      ok = 0;
+    }
+    if (lobed && lobeMode(&levels[2]) < lobeMode(&levels[0])) {
+      fprintf(stderr, "%s: at bladeLod 2 its organs' blades have %d lobes a side, at 0 %d\n", name, lobeMode(&levels[2]), lobeMode(&levels[0]));
       ok = 0;
     }
   }
@@ -2297,7 +2328,7 @@ static int bladeLevelsCheck(const char* path, const char* name) {
       fprintf(stderr, "%s: at bladeLod %d its blades lose lobes, but bladeFeatureDroppedM is %g\n", name, lod, dropped[lod]);
       ok = 0;
     }
-  if (ok) printf("ok   %s keeps its blades' lobes at bladeLod 1 and their area at every level\n", name);
+  if (ok) printf("ok   %s keeps its blades' lobes at bladeLod 1 and 2 and their area at every level\n", name);
   free(joinedBlock);
   joinedBlock = NULL;
   VerdantOutputFree();

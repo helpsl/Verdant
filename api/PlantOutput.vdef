@@ -1784,11 +1784,13 @@ record PlantOutput {
   // width). Of the blades built as meshes: the organ mesh's (organsAsMesh) and a still organ
   // set's (LinearOrganSet); not the leaf templates', whose levels are all there, nor organs
   // built from their sets' inputs. A host that grows the plant at several levels draws a finer
-  // one while this is over about a pixel. Level 1 keeps every margin lobe (a row at each sinus
-  // and each crest, widened to the blade's area), a lobed blade's teeth left out; from level 2
-  // a lobe needs 6 rows (12 swept) to be kept and tears and holes go, from level 4 palmate and
-  // basal lobes. A coarse level's inner rows are widened to keep its blade's outline area (at 4
-  // and 5 the one blade's that stands for palmate or basal lobes, not theirs).
+  // one while this is over about a pixel. Levels 1 and 2 keep every margin lobe (a row at each
+  // sinus and each crest, widened to the blade's area; at 2 with 8 rows' share of them and the
+  // margins alone, flat across: about half level 1's triangles), a lobed blade's teeth left out;
+  // from level 3 a lobe needs 6 rows (12 swept) to be kept, from level 2 tears and holes go,
+  // from level 4 palmate and basal lobes. A coarse level's inner rows are widened to keep its
+  // blade's outline area (at 4 and 5 the one blade's that stands for palmate or basal lobes, not
+  // theirs).
   bladeFeatureDroppedM: f64
   // With HostOptions.litterMapTexelM: the litter as a map on the floor (LitterMap). Absent
   // without the option, or with no litter (growth.leafLitterYears and fruit.groundYears 0,
