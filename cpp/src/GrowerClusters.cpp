@@ -20,6 +20,7 @@
 #include "ParamEnums.hpp"
 #include "Params.hpp"
 #include "PlantParams.hpp"
+#include "Support.hpp"
 
 namespace verdant {
 
@@ -513,6 +514,24 @@ void Grower::placeClusters() {
       instance.upward = vector3::Norm(held.axes[1]);
       instance.heading = vector3::Norm(held.axes[2]);
     }
+    // in bounds (environment.bounds) it is grown smaller about its base till it fits, as
+    // keepInBounds grows an instance, here so that what it bears (its template's sites, which
+    // it holds too) stays on it
+    if (support && support->bounded && heightOf(instance.base) >= 0) {
+      if (!Inside(instance.base, support)) KeepOut(instance.base, support, 0);
+      const std::vector<Vec3>& drawn = verticesOf(best);
+      const ClusterInst placed = instance;
+      instance.scale *= LargestFit([&](double share) {
+        ClusterInst smaller = placed;
+        smaller.scale *= share;
+        auto inside = [&](const Vec3& localPoint) {
+          const Vec3 point = smaller.world(localPoint);
+          return heightOf(point) < 0 || Inside(point, support);
+        };
+        return std::ranges::all_of(drawn, inside) && std::ranges::all_of(clusterTemplate.sites, [&](const ClusterTemplate::SitePair& pair) { return inside(pair.site.position) && inside(pair.lastYear.position); });
+      });
+    }
+    const double placedScale = instance.scale;
     if (setOf[best] < 0) {
       setOf[best] = static_cast<int>(sets.size());
       sets.push_back({});
@@ -520,7 +539,7 @@ void Grower::placeClusters() {
     }
     ClusterSet& clusterSet = sets[size_t(setOf[best])];
     clusterSet.roots.push_back(branch);
-    const Vec3 rightScaled = vector3::Scale(instance.right, scale), upScaled = vector3::Scale(instance.upward, scale), headingScaled = vector3::Scale(instance.heading, scale);
+    const Vec3 rightScaled = vector3::Scale(instance.right, placedScale), upScaled = vector3::Scale(instance.upward, placedScale), headingScaled = vector3::Scale(instance.heading, placedScale);
     Append(clusterSet.instances, {instance.base[0], instance.base[1], instance.base[2], rightScaled[0], rightScaled[1], rightScaled[2], upScaled[0], upScaled[1], upScaled[2], headingScaled[0], headingScaled[1], headingScaled[2], 0, 0, 0, 0, 1,
                                   static_cast<double>(cluster.order), 1, cluster.wind0[0], 0, cluster.wind0[2]});
     clusterSet.instanceCount++;

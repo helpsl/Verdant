@@ -275,9 +275,12 @@ void Grower::cropBend() {
   auto vectorAt = [](const auto& values, uint32_t vertex) { return Vec3{values[vertex * 3], values[vertex * 3 + 1], values[vertex * 3 + 2]}; };
 
   // the meshes: every vertex by its carrier (a growth origin by its own place)
+  const bool bounded = support && support->bounded;
   for (MeshBuffer* mesh : {&wood, leaves, reproduction}) {
     const std::vector<MeshBuffer::CarrierRun>& runs = mesh->carRuns;
     std::vector<float> offsets(size_t(mesh->count) * 3, 0.0F);
+    std::vector<float>* moves = bounded ? &setMoves[&mesh->positions] : nullptr;
+    if (moves) moves->assign(size_t(mesh->count) * 3, 0.0F);
     for (size_t runIndex = 0; runIndex < runs.size(); runIndex++) {
       const uint32_t end = runIndex + 1 < runs.size() ? runs[runIndex + 1].firstVertex : mesh->count;
       if (runs[runIndex].car < 0) continue;
@@ -286,6 +289,7 @@ void Grower::cropBend() {
         const auto originBend = mesh->hasOrigins ? bendOf(runs[runIndex].car, vectorAt(mesh->origins, vertex), 0) : std::nullopt;
         if (bend)
           for (int axis = 0; axis < 3; axis++) {
+            if (moves) (*moves)[vertex * 3 + axis] = float(bend->setPosition[size_t(axis)]) - mesh->positions[vertex * 3 + axis];
             mesh->positions[vertex * 3 + axis] = float(bend->setPosition[size_t(axis)]);
             offsets[vertex * 3 + axis] = float(bend->cropOffset[size_t(axis)]);
           }
@@ -345,6 +349,8 @@ void Grower::cropBend() {
                      const std::vector<Vec3>* shapePoints = nullptr) {
     cropOffsets.assign(size_t(count) * 3, 0.0F);
     if (cropTurns) cropTurns->assign(size_t(count) * 3, 0.0F);
+    std::vector<float>* moves = bounded ? &setMoves[&instances] : nullptr;
+    if (moves) moves->assign(size_t(count) * 3, 0.0F);
     const std::vector<float>* shapePositions = templateMesh ? &templateMesh->positions : nullptr;
     Vec3 boxMin{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, boxMax{-js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY, -js::POSITIVE_INFINITY};
     if (shapePositions)
@@ -375,6 +381,7 @@ void Grower::cropBend() {
       const auto bend = bendOf(car[size_t(j)], position, floor);
       if (bend)
         for (size_t axis = 0; axis < 3; axis++) {
+          if (moves) (*moves)[size_t(j) * 3 + axis] = static_cast<float>(bend->setPosition[axis]) - instances[instanceStart + axis];
           instances[instanceStart + axis] = static_cast<float>(bend->setPosition[axis]);
           cropOffsets[size_t(j) * 3 + axis] = static_cast<float>(bend->cropOffset[axis]);
           if (cropTurns) (*cropTurns)[size_t(j) * 3 + axis] = static_cast<float>(bend->cropTurn[axis]);
@@ -622,17 +629,15 @@ void Grower::releaseAxes() {
   for (ReproductionSet& reproductionSet : reproductionSets) reproductionSet.car = reproductionSet.windCar = {};
 }
 
+// (an organ drawn so small stands for its base; its base moved in so many times at most)
+constexpr double ORGAN_LEAST_SCALE = 1e-3;
+constexpr int ORGAN_BASE_PASSES = 3;
 void Grower::keepInBounds() {
   if (!support || !support->bounded) return;
   auto inside = [&](const Vec3& p) { return heightOf(p) < 0 || Inside(p, support); };
-  // (halved this often: within a thousandth of the largest that fits)
-  constexpr int FIT_STEPS = 10;
-  auto fit = [&](const auto& fits) {
-    if (fits(1)) return 1.0;
-    double low = 0, high = 1;
-    for (int k = 0; k < FIT_STEPS; k++) (fits((low + high) / 2) ? low : high) = (low + high) / 2;
-    return low;
-  };
+  auto fit = [&](const auto& fits) { return LargestFit(fits); };
+  keepSetCropInBounds(inside, fit);
+  setMoves.clear();
   // an instance row's base and axes (x, y, z of its template): grown smaller about the base
   auto fitRows = [&](std::vector<float>& rows, int count, const std::vector<const std::vector<float>*>& templates) {
     if (count <= 0) return;
@@ -676,8 +681,10 @@ void Grower::keepInBounds() {
   };
   press(leaves->positions, nullptr, 1);
   press(reproduction->positions, nullptr, 1);
-  // organs: shorter about their base till they fit (a stalk keeps its fruit's length and a
-  // tendril its reach: they start on stems kept inside); a recorded set's vertices pressed in
+  // organs: a base outside moved in (as far as the least of it drawn needs), then shorter
+  // about it till they fit (a stolon's run and a leaf's sheath with it; a stalk and a tendril
+  // are kept as they are made: they start on stems kept inside); a recorded set's vertices
+  // pressed in
   for (const std::unique_ptr<OrganSet>& organSet : bladeOrgans) {
     if (organSet->kind == OrganKind::Stalk || organSet->kind == OrganKind::Tendril) continue;
     if (organSet->kind == OrganKind::Linear) {
@@ -686,22 +693,179 @@ void Grower::keepInBounds() {
     }
     std::vector<Organ> organs = std::move(organSet->organs);
     for (Organ& organ : organs) {
-      const LinearInAge length = organ.length;
-      auto fits = [&](double scale) {
+      const LinearInAge length = organ.length, sheath = organ.sheath ? organ.sheath->length : LinearInAge{};
+      const double fullRun = organ.fullRun;
+      auto scaled = [&](double scale) {
         organ.length = {length[0] * scale, length[1] * scale};
+        organ.fullRun = fullRun * scale;
+        if (organ.sheath) organ.sheath->length = {sheath[0] * scale, sheath[1] * scale};
+      };
+      auto drawn = [&](double scale) {
+        scaled(scale);
         organSet->organs.assign(1, organ);
         MeshBuffer mesh;
         EvalOrganSetBody(*organSet, organSet->age, mesh);
+        return mesh;
+      };
+      auto fits = [&](double scale) {
+        const MeshBuffer mesh = drawn(scale);
         for (size_t i = 0; i + 2 < mesh.positions.size(); i += 3)
           if (!inside({mesh.positions[i], mesh.positions[i + 1], mesh.positions[i + 2]})) return false;
         return true;
       };
-      const double scale = fit(fits);
-      organ.length = {length[0] * scale, length[1] * scale};
+      // (the organ drawn at its least moved by as much as takes its furthest point out in, a
+      // few times over: the bound's surfaces may meet at a corner)
+      for (int pass = 0; pass < ORGAN_BASE_PASSES && !fits(1); pass++) {
+        const MeshBuffer least = drawn(ORGAN_LEAST_SCALE);
+        double worstRoom = 0;
+        Vec3 worst{};
+        for (size_t i = 0; i + 2 < least.positions.size(); i += 3) {
+          const Vec3 point = {least.positions[i], least.positions[i + 1], least.positions[i + 2]};
+          const double room = inside(point) ? 0 : BoundsRoom(point, support);
+          if (room < worstRoom) {
+            worstRoom = room;
+            worst = point;
+          }
+        }
+        Vec3 kept = worst;
+        if (!(worstRoom < 0) || !KeepInside(kept, support, 0)) break;
+        const Vec3 shift = vector3::Sub(kept, worst);
+        organ.base[0] = vector3::Add(organ.base[0], shift);
+        organ.position = vector3::Add(organ.position, shift);
+      }
+      scaled(fit(fits));
     }
     organSet->organs = std::move(organs);
   }
   keepCropInBounds(inside, fit);
+}
+
+// The past crops' sag set in the wood (cropBend's set move) carries what a carrier carries (its
+// instances, mesh vertices and organs) only as far as keeps it inside the bounds, the same share
+// of the way for all of it, so a fruit stays on its stalk's end; the further move under the
+// full crop is kept as it was, from there. (The wood's own points are each kept inside as bent.)
+template <typename Inside, typename Fit>
+void Grower::keepSetCropInBounds(const Inside& inside, const Fit& fit) {
+  struct SetPoint {
+    Vec3 rest{}, now{};
+  };
+  std::map<int32_t, std::vector<SetPoint>> carried;
+  auto movesOf = [&](const std::vector<float>& values) -> std::vector<float>* {
+    const auto found = setMoves.find(&values);
+    return found == setMoves.end() ? nullptr : &found->second;
+  };
+  auto instancePoints = [&](const std::vector<float>& rows, int count, const std::vector<int32_t>& car, const std::vector<const std::vector<float>*>& templates) {
+    const std::vector<float>* moves = movesOf(rows);
+    if (count <= 0 || !moves || moves->size() < size_t(count) * 3) return;
+    const size_t stride = rows.size() / size_t(count);
+    for (int j = 0; j < count && size_t(j) < car.size(); j++) {
+      const Vec3 move = {(*moves)[size_t(j) * 3], (*moves)[size_t(j) * 3 + 1], (*moves)[size_t(j) * 3 + 2]};
+      if (car[size_t(j)] < 0 || !(vector3::Len(move) > 0)) continue;
+      const float* row = &rows[size_t(j) * stride];
+      const Vec3 base = {row[0], row[1], row[2]};
+      std::vector<SetPoint>& points = carried[car[size_t(j)]];
+      for (const std::vector<float>* positions : templates)
+        for (size_t i = 0; i + 2 < positions->size(); i += 3) {
+          Vec3 local{};
+          for (size_t k = 0; k < 3; k++) local = vector3::AddScaled(local, {row[3 + 3 * k], row[4 + 3 * k], row[5 + 3 * k]}, (*positions)[i + k]);
+          const Vec3 now = vector3::Add(base, local);
+          points.push_back({vector3::Sub(now, move), now});
+        }
+    }
+  };
+  for (const LeafSet& leafSet : leafSets)
+    if (!leafSet.lods.empty()) instancePoints(leafSet.instances, leafSet.instanceCount, leafSet.car, {&leafSet.lods[0].positions});
+  for (const ReproductionSet& reproductionSet : reproductionSets) instancePoints(reproductionSet.instances, reproductionSet.instanceCount, reproductionSet.car, {&reproductionSet.templateMesh.positions});
+  for (const ClusterSet& clusterSet : clusterSets) {
+    const ClusterTemplate& clusterTemplate = (*clusterContext->pool)[size_t(clusterSet.templateIndex)];
+    std::vector<const std::vector<float>*> templates = {&clusterTemplate.wood.positions};
+    if (!clusterTemplate.levels.empty()) templates.push_back(&clusterTemplate.levels[0].positions);
+    instancePoints(clusterSet.instances, clusterSet.instanceCount, clusterSet.car, templates);
+  }
+  auto eachMeshVertex = [&](MeshBuffer& mesh, const auto& each) {
+    std::vector<float>* moves = movesOf(mesh.positions);
+    if (!moves) return;
+    for (size_t run = 0; run < mesh.carRuns.size(); run++) {
+      const int32_t carrier = mesh.carRuns[run].car;
+      const uint32_t end = run + 1 < mesh.carRuns.size() ? mesh.carRuns[run + 1].firstVertex : mesh.count;
+      for (uint32_t vertex = mesh.carRuns[run].firstVertex; carrier >= 0 && vertex < end && size_t(vertex) * 3 + 2 < moves->size(); vertex++) each(carrier, &mesh.positions[size_t(vertex) * 3], &(*moves)[size_t(vertex) * 3]);
+    }
+  };
+  for (MeshBuffer* mesh : {&wood, leaves, reproduction})
+    eachMeshVertex(*mesh, [&](int32_t carrier, const float* position, const float* move) {
+      const Vec3 now = {position[0], position[1], position[2]};
+      carried[carrier].push_back({vector3::Sub(now, {move[0], move[1], move[2]}), now});
+    });
+  // an organ's place before its set sag: its mesh without its bend
+  for (const std::unique_ptr<OrganSet>& organSet : bladeOrgans) {
+    std::vector<Organ> organs = std::move(organSet->organs);
+    for (const Organ& organ : organs) {
+      if (organ.car < 0 || !organ.hasBend) continue;
+      Organ unbent = organ;
+      unbent.hasBend = false;
+      MeshBuffer now, rest;
+      organSet->organs.assign(1, organ);
+      EvalOrganSetBody(*organSet, organSet->age, now);
+      organSet->organs.assign(1, unbent);
+      EvalOrganSetBody(*organSet, organSet->age, rest);
+      std::vector<SetPoint>& points = carried[organ.car];
+      for (size_t i = 0; i + 2 < now.positions.size() && i + 2 < rest.positions.size(); i += 3)
+        points.push_back({{rest.positions[i], rest.positions[i + 1], rest.positions[i + 2]}, {now.positions[i], now.positions[i + 1], now.positions[i + 2]}});
+    }
+    organSet->organs = std::move(organs);
+  }
+  std::map<int32_t, double> shares;
+  for (const auto& [carrier, points] : carried) {
+    auto fits = [&](double share) { return std::ranges::all_of(points, [&](const SetPoint& point) { return !inside(point.rest) || inside(vector3::Lerp(point.rest, point.now, share)); }); }; // NOLINT(clang-analyzer-core.CallAndMessage): every point is set where it is pushed
+    const double share = fit(fits);
+    if (share < 1) shares[carrier] = share;
+  }
+  if (shares.empty()) return;
+  auto shareOf = [&](int32_t carrier) {
+    const auto found = shares.find(carrier);
+    return found == shares.end() ? 1.0 : found->second;
+  };
+  // (a place taken back from where the sag left it toward where it was, the move kept as cut)
+  auto cut = [&](float* position, float* move, double share) {
+    for (size_t k = 0; k < 3; k++) {
+      const double rest = position[k] - move[k];
+      move[k] = static_cast<float>(move[k] * share);
+      position[k] = static_cast<float>(rest + move[k]);
+    }
+  };
+  auto cutRows = [&](std::vector<float>& rows, int count, const std::vector<int32_t>& car) {
+    std::vector<float>* moves = movesOf(rows);
+    if (count <= 0 || !moves) return;
+    const size_t stride = rows.size() / size_t(count);
+    for (int j = 0; j < count && size_t(j) < car.size() && size_t(j) * 3 + 2 < moves->size(); j++) {
+      const double share = shareOf(car[size_t(j)]);
+      if (share < 1) cut(&rows[size_t(j) * stride], &(*moves)[size_t(j) * 3], share);
+    }
+  };
+  for (LeafSet& leafSet : leafSets) cutRows(leafSet.instances, leafSet.instanceCount, leafSet.car);
+  for (ReproductionSet& reproductionSet : reproductionSets) cutRows(reproductionSet.instances, reproductionSet.instanceCount, reproductionSet.car);
+  for (ClusterSet& clusterSet : clusterSets) cutRows(clusterSet.instances, clusterSet.instanceCount, clusterSet.car);
+  for (MeshBuffer* mesh : {&wood, leaves, reproduction})
+    eachMeshVertex(*mesh, [&](int32_t carrier, float* position, float* move) {
+      const double share = shareOf(carrier);
+      if (share < 1) cut(position, move, share);
+    });
+  // (a node's set transform taken that share of the way from none, its full-crop transform
+  // moved with it: the further move under the crop as it was)
+  constexpr size_t BEND_NODE = 27, BEND_NOW = 3, BEND_FULL = 15, BEND_TRANSFORM = 12;
+  constexpr std::array<double, BEND_TRANSFORM> NONE = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0};
+  for (const std::unique_ptr<OrganSet>& organSet : bladeOrgans)
+    for (Organ& organ : organSet->organs) {
+      if (organ.car < 0 || !organ.hasBend) continue;
+      const double share = shareOf(organ.car);
+      if (share >= 1) continue;
+      for (size_t node = 0; node + BEND_NODE <= organ.bend.size(); node += BEND_NODE)
+        for (size_t k = 0; k < BEND_TRANSFORM; k++) {
+          const double now = organ.bend[node + BEND_NOW + k], cutNow = NONE[k] + (now - NONE[k]) * share;
+          organ.bend[node + BEND_NOW + k] = cutNow;
+          organ.bend[node + BEND_FULL + k] += cutNow - now;
+        }
+    }
 }
 
 // Under the full crop (PlantOutput.cropLoad 1): what a carrier carries sags no further than

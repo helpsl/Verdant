@@ -25,6 +25,7 @@
 #include "OrganSet.hpp"
 #include "ParamEnums.hpp"
 #include "Params.hpp"
+#include "Support.hpp"
 
 namespace verdant {
 
@@ -1890,6 +1891,17 @@ void Grower::axisFoliage() {
       shootTip = vector3::AddScaled(shootBase, shootDirection, shootLength);
     }
     const double radius = js::Max(0.0012, js::Min(node.radius * 0.45, shootLength * 0.12));
+    // in bounds the shoot is kept inside them, turned about its node, else shortened (what it
+    // bears with it)
+    if (support && support->bounded) {
+      std::vector<Vec3> path = {node.position, shootBase, shootTip};
+      if (KeepPathInside(path, radius, upAxis, support)) {
+        shootBase = path[1];
+        shootTip = path[2];
+        shootLength = vector3::Len(vector3::Sub(shootTip, shootBase));
+        if (shootLength > 1e-9) shootDirection = vector3::Scale(vector3::Sub(shootTip, shootBase), 1 / shootLength);
+      }
+    }
     if (shownNow) addShootTube(branch, node, {node.position, shootBase, shootTip}, radius, radius * 0.8, node.occlusion);
     if (config.budLength > 0) pushBud(vector3::AddScaled(shootTip, shootDirection, -radius * 0.4), shootDirection, vector3::RotAxis(node.normal, node.direction, budAzimuth), config.budLength * AXIL_BUD_SHARE, node, branch.order + 0.5);
     if (settings.leafComplexity == LeafComplexity::Needle) {

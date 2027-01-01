@@ -204,6 +204,15 @@ struct ReproductionPass {
   // while a template's finest level is made (HostOptions.outlineToleranceM): the greatest
   // distance (m) its fruit's body and calyx may lie from their shapes; 0 otherwise
   double outlineTolerance = 0;
+  // while a template's full level is measured: its fruit bodies' and calyces' greatest distance
+  // (m) from their shapes (-1: none made)
+  double* outlineDeviation = nullptr;
+  // a calyx's lens (rim radius, depth) drawn with stacks and slices: its greatest distance from
+  // its shape, as the tolerance sets them (its rim's circle, its section's sharpest bend)
+  static double calyxDeviation(double radius, double depth, int stacks, int slices) {
+    const double rimStep = js::PI / slices, sectionStep = js::PI / stacks;
+    return js::Max(radius * rimStep * rimStep, js::Max(radius, depth) * sectionStep * sectionStep / 4);
+  }
 
   MeshBuffer& reproduction() const { return *grower.reproduction; }
   Timeline shifted(const Timeline& timeline) const { return {timeline[0] + siteShift, timeline[1] + siteShift, timeline[2] + siteShift, timeline[3] + siteShift}; }
@@ -259,9 +268,11 @@ struct ReproductionPass {
     return vector3::Norm(vector3::AddScaled(vector3::Scale(heading, js::Sqrt(1 - heldRise * heldRise)), grower.upAxis, heldRise));
   }
   using Placement = Grower::Placement;
+  // (an organ held off the ground in bounds grown no smaller than this share of its size)
+  static constexpr double HELD_LEAST_SHARE = 1e-3;
   // an organ held off the ground (Grower::heldOffGround), its template bent as drawn and nodded
   // as when ripe. One whose base is on or under the ground (a resting fruit, a tuber, a buried
-  // pod) is left as it is.
+  // pod) is left as it is. In bounds one the turn can't hold up is made smaller instead.
   Placement heldOffGround(const Grower::ReproductionSet& reproductionSet, const Placement& placement, const Timeline& bend, double ripeNod) const {
     const double floor = Grower::LEAF_FLOOR, baseHeight = grower.heightOf(placement.position);
     const double scale = js::Max({vector3::Len(placement.axes[0]), vector3::Len(placement.axes[1]), vector3::Len(placement.axes[2])});
@@ -275,7 +286,16 @@ struct ReproductionPass {
       drawn.push_back({bent[0], bent[1], bent[2]});
       if (ripeNod > 0) drawn.push_back({bent[0], bent[1] * nodCosine + bent[2] * nodSine, bent[2] * nodCosine - bent[1] * nodSine});
     }
-    return grower.heldOffGround(placement, vector3::Norm(placement.axes[2]), drawn);
+    Placement held = grower.heldOffGround(placement, vector3::Norm(placement.axes[2]), drawn);
+    // (in bounds, where the ground is one of them, one turned up as far as it goes and still
+    // too low is grown smaller about its base, not lifted off it: it stays on its stalk)
+    const double lift = grower.heightOf(held.position) - baseHeight;
+    if (grower.support && grower.support->bounded && lift > 0) {
+      const double depth = baseHeight - floor + lift, share = Clamp((baseHeight - floor) / depth, HELD_LEAST_SHARE, 1);
+      held.position = placement.position;
+      for (Vec3& axis : held.axes) axis = vector3::Scale(axis, share);
+    }
+    return held;
   }
 
   Grower::ReproductionSet* findSet(int name, int variant) {
@@ -319,12 +339,35 @@ struct ReproductionPass {
       newSet.leafMaterial = name == CulmLeaf;
       // (the finest level made again to the host's tolerance: only it is drawn so, the plant
       // placed, weighed and its coarser levels fitted by the level as always)
-      if (config.outlineToleranceM > 0) {
-        outlineTolerance = config.outlineToleranceM;
-        const size_t keptBodyIndices = fruitBodyIndices;
-        newSet.finestMesh = buildInto(build);
-        fruitBodyIndices = keptBodyIndices;
+      // each tolerance's (HostOptions.outlineToleranceM), with how far it lies from the fruit's
+      // shape; one not coarser than the one before left out (empty); 0 the level as made
+      const size_t keptBodyIndices = fruitBodyIndices;
+      size_t coarsest = SIZE_MAX;
+      for (const double tolerance : OutlineTolerances(config)) {
+        double deviation = -1;
+        outlineTolerance = tolerance;
+        outlineDeviation = &deviation;
+        MeshBuffer level = tolerance > 0 ? buildInto(build) : MeshBuffer{};
+        if (!(tolerance > 0)) {
+          // (the level as made, measured on a build of it)
+          buildInto(build);
+          level = newSet.templateMesh;
+        }
+        outlineDeviation = nullptr;
         outlineTolerance = 0;
+        newSet.lodDeviation.push_back(deviation);
+        if (level.indices.size() < coarsest) {
+          coarsest = level.indices.size();
+          newSet.fullLevels.push_back(std::move(level));
+        } else {
+          newSet.fullLevels.emplace_back();
+        }
+      }
+      fruitBodyIndices = keptBodyIndices;
+      // (a template with no fruit body or calyx: its full level drawn to the first tolerance alone)
+      if (!newSet.lodDeviation.empty() && newSet.lodDeviation[0] < 0) {
+        newSet.fullLevels.resize(1);
+        newSet.lodDeviation.clear();
       }
       grower.reproductionSets.push_back(std::move(newSet));
       reproductionSet = &grower.reproductionSets.back();
@@ -718,14 +761,16 @@ struct ReproductionPass {
   // In bounds (environment.bounds) a stalk keeps inside them, its radius included: it is
   // carried as what it stands on was moved, then turned about its base, its length kept, by the
   // least angle that keeps it inside, else shortened; what is placed on it later (a stalk, a
-  // flower, a fruit) is moved with it. Each stalk the site has made: as it was asked for, what
-  // it stands on (an index; -1 none) and its own move (about pivot: turned, then scaled). An
-  // axis made as one path (stalkPath) is kept so too, its points and radii as asked for.
+  // flower, a fruit) is moved with it. A base with less room than its radius is first moved in
+  // that far (into what it stands on). Each stalk the site has made: as it was asked for, what
+  // it stands on (an index; -1 none) and its own move (shifted, then about pivot: turned, then
+  // scaled). An axis made as one path (stalkPath) is kept so too, its points and radii as asked
+  // for.
   struct StalkMove {
     Vec3 start, control, end;
     double startRadius, endRadius;
     int host;
-    Vec3 pivot, axis;
+    Vec3 pivot, shift, axis;
     double angle, scale;
     std::vector<Vec3> path;
     std::vector<double> pathRadii;
@@ -751,6 +796,9 @@ struct ReproductionPass {
   // (a stalk tested at so many points along it; turned about so many axes round it, by steps of
   // so many to a half turn)
   static constexpr int STALK_FIT_POINTS = 16, STALK_TURN_AXES = 8, STALK_TURN_STEPS = 12;
+  // (near a base with less room than its radius, the room a stalk must gain along it, per metre
+  // of it: leaving the bound at some 15° or more)
+  static constexpr double STALK_LEAVING_SLOPE = 0.25;
   static Vec3 bezierAt(const Vec3& start, const Vec3& control, const Vec3& end, double t) {
     const double complement = 1 - t;
     return vector3::Add(vector3::Add(vector3::Scale(start, complement * complement), vector3::Scale(control, 2 * complement * t)), vector3::Scale(end, t * t));
@@ -781,7 +829,7 @@ struct ReproductionPass {
     if (index < 0) return point;
     const StalkMove& move = siteMoves[size_t(index)];
     const Vec3 carried = movedPoint(move.host, point);
-    return vector3::AddScaled(move.pivot, vector3::RotAxis(vector3::Sub(carried, move.pivot), move.axis, move.angle), move.scale);
+    return vector3::AddScaled(move.pivot, vector3::RotAxis(vector3::Sub(vector3::Add(carried, move.shift), move.pivot), move.axis, move.angle), move.scale);
   }
   Vec3 movedDirection(int index, const Vec3& direction) const {
     if (index < 0) return direction;
@@ -789,28 +837,34 @@ struct ReproductionPass {
     return vector3::RotAxis(movedDirection(move.host, direction), move.axis, move.angle);
   }
   void keepStalkInside(StalkShape& shape) {
-    StalkMove move{shape.start, shape.control, shape.end, shape.startRadius, shape.endRadius, siteMoved ? stalkUnder(shape.start) : -1, {}, {1, 0, 0}, 0, 1, shape.path, shape.pathRadii};
+    StalkMove move{shape.start, shape.control, shape.end, shape.startRadius, shape.endRadius, siteMoved ? stalkUnder(shape.start) : -1, {}, {}, {1, 0, 0}, 0, 1, shape.path, shape.pathRadii};
     std::vector<Vec3> asked;
     std::vector<double> radii;
     stalkPoints(move, asked, radii);
-    const Vec3 start = movedPoint(move.host, shape.start), control = movedPoint(move.host, shape.control), end = movedPoint(move.host, shape.end);
+    const Vec3 carriedStart = movedPoint(move.host, shape.start);
+    if (grower.heightOf(carriedStart) >= 0 && BoundsRoom(carriedStart, grower.support) < shape.startRadius) {
+      Vec3 kept = carriedStart;
+      if (KeepInside(kept, grower.support, shape.startRadius)) move.shift = vector3::Sub(kept, carriedStart);
+    }
+    const Vec3 start = vector3::Add(carriedStart, move.shift), control = vector3::Add(movedPoint(move.host, shape.control), move.shift), end = vector3::Add(movedPoint(move.host, shape.end), move.shift);
     std::vector<Vec3> carried;
     std::vector<double> reach{0};
     carried.reserve(asked.size());
     reach.reserve(asked.size());
-    for (const Vec3& point : asked) carried.push_back(movedPoint(move.host, point));
+    for (const Vec3& point : asked) carried.push_back(vector3::Add(movedPoint(move.host, point), move.shift));
     for (size_t k = 1; k < carried.size(); k++) reach.push_back(reach.back() + vector3::Len(vector3::Sub(carried[k], carried[k - 1])));
     move.pivot = start;
     auto placed = [&](const Vec3& point, const Vec3& axis, double angle, double scale) { return vector3::AddScaled(start, vector3::RotAxis(vector3::Sub(point, start), axis, angle), scale); };
-    // (near a base with less room than its radius, the room the base has and the way from it;
-    // tested at its points and between them)
-    const double baseRoom = js::Max(0, BoundsRoom(start, grower.support));
+    // (near a base with less room than its radius, the room the base has and a share of the way
+    // from it; tested at its points and between them; the bounds are above the ground, and a
+    // stalk is not turned into it: none goes lower than the ground or its own base)
+    const double baseRoom = js::Max(0, BoundsRoom(start, grower.support)), floor = js::Min(0, grower.heightOf(start));
     auto fits = [&](const Vec3& axis, double angle, double scale) {
       for (size_t k = 1; k < carried.size(); k++)
         for (double half = 0.5; half <= 1; half += 0.5) {
           const Vec3 point = placed(vector3::Lerp(carried[k - 1], carried[k], half), axis, angle, scale);
-          const double clearance = js::Min(Mix(radii[k - 1], radii[k], half), baseRoom + Mix(reach[k - 1], reach[k], half) * scale);
-          if (grower.heightOf(point) >= 0 && BoundsRoom(point, grower.support) < clearance - 1e-9) return false;
+          const double clearance = js::Min(Mix(radii[k - 1], radii[k], half), baseRoom + Mix(reach[k - 1], reach[k], half) * scale * STALK_LEAVING_SLOPE), height = grower.heightOf(point);
+          if (height < floor - 1e-9 || (height >= 0 && BoundsRoom(point, grower.support) < clearance - 1e-9)) return false;
         }
       return true;
     };
@@ -838,7 +892,7 @@ struct ReproductionPass {
     shape.end = placed(end, move.axis, move.angle, move.scale);
     for (size_t k = 0; k < shape.path.size(); k++) shape.path[k] = placed(carried[k], move.axis, move.angle, move.scale);
     siteMoves.push_back(move);
-    if (move.host >= 0) siteMoved = true;
+    if (move.host >= 0 || vector3::Len(move.shift) > 0) siteMoved = true;
   }
   // an organ placed on the plant moved as the stalk it stands on was
   void moveOntoStalk(Vec3& position, Vec3& axisX, Vec3& axisY, Vec3& axisZ) const {
@@ -973,15 +1027,23 @@ struct ReproductionPass {
     // (a surface curved both ways: half the tolerance round it, half along it, as a quad's
     // middle lies off by both)
     const double halfTolerance = outlineTolerance / 2;
+    // sides enough for the section's sharpest bend (κ h² / 8 within the tolerance): a circle's
+    // 1 / r, an ellipse's, and a ribbed one's 1 + depth × ribs² times as sharp
+    auto sectionReach = [&] { return maxRadius * (1 + ribDepth) * (1 + variantAsymmetry); };
+    auto sectionSharpest = [&] { return (1 + ribDepth * ribs * ribs) / (maxRadius * js::Max(0.05, js::Pow(1 - Clamp(flat, 0, 0.95), 2))); };
     if (outlineTolerance > 0) {
-      // sides enough for the section's sharpest bend (κ h² / 8 within the tolerance): a circle's
-      // 1 / r, an ellipse's, and a ribbed one's 1 + depth × ribs² times as sharp
-      const double reach = maxRadius * (1 + ribDepth) * (1 + variantAsymmetry);
-      const double sharpest = (1 + ribDepth * ribs * ribs) / (maxRadius * js::Max(0.05, js::Pow(1 - Clamp(flat, 0, 0.95), 2)));
+      const double reach = sectionReach(), sharpest = sectionSharpest();
       const double fitted = js::Ceil(2 * js::PI * reach * js::Sqrt(sharpest / (8 * halfTolerance)));
       if (fitted > closedSides) closedSides = static_cast<int>(ribs > 0 ? js::Ceil(fitted / ribs) * ribs : fitted);
     }
     const int sides = valved ? static_cast<int>(js::Ceil(closedSides / static_cast<double>(valves))) * valves : closedSides;
+    // (HostOptions.outlineToleranceM: the level's distance from the fruit's shape, round it here,
+    // along it and at its calyx below)
+    double deviation = 0;
+    if (outlineDeviation) {
+      const double chord = 2 * js::PI * sectionReach() / sides;
+      deviation = sectionSharpest() * chord * chord / 8;
+    }
     // each ring's columns: j round it, and the valve it is on (-1 none); a valved fruit's seams
     // are doubled, so its valves part
     std::vector<std::array<int, 2>> columns;
@@ -1003,17 +1065,17 @@ struct ReproductionPass {
       normal = {1, 0, 0};
     }
     if (!options.noCalyx && !(options.cupuleCover > 0)) {
-      const double calyxRadius = maxRadius * (polarIndent > 0.1 ? 0.28 : 0.58), calyxDepth = maxRadius * 0.26;
-      if (outlineTolerance > 0) {
-        // a lens round the fruit's axis: slices for its rim's circle, stacks for its section's
-        // sharpest bend (an ellipse's, a / b² where its arc runs b a radian), each within half
-        // the tolerance, as the body's
-        const int slices = static_cast<int>(js::Max(5, js::Ceil(js::PI * js::Sqrt(calyxRadius / outlineTolerance))));
-        const int stacks = static_cast<int>(js::Max(3, js::Ceil(js::PI * js::Sqrt(js::Max(calyxRadius, calyxDepth) / (4 * outlineTolerance)))));
-        emitSphereAxis(point, direction, calyxRadius, calyxDepth, HexRgb(config.calyxColor.view()), wind, order, occlusion, stacks, slices);
-      } else {
-        emitSphere(point, calyxRadius, calyxDepth, HexRgb(config.calyxColor.view()), wind, order, occlusion, 3, 5);
-      }
+      const Color calyxRgb = HexRgb(config.calyxColor.view());
+      const bool starred = js::Round(config.fruitCalyxSepals) >= 1;
+      // a star of sepals keeps a small disc of receptacle at its heart
+      const double calyxRadius = maxRadius * (polarIndent > 0.1 ? 0.28 : 0.58) * (starred ? 0.45 : 1), calyxDepth = maxRadius * 0.26 * (starred ? 0.35 : 1);
+      // a lens round the fruit's axis, with or without a tolerance: slices for its rim's circle,
+      // stacks for its section's sharpest bend (an ellipse's, a / b² where its arc runs b a
+      // radian), each within half the tolerance, as the body's
+      const int slices = outlineTolerance > 0 ? static_cast<int>(js::Max(5, js::Ceil(js::PI * js::Sqrt(calyxRadius / outlineTolerance)))) : 5;
+      const int stacks = outlineTolerance > 0 ? static_cast<int>(js::Max(3, js::Ceil(js::PI * js::Sqrt(js::Max(calyxRadius, calyxDepth) / (4 * outlineTolerance))))) : 3;
+      emitSphereAxis(point, direction, calyxRadius, calyxDepth, calyxRgb, wind, order, occlusion, stacks, slices);
+      if (outlineDeviation) *outlineDeviation = js::Max(*outlineDeviation, calyxDeviation(calyxRadius, calyxDepth, stacks, slices));
     }
     MeshBuffer& mesh = reproduction();
     // a truncated fruit: its profile cut short of the distal end, closed by a flat face
@@ -1044,6 +1106,7 @@ struct ReproductionPass {
     auto bendAt = [&](double) { return (js::Abs(grower.sensedGravity * options.gravityBend) * 2.15 + js::Abs(options.curvature) * 1.15) / (length * kept); };
     const std::vector<double> fittedRings = fitOutline ? OutlineRows(evenRings, halfTolerance, length * kept, profileAt, bendAt) : std::vector<double>{};
     const int rings = fitOutline ? static_cast<int>(fittedRings.size()) - 1 : evenRings;
+    if (outlineDeviation) *outlineDeviation = js::Max(*outlineDeviation, deviation + OutlineDeviation(fitOutline ? fittedRings : EvenRows(evenRings), length * kept, profileAt, bendAt));
     // the ring at a share of the fruit's length, with its fraction toward the next
     auto ringIndexAt = [&](double share) {
       if (!fitOutline) return share * rings;
@@ -1051,6 +1114,54 @@ struct ReproductionPass {
       while (lower + 2 < fittedRings.size() && fittedRings[lower + 1] <= share) lower++;
       return static_cast<double>(lower) + Clamp((share - fittedRings[lower]) / (fittedRings[lower + 1] - fittedRings[lower]), 0, 1);
     };
+    // a star of sepals, each laid over the fruit's shoulder: rows out from its base along the
+    // body as drawn, a little clear of it, each as broad as a lanceolate sepal there
+    const int sepals = options.noCalyx || options.cupuleCover > 0 ? 0 : static_cast<int>(Clamp(js::Round(config.fruitCalyxSepals), 0, 12));
+    if (sepals > 0) {
+      const Color calyxRgb = HexRgb(config.calyxColor.view());
+      const double sepalLength = maxRadius * Clamp(config.fruitCalyxSepalLength, 0.1, 0.95), halfWidth = sepalLength * Clamp(config.fruitCalyxSepalWidth, 0.05, 1) * 0.5;
+      const double clearance = maxRadius * 0.03;
+      // the drawn body's profile from its base (straight between rings), as (off the axis, along
+      // it) and the length walked to each point
+      std::vector<std::array<double, 3>> profile = {{0, 0, 0}};
+      for (int ring = 0; ring <= rings; ring++) {
+        const double u = (fitOutline ? fittedRings[size_t(ring)] : static_cast<double>(ring) / rings) * kept;
+        const double off = ringRadiusAt(u), along = u * length + axisOffsetAt(u) - axisOffsetAt(0);
+        profile.push_back({off, along, profile.back()[2] + js::Hypot(off - profile.back()[0], along - profile.back()[1])});
+      }
+      auto profileAtLength = [&](double walked) {
+        size_t i = 1;
+        while (i + 1 < profile.size() && profile[i][2] < walked) i++;
+        const double share = Clamp((walked - profile[i - 1][2]) / js::Max(1e-12, profile[i][2] - profile[i - 1][2]), 0, 1);
+        return std::array<double, 2>{Mix(profile[i - 1][0], profile[i][0], share), Mix(profile[i - 1][1], profile[i][1], share)};
+      };
+      const Vec3 firstSide = vector3::Norm(vector3::Perp(js::Abs(direction[1]) < 0.9 ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, direction)), secondSide = vector3::Cross(firstSide, direction);
+      // rows enough for its outline's and the shoulder's bends within half the tolerance
+      const int sepalRows = outlineTolerance > 0 ? static_cast<int>(js::Max({6.0, js::Ceil(js::PI * js::Sqrt(halfWidth / (8 * halfTolerance))), js::Ceil(sepalLength / js::Sqrt(8 * maxRadius * halfTolerance))})) : 6;
+      for (int k = 0; k < sepals; k++) {
+        const double theta = 2 * js::PI * k / sepals;
+        const Vec3 radial = vector3::Add(vector3::Scale(firstSide, js::Cos(theta)), vector3::Scale(secondSide, js::Sin(theta))), side = vector3::Cross(direction, radial);
+        auto centreAt = [&](double t) {
+          const std::array<double, 2> at = profileAtLength(t * sepalLength);
+          return vector3::AddScaled(vector3::AddScaled(point, radial, at[0]), direction, at[1]);
+        };
+        const uint32_t first = mesh.count;
+        for (int row = 0; row <= sepalRows; row++) {
+          const double t = static_cast<double>(row) / sepalRows, width = halfWidth * js::Sin(js::Pow(t, 0.6) * js::PI);
+          const Vec3 along = vector3::Sub(centreAt(js::Min(1, t + 0.02)), centreAt(js::Max(0, t - 0.02)));
+          Vec3 normal = vector3::Norm(vector3::Cross(side, along));
+          if (vector3::Dot(normal, vector3::Sub(radial, direction)) < 0) normal = vector3::Scale(normal, -1);
+          const Vec3 centre = vector3::AddScaled(centreAt(t), normal, clearance);
+          const Color color = color3::Scale(calyxRgb, 1 + 0.08 * t);
+          mesh.addVertex(vector3::AddScaled(centre, side, -width), normal, 0, t, color, wind, order, occlusion);
+          mesh.addVertex(vector3::AddScaled(centre, side, width), normal, 1, t, color, wind, order, occlusion);
+        }
+        for (int row = 0; row < sepalRows; row++) {
+          const uint32_t lower = first + static_cast<uint32_t>(row * 2);
+          mesh.quad(lower, lower + 1, lower + 2, lower + 3);
+        }
+      }
+    }
     const double ringStep = length * kept / rings;
     const uint32_t baseVertex = mesh.count;
     struct SpinePoint {
@@ -2041,12 +2152,11 @@ struct ReproductionPass {
     const bool onScape = type == InflorescenceLayout::Spike && site.hasCulm;
     double rachisLength = spikelets ? js::Max(0.28, grower.effectiveLeafSize * 0.32) : onScape ? 0
                                                                                                : config.peduncleLen;
-    // a panicle on a scape takes its girth from the scape's
-    // and a raceme on one carries on from its top
+    // a panicle or raceme on a scape carries on from its top, as thick as the scape is there
     const double scapeGirth = type == InflorescenceLayout::Panicle && site.hasCulm ? config.scapeRadius : 0;
     const double rachisRadius = !IsNull(config.rachisRadius)                        ? Clamp(config.rachisRadius, 0.0003, 0.05)
                                 : type == InflorescenceLayout::TieredWhorl          ? 0.028
-                                : type == InflorescenceLayout::Panicle              ? js::Max({0.007, config.fruitScale * 0.16, scapeGirth * 0.5})
+                                : type == InflorescenceLayout::Panicle              ? (site.hasCulm ? config.scapeRadius * 0.5 : js::Max(0.007, config.fruitScale * 0.16))
                                 : type == InflorescenceLayout::Spike                ? js::Max(0.0008, config.spikeRadius * SPIKE_AXIS_RATIO * 1.2)
                                 : site.hasCulm && !spikelets                        ? config.scapeRadius * 0.5
                                 : type == InflorescenceLayout::Raceme && !spikelets ? Clamp(config.petalLength * RACEME_RACHIS_RATIO, RACEME_RACHIS_MIN, RACEME_RACHIS_MAX)
@@ -2209,7 +2319,9 @@ struct ReproductionPass {
           const Vec3 radial = vector3::RotAxis(samplePoint.normal, samplePoint.direction, tier * 1.618 + (k / tierUnits) * js::PI * 2);
           const Vec3 lateralDirection = heldOffGround(samplePoint.position, vector3::Norm(vector3::Add(vector3::Scale(radial, 0.85), vector3::Scale(samplePoint.direction, 0.52))), lateralLength, pedicelRadius);
           const Vec3 stalkEnd = vector3::AddScaled(samplePoint.position, lateralDirection, lateralLength);
-          stalk(samplePoint.position, stalkEnd, pedicelRadius, pedicelRadius * 0.8, stalkColor, site.wind, site.order, site.occlusion, 0);
+          // (a branch no thicker than the rachis where it leaves it)
+          const double branchRadius = js::Min(pedicelRadius, 0.8 * Mix(rachisRadius, rachisRadius * 0.45, u));
+          stalk(samplePoint.position, stalkEnd, branchRadius, branchRadius * 0.8, stalkColor, site.wind, site.order, site.occlusion, 0);
           const Vec3 unitDirection = vector3::Norm(vector3::Add(vector3::Scale(lateralDirection, 0.35), vector3::Scale(grower.gravityDirection, grower.sensedGravity * config.fruitGrav * 0.85)));
           const Vec3 side = vector3::Norm(vector3::Cross(samplePoint.direction, radial));
           if (clusterSize <= 1) {
@@ -2222,7 +2334,7 @@ struct ReproductionPass {
             const Vec3 around = vector3::RotAxis(side, unitDirection, azimuth);
             const Vec3 pedicelDirection = vector3::Norm(vector3::Add(vector3::Scale(unitDirection, js::Cos(spread)), vector3::Scale(around, js::Sin(spread))));
             const Vec3 &pedicelBase = stalkEnd, flowerBase = vector3::AddScaled(pedicelBase, pedicelDirection, clusterPedicel);
-            stalk(pedicelBase, flowerBase, pedicelRadius * 0.5, pedicelRadius * 0.4, stalkColor, site.wind, site.order, site.occlusion, 0);
+            stalk(pedicelBase, flowerBase, branchRadius * 0.5, branchRadius * 0.4, stalkColor, site.wind, site.order, site.occlusion, 0);
             emitUnit({flowerBase, pedicelDirection, around, site.wind, site.order, site.occlusion}, bloom, js::Max(0.4, fruit), ripe, Mix(1.05, 0.82, u));
           }
         }
@@ -2278,6 +2390,16 @@ struct ReproductionPass {
       }
     }
     return bestIndex;
+  }
+  // In bounds a site off its node (a tip's cap, a spur's, a cluster's twig) lies inside them:
+  // drawn in toward its node (inside, as the wood is kept) as far as need be, else pressed in.
+  void keepSiteInside(Site& site) const {
+    if (!grower.support || !grower.support->bounded || grower.heightOf(site.position) < 0 || Inside(site.position, grower.support)) return;
+    const Vec3 from = site.node ? Vec3(site.node->position) : site.position, at = site.position;
+    if (site.node && Inside(from, grower.support))
+      site.position = vector3::Lerp(from, at, LargestFit([&](double share) { return Inside(vector3::Lerp(from, at, share), grower.support); }));
+    else
+      KeepInside(site.position, grower.support, 0);
   }
   Site lastYearSite(const Site& site) const {
     if (site.lastYear) return *site.lastYear; // a site on a cluster: its template's
@@ -2765,19 +2887,27 @@ void ReproductionPass::run() {
       // the culm rises from its base before the bud and stands till its fruit falls, as a
       // stalk does: one for each year's cycle the season shows (last year's still standing)
       reproduction().newOrigin = culmBase;
+      // (in bounds the culm is kept inside as a stalk is, and its head and leaves stand on it
+      // where it ends)
+      Vec3 keptTop = culmTop;
       for (const double cycle : cycles) {
         const Timeline culmTimeline = {stalkTimeline[0] + cycle, stalkTimeline[1] + cycle, stalkTimeline[2] + cycle, stalkTimeline[3] + cycle};
         if (culmTimeline[3] <= 0 || culmTimeline[0] >= 1) continue;
         reproduction().newTimeline = culmTimeline;
+        siteMoves.clear();
+        siteMoved = false;
         stalk(culmBase, culmTop, config.scapeRadius, config.scapeRadius * 0.5, vector3::Lerp(HexRgb(config.stalkColor.view()), {1, 1, 1}, 0.08), wind, 1.2, 0.92, 0.12, std::nullopt, 5);
-        culmLeaves(culmBase, culmTop, 0.12, phase, culm, culmTimeline);
+        if (lastStalk >= 0 && grower.support && grower.support->bounded) keptTop = stalkSet->organs[size_t(lastStalk)].stalk->end; // NOLINT(bugprone-unchecked-optional-access): a stalk set's organs are stalks
+        culmLeaves(culmBase, keptTop, 0.12, phase, culm, culmTimeline);
       }
+      siteMoves.clear();
+      siteMoved = false;
       reproduction().newTimeline.reset();
       reproduction().newOrigin.reset();
       reproduction().anchor.reset();
       Site site;
-      site.position = culmTop;
-      site.direction = vector3::Norm(vector3::Sub(culmTop, culmBase));
+      site.position = keptTop;
+      site.direction = vector3::Norm(vector3::Sub(keptTop, culmBase));
       site.wind = wind;
       site.order = 1.5;
       site.occlusion = 0.95;
@@ -2866,7 +2996,8 @@ void ReproductionPass::run() {
       siteShift = plantYear.spread(phenologyShift) + cycle;
       const Timeline shiftedStalk = shifted(stalkTimeline);
       if (shiftedStalk[3] <= 0 || shiftedStalk[0] >= 1) continue;
-      const Site cycleSite = cycle < 0 ? lastYearSite(site) : site;
+      Site cycleSite = cycle < 0 ? lastYearSite(site) : site;
+      keepSiteInside(cycleSite);
       anchorTime = cycle < 0 && site.tagIndex < 0 ? -1 : anchorTube;
       grower.reproduction->anchor = MeshBuffer::Anchor{cycleSite.position, cycleSite.wind, 0.6};
       grower.wood.anchor = grower.reproduction->anchor;

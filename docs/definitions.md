@@ -82,6 +82,11 @@ export type VerdantPreset = VerdantParamsPatch & { view?: VerdantView };
   tissue; the preset check and the core enforce it, the docs say it.
 - `@core(member)`: the core's name for it, where that differs.
 - `@wholePlant`: inside the orders, read for the whole plant from `orders[0]`.
+- `@upTo(N)`: on a host option's number (`f64`, in an `@options` struct), a number or a list
+  of 1 to N of them (`number | number[]`; the schema's `anyOf`). The first is the field's
+  member, the k-th a packed field of its own, `name[k]` (the core's member the field's with
+  k: `outlineToleranceM1`), null where the list is shorter; one number given is a list of it
+  alone.
 
 **Structs.**
 - `@params`: the root of a plant's parameters. Its leaves, depth first, are the core's

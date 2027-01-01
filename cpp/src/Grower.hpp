@@ -39,6 +39,16 @@ inline constexpr double UNDEFINED_NUMBER = js::NOT_A_NUMBER;
 // brightness, order, light, wind (3)
 inline constexpr int LEAF_INST_STRIDE = 22;
 inline bool IsUndef(double value) { return std::isnan(value); }
+// In bounds: the largest share of its size (0 .. 1) at which a part fits, by halving (within a
+// thousandth); 1 where it fits whole.
+template <typename Fits>
+double LargestFit(const Fits& fits) {
+  constexpr int FIT_STEPS = 10;
+  if (fits(1.0)) return 1.0;
+  double low = 0, high = 1;
+  for (int k = 0; k < FIT_STEPS; k++) (fits((low + high) / 2) ? low : high) = (low + high) / 2;
+  return low;
+}
 
 struct Branch;
 struct Node;
@@ -366,8 +376,17 @@ public:
   // the bounds (environment.bounds, a pod) above the ground: every instance grown smaller about
   // its base till it fits, every organ shorter, every vertex built outside them pressed in
   void keepInBounds();
+  // a point above the ground moved in to keep a ball `radius` round it inside the bounds (the
+  // ground none: a point nearer it tested as up off it by radius); as it was without bounds,
+  // below the ground, or where it can't be
+  Vec3 keptInBounds(const Vec3& position, double radius) const;
   template <typename Inside, typename Fit>
   void keepCropInBounds(const Inside& inside, const Fit& fit);
+  // in bounds: the past crops' set sag (cropBend) each instance row's place and mesh vertex was
+  // moved by (3 floats each), by the rows' or the positions' vector
+  std::map<const std::vector<float>*, std::vector<float>> setMoves;
+  template <typename Inside, typename Fit>
+  void keepSetCropInBounds(const Inside& inside, const Fit& fit);
   // as packing starts: the nodes and axes go (and what refers to them), leaving the tubes,
   // organs, templates, instance streams and the plant's totals
   void releaseAxes();
@@ -742,8 +761,11 @@ public:
     bool isWood = false;                   // spines, knots: drawn as wood
     int needlesPerInstance = 0;            // a needle shoot's needles
     double lengthMax = 0;                  // its longest instance (metres a template unit)
-    bool heldOffGround = false;            // its instances kept off the ground (heldOffGround): leaves, needles, catkins
-    double reach = -1;                     // lods[0]'s farthest vertex from its origin, once asked (heldOffGround)
+    // HostOptions.outlineToleranceM: lods' first levels, one a tolerance, each full; how far
+    // each lies from the blade's shape (m; Template.lodDeviationM). Empty: lods[0] alone full.
+    std::vector<double> lodDeviation;
+    bool heldOffGround = false; // its instances kept off the ground (heldOffGround): leaves, needles, catkins
+    double reach = -1;          // lods[0]'s farthest vertex from its origin, once asked (heldOffGround)
     std::vector<float> instances, timeline, life;
     std::vector<int32_t> car, windCar;
     int instanceCount = 0;
@@ -790,9 +812,10 @@ public:
   std::optional<Span> instanceSpan;
   bool shownNow = true;
   int bladeLod = 0;
-  int meshBladeLod = 0;        // the level meshed blades are built at (bladeLod outside templates)
-  double outlineTolerance = 0; // a blade's greatest distance from its outline at the full level (its units; 0: none)
-  DrawSource leafSource;       // where leaf draws come from: leafRandom live, a replay, or a fixed value
+  int meshBladeLod = 0;               // the level meshed blades are built at (bladeLod outside templates)
+  double outlineTolerance = 0;        // a blade's greatest distance from its outline at the full level (its units; 0: none)
+  double* outlineDeviation = nullptr; // while a full level is measured: its blades' greatest distance from their shape (its units)
+  DrawSource leafSource;              // where leaf draws come from: leafRandom live, a replay, or a fixed value
   double bladeLengthMaxValue = 0;
   double bladeFeatureDropped = 0; // PlantOutput.bladeFeatureDroppedM (m)
   std::map<const Params*, std::map<std::optional<double>, std::vector<int>>> leafTemplateCache;
@@ -895,8 +918,11 @@ public:
     int kind = 0;              // 0 flower, 1 fruit
     bool leafMaterial = false; // a culm leaf: drawn in the leaves material
     MeshBuffer templateMesh;
-    // its finest level drawn to HostOptions.outlineToleranceM (empty: templateMesh)
-    MeshBuffer finestMesh;
+    // HostOptions.outlineToleranceM: its full levels, one a tolerance, drawn within it (an
+    // empty one: not coarser than the one before), in place of templateMesh; and how far each
+    // lies from the fruit's shape (m; Template.lodDeviationM). Empty: templateMesh alone.
+    std::vector<MeshBuffer> fullLevels;
+    std::vector<double> lodDeviation;
     // the levels after templateMesh, coarser each (a fruit's hull and octahedron: CoarseFruit;
     // a flower's corolla cone); an empty one: none there. lodSize: the length a viewer
     // picks a level by

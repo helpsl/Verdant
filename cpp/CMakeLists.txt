@@ -255,6 +255,13 @@ if(VERDANT_CHECK)
   # And that a growing space (environment.bounds) holds a staked tomato, a sprawling vine and
   # a fern's fronds at every age, and each built-in support's shapes.
   add_test(NAME bounds COMMAND verdant-check --bounds ${_root}/presets/tomato.json ${_root}/presets/sweetpotato.json ${_root}/presets/fern.json)
+  # And, in its own season, one of each kind of part that held a bound: a row of stems
+  # (hedgerow), a mast and culms (agave, grass), tendrils (pumpkin, grape), spurs and clusters
+  # (hazel, banyan, apple, rose), a sheathed crown (banana) and leaves on the bark (lemon).
+  set(_bounded hedgerow agave grass pumpkin hazel banyan banana apple rose grape lemon)
+  list(TRANSFORM _bounded PREPEND ${_root}/presets/)
+  list(TRANSFORM _bounded APPEND .json)
+  add_test(NAME bounds-season COMMAND verdant-check --bounds-season ${_bounded})
   # And that the organ meshes (HostOptions organsAsMesh) hold every organ set a preset records.
   foreach(_preset IN LISTS _presets)
     get_filename_component(_name ${_preset} NAME_WE)
@@ -280,4 +287,11 @@ if(VERDANT_CHECK)
   list(TRANSFORM _lobed PREPEND ${_root}/presets/)
   list(TRANSFORM _lobed APPEND .json)
   add_test(NAME blade-levels COMMAND verdant-check --blade-levels ${_lobed})
+  # And that HostOptions.outlineToleranceM as a list gives each leaf and fruit template a full
+  # level for each tolerance, each as that tolerance alone gives it and within it
+  # (Template.lodDeviationM), its coarse levels after them as without the option.
+  set(_outlined papaya tomato)
+  list(TRANSFORM _outlined PREPEND ${_root}/presets/)
+  list(TRANSFORM _outlined APPEND .json)
+  add_test(NAME outline-levels COMMAND verdant-check --outline-levels ${_outlined})
 endif()
