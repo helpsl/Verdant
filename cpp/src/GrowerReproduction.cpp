@@ -1003,17 +1003,16 @@ struct ReproductionPass {
       normal = {1, 0, 0};
     }
     if (!options.noCalyx && !(options.cupuleCover > 0)) {
-      const double calyxRadius = maxRadius * (polarIndent > 0.1 ? 0.28 : 0.58), calyxDepth = maxRadius * 0.26;
-      if (outlineTolerance > 0) {
-        // a lens round the fruit's axis: slices for its rim's circle, stacks for its section's
-        // sharpest bend (an ellipse's, a / b² where its arc runs b a radian), each within half
-        // the tolerance, as the body's
-        const int slices = static_cast<int>(js::Max(5, js::Ceil(js::PI * js::Sqrt(calyxRadius / outlineTolerance))));
-        const int stacks = static_cast<int>(js::Max(3, js::Ceil(js::PI * js::Sqrt(js::Max(calyxRadius, calyxDepth) / (4 * outlineTolerance)))));
-        emitSphereAxis(point, direction, calyxRadius, calyxDepth, HexRgb(config.calyxColor.view()), wind, order, occlusion, stacks, slices);
-      } else {
-        emitSphere(point, calyxRadius, calyxDepth, HexRgb(config.calyxColor.view()), wind, order, occlusion, 3, 5);
-      }
+      const Color calyxRgb = HexRgb(config.calyxColor.view());
+      const bool starred = js::Round(config.fruitCalyxSepals) >= 1;
+      // a star of sepals keeps a small disc of receptacle at its heart
+      const double calyxRadius = maxRadius * (polarIndent > 0.1 ? 0.28 : 0.58) * (starred ? 0.45 : 1), calyxDepth = maxRadius * 0.26 * (starred ? 0.35 : 1);
+      // a lens round the fruit's axis, with or without a tolerance: slices for its rim's circle,
+      // stacks for its section's sharpest bend (an ellipse's, a / b² where its arc runs b a
+      // radian), each within half the tolerance, as the body's
+      const int slices = outlineTolerance > 0 ? static_cast<int>(js::Max(5, js::Ceil(js::PI * js::Sqrt(calyxRadius / outlineTolerance)))) : 5;
+      const int stacks = outlineTolerance > 0 ? static_cast<int>(js::Max(3, js::Ceil(js::PI * js::Sqrt(js::Max(calyxRadius, calyxDepth) / (4 * outlineTolerance))))) : 3;
+      emitSphereAxis(point, direction, calyxRadius, calyxDepth, calyxRgb, wind, order, occlusion, stacks, slices);
     }
     MeshBuffer& mesh = reproduction();
     // a truncated fruit: its profile cut short of the distal end, closed by a flat face
@@ -1051,6 +1050,54 @@ struct ReproductionPass {
       while (lower + 2 < fittedRings.size() && fittedRings[lower + 1] <= share) lower++;
       return static_cast<double>(lower) + Clamp((share - fittedRings[lower]) / (fittedRings[lower + 1] - fittedRings[lower]), 0, 1);
     };
+    // a star of sepals, each laid over the fruit's shoulder: rows out from its base along the
+    // body as drawn, a little clear of it, each as broad as a lanceolate sepal there
+    const int sepals = options.noCalyx || options.cupuleCover > 0 ? 0 : static_cast<int>(Clamp(js::Round(config.fruitCalyxSepals), 0, 12));
+    if (sepals > 0) {
+      const Color calyxRgb = HexRgb(config.calyxColor.view());
+      const double sepalLength = maxRadius * Clamp(config.fruitCalyxSepalLength, 0.1, 0.95), halfWidth = sepalLength * Clamp(config.fruitCalyxSepalWidth, 0.05, 1) * 0.5;
+      const double clearance = maxRadius * 0.03;
+      // the drawn body's profile from its base (straight between rings), as (off the axis, along
+      // it) and the length walked to each point
+      std::vector<std::array<double, 3>> profile = {{0, 0, 0}};
+      for (int ring = 0; ring <= rings; ring++) {
+        const double u = (fitOutline ? fittedRings[size_t(ring)] : static_cast<double>(ring) / rings) * kept;
+        const double off = ringRadiusAt(u), along = u * length + axisOffsetAt(u) - axisOffsetAt(0);
+        profile.push_back({off, along, profile.back()[2] + js::Hypot(off - profile.back()[0], along - profile.back()[1])});
+      }
+      auto profileAtLength = [&](double walked) {
+        size_t i = 1;
+        while (i + 1 < profile.size() && profile[i][2] < walked) i++;
+        const double share = Clamp((walked - profile[i - 1][2]) / js::Max(1e-12, profile[i][2] - profile[i - 1][2]), 0, 1);
+        return std::array<double, 2>{Mix(profile[i - 1][0], profile[i][0], share), Mix(profile[i - 1][1], profile[i][1], share)};
+      };
+      const Vec3 firstSide = vector3::Norm(vector3::Perp(js::Abs(direction[1]) < 0.9 ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, direction)), secondSide = vector3::Cross(firstSide, direction);
+      // rows enough for its outline's and the shoulder's bends within half the tolerance
+      const int sepalRows = outlineTolerance > 0 ? static_cast<int>(js::Max({6.0, js::Ceil(js::PI * js::Sqrt(halfWidth / (8 * halfTolerance))), js::Ceil(sepalLength / js::Sqrt(8 * maxRadius * halfTolerance))})) : 6;
+      for (int k = 0; k < sepals; k++) {
+        const double theta = 2 * js::PI * k / sepals;
+        const Vec3 radial = vector3::Add(vector3::Scale(firstSide, js::Cos(theta)), vector3::Scale(secondSide, js::Sin(theta))), side = vector3::Cross(direction, radial);
+        auto centreAt = [&](double t) {
+          const std::array<double, 2> at = profileAtLength(t * sepalLength);
+          return vector3::AddScaled(vector3::AddScaled(point, radial, at[0]), direction, at[1]);
+        };
+        const uint32_t first = mesh.count;
+        for (int row = 0; row <= sepalRows; row++) {
+          const double t = static_cast<double>(row) / sepalRows, width = halfWidth * js::Sin(js::Pow(t, 0.6) * js::PI);
+          const Vec3 along = vector3::Sub(centreAt(js::Min(1, t + 0.02)), centreAt(js::Max(0, t - 0.02)));
+          Vec3 normal = vector3::Norm(vector3::Cross(side, along));
+          if (vector3::Dot(normal, vector3::Sub(radial, direction)) < 0) normal = vector3::Scale(normal, -1);
+          const Vec3 centre = vector3::AddScaled(centreAt(t), normal, clearance);
+          const Color color = color3::Scale(calyxRgb, 1 + 0.08 * t);
+          mesh.addVertex(vector3::AddScaled(centre, side, -width), normal, 0, t, color, wind, order, occlusion);
+          mesh.addVertex(vector3::AddScaled(centre, side, width), normal, 1, t, color, wind, order, occlusion);
+        }
+        for (int row = 0; row < sepalRows; row++) {
+          const uint32_t lower = first + static_cast<uint32_t>(row * 2);
+          mesh.quad(lower, lower + 1, lower + 2, lower + 3);
+        }
+      }
+    }
     const double ringStep = length * kept / rings;
     const uint32_t baseVertex = mesh.count;
     struct SpinePoint {
