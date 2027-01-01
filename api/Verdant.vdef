@@ -540,7 +540,21 @@ export type Preset = VerdantPreset;
 // and rhizomeLeafSpan01 of its side, so the fern's fronds meet in a crown, not round a bare dome.
 // The plants with those inflorescences, and the fern, change.
 // Every plant's key changes.
-const API_VERSION: i32 = 45
+// 46: leaves don't cut through each other: after the foliage is placed, a live leaf instance
+// that cuts through an older one (by more than 0.5 mm) is turned about its base, about the
+// axis that lifts it off the other or its own width, normal or length axis, by as little as
+// clears it (at most 36 degrees; the older one turns too where that is not enough), its
+// brightness taken again for its new lie (a tomato's 4 pairs of crossing leaves, 89 mm of
+// crossing in all, now none; a rose's 1367 pairs, 26 m, now 181, 0.46 m). Leaves drawn as one
+// mesh (a rosette's, a frond's pinnae, organsAsMesh) are not turned. A scape
+// (inflorescence.scapeCount) and the axis it carries (a raceme's, panicle's or tiered whorl's
+// rachis, a scorpioid cyme's axis) are one stalk: the scape's curve, then the axis from its
+// top going on along it, the rings shared at the joint and the radius carried on (a panicle's
+// rachis on a scape half the scape's radius, as a raceme's; a buttercup's was 7 mm on a 1 mm
+// scape top, its branches 2.5 mm, now no thicker than 0.8 of the axis), with the scape's sway
+// anchor, its culm leaves, and the site's timeline (its phenology offset included). The plants
+// with leaf instances that crossed, and those with such scapes, change.
+const API_VERSION: i32 = 46
 
 // A pass of the build as it starts: its name, and the fraction of the build done.
 event Progress(pass: string, fraction: f64)

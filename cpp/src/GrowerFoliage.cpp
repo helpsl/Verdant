@@ -672,4 +672,368 @@ std::vector<NodeFrame> Grower::frames(const std::vector<Node*>& nodes) {
   return nodeFrames;
 }
 
+// keeping the leaves apart
+namespace {
+// a blade passing through another by less than this either side of its plane touches it
+constexpr double LEAF_CONTACT_M = 0.0005;
+// a leaf turned about its base to clear another in steps of this, as far as so many (36
+// degrees): a petiole's bend or pulvinus turns a blade out of another's way (the leaf mosaic);
+// and so many times round the leaves
+constexpr double LEAF_APART_STEP_RAD = 0.07;
+constexpr int LEAF_APART_STEPS = 9, LEAF_APART_ROUNDS = 3;
+// the cells its neighbours' triangles are found in, at least (else as large as twice their
+// mean); a template's triangles in runs of so many, each with its ball, to pass over those far
+// from a leaf; and the level that stands in for a blade, the first of at most so many triangles
+constexpr double LEAF_APART_CELL_M = 0.005;
+constexpr size_t LEAF_APART_RUN = 16;
+constexpr size_t LEAF_APART_TRIANGLES = 160;
+using Triangle = std::array<Vec3, 3>;
+// whether the segment p..q passes through triangle t (Möller–Trumbore)
+bool SegmentThrough(const Vec3& p, const Vec3& q, const Triangle& t) {
+  const Vec3 e1 = vector3::Sub(t[1], t[0]), e2 = vector3::Sub(t[2], t[0]), d = vector3::Sub(q, p), s = vector3::Sub(p, t[0]);
+  const Vec3 h = vector3::Cross(d, e2);
+  const double det = vector3::Dot(e1, h);
+  if (!(std::fabs(det) > 1e-18)) return false;
+  const double u = vector3::Dot(s, h) / det;
+  if (u < 0 || u > 1) return false;
+  const Vec3 across = vector3::Cross(s, e1);
+  const double v = vector3::Dot(d, across) / det;
+  if (v < 0 || u + v > 1) return false;
+  const double along = vector3::Dot(e2, across) / det;
+  return along >= 0 && along <= 1;
+}
+// how far triangle a passes through b's plane: the lesser of its reach either side
+double ThroughPlane(const Triangle& a, const Triangle& b) {
+  const Vec3 normal = vector3::Cross(vector3::Sub(b[1], b[0]), vector3::Sub(b[2], b[0]));
+  const double length = vector3::Len(normal);
+  if (!(length > 0)) return 0;
+  double above = 0, below = 0;
+  for (const Vec3& corner : a) {
+    const double d = vector3::Dot(vector3::Sub(corner, b[0]), normal) / length;
+    above = js::Max(above, d);
+    below = js::Max(below, -d);
+  }
+  return js::Min(above, below);
+}
+// whether two triangles cut through each other (more than touch)
+bool TrianglesCross(const Triangle& a, const Triangle& b) {
+  int hits = 0;
+  for (size_t e = 0; e < 3; e++) hits += static_cast<int>(SegmentThrough(a[e], a[(e + 1) % 3], b)) + static_cast<int>(SegmentThrough(b[e], b[(e + 1) % 3], a));
+  return hits >= 2 && js::Min(ThroughPlane(a, b), ThroughPlane(b, a)) >= LEAF_CONTACT_M;
+}
+uint64_t CellKey(double x, double y, double z) {
+  auto code = [](double value) { return static_cast<uint64_t>(static_cast<int64_t>(value) + (int64_t{1} << 20)) & 0x1fffff; };
+  return (code(x) << 42) | (code(y) << 21) | code(z);
+}
+size_t CellSlot(uint64_t key, size_t slots) { return static_cast<size_t>((key * 0x9e3779b97f4a7c15ull) >> 40) & (slots - 1); }
+} // namespace
+
+void Grower::keepLeavesApart() {
+  // a template's triangles in runs of LEAF_APART_RUN, each with the ball round it (template units)
+  struct Run {
+    Vec3 centre;
+    double radius;
+    size_t first, count;
+  };
+  struct Placed {
+    size_t set, row;
+    double appear;
+    Vec3 low, high;
+    bool crossing;
+  };
+  std::vector<std::vector<Run>> runsOf(leafSets.size());
+  std::vector<double> reachOf(leafSets.size(), 0);
+  std::vector<size_t> levelOf(leafSets.size(), 0);
+  std::vector<Placed> placed;
+  for (size_t s = 0; s < leafSets.size(); s++) {
+    LeafSet& set = leafSets[s];
+    if (!set.bladeLods || set.isWood || set.needlesPerInstance > 0 || set.lods.empty() || set.lods[0].indices.empty()) continue;
+    // (a coarse level stands in for the blade: the first of at most LEAF_APART_TRIANGLES)
+    size_t level = 0;
+    while (level + 1 < set.lods.size() && (set.lods[level].indices.empty() || set.lods[level].indices.size() > LEAF_APART_TRIANGLES * 3)) level++;
+    if (set.lods[level].indices.empty()) level = 0;
+    levelOf[s] = level;
+    const MeshBuffer& mesh = set.lods[level];
+    auto vertex = [&](size_t i) {
+      const size_t v = mesh.indices[i] * size_t{3};
+      return Vec3{mesh.positions[v], mesh.positions[v + 1], mesh.positions[v + 2]};
+    };
+    const size_t triangleCount = mesh.indices.size() / 3;
+    for (size_t first = 0; first < triangleCount; first += LEAF_APART_RUN) {
+      Run run{{0, 0, 0}, 0, first, std::min(LEAF_APART_RUN, triangleCount - first)};
+      Vec3 low{js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY}, high = vector3::Scale(low, -1);
+      for (size_t i = first * 3; i < (first + run.count) * 3; i++)
+        for (size_t k = 0; k < 3; k++) {
+          low[k] = js::Min(low[k], vertex(i)[k]);
+          high[k] = js::Max(high[k], vertex(i)[k]);
+        }
+      run.centre = vector3::Lerp(low, high, 0.5);
+      for (size_t i = first * 3; i < (first + run.count) * 3; i++) run.radius = js::Max(run.radius, vector3::Len(vector3::Sub(vertex(i), run.centre)));
+      for (size_t i = first * 3; i < (first + run.count) * 3; i++) reachOf[s] = js::Max(reachOf[s], vector3::Len(vertex(i)));
+      runsOf[s].push_back(run);
+    }
+    for (size_t row = 0; row < static_cast<size_t>(set.instanceCount); row++) placed.push_back({s, row, set.life[row * 2], {}, {}, false});
+  }
+  if (placed.size() < 2) return;
+  // the older leaf holds its place, the younger turns
+  std::stable_sort(placed.begin(), placed.end(), [](const Placed& a, const Placed& b) { return a.appear < b.appear; });
+  auto rowOf = [&](const Placed& leaf) { return leafSets[leaf.set].instances.data() + leaf.row * LEAF_INST_STRIDE; };
+  auto placedPoint = [](const float* row, double x, double y, double z) {
+    return Vec3{row[0] + row[3] * x + row[6] * y + row[9] * z, row[1] + row[4] * x + row[7] * y + row[10] * z, row[2] + row[5] * x + row[8] * y + row[11] * z};
+  };
+  auto scaleOf = [](const float* row) { return js::Max({vector3::Len({row[3], row[4], row[5]}), vector3::Len({row[6], row[7], row[8]}), vector3::Len({row[9], row[10], row[11]})}); };
+  auto boxMeets = [](const Vec3& aLow, const Vec3& aHigh, const Vec3& bLow, const Vec3& bHigh) {
+    return aLow[0] <= bHigh[0] && aHigh[0] >= bLow[0] && aLow[1] <= bHigh[1] && aHigh[1] >= bLow[1] && aLow[2] <= bHigh[2] && aHigh[2] >= bLow[2];
+  };
+  auto triangleBox = [](const Triangle& t, Vec3& low, Vec3& high) {
+    for (size_t k = 0; k < 3; k++) {
+      low[k] = js::Min({t[0][k], t[1][k], t[2][k]});
+      high[k] = js::Max({t[0][k], t[1][k], t[2][k]});
+    }
+  };
+  // where a leaf can reach as it turns (by turn, radians): a ball round each of its runs
+  std::vector<std::pair<Vec3, double>> reachBalls;
+  auto reachOfRuns = [&](const Placed& leaf, const float* row, double turn) {
+    reachBalls.clear();
+    const Vec3 base{row[0], row[1], row[2]};
+    const double scale = scaleOf(row);
+    for (const Run& run : runsOf[leaf.set]) {
+      const Vec3 centre = placedPoint(row, run.centre[0], run.centre[1], run.centre[2]);
+      reachBalls.emplace_back(centre, run.radius * scale + vector3::Len(vector3::Sub(centre, base)) * turn);
+    }
+  };
+  // a leaf's triangles as placed by row (with low, those of its runs within low..high and the
+  // reach balls)
+  auto trianglesOf = [&](const Placed& leaf, const float* row, std::vector<Triangle>& out, const Vec3* low, const Vec3* high, std::vector<size_t>* owners, size_t owner) {
+    const MeshBuffer& mesh = leafSets[leaf.set].lods[levelOf[leaf.set]];
+    const double scale = scaleOf(row);
+    for (const Run& run : runsOf[leaf.set]) {
+      if (low) {
+        const Vec3 centre = placedPoint(row, run.centre[0], run.centre[1], run.centre[2]);
+        const double radius = run.radius * scale;
+        if (!boxMeets(vector3::AddScaled(centre, {1, 1, 1}, -radius), vector3::AddScaled(centre, {1, 1, 1}, radius), *low, *high)) continue;
+        bool meets = false;
+        for (size_t b = 0; b < reachBalls.size() && !meets; b++) meets = vector3::Len(vector3::Sub(centre, reachBalls[b].first)) <= radius + reachBalls[b].second;
+        if (!meets) continue;
+      }
+      for (size_t i = run.first * 3; i < (run.first + run.count) * 3; i += 3) {
+        Triangle t;
+        for (size_t c = 0; c < 3; c++) {
+          const size_t v = mesh.indices[i + c] * size_t{3};
+          t[c] = placedPoint(row, mesh.positions[v], mesh.positions[v + 1], mesh.positions[v + 2]);
+        }
+        if (low) {
+          Vec3 from, to;
+          triangleBox(t, from, to);
+          if (!boxMeets(from, to, *low, *high)) continue;
+          bool meets = false;
+          for (size_t b = 0; b < reachBalls.size() && !meets; b++) {
+            double gap = 0;
+            for (size_t k = 0; k < 3; k++) {
+              const double out = js::Max(js::Max(from[k] - reachBalls[b].first[k], reachBalls[b].first[k] - to[k]), 0);
+              gap += out * out;
+            }
+            meets = gap <= reachBalls[b].second * reachBalls[b].second;
+          }
+          if (!meets) continue;
+        }
+        out.push_back(t);
+        if (owners) owners->push_back(owner);
+      }
+    }
+  };
+  auto boxOf = [&](const std::vector<Triangle>& triangles, Vec3& low, Vec3& high) {
+    low = {js::POSITIVE_INFINITY, js::POSITIVE_INFINITY, js::POSITIVE_INFINITY};
+    high = vector3::Scale(low, -1);
+    for (const Triangle& t : triangles) {
+      Vec3 from, to;
+      triangleBox(t, from, to);
+      for (size_t k = 0; k < 3; k++) {
+        low[k] = js::Min(low[k], from[k]);
+        high[k] = js::Max(high[k], to[k]);
+      }
+    }
+  };
+  // the placed leaves, by cells as large as a mean leaf's reach
+  double cell = 0;
+  for (const Placed& leaf : placed) cell += reachOf[leaf.set] * scaleOf(rowOf(leaf)) / static_cast<double>(placed.size());
+  if (!(cell > 0)) return;
+  auto leafCell = [&](double value) { return static_cast<int64_t>(std::floor(value / cell)); };
+  std::map<std::array<int64_t, 3>, std::vector<size_t>> cells;
+  auto addToCells = [&](size_t i) {
+    const Placed& leaf = placed[i];
+    for (int64_t x = leafCell(leaf.low[0]); x <= leafCell(leaf.high[0]); x++)
+      for (int64_t y = leafCell(leaf.low[1]); y <= leafCell(leaf.high[1]); y++)
+        for (int64_t z = leafCell(leaf.low[2]); z <= leafCell(leaf.high[2]); z++) {
+          std::vector<size_t>& inCell = cells[{x, y, z}];
+          if (inCell.empty() || inCell.back() != i) inCell.push_back(i);
+        }
+  };
+  std::vector<Triangle> own, turned, near;
+  std::vector<size_t> nearOwner, stamp(placed.size(), 0), seen;
+  // the others' triangles by fine cell: each slot's latest entry, each entry the one before it in its slot
+  struct CellEntry {
+    uint64_t key;
+    uint32_t triangle, next;
+  };
+  std::vector<CellEntry> cellEntries;
+  std::vector<std::array<Vec3, 2>> nearBoxes;
+  std::vector<uint32_t> cellHeads;
+  double fineCell = LEAF_APART_CELL_M;
+  size_t visitLeaf = 0, visit = 0;
+  // the others' triangles within low..high and the reach balls, with the fine cells they lie in
+  auto gatherNear = [&](size_t i, const Vec3& low, const Vec3& high) {
+    near.clear();
+    nearOwner.clear();
+    visitLeaf++;
+    for (int64_t x = leafCell(low[0]); x <= leafCell(high[0]); x++)
+      for (int64_t y = leafCell(low[1]); y <= leafCell(high[1]); y++)
+        for (int64_t z = leafCell(low[2]); z <= leafCell(high[2]); z++) {
+          auto found = cells.find({x, y, z});
+          if (found == cells.end()) continue;
+          for (size_t j : found->second) {
+            if (j == i || stamp[j] == visitLeaf) continue;
+            stamp[j] = visitLeaf;
+            if (boxMeets(placed[j].low, placed[j].high, low, high)) trianglesOf(placed[j], rowOf(placed[j]), near, &low, &high, &nearOwner, j);
+          }
+        }
+    // (cells about as large as the triangles)
+    double extent = 0;
+    for (const Triangle& t : near) {
+      double largest = 0;
+      for (size_t k = 0; k < 3; k++) largest = js::Max(largest, js::Max({t[0][k], t[1][k], t[2][k]}) - js::Min({t[0][k], t[1][k], t[2][k]}));
+      extent += largest;
+    }
+    fineCell = js::Max(LEAF_APART_CELL_M, near.empty() ? 0 : 2 * extent / static_cast<double>(near.size()));
+    size_t slots = 16;
+    while (slots < near.size() * 4) slots *= 2;
+    cellHeads.assign(slots, UINT32_MAX);
+    cellEntries.clear();
+    nearBoxes.resize(near.size());
+    for (size_t t = 0; t < near.size(); t++) {
+      Vec3& from = nearBoxes[t][0];
+      Vec3& to = nearBoxes[t][1];
+      triangleBox(near[t], from, to);
+      for (double x = std::floor(from[0] / fineCell); x <= std::floor(to[0] / fineCell); x++)
+        for (double y = std::floor(from[1] / fineCell); y <= std::floor(to[1] / fineCell); y++)
+          for (double z = std::floor(from[2] / fineCell); z <= std::floor(to[2] / fineCell); z++) {
+            const uint64_t key = CellKey(x, y, z);
+            uint32_t& head = cellHeads[CellSlot(key, slots)];
+            cellEntries.push_back({key, static_cast<uint32_t>(t), head});
+            head = static_cast<uint32_t>(cellEntries.size() - 1);
+          }
+    }
+    seen.assign(near.size(), 0);
+  };
+  // how many of the triangles' crossings with the others' (at most limit); mark: each other leaf
+  // crossed marked; lever: the turns that take them out of the others' planes summed
+  Vec3 leverSum{0, 0, 0}, firstNormal{0, 0, 0}, leverBase{0, 0, 0};
+  auto crossings = [&](const std::vector<Triangle>& triangles, size_t limit, bool mark, bool lever = false) {
+    size_t count = 0;
+    for (size_t t = 0; t < triangles.size() && count < limit; t++) {
+      visit++;
+      Vec3 from, to;
+      triangleBox(triangles[t], from, to);
+      for (double x = std::floor(from[0] / fineCell); x <= std::floor(to[0] / fineCell); x++)
+        for (double y = std::floor(from[1] / fineCell); y <= std::floor(to[1] / fineCell); y++)
+          for (double z = std::floor(from[2] / fineCell); z <= std::floor(to[2] / fineCell); z++) {
+            const uint64_t key = CellKey(x, y, z);
+            for (uint32_t e = cellHeads[CellSlot(key, cellHeads.size())]; e != UINT32_MAX; e = cellEntries[e].next) {
+              const CellEntry& entry = cellEntries[e];
+              if (entry.key != key || seen[entry.triangle] == visit) continue;
+              seen[entry.triangle] = visit;
+              if (!boxMeets(from, to, nearBoxes[entry.triangle][0], nearBoxes[entry.triangle][1]) || !TrianglesCross(triangles[t], near[entry.triangle])) continue;
+              count++;
+              if (mark) placed[nearOwner[entry.triangle]].crossing = true;
+              if (lever) {
+                // the turn that takes this crossing out of the other's plane
+                const Triangle& other = near[entry.triangle];
+                Vec3 normal = vector3::Norm(vector3::Cross(vector3::Sub(other[1], other[0]), vector3::Sub(other[2], other[0])));
+                if (vector3::Dot(firstNormal, firstNormal) == 0) firstNormal = normal;
+                if (vector3::Dot(normal, firstNormal) < 0) normal = vector3::Scale(normal, -1);
+                const Vec3 middle = vector3::Scale(vector3::Add(vector3::Add(triangles[t][0], triangles[t][1]), triangles[t][2]), 1.0 / 3);
+                leverSum = vector3::Add(leverSum, vector3::Cross(vector3::Sub(middle, leverBase), normal));
+              }
+            }
+          }
+    }
+    return count;
+  };
+  const LeafTone tone(config);
+  // the first time round each against those before it; then each left crossing another against
+  // all the others, so that an older leaf turns where a younger one's base lies in its way
+  for (int round = 0; round < LEAF_APART_ROUNDS; round++) {
+    for (size_t i = 0; i < placed.size(); i++) {
+      Placed& leaf = placed[i];
+      if (round > 0 && !leaf.crossing) continue;
+      leaf.crossing = false;
+      float* row = rowOf(leaf);
+      own.clear();
+      trianglesOf(leaf, row, own, nullptr, nullptr, nullptr, 0);
+      boxOf(own, leaf.low, leaf.high);
+      reachOfRuns(leaf, row, 0);
+      gatherNear(i, leaf.low, leaf.high);
+      size_t least = near.empty() ? 0 : crossings(own, SIZE_MAX, false);
+      if (least > 0) {
+        // the others within where it can turn to: its box, grown by the most its farthest point moves
+        const double moved = reachOf[leaf.set] * scaleOf(row) * LEAF_APART_STEPS * LEAF_APART_STEP_RAD;
+        reachOfRuns(leaf, row, LEAF_APART_STEPS * LEAF_APART_STEP_RAD);
+        gatherNear(i, vector3::AddScaled(leaf.low, {1, 1, 1}, -moved), vector3::AddScaled(leaf.high, {1, 1, 1}, moved));
+        const Vec3 base{row[0], row[1], row[2]};
+        leverSum = firstNormal = {0, 0, 0};
+        leverBase = base;
+        least = crossings(own, SIZE_MAX, false, true);
+        const std::array<Vec3, 3> axes{Vec3{row[3], row[4], row[5]}, Vec3{row[6], row[7], row[8]}, Vec3{row[9], row[10], row[11]}};
+        // first about the axis that takes its crossings out of the others' planes, then about its
+        // own width (up and down), normal (sideways) and midrib
+        const std::array<Vec3, 4> pivots{vector3::Len(leverSum) > 1e-12 ? leverSum : axes[0], axes[0], axes[1], axes[2]};
+        std::array<float, LEAF_INST_STRIDE> best{}, trial{};
+        bool turnedBest = false;
+        auto turnedCount = [&](const Vec3& pivot, double angle, size_t limit) {
+          std::copy(row, row + LEAF_INST_STRIDE, trial.begin());
+          for (size_t a = 0; a < 3; a++) {
+            const Vec3 axis = vector3::RotAxis(axes[a], pivot, angle);
+            for (size_t k = 0; k < 3; k++) trial[3 + a * 3 + k] = static_cast<float>(axis[k]);
+          }
+          turned.clear();
+          trianglesOf(leaf, trial.data(), turned, nullptr, nullptr, nullptr, 0);
+          return crossings(turned, limit, false);
+        };
+        // each way tried at its full turn first (none helping: the way passed over), then a
+        // step further each time till it clears them
+        for (size_t pivotAxis = 0; pivotAxis < pivots.size() && least > 0; pivotAxis++)
+          for (double sign : {1.0, -1.0}) {
+            const Vec3 pivot = vector3::Norm(pivots[pivotAxis]);
+            const size_t fullCount = turnedCount(pivot, sign * LEAF_APART_STEPS * LEAF_APART_STEP_RAD, least);
+            if (fullCount >= least) continue;
+            const std::array<float, LEAF_INST_STRIDE> full = trial;
+            bool cleared = false;
+            for (int step = 1; step < LEAF_APART_STEPS && !cleared; step++)
+              if (turnedCount(pivot, sign * step * LEAF_APART_STEP_RAD, 1) == 0) {
+                cleared = true;
+                least = 0;
+                best = trial;
+              }
+            if (!cleared) {
+              least = fullCount;
+              best = full;
+            }
+            turnedBest = true;
+            if (least == 0) break;
+          }
+        if (turnedBest) {
+          std::copy(best.begin() + 3, best.begin() + 12, row + 3);
+          row[16] = static_cast<float>(tone.brightness(base, vector3::Norm({row[9], row[10], row[11]})));
+          own.clear();
+          trianglesOf(leaf, row, own, nullptr, nullptr, nullptr, 0);
+          boxOf(own, leaf.low, leaf.high);
+        }
+        // (left crossing some: it and they are tried again)
+        if (least > 0) leaf.crossing = crossings(own, SIZE_MAX, true) > 0;
+      }
+      addToCells(i);
+    }
+  }
+}
+
 } // namespace verdant

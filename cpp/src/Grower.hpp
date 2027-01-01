@@ -879,6 +879,9 @@ public:
   // set's gone rows, made on first use over a box holding every node
   LeafSet::Gone& goneOf(LeafSet& set);
   std::optional<std::array<std::array<float, 3>, 2>> goneBox; // (its least corner, its span)
+  // the live leaf instances turned about their bases, each younger one as little as clears the
+  // older ones it cut through
+  void keepLeavesApart();
   void addLeafInstance(LeafSet& set, const Vec3& basePoint, const Vec3& outDirection, const Vec3& sideHint, double length,
                        const Vec3& wind, double order);
   static std::vector<NodeFrame> frames(const std::vector<Node*>& nodes);
@@ -945,6 +948,14 @@ public:
     uint32_t uniqueId = 0;
     int anchorTube = -1, matureNodeIndex = -1, tagIndex = -1;
     const Site* lastYear = nullptr; // a site moved onto a cluster's template: its place last year
+    // a scape that carries its inflorescence's axis on as one stalk (made with the axis): its
+    // curve's base, control point and top, its culm's index and its sway's phase
+    struct Scape {
+      Vec3 base, control, top;
+      int culm = 0;
+      double phase = 0;
+    };
+    std::optional<Scape> scape;
   };
   // the reference tree's candidate sites on its clusters
   struct SiteCandidate {
