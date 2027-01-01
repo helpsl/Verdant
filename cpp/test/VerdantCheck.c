@@ -1,4 +1,4 @@
-/* verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --stalk-ends | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks | --blade-levels | --axes] PRESET.json ...
+/* verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --stalk-ends | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks | --blade-levels | --outline-levels | --axes] PRESET.json ...
  *
  * Grows each preset (presets/<name>.json: its "params" member, the JSON VerdantGenerate
  * takes) and prints a line of hashes of what the library gave:
@@ -66,6 +66,15 @@
  * 10% of level 0's (a ruffled blade's: level 1's); and PlantOutput.bladeFeatureDroppedM is 0 at 0,
  * over 0 at a level that loses lobes. It prints each level's triangles, area and lobes.
  *
+ * --outline-levels checks instead that HostOptions.outlineToleranceM as a list gives each
+ * template it shapes a full level for each tolerance: grown without it, at 0.25 mm, at 1 mm and
+ * at [0.25 mm, 1 mm, 0], each leaf or fruit template with Template.lodDeviationM has three full
+ * levels, the first as at 0.25 mm alone, the second as at 1 mm alone, the third (if not null) as
+ * without the option, and its coarse levels after them as without it; each level's distance at
+ * most its tolerance (0.25 mm, 1 mm; a blade's twice it, where its rows stop short of a sharp
+ * tip); a template without lodDeviationM as at 0.25 mm alone. It prints each such template's
+ * triangles and distance a level, and the grows' times.
+ *
  * --axes checks instead that each preset's inflorescence axes (a stalk others start on short
  * of its end: a raceme's rachis, a cyme's or a panicle's axis) are each one stalk: one side count
  * along it, each ring square to the mean direction of the segments either side, its base ring
@@ -83,6 +92,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "Verdant.h"
 
@@ -2295,6 +2305,128 @@ static int bladeLevelsCheck(const char* path, const char* name) {
   return ok;
 }
 
+/* --outline-levels: each template's levels as hashes of their positions and indices (0: null),
+ * their triangles, and its lodDeviationM, in one grow */
+#define OUTLINE_TEMPLATES_MAX 256
+#define OUTLINE_LEVELS_MAX 12
+typedef struct OutlineTemplate {
+  int kind, levelCount, deviationCount;
+  uint64_t level[OUTLINE_LEVELS_MAX];
+  uint32_t triangles[OUTLINE_LEVELS_MAX];
+  double deviation[OUTLINE_LEVELS_MAX];
+} OutlineTemplate;
+typedef struct OutlineGrow {
+  int count;
+  double seconds;
+  OutlineTemplate templates[OUTLINE_TEMPLATES_MAX];
+} OutlineGrow;
+static int outlineGrow(OutlineGrow* grow, const char* paramsJson, size_t paramsLength, const char* tolerance, const char* name) {
+  char more[200];
+  snprintf(more, sizeof more, "\"roots.belowGround\": false%s%s", tolerance ? ", \"outlineToleranceM\": " : "", tolerance ? tolerance : "");
+  char* params = withMembers(paramsJson, paramsLength, more);
+  const clock_t start = clock();
+  const VerdantBlock* grown = whole(VerdantGenerate(params, (uint32_t)strlen(params), 0, NULL, 0));
+  grow->seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
+  free(params);
+  memset(grow->templates, 0, sizeof grow->templates);
+  grow->count = 0;
+  if (!grown) {
+    fprintf(stderr, "%s: did not grow with outlineToleranceM %s\n", name, tolerance ? tolerance : "absent");
+    return 0;
+  }
+  uint32_t templateCount = 0;
+  const VerdantTemplate* templates = VerdantPlantResultGetTemplates(grown, VerdantPlantResultOf(grown), &templateCount);
+  for (uint32_t t = 0; t < templateCount && t < OUTLINE_TEMPLATES_MAX; t++) {
+    OutlineTemplate* out = &grow->templates[t];
+    out->kind = templates[t].kind;
+    uint32_t partCount = 0, lodCount = 0, deviationCount = 0;
+    const VerdantTemplatePart* parts = VerdantTemplateGetParts(grown, &templates[t], &partCount);
+    for (uint32_t p = 0; p < partCount; p++) {
+      const uint32_t* lods = VerdantTemplatePartGetLods(grown, &parts[p], &lodCount);
+      for (uint32_t k = 0; k < lodCount && k < OUTLINE_LEVELS_MAX; k++) {
+        if ((int)k >= out->levelCount) out->levelCount = (int)k + 1;
+        if (!lods[k]) continue;
+        const VerdantTemplateMesh* mesh = (const VerdantTemplateMesh*)VerdantBlockData(grown, lods[k]);
+        uint32_t count = 0, indexCount = 0, width = 0;
+        const uint16_t* position = VerdantTemplateMeshGetPosition(grown, mesh, &count);
+        const void* index = VerdantTemplateMeshGetIndex(grown, mesh, &indexCount, &width);
+        uint64_t h = out->level[k] ? out->level[k] : FNV_OFFSET;
+        h = fnv(h, position, (size_t)mesh->vertexCount * 3 * sizeof(uint16_t));
+        h = fnv(h, mesh->positionMin, sizeof mesh->positionMin);
+        h = fnv(h, mesh->positionRange, sizeof mesh->positionRange);
+        h = fnv(h, index, (size_t)indexCount * width);
+        out->level[k] = h;
+        out->triangles[k] += indexCount / 3;
+      }
+    }
+    const double* deviations = VerdantTemplateGetLodDeviationM(grown, &templates[t], &deviationCount);
+    for (uint32_t k = 0; deviations && k < deviationCount && k < OUTLINE_LEVELS_MAX; k++) out->deviation[k] = deviations[k];
+    out->deviationCount = deviations ? (int)deviationCount : 0;
+    grow->count++;
+  }
+  return 1;
+}
+#define OUTLINE_FINE "0.00025"
+#define OUTLINE_MIDDLE "0.001"
+static int outlineLevelsCheck(const char* path, const char* name) {
+  size_t size = 0, paramsLength = 0;
+  char* json = readFile(path, &size);
+  const char* paramsJson = json ? memberValue(json, size, "params", &paramsLength) : NULL;
+  static OutlineGrow plain, fine, middle, listed, two;
+  /* (grown twice without the option: the first grow also sets up what later ones reuse) */
+  int ok = paramsJson && outlineGrow(&plain, paramsJson, paramsLength, NULL, name) && outlineGrow(&plain, paramsJson, paramsLength, NULL, name) && outlineGrow(&fine, paramsJson, paramsLength, OUTLINE_FINE, name) &&
+           outlineGrow(&middle, paramsJson, paramsLength, OUTLINE_MIDDLE, name) &&
+           outlineGrow(&listed, paramsJson, paramsLength, "[" OUTLINE_FINE ", " OUTLINE_MIDDLE ", 0]", name) &&
+           outlineGrow(&two, paramsJson, paramsLength, "[" OUTLINE_FINE ", " OUTLINE_MIDDLE "]", name);
+  if (ok && (listed.count != plain.count || fine.count != plain.count || middle.count != plain.count)) {
+    fprintf(stderr, "%s: %d templates with the list, %d without the option\n", name, listed.count, plain.count);
+    ok = 0;
+  }
+  const double tolerances[2] = {atof(OUTLINE_FINE), atof(OUTLINE_MIDDLE)};
+  int shaped = 0;
+  for (int t = 0; ok && t < listed.count; t++) {
+    const OutlineTemplate *got = &listed.templates[t], *alone = &fine.templates[t], *mid = &middle.templates[t], *before = &plain.templates[t];
+    if (got->deviationCount == 0) {
+      int same = got->levelCount == alone->levelCount;
+      for (int k = 0; same && k < got->levelCount; k++) same = got->level[k] == alone->level[k];
+      if (!same) {
+        fprintf(stderr, "%s: template %d (no lodDeviationM) is not as at " OUTLINE_FINE " alone\n", name, t);
+        ok = 0;
+      }
+      continue;
+    }
+    shaped++;
+    int same = got->deviationCount == 3 && got->level[0] == alone->level[0] && (!got->level[1] || got->level[1] == mid->level[0]) &&
+               (!got->level[2] || got->level[2] == before->level[0]) && got->levelCount - 2 <= before->levelCount;
+    for (int k = 1; same && k + 2 < got->levelCount; k++) same = got->level[k + 2] == before->level[k];
+    /* (within its tolerance, or twice it where a blade's tip or base turns sharper than its rows
+     * can follow: their spans stop at 1/2048 of the blade) */
+    for (int k = 0; same && k < 2; k++) same = got->deviation[k] <= tolerances[k] * (got->kind == VerdantTemplateKindLeaf ? 2 : 1 + 1e-9);
+    printf("     %s %s template %d:", name, got->kind == VerdantTemplateKindFruit ? "fruit" : got->kind == VerdantTemplateKindFlower ? "flower"
+                                                                                                                                     : "leaf",
+           t);
+    for (int k = 0; k < got->levelCount; k++) {
+      if (k < got->deviationCount)
+        printf(" [%u tris, %.3g mm]", got->triangles[k], got->deviation[k] * 1000);
+      else
+        printf(" %u", got->triangles[k]);
+    }
+    printf("\n");
+    if (!same) {
+      fprintf(stderr, "%s: template %d's full levels are not those of its tolerances, or lie farther than them\n", name, t);
+      ok = 0;
+    }
+  }
+  if (ok)
+    printf("ok   %s: %d templates with a level a tolerance; grown in %.2f s without the option, %.2f s at " OUTLINE_FINE ", %.2f s at " OUTLINE_MIDDLE ", %.2f s with the list, %.2f s with [" OUTLINE_FINE ", " OUTLINE_MIDDLE "]\n", name,
+           shaped, plain.seconds, fine.seconds, middle.seconds, listed.seconds, two.seconds);
+  free(joinedBlock);
+  joinedBlock = NULL;
+  VerdantOutputFree();
+  free(json);
+  return ok;
+}
+
 /* The recorded lines, one a preset, sorted by name. */
 typedef struct Golden {
   char (*lines)[LINE_LENGTH];
@@ -2342,11 +2474,12 @@ int main(int argc, char** argv) {
   const int organMesh = argc > 1 && strcmp(argv[1], "--organ-mesh") == 0, loadedFruitStalks = argc > 1 && strcmp(argv[1], "--loaded-fruit-stalks") == 0;
   const int fruitStalks = loadedFruitStalks || (argc > 1 && strcmp(argv[1], "--fruit-stalks") == 0);
   const int bladeLevels = argc > 1 && strcmp(argv[1], "--blade-levels") == 0;
+  const int outlineLevels = argc > 1 && strcmp(argv[1], "--outline-levels") == 0;
   const int inflorescenceAxes = argc > 1 && strcmp(argv[1], "--axes") == 0;
   if (goldenPath || recordPath || mediumShape) first = 3;
-  if (litterMap || everyLight || inBounds || stalkEnds || organMesh || fruitStalks || bladeLevels || inflorescenceAxes) first = 2;
+  if (litterMap || everyLight || inBounds || stalkEnds || organMesh || fruitStalks || bladeLevels || outlineLevels || inflorescenceAxes) first = 2;
   if (first >= argc) {
-    fprintf(stderr, "verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --stalk-ends | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks | --blade-levels | --axes] PRESET.json ...\n");
+    fprintf(stderr, "verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --stalk-ends | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks | --blade-levels | --outline-levels | --axes] PRESET.json ...\n");
     return 2;
   }
   Golden golden = {NULL, 0};
@@ -2391,6 +2524,10 @@ int main(int argc, char** argv) {
     }
     if (bladeLevels) {
       failures += !bladeLevelsCheck(argv[i], name);
+      continue;
+    }
+    if (outlineLevels) {
+      failures += !outlineLevelsCheck(argv[i], name);
       continue;
     }
     if (inflorescenceAxes) {

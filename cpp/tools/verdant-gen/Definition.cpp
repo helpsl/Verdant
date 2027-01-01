@@ -385,6 +385,9 @@ private:
           field.wholePlant = true;
         } else if (attribute.name == "orders" && attribute.args.empty()) {
           field.base = FieldBase::OrderList;
+        } else if (attribute.name == "upTo" && attribute.args.size() == 1 && IsNumber(attribute.args[0]) && attribute.args[0].find_first_of(".e-") == std::string::npos &&
+                   std::strtoll(attribute.args[0].c_str(), nullptr, 10) >= 2 && std::strtoll(attribute.args[0].c_str(), nullptr, 10) <= 9) {
+          field.upTo = static_cast<int>(std::strtoll(attribute.args[0].c_str(), nullptr, 10));
         } else {
           fail("unknown field attribute @" + attribute.name);
         }
@@ -876,6 +879,7 @@ private:
           break;
         }
         if (field.range && field.base != FieldBase::Number && field.base != FieldBase::Colour) failAt(field.line, "@range is for numbers and colours (each channel)");
+        if (field.upTo && (field.base != FieldBase::Number || field.nullable || !declared.has("options"))) failAt(field.line, "@upTo(N) is for a host option's number (f64, not nullable)");
         if (field.chroma && field.base != FieldBase::Colour) failAt(field.line, "@chroma is for colours");
       }
     }
@@ -1054,7 +1058,10 @@ std::vector<Param> Definition::params() const {
   if (const Struct* root = paramsRoot()) walk(*root, "", "", false, nullptr);
   for (const Struct& declared : structs) {
     if (!declared.has("options")) continue;
-    for (const Field& field : declared.fields) list.push_back({&field, field.name, Scope::Option, field.coreName, -1, {}});
+    for (const Field& field : declared.fields) {
+      list.push_back({&field, field.name, Scope::Option, field.coreName, -1, {}});
+      for (int i = 1; i < field.upTo; i++) list.push_back({&field, field.name + "[" + std::to_string(i) + "]", Scope::Option, field.coreName + std::to_string(i), i, {}});
+    }
   }
   return list;
 }

@@ -2573,8 +2573,13 @@ struct HostOptions @options {
   // and its calyx the stacks and slices that keep within it at the fruit's full size (its
   // calyx then turned to the fruit's axis). The coarser levels, the instances and the rest of
   // the plant are as at 0. 0 (the default): the finest level as before. Blades with tears or
-  // holes, tubular blades and the organ sets' meshes keep their rows.
-  outlineToleranceM: f64 = 0 @range(0, 0.01)
+  // holes, tubular blades and the organ sets' meshes keep their rows. A list, finest first
+  // ([0.00025, 0.001, 0]), gives such a template a full level for each, lods[0] .. lods[n - 1],
+  // then its coarse levels: a 0 in it the finest level as without the option, a level no
+  // coarser than the one before null; Template.lodDeviationM says how far each lies from the
+  // shape, so a host picks among them by distance, in one build. A template the tolerance
+  // doesn't shape (a flower) keeps one full level, drawn to the first.
+  outlineToleranceM: f64 = 0 @range(0, 0.01) @upTo(4)
 }
 
 ts {

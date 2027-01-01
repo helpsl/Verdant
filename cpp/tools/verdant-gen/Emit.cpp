@@ -316,9 +316,10 @@ std::string EmitParamList(const Definition& definition) {
     const std::string& value = param.initial.empty() ? *field.initial : param.initial;
     switch (field.base) {
     case FieldBase::Number:
-      kind = field.nullable ? "NullableNumber" : "Number";
+      // (an @upTo list's numbers past its first: null where not given)
+      kind = field.nullable || param.element > 0 ? "NullableNumber" : "Number";
       type = "double";
-      initial = value == "null" ? "NULL_NUMBER" : CppDouble(value);
+      initial = value == "null" || param.element > 0 ? "NULL_NUMBER" : CppDouble(value);
       break;
     case FieldBase::Boolean:
       kind = "Boolean";
@@ -367,7 +368,7 @@ std::string EmitTs(const Definition& definition) {
     std::string type;
     switch (field.base) {
     case FieldBase::Number:
-      type = "number";
+      type = field.upTo ? "number | number[]" : "number";
       break;
     case FieldBase::Boolean:
       type = "boolean";
@@ -410,6 +411,7 @@ std::string EmitTs(const Definition& definition) {
     if (field.base == FieldBase::Array && !field.numberArray)
       suffix += " At most " + std::to_string(field.arrayLength) + "; each element's members not given take their defaults (the default list's element there, else the struct's), and a list given whole replaces the list: the elements past it take the struct's defaults." + (field.initial ? "" : " Default [].");
     if (field.base == FieldBase::List) suffix += " Default [] (none); a patch gives the list whole.";
+    if (field.upTo) suffix += " A number, or a list of 1 to " + std::to_string(field.upTo) + " of them.";
     if (field.range) suffix += " Range " + field.range->first + " .. " + field.range->second + (field.base == FieldBase::Colour || field.base == FieldBase::Array ? " each." : ".");
     suffix += ChromaText(field);
     if (field.initial) {
@@ -665,7 +667,11 @@ private:
       members.emplace_back("maxItems", std::to_string(field.arrayLength));
       break;
     }
-    if (!type.empty()) {
+    if (field.upTo) {
+      // a number, or a list of 1 to N of them, each in the range
+      const std::string number = field.range ? "{ \"type\": \"number\", \"minimum\": " + JsNumber(field.range->first) + ", \"maximum\": " + JsNumber(field.range->second) + " }" : "{ \"type\": \"number\" }";
+      members.emplace_back("anyOf", "[" + number + ", { \"type\": \"array\", \"items\": " + number + ", \"minItems\": 1, \"maxItems\": " + std::to_string(field.upTo) + " }]");
+    } else if (!type.empty()) {
       members.emplace_back("type", field.nullable ? "[\"" + type + "\", \"null\"]" : "\"" + type + "\"");
     } else if (!refName.empty()) {
       if (field.nullable)
@@ -673,7 +679,7 @@ private:
       else
         members.emplace_back("$ref", JsonString("#/$defs/" + refName));
     }
-    if (field.base == FieldBase::Array) {
+    if (field.base == FieldBase::Array || field.upTo) {
     } else if (field.range && field.base == FieldBase::Colour) {
       members.emplace_back("items", "{ \"minimum\": " + JsNumber(field.range->first) + ", \"maximum\": " + JsNumber(field.range->second) + " }");
     } else if (field.range) {

@@ -595,6 +595,7 @@ private:
       for (int list = 0; list < PARAM_LIST_COUNT; list++)
         if (pathView() == PARAM_LISTS[list].path) return readList(list);
       if (const ArrayShape shape = arrayShape(pathView()); shape.length > 0) return readArray(depth, shape);
+      if (optionListLength(pathView()) > 0) return readOptionList(depth);
       at++;
       leaf.type = JsonLeaf::Type::Triple;
       for (size_t i = 0; i < 3; i++) {
@@ -622,8 +623,62 @@ private:
     default:
       leaf.type = JsonLeaf::Type::Number;
       if (!readNumber(leaf.number)) return false;
+      // (an @upTo option given one number: a list of it alone)
+      if (optionListLength(pathView()) > 0) return set(leaf) && clearOptionList(pathView(), 1);
     }
     return set(leaf);
+  }
+
+  // A host option that is a number or a list of up to N (PlantParams.vdef's @upTo(N)): N, its
+  // first number the field at path, the others at path[k] (null where not given); 0 for none.
+  static int optionListLength(std::string_view option) {
+    int length = 0;
+    for (const ParamField& field : PARAM_FIELDS) {
+      const std::string_view fieldPath = field.path;
+      if (field.scope == ParamScope::Option && fieldPath.size() == option.size() + 3 && fieldPath.starts_with(option) && fieldPath[option.size()] == '[' && IsDigit(fieldPath[option.size() + 1]))
+        length = std::max(length, fieldPath[option.size() + 1] - '0' + 1);
+    }
+    return length;
+  }
+  // its numbers from the k-th on null
+  bool clearOptionList(std::string_view option, int from) {
+    for (int i = 0; i < PARAMS_FIELD_COUNT; i++) {
+      const std::string_view fieldPath = PARAM_FIELDS[i].path;
+      if (PARAM_FIELDS[i].scope == ParamScope::Option && fieldPath.size() == option.size() + 3 && fieldPath.starts_with(option) && fieldPath[option.size()] == '[' &&
+          fieldPath[option.size() + 1] - '0' >= from)
+        SetParam(out.cfg, i, NULL_NUMBER, nullptr);
+    }
+    return true;
+  }
+  // [n, ...]: 1 to N numbers, the first at path, the k-th at path[k], those past them null
+  bool readOptionList(int depth) {
+    const std::vector<char> optionPath = path;
+    const std::string_view option(optionPath.data(), optionPath.size());
+    const int length = optionListLength(option);
+    at++;
+    int k = 0;
+    for (;; k++) {
+      skipSpace();
+      if (k >= length) return failHere("too many numbers");
+      if (peek() != '-' && !IsDigit(peek())) return failHere("not a number");
+      const size_t parentLength = path.size();
+      if (k > 0) {
+        path.push_back('[');
+        path.push_back(static_cast<char>('0' + k));
+        path.push_back(']');
+      }
+      if (!readValue(depth + 1)) return false;
+      path.resize(parentLength);
+      skipSpace();
+      if (peek() == ',') {
+        at++;
+        continue;
+      }
+      if (peek() != ']') return failHere("',' or ']' expected");
+      at++;
+      break;
+    }
+    return clearOptionList(option, k + 1);
   }
 
   ParamOverride& orderOverride(int k) {

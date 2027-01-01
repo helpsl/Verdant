@@ -294,6 +294,9 @@ struct PackTemplate {
   std::vector<Part> parts;
   VerdantLodKind lodKind{};
   bool hasLodRows = false;
+  // HostOptions.outlineToleranceM: each full level's distance from the shape (m), lods' first
+  // levels (Template.lodDeviationM); empty: lods[0] alone full
+  std::vector<double> lodDeviation;
   double lodSize = UNDEFINED_NUMBER, needleWidth = UNDEFINED_NUMBER;
   std::optional<VerdantTimelineKind> timeline;
   bool hasCollider = false;
@@ -310,6 +313,10 @@ void FinishTempl(PackTemplate& packTemplate) {
   hasher.number(double(packTemplate.parts.size()));
   hasher.number(packTemplate.lodSize);
   hasher.number(packTemplate.timeline ? *packTemplate.timeline : -1);
+  if (!packTemplate.lodDeviation.empty()) {
+    hasher.string("lodDeviation");
+    for (const double deviation : packTemplate.lodDeviation) hasher.number(deviation);
+  }
   hasher.number(static_cast<double>(packTemplate.hasCollider));
   if (packTemplate.hasCollider) {
     hasher.number(packTemplate.colliderRadius);
@@ -348,6 +355,8 @@ void AddCards(PackTemplate& packTemplate) {
   if (!packTemplate.hasLodRows) return;
   uint32_t fromLevel = 1;
   while (fromLevel + 1 < TEMPLATE_LOD_LEVELS_MAX && TEMPLATE_LOD_ROWS[fromLevel] > CARD_ROWS) fromLevel++;
+  // (past the full levels)
+  if (!packTemplate.lodDeviation.empty()) fromLevel += static_cast<uint32_t>(packTemplate.lodDeviation.size()) - 1;
   for (Part& part : packTemplate.parts) {
     if (part.material != VerdantPartMaterialLeaves || part.lods.empty() || !part.lods[0] || part.lods[0]->index.empty()) continue;
     const Stream& full = *part.lods[0];
@@ -433,10 +442,15 @@ VerdantTemplate WriteTempl(BlockWriter& block, const PackTemplate& packTemplate)
     block.putAt(out.parts.offset, i, written);
   }
   out.lodKind = static_cast<uint8_t>(packTemplate.lodKind);
+  // (each full level all rows, 0, then the coarse levels')
+  const size_t moreFull = packTemplate.lodDeviation.empty() ? 0 : packTemplate.lodDeviation.size() - 1;
   if (packTemplate.hasLodRows) {
-    const size_t levelCount = std::clamp(packTemplate.parts.back().lods.size(), size_t{BLADE_LOD_LEVELS}, size_t{TEMPLATE_LOD_LEVELS_MAX});
-    out.lodRows = block.list(std::vector<double>(TEMPLATE_LOD_ROWS, TEMPLATE_LOD_ROWS + levelCount));
+    const size_t levelCount = std::clamp(packTemplate.parts.back().lods.size() - std::min(moreFull, packTemplate.parts.back().lods.size()), size_t{BLADE_LOD_LEVELS}, size_t{TEMPLATE_LOD_LEVELS_MAX});
+    std::vector<double> rows(moreFull, 0);
+    rows.insert(rows.end(), TEMPLATE_LOD_ROWS, TEMPLATE_LOD_ROWS + levelCount);
+    out.lodRows = block.list(rows);
   }
+  if (!packTemplate.lodDeviation.empty()) out.lodDeviationM = block.list(packTemplate.lodDeviation);
   if (!IsUndef(packTemplate.lodSize)) out.lodSize = block.add(packTemplate.lodSize);
   if (!IsUndef(packTemplate.needleWidth)) out.needleWidth = block.add(packTemplate.needleWidth);
   if (packTemplate.timeline) out.timeline = block.add(static_cast<uint8_t>(*packTemplate.timeline));
@@ -2400,6 +2414,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     packTemplate.parts.push_back(std::move(part));
     packTemplate.lodKind = leafSet.bladeLods ? VerdantLodKindRows : VerdantLodKindNeedles;
     packTemplate.hasLodRows = leafSet.bladeLods;
+    packTemplate.lodDeviation = leafSet.lodDeviation;
     packTemplate.lodSize = leafSet.lodSize;
     packTemplate.needleWidth = leafSet.needleWidth;
     packTemplate.timeline = VerdantTimelineKindOrgan;
@@ -2569,6 +2584,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
       packTemplate.parts.push_back(std::move(part));
       packTemplate.lodKind = leafSet.bladeLods ? VerdantLodKindRows : VerdantLodKindNeedles;
       packTemplate.hasLodRows = leafSet.bladeLods;
+      packTemplate.lodDeviation = leafSet.lodDeviation;
       packTemplate.lodSize = leafSet.lodSize;
       packTemplate.needleWidth = leafSet.needleWidth;
       return litterTemplateOf[leafIndex] = templateIndexOf(std::move(packTemplate));
@@ -2716,17 +2732,22 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
     PackTemplate packTemplate;
     packTemplate.kind = reproductionSet.kind == 1 ? VerdantTemplateKindFruit : VerdantTemplateKindFlower;
     Part reproductivePart{reproductionSet.leafMaterial ? VerdantPartMaterialLeaves : VerdantPartMaterialReproductive, {}};
-    const MeshBuffer& finest = reproductionSet.finestMesh.count > 0 ? reproductionSet.finestMesh : reproductionSet.templateMesh;
-    reproductivePart.lods.emplace_back(TemplateStream(finest));
-    for (const MeshBuffer& mesh : reproductionSet.coarseLevels) {
-      if (mesh.indices.empty())
+    // its full levels (HostOptions.outlineToleranceM's, else templateMesh), then its coarse ones
+    std::vector<const MeshBuffer*> levels;
+    if (reproductionSet.fullLevels.empty()) levels.push_back(&reproductionSet.templateMesh);
+    for (const MeshBuffer& mesh : reproductionSet.fullLevels) levels.push_back(&mesh);
+    const size_t fullCount = levels.size();
+    for (const MeshBuffer& mesh : reproductionSet.coarseLevels) levels.push_back(&mesh);
+    for (size_t level = 0; level < levels.size(); level++) {
+      if (level > 0 && levels[level]->indices.empty())
         reproductivePart.lods.emplace_back(std::nullopt);
       else
-        reproductivePart.lods.emplace_back(TemplateStream(mesh));
+        reproductivePart.lods.emplace_back(TemplateStream(*levels[level]));
     }
-    while (!reproductivePart.lods.back()) reproductivePart.lods.pop_back();
+    while (reproductivePart.lods.size() > fullCount && !reproductivePart.lods.back()) reproductivePart.lods.pop_back();
+    packTemplate.lodDeviation = reproductionSet.lodDeviation;
     packTemplate.lodKind = VerdantLodKindNone;
-    if (reproductivePart.lods.size() > 1) {
+    if (reproductivePart.lods.size() > fullCount) {
       packTemplate.lodKind = VerdantLodKindHull;
       packTemplate.lodSize = reproductionSet.lodSize;
     }
@@ -2734,8 +2755,7 @@ VerdantPlantResult PackPlant(BlockWriter& block, Grower& grower, const PackOptio
       // its patterned surfaces each a part in its own material, at the same levels
       Part plain{VerdantPartMaterialReproductive, {}}, skin{VerdantPartMaterialFruitSkin, {}}, petals{VerdantPartMaterialPetals, {}};
       for (size_t level = 0; level < reproductivePart.lods.size(); level++) {
-        const MeshBuffer* mesh = level == 0 ? &finest : &reproductionSet.coarseLevels[level - 1];
-        SurfaceStreams split = reproductivePart.lods[level] ? SplitSurfaces(*mesh, lobeCount) : SurfaceStreams{};
+        SurfaceStreams split = reproductivePart.lods[level] ? SplitSurfaces(*levels[level], lobeCount) : SurfaceStreams{};
         plain.lods.push_back(std::move(split.plain));
         skin.lods.push_back(std::move(split.skin));
         petals.lods.push_back(std::move(split.petals));

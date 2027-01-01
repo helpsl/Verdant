@@ -540,7 +540,17 @@ export type Preset = VerdantPreset;
 // and rhizomeLeafSpan01 of its side, so the fern's fronds meet in a crown, not round a bare dome.
 // The plants with those inflorescences, and the fern, change.
 // Every plant's key changes.
-const API_VERSION: i32 = 45
+// 46: HostOptions.outlineToleranceM may be a list of up to 4 tolerances, finest first
+// ([0.00025, 0.001, 0]): each leaf or fruit template it shapes gets a full level for each,
+// lods[0] .. lods[n - 1] (a 0 the full level as without the option; one no coarser than the one
+// before null), then its coarse levels, in one build; Template.lodDeviationM says how far each
+// full level lies from the shape (m: a blade's outline and arch from its rows, a fruit body's
+// and calyx's from its rings, sides, stacks and slices), so a host draws the coarsest under
+// about a pixel. lodRows has a 0 for each full level; a "hull" template's coarse levels start at
+// lods[n]. A single number, or 0, is as before (lodDeviationM then given for a tolerance > 0); a
+// template the tolerance doesn't shape (a flower) keeps one full level, drawn to the first.
+// Every plant's key changes.
+const API_VERSION: i32 = 46
 
 // A pass of the build as it starts: its name, and the fraction of the build done.
 event Progress(pass: string, fraction: f64)

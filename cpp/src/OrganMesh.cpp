@@ -988,6 +988,12 @@ void BladeMesh(LeafContext& leafContext, const Vec3& basePoint, const Vec3& star
   const int segmentCount = placedRows ? static_cast<int>(fittedRows.size()) - 1 : static_cast<int>(neededSegments);
   // a placed row's u
   auto rowU = [&](int row) { return fittedRows[static_cast<size_t>(row)]; };
+  // (HostOptions.outlineToleranceM: the full level's distance from its outline, teeth and all)
+  if (leafContext.outlineDeviation && bladeLod == 0) {
+    smoothTeeth = true;
+    *leafContext.outlineDeviation = js::Max(*leafContext.outlineDeviation, OutlineDeviation(placedRows ? fittedRows : EvenRows(segmentCount), length, marginsAt, archAt));
+    smoothTeeth = rowsSmoothTeeth;
+  }
   // PlantOutput.bladeFeatureDroppedM: the largest feature of the outline this level leaves out,
   // a lobe's or tooth's size the lesser of its spacing along the lamina and its depth
   if (leafContext.featureDroppedMax && bladeLod > 0) {

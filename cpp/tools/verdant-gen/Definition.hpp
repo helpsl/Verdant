@@ -87,6 +87,9 @@ struct Field {
   std::optional<std::array<std::string, 4>> chroma;
   std::string coreName; // the core's member (@core), else the name
   bool wholePlant = false;
+  // @upTo(N): a host option's number that may also be given as a list of up to N of them
+  // (element 0 the field's member, elements 1 .. N-1 null where not given)
+  int upTo = 0;
   // an Array's: its lengths (f64[N][M]: {N, M}; dims[0] is arrayLength), and whether it
   // holds numbers (else elementType, a struct)
   std::vector<int> dims;
