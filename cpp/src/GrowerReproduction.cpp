@@ -204,6 +204,15 @@ struct ReproductionPass {
   // while a template's finest level is made (HostOptions.outlineToleranceM): the greatest
   // distance (m) its fruit's body and calyx may lie from their shapes; 0 otherwise
   double outlineTolerance = 0;
+  // while a template's full level is measured: its fruit bodies' and calyces' greatest distance
+  // (m) from their shapes (-1: none made)
+  double* outlineDeviation = nullptr;
+  // a calyx's lens (rim radius, depth) drawn with stacks and slices: its greatest distance from
+  // its shape, as the tolerance sets them (its rim's circle, its section's sharpest bend)
+  static double calyxDeviation(double radius, double depth, int stacks, int slices) {
+    const double rimStep = js::PI / slices, sectionStep = js::PI / stacks;
+    return js::Max(radius * rimStep * rimStep, js::Max(radius, depth) * sectionStep * sectionStep / 4);
+  }
 
   MeshBuffer& reproduction() const { return *grower.reproduction; }
   Timeline shifted(const Timeline& timeline) const { return {timeline[0] + siteShift, timeline[1] + siteShift, timeline[2] + siteShift, timeline[3] + siteShift}; }
@@ -330,12 +339,35 @@ struct ReproductionPass {
       newSet.leafMaterial = name == CulmLeaf;
       // (the finest level made again to the host's tolerance: only it is drawn so, the plant
       // placed, weighed and its coarser levels fitted by the level as always)
-      if (config.outlineToleranceM > 0) {
-        outlineTolerance = config.outlineToleranceM;
-        const size_t keptBodyIndices = fruitBodyIndices;
-        newSet.finestMesh = buildInto(build);
-        fruitBodyIndices = keptBodyIndices;
+      // each tolerance's (HostOptions.outlineToleranceM), with how far it lies from the fruit's
+      // shape; one not coarser than the one before left out (empty); 0 the level as made
+      const size_t keptBodyIndices = fruitBodyIndices;
+      size_t coarsest = SIZE_MAX;
+      for (const double tolerance : OutlineTolerances(config)) {
+        double deviation = -1;
+        outlineTolerance = tolerance;
+        outlineDeviation = &deviation;
+        MeshBuffer level = tolerance > 0 ? buildInto(build) : MeshBuffer{};
+        if (!(tolerance > 0)) {
+          // (the level as made, measured on a build of it)
+          buildInto(build);
+          level = newSet.templateMesh;
+        }
+        outlineDeviation = nullptr;
         outlineTolerance = 0;
+        newSet.lodDeviation.push_back(deviation);
+        if (level.indices.size() < coarsest) {
+          coarsest = level.indices.size();
+          newSet.fullLevels.push_back(std::move(level));
+        } else {
+          newSet.fullLevels.emplace_back();
+        }
+      }
+      fruitBodyIndices = keptBodyIndices;
+      // (a template with no fruit body or calyx: its full level drawn to the first tolerance alone)
+      if (!newSet.lodDeviation.empty() && newSet.lodDeviation[0] < 0) {
+        newSet.fullLevels.resize(1);
+        newSet.lodDeviation.clear();
       }
       grower.reproductionSets.push_back(std::move(newSet));
       reproductionSet = &grower.reproductionSets.back();
@@ -995,15 +1027,23 @@ struct ReproductionPass {
     // (a surface curved both ways: half the tolerance round it, half along it, as a quad's
     // middle lies off by both)
     const double halfTolerance = outlineTolerance / 2;
+    // sides enough for the section's sharpest bend (κ h² / 8 within the tolerance): a circle's
+    // 1 / r, an ellipse's, and a ribbed one's 1 + depth × ribs² times as sharp
+    auto sectionReach = [&] { return maxRadius * (1 + ribDepth) * (1 + variantAsymmetry); };
+    auto sectionSharpest = [&] { return (1 + ribDepth * ribs * ribs) / (maxRadius * js::Max(0.05, js::Pow(1 - Clamp(flat, 0, 0.95), 2))); };
     if (outlineTolerance > 0) {
-      // sides enough for the section's sharpest bend (κ h² / 8 within the tolerance): a circle's
-      // 1 / r, an ellipse's, and a ribbed one's 1 + depth × ribs² times as sharp
-      const double reach = maxRadius * (1 + ribDepth) * (1 + variantAsymmetry);
-      const double sharpest = (1 + ribDepth * ribs * ribs) / (maxRadius * js::Max(0.05, js::Pow(1 - Clamp(flat, 0, 0.95), 2)));
+      const double reach = sectionReach(), sharpest = sectionSharpest();
       const double fitted = js::Ceil(2 * js::PI * reach * js::Sqrt(sharpest / (8 * halfTolerance)));
       if (fitted > closedSides) closedSides = static_cast<int>(ribs > 0 ? js::Ceil(fitted / ribs) * ribs : fitted);
     }
     const int sides = valved ? static_cast<int>(js::Ceil(closedSides / static_cast<double>(valves))) * valves : closedSides;
+    // (HostOptions.outlineToleranceM: the level's distance from the fruit's shape, round it here,
+    // along it and at its calyx below)
+    double deviation = 0;
+    if (outlineDeviation) {
+      const double chord = 2 * js::PI * sectionReach() / sides;
+      deviation = sectionSharpest() * chord * chord / 8;
+    }
     // each ring's columns: j round it, and the valve it is on (-1 none); a valved fruit's seams
     // are doubled, so its valves part
     std::vector<std::array<int, 2>> columns;
@@ -1033,8 +1073,10 @@ struct ReproductionPass {
         const int slices = static_cast<int>(js::Max(5, js::Ceil(js::PI * js::Sqrt(calyxRadius / outlineTolerance))));
         const int stacks = static_cast<int>(js::Max(3, js::Ceil(js::PI * js::Sqrt(js::Max(calyxRadius, calyxDepth) / (4 * outlineTolerance)))));
         emitSphereAxis(point, direction, calyxRadius, calyxDepth, HexRgb(config.calyxColor.view()), wind, order, occlusion, stacks, slices);
+        if (outlineDeviation) *outlineDeviation = js::Max(*outlineDeviation, calyxDeviation(calyxRadius, calyxDepth, stacks, slices));
       } else {
         emitSphere(point, calyxRadius, calyxDepth, HexRgb(config.calyxColor.view()), wind, order, occlusion, 3, 5);
+        if (outlineDeviation) *outlineDeviation = js::Max(*outlineDeviation, calyxDeviation(calyxRadius, calyxDepth, 3, 5));
       }
     }
     MeshBuffer& mesh = reproduction();
@@ -1066,6 +1108,7 @@ struct ReproductionPass {
     auto bendAt = [&](double) { return (js::Abs(grower.sensedGravity * options.gravityBend) * 2.15 + js::Abs(options.curvature) * 1.15) / (length * kept); };
     const std::vector<double> fittedRings = fitOutline ? OutlineRows(evenRings, halfTolerance, length * kept, profileAt, bendAt) : std::vector<double>{};
     const int rings = fitOutline ? static_cast<int>(fittedRings.size()) - 1 : evenRings;
+    if (outlineDeviation) *outlineDeviation = js::Max(*outlineDeviation, deviation + OutlineDeviation(fitOutline ? fittedRings : EvenRows(evenRings), length * kept, profileAt, bendAt));
     // the ring at a share of the fruit's length, with its fraction toward the next
     auto ringIndexAt = [&](double share) {
       if (!fitOutline) return share * rings;

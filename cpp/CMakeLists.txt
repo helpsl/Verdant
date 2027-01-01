@@ -287,4 +287,11 @@ if(VERDANT_CHECK)
   list(TRANSFORM _lobed PREPEND ${_root}/presets/)
   list(TRANSFORM _lobed APPEND .json)
   add_test(NAME blade-levels COMMAND verdant-check --blade-levels ${_lobed})
+  # And that HostOptions.outlineToleranceM as a list gives each leaf and fruit template a full
+  # level for each tolerance, each as that tolerance alone gives it and within it
+  # (Template.lodDeviationM), its coarse levels after them as without the option.
+  set(_outlined papaya tomato)
+  list(TRANSFORM _outlined PREPEND ${_root}/presets/)
+  list(TRANSFORM _outlined APPEND .json)
+  add_test(NAME outline-levels COMMAND verdant-check --outline-levels ${_outlined})
 endif()

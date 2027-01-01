@@ -557,6 +557,21 @@ export type Preset = VerdantPreset;
 // apple's were 65 of 264 off them, by up to 65 mm). Roots above the ground (aerial, prop and
 // lateral roots) move with the stem they leave and keep inside too, and a jointed stem keeps
 // its nodal rings inside. Without bounds nothing changes; plants grown in bounds change.
+// HostOptions.outlineToleranceM may be a list of up to 4 tolerances, finest first
+// ([0.00025, 0.001, 0]): each leaf or fruit template it shapes gets a full level for each,
+// lods[0] .. lods[n - 1] (a 0 the full level as without the option; one no coarser than the one
+// before null), then its coarse levels, in one build; Template.lodDeviationM says how far each
+// full level lies from the shape (m: a blade's outline and arch from its rows, a fruit body's
+// and calyx's from its rings, sides, stacks and slices), so a host draws the coarsest under
+// about a pixel. lodRows has a 0 for each full level; a "hull" template's coarse levels start at
+// lods[n]. A single number, or 0, is as before (lodDeviationM then given for a tolerance > 0); a
+// template the tolerance doesn't shape (a flower) keeps one full level, drawn to the first.
+// A lobed blade's second coarse level (HostOptions.bladeLod 2, and leaf templates' lods[2]) keeps
+// its margin's lobes as the first does: a row at each sinus and each crest (with 8 rows' share),
+// the margins alone (two columns), flat across, widened to the blade's area: the fern's leaflets
+// keep their 12 lobes a side at 86,400 triangles (57,240 without them, 160,920 at level 1), and
+// bladeFeatureDroppedM at 2 is level 1's. Plants with lobed leaves (margin lobes, not palmate)
+// change in those templates' second coarse levels. Every plant's key changes.
 const API_VERSION: i32 = 46
 
 // A pass of the build as it starts: its name, and the fraction of the build done.

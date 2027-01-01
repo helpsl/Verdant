@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -153,6 +154,7 @@ LeafContext& Grower::bladeX() {
   leafContext.baseLeafColor = baseLeafColor;
   leafContext.bladeLod = bladeLod;
   leafContext.outlineTolerance = outlineTolerance;
+  leafContext.outlineDeviation = outlineDeviation;
   leafContext.gravityDirection = gravityDirection;
   leafContext.heightOf = heightFunction;
   leafContext.leafRandom = &leafSource;
@@ -474,7 +476,11 @@ std::vector<int> Grower::leafTemplates(const Params* settings, std::optional<dou
 }
 
 void Grower::fitLeafOutlines() {
-  if (!(config.outlineToleranceM > 0)) return;
+  std::vector<double> tolerances = OutlineTolerances(config);
+  if (tolerances.empty()) return;
+  // (a cluster pool's reference tree: its leaves' levels as the clusters take them, by blade
+  // level, the full one to the first tolerance)
+  if (clusterRecord) tolerances.resize(1);
   MeshBuffer* keepBuffer = leaves;
   const DrawSource keepLeafSource = leafSource;
   const double keepCount = leafCount;
@@ -502,9 +508,37 @@ void Grower::fitLeafOutlines() {
         PRNG spineRandom(Hash32(0x5917e, static_cast<int>(variant)));
         leafSource = settings->leafComplexity == LeafComplexity::SpineCluster ? DrawSource::live(spineRandom)
                                                                               : DrawSource::forTemplate(((static_cast<double>(variant) + 0.5) / static_cast<double>(ids.size())) * js::PI * 2);
-        outlineTolerance = config.outlineToleranceM / lengthMax;
-        leafSet.lods[0] = leafTemplateLevel(0);
-        outlineTolerance = 0;
+        // each tolerance's full level, and how far it lies from the blade's shape (m at the
+        // longest instance; -1 where no blade of it measures it); one not coarser than the
+        // one before left out (empty); 0 the full level as made
+        std::vector<MeshBuffer> fullLevels;
+        std::vector<double> deviations;
+        size_t coarsest = SIZE_MAX;
+        for (const double tolerance : tolerances) {
+          double deviation = -1;
+          outlineTolerance = tolerance / lengthMax;
+          outlineDeviation = &deviation;
+          MeshBuffer level = leafTemplateLevel(0);
+          outlineDeviation = nullptr;
+          outlineTolerance = 0;
+          if (!(tolerance > 0)) level = leafSet.lods[0];
+          deviations.push_back(deviation < 0 ? -1 : deviation * lengthMax);
+          if (level.indices.size() < coarsest) {
+            coarsest = level.indices.size();
+            fullLevels.push_back(std::move(level));
+          } else {
+            fullLevels.emplace_back();
+          }
+        }
+        // (a template none of whose blades measures it: its full level drawn to the first
+        // tolerance alone)
+        if (deviations[0] < 0) {
+          leafSet.lods[0] = std::move(fullLevels[0]);
+          continue;
+        }
+        leafSet.lods.erase(leafSet.lods.begin());
+        leafSet.lods.insert(leafSet.lods.begin(), std::make_move_iterator(fullLevels.begin()), std::make_move_iterator(fullLevels.end()));
+        leafSet.lodDeviation = std::move(deviations);
       }
     }
   }

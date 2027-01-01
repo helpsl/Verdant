@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <vector>
 
@@ -51,10 +52,12 @@ inline double LaminaSag(const Params& leafSettings) {
   return IsNull(leafSettings.laminaSag) ? leafSettings.sag : leafSettings.laminaSag;
 }
 
-// Levels of detail for a blade: rows at each level (0: the full blade). The first coarse level
-// keeps a lobed margin whose lobes its rows can't hold: a row at each sinus and each crest. The
-// coarse levels' inner rows are widened to the blade's area.
+// Levels of detail for a blade: rows at each level (0: the full blade). The first two coarse
+// levels keep a lobed margin whose lobes their rows can't hold: a row at each sinus and each
+// crest (LOBED_LOD_LEVELS), the second with no midrib column. The coarse levels' inner rows
+// are widened to the blade's area.
 inline constexpr int BLADE_LOD_ROWS[6] = {0, 16, 8, 4, 2, 1};
+inline constexpr int LOBED_LOD_LEVELS = 2;
 // the rows a blade's lobes take at the full level: a plain lobe's, a swept one's
 inline constexpr int LOBE_ROWS = 6, SWEPT_LOBE_ROWS = 12;
 // a blister's height at leaf.bladeBullate01 1, × the blade's half-width
@@ -78,8 +81,55 @@ inline constexpr double TEMPLATE_LOD_ROWS[TEMPLATE_LOD_LEVELS_MAX] = {0, 16, 8, 
 inline constexpr double OUTLINE_SPAN_MIN = 1.0 / 2048;
 inline constexpr size_t OUTLINE_ROWS_MAX = 768;
 inline constexpr int OUTLINE_SPAN_SAMPLES = 32;
+// HostOptions.outlineToleranceM: the tolerances (m) of a template's full levels, finest first,
+// each > 0 drawn within it, 0 as without the option; none for a lone 0 (the full level as always)
+inline std::vector<double> OutlineTolerances(const Params& config) {
+  std::vector<double> tolerances{js::Max(0, config.outlineToleranceM)};
+  for (const double more : {config.outlineToleranceM1, config.outlineToleranceM2, config.outlineToleranceM3})
+    if (!IsNull(more)) tolerances.push_back(js::Max(0, more));
+  if (tolerances.size() == 1 && !(tolerances[0] > 0)) tolerances.clear();
+  return tolerances;
+}
 // up to four lines of an outline at a row: each point (along the organ, across it)
 using OutlinePoints = std::array<std::array<double, 2>, 4>;
+
+// The greatest distance a line of an organ's outline (outline(u, points)) leaves its chord from
+// u from to to, with the bow of its axis there (bend(u): its turn per length) from the chord:
+// an organ length long.
+template <typename Outline, typename Bend>
+double OutlineSpanDeviation(double from, double to, double length, const Outline& outline, const Bend& bend) {
+  OutlinePoints fromPoints{}, toPoints{}, midPoints{};
+  outline(from, fromPoints);
+  outline(to, toPoints);
+  double worst = 0;
+  for (int k = 1; k < OUTLINE_SPAN_SAMPLES; k++) {
+    outline(from + (to - from) * k / OUTLINE_SPAN_SAMPLES, midPoints);
+    for (size_t m = 0; m < midPoints.size(); m++) {
+      // the sample's distance from the chord
+      const double chordAlong = toPoints[m][0] - fromPoints[m][0], chordAcross = toPoints[m][1] - fromPoints[m][1];
+      const double offAlong = midPoints[m][0] - fromPoints[m][0], offAcross = midPoints[m][1] - fromPoints[m][1];
+      const double share = Clamp((offAlong * chordAlong + offAcross * chordAcross) / js::Max(1e-30, chordAlong * chordAlong + chordAcross * chordAcross), 0, 1);
+      worst = js::Max(worst, js::Hypot(offAlong - share * chordAlong, offAcross - share * chordAcross));
+    }
+  }
+  // (an arc turning κ per length bows from a chord h by κ h² / 8; κ the most at its ends or middle)
+  const double spanLength = (to - from) * length, turn = js::Max({bend(from), bend((from + to) / 2), bend(to)});
+  return worst + turn * spanLength * spanLength / 8;
+}
+// The greatest of those over rows (u 0 to 1, in order): how far the organ drawn through them
+// lies from its outline and arch.
+template <typename Outline, typename Bend>
+double OutlineDeviation(const std::vector<double>& rows, double length, const Outline& outline, const Bend& bend) {
+  double worst = 0;
+  for (size_t k = 0; k + 1 < rows.size(); k++) worst = js::Max(worst, OutlineSpanDeviation(rows[k], rows[k + 1], length, outline, bend));
+  return worst;
+}
+// rows even rows, u 0 to 1
+inline std::vector<double> EvenRows(int rows) {
+  std::vector<double> placed;
+  for (int k = 0; k <= rows; k++) placed.push_back(static_cast<double>(k) / rows);
+  return placed;
+}
 
 // The rows, from u 0 to 1, of an organ length long whose outline lies within tolerance of each
 // chord between two: evenRows even rows, each span halved while a line of the outline
@@ -87,25 +137,7 @@ using OutlinePoints = std::array<std::array<double, 2>, 4>;
 // length) bows its axis from the chord by more.
 template <typename Outline, typename Bend>
 std::vector<double> OutlineRows(int evenRows, double tolerance, double length, const Outline& outline, const Bend& bend) {
-  auto deviation = [&](double from, double to) {
-    OutlinePoints fromPoints{}, toPoints{}, midPoints{};
-    outline(from, fromPoints);
-    outline(to, toPoints);
-    double worst = 0;
-    for (int k = 1; k < OUTLINE_SPAN_SAMPLES; k++) {
-      outline(from + (to - from) * k / OUTLINE_SPAN_SAMPLES, midPoints);
-      for (size_t m = 0; m < midPoints.size(); m++) {
-        // the sample's distance from the chord
-        const double chordAlong = toPoints[m][0] - fromPoints[m][0], chordAcross = toPoints[m][1] - fromPoints[m][1];
-        const double offAlong = midPoints[m][0] - fromPoints[m][0], offAcross = midPoints[m][1] - fromPoints[m][1];
-        const double share = Clamp((offAlong * chordAlong + offAcross * chordAcross) / js::Max(1e-30, chordAlong * chordAlong + chordAcross * chordAcross), 0, 1);
-        worst = js::Max(worst, js::Hypot(offAlong - share * chordAlong, offAcross - share * chordAcross));
-      }
-    }
-    // (an arc turning κ per length bows from a chord h by κ h² / 8; κ the most at its ends or middle)
-    const double spanLength = (to - from) * length, turn = js::Max({bend(from), bend((from + to) / 2), bend(to)});
-    return worst + turn * spanLength * spanLength / 8;
-  };
+  auto deviation = [&](double from, double to) { return OutlineSpanDeviation(from, to, length, outline, bend); };
   std::vector<double> rows{0};
   const int even = evenRows > 1 ? evenRows : 1;
   // (spans split depth first, so the rows come in order)
@@ -196,6 +228,9 @@ struct LeafContext {
   int bladeLod = 0;
   // the full level's greatest distance from the blade's outline (its units; 0: rows as always)
   double outlineTolerance = 0;
+  // while a full level's distance from the shape is measured (HostOptions.outlineToleranceM):
+  // the greatest of its blades' outlines' and arches' from their rows (its units)
+  double* outlineDeviation = nullptr;
   Vec3 gravityDirection{0, -1, 0}, upAxis{0, 1, 0};
   DrawSource* leafRandom = nullptr;
   MeshBuffer* leaves = nullptr;
