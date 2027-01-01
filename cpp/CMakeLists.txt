@@ -255,6 +255,13 @@ if(VERDANT_CHECK)
   # And that a growing space (environment.bounds) holds a staked tomato, a sprawling vine and
   # a fern's fronds at every age, and each built-in support's shapes.
   add_test(NAME bounds COMMAND verdant-check --bounds ${_root}/presets/tomato.json ${_root}/presets/sweetpotato.json ${_root}/presets/fern.json)
+  # And, in its own season, one of each kind of part that held a bound: a row of stems
+  # (hedgerow), a mast and culms (agave, grass), tendrils (pumpkin, grape), spurs and clusters
+  # (hazel, banyan, apple, rose), a sheathed crown (banana) and leaves on the bark (lemon).
+  set(_bounded hedgerow agave grass pumpkin hazel banyan banana apple rose grape lemon)
+  list(TRANSFORM _bounded PREPEND ${_root}/presets/)
+  list(TRANSFORM _bounded APPEND .json)
+  add_test(NAME bounds-season COMMAND verdant-check --bounds-season ${_bounded})
   # And that the organ meshes (HostOptions organsAsMesh) hold every organ set a preset records.
   foreach(_preset IN LISTS _presets)
     get_filename_component(_name ${_preset} NAME_WE)

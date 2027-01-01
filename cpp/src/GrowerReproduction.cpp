@@ -259,9 +259,11 @@ struct ReproductionPass {
     return vector3::Norm(vector3::AddScaled(vector3::Scale(heading, js::Sqrt(1 - heldRise * heldRise)), grower.upAxis, heldRise));
   }
   using Placement = Grower::Placement;
+  // (an organ held off the ground in bounds grown no smaller than this share of its size)
+  static constexpr double HELD_LEAST_SHARE = 1e-3;
   // an organ held off the ground (Grower::heldOffGround), its template bent as drawn and nodded
   // as when ripe. One whose base is on or under the ground (a resting fruit, a tuber, a buried
-  // pod) is left as it is.
+  // pod) is left as it is. In bounds one the turn can't hold up is made smaller instead.
   Placement heldOffGround(const Grower::ReproductionSet& reproductionSet, const Placement& placement, const Timeline& bend, double ripeNod) const {
     const double floor = Grower::LEAF_FLOOR, baseHeight = grower.heightOf(placement.position);
     const double scale = js::Max({vector3::Len(placement.axes[0]), vector3::Len(placement.axes[1]), vector3::Len(placement.axes[2])});
@@ -275,7 +277,16 @@ struct ReproductionPass {
       drawn.push_back({bent[0], bent[1], bent[2]});
       if (ripeNod > 0) drawn.push_back({bent[0], bent[1] * nodCosine + bent[2] * nodSine, bent[2] * nodCosine - bent[1] * nodSine});
     }
-    return grower.heldOffGround(placement, vector3::Norm(placement.axes[2]), drawn);
+    Placement held = grower.heldOffGround(placement, vector3::Norm(placement.axes[2]), drawn);
+    // (in bounds, where the ground is one of them, one turned up as far as it goes and still
+    // too low is grown smaller about its base, not lifted off it: it stays on its stalk)
+    const double lift = grower.heightOf(held.position) - baseHeight;
+    if (grower.support && grower.support->bounded && lift > 0) {
+      const double depth = baseHeight - floor + lift, share = Clamp((baseHeight - floor) / depth, HELD_LEAST_SHARE, 1);
+      held.position = placement.position;
+      for (Vec3& axis : held.axes) axis = vector3::Scale(axis, share);
+    }
+    return held;
   }
 
   Grower::ReproductionSet* findSet(int name, int variant) {
@@ -718,14 +729,16 @@ struct ReproductionPass {
   // In bounds (environment.bounds) a stalk keeps inside them, its radius included: it is
   // carried as what it stands on was moved, then turned about its base, its length kept, by the
   // least angle that keeps it inside, else shortened; what is placed on it later (a stalk, a
-  // flower, a fruit) is moved with it. Each stalk the site has made: as it was asked for, what
-  // it stands on (an index; -1 none) and its own move (about pivot: turned, then scaled). An
-  // axis made as one path (stalkPath) is kept so too, its points and radii as asked for.
+  // flower, a fruit) is moved with it. A base with less room than its radius is first moved in
+  // that far (into what it stands on). Each stalk the site has made: as it was asked for, what
+  // it stands on (an index; -1 none) and its own move (shifted, then about pivot: turned, then
+  // scaled). An axis made as one path (stalkPath) is kept so too, its points and radii as asked
+  // for.
   struct StalkMove {
     Vec3 start, control, end;
     double startRadius, endRadius;
     int host;
-    Vec3 pivot, axis;
+    Vec3 pivot, shift, axis;
     double angle, scale;
     std::vector<Vec3> path;
     std::vector<double> pathRadii;
@@ -751,6 +764,9 @@ struct ReproductionPass {
   // (a stalk tested at so many points along it; turned about so many axes round it, by steps of
   // so many to a half turn)
   static constexpr int STALK_FIT_POINTS = 16, STALK_TURN_AXES = 8, STALK_TURN_STEPS = 12;
+  // (near a base with less room than its radius, the room a stalk must gain along it, per metre
+  // of it: leaving the bound at some 15° or more)
+  static constexpr double STALK_LEAVING_SLOPE = 0.25;
   static Vec3 bezierAt(const Vec3& start, const Vec3& control, const Vec3& end, double t) {
     const double complement = 1 - t;
     return vector3::Add(vector3::Add(vector3::Scale(start, complement * complement), vector3::Scale(control, 2 * complement * t)), vector3::Scale(end, t * t));
@@ -781,7 +797,7 @@ struct ReproductionPass {
     if (index < 0) return point;
     const StalkMove& move = siteMoves[size_t(index)];
     const Vec3 carried = movedPoint(move.host, point);
-    return vector3::AddScaled(move.pivot, vector3::RotAxis(vector3::Sub(carried, move.pivot), move.axis, move.angle), move.scale);
+    return vector3::AddScaled(move.pivot, vector3::RotAxis(vector3::Sub(vector3::Add(carried, move.shift), move.pivot), move.axis, move.angle), move.scale);
   }
   Vec3 movedDirection(int index, const Vec3& direction) const {
     if (index < 0) return direction;
@@ -789,28 +805,34 @@ struct ReproductionPass {
     return vector3::RotAxis(movedDirection(move.host, direction), move.axis, move.angle);
   }
   void keepStalkInside(StalkShape& shape) {
-    StalkMove move{shape.start, shape.control, shape.end, shape.startRadius, shape.endRadius, siteMoved ? stalkUnder(shape.start) : -1, {}, {1, 0, 0}, 0, 1, shape.path, shape.pathRadii};
+    StalkMove move{shape.start, shape.control, shape.end, shape.startRadius, shape.endRadius, siteMoved ? stalkUnder(shape.start) : -1, {}, {}, {1, 0, 0}, 0, 1, shape.path, shape.pathRadii};
     std::vector<Vec3> asked;
     std::vector<double> radii;
     stalkPoints(move, asked, radii);
-    const Vec3 start = movedPoint(move.host, shape.start), control = movedPoint(move.host, shape.control), end = movedPoint(move.host, shape.end);
+    const Vec3 carriedStart = movedPoint(move.host, shape.start);
+    if (grower.heightOf(carriedStart) >= 0 && BoundsRoom(carriedStart, grower.support) < shape.startRadius) {
+      Vec3 kept = carriedStart;
+      if (KeepInside(kept, grower.support, shape.startRadius)) move.shift = vector3::Sub(kept, carriedStart);
+    }
+    const Vec3 start = vector3::Add(carriedStart, move.shift), control = vector3::Add(movedPoint(move.host, shape.control), move.shift), end = vector3::Add(movedPoint(move.host, shape.end), move.shift);
     std::vector<Vec3> carried;
     std::vector<double> reach{0};
     carried.reserve(asked.size());
     reach.reserve(asked.size());
-    for (const Vec3& point : asked) carried.push_back(movedPoint(move.host, point));
+    for (const Vec3& point : asked) carried.push_back(vector3::Add(movedPoint(move.host, point), move.shift));
     for (size_t k = 1; k < carried.size(); k++) reach.push_back(reach.back() + vector3::Len(vector3::Sub(carried[k], carried[k - 1])));
     move.pivot = start;
     auto placed = [&](const Vec3& point, const Vec3& axis, double angle, double scale) { return vector3::AddScaled(start, vector3::RotAxis(vector3::Sub(point, start), axis, angle), scale); };
-    // (near a base with less room than its radius, the room the base has and the way from it;
-    // tested at its points and between them)
-    const double baseRoom = js::Max(0, BoundsRoom(start, grower.support));
+    // (near a base with less room than its radius, the room the base has and a share of the way
+    // from it; tested at its points and between them; the bounds are above the ground, and a
+    // stalk is not turned into it: none goes lower than the ground or its own base)
+    const double baseRoom = js::Max(0, BoundsRoom(start, grower.support)), floor = js::Min(0, grower.heightOf(start));
     auto fits = [&](const Vec3& axis, double angle, double scale) {
       for (size_t k = 1; k < carried.size(); k++)
         for (double half = 0.5; half <= 1; half += 0.5) {
           const Vec3 point = placed(vector3::Lerp(carried[k - 1], carried[k], half), axis, angle, scale);
-          const double clearance = js::Min(Mix(radii[k - 1], radii[k], half), baseRoom + Mix(reach[k - 1], reach[k], half) * scale);
-          if (grower.heightOf(point) >= 0 && BoundsRoom(point, grower.support) < clearance - 1e-9) return false;
+          const double clearance = js::Min(Mix(radii[k - 1], radii[k], half), baseRoom + Mix(reach[k - 1], reach[k], half) * scale * STALK_LEAVING_SLOPE), height = grower.heightOf(point);
+          if (height < floor - 1e-9 || (height >= 0 && BoundsRoom(point, grower.support) < clearance - 1e-9)) return false;
         }
       return true;
     };
@@ -838,7 +860,7 @@ struct ReproductionPass {
     shape.end = placed(end, move.axis, move.angle, move.scale);
     for (size_t k = 0; k < shape.path.size(); k++) shape.path[k] = placed(carried[k], move.axis, move.angle, move.scale);
     siteMoves.push_back(move);
-    if (move.host >= 0) siteMoved = true;
+    if (move.host >= 0 || vector3::Len(move.shift) > 0) siteMoved = true;
   }
   // an organ placed on the plant moved as the stalk it stands on was
   void moveOntoStalk(Vec3& position, Vec3& axisX, Vec3& axisY, Vec3& axisZ) const {
@@ -2279,6 +2301,16 @@ struct ReproductionPass {
     }
     return bestIndex;
   }
+  // In bounds a site off its node (a tip's cap, a spur's, a cluster's twig) lies inside them:
+  // drawn in toward its node (inside, as the wood is kept) as far as need be, else pressed in.
+  void keepSiteInside(Site& site) const {
+    if (!grower.support || !grower.support->bounded || grower.heightOf(site.position) < 0 || Inside(site.position, grower.support)) return;
+    const Vec3 from = site.node ? Vec3(site.node->position) : site.position, at = site.position;
+    if (site.node && Inside(from, grower.support))
+      site.position = vector3::Lerp(from, at, LargestFit([&](double share) { return Inside(vector3::Lerp(from, at, share), grower.support); }));
+    else
+      KeepInside(site.position, grower.support, 0);
+  }
   Site lastYearSite(const Site& site) const {
     if (site.lastYear) return *site.lastYear; // a site on a cluster: its template's
     const Node* node = site.node;
@@ -2765,19 +2797,27 @@ void ReproductionPass::run() {
       // the culm rises from its base before the bud and stands till its fruit falls, as a
       // stalk does: one for each year's cycle the season shows (last year's still standing)
       reproduction().newOrigin = culmBase;
+      // (in bounds the culm is kept inside as a stalk is, and its head and leaves stand on it
+      // where it ends)
+      Vec3 keptTop = culmTop;
       for (const double cycle : cycles) {
         const Timeline culmTimeline = {stalkTimeline[0] + cycle, stalkTimeline[1] + cycle, stalkTimeline[2] + cycle, stalkTimeline[3] + cycle};
         if (culmTimeline[3] <= 0 || culmTimeline[0] >= 1) continue;
         reproduction().newTimeline = culmTimeline;
+        siteMoves.clear();
+        siteMoved = false;
         stalk(culmBase, culmTop, config.scapeRadius, config.scapeRadius * 0.5, vector3::Lerp(HexRgb(config.stalkColor.view()), {1, 1, 1}, 0.08), wind, 1.2, 0.92, 0.12, std::nullopt, 5);
-        culmLeaves(culmBase, culmTop, 0.12, phase, culm, culmTimeline);
+        if (lastStalk >= 0 && grower.support && grower.support->bounded) keptTop = stalkSet->organs[size_t(lastStalk)].stalk->end; // NOLINT(bugprone-unchecked-optional-access): a stalk set's organs are stalks
+        culmLeaves(culmBase, keptTop, 0.12, phase, culm, culmTimeline);
       }
+      siteMoves.clear();
+      siteMoved = false;
       reproduction().newTimeline.reset();
       reproduction().newOrigin.reset();
       reproduction().anchor.reset();
       Site site;
-      site.position = culmTop;
-      site.direction = vector3::Norm(vector3::Sub(culmTop, culmBase));
+      site.position = keptTop;
+      site.direction = vector3::Norm(vector3::Sub(keptTop, culmBase));
       site.wind = wind;
       site.order = 1.5;
       site.occlusion = 0.95;
@@ -2866,7 +2906,8 @@ void ReproductionPass::run() {
       siteShift = plantYear.spread(phenologyShift) + cycle;
       const Timeline shiftedStalk = shifted(stalkTimeline);
       if (shiftedStalk[3] <= 0 || shiftedStalk[0] >= 1) continue;
-      const Site cycleSite = cycle < 0 ? lastYearSite(site) : site;
+      Site cycleSite = cycle < 0 ? lastYearSite(site) : site;
+      keepSiteInside(cycleSite);
       anchorTime = cycle < 0 && site.tagIndex < 0 ? -1 : anchorTube;
       grower.reproduction->anchor = MeshBuffer::Anchor{cycleSite.position, cycleSite.wind, 0.6};
       grower.wood.anchor = grower.reproduction->anchor;

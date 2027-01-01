@@ -74,6 +74,19 @@ bool KeepOut(Vec3& p, const std::optional<Support>& support, double clearance);
 bool KeepInside(Vec3& p, const std::optional<Support>& support, double clearance);
 double BoundsRoom(const Vec3& p, const std::optional<Support>& support);
 bool Inside(const Vec3& p, const std::optional<Support>& support);
+// The stretch of center + t direction, t in -half .. half, whose ball `radius` round each point
+// lies inside every bound (the ground none: a point nearer it taken as up off it by radius):
+// [low, high], null where none does; -half .. half with no bounds.
+std::optional<std::array<double, 2>> BoundsSpan(const Vec3& center, const Vec3& direction, double half, double radius, const std::optional<Support>& support);
+
+// A path kept inside the bounds, a tube `radius` thick round it (a tendril, a runner): its base
+// moved in first if it has less room than that; then, where the path leaves them, turned about
+// its base, its length kept, by the least angle that keeps it inside, else shrunk toward its
+// base as little as will. Near a base with little room, the room the base has and a share of
+// the way from it is enough (the path leaves the bound at a slope); points under the ground
+// (height along up below 0) are the ground's, and none is turned lower than the ground or
+// the base. Nothing changes with no bounds; false if nothing moved.
+bool KeepPathInside(std::vector<Vec3>& points, double radius, const Vec3& up, const std::optional<Support>& support);
 
 // The drawn shapes (scene props, static): capsules and boxes, colours linear RGB.
 struct SupportShapes {

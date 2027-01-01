@@ -1094,17 +1094,22 @@ void Grower::skeleton() {
     const bool clonal = meristem == MeristemLayout::BranchingAxes && stems > 1 && config.clonalSpread > 0.01;
     PRNG clonalRandom(js::OrElse(Hash32(config.seed, 0x636c6e), 1));
     auto forwardGrowth = [](double fraction) { return js::Pow((1 - js::Exp(-GROWTH_CURVE_RATE * fraction)) / (1 - js::Exp(-GROWTH_CURVE_RATE)), GROWTH_CURVE_POWER); };
+    // in bounds a planted row is laid along the stretch of its line they hold (shorter)
+    const bool rowInBounds = config.stemRowLength > 0 && support && support->bounded;
+    const std::optional<std::array<double, 2>> rowSpan = rowInBounds ? BoundsSpan({0, 0, 0}, sideAxisX, config.stemRowLength / 2, trunkRadius, support) : std::nullopt;
     for (int s = 0; s < stems; s++) {
       const double azimuth = (s / stems) * js::PI * 2 + random.nextSigned() * 0.22;
       const double stemOffset = stems > 1 ? config.crownRadius * js::Sqrt(random.range(0.15, 1.0)) : 0;
       const Vec3 substrateRadial = vector3::Add(vector3::Scale(sideAxisX, js::Cos(azimuth)), vector3::Scale(sideAxisZ, js::Sin(azimuth)));
       // a planted row: evenly along it, a little off its line
-      const Vec3 rowPlace = vector3::Add(vector3::Scale(sideAxisX, ((s + 0.5) / stems - 0.5) * config.stemRowLength), vector3::Scale(substrateRadial, stemOffset * ROW_STRAY));
+      const double alongRow = rowSpan ? Mix((*rowSpan)[0], (*rowSpan)[1], (s + 0.5) / stems) : ((s + 0.5) / stems - 0.5) * config.stemRowLength;
+      const Vec3 rowPlace = vector3::Add(vector3::Scale(sideAxisX, alongRow), vector3::Scale(substrateRadial, stemOffset * ROW_STRAY));
       // a clonal stand: the first stem at its centre, the rest over the patch, younger outward
       const double clonalDistance = clonal && s > 0 ? config.clonalSpread * js::Sqrt(clonalRandom.range(0.02, 1.0)) : 0;
       const double emergence = clonal ? Clamp(config.clonalEdgeEmergence, 0, 0.9) * clonalDistance / config.clonalSpread : 0;
       const double sizeFraction = clonal ? forwardGrowth(1 - emergence) : 1;
-      const Vec3 stemBase = vector3::AddScaled(config.stemRowLength > 0 ? rowPlace : vector3::Scale(substrateRadial, clonal ? clonalDistance : stemOffset), upAxis, effectiveProstration > 0.1 ? trunkRadius * 1.15 : 0);
+      // (each stem standing inside the bounds, its trunk's width included)
+      const Vec3 stemBase = keptInBounds(vector3::AddScaled(config.stemRowLength > 0 ? rowPlace : vector3::Scale(substrateRadial, clonal ? clonalDistance : stemOffset), upAxis, effectiveProstration > 0.1 ? trunkRadius * 1.15 : 0), trunkRadius);
       const double tilt = Mix(stems > 1 ? spreadAngle * random.range(0.45, 1.05) : spreadAngle, js::PI * 0.48, effectiveProstration);
       const Vec3 stemDirection = setOutToward(stemBase, vector3::Norm(vector3::Add(vector3::Scale(upAxis, js::Cos(tilt)), vector3::Scale(substrateRadial, js::Sin(tilt)))));
       const double stemLength = effectiveHeight * (stems > 1 ? random.range(0.75, 1.15) : 1.0) * sizeFraction;
@@ -1122,7 +1127,7 @@ void Grower::skeleton() {
         const double sizeFraction = forwardGrowth(1 - emergence), radius = trunkRadius * js::Pow(sizeFraction, 0.75), azimuth = startAzimuth + k * 2.39996 + suckerRandom.nextSigned() * 0.3;
         const Vec3 substrateRadial = vector3::Add(vector3::Scale(sideAxisX, js::Cos(azimuth)), vector3::Scale(sideAxisZ, js::Sin(azimuth)));
         const double lean = DegreesToRadians(Clamp(config.suckerLeanDeg, 0, 45));
-        const Vec3 suckerBase = vector3::Scale(substrateRadial, trunkRadius * (1 + js::Max(0, config.suckerSpacing)) + radius);
+        const Vec3 suckerBase = keptInBounds(vector3::Scale(substrateRadial, trunkRadius * (1 + js::Max(0, config.suckerSpacing)) + radius), radius);
         const Vec3 stemDirection = setOutToward(suckerBase, vector3::Norm(vector3::Add(vector3::Scale(upAxis, js::Cos(lean)), vector3::Scale(substrateRadial, js::Sin(lean)))));
         const double seed = Hash32(config.seed, 0x73636b, k + 1);
         suckerOf[seed] = {emergence, sizeFraction};

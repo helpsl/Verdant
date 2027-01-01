@@ -1516,6 +1516,8 @@ void TendrilMesh(MeshBuffer& mesh, const TendrilScene& scene, Vec3 start, const 
     }
   }
   for (Vec3& point : points) point[1] = js::Max(point[1], baseRadius * 1.5); // lying on the ground at worst
+  // in bounds (environment.bounds), kept inside them (turned about its base, else shortened)
+  if (scene.support) KeepPathInside(points, baseRadius, scene.upAxis, *scene.support);
   PolyTube(mesh, points, baseRadius, baseRadius * 0.4, color, wind, order, occlusion, true);
 }
 

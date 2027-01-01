@@ -39,6 +39,16 @@ inline constexpr double UNDEFINED_NUMBER = js::NOT_A_NUMBER;
 // brightness, order, light, wind (3)
 inline constexpr int LEAF_INST_STRIDE = 22;
 inline bool IsUndef(double value) { return std::isnan(value); }
+// In bounds: the largest share of its size (0 .. 1) at which a part fits, by halving (within a
+// thousandth); 1 where it fits whole.
+template <typename Fits>
+double LargestFit(const Fits& fits) {
+  constexpr int FIT_STEPS = 10;
+  if (fits(1.0)) return 1.0;
+  double low = 0, high = 1;
+  for (int k = 0; k < FIT_STEPS; k++) (fits((low + high) / 2) ? low : high) = (low + high) / 2;
+  return low;
+}
 
 struct Branch;
 struct Node;
@@ -366,8 +376,17 @@ public:
   // the bounds (environment.bounds, a pod) above the ground: every instance grown smaller about
   // its base till it fits, every organ shorter, every vertex built outside them pressed in
   void keepInBounds();
+  // a point above the ground moved in to keep a ball `radius` round it inside the bounds (the
+  // ground none: a point nearer it tested as up off it by radius); as it was without bounds,
+  // below the ground, or where it can't be
+  Vec3 keptInBounds(const Vec3& position, double radius) const;
   template <typename Inside, typename Fit>
   void keepCropInBounds(const Inside& inside, const Fit& fit);
+  // in bounds: the past crops' set sag (cropBend) each instance row's place and mesh vertex was
+  // moved by (3 floats each), by the rows' or the positions' vector
+  std::map<const std::vector<float>*, std::vector<float>> setMoves;
+  template <typename Inside, typename Fit>
+  void keepSetCropInBounds(const Inside& inside, const Fit& fit);
   // as packing starts: the nodes and axes go (and what refers to them), leaving the tubes,
   // organs, templates, instance streams and the plant's totals
   void releaseAxes();

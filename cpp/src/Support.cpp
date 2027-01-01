@@ -17,6 +17,10 @@ namespace {
 constexpr double POST_UPRIGHT = 0.7;
 // reach (m) with the caller's supports when support.reachM is null
 constexpr double GIVEN_REACH = 0.3;
+// KeepPathInside: the turns tried (about so many axes round the path's chord, in steps to a
+// half turn), and the room a path must gain along it near its base, per metre of it
+constexpr int PATH_TURN_AXES = 8, PATH_TURN_STEPS = 12;
+constexpr double PATH_LEAVING_SLOPE = 0.25;
 
 // a capsule's axis (one half axis, the others 0, a radius): its index, else -1
 int CapsuleAxis(const Shape& shape) {
@@ -381,6 +385,59 @@ bool Inside(const Vec3& p, const std::optional<Support>& support) {
   if (!support || !support->bounded) return true;
   const std::optional<Surface> surface = NearestKept(p, *support, true);
   return !surface || surface->distance >= -1e-9;
+}
+
+std::optional<std::array<double, 2>> BoundsSpan(const Vec3& center, const Vec3& direction, double half, double radius, const std::optional<Support>& support) {
+  if (!support || !support->bounded) return std::array<double, 2>{-half, half};
+  std::vector<Shape> bounds;
+  for (const Shape& shape : support->shapes)
+    if (shape.kept && shape.inside) bounds.push_back(shape);
+  return FitSpan(center, direction, half, radius, bounds);
+}
+
+bool KeepPathInside(std::vector<Vec3>& points, double radius, const Vec3& up, const std::optional<Support>& support) {
+  if (!support || !support->bounded || points.size() < 2) return false;
+  auto heightOf = [&](const Vec3& point) { return vector3::Dot(point, up); };
+  bool moved = false;
+  if (heightOf(points[0]) >= 0 && BoundsRoom(points[0], support) < radius) {
+    Vec3 kept = points[0];
+    if (KeepInside(kept, support, radius)) {
+      const Vec3 shift = vector3::Sub(kept, points[0]);
+      for (Vec3& point : points) point = vector3::Add(point, shift);
+      moved = vector3::Len(shift) > 0;
+    }
+  }
+  const Vec3 start = points[0];
+  std::vector<double> reach{0};
+  for (size_t k = 1; k < points.size(); k++) reach.push_back(reach.back() + vector3::Len(vector3::Sub(points[k], points[k - 1])));
+  const double baseRoom = js::Max(0, BoundsRoom(start, support)), floor = js::Min(0, heightOf(start));
+  auto placed = [&](const Vec3& point, const Vec3& axis, double angle, double scale) { return vector3::AddScaled(start, vector3::RotAxis(vector3::Sub(point, start), axis, angle), scale); };
+  auto fits = [&](const Vec3& axis, double angle, double scale) {
+    for (size_t k = 1; k < points.size(); k++)
+      for (double half = 0.5; half <= 1; half += 0.5) {
+        const Vec3 point = placed(vector3::Lerp(points[k - 1], points[k], half), axis, angle, scale);
+        const double clearance = js::Min(radius, baseRoom + Mix(reach[k - 1], reach[k], half) * scale * PATH_LEAVING_SLOPE), height = heightOf(point);
+        if (height < floor - 1e-9 || (height >= 0 && BoundsRoom(point, support) < clearance - 1e-9)) return false;
+      }
+    return true;
+  };
+  const Vec3 none = {1, 0, 0};
+  if (fits(none, 0, 1)) return moved;
+  const Vec3 chord = vector3::Sub(points.back(), start);
+  const Vec3 along = vector3::Len(chord) > 1e-12 ? vector3::Norm(chord) : up, across = InitialNormal(along);
+  for (int step = 1; step <= PATH_TURN_STEPS; step++)
+    for (int k = 0; k < PATH_TURN_AXES; k++) {
+      const Vec3 axis = vector3::RotAxis(across, along, k * js::PI * 2 / PATH_TURN_AXES);
+      const double angle = step * js::PI / PATH_TURN_STEPS;
+      if (!fits(axis, angle, 1)) continue;
+      for (Vec3& point : points) point = placed(point, axis, angle, 1);
+      return true;
+    }
+  double in = 0, out = 1;
+  for (int k = 0; k < 16; k++) (fits(none, 0, (in + out) / 2) ? in : out) = (in + out) / 2;
+  const double scale = js::Max(in, 1e-3);
+  for (Vec3& point : points) point = placed(point, none, 0, scale);
+  return true;
 }
 
 SupportShapes DrawnSupport(const std::optional<Support>& support) {

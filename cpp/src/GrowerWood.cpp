@@ -523,6 +523,14 @@ double Grower::woodRuleRadius(const WoodRule& rule, double atAge) const {
   return radius * gravimorphRadius;
 }
 
+Vec3 Grower::keptInBounds(const Vec3& position, double radius) const {
+  const double height = heightOf(position);
+  if (!support || !support->bounded || height < 0) return position;
+  const Vec3 lifted = height < radius ? liftTo(position, radius) : position;
+  Vec3 kept = lifted;
+  return KeepInside(kept, support, radius) ? vector3::Add(position, vector3::Sub(kept, lifted)) : position;
+}
+
 void Grower::woodAtAge() {
   pass("wood at the age", 0.6);
   for (Branch* branch : branches)
@@ -537,8 +545,10 @@ void Grower::woodAtAge() {
   }
   // the bounds held each axis as it grew, thinner than it is now: its nodes moved in to keep
   // its width inside them too (an axis first moved as the node it leaves from was; a stem on
-  // the ground is not out through it)
+  // the ground is not out through it), the roots above the ground too
   if (support && support->bounded) {
+    // (a node's ring, where nodes bulge, as wide as the tubes draw it)
+    const double ringScale = config.nodalRingBulge > 0.01 ? 1.0 + config.nodalRingBulge : 1.0;
     std::map<const Branch*, std::vector<Vec3>> moves;
     for (Branch* branch : branches) {
       Vec3 carried{};
@@ -550,16 +560,21 @@ void Grower::woodAtAge() {
       moved.reserve(branch->nodes.size());
       for (Node* node : branch->nodes) {
         const Vec3 at = node->position;
-        Vec3 position = vector3::Add(at, carried);
-        const double height = heightOf(position), radius = node->radius;
-        if (height >= 0) {
-          const Vec3 lifted = height < radius ? liftTo(position, radius) : position;
-          Vec3 kept = lifted;
-          if (KeepInside(kept, support, radius)) position = vector3::Add(position, vector3::Sub(kept, lifted));
-        }
+        const Vec3 position = keptInBounds(vector3::Add(at, carried), node->radius * ringScale);
         node->position = position;
         moved.push_back(vector3::Sub(position, at));
       }
+    }
+    // (an aerial root, a prop root, a lateral root at the soil line: first moved as the node it
+    // leaves its stem from, or its stem's foot)
+    for (Branch* aerialRoot : aerialRoots) {
+      const RootPlan* origin = aerialRoot->rootPlanIndex >= 0 ? &rootPlan[size_t(aerialRoot->rootPlanIndex)] : nullptr;
+      const Branch* stem = origin ? origin->branch : aerialRoot->rootStem;
+      const size_t from = origin ? size_t(origin->nodeIndex) : 0;
+      Vec3 carried{};
+      const auto found = stem ? moves.find(stem) : moves.end();
+      if (found != moves.end() && from < found->second.size()) carried = found->second[from];
+      for (Node* node : aerialRoot->nodes) node->position = keptInBounds(vector3::Add(node->position, carried), node->radius);
     }
   }
 }
