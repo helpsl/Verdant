@@ -546,7 +546,8 @@ export type Preset = VerdantPreset;
 // degrees till it clears it (at most 36; the older one turns too where that is not enough), its
 // brightness taken again for its new lie (a tomato's 4 pairs of crossing leaves, 89 mm of
 // crossing in all, now none; a rose's 1367 pairs, 26 m, now 114, 0.32 m). Leaves drawn as one
-// mesh (a rosette's, a frond's pinnae, organsAsMesh) are not turned. A scape
+// mesh (a rosette's, a frond's pinnae, organsAsMesh) are not turned, nor the leaves of a plant
+// of more than 20,000 (a dense crown's: most cross, and the pass's cost grows with them). A scape
 // (inflorescence.scapeCount) and the axis it carries (a raceme's, panicle's or tiered whorl's
 // rachis, a scorpioid cyme's axis) are one stalk: the scape's curve, then the axis from its
 // top going on along it, the rings shared at the joint and the radius carried on (a panicle's

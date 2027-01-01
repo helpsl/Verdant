@@ -681,6 +681,9 @@ constexpr double LEAF_CONTACT_M = 0.0005;
 // and so many times round the leaves
 constexpr double LEAF_APART_STEP_RAD = 0.21;
 constexpr int LEAF_APART_STEPS = 3, LEAF_APART_ROUNDS = 2;
+// a plant of more leaves than this is left as it is: the pass's cost grows with how many cross,
+// and most of a dense crown's tens of thousands do
+constexpr size_t LEAF_APART_LEAVES_MAX = 20000;
 // the cells its neighbours' triangles are found in, at least (else as large as twice their
 // mean); a template's triangles in runs of so many, each with its ball, to pass over those far
 // from a leaf; and the level that stands in for a blade, the first of at most so many triangles
@@ -778,7 +781,7 @@ void Grower::keepLeavesApart() {
     }
     for (size_t row = 0; row < static_cast<size_t>(set.instanceCount); row++) placed.push_back({s, row, set.life[row * 2], {}, {}, false});
   }
-  if (placed.size() < 2) return;
+  if (placed.size() < 2 || placed.size() > LEAF_APART_LEAVES_MAX) return;
   // the older leaf holds its place, the younger turns
   std::sort(placed.begin(), placed.end(), [](const Placed& a, const Placed& b) { return a.appear < b.appear || (a.appear == b.appear && (a.set < b.set || (a.set == b.set && a.row < b.row))); });
   auto rowOf = [&](const Placed& leaf) { return leafSets[leaf.set].instances.data() + leaf.row * LEAF_INST_STRIDE; };
