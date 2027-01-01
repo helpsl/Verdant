@@ -1081,7 +1081,7 @@ void Grower::keepLeavesApart() {
         // a turn found against the others gathered so far, counted against those about where it
         // is turned to as well (gathered with them, for the turns tried after)
         Vec3 gatheredLow = leaf.low, gatheredHigh = leaf.high;
-        auto turnedCrossings = [&](const std::array<float, LEAF_INST_STRIDE>& candidate, size_t limit) {
+        auto turnedCrossings = [&](const std::array<float, LEAF_INST_STRIDE>& candidate, size_t limit) -> size_t {
           turned.clear();
           trianglesOf(leaf, candidate.data(), turned, nullptr, nullptr, nullptr, 0);
           Vec3 low, high;
