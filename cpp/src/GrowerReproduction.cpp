@@ -2088,12 +2088,11 @@ struct ReproductionPass {
     const bool onScape = type == InflorescenceLayout::Spike && site.hasCulm;
     double rachisLength = spikelets ? js::Max(0.28, grower.effectiveLeafSize * 0.32) : onScape ? 0
                                                                                                : config.peduncleLen;
-    // a panicle on a scape takes its girth from the scape's
-    // and a raceme on one carries on from its top
+    // a panicle or raceme on a scape carries on from its top, as thick as the scape is there
     const double scapeGirth = type == InflorescenceLayout::Panicle && site.hasCulm ? config.scapeRadius : 0;
     const double rachisRadius = !IsNull(config.rachisRadius)                        ? Clamp(config.rachisRadius, 0.0003, 0.05)
                                 : type == InflorescenceLayout::TieredWhorl          ? 0.028
-                                : type == InflorescenceLayout::Panicle              ? js::Max({0.007, config.fruitScale * 0.16, scapeGirth * 0.5})
+                                : type == InflorescenceLayout::Panicle              ? (site.hasCulm ? config.scapeRadius * 0.5 : js::Max(0.007, config.fruitScale * 0.16))
                                 : type == InflorescenceLayout::Spike                ? js::Max(0.0008, config.spikeRadius * SPIKE_AXIS_RATIO * 1.2)
                                 : site.hasCulm && !spikelets                        ? config.scapeRadius * 0.5
                                 : type == InflorescenceLayout::Raceme && !spikelets ? Clamp(config.petalLength * RACEME_RACHIS_RATIO, RACEME_RACHIS_MIN, RACEME_RACHIS_MAX)
@@ -2256,7 +2255,9 @@ struct ReproductionPass {
           const Vec3 radial = vector3::RotAxis(samplePoint.normal, samplePoint.direction, tier * 1.618 + (k / tierUnits) * js::PI * 2);
           const Vec3 lateralDirection = heldOffGround(samplePoint.position, vector3::Norm(vector3::Add(vector3::Scale(radial, 0.85), vector3::Scale(samplePoint.direction, 0.52))), lateralLength, pedicelRadius);
           const Vec3 stalkEnd = vector3::AddScaled(samplePoint.position, lateralDirection, lateralLength);
-          stalk(samplePoint.position, stalkEnd, pedicelRadius, pedicelRadius * 0.8, stalkColor, site.wind, site.order, site.occlusion, 0);
+          // (a branch no thicker than the rachis where it leaves it)
+          const double branchRadius = js::Min(pedicelRadius, 0.8 * Mix(rachisRadius, rachisRadius * 0.45, u));
+          stalk(samplePoint.position, stalkEnd, branchRadius, branchRadius * 0.8, stalkColor, site.wind, site.order, site.occlusion, 0);
           const Vec3 unitDirection = vector3::Norm(vector3::Add(vector3::Scale(lateralDirection, 0.35), vector3::Scale(grower.gravityDirection, grower.sensedGravity * config.fruitGrav * 0.85)));
           const Vec3 side = vector3::Norm(vector3::Cross(samplePoint.direction, radial));
           if (clusterSize <= 1) {
@@ -2269,7 +2270,7 @@ struct ReproductionPass {
             const Vec3 around = vector3::RotAxis(side, unitDirection, azimuth);
             const Vec3 pedicelDirection = vector3::Norm(vector3::Add(vector3::Scale(unitDirection, js::Cos(spread)), vector3::Scale(around, js::Sin(spread))));
             const Vec3 &pedicelBase = stalkEnd, flowerBase = vector3::AddScaled(pedicelBase, pedicelDirection, clusterPedicel);
-            stalk(pedicelBase, flowerBase, pedicelRadius * 0.5, pedicelRadius * 0.4, stalkColor, site.wind, site.order, site.occlusion, 0);
+            stalk(pedicelBase, flowerBase, branchRadius * 0.5, branchRadius * 0.4, stalkColor, site.wind, site.order, site.occlusion, 0);
             emitUnit({flowerBase, pedicelDirection, around, site.wind, site.order, site.occlusion}, bloom, js::Max(0.4, fruit), ripe, Mix(1.05, 0.82, u));
           }
         }
