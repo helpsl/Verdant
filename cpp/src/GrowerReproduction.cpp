@@ -192,6 +192,8 @@ struct ReproductionPass {
   double fallTime = 0;
   Timeline flowerTimeline{}, fruitTimeline{}, coneTimeline{}, spikeletTimeline{}, stalkTimeline{};
   std::vector<double> cycles;
+  // the site's scape that its axis's stalk (stalkPath) carries on, while the site is built
+  const Site::Scape* scapeToJoin = nullptr;
   double siteShift = 0;
   std::optional<MeshBuffer::Anchor> siteAnchor;
   bool noFruitGravity = false;
@@ -799,6 +801,10 @@ struct ReproductionPass {
   // (near a base with less room than its radius, the room a stalk must gain along it, per metre
   // of it: leaving the bound at some 15° or more)
   static constexpr double STALK_LEAVING_SLOPE = 0.25;
+  // (a scape's curve in so many segments, as a lone stalk's; the axis it carries on bending
+  // away from it over so many of its steps)
+  static constexpr int SCAPE_SEGMENTS = 5;
+  static constexpr double SCAPE_AXIS_BEND_STEPS = 4;
   static Vec3 bezierAt(const Vec3& start, const Vec3& control, const Vec3& end, double t) {
     const double complement = 1 - t;
     return vector3::Add(vector3::Add(vector3::Scale(start, complement * complement), vector3::Scale(control, 2 * complement * t)), vector3::Scale(end, t * t));
@@ -938,9 +944,14 @@ struct ReproductionPass {
     falling.stalk->from = zone; // NOLINT(bugprone-unchecked-optional-access): copied from a stalk
     stalkSet->organs.push_back(std::move(falling));
   }
-  // an inflorescence's axis: one stalk through its points (StalkPathMesh), as stalk() keeps one
+  // an inflorescence's axis: one stalk through its points (StalkPathMesh), as stalk() keeps one;
+  // one from its scape's top carries the scape on (scapeStalk)
   void stalkPath(const std::vector<Vec3>& points, const std::vector<double>& radii, const Color& color, const Vec3& wind, double order, double occlusion) {
     if (points.size() < 2) return;
+    if (scapeToJoin != nullptr && vector3::Len(vector3::Sub(points.front(), scapeToJoin->top)) <= 1e-9 && grower.reproduction == &grower.reproductionOwn) {
+      scapeStalk(*scapeToJoin, points, radii, wind);
+      return;
+    }
     if (grower.reproduction != &grower.reproductionOwn) {
       StalkPathMesh(reproduction(), points, radii, color, wind, order, occlusion);
       return;
@@ -949,6 +960,55 @@ struct ReproductionPass {
     for (size_t i = 1; i < points.size(); i++) length += vector3::Len(vector3::Sub(points[i], points[i - 1]));
     if (length < 1e-4) return;
     stalk(points.front(), points.back(), radii.front(), radii.back(), color, wind, order, occlusion, 0, std::nullopt, 5, {points, radii});
+  }
+
+  // whether the layout's axis starts on its scape's top as a path (stalkPath): a raceme's,
+  // panicle's or tiered whorl's rachis, a scorpioid cyme's axis
+  bool axisOnScape() const {
+    const InflorescenceLayout type = config.inflorescenceType;
+    return type == InflorescenceLayout::Raceme || type == InflorescenceLayout::Panicle || type == InflorescenceLayout::TieredWhorl ||
+           (type == InflorescenceLayout::Cyme && config.cymeForm == CymeForm::Scorpioid);
+  }
+  // A scape and the axis it carries (axis: its points from the scape's top; none: the scape
+  // alone) as one stalk: the scape's curve, tapering to half its radius at its top, then the
+  // axis; with the scape's sway anchor, growth origin and culm leaves, and
+  // the site's timeline (its rising before the bud and standing till its fruit falls)
+  void scapeStalk(const Site::Scape& scape, const std::vector<Vec3>& axis, const std::vector<double>& axisRadii, const Vec3& wind) {
+    scapeToJoin = nullptr;
+    const double topRadius = config.scapeRadius * 0.5;
+    std::vector<Vec3> points;
+    std::vector<double> radii;
+    for (int k = 0; k < SCAPE_SEGMENTS; k++) {
+      const double t = static_cast<double>(k) / SCAPE_SEGMENTS;
+      points.push_back(bezierAt(scape.base, scape.control, scape.top, t));
+      radii.push_back(Mix(config.scapeRadius, topRadius, t));
+    }
+    if (axis.empty()) {
+      points.push_back(scape.top);
+      radii.push_back(topRadius);
+    }
+    for (size_t k = 0; k < axis.size(); k++) {
+      points.push_back(axis[k]);
+      radii.push_back(axisRadii[k]);
+    }
+    MeshBuffer& mesh = reproduction();
+    const std::optional<MeshBuffer::Anchor> keepAnchor = mesh.anchor;
+    const std::optional<Vec3> keepOrigin = mesh.newOrigin;
+    mesh.anchor = MeshBuffer::Anchor{scape.base, {0, 0, scape.phase}, 0.6};
+    mesh.newOrigin = scape.base;
+    stalk(points.front(), points.back(), radii.front(), radii.back(), vector3::Lerp(HexRgb(config.stalkColor.view()), {1, 1, 1}, 0.08), wind, 1.2, 0.92, 0, std::nullopt, 5, {points, radii});
+    const int axisStalk = lastStalk;
+    // (in bounds the stalk may have been turned or shortened to stay inside: the leaves stand on
+    // the scape as kept)
+    Vec3 keptTop = scape.top;
+    if (lastStalk >= 0 && grower.support && grower.support->bounded) {
+      const std::vector<Vec3>& kept = stalkSet->organs[size_t(lastStalk)].stalk->path; // NOLINT(bugprone-unchecked-optional-access): a stalk set's organs are stalks
+      if (kept.size() > static_cast<size_t>(SCAPE_SEGMENTS)) keptTop = kept[size_t(SCAPE_SEGMENTS)];
+    }
+    if (mesh.newTimeline) culmLeaves(scape.base, keptTop, 0.12, scape.phase, scape.culm, *mesh.newTimeline);
+    lastStalk = axisStalk;
+    mesh.anchor = keepAnchor;
+    mesh.newOrigin = keepOrigin;
   }
 
   // a scape's stem leaves (inflorescence.culmLeafCount): at nodes over its lower two thirds, on the
@@ -2152,15 +2212,15 @@ struct ReproductionPass {
     const bool onScape = type == InflorescenceLayout::Spike && site.hasCulm;
     double rachisLength = spikelets ? js::Max(0.28, grower.effectiveLeafSize * 0.32) : onScape ? 0
                                                                                                : config.peduncleLen;
-    // a panicle or raceme on a scape carries on from its top, as thick as the scape is there
-    const double scapeGirth = type == InflorescenceLayout::Panicle && site.hasCulm ? config.scapeRadius : 0;
-    const double rachisRadius = !IsNull(config.rachisRadius)                        ? Clamp(config.rachisRadius, 0.0003, 0.05)
-                                : type == InflorescenceLayout::TieredWhorl          ? 0.028
-                                : type == InflorescenceLayout::Panicle              ? (site.hasCulm ? config.scapeRadius * 0.5 : js::Max(0.007, config.fruitScale * 0.16))
-                                : type == InflorescenceLayout::Spike                ? js::Max(0.0008, config.spikeRadius * SPIKE_AXIS_RATIO * 1.2)
-                                : site.hasCulm && !spikelets                        ? config.scapeRadius * 0.5
-                                : type == InflorescenceLayout::Raceme && !spikelets ? Clamp(config.petalLength * RACEME_RACHIS_RATIO, RACEME_RACHIS_MIN, RACEME_RACHIS_MAX)
-                                                                                    : 0.007;
+    // a panicle or a raceme on a scape carries on from its top, as thick
+    const double rachisRadius = !IsNull(config.rachisRadius)                           ? Clamp(config.rachisRadius, 0.0003, 0.05)
+                                : type == InflorescenceLayout::TieredWhorl             ? 0.028
+                                : type == InflorescenceLayout::Panicle && site.hasCulm ? config.scapeRadius * 0.5
+                                : type == InflorescenceLayout::Panicle                 ? js::Max(0.007, config.fruitScale * 0.16)
+                                : type == InflorescenceLayout::Spike                   ? js::Max(0.0008, config.spikeRadius * SPIKE_AXIS_RATIO * 1.2)
+                                : site.hasCulm && !spikelets                           ? config.scapeRadius * 0.5
+                                : type == InflorescenceLayout::Raceme && !spikelets    ? Clamp(config.petalLength * RACEME_RACHIS_RATIO, RACEME_RACHIS_MIN, RACEME_RACHIS_MAX)
+                                                                                       : 0.007;
     std::vector<Vec3> points, directions, normals;
     auto layRachis = [&]() {
       Vec3 rachisPosition = site.position, rachisDirection = vector3::Norm(site.direction), rachisNormal = InitialNormal(rachisDirection);
@@ -2173,7 +2233,8 @@ struct ReproductionPass {
                                         vector3::Scale(vector3::Perp(grower.lightToward(rachisPosition), rachisDirection), (1 - js::Abs(config.peduncleGrav) * Clamp(grower.sensedGravity, 0, 1)) * 0.25));
         const double steerSize = vector3::Len(steer);
         if (steerSize > 1e-5 && !onScape) {
-          const double angle = js::Min(0.45, steerSize);
+          // (one carried on from its scape's top bends away from it by degrees)
+          const double angle = js::Min(site.scape ? 0.45 * js::Min(1, s / SCAPE_AXIS_BEND_STEPS) : 0.45, steerSize);
           const Vec3 nextDirection = vector3::Norm(vector3::Add(vector3::Scale(rachisDirection, js::Cos(angle)), vector3::Scale(vector3::Scale(steer, 1 / steerSize), js::Sin(angle))));
           rachisNormal = Transport(rachisDirection, rachisNormal, nextDirection);
           rachisDirection = nextDirection;
@@ -2267,7 +2328,8 @@ struct ReproductionPass {
         layRachis();
       }
     }
-    const double pedicelRadius = js::Max({0.0025, config.fruitScale * 0.07, scapeGirth * 0.15});
+    // (a panicle's branches thinner than its axis)
+    const double pedicelRadius = js::Min(js::Max(0.0025, config.fruitScale * 0.07), rachisRadius * 0.8);
     {
       // the rachis as one stalk; a raceme's (no organ at its tip) ends RACEME_APEX_RADII of its
       // radius past its last flower, tapering to a point: an indeterminate raceme's apex, a short
@@ -2885,12 +2947,14 @@ void ReproductionPass::run() {
       reproduction().anchor = MeshBuffer::Anchor{culmBase, {0, 0, phase}, 0.6};
       stalkAppear = Clamp((0.45 + 0.25 * onKey) * grower.yearsToMaturity, 0, grower.ageYears);
       // the culm rises from its base before the bud and stands till its fruit falls, as a
-      // stalk does: one for each year's cycle the season shows (last year's still standing)
+      // stalk does: one for each year's cycle the season shows (last year's still standing);
+      // one that carries its inflorescence's axis on is made with it, as one stalk
+      const bool carriesAxis = axisOnScape();
       reproduction().newOrigin = culmBase;
       // (in bounds the culm is kept inside as a stalk is, and its head and leaves stand on it
       // where it ends)
       Vec3 keptTop = culmTop;
-      for (const double cycle : cycles) {
+      for (const double cycle : carriesAxis ? std::vector<double>{} : cycles) {
         const Timeline culmTimeline = {stalkTimeline[0] + cycle, stalkTimeline[1] + cycle, stalkTimeline[2] + cycle, stalkTimeline[3] + cycle};
         if (culmTimeline[3] <= 0 || culmTimeline[0] >= 1) continue;
         reproduction().newTimeline = culmTimeline;
@@ -2908,6 +2972,12 @@ void ReproductionPass::run() {
       Site site;
       site.position = keptTop;
       site.direction = vector3::Norm(vector3::Sub(keptTop, culmBase));
+      if (carriesAxis) {
+        // (as stalk() arches it; the axis goes on along its curve)
+        const Vec3 control = vector3::Add(vector3::Lerp(culmBase, culmTop, 0.5), {0, vector3::Len(vector3::Sub(culmTop, culmBase)) * 0.12, 0});
+        site.scape = Site::Scape{culmBase, control, culmTop, culm, phase};
+        site.direction = vector3::Norm(vector3::Sub(culmTop, control));
+      }
       site.wind = wind;
       site.order = 1.5;
       site.occlusion = 0.95;
@@ -3008,7 +3078,9 @@ void ReproductionPass::run() {
       siteStalks = stalkSet ? stalkSet->organs.size() : 0;
       siteMoves.clear();
       siteMoved = false;
+      scapeToJoin = cycleSite.scape ? &*cycleSite.scape : nullptr;
       buildScaffold(cycleSite, 1, 1, 0);
+      if (scapeToJoin != nullptr) scapeStalk(*scapeToJoin, {}, {}, cycleSite.wind); // (no axis came: the scape alone)
       grower.setCar(-1);
       grower.reproduction->newTimeline.reset();
       grower.reproduction->newOrigin.reset();
