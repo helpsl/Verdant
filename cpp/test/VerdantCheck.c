@@ -2324,9 +2324,11 @@ static int outlineGrow(OutlineGrow* grow, const char* paramsJson, size_t paramsL
   char more[200];
   snprintf(more, sizeof more, "\"roots.belowGround\": false%s%s", tolerance ? ", \"outlineToleranceM\": " : "", tolerance ? tolerance : "");
   char* params = withMembers(paramsJson, paramsLength, more);
-  const clock_t start = clock();
+  struct timespec start, end;
+  timespec_get(&start, TIME_UTC);
   const VerdantBlock* grown = whole(VerdantGenerate(params, (uint32_t)strlen(params), 0, NULL, 0));
-  grow->seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
+  timespec_get(&end, TIME_UTC);
+  grow->seconds = (double)(end.tv_sec - start.tv_sec) + (double)(end.tv_nsec - start.tv_nsec) / 1e9;
   free(params);
   memset(grow->templates, 0, sizeof grow->templates);
   grow->count = 0;
