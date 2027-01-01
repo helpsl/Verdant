@@ -572,6 +572,17 @@ export type Preset = VerdantPreset;
 // keep their 12 lobes a side at 86,400 triangles (57,240 without them, 160,920 at level 1), and
 // bladeFeatureDroppedM at 2 is level 1's. Plants with lobed leaves (margin lobes, not palmate)
 // change in those templates' second coarse levels. Every plant's key changes.
+// A fruit's persistent calyx lies round the fruit's own axis at every outline tolerance
+// (HostOptions.outlineToleranceM 0 flattened it along the vertical, whichever way the fruit
+// hung, so in a fruit template it stood on edge, a knob beside the fruit). fruit.calyxSepals:
+// the calyx as a star of that many sepals laid over the fruit's shoulder along its body as
+// drawn, each calyxSepalLength01 of the fruit's radius long and calyxSepalWidth01 of that wide,
+// over a small disc of receptacle; 0 (the default) the lens. Tomato (5), persimmon (4),
+// aubergine (5) and strawberry (10, its sepals with the epicalyx) have one. The plants with a
+// persistent calyx change in their fruit templates. A panicle on a scape starts as thick as
+// the scape's top (it started at 7 mm or more whatever the scape: a buttercup's, 1 mm, stepped
+// out sevenfold, a grass's panicle too), and a panicle's branch is no thicker than 0.8 of the
+// rachis where it leaves it; the plants with such panicles change in their stalk sets.
 const API_VERSION: i32 = 46
 
 // A pass of the build as it starts: its name, and the fraction of the build done.

@@ -2289,6 +2289,14 @@ struct Fruit {
   // The calyx stays under the fruit as it ripens (a rose hip's, a tomato's); false: it falls
   // with the petals (a lotus's sepals).
   calyxPersists: bool = true @core(fruitCalyxPersists)
+  // Calyx Sepals: the persistent calyx as a star of this many sepals laid over the fruit's
+  // shoulder (a tomato's 5 or 6, a persimmon's 4, a strawberry's 5 with as many epicalyx
+  // lobes between); 0 = a lens.
+  calyxSepals: f64 = 0 @range(0, 12) @core(fruitCalyxSepals)
+  // A calyx sepal's length over the fruit's radius.
+  calyxSepalLength01: f64 = 0.6 @range(0.1, 0.95) @core(fruitCalyxSepalLength)
+  // A calyx sepal's width over its length (a tomato's narrow 0.2 .. a persimmon's 0.8).
+  calyxSepalWidth01: f64 = 0.3 @range(0.05, 1) @core(fruitCalyxSepalWidth)
   // Distal truncation: the share of the outline cut from the fruit's far end, leaving a flat
   // face (0 closed to a point; a lotus's obconic receptacle about 0.2).
   distalTruncation01: f64 = 0 @range(0, 0.6) @core(fruitTruncation)
@@ -2577,8 +2585,8 @@ struct HostOptions @options {
   // from the shape it stands for, where the plant draws it largest, for a host that looks at
   // organs up close: > 0 places a blade's rows along it where its outline and arch curve (each
   // leaf template judged at its longest instance), and gives a fruit's body the rings and sides
-  // and its calyx the stacks and slices that keep within it at the fruit's full size (its
-  // calyx then turned to the fruit's axis). The coarser levels, the instances and the rest of
+  // and its calyx the stacks and slices (and a star's sepals the rows) that keep within it at
+  // the fruit's full size. The coarser levels, the instances and the rest of
   // the plant are as at 0. 0 (the default): the finest level as before. Blades with tears or
   // holes, tubular blades and the organ sets' meshes keep their rows. A list, finest first
   // ([0.00025, 0.001, 0]), gives such a template a full level for each, lods[0] .. lods[n - 1],
