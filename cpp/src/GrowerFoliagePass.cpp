@@ -231,6 +231,7 @@ void Grower::foliarOrgans() {
     apicalRosette();
   else
     axisFoliage();
+  if (!clusterRecord) keepLeavesApart();
   // axis organs on a plant whose light field is too fine to keep: each its own light at
   // the field's 17 times, linearly between
   std::vector<OrganSet*> keyedSets;

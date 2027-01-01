@@ -1,4 +1,4 @@
-/* verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --bounds-season | --bounds-survey | --stalk-ends | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks | --blade-levels | --outline-levels | --axes] PRESET.json ...
+/* verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --bounds-season | --bounds-survey | --stalk-ends | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks | --blade-levels | --outline-levels | --axes | --leaf-crossings] PRESET.json ...
  *
  * Grows each preset (presets/<name>.json: its "params" member, the JSON VerdantGenerate
  * takes) and prints a line of hashes of what the library gave:
@@ -88,7 +88,18 @@
  * --axes checks instead that each preset's inflorescence axes (a stalk others start on short
  * of its end: a raceme's rachis, a cyme's or a panicle's axis) are each one stalk: one side count
  * along it, each ring square to the mean direction of the segments either side, its base ring
- * its only open edge (closed at its tip), no vertex past its tip, and no stalk carrying it on.
+ * its only open edge (closed at its tip), no vertex past its tip, and no stalk carrying it on,
+ * from its tip or to its base (a scape under its axis: one stalk from the scape's foot). It
+ * prints the sharpest turn between an axis's segments and the largest step in radius from ring
+ * to ring, and of the axes that start on a stalk's end (one turned 45 degrees or more off it,
+ * as a branch) the turn and the step in radius there.
+ *
+ * --leaf-crossings checks instead that each preset's leaves don't cut through each other: every
+ * leaf as drawn at its season (each leaf instance's template at its finest level, placed and
+ * sized, and each meshed leaf of organsAsMesh, a part of the organ mesh's leaves joined by its
+ * triangles), where two leaves' triangles pass through each other by more than 0.5 mm either
+ * side (less is a contact), the lines where they do are at most 1 mm in all a leaf. It prints
+ * the leaf pairs that cross, and how far.
  *
  * --golden FILE compares each line with the one recorded in FILE (test/golden.txt) and
  * fails on a difference: every platform's build, the WebAssembly one included, must give
@@ -1998,6 +2009,8 @@ static int boundsSurvey(const char* path, const char* name) {
 #define AXIS_RING_SIDES_MAX 8
 /* (a ring's tilt off square, in its radii: the crop's bend, BendMesh, shears the stalks a little) */
 #define AXIS_SQUARE_RADII 0.05
+/* (a stalk that ends on an axis's base, turned less than this off it, carries it on) */
+#define AXIS_CARRIED_DEG 45
 typedef struct {
   int rings, sides[AXIS_RINGS_MAX];
   double v[AXIS_RINGS_MAX], centre[AXIS_RINGS_MAX][3], radius[AXIS_RINGS_MAX];
@@ -2059,8 +2072,8 @@ static int axesCheck(const char* path, const char* name) {
   const VerdantPlantOutput* plant = block ? &VerdantPlantResultOf(block)->plant : NULL;
   uint32_t setCount = 0, count = 0;
   const VerdantOrganSet* sets = plant ? VerdantPlantOutputGetOrganSets(block, plant, &setCount) : NULL;
-  int ok = plant != NULL, axes = 0, joints = 0;
-  double sharpest = 0, worstSquare = 0;
+  int ok = plant != NULL, axes = 0, joints = 0, carried = 0;
+  double sharpest = 0, worstSquare = 0, axisLongest = 0, carriedTurn = 0, carriedStep = 0, ringStep = 0;
   for (uint32_t s = 0; ok && s < setCount; s++) {
     const VerdantRecordedOrganSet* recorded = VerdantOrganSetAsRecordedOrganSet(block, &sets[s]);
     if (!recorded || recorded->material != VerdantOrganMaterialReproductive) continue;
@@ -2245,6 +2258,31 @@ static int axesCheck(const char* path, const char* name) {
           ok = 0;
         }
       }
+      /* a stalk ending on its base (a scape under it): the turn between its last segment and
+       * the axis's first, and the step in radius there */
+      if (length > axisLongest) axisLongest = length;
+      for (int r = 1; r < last; r++)
+        if (fabs(axis->radius[r] - axis->radius[r - 1]) > ringStep) ringStep = fabs(axis->radius[r] - axis->radius[r - 1]);
+      for (size_t b = 0; b < stalkCount; b++) {
+        const AxisStalk* under = &stalks[b];
+        const int end = under->rings - 1;
+        if (b == a || end < 1 || distance3(under->centre[end], axis->centre[0]) > axis->radius[0] + 1e-5) continue;
+        double into[3], onward[3], intoLength = 0, onwardLength = 0, turn = 0;
+        for (int k = 0; k < 3; k++) {
+          intoLength += (into[k] = under->centre[end][k] - under->centre[end - 1][k]) * into[k];
+          onwardLength += (onward[k] = axis->centre[1][k] - axis->centre[0][k]) * onward[k];
+        }
+        for (int k = 0; k < 3; k++) turn += into[k] * onward[k] / sqrt(intoLength * onwardLength);
+        turn = acos(turn < 1 ? turn : 1) * 180 / acos(-1.0);
+        const double step = fabs(under->radius[end] - axis->radius[0]);
+        carried++;
+        if (turn > carriedTurn) carriedTurn = turn;
+        if (step > carriedStep) carriedStep = step;
+        if (ok && turn < AXIS_CARRIED_DEG) {
+          fprintf(stderr, "%s: an axis goes on from a stalk's end (turned %.1f deg off it, their radii %.2f mm apart): a scape and its axis in two pieces\n", name, turn, step * 1000);
+          ok = 0;
+        }
+      }
       for (size_t b = 0; ok && b < stalkCount; b++) {
         const AxisStalk* next = &stalks[b];
         if (b == a || distance3(next->centre[0], axis->centre[last]) > 1e-5) continue;
@@ -2269,7 +2307,13 @@ static int axesCheck(const char* path, const char* name) {
     fprintf(stderr, "%s: no axis bearing stalks\n", name);
     ok = 0;
   }
-  if (ok) printf("ok   %s: %d axes, each one stalk, closed (%d joints, the sharpest %.1f deg, rings within %.4f radii of square)\n", name, axes, joints, sharpest, worstSquare);
+  if (ok) {
+    printf("ok   %s: %d axes, each one stalk, closed (%d joints, the sharpest %.1f deg, rings within %.4f radii of square, their radii %.2f mm apart at most; the longest %.3f m)", name, axes, joints, sharpest, worstSquare, ringStep * 1000, axisLongest);
+    if (carried)
+      printf("; %d on a stalk's end, turned %.1f deg off it at most, their radii %.2f mm apart\n", carried, carriedTurn, carriedStep * 1000);
+    else
+      printf("; none on a stalk's end\n");
+  }
   free(kept);
   free(json);
   return ok;
@@ -2674,6 +2718,413 @@ static int outlineLevelsCheck(const char* path, const char* name) {
 }
 
 /* The recorded lines, one a preset, sorted by name. */
+/* Leaves cutting through each other (--leaf-crossings). Every leaf as drawn at the plant's age
+ * and season: each leaf instance's template (its finest level) placed and scaled by its size
+ * then, and each meshed leaf (organsAsMesh: a part of the organ mesh's leaves joined by its
+ * triangles) grown from its origin. Leaves whose boxes meet (found by a coarse spatial hash)
+ * have their triangles there tested where they share a cell of a fine one; a pair of triangles
+ * that passes through each other by less than CROSS_CONTACT_M either side of the other's plane
+ * is a contact, not a crossing. */
+#define CROSS_LEAF_CELL_M 0.05
+#define CROSS_CELL_M 0.005
+#define CROSS_CONTACT_M 0.0005
+/* (the crossings' length in all a plant may have, a leaf) */
+#define CROSS_PER_LEAF_M 0.001
+typedef struct {
+  const float* triangles; /* 9 floats each: the template's, or the plant's for a meshed leaf */
+  uint32_t count;
+  double base[3], turn[3][3]; /* placed at base + turn p (turn holds its scale) */
+  double low[3], high[3];
+} CrossLeaf;
+typedef struct {
+  CrossLeaf* leaves;
+  size_t count, room;
+  float** owned;
+  size_t ownedCount, triangleCount;
+} CrossLeaves;
+typedef struct {
+  double corner[3][3], low[3], high[3];
+  int side;
+} CrossTriangle;
+typedef struct {
+  int x, y, z;
+  uint32_t item;
+} CellEntry;
+typedef struct {
+  int a, b;
+  double length;
+} LeafCrossing;
+static int cellOrder(const void* a, const void* b) {
+  const CellEntry *left = (const CellEntry*)a, *right = (const CellEntry*)b;
+  if (left->x != right->x) return left->x < right->x ? -1 : 1;
+  if (left->y != right->y) return left->y < right->y ? -1 : 1;
+  if (left->z != right->z) return left->z < right->z ? -1 : 1;
+  return left->item < right->item ? -1 : left->item > right->item;
+}
+static int lengthOrder(const void* a, const void* b) {
+  const double left = ((const LeafCrossing*)a)->length, right = ((const LeafCrossing*)b)->length;
+  return left > right ? -1 : left < right;
+}
+static float* ownedTriangles(CrossLeaves* all, size_t count) {
+  all->owned = (float**)realloc(all->owned, (all->ownedCount + 1) * sizeof(float*));
+  return all->owned[all->ownedCount++] = (float*)malloc((count ? count : 1) * 9 * sizeof(float));
+}
+static void placedTriangle(const CrossLeaf* leaf, uint32_t i, double corner[3][3]) {
+  const float* p = leaf->triangles + (size_t)i * 9;
+  for (int c = 0; c < 3; c++)
+    for (int a = 0; a < 3; a++) corner[c][a] = leaf->base[a] + leaf->turn[a][0] * p[c * 3] + leaf->turn[a][1] * p[c * 3 + 1] + leaf->turn[a][2] * p[c * 3 + 2];
+}
+static void addCrossLeaf(CrossLeaves* all, const float* triangles, uint32_t count, const double base[3], const double turn[3][3]) {
+  if (all->count == all->room) all->leaves = (CrossLeaf*)realloc(all->leaves, (all->room = all->room ? all->room * 2 : 256) * sizeof(CrossLeaf));
+  CrossLeaf* leaf = &all->leaves[all->count++];
+  leaf->triangles = triangles;
+  leaf->count = count;
+  memcpy(leaf->base, base, sizeof leaf->base);
+  memcpy(leaf->turn, turn, sizeof leaf->turn);
+  for (int k = 0; k < 3; k++) leaf->low[k] = INFINITY, leaf->high[k] = -INFINITY;
+  for (uint32_t i = 0; i < count; i++) {
+    double corner[3][3];
+    placedTriangle(leaf, i, corner);
+    for (int c = 0; c < 3; c++)
+      for (int k = 0; k < 3; k++) {
+        if (corner[c][k] < leaf->low[k]) leaf->low[k] = corner[c][k];
+        if (corner[c][k] > leaf->high[k]) leaf->high[k] = corner[c][k];
+      }
+  }
+  all->triangleCount += count;
+}
+/* where the segment p..q passes through triangle t (Möller–Trumbore), into hit; 1 if it does */
+static int segmentThrough(const double p[3], const double q[3], const double t[3][3], double hit[3]) {
+  double e1[3], e2[3], d[3], s[3], h[3], qv[3];
+  for (int k = 0; k < 3; k++) {
+    e1[k] = t[1][k] - t[0][k];
+    e2[k] = t[2][k] - t[0][k];
+    d[k] = q[k] - p[k];
+    s[k] = p[k] - t[0][k];
+  }
+  h[0] = d[1] * e2[2] - d[2] * e2[1], h[1] = d[2] * e2[0] - d[0] * e2[2], h[2] = d[0] * e2[1] - d[1] * e2[0];
+  const double det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
+  if (fabs(det) < 1e-18) return 0;
+  const double u = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / det;
+  if (u < 0 || u > 1) return 0;
+  qv[0] = s[1] * e1[2] - s[2] * e1[1], qv[1] = s[2] * e1[0] - s[0] * e1[2], qv[2] = s[0] * e1[1] - s[1] * e1[0];
+  const double v = (d[0] * qv[0] + d[1] * qv[1] + d[2] * qv[2]) / det;
+  if (v < 0 || u + v > 1) return 0;
+  const double along = (e2[0] * qv[0] + e2[1] * qv[1] + e2[2] * qv[2]) / det;
+  if (along < 0 || along > 1) return 0;
+  for (int k = 0; k < 3; k++) hit[k] = p[k] + along * d[k];
+  return 1;
+}
+/* how far triangle a passes through b's plane: the lesser of its reach either side */
+static double throughPlane(const double a[3][3], const double b[3][3]) {
+  double e1[3], e2[3], n[3];
+  for (int k = 0; k < 3; k++) e1[k] = b[1][k] - b[0][k], e2[k] = b[2][k] - b[0][k];
+  n[0] = e1[1] * e2[2] - e1[2] * e2[1], n[1] = e1[2] * e2[0] - e1[0] * e2[2], n[2] = e1[0] * e2[1] - e1[1] * e2[0];
+  const double length = sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+  if (!(length > 0)) return 0;
+  double above = 0, below = 0;
+  for (int c = 0; c < 3; c++) {
+    const double d = ((a[c][0] - b[0][0]) * n[0] + (a[c][1] - b[0][1]) * n[1] + (a[c][2] - b[0][2]) * n[2]) / length;
+    if (d > above) above = d;
+    if (-d > below) below = -d;
+  }
+  return above < below ? above : below;
+}
+/* the length of the line where two triangles cut through each other; 0 if they don't, or only touch */
+static double crossingLength(const CrossTriangle* a, const CrossTriangle* b) {
+  double hits[6][3];
+  int n = 0;
+  for (int e = 0; e < 3; e++) {
+    n += segmentThrough(a->corner[e], a->corner[(e + 1) % 3], b->corner, hits[n]);
+    n += segmentThrough(b->corner[e], b->corner[(e + 1) % 3], a->corner, hits[n]);
+  }
+  if (n < 2) return 0;
+  const double through = throughPlane(a->corner, b->corner), back = throughPlane(b->corner, a->corner);
+  if ((through < back ? through : back) < CROSS_CONTACT_M) return 0;
+  double longest = 0;
+  for (int i = 0; i < n; i++)
+    for (int j = i + 1; j < n; j++) {
+      const double d = distance3(hits[i], hits[j]);
+      if (d > longest) longest = d;
+    }
+  return longest;
+}
+/* items with boxes into cells of a spatial hash (entries malloc'd, sorted by cell); returns how many */
+static size_t hashedBoxes(const double (*low)[3], const double (*high)[3], size_t stride, size_t count, double cellM, CellEntry** entries) {
+  size_t entryCount = 0, room = count * 2 + 16;
+  *entries = (CellEntry*)malloc(room * sizeof(CellEntry));
+  for (size_t i = 0; i < count; i++) {
+    const double* lo = (const double*)((const char*)low + i * stride);
+    const double* hi = (const double*)((const char*)high + i * stride);
+    int from[3], to[3];
+    for (int k = 0; k < 3; k++) from[k] = (int)floor(lo[k] / cellM), to[k] = (int)floor(hi[k] / cellM);
+    for (int x = from[0]; x <= to[0]; x++)
+      for (int y = from[1]; y <= to[1]; y++)
+        for (int z = from[2]; z <= to[2]; z++) {
+          if (entryCount == room) *entries = (CellEntry*)realloc(*entries, (room *= 2) * sizeof(CellEntry));
+          (*entries)[entryCount++] = (CellEntry){x, y, z, (uint32_t)i};
+        }
+  }
+  qsort(*entries, entryCount, sizeof(CellEntry), cellOrder);
+  return entryCount;
+}
+/* whether two boxes meet, and first is the lowest cell they share (each pair counted once) */
+static int boxesMeetIn(const double aLow[3], const double aHigh[3], const double bLow[3], const double bHigh[3], const CellEntry* first, double cellM) {
+  const int cell[3] = {first->x, first->y, first->z};
+  for (int k = 0; k < 3; k++) {
+    if (aLow[k] > bHigh[k] || bLow[k] > aHigh[k]) return 0;
+    if ((int)floor((aLow[k] > bLow[k] ? aLow[k] : bLow[k]) / cellM) != cell[k]) return 0;
+  }
+  return 1;
+}
+/* how long the lines are where two leaves cut through each other (their triangles within each
+ * other's boxes) */
+static double leavesCrossing(const CrossLeaf* a, const CrossLeaf* b, CrossTriangle** near, size_t* room) {
+  size_t count = 0;
+  for (int side = 0; side < 2; side++) {
+    const CrossLeaf *leaf = side ? b : a, *other = side ? a : b;
+    for (uint32_t i = 0; i < leaf->count; i++) {
+      CrossTriangle t;
+      placedTriangle(leaf, i, t.corner);
+      int meets = 1;
+      for (int k = 0; k < 3; k++) {
+        t.low[k] = t.high[k] = t.corner[0][k];
+        for (int c = 1; c < 3; c++) {
+          if (t.corner[c][k] < t.low[k]) t.low[k] = t.corner[c][k];
+          if (t.corner[c][k] > t.high[k]) t.high[k] = t.corner[c][k];
+        }
+        meets = meets && t.low[k] <= other->high[k] && t.high[k] >= other->low[k];
+      }
+      if (!meets) continue;
+      t.side = side;
+      if (count == *room) *near = (CrossTriangle*)realloc(*near, (*room = *room ? *room * 2 : 1024) * sizeof(CrossTriangle));
+      (*near)[count++] = t;
+    }
+  }
+  CellEntry* entries = NULL;
+  const size_t entryCount = hashedBoxes((const double(*)[3])(*near)->low, (const double(*)[3])(*near)->high, sizeof(CrossTriangle), count, CROSS_CELL_M, &entries);
+  double length = 0;
+  for (size_t first = 0, last = 0; first < entryCount; first = last) {
+    last = first + 1;
+    while (last < entryCount && entries[last].x == entries[first].x && entries[last].y == entries[first].y && entries[last].z == entries[first].z) last++;
+    for (size_t i = first; i < last; i++)
+      for (size_t j = i + 1; j < last; j++) {
+        const CrossTriangle *s = &(*near)[entries[i].item], *t = &(*near)[entries[j].item];
+        if (s->side != t->side && boxesMeetIn(s->low, s->high, t->low, t->high, &entries[first], CROSS_CELL_M)) length += crossingLength(s, t);
+      }
+  }
+  free(entries);
+  return length;
+}
+/* every leaf instance's template placed as drawn at the season (decoded as in plantExcursion) */
+static void instanceLeaves(const VerdantBlock* block, double season, CrossLeaves* all) {
+  const VerdantPlantResult* result = VerdantPlantResultOf(block);
+  const VerdantPlantOutput* plant = &result->plant;
+  uint32_t templateCount = 0, setCount = 0, count = 0;
+  const VerdantTemplate* templates = VerdantPlantResultGetTemplates(block, result, &templateCount);
+  const VerdantInstanceSet* sets = VerdantPlantOutputGetInstanceSets(block, plant, &setCount);
+  for (uint32_t s = 0; s < setCount; s++) {
+    const VerdantTemplate* tmpl = NULL;
+    for (uint32_t i = 0; i < templateCount; i++)
+      if (templates[i].id == sets[s].templateId) tmpl = &templates[i];
+    if (!tmpl || tmpl->kind != VerdantTemplateKindLeaf || sets[s].litter) continue;
+    /* its finest level's triangles, every part's */
+    uint32_t partCount = 0, triangleCount = 0;
+    const VerdantTemplatePart* parts = VerdantTemplateGetParts(block, tmpl, &partCount);
+    for (int fill = 0; fill < 2; fill++) {
+      float* triangles = fill ? ownedTriangles(all, triangleCount) : NULL;
+      uint32_t at = 0;
+      for (uint32_t part = 0; part < partCount; part++) {
+        const uint32_t* levels = (const uint32_t*)VerdantBlockData(block, parts[part].lods.offset);
+        if (!parts[part].lods.count || !levels[0]) continue;
+        const VerdantTemplateMesh* mesh = (const VerdantTemplateMesh*)VerdantBlockData(block, levels[0]);
+        uint32_t indexCount = 0, width = 0;
+        const uint16_t* positions = VerdantTemplateMeshGetPosition(block, mesh, &count);
+        const void* index = VerdantTemplateMeshGetIndex(block, mesh, &indexCount, &width);
+        for (uint32_t k = 0; k + 2 < indexCount; k += 3, at++)
+          for (int c = 0; fill && c < 3; c++) {
+            const uint32_t v = width == 2 ? ((const uint16_t*)index)[k + c] : ((const uint32_t*)index)[k + c];
+            for (int a = 0; a < 3; a++) triangles[(size_t)at * 9 + c * 3 + a] = (float)(mesh->positionMin[a] + positions[v * 3 + a] / 65535.0 * mesh->positionRange[a]);
+          }
+      }
+      triangleCount = at;
+    }
+    const float* triangles = all->owned[all->ownedCount - 1];
+    const uint8_t* instances = VerdantInstanceSetGetInstances(block, &sets[s], &count);
+    const uint16_t* life = VerdantInstanceSetGetLife(block, &sets[s], &count);
+    if (!count) life = NULL;
+    const uint8_t* codes = VerdantInstanceSetGetTimeline(block, &sets[s], &count);
+    if (!count) codes = NULL;
+    const double* timeMin = VerdantInstanceSetGetTimelineMin(block, &sets[s]);
+    const double* timeRange = VerdantInstanceSetGetTimelineRange(block, &sets[s]);
+    for (uint32_t i = 0; i < sets[s].count; i++) {
+      if (life && life[(size_t)i * 2 + 1] != 65535) continue;
+      double times[4] = {-2, -2, 3, 3};
+      for (int k = 0; k < 4 && (codes || timeMin); k++) {
+        const int code = codes ? codes[(size_t)i * 4 + k] : -1;
+        times[k] = code == 0 ? -2 : code == 255 ? 3
+                                : code < 0      ? timeMin[k]
+                                                : timeMin[k] + (code - 1) / 253.0 * timeRange[k];
+      }
+      const double size = organSize(times, season);
+      if (!(size > 0)) continue;
+      const uint8_t* row = instances + (size_t)i * 24;
+      double base[3], q[4];
+      uint16_t value = 0;
+      int16_t rotation[4];
+      for (int k = 0; k < 3; k++) {
+        memcpy(&value, row + k * 2, 2);
+        base[k] = sets[s].positionMin[k] + value / 65535.0 * sets[s].positionRange[k];
+      }
+      memcpy(&value, row + 6, 2);
+      const double scale = halfFloat(value) * size;
+      memcpy(rotation, row + 8, 8);
+      double length = 0;
+      for (int k = 0; k < 4; k++) length += (q[k] = rotation[k] / 32767.0) * q[k];
+      length = length > 0 ? sqrt(length) : 1;
+      const double x = q[0] / length, y = q[1] / length, z = q[2] / length, w = q[3] / length;
+      const double turn[3][3] = {{scale * (1 - 2 * (y * y + z * z)), scale * 2 * (x * y - z * w), scale * 2 * (x * z + y * w)},
+                                 {scale * 2 * (x * y + z * w), scale * (1 - 2 * (x * x + z * z)), scale * 2 * (y * z - x * w)},
+                                 {scale * 2 * (x * z - y * w), scale * 2 * (y * z + x * w), scale * (1 - 2 * (x * x + y * y))}};
+      addCrossLeaf(all, triangles, triangleCount, base, turn);
+    }
+  }
+}
+/* the organ mesh's leaves (its triangles before organMeshReproductiveFirstIndex), each part
+ * joined by its triangles a leaf, every vertex grown from its origin by its size at the season */
+static void meshLeaves(const VerdantBlock* block, double season, CrossLeaves* all) {
+  static const double AT_ORIGIN[3] = {0, 0, 0}, UNTURNED[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+  const VerdantPlantOutput* plant = &VerdantPlantResultOf(block)->plant;
+  const VerdantMeshStream* organs = VerdantPlantOutputGetOrganMesh(block, plant);
+  uint32_t count = 0, indexCount = 0;
+  const float* positions = organs ? VerdantMeshStreamGetPosition(block, organs, &count) : NULL;
+  if (!positions || !organs->vertexCount) return;
+  const float* timeline = VerdantMeshStreamGetTimeline(block, organs, &count);
+  if (count < organs->vertexCount * 4) timeline = NULL;
+  const float* origin = VerdantMeshStreamGetOrigin(block, organs, &count);
+  if (count < organs->vertexCount * 3) origin = NULL;
+  const uint32_t* index = VerdantMeshStreamGetIndex(block, organs, &indexCount);
+  const uint32_t end = plant->organMeshReproductiveFirstIndex < indexCount ? plant->organMeshReproductiveFirstIndex : indexCount;
+  int* parent = (int*)malloc(sizeof(int) * organs->vertexCount);
+  for (uint32_t v = 0; v < organs->vertexCount; v++) parent[v] = (int)v;
+  for (uint32_t i = 0; i + 2 < end; i += 3)
+    for (int c = 1; c < 3; c++) {
+      const int a = rootOf(parent, (int)index[i]), b = rootOf(parent, (int)index[i + c]);
+      if (a != b) parent[a] = b;
+    }
+  /* each part's shown triangles, grown */
+  uint32_t* shownOf = (uint32_t*)calloc(organs->vertexCount, sizeof(uint32_t));
+  uint32_t* filled = (uint32_t*)calloc(organs->vertexCount, sizeof(uint32_t));
+  float** partTriangles = (float**)calloc(organs->vertexCount, sizeof(float*));
+  for (int fill = 0; fill < 2; fill++)
+    for (uint32_t i = 0; i + 2 < end; i += 3) {
+      double corner[3][3];
+      int shown = 1;
+      for (int c = 0; c < 3 && shown; c++) {
+        const uint32_t v = index[i + c];
+        double times[4], size = 1;
+        if (timeline) {
+          for (int k = 0; k < 4; k++) times[k] = timeline[(size_t)v * 4 + k];
+          size = organSize(times, season);
+        }
+        shown = size > 0;
+        for (int k = 0; k < 3; k++) {
+          const double from = origin ? origin[(size_t)v * 3 + k] : positions[(size_t)v * 3 + k];
+          corner[c][k] = from + (positions[(size_t)v * 3 + k] - from) * size;
+        }
+      }
+      if (!shown) continue;
+      const int root = rootOf(parent, (int)index[i]);
+      if (!fill) {
+        shownOf[root]++;
+        continue;
+      }
+      if (!partTriangles[root]) partTriangles[root] = ownedTriangles(all, shownOf[root]);
+      float* t = partTriangles[root] + (size_t)filled[root]++ * 9;
+      for (int c = 0; c < 3; c++)
+        for (int k = 0; k < 3; k++) t[c * 3 + k] = (float)corner[c][k];
+    }
+  for (uint32_t v = 0; v < organs->vertexCount; v++)
+    if (partTriangles[v]) addCrossLeaf(all, partTriangles[v], filled[v], AT_ORIGIN, UNTURNED);
+  free(parent);
+  free(shownOf);
+  free(filled);
+  free(partTriangles);
+}
+/* every pair of leaves that cut through each other, each with its crossing's length, the
+ * longest first, into *crossings (malloc'd); returns how many */
+static size_t leafCrossings(const CrossLeaves* all, LeafCrossing** crossings) {
+  CellEntry* entries = NULL;
+  const size_t entryCount = hashedBoxes((const double(*)[3])all->leaves->low, (const double(*)[3])all->leaves->high, sizeof(CrossLeaf), all->count, CROSS_LEAF_CELL_M, &entries);
+  size_t found = 0, room = 256, nearRoom = 0;
+  CrossTriangle* near = NULL;
+  *crossings = (LeafCrossing*)malloc(room * sizeof(LeafCrossing));
+  for (size_t first = 0, last = 0; first < entryCount; first = last) {
+    last = first + 1;
+    while (last < entryCount && entries[last].x == entries[first].x && entries[last].y == entries[first].y && entries[last].z == entries[first].z) last++;
+    for (size_t i = first; i < last; i++)
+      for (size_t j = i + 1; j < last; j++) {
+        const CrossLeaf *a = &all->leaves[entries[i].item], *b = &all->leaves[entries[j].item];
+        if (!boxesMeetIn(a->low, a->high, b->low, b->high, &entries[first], CROSS_LEAF_CELL_M)) continue;
+        const double length = leavesCrossing(a, b, &near, &nearRoom);
+        if (!(length > 0)) continue;
+        if (found == room) *crossings = (LeafCrossing*)realloc(*crossings, (room *= 2) * sizeof(LeafCrossing));
+        (*crossings)[found++] = (LeafCrossing){(int)entries[i].item, (int)entries[j].item, length};
+      }
+  }
+  free(near);
+  free(entries);
+  qsort(*crossings, found, sizeof(LeafCrossing), lengthOrder);
+  return found;
+}
+static int leafCrossingsCheck(const char* path, const char* name) {
+  size_t size = 0, paramsLength = 0, seasonLength = 0;
+  char* json = readFile(path, &size);
+  const char* paramsJson = json ? memberValue(json, size, "params", &paramsLength) : NULL;
+  if (!paramsJson) {
+    fprintf(stderr, "%s: can't read its params\n", name);
+    free(json);
+    return 0;
+  }
+  const char* seasonValue = memberValue(paramsJson, paramsLength, "environment.season01", &seasonLength);
+  const double season = seasonValue ? atof(seasonValue) : 0.32;
+  char* params = withMembers(paramsJson, paramsLength, "\"organsAsMesh\": true, \"roots.belowGround\": false");
+  const VerdantBlock* block = whole(VerdantGenerate(params, (uint32_t)strlen(params), 0, NULL, 0));
+  free(params);
+  if (!block) {
+    fprintf(stderr, "%s: did not grow\n", name);
+    free(json);
+    return 0;
+  }
+  CrossLeaves all = {NULL, 0, 0, NULL, 0, 0};
+  instanceLeaves(block, season, &all);
+  const size_t instanced = all.count;
+  meshLeaves(block, season, &all);
+  LeafCrossing* crossings = NULL;
+  const size_t pairs = leafCrossings(&all, &crossings);
+  int* crossed = (int*)calloc(all.count + 1, sizeof(int));
+  double total = 0;
+  for (size_t i = 0; i < pairs; i++) {
+    crossed[crossings[i].a] = crossed[crossings[i].b] = 1;
+    total += crossings[i].length;
+  }
+  size_t crossedLeaves = 0;
+  for (size_t i = 0; i < all.count; i++) crossedLeaves += crossed[i];
+  const int ok = !(total > CROSS_PER_LEAF_M * (double)all.count);
+  printf("%s %s: %zu leaves (%zu instanced, %zu meshed), %zu triangles; %zu leaf pairs cut through each other (%zu leaves), crossing %.1f mm in all, the longest %.1f mm, median %.1f mm\n", ok ? "ok  " : "FAIL", name,
+         all.count, instanced, all.count - instanced, all.triangleCount, pairs, crossedLeaves, total * 1000, pairs ? crossings[0].length * 1000 : 0, pairs ? crossings[pairs / 2].length * 1000 : 0);
+  fflush(stdout);
+  free(crossed);
+  free(crossings);
+  for (size_t i = 0; i < all.ownedCount; i++) free(all.owned[i]);
+  free(all.owned);
+  free(all.leaves);
+  free(joinedBlock);
+  joinedBlock = NULL;
+  free(json);
+  return ok;
+}
+
 typedef struct Golden {
   char (*lines)[LINE_LENGTH];
   size_t count;
@@ -2722,11 +3173,12 @@ int main(int argc, char** argv) {
   const int bladeLevels = argc > 1 && strcmp(argv[1], "--blade-levels") == 0;
   const int outlineLevels = argc > 1 && strcmp(argv[1], "--outline-levels") == 0;
   const int inflorescenceAxes = argc > 1 && strcmp(argv[1], "--axes") == 0;
+  const int crossingLeaves = argc > 1 && strcmp(argv[1], "--leaf-crossings") == 0;
   const int survey = argc > 1 && strcmp(argv[1], "--bounds-survey") == 0, inSeason = argc > 1 && strcmp(argv[1], "--bounds-season") == 0;
   if (goldenPath || recordPath || mediumShape) first = 3;
-  if (litterMap || everyLight || inBounds || stalkEnds || organMesh || fruitStalks || bladeLevels || outlineLevels || inflorescenceAxes || survey || inSeason) first = 2;
+  if (litterMap || everyLight || inBounds || stalkEnds || organMesh || fruitStalks || bladeLevels || outlineLevels || inflorescenceAxes || survey || inSeason || crossingLeaves) first = 2;
   if (first >= argc) {
-    fprintf(stderr, "verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --bounds-season | --bounds-survey | --stalk-ends | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks | --blade-levels | --outline-levels | --axes] PRESET.json ...\n");
+    fprintf(stderr, "verdant-check [--golden FILE | --record FILE | --medium SHAPE | --litter-map | --lights | --bounds | --bounds-season | --bounds-survey | --stalk-ends | --organ-mesh | --fruit-stalks | --loaded-fruit-stalks | --blade-levels | --outline-levels | --axes | --leaf-crossings] PRESET.json ...\n");
     return 2;
   }
   Golden golden = {NULL, 0};
@@ -2787,6 +3239,10 @@ int main(int argc, char** argv) {
     }
     if (inflorescenceAxes) {
       failures += !axesCheck(argv[i], name);
+      continue;
+    }
+    if (crossingLeaves) {
+      failures += !leafCrossingsCheck(argv[i], name);
       continue;
     }
     if (!presetLine(argv[i], name, line)) {

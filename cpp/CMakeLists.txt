@@ -274,8 +274,9 @@ if(VERDANT_CHECK)
   # And under the full crop: every part moved to its loaded state (loadOffset).
   add_test(NAME loaded-fruit-stalks COMMAND verdant-check --loaded-fruit-stalks ${_root}/presets/tomato.json ${_root}/presets/grape.json ${_root}/presets/apple.json)
   # And that an inflorescence's axis is one stalk, closed at its tip: a raceme's rachis (a
-  # tomato's truss, a foxglove's on its scape), a scorpioid cyme's, a panicle's.
-  set(_axes tomato foxglove borage grape)
+  # tomato's truss, a foxglove's and a bluebell's one with their scapes), a scorpioid cyme's, a
+  # panicle's.
+  set(_axes tomato foxglove bluebell borage grape)
   list(TRANSFORM _axes PREPEND ${_root}/presets/)
   list(TRANSFORM _axes APPEND .json)
   add_test(NAME inflorescence-axes COMMAND verdant-check --axes ${_axes})
@@ -294,4 +295,6 @@ if(VERDANT_CHECK)
   list(TRANSFORM _outlined PREPEND ${_root}/presets/)
   list(TRANSFORM _outlined APPEND .json)
   add_test(NAME outline-levels COMMAND verdant-check --outline-levels ${_outlined})
+  # And that leaves don't cut through each other: a tomato's and a potato's compound leaves.
+  add_test(NAME leaf-crossings COMMAND verdant-check --leaf-crossings ${_root}/presets/tomato.json ${_root}/presets/potato.json)
 endif()
